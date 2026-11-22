@@ -199,7 +199,7 @@ export function cutToBudget(entries, {
  *   - 'not-converged': a fallback that the tool does not reach today.
  */
 const OVER_REASONS = {
-  'first-file': 'its first matching file alone does not fit, and is shown whole rather than not at all.',
+  'first-file': 'no page the router tried fits, and this fallback page shows one file (with its first positions) rather than none — that file is what does not fit.',
   envelope: 'what is not a file (the query, the vaults\' errors, the scope report, an answer that is not a list of files) alone exceeds it, measured without any file.',
   'not-converged': 'the cut could not bring it under the budget.',
 };
@@ -210,6 +210,7 @@ const OVER_REASONS = {
  */
 export function describeBudget({
   maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault, overReason = 'first-file', over: forcedOver,
+  stuckVaults,
 }) {
   const parts = [];
   if (counts.matchPositionsOmitted > 0) {
@@ -218,10 +219,18 @@ export function describeBudget({
       + 'every occurrence.');
   }
   if (counts.filesNotShown > 0) {
+    // Only a vault whose next page can be named is pointed at continueWith;
+    // one that cannot (`continueWith: null`) is said to be stuck (Codex,
+    // review 5: the note invited a call the entry itself refused).
+    const stuck = stuckVaults ?? 0;
+    const cut = counts.cutVaults.length;
+    const how = stuck >= cut
+      ? `Their vault${cut > 1 ? 's' : ''} cannot be named in a next call (truncated.continueWith is null — see `
+        + 'truncated.continueNote): narrow the query, and tell the user.'
+      : `To get them, call search with the arguments in truncated.continueWith${multiVault ? ' of each cut vault entry' : ''}, `
+        + `plus the same query — or narrow the query.${stuck ? ` ${stuck} cut vault(s) cannot be named (continueWith is null): tell the user.` : ''}`;
     parts.push(`${counts.filesNotShown} matching file(s) were not shown`
-      + `${multiVault ? ` (in ${counts.cutVaults.length} vault(s))` : ''}. To get them, call search with the `
-      + `arguments in truncated.continueWith${multiVault ? ' of each cut vault entry' : ''}, plus the same query — `
-      + 'or narrow the query.');
+      + `${multiVault ? ` (in ${cut} vault(s))` : ''}. ${how}`);
   }
   // `over` may be decided by the caller: the tool settles the ORDINARY wording
   // first, and adds the overshoot wording only when that ordinary page is

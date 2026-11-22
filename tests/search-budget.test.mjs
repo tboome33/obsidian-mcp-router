@@ -539,6 +539,69 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(r.budget.overBudgetReason, 'first-file');
   });
 
+  // --- review 5 ---
+  test('review 5: first files that fit only TOGETHER are found (each alone is over)', async () => {
+    const r = await fanOut([['a', [mini('a')]], ['b', [mini('b')]], ['c', [mini('c', 'x'.repeat(6000))]]], { maxResponseChars: 1400 });
+    assert.ok((await onWire(r)).length <= 1400, `${(await onWire(r)).length}`);
+    assert.deepEqual(perVaultCounts(r), [1, 1, 0]);
+    assert.equal(Object.hasOwn(r.budget, 'overBudget'), false);
+  });
+
+  test('review 5: the same at the default budget, a vault\'s large error kept', async () => {
+    const r = await fanOut([
+      ['a', [mini('a')]], ['b', [mini('b')]], ['c', [mini('c', 'x'.repeat(6000))]],
+      ['err', { error: 'x'.repeat(38_550) }],
+    ], {});
+    const text = await onWire(r);
+    assert.ok(text.length <= MAX, `${text.length}`);
+    assert.equal(r.perVault[3].matches.error.length, 38_550, 'the error is never cut');
+  });
+
+  test('review 5: empty vaults are never counted as cut — a fitting single file is not ruled out', async () => {
+    const spec = [['h', [mini('h', 'x'.repeat(6000))]], ['s', [mini('s')]]];
+    for (let k = 0; k < 12; k += 1) spec.push([`e${k}`, []]);
+    const r = await fanOut(spec, { maxResponseChars: 2000 });
+    assert.ok((await onWire(r)).length <= 2000, `${(await onWire(r)).length}`);
+    assert.equal(r.perVault[1].matches.length, 1);
+  });
+
+  test('review 5: the refill offers each vault one file before finishing another', async () => {
+    const r = await fanOut([
+      ['a', ['a0', 'a1', 'a2', 'a3'].map((n) => mini(n))],
+      ['b', [mini('b0'), mini('b1', 'x'.repeat(6000))]],
+    ], { maxResponseChars: 1705 });
+    assert.ok((await onWire(r)).length <= 1705);
+    const [na, nb] = perVaultCounts(r);
+    assert.ok(nb >= 1 && na >= 2, `a=${na} b=${nb}`);
+  });
+
+  test('review 5: a lone growing vault is filled in batches, past the thirty-two-file step and the round cap', async () => {
+    const r1 = await fanOut([
+      ['one', [mini('o')]],
+      ['b'.repeat(6000), Array.from({ length: 33 }, (_, i) => mini(`f${i}`))],
+      ['big', [mini('g', 'g'.repeat(20_000))]],
+    ], { maxResponseChars: 13_475 });
+    assert.ok((await onWire(r1)).length <= 13_475);
+    assert.equal(perVaultCounts(r1)[1], 33);
+    // Many small files in one vault: the page is filled to the budget.
+    const many = Array.from({ length: 1500 }, (_, i) => mini(`m${i}`));
+    const ra = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_000 });
+    const rb = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_400 });
+    const sentA = (await onWire(ra)).length;
+    assert.ok(sentA <= 150_000);
+    // Filled to within a few files (~215 characters each here) of the budget.
+    assert.ok(sentA >= 150_000 - 1000, `${sentA}: the fill stopped early`);
+    assert.ok(perVaultCounts(rb)[0] > perVaultCounts(ra)[0], 'a little more room shows more files: the fill is not stopped early');
+  });
+
+  test('review 5: the note never points at a next call the entry refuses', async () => {
+    const v = await fakeVault('<env>', Array.from({ length: 60 }, (_, i) => file(`n${i}.md`, 3, { ctx: 'y'.repeat(1500) })));
+    const r = await search(registryOf([v]), { vault: '<env>', query: 'q' });
+    assert.equal(r.truncated.continueWith, null);
+    assert.doesNotMatch(r.budget.note, /To get them, call search/);
+    assert.match(r.budget.note, /cannot be named/);
+  });
+
   test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {
     const v = await fakeVault('a', []);
     const r = await search(registryOf([v]), { vault: 'a', query: 'q'.repeat(1400), maxResponseChars: 1000 });
