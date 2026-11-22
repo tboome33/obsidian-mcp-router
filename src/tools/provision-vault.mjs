@@ -22,6 +22,9 @@ import {
   provisionExecOptions,
 } from '../helpers/vault-wizard-engine.mjs';
 import { verifyPlanSeal, isPlanSeal, PlanDriftError } from '../helpers/plan-seal.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { storedSearchScope, NEVER_MEMBERSHIP_CODE } from '../helpers/workspace-bindings.mjs';
 export async function provisionVaultTool(registry, args = {}, _deps = {}) {
   const runDryRunPlan = _deps.runDryRunPlan || defaultRunDryRunPlan;
   const runProvision = _deps.runProvision || defaultRunProvision;
@@ -38,7 +41,13 @@ export async function provisionVaultTool(registry, args = {}, _deps = {}) {
       throw new Error(`provision_vault: \`${field}\` must be a string.`);
     }
   }
-  const input = { ...args, path: args.path || args.vaultPath };
+  // `linkWorkspace` resolved at the door, as plan_vault does (see there):
+  // dry run, seal and real run all see the same absolute workspace.
+  const input = {
+    ...args,
+    path: args.path || args.vaultPath,
+    ...(typeof args.linkWorkspace === 'string' && args.linkWorkspace ? { linkWorkspace: path.resolve(args.linkWorkspace) } : {}),
+  };
   if (!input.path && !input.name) {
     throw new Error('provision_vault requires `path` (the target vault location) or `name` (composes a path under the configured vaultsRoot).');
   }
@@ -140,6 +149,49 @@ export async function provisionVaultTool(registry, args = {}, _deps = {}) {
   // (an arbitrary path, already supported) always wins.
   const boundByFlag = args.bindToWorkspace === true && !input.linkWorkspace;
   const execInput = boundByFlag ? { ...input, linkWorkspace: process.cwd() } : input;
+  // A "NEVER" SEARCH SCOPE IS ASKED BEFORE ANYTHING IS CREATED. Binding the new
+  // vault adds a vault to the workspace's binding, which withBinding refuses
+  // under "never" — but only at the END of the run, after the vault's files,
+  // its ports in the router config and the workspace hint were written
+  // (Codex, review round 12). Refused here instead, while nothing exists.
+  // FAIL CLOSED on a config that exists but cannot be read (the binding writer
+  // could not judge it either); an absent one has no binding to protect.
+  // NO EXCEPTION FOR A VAULT ALREADY BOUND: the name the setup child binds is
+  // its own slug (lowercased, or a configured alias), not the plan's, so
+  // matching them here refused some re-provisions and let others through to a
+  // late refusal (Codex, review round 14). Under "never", provisioning with a
+  // binding is refused whole; the user changes the scope first. A skeleton is
+  // never bound (the child exits before linking), so it is not asked. What
+  // this cannot close: a scope changed to "never" by another session WHILE the
+  // run is under way — the binding is then refused at its end only if it adds
+  // a vault (withBinding judges membership growth, not the provisioning).
+  if (execInput.linkWorkspace && configPath && plan?.source?.kind !== 'skeleton') {
+    let cfg = null;
+    try {
+      cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        throw new Error(
+          // A FIXED SENTENCE, never the parser's: a JSON error quotes the text
+          // around the fault, which can be a vault's apiKey (Codex, round 15).
+          `provision_vault: the router config could not be read (${err?.code === 'EACCES' || err?.code === 'EPERM' ? 'permission denied' : err instanceof SyntaxError ? 'not valid JSON' : 'unreadable'}), so `
+          + 'whether binding the new vault is allowed cannot be judged. NOTHING WAS CREATED. Fix the config, or '
+          + 'provision without bindToWorkspace / linkWorkspace.',
+        );
+      }
+    }
+    // Resolved as the child resolves it, so both judge the same workspace
+    // key (a relative or odd spelling found nothing here; Codex, round 15).
+    if (cfg && storedSearchScope(cfg, execInput.linkWorkspace) === 'never') {
+      const err = new Error(
+        'provision_vault: the workspace to bind has the search scope "never" (never search vaults outside its '
+        + 'binding), and binding the new vault would open it to search. NOTHING WAS CREATED. Provision it without '
+        + 'bindToWorkspace / linkWorkspace, or the user first chooses another search scope in the vault panel.',
+      );
+      err.code = NEVER_MEMBERSHIP_CODE;
+      throw err;
+    }
+  }
   // `expectedTarget` / `approvedRoots`: the real run must pin the path the
   // dry-run gated, inside the roots it gated against — not a path recomposed
   // from a config changed since, nor roots re-resolved after a swap (options
@@ -185,7 +237,8 @@ export async function provisionVaultTool(registry, args = {}, _deps = {}) {
     // resolving it earlier would make the dry-run plan itself diverge from
     // what plan_vault sealed. Appended here, display-only, AFTER the real run
     // — reporting what actually happened, not part of any sealed plan.
-    steps: boundByFlag ? [...plan.steps, `bound the current workspace (${process.cwd()}) to this vault`] : plan.steps,
+    // A skeleton is never bound (the child exits before linking): not said.
+    steps: boundByFlag && plan?.source?.kind !== 'skeleton' ? [...plan.steps, `bound the current workspace (${process.cwd()}) to this vault`] : plan.steps,
     warnings: plan.warnings,
     // Hooks are intentionally NOT auto-wired from an MCP call — the tool never
     // mutates ~/.claude/settings.json. Wire them via the skill or the CLI.

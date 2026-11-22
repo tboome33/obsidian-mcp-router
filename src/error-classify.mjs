@@ -169,6 +169,12 @@ export function classifyError(err) {
   if (code === 'ERR_FANOUT_SESSION_LOCKED') return { errorCategory: 'permission', isRetryable: false };
   if (code === 'ERR_ALL_VAULTS_FORBIDDEN_HERE') return { errorCategory: 'permission', isRetryable: false };
   if (code === 'ERR_NO_BINDING_FOR_BOUND_SEARCH') return { errorCategory: 'validation', isRetryable: false };
+  // set_search_scope_mode: loosening is the user's click in the vault panel.
+  if (code === 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL') return { errorCategory: 'permission', isRetryable: false };
+  // confirm_workspace_binding({ clear: true }) would lift a "never" search scope.
+  if (code === 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE') return { errorCategory: 'permission', isRetryable: false };
+  // confirm_workspace_binding would add a vault under a "never" search scope.
+  if (code === 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL') return { errorCategory: 'permission', isRetryable: false };
 
   // Internal errors are thrown as a plain Error (no `kind`). Recognize the
   // well-known router messages so they're categorized precisely.

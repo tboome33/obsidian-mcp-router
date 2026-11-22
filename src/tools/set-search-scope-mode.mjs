@@ -31,6 +31,20 @@
  * Changing it is the USER's call, in both directions (the description says
  * so): like the write tiers, this is hygiene against inadvertence, and an
  * agent that set it itself would defeat its purpose.
+ *
+ * LOOSENING NEEDS THE PANEL (Roland, 2026-11-22). A permission rule that lets
+ * the panel's click through in Claude Code's auto mode lets the MODEL's call
+ * through too — Claude Code does not tell them apart — so the model could
+ * move "ask" to "auto" and then search everywhere unasked. Hence two locks:
+ *   1. here: a change towards a LOOSER mode (never → ask → auto) is refused
+ *      unless the call carries `fromVaultPanel: true`;
+ *   2. in the vault panel mod (hooks/vault-panel/register.tsx): a `tool.call`
+ *      hook — which hears the MODEL's tool calls, never the mod's own
+ *      `$.mcp.call` (a separate `mcp.call` event) — denies any model call to
+ *      this tool that carries `fromVaultPanel`.
+ * Tightening stays open to anyone. What this does NOT stop: a host without the
+ * panel mod (another MCP client) whose agent forges the field against the
+ * description, and an agent with a shell editing the config file by hand.
  */
 
 import fs from 'node:fs';
@@ -55,6 +69,13 @@ import { isGatedDeployment, gatedDeploymentRefusal } from '../helpers/workspace-
 
 export const TOOL_NAME = 'set_search_scope_mode';
 
+/** The panel's mark — the one argument the vault panel mod refuses to the model. */
+export const FROM_VAULT_PANEL_PROP = 'fromVaultPanel';
+export const LOOSEN_NEEDS_PANEL_CODE = 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL';
+
+// Strictest first: a move up this list loosens.
+const STRICTNESS = Object.freeze({ never: 0, ask: 1, auto: 2 });
+
 const MODE_WORDS = Object.freeze({
   auto: 'searching every reachable vault is allowed WITHOUT asking',
   ask: 'searching every reachable vault is allowed only after the user said yes (confirmAllVaults)',
@@ -71,8 +92,10 @@ export const TOOL_DEFINITION = {
     + '"@bound" (the bound vaults) is never affected. Recorded on this workspace\'s binding in the user\'s own '
     + 'router config (list_vaults → workspaceBinding.searchScope; absent means "ask"). Changing it is the USER\'s '
     + 'call, in both directions — the vault panel offers it; never change it on your own initiative, and never '
-    + 'to get past a refusal. Needs a workspace binding. Not available on a gated deployment '
-    + '(OBSIDIAN_ROUTER_READONLY / ALLOWED_VAULTS / USER_ID).',
+    + 'to get past a refusal. LOOSENING (never → ask → auto) is refused to an agent: only the user\'s click in the '
+    + 'vault panel (Configuration tab) loosens it — if the user asks you to loosen it, tell them to click there. '
+    + 'Tightening (towards "never") you may do when the user asks. Needs a workspace binding. Not available on a '
+    + 'gated deployment (OBSIDIAN_ROUTER_READONLY / ALLOWED_VAULTS / USER_ID).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -80,6 +103,11 @@ export const TOOL_DEFINITION = {
         type: 'string',
         enum: [...SEARCH_SCOPE_MODES],
         description: '"auto" | "ask" | "never" — see the tool description for what each means.',
+      },
+      [FROM_VAULT_PANEL_PROP]: {
+        type: 'boolean',
+        description: 'Set ONLY by the vault panel\'s own click. NEVER set it yourself: it is the user\'s gesture, '
+          + 'and in Claude Code the panel refuses any agent call that carries it.',
       },
     },
     required: ['mode'],
@@ -167,6 +195,20 @@ export async function setSearchScopeMode(registry, args = {}, seams = {}) {
       );
     }
     previousMode = existing.searchScope || 'ask';
+    // Loosening is the panel's click alone (see the header). Decided against
+    // the FILE, inside the lock: the mode in force is what is being loosened.
+    // An unreadable stored value reads as "never" (normalizeSearchScope), so
+    // any change away from it counts as loosening.
+    const was = STRICTNESS[previousMode] ?? STRICTNESS.never;
+    if (STRICTNESS[mode] > was && args[FROM_VAULT_PANEL_PROP] !== true) {
+      const err = new Error(
+        `${TOOL_NAME}: loosening the search scope (from "${previousMode}" to "${mode}") is the user's click in `
+        + 'the vault panel (Configuration tab → search outside the bound vaults), never an agent\'s call. '
+        + 'NOTHING WAS RECORDED. Tell the user to choose it there; tightening (towards "never") stays open to you.',
+      );
+      err.code = LOOSEN_NEEDS_PANEL_CODE;
+      throw err;
+    }
     // An explicit "ask" left in the file by a hand edit is cleaned up when
     // "ask" is chosen again: the default is never written down (round 4).
     const raw0 = rawBindingEntry(cfg, cwd);

@@ -946,7 +946,11 @@ const TOOLS = [
         },
         clear: {
           type: 'boolean',
-          description: 'Remove this workspace\'s binding; reachability still follows vaultReach and openVaults. Pass without `vault`.',
+          description: 'Remove this workspace\'s binding; reachability still follows vaultReach and openVaults. Pass without `vault`. Refused while the workspace\'s search scope is "never" (list_vaults → workspaceBinding.searchScope): clearing would lift it; the user first chooses another scope in the vault panel.',
+        },
+        fromVaultPanel: {
+          type: 'boolean',
+          description: 'Set ONLY by the vault panel\'s own click. NEVER set it yourself: in Claude Code the panel refuses any agent call that carries it. Under a "never" search scope, binding a vault that is not bound yet needs it.',
         },
       },
       additionalProperties: false,

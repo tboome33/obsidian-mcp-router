@@ -20,6 +20,21 @@ const SERVERS = ['plugin:obsidian-router:router', 'obsidian-router']
 const ROUTER_TOOL =
   /^mcp__(plugin_obsidian-router_router|obsidian-router)__(confirm_workspace_binding|set_secondary_vault_mode|set_primary_vault_mode|set_search_scope_mode|lock_vault|unlock_vaults|set_auto_enrich_mode)$/
 
+// The two router tools that take the pane's mark, under ANY server name — the
+// plugin's, or one declared by hand (a trailing `_` in its name included) —
+// as whatever follows the LAST `__` of the tool name. A GUARD ERRS TOWARDS
+// REFUSING: another server's tool literally named `…__set_search_scope_mode`
+// that carried a `fromVaultPanel` argument would be refused too, and that is
+// accepted; `reset_search_scope_mode` or `audit-set_search_scope_mode` is not
+// one (Codex, rounds 10 to 14). A hub that renames the router's tools
+// (`<prefix>-<tool>`) cannot be told by its name, and is a documented limit.
+// The router asks the mark of a looser search scope (set_search_scope_mode)
+// and, under "never", of a binding that gains a vault
+// (confirm_workspace_binding); the pane sets it on its own clicks and refuses
+// it to the model (the `tool.call` guard).
+const MARKED_TOOL = /(?:^|__)(?:set_search_scope_mode|confirm_workspace_binding)$/
+const FROM_VAULT_PANEL = 'fromVaultPanel'
+
 const snapshot = atom({ plugin: 'obsidian-router', key: 'snapshot' } as const, null)
 const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
 const error = atom({ plugin: 'obsidian-router', key: 'error' } as const, null)
@@ -1165,7 +1180,7 @@ async function rebind(
         )
       }
 
-      return { vault: now.vault, also: change(now.also), ...now.precondition, ...(options.isOpening ? {} : { open: false }) }
+      return { vault: now.vault, also: change(now.also), ...now.precondition, ...(options.isOpening ? {} : { open: false }), [FROM_VAULT_PANEL]: true }
     },
   })
 }
@@ -1185,7 +1200,7 @@ async function choosePrimary($: EngineInterface, name: string) {
         )
       }
 
-      return { vault: name, ...now.precondition }
+      return { vault: name, ...now.precondition, [FROM_VAULT_PANEL]: true }
     },
   })
 }
@@ -2415,11 +2430,42 @@ export const register: Register = on => {
     }
   })
 
-  // The model may change the binding too: redraw after its router calls.
-  // An observer, not a guard: no .catch, so a failure here fails open and the
-  // tool's own result stands. Only while the pane is open or the band is drawn:
-  // nobody reads the snapshot otherwise.
+  // LOOSENING THE SEARCH SCOPE IS THE PERSON'S CLICK, NOT THE MODEL'S. The
+  // router refuses a looser mode — and, under "never", a binding that gains a
+  // vault — unless the call carries `fromVaultPanel`; this hook refuses that
+  // mark to the model. It hears the model's tool calls
+  // (and its subagents'), never the pane's own `$.mcp.call`, which the engine
+  // dispatches as a separate `mcp.call` event — so a permission rule that lets
+  // the pane's click through in auto mode no longer lets the model loosen it.
+  // A guard: it decides before `next`, synchronously, and lets nothing past on
+  // a doubt — the engine SKIPS a hook that throws, so a throw here would let
+  // the marked call through. The tool is named first, outside the doubt, so
+  // the fail-closed branch can only ever deny one of the two marked tools,
+  // never an unrelated one (Codex, rounds 9 and 10).
   on('tool.call', async ($, e, next) => {
+    const marked = typeof e.tool === 'string' && MARKED_TOOL.test(e.tool)
+    let forged = false
+    if (marked) {
+      try {
+        forged = Object.prototype.hasOwnProperty.call(e, FROM_VAULT_PANEL)
+      } catch {
+        forged = true
+      }
+    }
+    if (forged) {
+      return {
+        deny:
+          `obsidian-router: \`${FROM_VAULT_PANEL}\` is the vault panel's own mark — an agent never sets it. `
+          + 'Loosening the search scope, or binding a new vault while it is "never", is the user\'s click in '
+          + 'the vault panel; tell the user to do it there. Tightening, or removing a vault, needs no mark.',
+      }
+    }
+
+    // The model may change the binding too: redraw after its router calls.
+    // An observer, not a guard: no .catch, so a failure here fails open and the
+    // tool's own result stands. Only while the pane is open or the band is drawn:
+    // nobody reads the snapshot otherwise. (One hook: the engine takes a single
+    // unmatched tool.call hook per module.)
     const ran = await next(e)
     if ((isPaneOpen || isBandOn()) && ROUTER_TOOL.test(e.tool)) {
       background($)
@@ -4703,7 +4749,7 @@ export const register: Register = on => {
                                 doing: t('action.search.doing', { mode: t(`config.search.short.${scope}`) }),
                                 done: t('action.search.done', { mode: t(`config.search.short.${scope}`) }),
                                 tool: 'set_search_scope_mode',
-                                args: () => ({ mode: scope }),
+                                args: () => ({ mode: scope, [FROM_VAULT_PANEL]: true }),
                                 shows: now => ({ ...now, searchScope: scope }),
                               })
                             }

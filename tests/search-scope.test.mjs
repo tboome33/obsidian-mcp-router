@@ -754,8 +754,9 @@ describe('searchScope on the binding — stored like primaryTier', () => {
     const key = canonicalWorkspaceKey(dir);
     let cfg = withBinding({}, dir, { vault: 'p', also: [], searchScope: 'never' });
     assert.equal(cfg.workspaceBindings[key].searchScope, 'never');
-    // A writer that knows nothing of the scope (a re-binding adding a secondary).
-    cfg = withBinding(cfg, dir, { vault: 'p', also: ['s'] });
+    // A writer that knows nothing of the scope (a re-binding adding a
+    // secondary — under "never", only on the panel's waiver).
+    cfg = withBinding(cfg, dir, { vault: 'p', also: ['s'] }, { allowGrowUnderNever: true });
     assert.equal(cfg.workspaceBindings[key].searchScope, 'never', 'the choice survived a writer that did not name it');
     cfg = withBinding(cfg, dir, { ...readBinding(cfg, dir), searchScope: 'ask' });
     assert.equal('searchScope' in cfg.workspaceBindings[key], false, '"ask" is the default and is not written down');
@@ -781,8 +782,9 @@ describe('set_search_scope_mode — the tool', () => {
     assert.equal(out.modeInForceHere, 'never');
     assert.equal(onFile(configPath, dir).searchScope, 'never');
     assert.throws(() => resolveSearchScope('*', { ...reg, vaults: [v('p')] }, { confirmAllVaults: true }), /not allowed in this workspace/);
-    // Back to the default: removed from the file and from the session.
-    await setSearchScopeMode(reg, { mode: 'ask' }, { cwd: dir });
+    // Back to the default (a loosening: the panel's click): removed from the
+    // file and from the session.
+    await setSearchScopeMode(reg, { mode: 'ask', fromVaultPanel: true }, { cwd: dir });
     assert.equal('searchScope' in onFile(configPath, dir), false);
     assert.equal(reg.workspaceBinding.searchScope, undefined);
   });
@@ -805,7 +807,7 @@ describe('E2E: the search scope, set through the real router, governs "*" at onc
     try {
       await handshake(rt);
       const set = async (id, mode) => {
-        const res = await rt.call(id, 'tools/call', { name: 'set_search_scope_mode', arguments: { mode } });
+        const res = await rt.call(id, 'tools/call', { name: 'set_search_scope_mode', arguments: { mode, fromVaultPanel: true } });
         assert.notEqual(res.result?.isError, true, textOf(res));
         return JSON.parse(textOf(res));
       };
@@ -1035,7 +1037,7 @@ describe('round 6 repairs', () => {
     const configPath = path.join(dir, 'config.json');
     fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(dir)]: { vault: 'p', also: [] } } }), 'utf8');
     const reg = { configPath, vaults: [], lockedVault: 'p', workspaceBinding: normalizeBinding({ vault: 'p', also: [] }) };
-    const out = await setSearchScopeMode(reg, { mode: 'auto' }, { cwd: dir });
+    const out = await setSearchScopeMode(reg, { mode: 'auto', fromVaultPanel: true }, { cwd: dir });
     assert.match(out.message, /locked to "p": multi-vault searches stay refused/);
   });
 
@@ -1079,5 +1081,388 @@ describe('round 8 repairs', () => {
     const ws = plan.warnings.filter((x) => x.code === 'reserved-name');
     assert.equal(ws.length, 1, JSON.stringify(ws));
     assert.match(ws[0].message, /folder name "@bound"/);
+  });
+});
+
+describe('loosening the search scope is the panel\'s click, never the agent\'s', () => {
+  // The hole (Roland, 2026-11-22): a permission rule that lets the panel's
+  // click through in auto mode lets the model's call through too. The router
+  // refuses a looser mode without the panel's mark; the panel mod refuses the
+  // mark to the model (tests/vault-panel.test.tsx).
+  function setup(stored) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-loosen-'));
+    tmpDirs.push(dir);
+    const configPath = path.join(dir, 'config.json');
+    const binding = { vault: 'p', also: [], ...(stored === undefined ? {} : { searchScope: stored }) };
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(dir)]: binding } }), 'utf8');
+    const reg = { configPath, vaults: [], workspaceBinding: normalizeBinding(binding) };
+    return { dir, configPath, reg };
+  }
+  const bytes = (configPath) => fs.readFileSync(configPath, 'utf8');
+
+  for (const [from, to] of [[undefined, 'auto'], ['never', 'ask'], ['never', 'auto']]) {
+    test(`${from ?? 'ask (default)'} → ${to} without the mark: refused, coded, nothing written, session unchanged`, async () => {
+      const { dir, configPath, reg } = setup(from);
+      const before = bytes(configPath);
+      const liveBefore = JSON.stringify(reg.workspaceBinding);
+      const err = await setSearchScopeMode(reg, { mode: to }, { cwd: dir }).then(() => null, (e) => e);
+      assert.ok(err, 'the loosening went through');
+      assert.equal(err.code, 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL');
+      assert.match(err.message, /vault panel/);
+      assert.match(err.message, /NOTHING WAS RECORDED/);
+      assert.deepEqual(classifyError(err), { errorCategory: 'permission', isRetryable: false });
+      assert.equal(bytes(configPath), before);
+      assert.equal(JSON.stringify(reg.workspaceBinding), liveBefore);
+    });
+  }
+
+  test('only `fromVaultPanel: true` is the mark — a truthy look-alike is refused', async () => {
+    for (const mark of ['true', 1, {}, false]) {
+      const { dir, reg } = setup(undefined);
+      await assert.rejects(() => setSearchScopeMode(reg, { mode: 'auto', fromVaultPanel: mark }, { cwd: dir }),
+        (e) => e.code === 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL', `mark ${JSON.stringify(mark)}`);
+    }
+  });
+
+  test('with the panel\'s mark, every loosening is recorded', async () => {
+    for (const [from, to] of [[undefined, 'auto'], ['never', 'ask'], ['never', 'auto']]) {
+      const { dir, reg } = setup(from);
+      const out = await setSearchScopeMode(reg, { mode: to, fromVaultPanel: true }, { cwd: dir });
+      assert.equal(out.modeInForceHere, to);
+    }
+  });
+
+  test('tightening and an unchanged mode need no mark', async () => {
+    for (const [from, to] of [['auto', 'ask'], ['auto', 'never'], [undefined, 'never'], ['auto', 'auto'], ['never', 'never']]) {
+      const { dir, reg } = setup(from);
+      const out = await setSearchScopeMode(reg, { mode: to }, { cwd: dir });
+      assert.equal(out.modeInForceHere, to, `${from} → ${to}`);
+    }
+  });
+
+  test('an unreadable stored value counts as "never": moving off it is a loosening', async () => {
+    const { dir, reg } = setup('sometimes');
+    await assert.rejects(() => setSearchScopeMode(reg, { mode: 'ask' }, { cwd: dir }),
+      (e) => e.code === 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL');
+  });
+
+  test('E2E: the real router refuses an agent\'s loosening before writing, and says where to click', async () => {
+    const { ports } = await fleet();
+    const { dir, configPath } = writeConfig(ports);
+    const rt = startRouter({ configPath, cwd: dir });
+    try {
+      await handshake(rt);
+      // Taken after startup: the router's own migration bookkeeping writes then.
+      const before = bytes(configPath);
+      const res = await rt.call(2, 'tools/call', { name: 'set_search_scope_mode', arguments: { mode: 'auto' } });
+      assert.equal(res.result?.isError, true, textOf(res));
+      assert.match(textOf(res), /vault panel/);
+      assert.match(textOf(res), /Category: permission/);
+      assert.equal(bytes(configPath), before, 'nothing was written');
+      const free = await rt.call(3, 'tools/call', { name: 'search', arguments: { vault: '*', query: 'needle' } });
+      assert.equal(free.result?.isError, true, '"*" still needs the yes');
+    } finally { rt.kill(); }
+  });
+});
+
+describe('clearing the binding cannot lift a "never" search scope', () => {
+  // Codex, review round 9: with no binding, vault: "*" is free, so a clear was
+  // a second door out of "never". Roland, 2026-11-22: refuse the clear while
+  // the scope is "never"; the user first chooses another scope in the panel.
+  async function clearWith(stored) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-clear-'));
+    tmpDirs.push(dir);
+    const entry = { vault: 'p', also: [], confirmedVia: 'tool', ...(stored === undefined ? {} : { searchScope: stored }) };
+    let text = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(dir)]: entry } });
+    const before = text;
+    const reg = { configPath: path.join(dir, 'config.json'), workspaceBinding: normalizeBinding(entry), vaults: [{ name: 'p' }] };
+    const live = JSON.stringify(reg.workspaceBinding);
+    const { confirmWorkspaceBinding } = await import('../src/tools/workspace-binding.mjs');
+    const out = await confirmWorkspaceBinding(reg, { clear: true }, {
+      cwd: dir, readFile: () => text, writeFile: (_p, c) => { text = c; },
+    }).then((r) => ({ r }), (err) => ({ err }));
+    return { ...out, unchanged: text === before, liveUnchanged: JSON.stringify(reg.workspaceBinding) === live, reg };
+  }
+
+  for (const stored of ['never', 'sometimes']) {
+    test(`a stored "${stored}" (reads as never): the clear is refused, coded, nothing written, session still bound`, async () => {
+      const { err, unchanged, liveUnchanged } = await clearWith(stored);
+      assert.ok(err, 'the clear went through');
+      assert.equal(err.code, 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE');
+      assert.match(err.message, /vault panel/);
+      assert.match(err.message, /NOTHING WAS CHANGED/);
+      assert.deepEqual(classifyError(err), { errorCategory: 'permission', isRetryable: false });
+      assert.equal(unchanged, true);
+      assert.equal(liveUnchanged, true);
+    });
+  }
+
+  for (const stored of [undefined, 'auto']) {
+    test(`a ${stored ?? 'default "ask"'} scope: the clear goes through as before`, async () => {
+      const { r, err, reg } = await clearWith(stored);
+      assert.equal(err, undefined, err?.message);
+      assert.equal(r.cleared, true);
+      assert.equal(reg.workspaceBinding, null);
+    });
+  }
+});
+
+describe('under "never", the binding does not gain a vault by an agent\'s call', () => {
+  // Codex, review round 10: re-binding to another primary (or adding a
+  // secondary) opened that vault to search — "never" protects the binding's
+  // CURRENT membership, and the model could change it.
+  async function bindWith(stored, args, { entry: entryOver } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-member-'));
+    tmpDirs.push(dir);
+    const entry = entryOver ?? { vault: 'a', also: ['s'], confirmedVia: 'tool', ...(stored === undefined ? {} : { searchScope: stored }) };
+    const remote = ['a', 's', 'b'].map((name) => ({ name, baseUrl: `http://127.0.0.1:9/${name}`, apiKey: 'k' }));
+    let text = JSON.stringify({ remoteVaults: remote, workspaceBindings: { [canonicalWorkspaceKey(dir)]: entry } });
+    const before = text;
+    const reg = {
+      configPath: path.join(dir, 'config.json'),
+      workspaceBinding: entryOver ? null : normalizeBinding(entry),
+      vaults: ['a', 's', 'b'].map((name) => ({ name, type: 'remote' })),
+    };
+    const { confirmWorkspaceBinding } = await import('../src/tools/workspace-binding.mjs');
+    const out = await confirmWorkspaceBinding(reg, { open: false, ...args }, {
+      cwd: dir, readFile: () => text, writeFile: (_p, c) => { text = c; },
+    }).then((r) => ({ r }), (err) => ({ err }));
+    return { ...out, unchanged: text === before, onFile: JSON.parse(text).workspaceBindings[canonicalWorkspaceKey(dir)] };
+  }
+
+  for (const [label, args] of [
+    ['another primary', { vault: 'b', also: [] }],
+    ['a new secondary', { vault: 'a', also: ['s', 'b'] }],
+  ]) {
+    test(`"never" + ${label}, no mark: refused, coded, nothing written`, async () => {
+      const { err, unchanged } = await bindWith('never', args);
+      assert.ok(err, 'the binding grew');
+      assert.equal(err.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
+      assert.match(err.message, /"b"/);
+      assert.deepEqual(classifyError(err), { errorCategory: 'permission', isRetryable: false });
+      assert.equal(unchanged, true);
+    });
+  }
+
+  test('"never" + the panel\'s mark: the vault is added, the scope kept', async () => {
+    const { r, err, onFile } = await bindWith('never', { vault: 'a', also: ['s', 'b'], fromVaultPanel: true });
+    assert.equal(err, undefined, err?.message);
+    assert.ok(r);
+    assert.deepEqual(onFile.also, ['s', 'b']);
+    assert.equal(onFile.searchScope, 'never');
+  });
+
+  test('"never": removing a vault, or re-passing the same ones, needs no mark', async () => {
+    for (const args of [{ vault: 'a', also: [] }, { vault: 'a', also: ['s'] }]) {
+      const { err, onFile } = await bindWith('never', args);
+      assert.equal(err, undefined, err?.message);
+      assert.equal(onFile.searchScope, 'never');
+    }
+  });
+
+  test('an unreadable stored scope holds the membership as "never" does', async () => {
+    const { err } = await bindWith('sometimes', { vault: 'b', also: [] });
+    assert.equal(err?.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
+  });
+
+  for (const stored of [undefined, 'auto']) {
+    test(`a ${stored ?? 'default "ask"'} scope: another primary is bound as before`, async () => {
+      const { err, onFile } = await bindWith(stored, { vault: 'b', also: [] });
+      assert.equal(err, undefined, err?.message);
+      assert.equal(onFile.vault, 'b');
+    });
+  }
+});
+
+describe('a damaged entry under "never": the clear says to repair first', () => {
+  test('an entry naming a primary the router does not know: refused with the repair route, nothing written', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-damaged-'));
+    tmpDirs.push(dir);
+    const entry = { vault: 42, also: ['s'], searchScope: 'never' };
+    let text = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(dir)]: entry } });
+    const before = text;
+    const reg = { configPath: path.join(dir, 'config.json'), workspaceBinding: null, vaults: [{ name: 's' }] };
+    const { confirmWorkspaceBinding } = await import('../src/tools/workspace-binding.mjs');
+    const err = await confirmWorkspaceBinding(reg, { clear: true }, {
+      cwd: dir, readFile: () => text, writeFile: (_p, c) => { text = c; },
+    }).then(() => null, (e) => e);
+    assert.equal(err?.code, 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE');
+    assert.match(err.message, /cannot be read as a binding: repair it first/);
+    assert.equal(text, before);
+  });
+});
+
+describe('the "never" membership rule lives in withBinding, so every writer is held', () => {
+  // Codex, review round 11: lock_vault --persist and provision_vault's setup
+  // link reached withBinding by their own doors. The rule moved INTO
+  // withBinding; only confirm_workspace_binding may waive it, on the panel's mark.
+  const cwd = path.join(os.tmpdir(), 'scope-withbinding-ws');
+  const cfgWith = (entry) => ({ workspaceBindings: { [canonicalWorkspaceKey(cwd)]: entry } });
+
+  test('a write that adds a vault under "never" throws the coded refusal; the input config is untouched', () => {
+    for (const stored of ['never', 'sometimes']) {
+      const cfg = cfgWith({ vault: 'a', also: ['s'], searchScope: stored });
+      const before = JSON.stringify(cfg);
+      for (const next of [{ vault: 'b', also: ['a', 's'] }, { vault: 'a', also: ['s', 'b'] }]) {
+        assert.throws(() => withBinding(cfg, cwd, next), (e) => e.code === 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL'
+          && /"b"/.test(e.message) && classifyError(e).errorCategory === 'permission', `${stored} → ${JSON.stringify(next)}`);
+      }
+      assert.equal(JSON.stringify(cfg), before);
+    }
+  });
+
+  test('removing, keeping, the waiver, and any other scope pass', () => {
+    const never = cfgWith({ vault: 'a', also: ['s'], searchScope: 'never' });
+    assert.ok(readBinding(withBinding(never, cwd, { vault: 'a', also: [] }), cwd));
+    assert.ok(readBinding(withBinding(never, cwd, { vault: 'a', also: ['s'], locked: true }), cwd));
+    assert.equal(readBinding(withBinding(never, cwd, { vault: 'b', also: [] }, { allowGrowUnderNever: true }), cwd).vault, 'b');
+    for (const scope of [undefined, 'ask', 'auto']) {
+      const cfg = cfgWith({ vault: 'a', also: [], ...(scope ? { searchScope: scope } : {}) });
+      assert.equal(readBinding(withBinding(cfg, cwd, { vault: 'b', also: [] }), cwd).vault, 'b');
+    }
+    // No entry at all: nothing to hold.
+    assert.equal(readBinding(withBinding({}, cwd, { vault: 'b', also: [] }), cwd).vault, 'b');
+  });
+
+  test('an entry too damaged to read: its own names may be re-bound, a new one may not', () => {
+    const damaged = cfgWith({ vault: 42, also: ['s'], searchScope: 'never' });
+    assert.ok(readBinding(withBinding(damaged, cwd, { vault: 's', also: [] }), cwd));
+    assert.throws(() => withBinding(damaged, cwd, { vault: 'b', also: [] }), (e) => e.code === 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
+  });
+
+  test('the waiver is passed by exactly one writer path: confirm_workspace_binding, through applyBindingWrite', () => {
+    const roots = ['src', 'scripts', 'bin', 'hooks'].map((d) => path.join(REPO, d));
+    const hits = [];
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(full); continue; }
+        if (!/\.(mjs|js|ts|tsx)$/.test(e.name)) continue;
+        if (fs.readFileSync(full, 'utf8').includes('allowGrowUnderNever')) hits.push(path.relative(REPO, full).split(path.sep).join('/'));
+      }
+    };
+    roots.filter((r) => fs.existsSync(r)).forEach(walk);
+    assert.deepEqual(hits.sort(), ['src/helpers/binding-write.mjs', 'src/helpers/workspace-bindings.mjs', 'src/tools/workspace-binding.mjs']);
+    const tool = fs.readFileSync(path.join(REPO, 'src/tools/workspace-binding.mjs'), 'utf8');
+    assert.match(tool, /allowGrowUnderNever: args\[FROM_VAULT_PANEL_PROP\] === true/);
+    // The positive control: the scan does see a file that names it.
+    assert.ok(fs.readFileSync(path.join(REPO, 'src/helpers/workspace-bindings.mjs'), 'utf8').includes('allowGrowUnderNever'));
+  });
+});
+
+describe('round 12: lock_vault and provision_vault meet "never" before leaving anything behind', () => {
+  test('E2E: lock_vault persist to an outside vault under "never" is refused as permission; no lock, no binding change, no .env', async () => {
+    const { ports } = await fleet();
+    const { dir, configPath } = writeConfig(ports);
+    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    cfg.workspaceBindings[canonicalWorkspaceKey(dir)].searchScope = 'never';
+    fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf8');
+    const rt = startRouter({ configPath, cwd: dir });
+    try {
+      await handshake(rt);
+      const entryBefore = JSON.stringify(JSON.parse(fs.readFileSync(configPath, 'utf8')).workspaceBindings);
+      const res = await rt.call(2, 'tools/call', { name: 'lock_vault', arguments: { vault: 'outside', persist: true } });
+      assert.equal(res.result?.isError, true, textOf(res));
+      assert.match(textOf(res), /search scope is "never"/);
+      assert.match(textOf(res), /Category: permission/);
+      assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(configPath, 'utf8')).workspaceBindings), entryBefore);
+      assert.equal(fs.existsSync(path.join(dir, '.env')), false, 'no hint was written');
+      const listed = JSON.parse(textOf(await rt.call(3, 'tools/call', { name: 'list_vaults', arguments: {} })));
+      assert.equal(listed.lockedTo ?? null, null, 'the in-memory lock was taken back');
+    } finally { rt.kill(); }
+  });
+
+  test('provision_vault with bindToWorkspace under "never": refused before the real run, coded as permission', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-provision-'));
+    tmpDirs.push(dir);
+    const configPath = path.join(dir, 'config.json');
+    const ws = path.join(dir, 'ws');
+    fs.mkdirSync(ws);
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ws)]: { vault: 'a', also: [], searchScope: 'never' } } }), 'utf8');
+    let ran = 0;
+    const deps = {
+      runDryRunPlan: async () => ({ path: path.join(dir, 'new'), warnings: [], steps: [], context: { knownRoots: [dir], realTarget: path.join(dir, 'new'), realRoots: [dir] } }),
+      runProvision: async () => { ran += 1; return { code: 0, stdout: '', stderr: '', result: { ok: true } }; },
+    };
+    const err = await provisionVaultTool({ configPath }, { path: path.join(dir, 'new'), linkWorkspace: ws }, deps).then(() => null, (e) => e);
+    assert.equal(err?.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
+    assert.match(err.message, /NOTHING WAS CREATED/);
+    assert.equal(classifyError(err).errorCategory, 'permission');
+    assert.equal(ran, 0, 'the real run never started');
+    // An unreadable stored scope reads "never" here too.
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ws)]: { vault: 'a', also: [], searchScope: 'sometimes' } } }), 'utf8');
+    const err2 = await provisionVaultTool({ configPath }, { path: path.join(dir, 'new'), linkWorkspace: ws }, deps).then(() => null, (e) => e);
+    assert.equal(err2?.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL', 'unreadable scope');
+    assert.equal(ran, 0);
+    // Another scope: the run goes ahead.
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ws)]: { vault: 'a', also: [] } } }), 'utf8');
+    await provisionVaultTool({ configPath }, { path: path.join(dir, 'new'), linkWorkspace: ws }, deps).catch(() => undefined);
+    assert.equal(ran, 1);
+  });
+
+  test('round 14: provision_vault under "never" refuses even a re-provision of the primary; a skeleton passes; an unreadable config is refused', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-provision2-'));
+    tmpDirs.push(dir);
+    const configPath = path.join(dir, 'config.json');
+    const ws = path.join(dir, 'ws');
+    fs.mkdirSync(ws);
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ws)]: { vault: 'a', also: [], searchScope: 'never' } } }), 'utf8');
+    let ran = 0;
+    const seen = [];
+    const deps = {
+      runDryRunPlan: async () => ({ name: 'a', path: path.join(dir, 'a'), warnings: [], steps: [], context: { knownRoots: [dir], realTarget: path.join(dir, 'a'), realRoots: [dir] } }),
+      runProvision: async (inp) => { ran += 1; seen.push(inp?.linkWorkspace); return { code: 0, stdout: '', stderr: '', result: { ok: true } }; },
+    };
+    // The child binds its own slug (case, alias), not the plan's name: no
+    // exception is guessed at — refused whole (Codex, round 14).
+    const refused = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: ws }, deps).then(() => null, (e) => e);
+    assert.equal(refused?.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
+    assert.equal(ran, 0);
+    // A skeleton is never bound: not asked.
+    const skeleton = { ...deps, runDryRunPlan: async () => ({ ...(await deps.runDryRunPlan()), source: { kind: 'skeleton' } }) };
+    await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: ws }, skeleton).catch(() => undefined);
+    assert.equal(ran, 1, 'the skeleton run went ahead, though its workspace is under "never"');
+    const skel = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), bindToWorkspace: true }, skeleton).then((r) => r, (e) => ({ err: e }));
+    assert.equal(skel?.err, undefined, String(skel?.err?.message));
+    assert.ok(Array.isArray(skel?.steps), 'a report came back');
+    assert.equal(ran, 2);
+    ran = 1;
+    assert.equal(JSON.stringify(skel).includes('bound the current workspace'), false, 'a skeleton is not reported as bound');
+    // A malformed config whose fault sits next to a key: the refusal is a
+    // fixed sentence — the parser's text, which quotes the key, never leaks.
+    const malformed = '{"remoteVaults":[{"name":"a","apiKey":DUMMY-SECRET-123}]}';
+    // Positive control: the parser's own message DOES quote the key here.
+    assert.ok((() => { try { JSON.parse(malformed); } catch (e) { return e.message.includes('DUMMY'); } return false; })(), 'the fixture must make the parser quote the key');
+    fs.writeFileSync(configPath, malformed, 'utf8');
+    const leak = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: ws }, deps).then(() => null, (e) => e);
+    assert.match(leak?.message ?? '', /not valid JSON/);
+    assert.equal((leak?.message ?? '').includes('DUMMY'), false, 'the key stayed out of the refusal');
+    assert.equal(ran, 1);
+    // A relative spelling of the workspace is judged as the child resolves it.
+    const cwd0 = process.cwd();
+    fs.writeFileSync(configPath, JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ws)]: { vault: 'a', also: [], searchScope: 'never' } } }), 'utf8');
+    process.chdir(dir);
+    try {
+      const rel = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: 'ws' }, deps).then(() => null, (e) => e);
+      assert.equal(rel?.code, 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL', 'relative linkWorkspace');
+      // The dry run, the seal and the child all see the path the preflight
+      // judged, absolute (Codex, rounds 16-17).
+      const planned = [];
+      const skeletonSeen = { ...skeleton, runDryRunPlan: async (inp) => { planned.push(inp?.linkWorkspace); return skeleton.runDryRunPlan(); } };
+      const out = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: 'ws' }, skeletonSeen).then((r) => r, (e) => ({ err: e }));
+      assert.equal(out?.err, undefined, String(out?.err?.message));
+      assert.equal(seen.at(-1), path.resolve(dir, 'ws'));
+      assert.deepEqual(planned, [path.resolve(dir, 'ws')], 'the dry run planned the same absolute workspace');
+      const { planVaultTool } = await import('../src/tools/plan-vault.mjs');
+      const previewed = [];
+      await planVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: 'ws' }, { runDryRunPlan: async (inp) => { previewed.push(inp?.linkWorkspace); return skeleton.runDryRunPlan(); } }).catch(() => undefined);
+      assert.deepEqual(previewed, [path.resolve(dir, 'ws')], 'plan_vault previews the same absolute workspace');
+      ran -= 1;
+    } finally { process.chdir(cwd0); }
+    assert.equal(ran, 1);
+    fs.writeFileSync(configPath, '{ not json', 'utf8');
+    const err = await provisionVaultTool({ configPath }, { path: path.join(dir, 'a'), linkWorkspace: ws }, deps).then(() => null, (e) => e);
+    assert.match(err?.message ?? '', /could not be read.*NOTHING WAS CREATED/s);
+    assert.equal(ran, 1, 'no run on an unreadable config');
   });
 });
