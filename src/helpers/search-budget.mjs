@@ -208,7 +208,9 @@ const OVER_REASONS = {
  * The `budget` field: counts, the measured size, and a note chosen from what
  * was ACTUALLY left out — never a claim the response does not bear out.
  */
-export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault, overReason = 'first-file' }) {
+export function describeBudget({
+  maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault, overReason = 'first-file', over: forcedOver,
+}) {
   const parts = [];
   if (counts.matchPositionsOmitted > 0) {
     parts.push(`${counts.matchPositionsOmitted} match position(s) were left out: each file shows at most its first `
@@ -221,7 +223,11 @@ export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, re
       + `arguments in truncated.continueWith${multiVault ? ' of each cut vault entry' : ''}, plus the same query — `
       + 'or narrow the query.');
   }
-  const over = responseChars > maxResponseChars;
+  // `over` may be decided by the caller: the tool settles the ORDINARY wording
+  // first, and adds the overshoot wording only when that ordinary page is
+  // already over — the overshoot text once caused the overshoot it described
+  // (Codex, review 4).
+  const over = forcedOver ?? responseChars > maxResponseChars;
   const lead = over
     ? `This response is ${responseChars} characters, OVER the ${maxResponseChars} budget: `
       + `${OVER_REASONS[overReason] ?? OVER_REASONS['not-converged']} A client may divert it to a file.`

@@ -999,9 +999,10 @@ describe('GUARD: every tool that returns untrusted content sanitizes it', () => 
     const expected = JSON.stringify(sanitizeResponse(nested, { maxLen: NO_TRUNCATION }), null, 2);
     assert.equal(await send(nested), expected);
     assert.doesNotMatch(expected, /<system-reminder/, 'positive control: the tag is neutralised in what is sent');
+    // Compared whole: a length check let a same-length alteration through
+    // (every "é" turned into "e" — Codex, review 4).
     const long = { content: 'é'.repeat(200_000) };
-    const sent = await send(long);
-    assert.equal(JSON.parse(sent).content.length, 200_000, 'a long value is sent whole, never truncated at the boundary');
+    assert.equal(await send(long), JSON.stringify(long, null, 2), 'a long value is sent whole and unaltered');
   });
 
   test('BEHAVIOURAL: hostile content survives no tool that was actually fixed', async () => {

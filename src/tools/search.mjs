@@ -98,9 +98,12 @@ function linkCost(path, url, indent) {
 
 /** Room left for the files: the cut answer's own lines need a little more. */
 const PER_VAULT_RESERVE = 64;
-/** How far over the measured room a next file may be and still be TRIED (then measured). */
+/** How far over the measured room a next step may be and still be TRIED (then measured). */
 const REFILL_SLACK = 1000;
-const MAX_REFILL_MEASURES = 40;
+/** A vault is offered to be FINISHED in one step only when this few files are left. */
+const FINISH_IN_ONE_STEP = 32;
+/** How much shorter than its worst case the budget note of a real page can be. */
+const SEED_NOTE_SLACK = 2000;
 
 /**
  * Apply the size budget to `page` (one entry per vault, links included,
@@ -114,17 +117,25 @@ const MAX_REFILL_MEASURES = 40;
  *      file is shown (Codex, review 2).
  *   3. Otherwise files are PACKED rank by rank across the vaults, a vault that
  *      meets a file too large for the room left being suspended while the
- *      others go on (Codex, review 3: a binary search on a global file count
- *      assumed a size that grows with every file — false when a file finishes
- *      a vault and its `truncated` block disappears — and let one vault's
- *      large file evict the others' small ones). Each file's cost is its exact
- *      wire size at its depth, links included; the room is the budget minus
- *      the envelope measured in its worst case (every vault cut).
- *   4. The packed page is MEASURED. Over (the bounds are near-exact, not
- *      exact): the last files admitted are taken back. Under: each vault's
- *      next file is tried, and kept only if the measured page still fits.
- *   5. If no file fits, the first one is shown whole, and the response says
- *      why it is over — the envelope, measured without any file, or that file.
+ *      others go on (Codex, review 3). Each file's cost is its exact wire size
+ *      at its depth, a link shared by several files counted once per vault,
+ *      and the LAST file of a vault is credited with the `truncated` block its
+ *      admission removes (Codex, review 4: finishing a vault can make a page
+ *      smaller, and a cost model blind to it sent a page over the budget while
+ *      a fitting one existed). The room is the budget minus the envelope in
+ *      its worst case (every vault cut).
+ *   4. The packed page is MEASURED. Over: the last files admitted are taken
+ *      back. Then a measured refill: each vault's next file — or, when few are
+ *      left, all of them at once — is tried, and kept only if the measured
+ *      page fits, until a full round adds nothing.
+ *   5. If no packed page fits, each vault's first file is tried on its own,
+ *      measured; the first that fits seeds the refill. Only when none fits is
+ *      the response over the budget: the first file is shown whole, and the
+ *      cause is MEASURED on that very page with its files removed — the
+ *      envelope, or that file (Codex, review 4).
+ *
+ * Every page returned below the budget was measured; a page over the budget
+ * is returned only from step 5, and says so.
  */
 function budgeted(page, opts, build, continueFor, multiVault) {
   const max = opts.maxResponseChars;
@@ -134,6 +145,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   const mmpf = opts.maxMatchesPerFile;
   const fileIndent = multiVault ? 8 : 4;
   const linkIndent = multiVault ? 8 : 4;
+  const propIndent = multiVault ? 6 : 2;
+  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
+  const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
 
   const truncatedFor = (i, shownCount) => {
     const total = page[i].matches.length;
@@ -149,34 +163,58 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     };
   };
 
-  const finish = (shown, overReason = 'not-converged', guess = 0) => {
+  /** The entries of the page showing `shown[i]` files of each vault. */
+  const entriesFor = (shown) => {
     const cut = assemblePage(page, shown, mmpf);
     const entries = cut.entries.map((e, i) => {
       if (!isBudgetable(page[i])) return e;
       const linked = keepLinksFor(e);
       return shown[i] >= page[i].matches.length ? linked : { ...linked, truncated: truncatedFor(i, shown[i]) };
     });
-    const describe = (responseChars) => describeBudget({
-      maxResponseChars: max, maxMatchesPerFile: mmpf, counts: cut.counts, responseChars, multiVault, overReason,
-    });
-    // Measured with the `budget` field in place: its own size counts, the
-    // digits of `responseChars` included — iterate until the number it states
-    // is the size it produces (one or two passes from a close guess).
-    let len = guess;
-    let response;
-    for (let pass = 0; pass < 5; pass += 1) {
-      response = build(entries, describe(len));
-      const measured = wireLength(response);
-      if (measured === len) break;
-      len = measured;
-    }
-    return { response, len };
+    return { entries, counts: cut.counts };
   };
 
-  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
+  /**
+   * Measure `entries` with a `budget` field whose `responseChars` is the size
+   * it produces (iterated: its own digits count). The ORDINARY wording is
+   * settled first; the overshoot wording is added only when the ordinary page
+   * is already over — never the overshoot text causing the overshoot.
+   */
+  const measure = (entries, counts, overReason, guess = 0) => {
+    const settle = (over) => {
+      let len = over ? 0 : guess;
+      let response;
+      for (let pass = 0; pass < 5; pass += 1) {
+        response = build(entries, describeBudget({
+          maxResponseChars: max, maxMatchesPerFile: mmpf, counts, responseChars: len, multiVault, overReason, over,
+        }));
+        const measured = wireLength(response);
+        if (measured === len) break;
+        len = measured;
+      }
+      return { response, len };
+    };
+    const plain = settle(false);
+    return plain.len <= max ? plain : settle(true);
+  };
+  const finish = (shown, overReason = 'not-converged', guess = 0) => {
+    const { entries, counts } = entriesFor(shown);
+    return measure(entries, counts, overReason, guess);
+  };
 
-  // Each file's exact cost at its depth, links included — computed once.
+  // Each file's exact cost at its depth, computed once and in rank order per
+  // vault — which is what lets a shared link path be counted once.
   const costCache = new Map();
+  const linkSeen = page.map(() => new Set());
+  const refundCache = new Map();
+  /** What admitting a vault's LAST file saves: its `truncated` block (a lower bound). */
+  const refund = (i) => {
+    if (!refundCache.has(i)) {
+      const block = truncatedFor(i, Math.max(0, fullCounts[i] - 1));
+      refundCache.set(i, Math.max(0, partCost(block, propIndent) - propIndent + '"truncated": '.length - 2));
+    }
+    return refundCache.get(i);
+  };
   const costOf = (i, k, file) => {
     const key = `${i}:${k}`;
     let c = costCache.get(key);
@@ -185,34 +223,27 @@ function budgeted(page, opts, build, continueFor, multiVault) {
       const links = page[i].clickToOpenLinks;
       if (links && typeof links === 'object') {
         for (const p of vaultPathsIn(file)) {
-          if (Object.hasOwn(links, p)) c += linkCost(p, links[p], linkIndent);
+          if (!Object.hasOwn(links, p) || linkSeen[i].has(p)) continue;
+          linkSeen[i].add(p);
+          c += linkCost(p, links[p], linkIndent);
         }
       }
+      if (k === fullCounts[i] - 1) c -= refund(i);
       costCache.set(key, c);
     }
     return c;
   };
+  const costAt = (i, k) => costOf(i, k, cappedFile(page[i], k, mmpf));
 
-  // 2 — every file, first positions only: measured only when it may fit.
+  // 2 — every file, first positions only: measured whenever it may fit.
   let estimate = 0;
-  for (let i = 0; i < page.length && estimate <= 1.1 * max; i += 1) {
-    for (let k = 0; k < fullCounts[i] && estimate <= 1.1 * max; k += 1) estimate += costOf(i, k, cappedFile(page[i], k, mmpf));
+  for (const i of vaultIdx) {
+    for (let k = 0; k < fullCounts[i] && estimate <= 1.1 * max; k += 1) estimate += costAt(i, k);
   }
   if (estimate <= 1.1 * max) {
     const all = finish(fullCounts);
     if (all.len <= max) return all.response;
   }
-
-  // 5 — the first file alone, with the cause of an overshoot measured.
-  const firstFileOnly = () => {
-    const none = page.map(() => 0);
-    const envelope = finish(none, 'envelope');
-    const firstIdx = page.findIndex((e) => isBudgetable(e) && e.matches.length > 0);
-    if (firstIdx === -1) return envelope.response;
-    const one = none.slice();
-    one[firstIdx] = 1;
-    return finish(one, envelope.len > max ? 'envelope' : 'first-file', envelope.len).response;
-  };
 
   // 3 — the room: the budget minus the envelope in its worst case.
   const worstEntries = page.map((e, i) => {
@@ -220,12 +251,13 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     const { clickToOpenLinks, ...rest } = e;
     return { ...rest, matches: [], truncated: truncatedFor(i, 0) };
   });
+  const totalFiles = fullCounts.reduce((s, n) => s + n, 0);
   const worstBudget = describeBudget({
     maxResponseChars: max,
     maxMatchesPerFile: mmpf,
     counts: {
-      filesShown: fullCounts.reduce((s, n) => s + n, 0),
-      filesNotShown: fullCounts.reduce((s, n) => s + n, 0),
+      filesShown: totalFiles,
+      filesNotShown: totalFiles,
       matchPositionsOmitted: page.reduce((s, e) => s + (isBudgetable(e)
         ? e.matches.reduce((t, f) => t + (Array.isArray(f?.matches) ? f.matches.length : 0), 0) : 0), 0),
       cutVaults: page.filter(isBudgetable).map((e) => e.vault),
@@ -233,33 +265,76 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     responseChars: max,
     multiVault,
   });
-  const vaults = page.filter(isBudgetable).length;
-  const room = max - wireLength(build(worstEntries, worstBudget)) - PER_VAULT_RESERVE * vaults;
+  const worstLen = wireLength(build(worstEntries, worstBudget));
+  const room = max - worstLen - PER_VAULT_RESERVE * vaultIdx.length;
   const packed = cutToBudget(page, { target: room, maxMatchesPerFile: mmpf, costOf, forceFirst: false });
-  if (packed.order.length === 0) return firstFileOnly();
 
-  // 4 — measure; take back the last files admitted while over.
-  const shown = packed.shown.slice();
-  const order = packed.order.slice();
-  let r = finish(shown);
-  while (r.len > max && order.length > 1) {
-    const i = order.pop();
-    shown[i] -= 1;
-    r = finish(shown, 'not-converged', r.len);
+  let shown = packed.shown.slice();
+  let r = null;
+  if (packed.order.length) {
+    // 4 — measure; take back the last files admitted while over.
+    const order = packed.order.slice();
+    r = finish(shown);
+    while (r.len > max && order.length) {
+      const i = order.pop();
+      shown[i] -= 1;
+      r = finish(shown, 'not-converged', r.len);
+    }
+    if (r.len > max || order.length === 0) r = null;
   }
-  if (r.len > max) return firstFileOnly();
+  if (!r) {
+    // 5 — each vault's first file on its own, measured; the first that fits seeds the refill.
+    for (const i of vaultIdx) {
+      // A seed page is the worst-case envelope less, at most, this vault's
+      // `truncated` block and the budget note's slack: when even that lower
+      // bound is over, measuring it is wasted (200 such vaults once cost a
+      // second — measured while fixing Codex, review 4).
+      if (worstLen - refund(i) - SEED_NOTE_SLACK > max) continue;
+      const seed = page.map(() => 0);
+      seed[i] = 1;
+      const tried = finish(seed);
+      if (tried.len <= max) { shown = seed; r = tried; break; }
+    }
+  }
+  if (!r) {
+    // Nothing fits: the first file, whole, and the cause measured on THIS
+    // page with its files (and their links) removed.
+    const one = page.map(() => 0);
+    if (vaultIdx.length) one[vaultIdx[0]] = 1;
+    const { entries, counts } = entriesFor(one);
+    const bare = entries.map((e) => {
+      if (!isBudgetable(e)) return e;
+      const { clickToOpenLinks, ...rest } = e;
+      return { ...rest, matches: [] };
+    });
+    const envelopeLen = measure(bare, counts, 'envelope').len;
+    return measure(entries, counts, vaultIdx.length && envelopeLen <= max ? 'first-file' : 'envelope').response;
+  }
 
-  // 4 — refill: each vault's next file, kept only if the measured page fits.
-  let measures = 0;
-  for (let pass = 0; pass < 4 && measures < MAX_REFILL_MEASURES; pass += 1) {
+  // 4 — refill, until a full round adds nothing: each vault's next file, or
+  // all of its remaining files at once when few are left (finishing a vault
+  // removes its `truncated` block, so a longer step can fit where a shorter
+  // one does not — Codex, review 4). Every step is measured.
+  for (let round = 0; round < 1000; round += 1) {
     let grew = false;
-    for (let i = 0; i < page.length && measures < MAX_REFILL_MEASURES; i += 1) {
-      if (!isBudgetable(page[i]) || shown[i] >= fullCounts[i]) continue;
-      if (costOf(i, shown[i], cappedFile(page[i], shown[i], mmpf)) > (max - r.len) + REFILL_SLACK) continue;
-      measures += 1;
-      shown[i] += 1;
-      const tried = finish(shown, 'not-converged', r.len);
-      if (tried.len <= max) { r = tried; grew = true; } else { shown[i] -= 1; }
+    for (const i of vaultIdx) {
+      if (shown[i] >= fullCounts[i]) continue;
+      const slack = (max - r.len) + REFILL_SLACK;
+      const steps = [];
+      if (costAt(i, shown[i]) <= slack) steps.push(shown[i] + 1);
+      const left = fullCounts[i] - shown[i];
+      if (left > 1 && left <= FINISH_IN_ONE_STEP) {
+        let rest = 0;
+        for (let k = shown[i]; k < fullCounts[i]; k += 1) rest += costAt(i, k);
+        if (rest <= slack) steps.unshift(fullCounts[i]);
+      }
+      for (const to of steps) {
+        const before = shown[i];
+        shown[i] = to;
+        const tried = finish(shown, 'not-converged', r.len);
+        if (tried.len <= max) { r = tried; grew = true; break; }
+        shown[i] = before;
+      }
     }
     if (!grew) break;
   }

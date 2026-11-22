@@ -24,11 +24,17 @@ search returns every occurrence of every query word, and one search of ONE vault
 - **Above it, two cuts.** Each file first keeps its first `maxMatchesPerFile` positions (default 5) and says how
   many more it has (`matchesOmitted`); if every file then fits, every file is shown. Otherwise files are packed
   **one rank at a time across the vaults**, each at its exact size on the wire (links included), into the budget
-  minus the envelope measured in its worst case. A vault whose next file does not fit is suspended while the
-  others go on, so one large file never evicts the small files of other vaults, and every vault shows a
-  contiguous run. The packed page is then measured: files are taken back while it is over, and each vault's next
-  file is tried, and kept only if the measured page still fits.
-- **Cost:** 81 ms for a 10 000-file answer and 29 ms for a 5 MB one (search plus serialisation, median of three).
+  minus the envelope measured in its worst case; a vault's last file is credited with the `truncated` block its
+  admission removes, and a link path shared by several files is counted once. A vault whose next file does not
+  fit is suspended while the others go on, so one large file never evicts the small files of other vaults, and
+  every vault shows a contiguous run. The packed page is then measured: files are taken back while it is over;
+  then each vault's next file — or all its remaining files at once when few are left — is tried, round after
+  round, and kept only if the measured page still fits. If no packed page fits, each vault's first file is tried
+  on its own before any page over the budget is sent.
+- **Every page under the budget was measured** before it was sent; the overshoot wording is added only to a page
+  whose ordinary version is already over.
+- **Cost:** 83 ms for a 10 000-file answer, 38 ms for a 5 MB one, 53 ms for a 200-vault fan-out (search plus
+  serialisation, median of three).
 - **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, its
   measured `responseChars`, a note stating only what happened); every cut vault carries
   `truncated.continueWith`, the arguments of the next page — to pass with the same query, which is never echoed
@@ -36,10 +42,10 @@ search returns every occurrence of every query word, and one search of ONE vault
   the rest in the vault's own answer order. Measured on this fleet: three queries (1 381, 1 312 and 193 files,
   up to 308 tied scores) came back twice in the same order, sorted by descending score.
 - **Never cut:** a match (sent whole or not at all), a vault's error, the scope report (`unanswered`,
-  `coverageWarning`), an answer that is not a list of files. The first matching file is always shown; a response
-  still over the budget says so, with the cause measured (`budget.overBudget`, `overBudgetReason`: `envelope`
-  when what is not a file — measured without any file — already exceeds it, else `first-file`). A single-vault
-  answer that is not a list says so too when it is over.
+  `coverageWarning`), an answer that is not a list of files. A response goes over the budget only when no page
+  under it exists; it then shows one file whole and says so, with the cause measured on that very page with its
+  files removed (`budget.overBudget`, `overBudgetReason`: `envelope` when what is not a file already exceeds the
+  budget, else `first-file`). A single-vault answer that is not a list says so too when it is over.
 - **The next page names the vault actually searched**, even when the call named none (a changed default would
   otherwise send it elsewhere) or an empty one.
 - **A next page is offered only if it reaches the same vault.** `continueWith` is `null`, with a `continueNote`,
@@ -52,7 +58,11 @@ search returns every occurrence of every query word, and one search of ONE vault
 - **Replayed on real data, through the tool, links active:** the 33/33 oversized search responses still on disk
   are all sent under 40 000 characters (median 253 357 → 37 890, largest 39 901), showing 645/2 702 files with
   the rest one call away.
-- Reviewed by Codex over three rounds, each finding reproduced before it was fixed. Round 3, on the round-2
+- Reviewed by Codex over four rounds, each finding reproduced before it was fixed. Round 4, on the packer: the
+  cost model ignored that finishing a vault removes its `truncated` block, so a page over the budget was sent
+  while a fitting one existed (46 247 characters where 39 494 fitted, at the default budget); the overshoot
+  wording could itself cause the overshoot; a shared link counted per file and a refill capped at forty tries
+  dropped files that fitted; the cause of an overshoot was measured on a page other than the one sent. Round 3, on the round-2
   repairs: a binary search on the file count assumed a page that grows with every file — false when a file
   finishes a vault and its `truncated` block vanishes — and let one vault's large file evict the others' small
   ones; it cost 291 ms on 10 000 files; a default vault could change between two pages; a non-list answer went out
@@ -64,11 +74,14 @@ search returns every occurrence of every query word, and one search of ONE vault
   sanitising (37 221 measured, 44 121 sent), a sanitised or reserved name could still redirect a continuation,
   the retries could plateau on a too-large page or drop files that fitted, a file before the offset could fail
   the page, and an empty answer was blamed on a "first file".
-- Tests: `tests/search-budget.test.mjs` (46) and one end-to-end test through the router binary in
-  `tests/search-scope.test.mjs`. Mutation-checked: 31/31 declared mutations behaved as declared, each file
-  restored and verified by hash — 29 turn the declared tests red; the two safety nets (taking files back when
-  over, exact link costs) each survive alone by design, as each covers the other, and removing both turns two
-  tests red.
+- Tests: `tests/search-budget.test.mjs` (53) and one end-to-end test through the router binary in
+  `tests/search-scope.test.mjs`; the round-4 tests use Codex's own file shape and all 7 fail on the code they
+  fix. Mutation-checked: 38/38 declared mutations behaved as declared, each file restored and verified by hash —
+  31 turn the declared tests red, including the guarantee itself (a refill that keeps a page without measuring
+  it); 7 survive by declaration: the estimate layers (the positions-only stage, the finishing credit, the shared
+  link count, the take-back, the link costs), which the measured refill compensates — they save measurements,
+  they do not carry the guarantee — and the overshoot-wording guard on the take-back path, which exact costs
+  leave unreached.
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 

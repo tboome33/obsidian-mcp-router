@@ -474,6 +474,71 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(r.budget.overBudgetReason, 'envelope');
   });
 
+  // --- review 4: Codex's own file shape, so the sizes are his ---
+  const mini = (name, ctx = '') => ({ filename: name, matches: [{ context: ctx }] });
+  const fanOut = async (spec, args) => {
+    const vaults = [];
+    for (const [name, files, o] of spec) vaults.push(await fakeVault(name, files, o ?? { links: false }));
+    return search(registryOf(vaults), { vault: '*', query: 'q', ...args });
+  };
+  const perVaultCounts = (r) => r.perVault.map((e) => e.matches.length);
+
+  test('review 4: finishing a vault (its truncated block removed) is counted — no overshoot when a page fits', async () => {
+    const r = await fanOut([['v0', [mini('a'), mini('b', 'x'.repeat(5000))]], ['v1', [mini('c')]]], { maxResponseChars: 1400 });
+    assert.ok((await onWire(r)).length <= 1400, `${(await onWire(r)).length}`);
+    assert.deepEqual(perVaultCounts(r), [1, 1]);
+  });
+
+  test('review 4: at the default budget, a second vault\'s file that fits is sent rather than an oversized first', async () => {
+    const r = await fanOut([['v0', [mini('x', 'x'.repeat(45_000))]], ['v1', [mini('y', 'y'.repeat(38_375))]]], {});
+    assert.ok((await onWire(r)).length <= MAX, `${(await onWire(r)).length}`);
+    assert.deepEqual(perVaultCounts(r), [0, 1]);
+    assert.equal(Object.hasOwn(r.budget, 'overBudget'), false);
+  });
+
+  test('review 4: the overshoot wording never causes the overshoot', async () => {
+    const r = await fanOut([['v0', [mini('a')]], ['v1', [mini('b', 'x'.repeat(6000)), mini('c')]]], { maxResponseChars: 1175 });
+    assert.ok((await onWire(r)).length <= 1175, `${(await onWire(r)).length}`);
+    assert.equal(Object.hasOwn(r.budget, 'overBudget'), false);
+  });
+
+  test('review 4: a link path shared by many files is counted once — every file shown when all fit', async () => {
+    const shared = `wiki/${'s'.repeat(175)}.md`;
+    const files = Array.from({ length: 24 }, (_, i) => ({
+      filename: `f${i}.md`,
+      matches: [{ context: { path: shared } }, { context: 'x'.repeat(450) }],
+    }));
+    const v = await fakeVault('a', files);
+    const reg = registryOf([v]);
+    const big = await search(reg, { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 1_000_000 });
+    assert.ok(big.clickToOpenLinks && Object.hasOwn(big.clickToOpenLinks, shared), 'positive control: the shared path is linked');
+    const uncut = (await onWire(await search(reg, { vault: 'a', query: 'q', maxResponseChars: 0 }))).length;
+    const capped = await search(reg, { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: uncut - 1 });
+    const r = await search(reg, { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: capped.budget.responseChars + 5 });
+    assert.equal(r.matches.length, 24);
+  });
+
+  test('review 4: the refill finishes a vault in one step when one more file alone does not fit', async () => {
+    const r = await fanOut([['v0', Array.from({ length: 10 }, (_, i) => mini(`a${i}`))], ['v1', [mini('big', 'g'.repeat(10_000))]]], { maxResponseChars: 2415 });
+    assert.ok((await onWire(r)).length <= 2415);
+    assert.deepEqual(perVaultCounts(r), [10, 0]);
+  });
+
+  test('review 4: the refill reaches every vault, not the first forty', async () => {
+    const spec = Array.from({ length: 49 }, (_, i) => [`s${String(i).padStart(2, '0')}`, [mini(`f${i}`)]]);
+    spec.push(['heavy', [mini('h', 'h'.repeat(35_000))]]);
+    const r = await fanOut(spec, { maxResponseChars: 20_600 });
+    assert.ok((await onWire(r)).length <= 20_600);
+    assert.equal(perVaultCounts(r).slice(0, 49).reduce((s, n) => s + n, 0), 49);
+  });
+
+  test('review 4: the cause of an overshoot is measured on the page actually sent', async () => {
+    const v = await fakeVault('a', [mini('a', 'a'.repeat(2000))], { links: false });
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q', maxResponseChars: 800 });
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'first-file');
+  });
+
   test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {
     const v = await fakeVault('a', []);
     const r = await search(registryOf([v]), { vault: 'a', query: 'q'.repeat(1400), maxResponseChars: 1000 });
