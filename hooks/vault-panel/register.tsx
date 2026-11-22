@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -18,7 +18,7 @@ const TRUTHY = new Set(['true', '1', 'yes', 'on'])
 // The router as /mcp lists it: shipped as a plugin, or declared by hand.
 const SERVERS = ['plugin:obsidian-router:router', 'obsidian-router']
 const ROUTER_TOOL =
-  /^mcp__(plugin_obsidian-router_router|obsidian-router)__(confirm_workspace_binding|set_secondary_vault_mode|set_primary_vault_mode|lock_vault|unlock_vaults|set_auto_enrich_mode)$/
+  /^mcp__(plugin_obsidian-router_router|obsidian-router)__(confirm_workspace_binding|set_secondary_vault_mode|set_primary_vault_mode|set_search_scope_mode|lock_vault|unlock_vaults|set_auto_enrich_mode)$/
 
 const snapshot = atom({ plugin: 'obsidian-router', key: 'snapshot' } as const, null)
 const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
@@ -198,6 +198,11 @@ const MODES: { mode: SecondaryMode; icon: string }[] = [
   { mode: 'writable', icon: '✏️' },
 ]
 const iconOf = (mode: SecondaryMode) => MODES.find(m => m.mode === mode)?.icon ?? '🔒'
+
+// The workspace's search scope (router v0.124.0+, set_search_scope_mode): may
+// an agent search every reachable vault, unbound ones included? One choice,
+// in this order — the most open first, as Roland listed them.
+const SEARCH_SCOPES: SearchScope[] = ['auto', 'ask', 'never']
 // The ground a legend item takes under the pointer, and the tiles' marks or
 // radios of its kind with it (the desktop's hover groups, lit from the
 // legend alone).
@@ -319,6 +324,8 @@ type Binding = {
   alsoPaused?: string[]
   /** The primary's own write tier (router v0.117.0+): absent from an older router. */
   primaryMode?: SecondaryMode
+  /** May an agent search vaults outside the binding? (router v0.124.0+): absent from an older router. */
+  searchScope?: SearchScope
   /** A git worktree with no binding of its own reads its main checkout's (router v0.123.0+). */
   inheritedFrom?: string | null
 }
@@ -416,6 +423,7 @@ const WRITE_TOOLS = [
   'confirm_workspace_binding',
   'set_secondary_vault_mode',
   'set_primary_vault_mode',
+  'set_search_scope_mode',
   'set_auto_enrich_mode',
   'lock_vault',
   'unlock_vaults',
@@ -744,6 +752,9 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     // Only a router that knows the primary's tier reports one: an older one
     // leaves it out, and the panel then tells the rights without offering to set them.
     ...(b?.primaryMode ? { primaryMode: b.primaryMode } : {}),
+    // Same rule for the search scope: an older router leaves it out, and the
+    // panel then does not offer to set it.
+    ...(b && SEARCH_SCOPES.includes(b.searchScope as SearchScope) ? { searchScope: b.searchScope as SearchScope } : {}),
     isLocked: b?.locked ?? false,
     lockedTo: data.lockedTo ?? null,
     autoEnrichMode: data.autoEnrichMode ?? null,
@@ -4668,6 +4679,44 @@ export const register: Register = on => {
                 </Text>
               </Box>,
             ),
+            // Searching vaults outside the binding (router v0.124.0+): one
+            // choice among three, drawn as a list of radios, one per line — the
+            // labels are sentences. Offered only by a router that reports the
+            // scope; the router itself refuses "*" according to it.
+            ...(snap.searchScope
+              ? [
+                  configSection(
+                    'config-search',
+                    t('config.search.title'),
+                    null,
+                    <Box key="config-search-body" flexDirection="column" gap={0}>
+                      {SEARCH_SCOPES.map(scope => (
+                        <Box key={`config-search-${scope}`} flexDirection="row" gap={1} alignItems="flex-start">
+                          <Button
+                            key={`config-search-btn-${scope}`}
+                            label={`${snap.searchScope === scope ? '◉' : '○'} ${t(`config.search.label.${scope}`)}`}
+                            plain
+                            dimColor={snap.searchScope !== scope}
+                            onPress={() =>
+                              scope !== snap.searchScope &&
+                              void act($, {
+                                doing: t('action.search.doing', { mode: t(`config.search.short.${scope}`) }),
+                                done: t('action.search.done', { mode: t(`config.search.short.${scope}`) }),
+                                tool: 'set_search_scope_mode',
+                                args: () => ({ mode: scope }),
+                                shows: now => ({ ...now, searchScope: scope }),
+                              })
+                            }
+                          />
+                        </Box>
+                      ))}
+                      <Text size="caption" dimColor>
+                        {t('config.search.hint')}
+                      </Text>
+                    </Box>,
+                  ),
+                ]
+              : []),
           ]
         : []
       // The primary vault's conventions: installed ones ticked, the others with

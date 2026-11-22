@@ -159,6 +159,17 @@ export function classifyError(err) {
     return KIND_TO_CATEGORY[kind];
   }
 
+  // The multi-vault search scope (helpers/search-scope.mjs) codes its two
+  // refusals rather than leaving them to message matching: "*" in a bound
+  // workspace without the user's yes is a consent gate — retrying the same
+  // call cannot succeed until the user answers — and "@bound" with no binding
+  // is a request that names a scope this workspace does not have.
+  const code = err && typeof err === 'object' ? err.code : undefined;
+  if (code === 'ERR_ALL_VAULTS_NEEDS_CONSENT') return { errorCategory: 'permission', isRetryable: false };
+  if (code === 'ERR_FANOUT_SESSION_LOCKED') return { errorCategory: 'permission', isRetryable: false };
+  if (code === 'ERR_ALL_VAULTS_FORBIDDEN_HERE') return { errorCategory: 'permission', isRetryable: false };
+  if (code === 'ERR_NO_BINDING_FOR_BOUND_SEARCH') return { errorCategory: 'validation', isRetryable: false };
+
   // Internal errors are thrown as a plain Error (no `kind`). Recognize the
   // well-known router messages so they're categorized precisely.
   const msg = message;

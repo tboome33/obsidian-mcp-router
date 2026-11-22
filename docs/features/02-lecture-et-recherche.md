@@ -46,7 +46,7 @@ Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien mod
 
 **Le besoin.** Retrouver une chaîne exacte — un ticker, un nom propre, un bout de commande — quel que soit le fichier où elle se trouve.
 
-**Ce que ça fait.** Recherche par sous-chaîne dans tout le vault et retourne chaque occurrence avec son contexte environnant (longueur réglable). Accepte `vault: "*"` pour chercher dans **tous** les vaults en parallèle.
+**Ce que ça fait.** Recherche par sous-chaîne dans tout le vault et retourne chaque occurrence avec son contexte environnant (longueur réglable). Accepte `vault: "@bound"` pour chercher, en un appel, dans les vaults auxquels le workspace est rattaché, et `vault: "*"` pour chercher dans **tous** les vaults accessibles en parallèle. Dans un workspace rattaché, `"*"` est refusé par défaut (portée de recherche `ask`) tant que l'utilisateur n'a pas dit oui explicitement et que l'appel ne porte pas `confirmAllVaults: true` (l'utilisateur peut aussi l'autoriser sans demande, ou l'interdire) : la recherche large est l'exception, pas le réflexe (détails : [fiche 1](01-routage-multi-vault.md)).
 
 **Comment l'utiliser.**
 
@@ -54,7 +54,9 @@ Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien mod
 
 ```jsonc
 { "vault": "tradingview", "query": "AL2SI", "contextLength": 80 }
-{ "vault": "*", "query": "money management" }
+{ "vault": "@bound", "query": "money management" }
+// Tous les vaults accessibles, par défaut (portée `ask`) après un oui explicite de l'utilisateur dans un workspace rattaché :
+{ "vault": "*", "confirmAllVaults": true, "query": "money management" }
 ```
 
 **À savoir.** C'est une recherche **littérale** : elle trouve ce qui est écrit tel quel. Pour chercher par sens (« mes notes sur la gestion du risque » sans que ces mots exacts apparaissent), utilisez `search_smart` ci-dessous.
@@ -63,7 +65,7 @@ Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien mod
 
 **Le besoin.** Retrouver des notes par leur **sens**, pas par leurs mots : *« mes règles de break-even et de stop suiveur »* doit remonter la bonne note même si elle parle de « sécurisation de position » sans jamais employer ces termes.
 
-**Ce que ça fait.** Interroge les embeddings du plugin Smart Connections et retourne des extraits (chunks) classés par similarité cosinus, avec le fil d'Ariane de chaque extrait (fichier → section). On peut restreindre à certains dossiers (`folders`), en exclure (`excludeFolders`), limiter le nombre de résultats, et faire un fan-out sémantique cross-vault avec `vault: "*"`.
+**Ce que ça fait.** Interroge les embeddings du plugin Smart Connections et retourne des extraits (chunks) classés par similarité cosinus, avec le fil d'Ariane de chaque extrait (fichier → section). On peut restreindre à certains dossiers (`folders`), en exclure (`excludeFolders`), limiter le nombre de résultats, et chercher sémantiquement sur plusieurs vaults avec `vault: "@bound"` (les vaults du rattachement) ou, exceptionnellement et, par défaut (portée `ask`), avec l'accord de l'utilisateur dans un workspace rattaché, `vault: "*"` avec `confirmAllVaults: true`.
 
 **Comment l'utiliser.**
 

@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— référence rapide</span></h1>
-  <div class="meta">v0.123.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 58 outils MCP · 49 skills)<br>
+  <div class="meta">v0.124.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -218,7 +218,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 <h2>Ce que le routeur sait faire <span class="count">— les grandes familles, et pourquoi elles existent</span></h2>
 
 <ul>
-  <li><strong>Un seul serveur pour tous vos vaults.</strong> Chaque outil prend un paramètre <code>vault</code> ; <code>vault: "*"</code> lance une recherche sur tous les vaults à la fois (« fan-out »). Fini un serveur MCP par vault.</li>
+  <li><strong>Un seul serveur pour tous vos vaults.</strong> Chaque outil prend un paramètre <code>vault</code> ; <code>vault: "@bound"</code> lance une recherche sur les vaults auxquels votre workspace est rattaché, en un seul appel ; <code>vault: "*"</code> (tous les vaults accessibles) est l'exception et, dans un workspace rattaché, demande par défaut votre accord explicite (portée de recherche <code>ask</code> ; vous pouvez l'autoriser sans demande, ou l'interdire). Fini un serveur MCP par vault.</li>
   <li><strong>Vaults locaux et distants traités pareil.</strong> Un vault distant, c'est une URL et une clé API dans <code>config.json</code> — Obsidian peut tourner dans un conteneur sur un serveur, sur une autre machine du réseau. Depuis la v0.97.0, un vault distant dont les fichiers sont <em>aussi</em> visibles d'ici (un partage monté) peut le déclarer (<code>localPath</code>), ce qui permet d'installer ses plugins et de lire son cache chaud depuis cette machine.</li>
   <li><strong>Liaison workspace → vault.</strong> Quel vault un dépôt de code ouvre-t-il ? Ce n'est plus son propre <code>.env</code> qui le décide (un dépôt cloné transporterait la décision de quelqu'un d'autre) : c'est une liaison confirmée une fois, sur <em>votre</em> machine, dans <code>config.json</code> (<code>confirm_workspace_binding</code>, ou <code>setup-vault --attach</code>). Le <code>.env</code> d'un projet ne peut que <strong>proposer</strong> ; le briefing de début de session dit à quoi ce workspace est rattaché et comment en changer.</li>
   <li><strong>Mode lock.</strong> Restreint une session à un seul vault (sécurité, concentration) : tout appel vers un autre vault est refusé.</li>
@@ -440,7 +440,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 
 <div class="page-break"></div>
 
-<h2>Les 58 outils MCP <span class="count">— ce que Claude appelle réellement, et à quoi chacun sert</span></h2>
+<h2>Les 59 outils MCP <span class="count">— ce que Claude appelle réellement, et à quoi chacun sert</span></h2>
 
 <p>Vous n'appelez pas ces outils vous-même : les commandes et les skills le font. Cette table sert à comprendre ce qui se passe, et à lire les réponses. Chaque outil accepte <code>vault</code> ; les écritures acceptent <code>ifMatch</code> (voir « Écritures »).</p>
 
@@ -451,7 +451,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>get_file · search · search_smart · get_frontmatter</td>
-    <td><strong>Lectures.</strong> Le fichier complet (renvoie <code>contentSha256</code>, l'empreinte à rejouer en <code>ifMatch</code> pour écrire sans écraser) ; recherche de texte ; recherche par le sens (embeddings Smart Connections, scores cosinus) ; frontmatter typé. <code>vault: "*"</code> = sur tous les vaults. <code>search_smart</code> dit deux choses sur sa propre réponse : <code>freshness</code> signale un résultat dont la page a changé depuis son indexation (<code>changed</code>/<code>touched</code>) ou a disparu (<code>page-missing</code>) — ouvrez la page avant de la citer ; <code>folderExclusion</code> dit ce qui a été laissé de côté (par défaut <code>wiki-meta/Sessions</code>, les journaux chronologiques ; <code>excludeFolders: []</code> les remet).</td>
+    <td><strong>Lectures.</strong> Le fichier complet (renvoie <code>contentSha256</code>, l'empreinte à rejouer en <code>ifMatch</code> pour écrire sans écraser) ; recherche de texte ; recherche par le sens (embeddings Smart Connections, scores cosinus) ; frontmatter typé. <code>vault: "@bound"</code> = sur les vaults rattachés au workspace (<code>"*"</code> = tous les vaults, par défaut avec votre accord dans un workspace rattaché — portée <code>ask</code>, ou autorisé / interdit d'office). <code>search_smart</code> dit deux choses sur sa propre réponse : <code>freshness</code> signale un résultat dont la page a changé depuis son indexation (<code>changed</code>/<code>touched</code>) ou a disparu (<code>page-missing</code>) — ouvrez la page avant de la citer ; <code>folderExclusion</code> dit ce qui a été laissé de côté (par défaut <code>wiki-meta/Sessions</code>, les journaux chronologiques ; <code>excludeFolders: []</code> les remet).</td>
   </tr>
   <tr>
     <td>write_file · append_to_file · patch_file · delete_file · set_frontmatter · merge_frontmatter · move_file</td>
@@ -524,7 +524,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 </table>
 
 <div class="tips">
-<strong>Astuces</strong> · Tapez <code>/obsidian-router:</code> dans Claude Code → complétion automatique · Chaque commande accepte un argument <code>vault</code> (sinon, le vault du workspace) · <code>vault: "*"</code> sur <code>search</code> / <code>search_smart</code> = tous les vaults · Les phrases déclencheuses sont indicatives, Claude reconnaît les variantes · Les résultats d'écriture portent un <code>clickToOpenUrl</code> tout fait — un clic ouvre la note dans Obsidian · <strong>Noms des outils selon l'installation</strong> : mêmes outils, trois préfixes — plugin : <code>mcp__plugin_obsidian-router_router__&lt;tool&gt;</code> · enregistrement manuel : <code>mcp__obsidian-router__&lt;tool&gt;</code> · MCPHub : <code>mcp__&lt;id&gt;__obsidian-router-&lt;vault&gt;-&lt;tool&gt;</code> ; les deux premiers coexistent (outils en double) si l'entrée manuelle est conservée · Doc complète : <code>README.md</code>, <code>docs/features/</code> (13 fiches), <code>docs/auto-enrichment.md</code>, <code>docs/remote-vaults.md</code> dans le dépôt.
+<strong>Astuces</strong> · Tapez <code>/obsidian-router:</code> dans Claude Code → complétion automatique · Chaque commande accepte un argument <code>vault</code> (sinon, le vault du workspace) · <code>vault: "@bound"</code> sur <code>search</code> / <code>search_smart</code> = les vaults rattachés au workspace (<code>"*"</code> = tous les vaults, par défaut seulement avec votre accord dans un workspace rattaché — portée de recherche <code>ask</code>) · Les phrases déclencheuses sont indicatives, Claude reconnaît les variantes · Les résultats d'écriture portent un <code>clickToOpenUrl</code> tout fait — un clic ouvre la note dans Obsidian · <strong>Noms des outils selon l'installation</strong> : mêmes outils, trois préfixes — plugin : <code>mcp__plugin_obsidian-router_router__&lt;tool&gt;</code> · enregistrement manuel : <code>mcp__obsidian-router__&lt;tool&gt;</code> · MCPHub : <code>mcp__&lt;id&gt;__obsidian-router-&lt;vault&gt;-&lt;tool&gt;</code> ; les deux premiers coexistent (outils en double) si l'entrée manuelle est conservée · Doc complète : <code>README.md</code>, <code>docs/features/</code> (13 fiches), <code>docs/auto-enrichment.md</code>, <code>docs/remote-vaults.md</code> dans le dépôt.
 </div>
 
 </body>

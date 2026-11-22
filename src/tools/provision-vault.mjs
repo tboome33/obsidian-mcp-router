@@ -80,6 +80,10 @@ export async function provisionVaultTool(registry, args = {}, _deps = {}) {
   if (srcErr) throw new Error(`Refused: ${srcErr.message}`);
   const collision = warn('slug-collision');
   if (collision) throw new Error(`Refused: ${collision.message}`);
+  // "*" / "@bound" are the search tools' selectors — never a vault name. The
+  // plan only warns; the mutating run is where the warning must stop.
+  const reserved = warn('reserved-name');
+  if (reserved) throw new Error(`Refused: ${reserved.message}`);
 
   // C3 sealed preview: if the caller approved a plan_vault preview, refuse to
   // provision when the freshly-recomputed plan no longer matches — BEFORE the

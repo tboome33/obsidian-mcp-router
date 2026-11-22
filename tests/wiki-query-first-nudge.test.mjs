@@ -408,6 +408,212 @@ describe('wiki-query-first-nudge — workspace-bound mode (v0.11.6)', () => {
     assert.match(ctx, /vault:/);
   });
 
+  /**
+   * A binding with registered secondaries `sec-ref` and `sleeping-ref` (the
+   * latter paused), plus whatever `extra` adds to the binding entry.
+   */
+  function bindWithSecondaries(extra = {}, { registerSecondaries = true } = {}) {
+    const { codeWorkspace, linkedVault, slug, configPath } = workspaceTestState;
+    const portRegistry = { [linkedVault]: 28100 };
+    if (registerSecondaries) {
+      for (const [n, port] of [['sec-ref', 28101], ['sleeping-ref', 28102]]) {
+        const dir = path.join(path.dirname(linkedVault), n);
+        fs.mkdirSync(dir, { recursive: true });
+        portRegistry[dir] = port;
+      }
+    }
+    fs.writeFileSync(configPath, JSON.stringify({
+      portRegistry,
+      workspaceBindings: {
+        [canonicalWorkspaceKey(codeWorkspace)]: { vault: slug, also: ['sec-ref', 'sleeping-ref'], alsoPaused: ['sleeping-ref'], ...extra },
+      },
+    }));
+  }
+
+  const ask = () => {
+    const { codeWorkspace, configPath } = workspaceTestState;
+    const r = runHook({
+      prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+      cwd: codeWorkspace,
+      env: { OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_LOCKED: '' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.parsed?.hookSpecificOutput?.additionalContext || '';
+  };
+
+  test('search scope (2026-11-22): secondaries → one "@bound" call naming the ACTIVE ones; "*" is never the reflex', () => {
+    bindWithSecondaries();
+    try {
+      const ctx = ask();
+      assert.match(ctx, /search_smart\(\{ vault: "@bound"/);
+      assert.match(ctx, /"sec-ref"/);
+      assert.doesNotMatch(ctx, /sleeping-ref/, 'a paused secondary is named as if it would be searched');
+      assert.match(ctx, /Never use vault: "\*"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope: a secondary this config does not have is not advertised — no "@bound" for it', () => {
+    bindWithSecondaries({}, { registerSecondaries: false });
+    try {
+      const ctx = ask();
+      assert.doesNotMatch(ctx, /"@bound"/);
+      assert.doesNotMatch(ctx, /sec-ref/);
+      assert.match(ctx, /Never use vault: "\*"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope: a LOCKED binding gets the primary alone — the router refuses every fan-out there', () => {
+    const { slug } = workspaceTestState;
+    bindWithSecondaries({ locked: true });
+    try {
+      const ctx = ask();
+      assert.doesNotMatch(ctx, /"@bound"/);
+      assert.match(ctx, new RegExp(`search_smart\\(\\{ vault: "${slug.replace(/[-.]/g, '\\$&')}"`));
+      assert.match(ctx, /locked/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope: a HOST lock to a secondary → advise THAT vault, not the primary nor "@bound"', () => {
+    const { codeWorkspace, configPath, slug } = workspaceTestState;
+    bindWithSecondaries();
+    try {
+      const r = runHook({
+        prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+        cwd: codeWorkspace,
+        env: { OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_LOCKED: 'sec-ref' },
+      });
+      const ctx = r.parsed?.hookSpecificOutput?.additionalContext || '';
+      assert.match(ctx, /search_smart\(\{ vault: "sec-ref"/);
+      assert.doesNotMatch(ctx, /"@bound"/);
+      assert.doesNotMatch(ctx, new RegExp(`search_smart\\(\\{ vault: "${slug.replace(/[-.]/g, '\\$&')}"`));
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope: a LOCKED binding wins over a host lock, like in the router', () => {
+    const { codeWorkspace, configPath, slug } = workspaceTestState;
+    bindWithSecondaries({ locked: true });
+    try {
+      const r = runHook({
+        prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+        cwd: codeWorkspace,
+        env: { OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_LOCKED: 'sec-ref' },
+      });
+      const ctx = r.parsed?.hookSpecificOutput?.additionalContext || '';
+      assert.match(ctx, new RegExp(`search_smart\\(\\{ vault: "${slug.replace(/[-.]/g, '\\$&')}"`));
+      assert.doesNotMatch(ctx, /search_smart\(\{ vault: "sec-ref"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope mode: the nudge follows the user\'s choice — "auto" allows "*", "never" forbids it', () => {
+    for (const [scope, re, not] of [
+      ['auto', /allowed here without asking/, /Never use vault: "\*"/],
+      ['never', /FORBIDDEN here/, /allowed here without asking/],
+      ['ask', /Never use vault: "\*" \(every vault\) as a reflex/, /FORBIDDEN here/],
+    ]) {
+      bindWithSecondaries({ searchScope: scope });
+      try {
+        const ctx = ask();
+        assert.match(ctx, re, scope);
+        assert.doesNotMatch(ctx, not, scope);
+      } finally {
+        unbindWorkspace();
+      }
+    }
+  });
+
+  test('search scope: a host lock naming a PAUSED secondary is ignored, as the router discards it', () => {
+    const { codeWorkspace, configPath } = workspaceTestState;
+    bindWithSecondaries();
+    try {
+      const r = runHook({
+        prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+        cwd: codeWorkspace,
+        env: { OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_LOCKED: 'sleeping-ref' },
+      });
+      const ctx = r.parsed?.hookSpecificOutput?.additionalContext || '';
+      assert.doesNotMatch(ctx, /sleeping-ref/);
+      assert.match(ctx, /search_smart\(\{ vault: "@bound"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('search scope: a host lock OUTSIDE the binding — ignored when unreachable, a stated dead end under "never"', () => {
+    const { codeWorkspace, linkedVault, slug, configPath } = workspaceTestState;
+    const outside = path.join(path.dirname(linkedVault), 'outside-ref');
+    fs.mkdirSync(outside, { recursive: true });
+    const write = (extra) => fs.writeFileSync(configPath, JSON.stringify({
+      portRegistry: { [linkedVault]: 28100, [outside]: 28103 },
+      workspaceBindings: { [canonicalWorkspaceKey(codeWorkspace)]: { vault: slug, also: [], ...extra.binding } },
+      ...extra.cfg,
+    }));
+    const run = () => {
+      const r = runHook({
+        prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+        cwd: codeWorkspace,
+        env: { OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_LOCKED: 'outside-ref' },
+      });
+      return r.parsed?.hookSpecificOutput?.additionalContext || '';
+    };
+    try {
+      // vaultReach "declared", not open: the router discards the lock.
+      write({ cfg: { vaultReach: 'declared', openVaults: [] }, binding: {} });
+      assert.doesNotMatch(run(), /outside-ref/);
+      // Reachable, under "never": no search is possible — said, not advised.
+      write({ cfg: {}, binding: { searchScope: 'never' } });
+      const ctx = run();
+      assert.match(ctx, /No vault search is possible here/);
+      assert.doesNotMatch(ctx, /search_smart\(\{ vault: "outside-ref"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
+  test('valid JSON with a non-string cwd → never a crash', () => {
+    const r = spawnSync(process.execPath, [HOOK_PATH], {
+      input: JSON.stringify({ prompt: 'Comment fonctionne le système de plugins de cette plateforme ?', cwd: 42 }),
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+  });
+
+  test('valid JSON that is not an object on stdin → silent, never a crash', () => {
+    for (const raw of ['null', '42', '[]', '"text"']) {
+      const r = spawnSync(process.execPath, [HOOK_PATH], { input: raw, encoding: 'utf8', timeout: 10000 });
+      assert.equal(r.status, 0, `${raw}: ${r.stderr}`);
+      assert.equal(r.stdout.trim(), '', raw);
+    }
+  });
+
+  test('search scope: no secondary → search the primary by name, and still never "*" as a reflex', () => {
+    const { codeWorkspace, slug, configPath } = workspaceTestState;
+    bindWorkspace(slug);
+    try {
+      const r = runHook({
+        prompt: 'Comment fonctionne le système de plugins de cette plateforme ?',
+        cwd: codeWorkspace,
+        env: { OBSIDIAN_ROUTER_CONFIG: configPath },
+      });
+      const ctx = r.parsed?.hookSpecificOutput?.additionalContext || '';
+      assert.match(ctx, new RegExp(`search_smart\\(\\{ vault: "${slug.replace(/[-.]/g, '\\$&')}"`));
+      assert.doesNotMatch(ctx, /"@bound"/);
+      assert.match(ctx, /Never use vault: "\*"/);
+    } finally {
+      unbindWorkspace();
+    }
+  });
+
   test('silent when .env links to a slug not in portRegistry', () => {
     const { codeWorkspace, configPath } = workspaceTestState;
     unbindWorkspace();

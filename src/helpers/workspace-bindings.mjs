@@ -187,6 +187,31 @@ export function normalizePrimaryTier(value, primary) {
   return { primaryTier: { vault: primary, mode: 'locked' } };
 }
 
+/**
+ * The workspace's SEARCH SCOPE — may an agent search every reachable vault
+ * (`search`/`search_smart` with `vault: "*"`) from here? Asked for by Roland
+ * on 2026-11-22, as a choice in the vault panel:
+ *
+ *   - `auto`  — yes, without asking (no `confirmAllVaults` needed);
+ *   - `ask`   — only after the user said yes (`confirmAllVaults: true`) — the
+ *               DEFAULT, never written down;
+ *   - `never` — no, whatever the call carries; only the user changes it.
+ *
+ * Present only when the stored entry carries the field. A value that IS there
+ * but cannot be read (a hand edit) fails closed, to `never`, as an unreadable
+ * primary tier fails to `locked`.
+ */
+export const SEARCH_SCOPE_MODES = Object.freeze(['auto', 'ask', 'never']);
+
+export function normalizeSearchScope(value) {
+  if (value === undefined) return {};
+  // "ask" is KEPT in the reading (a writer that sets it must override a
+  // stored "auto" carried through as an unknown field); `withBinding` then
+  // drops it from the stored entry, since it is the default.
+  if (SEARCH_SCOPE_MODES.includes(value)) return { searchScope: value };
+  return { searchScope: 'never' };
+}
+
 export function normalizeBinding(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const vault = raw.vault;
@@ -236,6 +261,9 @@ export function normalizeBinding(raw) {
   // carries one, so a binding that never qualified its primary reads exactly
   // as before — read-write, the decision's default.
   const primaryTier = normalizePrimaryTier(raw.primaryTier, vault);
+  // THE SEARCH SCOPE (2026-11-22): present only when stored and not the
+  // default, so a binding that never set it reads exactly as before.
+  const searchScope = normalizeSearchScope(raw.searchScope);
 
   return {
     vault,
@@ -247,6 +275,7 @@ export function normalizeBinding(raw) {
     alsoWritable,
     ...paused,
     ...primaryTier,
+    ...searchScope,
   };
 }
 
@@ -1492,6 +1521,14 @@ export function withBinding(config, cwd, binding) {
     const kept = normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier;
     if (kept && kept.mode !== 'writable') entry.primaryTier = kept;
     else delete entry.primaryTier;
+  }
+  // THE SEARCH SCOPE, same rule: carried through by every writer that does
+  // not name it, "ask" (the default) never written down, an unreadable value
+  // kept as the "never" it reads as.
+  if (Object.prototype.hasOwnProperty.call(entry, 'searchScope')) {
+    const kept = normalizeSearchScope(entry.searchScope).searchScope;
+    if (kept && kept !== 'ask') entry.searchScope = kept;
+    else delete entry.searchScope;
   }
   all[key] = entry;
   // WRITING THE SAME BINDING BACK CHANGES NOTHING, and returning the input

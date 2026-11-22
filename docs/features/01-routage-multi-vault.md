@@ -14,25 +14,46 @@ C'est la raison d'être du projet : au lieu d'enregistrer un serveur MCP par vau
 
 **À savoir.** Chaque vault cible doit avoir le plugin **Local REST API** installé et activé. C'est le seul prérequis universel ; les autres plugins (bridge, Smart Connections, Templater) ne servent qu'à des features précises, indiquées fiche par fiche.
 
-## Le paramètre `vault` et le fan-out cross-vault (`vault: "*"`)
+## Le paramètre `vault` et la recherche sur plusieurs vaults (`"@bound"` et `"*"`)
 
-**Le besoin.** Parfois on sait exactement dans quel vault chercher ; parfois on veut demander « où ai-je noté ça ? » sans se souvenir du vault.
+**Le besoin.** Parfois on sait exactement dans quel vault chercher ; parfois on veut demander « où ai-je noté ça ? » sans se souvenir du vault. Mais chercher partout n'est pas gratuit : le 22 novembre 2026, dans un workspace rattaché à un vault principal et à un seul secondaire, un agent a lancé `search` avec `"*"` et a balayé treize vaults, dont des vaults sans rapport avec la question, puis a signalé un vault fermé et sans intérêt comme « non vérifié ». La règle retenue : dans un workspace rattaché, on cherche dans les vaults du rattachement ; chercher dans tous les vaults reste l'exception et demande, par défaut, l'accord explicite de l'utilisateur (c'est la portée de recherche `ask` ; vous pouvez l'autoriser sans demande, ou l'interdire, voir « Votre choix, workspace par workspace » plus bas).
 
-**Ce que ça fait.** Tout outil accepte `vault: "<nom>"` pour cibler un vault précis, ou omet le paramètre pour utiliser le vault par défaut. Les outils de recherche (`search`, `search_smart`) acceptent en plus `vault: "*"` : le router interroge alors **tous** les vaults en parallèle et agrège les résultats.
+**Ce que ça fait.** Tout outil accepte `vault: "<nom>"` pour cibler un vault précis, ou omet le paramètre pour utiliser le vault par défaut. Les outils de recherche (`search`, `search_smart`) acceptent en plus deux valeurs spéciales (aucun autre outil ne les accepte) :
+
+- **`"@bound"`** interroge, en un seul appel, le vault principal **et** les secondaires auxquels le workspace courant est rattaché. Un secondaire en pause est laissé de côté, de même qu'un secondaire que la session n'a pas chargé ou dont elle n'a pas la clé d'API. Chaque vault écarté est nommé dans `skipped`, avec sa raison (`paused`, `not-loaded`, `missing-api-key` ou `unreachable`) ; un vault rattaché qui a été interrogé sans répondre figure dans `unanswered`. Quand l'un de ces cas se présente, `coverageWarning` commence par « INCOMPLETE » : les résultats ne disent alors rien du contenu de ces vaults, et l'assistant doit le dire à l'utilisateur. La réponse porte aussi `scope: "bound"`, `boundVaults` et `searched`. Dans un workspace **sans** rattachement, `"@bound"` n'a pas de sens et est refusé (erreur de validation).
+- **`"*"`** interroge **tous** les vaults que la session peut atteindre (la portée `vaultReach` / `openVaults` continue de s'appliquer). Dans un workspace **sans** rattachement, rien n'a changé : pas de refus, pas de champ supplémentaire dans la réponse. Dans un workspace **rattaché**, `"*"` est refusé par défaut (portée de recherche `ask`, catégorie d'erreur `permission`) tant que l'appel ne porte pas `confirmAllVaults: true`. L'assistant ne doit mettre ce drapeau qu'après avoir demandé à l'utilisateur « Voulez-vous que je cherche dans tous les vaults déclarés et accessibles ? » et obtenu un oui explicite. Le message de refus nomme les vaults rattachés, donne l'appel `"@bound"` à faire à la place et rappelle la question à poser. Une fois la recherche acceptée, la réponse ajoute `scope: "all"`, `boundVaults`, `unanswered` (les vaults rattachés qui n'ont pas répondu : un vrai trou, signalé par `coverageWarning`) et `unansweredOutsideBinding` accompagné d'un `coverageNote` : un vault hors rattachement qui n'a pas répondu n'est **pas** un trou dans la réponse, puisqu'il n'était cherché que parce que l'utilisateur avait demandé « tous ».
 
 **Comment l'utiliser.**
 
-> « cherche "money management" dans tous mes vaults »
+> « cherche "money management" dans les vaults du projet » (l'assistant utilise `"@bound"` ; sans précision, une recherche vise le vault par défaut) — ou « cherche dans tous mes vaults » (c'est vous qui le demandez : votre demande vaut accord, et l'assistant passe `confirmAllVaults: true` ; sauf si vous avez interdit ces recherches, voir plus bas). S'il pense de lui-même qu'une recherche plus large aiderait, il doit d'abord vous poser la question.
 
 ```jsonc
-// search — fan-out sur tous les vaults :
-{ "vault": "*", "query": "money management" }
+// search — les vaults rattachés au workspace, en un appel :
+{ "vault": "@bound", "query": "money management" }
 
-// search_smart — fan-out sémantique :
-{ "vault": "*", "query": "qu'est-ce que j'ai appris cette semaine ?" }
+// search_smart — idem, en sémantique :
+{ "vault": "@bound", "query": "qu'est-ce que j'ai appris cette semaine ?" }
+
+// Tous les vaults accessibles — par défaut (portée `ask`), seulement après un « oui »
+// explicite de l'utilisateur quand le workspace est rattaché :
+{ "vault": "*", "confirmAllVaults": true, "query": "money management" }
 ```
 
-**À savoir.** Le fan-out est refusé quand le router est verrouillé sur un vault (voir [lock mode, fiche 11](11-securite-et-isolation.md)).
+**À savoir.** Comme la portée et les niveaux d'écriture, ce garde-fou est une **hygiène contre l'inadvertance**, pas un contrôle d'accès : le drapeau est posé par le modèle sur la foi d'une conversation, et rien ne vérifie que l'utilisateur a réellement dit oui. Il sert à faire de la recherche élargie un acte délibéré. Le fan-out (`"*"` comme `"@bound"`) est refusé quand le router est verrouillé sur un vault (voir [lock mode, fiche 11](11-securite-et-isolation.md)).
+
+**Votre choix, workspace par workspace.** Le comportement de `"*"` dans un workspace rattaché est un réglage, la *portée de recherche*, que vous choisissez dans l'onglet Configuration du panneau des vaults, section « Recherche hors des vaults liés ». Trois choix, un seul actif :
+
+- « Autoriser la recherche automatique dans tous les vaults accessibles, même non liés au workspace » (`auto`) : l'assistant peut utiliser `"*"` sans vous demander ;
+- « Autoriser la recherche sur demande dans tous les vaults accessibles, même non liés au workspace » (`ask`, **le défaut**) : le fonctionnement décrit plus haut, avec votre accord à chaque fois ;
+- « Ne jamais autoriser de recherches dans des vaults non liés au workspace » (`never`) : `"*"` est refusé, même avec `confirmAllVaults`, même si vous le demandez dans la conversation ; une recherche qui nomme un vault hors du rattachement (par exemple `vault: "tribu"`) est refusée aussi ; seul le panneau le change.
+
+La recherche dans les vaults liés (`"@bound"`) n'est pas concernée par ce choix (seul un verrouillage de session la refuse). Le choix est gardé dans votre propre configuration du router, sur le rattachement du workspace (`searchScope`), et l'outil derrière le panneau s'appelle `set_search_scope_mode`. Comme les paliers d'écriture, c'est une protection contre l'inadvertance : l'assistant pourrait techniquement appeler cet outil lui-même, et sa description lui interdit de le faire de sa propre initiative. En mode automatique de Claude Code, le panneau a besoin de la règle de permission `mcp__plugin_obsidian-router_router__set_search_scope_mode` dans `~/.claude/settings.json`.
+
+**Quel rattachement compte.** Celui du dossier dans lequel **le processus du router** s'exécute. Pour une session Claude Code locale, c'est le dossier du projet : la règle s'applique comme décrit. Pour un router servi en HTTP (`serve-http`, MCPHub), c'est le dossier du serveur, pas celui du client : si ce dossier n'est rattaché à rien, `"*"` y reste libre et `"@bound"` y est refusé, quel que soit le projet dans lequel travaille la personne qui l'appelle.
+
+**Deux noms réservés.** Parce que `search` et `search_smart` lisent `"*"` et `"@bound"` comme des sélecteurs, un vault enregistré sous l'un de ces noms ne pourrait pas être cherché par son nom ; `register_remote_vault`, `provision_vault` et `setup-vault.mjs` refusent donc les deux. Seule une édition à la main de `config.json`, ou une variable d'environnement `VAULT_*`, peut encore enregistrer un vault sous l'un de ces noms ; rien ne le refuse au chargement.
+
+**Quand la liaison change en cours de session.** La règle lit la liaison que le router a **chargée**. Si une autre session lie ce workspace ou met un secondaire en pause, celle-ci le voit quand sa configuration se recharge — automatiquement par défaut, jamais avec `--no-watch`. C'est la même règle que pour la portée et les paliers d'écriture.
 
 ## Résolution du vault par défaut
 

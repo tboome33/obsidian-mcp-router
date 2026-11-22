@@ -10,6 +10,104 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
+
+### Search scope — `vault: "@bound"`, and `vault: "*"` needs the user's yes in a bound workspace (by default)
+
+Asked by Roland on 2026-11-22, after an agent in a workspace bound to `nasqnap` (primary) + `DEDIBOX`
+called `search` with `vault: "*"` twice: the fan-out scanned the thirteen vaults the session could
+reach (`openVaults` had grown to twelve), most of them unrelated, and reported a closed, nearly empty
+vault as "not verified". The tool descriptions presented `"*"` as an ordinary option.
+
+- **New: `vault: "@bound"`** on `search` and `search_smart` — the primary and the secondaries of this
+  workspace's binding, in one call. Paused secondaries are left out, as are secondaries this session
+  has not loaded or holds no key for; each is named in `skipped` with its reason. A bound vault that
+  was queried and did not answer is in `unanswered`, and `coverageWarning` says the answer is
+  incomplete. `vaultReach`'s `openVaults` are NOT part of it: they are reachable, not bound.
+- **Breaking, for bound workspaces only: `vault: "*"` is refused by default (search scope `ask`;
+  the user can allow it without asking — `auto` — or forbid it — `never`, see below)** unless the call carries
+  `confirmAllVaults: true`, which the agent may set only after asking the user *"Do you want me to
+  search all declared and reachable vaults?"* and getting an explicit yes. The refusal (category
+  `permission`) says why, names the bound vaults, gives the `"@bound"` call and the question. The
+  consent is per call, like `confirmSecondaryWrite`. An accepted `"*"` reports vaults outside the
+  binding that did not answer apart (`unansweredOutsideBinding` + `coverageNote`: NOT a gap), and
+  bound ones that were left out (`skipped`) or did not answer (`unanswered`) as a gap. The refusal
+  puts its instructions first and caps the list of names, so a long binding cannot push them past
+  the error channel's length limit.
+- **`"*"` and `"@bound"` are selectors for the two search tools only.** Every other tool reads
+  `vault` as a name, as before. A multi-vault search never starts the first-contact maintenance pass
+  (it names no one vault — before this change `"*"` simply failed to resolve there), so a refused
+  call reaches no vault at all. `register_remote_vault` refuses both spellings as vault names.
+- The scope report reads failures from the operation, named after the vault the router queried —
+  never from the payload, which keeps its exact wire shape (an unbound `"*"` does not change by a
+  byte). An answer that is not one also counts: an `error` key, even empty; a plain-search HTTP 200
+  that is not a list of matches; a rejection with no message. On `search_smart`, a bound vault left
+  out of a scoped search makes `moreCandidates` "unknown" rather than `false`.
+- **Lock refusal reworded, remedy first**: `Cannot fan-out "<value>": this session is locked to one
+  vault — omit vault to search it, or call unlock_vaults first. Locked to vault "<X>".` (it used to
+  start with the vault name, which a very long name could push past the error channel's cut).
+- **Reserved names everywhere a vault is named**: `register_remote_vault`, `provision_vault`,
+  `setup-vault.mjs` (bootstrap, `--from-skeleton`, `--init-reference` and `--pin-target`; refused
+  before the config is loaded or any directory created), the provisioning plan (a `reserved-name`
+  warning) and the remote-config builder. The lock refusal keeps its `permission` category through
+  a stable code. A `search_smart` tier that answers without a list of results counts as a vault
+  that did not answer, in a scoped search only (the mark is invisible on the wire). The failure
+  accounting never runs for an unbound `"*"`, and can no longer throw on an odd error body.
+- **The search scope is the user's choice, per workspace** (asked by Roland the same day). New tool
+  `set_search_scope_mode({ mode })`, recorded on the binding as `searchScope` (like `primaryTier`:
+  carried through by every writer that does not name it, the default never written down, an
+  unreadable value read as `never`), reported by `list_vaults` as `workspaceBinding.searchScope`:
+  `ask` (the default — `"*"` needs `confirmAllVaults`), `auto` (`"*"` passes without asking),
+  `never` (`"*"` refused even with `confirmAllVaults`, and so is a search that NAMES a vault outside
+  the binding — "never search vaults not bound to the workspace", search tools only; refusal
+  category `permission`, raised before the vault is contacted, warm-up and maintenance included).
+  `"@bound"` is not affected (a locked session still refuses it). The tool refuses when another
+  session re-bound the workspace since this one started, so the panel does not tick a choice this
+  session does not apply (subject to the reload race stated below). **The vault panel's Configuration tab** offers it as three choices, one per line,
+  the one in force ticked — "Recherche hors des vaults liés", only with a router that reports the
+  scope. The `INVESTIGATION_REFLEX` nudge says what the chosen scope allows. **In Claude Code's auto
+  mode, the panel needs one more permission rule**:
+  `mcp__plugin_obsidian-router_router__set_search_scope_mode`.
+- **Known limits of the scope setting's helpers.** The `INVESTIGATION_REFLEX` nudge cannot see a
+  lock taken at runtime with `lock_vault`, nor a binding whose primary is disabled (it may then
+  speak of the host's default vault, of the current folder's own catalogue, or say nothing); the
+  router's refusal says what to do. On a gated deployment the
+  panel still offers the three choices, and `set_search_scope_mode` refuses the press. Under a host
+  lock on a secondary, the nudge's first step still names the primary's catalogue.
+- **A pre-existing race, now also on the search scope** (found by the review, not introduced here):
+  a config reload that started before a binding setter (`set_primary_vault_mode`,
+  `set_secondary_vault_mode`, `set_search_scope_mode`) can finish after it and reinstall the older
+  binding in the running session, until the next reload. It concerns every binding field alike and
+  is left for a change of its own.
+- **Known limits, stated rather than hidden.** The scope reads the binding the router has LOADED:
+  a binding or a pause changed by another session reaches this one when its config reloads (on by
+  default, off with `--no-watch`) — the same rule as reachability and the write tiers. A vault
+  registered under a reserved name by a hand edit of `config.json` or a `VAULT_*` environment
+  variable cannot be searched by name; nothing refuses it at load.
+- **Unchanged without a binding**: `"*"` is not refused and its response gains no field. `"@bound"`
+  is refused there (category `validation`), pointing at the alternatives. A locked session refuses
+  both values.
+- **One decision, four readers**: `helpers/search-scope.mjs` is called by both tools and by the
+  click-to-open prefix warm-up, so a refused `"*"` no longer warms the links of vaults it will not
+  search.
+- **Texts the agent reads**: both tools' descriptions, the `INVESTIGATION_REFLEX` nudge (which now
+  proposes `"@bound"` and names the active secondaries when there are any, and says `"*"` is never
+  the reflex), the `read-search` / `read-search-smart` skills (`--all` from the user is the yes;
+  `--bound` maps to `"@bound"`), and the `wiki-query-first` convention snippet. **Vaults that carry
+  the `wiki-query-first` convention will now report it as drifted** until it is reinstalled
+  (`install_conventions`), once this version is installed.
+- Like reachability and the write tiers, this is hygiene against inadvertence, not access control:
+  nothing can verify that the user really said yes.
+- Tests: `tests/search-scope.test.mjs` (new, 73 — the pure scope decision, the tool, and the real
+  router against fake vaults that count every request, a vault registered as `*` and one as `@bound`
+  among them); `tests/wiki-query-first-nudge.test.mjs` and `tests/vault-panel.test.tsx` (157 as the
+  runner counts them) extended. The full suite: 8433/8448 pass, 13 skipped, 2 failing for this
+  machine only (both read the 20 git worktrees open under `.claude/worktrees/`; one passes 12/12 on
+  a copy without them). Mutations: 74, one rule at a time on a private copy (71 router, 3 panel),
+  each killed as declared, every file restored by hash. Reviewed adversarially by Codex
+  (`gpt-6.2-astra`, default model), eight rounds — the eighth on the seventh's repairs: "No blocker
+  remains"; its three minor findings fixed.
+
 ## [0.123.0] — 2026-11-20 — a git worktree inherits its main checkout's vault binding
 
 Asked by Roland on 2026-11-20, after a DEDIBOX worktree (`<repo>\.claude\worktrees\<name>`) was found
