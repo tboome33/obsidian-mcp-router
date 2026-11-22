@@ -9,21 +9,23 @@
  * every word of the query ("en", "3"…) in every note it finds. Keeping one
  * position per note would have weighed 1 547 bytes.
  *
- * WHAT. Below the budget a response is returned UNTOUCHED, byte for byte.
- * Above it, two cuts, in this order:
- *   1. each note keeps its first `maxMatchesPerFile` match positions, and says
- *      how many more it has (`matchesOmitted`);
- *   2. if that is still too large, notes are admitted by rank, one rank at a
- *      time across the vaults (rank 1 of every vault, then rank 2…), so a
- *      fan-out shares the budget instead of the first vault taking it all.
- *      A vault stops at its first note that does not fit, so what it shows is
- *      always a contiguous run and the rest is asked for with one offset.
+ * THIS MODULE IS THE CUT ONLY. Whether to cut is decided by the caller on the
+ * MEASURED wire size of the finished response (links and envelope included),
+ * never on this module's estimate — the estimate once admitted 55 files for
+ * 39 325 estimated characters that serialised to 61 551 (Codex, review 1).
+ * The estimate only ranks and packs; the caller re-cuts until the real size
+ * fits.
  *
- * NOTHING IS CUT SILENTLY: every cut vault carries `truncated` with the exact
- * arguments that fetch the rest, and the response carries `budget`, with the
- * counts and a note. Text is never shortened: a match's `context` is the note's
- * own text and is either sent whole or not at all. Entries that are not a list
- * of matches (a vault's error) are never touched — errors stay visible.
+ * The cut, in this order:
+ *   1. each file keeps its first `maxMatchesPerFile` match positions and says
+ *      how many more it has (`matchesOmitted`);
+ *   2. files are admitted by rank, ONE RANK AT A TIME ACROSS THE VAULTS, so a
+ *      fan-out shares the budget instead of the first vault taking it all. A
+ *      vault stops at its first file that does not fit, so what it shows is a
+ *      contiguous run and the rest is one offset away.
+ *
+ * Never cut: a match object (sent whole or not at all — no `context` is ever
+ * sliced), and any entry that is not a list of matches (a vault's error).
  */
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
@@ -31,7 +33,7 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
 
 /** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
 const INDENT_PER_LINE = 8;
-/** Room for the file's click-to-open link, added after the budget ran. */
+/** Room for the file's click-to-open link — the caller's measurement corrects it. */
 const LINK_ALLOWANCE = 250;
 
 /** The estimated weight of one file entry once on the wire. */
@@ -43,31 +45,56 @@ export function fileCost(file) {
   return text.length + lines * INDENT_PER_LINE + LINK_ALLOWANCE;
 }
 
-function isBudgetable(entry) {
+export function isBudgetable(entry) {
   return !!entry && typeof entry === 'object' && Array.isArray(entry.matches);
 }
 
-/** A non-negative integer, or the fallback. `0` means "no limit" for the two caps. */
-function wholeOr(value, fallback) {
-  return Number.isInteger(value) && value >= 0 ? value : fallback;
-}
+const KNOBS = ['maxResponseChars', 'maxMatchesPerFile', 'fileOffset'];
 
 /**
- * Validate and default the three caller-facing knobs. Throws on a value that
- * is present but not a non-negative integer, so a typo is never read as "no
- * limit".
+ * Why these arguments must be refused, or null. Pure and synchronous, so the
+ * dispatcher can ask it BEFORE anything contacts a vault (the click-to-open
+ * warm-up, the first-contact maintenance — Codex, review 1).
+ *
+ * @param {object} args the `search` arguments
+ * @param {(v: unknown) => boolean} isSelector "*" / "@bound"
+ * @returns {Error|null}
  */
-export function resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, fileOffset } = {}) {
-  for (const [name, v] of [['maxResponseChars', maxResponseChars], ['maxMatchesPerFile', maxMatchesPerFile], ['fileOffset', fileOffset]]) {
+export function searchBudgetRefusal(args, isSelector) {
+  for (const name of KNOBS) {
+    const v = args?.[name];
     if (v !== undefined && !(Number.isInteger(v) && v >= 0)) {
-      throw new Error(`search: ${name} must be a whole number >= 0 (got ${JSON.stringify(v) ?? String(v)}).`);
+      let shown;
+      try { shown = JSON.stringify(v) ?? String(v); } catch { shown = '(unprintable)'; }
+      const err = new Error(`search: ${name} must be a whole number >= 0 (got ${shown}).`);
+      err.code = 'ERR_SEARCH_BAD_ARGUMENT';
+      return err;
     }
   }
+  if (args?.fileOffset > 0 && isSelector(args?.vault)) {
+    const err = new Error('search: fileOffset applies to one vault. Name the vault — a multi-vault answer gives, '
+      + 'for each cut vault, the arguments of the next call in truncated.continueWith.');
+    err.code = 'ERR_SEARCH_BAD_ARGUMENT';
+    return err;
+  }
+  return null;
+}
+
+/** The three knobs with their defaults. Call `searchBudgetRefusal` first. */
+export function resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, fileOffset } = {}) {
+  const refusal = searchBudgetRefusal({ maxResponseChars, maxMatchesPerFile, fileOffset }, () => false);
+  if (refusal) throw refusal;
   return {
-    maxResponseChars: wholeOr(maxResponseChars, DEFAULT_MAX_RESPONSE_CHARS),
-    maxMatchesPerFile: wholeOr(maxMatchesPerFile, DEFAULT_MAX_MATCHES_PER_FILE),
-    fileOffset: wholeOr(fileOffset, 0),
+    maxResponseChars: maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS,
+    maxMatchesPerFile: maxMatchesPerFile ?? DEFAULT_MAX_MATCHES_PER_FILE,
+    fileOffset: fileOffset ?? 0,
   };
+}
+
+/** Each budgetable entry's files from `fileOffset` on (the page asked for). */
+export function sliceFromOffset(entries, fileOffset) {
+  if (!fileOffset) return entries;
+  return entries.map((e) => (isBudgetable(e) ? { ...e, matches: e.matches.slice(fileOffset) } : e));
 }
 
 function capPositions(file, max) {
@@ -79,38 +106,30 @@ function capPositions(file, max) {
 }
 
 /**
- * Apply the budget to a list of entries `{ vault?, matches: [...] }` (one per
- * vault; a single-vault search passes one entry).
+ * Cut a list of entries `{ vault?, matches: [...] }` (already sliced to the
+ * page asked for) to an ESTIMATED `target` characters.
  *
  * @param {object[]} entries
- * @param {{ maxResponseChars: number, maxMatchesPerFile: number, fileOffset: number,
- *           continueArgs: (entry: object, nextOffset: number) => object }} opts
- *   `continueArgs` builds the arguments of the call that fetches the rest.
- * @returns {{ entries: object[], budget: object|null }} `budget` is null — and
- *   `entries` is the input array itself — when nothing was cut.
+ * @param {{ target: number, maxMatchesPerFile: number }} opts
+ * @returns {{ entries: object[], shown: number[], counts: object }}
+ *   `shown[i]` files of entry i are kept (0 for an unbudgetable entry);
+ *   `counts` = { filesShown, filesNotShown, matchPositionsOmitted, cutVaults }.
  */
-export function applySearchBudget(entries, { maxResponseChars, maxMatchesPerFile, fileOffset = 0, continueArgs }) {
-  const list = entries.map((e) => (isBudgetable(e) && fileOffset > 0
-    ? { entry: e, files: e.matches.slice(fileOffset), skipped: Math.min(fileOffset, e.matches.length) }
-    : { entry: e, files: isBudgetable(e) ? e.matches : null, skipped: 0 }));
-
-  const total = list.reduce((sum, x) => sum + (x.files ? x.files.reduce((s, f) => s + fileCost(f), 0) : 0), 0);
-  if (maxResponseChars === 0 || total <= maxResponseChars) {
-    if (fileOffset === 0) return { entries, budget: null };
-    // An offset was asked for: the slice is the answer, uncut.
-    return {
-      entries: list.map((x) => (x.files ? { ...x.entry, matches: x.files } : x.entry)),
-      budget: null,
-    };
-  }
-
-  // Cut 1 — match positions per file.
-  const capped = list.map((x) => {
-    if (!x.files) return x;
-    const results = x.files.map((f) => capPositions(f, maxMatchesPerFile));
-    const files = results.map((r) => r.file);
-    return { ...x, files, omitted: results.map((r) => r.omitted), costs: files.map(fileCost) };
-  });
+export function cutToBudget(entries, { target, maxMatchesPerFile }) {
+  // Cut 1 — match positions per file. Costs are computed lazily, per rank
+  // actually reached: a 10 000-file answer pays for the files it inspects.
+  const capped = entries.map((e) => (isBudgetable(e)
+    ? { entry: e, files: e.matches, cache: new Map() }
+    : { entry: e, files: null }));
+  const at = (x, k) => {
+    let r = x.cache.get(k);
+    if (!r) {
+      r = capPositions(x.files[k], maxMatchesPerFile);
+      r.cost = fileCost(r.file);
+      x.cache.set(k, r);
+    }
+    return r;
+  };
 
   // Cut 2 — files, one rank at a time across the vaults.
   const shown = capped.map(() => 0);
@@ -122,10 +141,11 @@ export function applySearchBudget(entries, { maxResponseChars, maxMatchesPerFile
     capped.forEach((x, i) => {
       if (stopped[i]) return;
       if (rank >= x.files.length) { stopped[i] = true; return; }
-      const c = x.costs[rank];
+      const c = at(x, rank).cost;
       // The first file of the whole response is always admitted: an empty
       // answer to a search that found something would be worse than a big one.
-      if (used + c <= maxResponseChars || !admittedAny) {
+      // The caller reports it when that file alone exceeds the budget.
+      if (used + c <= target || !admittedAny) {
         used += c;
         shown[i] += 1;
         admittedAny = true;
@@ -137,56 +157,57 @@ export function applySearchBudget(entries, { maxResponseChars, maxMatchesPerFile
     if (!progressed) break;
   }
 
-  // Counted on the files SHOWN only: a file not shown is announced as such.
-  let positionsOmitted = 0;
-  capped.forEach((x, i) => {
-    if (x.files) for (let k = 0; k < shown[i]; k += 1) positionsOmitted += x.omitted[k];
-  });
   let filesShown = 0;
-  let filesTotal = 0;
+  let filesNotShown = 0;
+  let matchPositionsOmitted = 0;
   const cutVaults = [];
   const out = capped.map((x, i) => {
     if (!x.files) return x.entry;
-    const n = x.files.length;
-    filesShown += shown[i];
-    filesTotal += n;
-    const next = { ...x.entry, matches: x.files.slice(0, shown[i]) };
-    if (shown[i] < n) {
-      const from = fileOffset + shown[i];
-      next.truncated = {
-        filesShown: shown[i],
-        filesNotShown: n - shown[i],
-        // Files are counted in the vault's own answer order, which a later
-        // call repeats as long as the vault's content has not changed.
-        firstFileShown: fileOffset,
-        continueWith: continueArgs(x.entry, from),
-      };
-      cutVaults.push(x.entry.vault);
+    const kept = [];
+    for (let k = 0; k < shown[i]; k += 1) {
+      const r = at(x, k);
+      kept.push(r.file);
+      matchPositionsOmitted += r.omitted;
     }
-    return next;
+    filesShown += shown[i];
+    filesNotShown += x.files.length - shown[i];
+    if (shown[i] < x.files.length) cutVaults.push(x.entry.vault);
+    return { ...x.entry, matches: kept };
   });
+  return { entries: out, shown, counts: { filesShown, filesNotShown, matchPositionsOmitted, cutVaults } };
+}
 
-  const filesNotShown = filesTotal - filesShown;
+/**
+ * The `budget` field: counts, the measured size, and a note chosen from what
+ * was ACTUALLY left out — never a claim the response does not bear out.
+ */
+export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault }) {
   const parts = [];
-  if (positionsOmitted > 0) {
-    parts.push(`${positionsOmitted} match position(s) were left out: each file shows at most its first ${maxMatchesPerFile} `
-      + '(see matchesOmitted). The file is a match either way — read it with get_file to see every occurrence.');
+  if (counts.matchPositionsOmitted > 0) {
+    parts.push(`${counts.matchPositionsOmitted} match position(s) were left out: each file shows at most its first `
+      + `${maxMatchesPerFile} (see matchesOmitted). The file is a match either way — read it with get_file to see `
+      + 'every occurrence.');
   }
-  if (filesNotShown > 0) {
-    parts.push(`${filesNotShown} matching file(s) were not shown${cutVaults.length > 1 || entries.length > 1 ? ` (in ${cutVaults.length} vault(s))` : ''}. `
-      + 'To get them, call search again with the arguments in truncated.continueWith'
-      + `${entries.length > 1 ? ' of each vault entry' : ''}, or narrow the query.`);
+  if (counts.filesNotShown > 0) {
+    parts.push(`${counts.filesNotShown} matching file(s) were not shown`
+      + `${multiVault ? ` (in ${counts.cutVaults.length} vault(s))` : ''}. To get them, call search with the `
+      + `arguments in truncated.continueWith${multiVault ? ' of each cut vault entry' : ''}, plus the same query — `
+      + 'or narrow the query.');
   }
+  const over = responseChars > maxResponseChars;
+  const lead = over
+    ? `This response is ${responseChars} characters, OVER the ${maxResponseChars} budget: its first matching `
+      + 'file alone does not fit, and is shown whole rather than not at all. A client may divert it to a file.'
+    : `This response was cut to stay under ${maxResponseChars} characters, the size a client can show without `
+      + 'diverting it to a file.';
   return {
-    entries: out,
-    budget: {
-      maxResponseChars,
-      maxMatchesPerFile,
-      filesShown,
-      filesNotShown,
-      matchPositionsOmitted: positionsOmitted,
-      note: `This response was cut to stay under ${maxResponseChars} characters, the size a client can show without `
-        + `diverting it to a file. ${parts.join(' ')} Nothing in a shown match was shortened.`,
-    },
+    maxResponseChars,
+    maxMatchesPerFile,
+    responseChars,
+    ...(over ? { overBudget: true } : {}),
+    filesShown: counts.filesShown,
+    filesNotShown: counts.filesNotShown,
+    matchPositionsOmitted: counts.matchPositionsOmitted,
+    note: [lead, ...parts, 'The budget never shortens a match: each one is shown whole or not at all.'].join(' '),
   };
 }

@@ -43,7 +43,7 @@ import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta
 import { listVaults } from './tools/list-vaults.mjs';
 import { listFiles } from './tools/list-files.mjs';
 import { getFile } from './tools/get-file.mjs';
-import { search } from './tools/search.mjs';
+import { search, searchArgsRefusal } from './tools/search.mjs';
 import { searchSmartTool } from './tools/search-smart.mjs';
 import {
   resolveSearchScope, isScopedSearchCall, forbiddenNamedSearch, namedSearchForbidden, SEARCH_SCOPE_TOOLS,
@@ -267,7 +267,7 @@ const TOOLS = [
   {
     name: 'search',
     description:
-      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out) and, per cut vault, `truncated.continueWith` — the exact arguments that fetch the rest. Match text is never shortened; errors are never cut.',
+      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars (measured as sent) is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out, its measured size) and, per cut vault, `truncated.continueWith` — the arguments of the next page: pass them with the same query. The budget never shortens a match and never cuts an error; a first file too large on its own is shown whole and flagged budget.overBudget.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -287,7 +287,7 @@ const TOOLS = [
         maxResponseChars: {
           type: 'integer',
           minimum: 0,
-          description: 'Size budget for the whole response, in characters. Default: 40000 (under the size a client shows without diverting it to a file). 0 = no budget. Below it, the response is unchanged.',
+          description: 'Size budget for the whole response, in characters as sent. Default: 40000 (under the size a client shows without diverting it to a file). 0 = no budget. Below it, the response is unchanged.',
         },
         maxMatchesPerFile: {
           type: 'integer',
@@ -297,7 +297,7 @@ const TOOLS = [
         fileOffset: {
           type: 'integer',
           minimum: 0,
-          description: 'One vault only: skip this many matching files, in the vault\'s answer order. Use the value given in truncated.continueWith. Default: 0.',
+          description: 'One vault only: skip this many matching files, in the vault\'s answer order. Use the value given in truncated.continueWith. Counts and truncated then describe the files from this offset on. Default: 0.',
         },
       },
       required: ['query'],
@@ -3407,6 +3407,8 @@ export async function startServer({ configPath, watch = true } = {}) {
     // the search is refused, and the maintenance would be the one contact
     // with that vault this call still made (Codex, review round 4).
     if (forbiddenNamedSearch(name, args, reg)) return;
+    // Nor on a search refused for its own arguments: it contacted no vault.
+    if (name === 'search' && searchArgsRefusal(args)) return;
     let target;
     try {
       target = reg.resolveVault(args.vault);
@@ -3525,6 +3527,13 @@ export async function startServer({ configPath, watch = true } = {}) {
       if (Object.hasOwn(ASSET_OUTPUT_DIR_FIELDS, name)) {
         assertAssetOutputDirWritable(args, reg, sharedVaultConfig(), name);
         handlerContext = assetOutputDirContext(name, args, reg, sharedVaultConfig);
+      }
+
+      // search's size-budget arguments are refused HERE, before the warm-up
+      // below contacts any vault (Codex, review 1 of the phase-3 budget).
+      if (name === 'search') {
+        const refusal = searchArgsRefusal(args);
+        if (refusal) throw refusal;
       }
 
       // Which prefix the bridge serves click-to-open under — asked BEFORE the

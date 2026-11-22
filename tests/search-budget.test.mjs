@@ -5,21 +5,31 @@
  * matched 8 notes and returned 16 439 match positions (1 197 876 bytes),
  * because the REST search returns every occurrence of every query word. The
  * fixtures below reproduce that shape: few files, very many positions.
+ *
+ * Sizes on the wire are measured through the router's own `wrapResult`, with
+ * click-to-open links ACTIVE (a declared `insecurePort`): Codex's first review
+ * showed an estimate of 39 325 characters serialising to 61 551 once links
+ * were added, and a suite whose vaults had no links could not see it.
  */
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
 import {
-  applySearchBudget,
+  cutToBudget,
+  describeBudget,
+  searchBudgetRefusal,
   resolveBudgetOptions,
   fileCost,
   DEFAULT_MAX_RESPONSE_CHARS,
   DEFAULT_MAX_MATCHES_PER_FILE,
 } from '../src/helpers/search-budget.mjs';
-import { search } from '../src/tools/search.mjs';
+import { search, searchArgsRefusal } from '../src/tools/search.mjs';
+import { collectClickToOpenLinks } from '../src/helpers/click-to-open-walker.mjs';
+import { _internals } from '../src/index.mjs';
 
 const CTX = 'x'.repeat(100);
+const MAX = DEFAULT_MAX_RESPONSE_CHARS;
 
 function file(name, positions, { ctx = CTX } = {}) {
   return {
@@ -29,150 +39,133 @@ function file(name, positions, { ctx = CTX } = {}) {
   };
 }
 
-const continueArgs = (entry, nextOffset) => ({ vault: entry.vault, query: 'q', fileOffset: nextOffset });
-const opts = (o = {}) => ({ ...resolveBudgetOptions(o), continueArgs });
-const wire = (x) => JSON.stringify(x, null, 2);
+const onWire = async (result) => (await _internals.wrapResult(Promise.resolve(result))).content[0].text;
+const cut = (entries, o = {}) => cutToBudget(entries, { target: MAX, maxMatchesPerFile: DEFAULT_MAX_MATCHES_PER_FILE, ...o });
 
-describe('applySearchBudget — below the budget nothing changes', () => {
-  test('a small answer is returned as the very same array, with no budget', () => {
-    const entries = [{ vault: 'a', matches: [file('a.md', 3)] }];
-    const r = applySearchBudget(entries, opts());
-    assert.equal(r.entries, entries);
-    assert.equal(r.budget, null);
-  });
-
-  test('maxResponseChars 0 disables the budget, even on the incident shape', () => {
-    const entries = [{ vault: 'a', matches: [file('a.md', 5000)] }];
-    const r = applySearchBudget(entries, opts({ maxResponseChars: 0 }));
-    assert.equal(r.entries, entries);
-    assert.equal(r.budget, null);
-  });
-});
-
-describe('applySearchBudget — the incident shape', () => {
+describe('cutToBudget — the incident shape', () => {
   const big = Array.from({ length: 8 }, (_, i) => file(`n${i}.md`, [10192, 1083, 2000, 900, 1200, 600, 300, 164][i]));
   const entries = [{ vault: 'a', matches: big }];
   const positions = big.reduce((s, f) => s + f.matches.length, 0);
 
   test('positive control: uncut, the fixture is far over the budget', () => {
     assert.equal(positions, 16439);
-    assert.ok(wire(entries).length > 10 * DEFAULT_MAX_RESPONSE_CHARS);
+    assert.ok(JSON.stringify(entries, null, 2).length > 10 * MAX);
   });
 
-  test('cut: every file is still shown, each with its first positions, and the answer fits', () => {
-    const r = applySearchBudget(entries, opts());
-    const [cut] = r.entries;
-    assert.equal(cut.matches.length, 8, 'the 8 matching files are all named');
-    assert.equal(cut.truncated, undefined);
-    cut.matches.forEach((f, i) => {
+  test('every file is still shown, each with its first positions, unchanged', () => {
+    const r = cut(entries);
+    const [e] = r.entries;
+    assert.equal(e.matches.length, 8, 'the 8 matching files are all named');
+    e.matches.forEach((f, i) => {
       assert.equal(f.matches.length, DEFAULT_MAX_MATCHES_PER_FILE);
       assert.equal(f.matchesOmitted, big[i].matches.length - DEFAULT_MAX_MATCHES_PER_FILE);
-      // The kept positions are the note's own text, unshortened.
+      // The kept positions are the REST objects themselves, unshortened.
       assert.deepEqual(f.matches, big[i].matches.slice(0, DEFAULT_MAX_MATCHES_PER_FILE));
     });
-    assert.equal(r.budget.matchPositionsOmitted, positions - 8 * DEFAULT_MAX_MATCHES_PER_FILE);
-    assert.equal(r.budget.filesNotShown, 0);
-    assert.ok(wire(r).length < DEFAULT_MAX_RESPONSE_CHARS, `${wire(r).length}`);
+    assert.equal(r.counts.matchPositionsOmitted, positions - 8 * DEFAULT_MAX_MATCHES_PER_FILE);
+    assert.equal(r.counts.filesNotShown, 0);
   });
 
   test('the input is not mutated', () => {
-    applySearchBudget(entries, opts());
+    cut(entries);
     assert.equal(big[0].matches.length, 10192);
     assert.equal(Object.hasOwn(big[0], 'matchesOmitted'), false);
   });
 
-  test('maxMatchesPerFile 0 keeps every position: the budget then cuts files instead', () => {
-    const r = applySearchBudget(entries, opts({ maxMatchesPerFile: 0 }));
-    const [cut] = r.entries;
-    assert.ok(cut.matches.length >= 1 && cut.matches.length < 8);
-    for (const f of cut.matches) assert.equal(Object.hasOwn(f, 'matchesOmitted'), false);
-    assert.equal(cut.truncated.continueWith.fileOffset, cut.matches.length);
+  test('maxMatchesPerFile 0 keeps every position: files are cut instead', () => {
+    const r = cut(entries, { maxMatchesPerFile: 0 });
+    assert.ok(r.shown[0] >= 1 && r.shown[0] < 8);
+    for (const f of r.entries[0].matches) assert.equal(Object.hasOwn(f, 'matchesOmitted'), false);
   });
 });
 
-describe('applySearchBudget — files, shared across vaults', () => {
-  const many = (prefix, n) => Array.from({ length: n }, (_, i) => file(`${prefix}${String(i).padStart(3, '0')}.md`, 3, { ctx: 'y'.repeat(1500) }));
+describe('cutToBudget — files, shared across vaults', () => {
+  const many = (prefix, n, ctx = 'y'.repeat(1500)) => Array.from({ length: n }, (_, i) => file(`${prefix}${String(i).padStart(3, '0')}.md`, 3, { ctx }));
 
   test('two vaults share the budget rank by rank instead of the first taking it all', () => {
-    const entries = [{ vault: 'a', matches: many('a', 60) }, { vault: 'b', matches: many('b', 60) }];
-    const r = applySearchBudget(entries, opts());
-    const [a, b] = r.entries;
-    assert.ok(a.matches.length > 0 && b.matches.length > 0);
-    assert.ok(Math.abs(a.matches.length - b.matches.length) <= 1, `${a.matches.length} vs ${b.matches.length}`);
-    assert.ok(a.truncated && b.truncated);
-    assert.equal(r.budget.filesShown + r.budget.filesNotShown, 120);
-    assert.ok(wire(r).length <= DEFAULT_MAX_RESPONSE_CHARS, `${wire(r).length}`);
+    const r = cut([{ vault: 'a', matches: many('a', 60) }, { vault: 'b', matches: many('b', 60) }]);
+    assert.ok(r.shown[0] > 0 && r.shown[1] > 0);
+    assert.ok(Math.abs(r.shown[0] - r.shown[1]) <= 1, `${r.shown}`);
+    assert.equal(r.counts.filesShown + r.counts.filesNotShown, 120);
+  });
+
+  test('a vault stops at its first file that does not fit: what it shows is a contiguous run', () => {
+    // Two vaults, so the loop keeps going after vault a meets its misfit: with
+    // one vault the loop ends at the first rank nobody fills, and a missing
+    // stop would be invisible (mutation M11 survived that fixture).
+    const small = (n) => file(n, 1);
+    const huge = file('huge.md', 1, { ctx: 'z'.repeat(5000) });
+    const target = fileCost(small('a0.md')) * 4; // room for four small files, never the huge one
+    const r = cutToBudget([
+      { vault: 'a', matches: [small('a0.md'), huge, small('a2.md'), small('a3.md')] },
+      { vault: 'b', matches: ['b0.md', 'b1.md', 'b2.md', 'b3.md', 'b4.md'].map(small) },
+    ], { target, maxMatchesPerFile: 5 });
+    assert.deepEqual(r.entries[0].matches.map((f) => f.filename), ['a0.md'], 'a2 must not be shown past the unshown huge file');
+    assert.deepEqual(r.entries[1].matches.map((f) => f.filename), ['b0.md', 'b1.md', 'b2.md']);
   });
 
   test('a vault with few results leaves its share to the others', () => {
-    const entries = [{ vault: 'a', matches: many('a', 2) }, { vault: 'b', matches: many('b', 60) }];
-    const r = applySearchBudget(entries, opts());
-    assert.equal(r.entries[0].matches.length, 2);
-    assert.equal(r.entries[0].truncated, undefined);
-    assert.ok(r.entries[1].matches.length > r.entries[0].matches.length);
+    const r = cut([{ vault: 'a', matches: many('a', 2) }, { vault: 'b', matches: many('b', 60) }]);
+    assert.equal(r.shown[0], 2);
+    assert.ok(r.shown[1] > 2);
   });
 
   test('errors are never budgeted and never dropped', () => {
     const err = { vault: 'down', error: 'connect ECONNREFUSED' };
-    const entries = [{ vault: 'a', matches: many('a', 60) }, err];
-    const r = applySearchBudget(entries, opts());
+    const r = cut([{ vault: 'a', matches: many('a', 60) }, err]);
     assert.equal(r.entries[1], err);
   });
 
-  test('the first file is admitted even when alone it exceeds the budget', () => {
-    const entries = [{ vault: 'a', matches: [file('huge.md', 2, { ctx: 'z'.repeat(50_000) }), file('b.md', 1)] }];
-    const r = applySearchBudget(entries, opts());
-    assert.equal(r.entries[0].matches.length, 1);
-    assert.equal(r.entries[0].matches[0].filename, 'huge.md');
-    assert.equal(r.entries[0].truncated.continueWith.fileOffset, 1);
+  test('the first file is admitted even when alone it exceeds the target', () => {
+    const r = cut([{ vault: 'a', matches: [file('huge.md', 2, { ctx: 'z'.repeat(50_000) }), file('b.md', 1)] }]);
+    assert.deepEqual(r.entries[0].matches.map((f) => f.filename), ['huge.md']);
   });
 
   test('matchPositionsOmitted counts the shown files only', () => {
-    const entries = [{ vault: 'a', matches: [file('a.md', 9, { ctx: 'y'.repeat(30_000) }), file('b.md', 9, { ctx: 'y'.repeat(30_000) })] }];
-    const r = applySearchBudget(entries, opts({ maxMatchesPerFile: 1 }));
-    assert.equal(r.entries[0].matches.length, 1);
-    assert.equal(r.budget.matchPositionsOmitted, 8);
+    const r = cut([{ vault: 'a', matches: [file('a.md', 9, { ctx: 'y'.repeat(30_000) }), file('b.md', 9, { ctx: 'y'.repeat(30_000) })] }], { maxMatchesPerFile: 1 });
+    assert.equal(r.shown[0], 1);
+    assert.equal(r.counts.matchPositionsOmitted, 8);
   });
 });
 
-describe('applySearchBudget — the rest is fetched page by page, without gap or repeat', () => {
-  test('following continueWith until no truncation yields every file exactly once, in order', () => {
-    const files = Array.from({ length: 97 }, (_, i) => file(`f${String(i).padStart(3, '0')}.md`, 4, { ctx: 'w'.repeat(900) }));
-    const seen = [];
-    let offset = 0;
-    let pages = 0;
-    for (;;) {
-      pages += 1;
-      assert.ok(pages < 100, 'no progress');
-      const r = applySearchBudget([{ vault: 'a', matches: files }], opts({ fileOffset: offset }));
-      const [cut] = r.entries;
-      seen.push(...cut.matches.map((f) => f.filename));
-      if (!cut.truncated) break;
-      assert.equal(cut.truncated.firstFileShown, offset);
-      offset = cut.truncated.continueWith.fileOffset;
-    }
-    assert.ok(pages > 1, 'the fixture must need several pages');
-    assert.deepEqual(seen, files.map((f) => f.filename));
+describe('describeBudget — the note claims only what happened', () => {
+  const base = { maxResponseChars: 100, maxMatchesPerFile: 5, multiVault: false };
+  test('over the budget: says so, and claims no omission that did not happen', () => {
+    const b = describeBudget({ ...base, responseChars: 500, counts: { filesShown: 1, filesNotShown: 0, matchPositionsOmitted: 0, cutVaults: [] } });
+    assert.equal(b.overBudget, true);
+    assert.match(b.note, /OVER the 100 budget/);
+    assert.doesNotMatch(b.note, /were not shown|were left out|cut to stay under/);
+  });
+  test('under the budget: no overBudget flag', () => {
+    const b = describeBudget({ ...base, responseChars: 90, counts: { filesShown: 1, filesNotShown: 3, matchPositionsOmitted: 0, cutVaults: ['a'] } });
+    assert.equal(Object.hasOwn(b, 'overBudget'), false);
+    assert.match(b.note, /3 matching file\(s\) were not shown/);
   });
 });
 
-describe('resolveBudgetOptions', () => {
+describe('argument refusals', () => {
   test('defaults', () => {
     assert.deepEqual(resolveBudgetOptions({}), { maxResponseChars: 40_000, maxMatchesPerFile: 5, fileOffset: 0 });
   });
   for (const bad of [-1, 1.5, '10', null, NaN, true]) {
     test(`refuses ${typeof bad === 'number' && Number.isNaN(bad) ? 'NaN' : JSON.stringify(bad)}`, () => {
-      assert.throws(() => resolveBudgetOptions({ maxResponseChars: bad }), /whole number/);
-      assert.throws(() => resolveBudgetOptions({ fileOffset: bad }), /whole number/);
+      for (const k of ['maxResponseChars', 'maxMatchesPerFile', 'fileOffset']) {
+        const err = searchArgsRefusal({ vault: 'a', query: 'q', [k]: bad });
+        assert.ok(err, k);
+        assert.equal(err.code, 'ERR_SEARCH_BAD_ARGUMENT');
+      }
     });
   }
-  test('fileCost grows with the text', () => {
-    assert.ok(fileCost(file('a.md', 2)) < fileCost(file('a.md', 20)));
+  test('fileOffset with a selector is refused; with a name it is not', () => {
+    assert.match(searchArgsRefusal({ vault: '@bound', fileOffset: 2 }).message, /applies to one vault/);
+    assert.match(searchArgsRefusal({ vault: '*', fileOffset: 2 }).message, /applies to one vault/);
+    assert.equal(searchArgsRefusal({ vault: 'a', fileOffset: 2 }), null);
+    assert.equal(searchBudgetRefusal({ vault: '@bound', fileOffset: 0 }, () => true), null);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Through the tool, against fake REST vaults
+// Through the tool, against fake REST vaults, links active
 // ---------------------------------------------------------------------------
 
 const servers = [];
@@ -192,7 +185,7 @@ async function fakeVault(name, answer) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   servers.push(server);
-  return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+  return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true, insecurePort: 27999 };
 }
 
 async function closedVault(name) {
@@ -200,7 +193,7 @@ async function closedVault(name) {
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const { port } = s.address();
   await new Promise((r) => s.close(r));
-  return { name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+  return { name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', timeoutMs: 3000, remote: true, insecurePort: 27999 };
 }
 
 function registryOf(vaults, binding = null) {
@@ -215,56 +208,115 @@ function registryOf(vaults, binding = null) {
   };
 }
 
-describe('search tool — the budget on the wire', () => {
-  test('a small answer keeps its legacy shape, key for key', async () => {
-    const answer = [file('a.md', 2)];
-    const reg = registryOf([await fakeVault('a', answer)]);
-    const r = await search(reg, { vault: 'a', query: 'q' });
-    assert.deepEqual(Object.keys(r).filter((k) => k !== 'clickToOpenLinks'), ['vault', 'query', 'contextLength', 'matches']);
-    assert.deepEqual(r.matches, answer);
+describe('search tool — below the budget nothing changes', () => {
+  test('one vault: the legacy response, links included, key for key', async () => {
+    const answer = [file('a.md', 2), file('b.md', 1)];
+    const v = await fakeVault('a', answer);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q' });
+    const legacy = { vault: 'a', query: 'q', contextLength: 100, matches: answer, ...collectClickToOpenLinks(v, answer) };
+    assert.ok(legacy.clickToOpenLinks, 'positive control: links are active in this fixture');
+    assert.equal(await onWire(r), await onWire(legacy));
   });
 
-  test('the incident shape fits, and continueWith fetches every file through the real tool', async () => {
-    const answer = Array.from({ length: 40 }, (_, i) => file(`n${String(i).padStart(2, '0')}.md`, 300, { ctx: 'v'.repeat(400) }));
+  test('"@bound": the legacy entries, links included, and no budget field', async () => {
+    const vaults = [await fakeVault('p', [file('p.md', 2)]), await fakeVault('s', [file('s.md', 2)])];
+    const r = await search(registryOf(vaults, { vault: 'p', also: ['s'] }), { vault: '@bound', query: 'q' });
+    assert.equal(Object.hasOwn(r, 'budget'), false);
+    for (const e of r.perVault) assert.deepEqual(Object.keys(e), ['vault', 'matches', 'clickToOpenLinks']);
+  });
+
+  test('a link that cannot be built fails ITS vault only, as before the budget', async () => {
+    // A lone surrogate makes encodeURIComponent throw "URI malformed".
+    const vaults = [await fakeVault('p', [file('ok.md', 1)]), await fakeVault('s', [file('bad\uD800.md', 1)])];
+    const r = await search(registryOf(vaults, { vault: 'p', also: ['s'] }), { vault: '@bound', query: 'q' });
+    const byName = Object.fromEntries(r.perVault.map((e) => [e.vault, e]));
+    assert.equal(byName.p.matches.length, 1);
+    assert.match(byName.s.error, /URI malformed/);
+    assert.ok(r.unanswered.some((u) => u.vault === 's'));
+  });
+});
+
+describe('search tool — above the budget, measured on the wire', () => {
+  test('Codex\'s case: 120 long non-Latin paths with links stay under the budget on the wire', async () => {
+    const longName = (i) => `wiki/${'日本語のノート'.repeat(9)}/${String(i).padStart(3, '0')}.md`;
+    const answer = Array.from({ length: 120 }, (_, i) => file(longName(i), 1));
+    const v = await fakeVault('a', answer);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q' });
+    const text = await onWire(r);
+    assert.ok(text.length <= MAX, `${text.length} > ${MAX}`);
+    assert.ok(r.truncated && r.budget.filesNotShown > 0);
+    assert.equal(r.budget.responseChars, JSON.stringify(r, null, 2).length);
+    // Links only for what is shown.
+    assert.deepEqual(Object.keys(r.clickToOpenLinks).sort(), r.matches.map((f) => f.filename).sort());
+  });
+
+  test('pages: continueWith (plus the query) fetches every file once, in order, each page under the budget, options carried', async () => {
+    // At least three pages: with two, a continuation that forgets its own
+    // offset still lands right (mutation M3 survived a two-page fixture).
+    const answer = Array.from({ length: 120 }, (_, i) => file(`n${String(i).padStart(3, '0')}.md`, 300, { ctx: 'v'.repeat(400) }));
     const reg = registryOf([await fakeVault('a', answer)]);
     const seen = [];
-    let args = { vault: 'a', query: 'q' };
-    for (let pages = 1; ; pages += 1) {
-      assert.ok(pages < 50);
+    let args = { vault: 'a', query: 'q', maxMatchesPerFile: 2 };
+    let pages = 1;
+    for (; ; pages += 1) {
+      assert.ok(pages < 50, 'no progress');
       const r = await search(reg, args);
-      assert.ok(wire(r).length <= DEFAULT_MAX_RESPONSE_CHARS + 2000, `${wire(r).length}`);
+      assert.ok((await onWire(r)).length <= MAX);
+      for (const f of r.matches) assert.ok(f.matches.length <= 2, 'maxMatchesPerFile was not carried to this page');
       seen.push(...r.matches.map((f) => f.filename));
       if (!r.truncated) break;
-      assert.ok(r.budget && /continueWith/.test(r.budget.note));
-      args = r.truncated.continueWith;
-      assert.equal(args.vault, 'a');
-      assert.equal(args.query, 'q');
+      const next = r.truncated.continueWith;
+      assert.equal(Object.hasOwn(next, 'query'), false, 'the query is never echoed into a replayable argument');
+      assert.equal(next.maxMatchesPerFile, 2);
+      args = { ...next, query: 'q' };
     }
+    assert.ok(pages >= 3, `only ${pages} page(s): the fixture does not exercise a continued offset`);
     assert.deepEqual(seen, answer.map((f) => f.filename));
   });
 
-  test('"@bound": one budget for both vaults, a dead vault still reported', async () => {
+  test('"@bound": one budget for both vaults, a dead vault still reported, the whole under the budget', async () => {
     const big = (p) => Array.from({ length: 40 }, (_, i) => file(`${p}${i}.md`, 50, { ctx: 'u'.repeat(800) }));
     const vaults = [await fakeVault('p', big('p')), await fakeVault('s', big('s')), await closedVault('dead')];
-    const reg = registryOf(vaults, { vault: 'p', also: ['s', 'dead'] });
-    const r = await search(reg, { vault: '@bound', query: 'q' });
+    const r = await search(registryOf(vaults, { vault: 'p', also: ['s', 'dead'] }), { vault: '@bound', query: 'q' });
     const byName = Object.fromEntries(r.perVault.map((e) => [e.vault, e]));
     assert.ok(byName.p.matches.length > 0 && byName.s.matches.length > 0);
     assert.equal(byName.p.truncated.continueWith.vault, 'p');
     assert.equal(byName.s.truncated.continueWith.vault, 's');
     assert.equal(typeof byName.dead.error, 'string');
     assert.ok(r.unanswered.some((u) => u.vault === 'dead'), 'the gap is still reported');
-    assert.ok(r.budget.filesNotShown > 0);
-    assert.ok(wire(r).length <= DEFAULT_MAX_RESPONSE_CHARS + 4000, `${wire(r).length}`);
+    assert.ok((await onWire(r)).length <= MAX);
   });
 
-  test('fileOffset across several vaults is refused before any vault is asked', async () => {
+  test('two vaults of one name: the second is never offered a call that would reach the first', async () => {
+    const files = (p) => Array.from({ length: 60 }, (_, i) => file(`${p}${i}.md`, 3, { ctx: 'y'.repeat(1500) }));
+    const vaults = [await fakeVault('d', files('a')), await fakeVault('d', files('b'))];
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q' });
+    const [first, second] = r.perVault;
+    assert.equal(first.truncated.continueWith.vault, 'd');
+    assert.equal(second.truncated.continueWith, null);
+    assert.match(second.truncated.continueNote, /same name/);
+  });
+
+  test('a first file alone over the budget is shown whole, and the response says it is OVER', async () => {
+    const v = await fakeVault('a', [file('huge.md', 1, { ctx: 'z'.repeat(60_000) })]);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q' });
+    assert.equal(r.matches.length, 1);
+    assert.equal(r.matches[0].matches[0].context.length, 60_002, 'never sliced');
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.filesNotShown, 0);
+    assert.doesNotMatch(r.budget.note, /were not shown/);
+  });
+
+  test('maxResponseChars 0: no budget, whatever the size', async () => {
+    const answer = [file('a.md', 3000)];
+    const r = await search(registryOf([await fakeVault('a', answer)]), { vault: 'a', query: 'q', maxResponseChars: 0 });
+    assert.equal(r.matches[0].matches.length, 3000);
+    assert.equal(Object.hasOwn(r, 'budget'), false);
+  });
+
+  test('refusals reach no vault: fileOffset on "@bound", a malformed number', async () => {
     const reg = registryOf([await closedVault('p')], { vault: 'p', also: [] });
     await assert.rejects(() => search(reg, { vault: '@bound', query: 'q', fileOffset: 3 }), /fileOffset applies to one vault/);
-  });
-
-  test('a malformed budget is refused, never read as "no limit"', async () => {
-    const reg = registryOf([await closedVault('p')]);
     await assert.rejects(() => search(reg, { vault: 'p', query: 'q', maxResponseChars: -5 }), /whole number/);
   });
 });

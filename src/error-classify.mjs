@@ -169,6 +169,9 @@ export function classifyError(err) {
   if (code === 'ERR_FANOUT_SESSION_LOCKED') return { errorCategory: 'permission', isRetryable: false };
   if (code === 'ERR_ALL_VAULTS_FORBIDDEN_HERE') return { errorCategory: 'permission', isRetryable: false };
   if (code === 'ERR_NO_BINDING_FOR_BOUND_SEARCH') return { errorCategory: 'validation', isRetryable: false };
+  // search's size-budget arguments (helpers/search-budget.mjs): a malformed
+  // number, or a page offset on a multi-vault call.
+  if (code === 'ERR_SEARCH_BAD_ARGUMENT') return { errorCategory: 'validation', isRetryable: false };
 
   // Internal errors are thrown as a plain Error (no `kind`). Recognize the
   // well-known router messages so they're categorized precisely.

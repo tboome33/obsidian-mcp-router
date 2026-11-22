@@ -18,20 +18,35 @@ re-read in chunks. The weight was not the number of vaults but the number of **m
 search returns every occurrence of every query word, and one search of ONE vault matched 8 notes and returned
 16 439 positions (1 197 876 bytes).
 
-- **Below the budget nothing changes**, byte for byte. The budget is `maxResponseChars` (default 40 000; `0` = none).
+- **Below the budget nothing changes**, byte for byte. The budget is `maxResponseChars` (default 40 000; `0` = none),
+  checked against the **measured** size of the finished response — links and envelope included — not an estimate.
 - **Above it, two cuts.** Each file first keeps its first `maxMatchesPerFile` positions (default 5) and says how
   many more it has (`matchesOmitted`). If that is still too large, files are admitted by rank, **one rank at a
-  time across the vaults**, so a fan-out shares one budget instead of the first vault taking it all.
-- **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, a
-  note); every cut vault carries `truncated.continueWith`, the exact arguments of the next call. The new
-  `fileOffset` argument (one vault only) pages through the rest in the vault's own answer order; a multi-vault
-  call refuses it.
-- **Never cut:** the text of a match (sent whole or not at all), a vault's error, the scope report
-  (`unanswered`, `coverageWarning`). The first matching file is always shown.
-- **Replayed on real data:** the 33/33 oversized search responses still on disk all fit after the cut
-  (median 253 357 → 28 406 characters, largest 36 090), showing 599/2 702 files with the rest one call away.
-- Tests: `tests/search-budget.test.mjs` (25), mutation-checked — 9/9 declared mutations behaved as declared,
-  each file restored and verified by hash.
+  time across the vaults**, so a fan-out shares one budget instead of the first vault taking it all. The cut is
+  measured and tightened until it fits.
+- **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, its
+  measured `responseChars`, a note stating only what happened); every cut vault carries
+  `truncated.continueWith`, the arguments of the next page — to pass with the same query, which is never echoed
+  into it (the response sanitiser would alter it). The new `fileOffset` argument (one vault only) pages through
+  the rest in the vault's own answer order. Measured on this fleet: three queries (1 381, 1 312 and 193 files,
+  up to 308 tied scores) came back twice in the same order, sorted by descending score.
+- **Never cut:** a match (sent whole or not at all), a vault's error, the scope report (`unanswered`,
+  `coverageWarning`). The first matching file is always shown; when it alone exceeds the budget the response
+  says so (`budget.overBudget`). A vault whose name another registered vault also carries gets
+  `continueWith: null` with a `continueNote`, never a call that would reach the other one.
+- **Refused before any vault is contacted:** a malformed `maxResponseChars` / `maxMatchesPerFile` / `fileOffset`,
+  and `fileOffset` on `"*"` / `"@bound"` — checked in the dispatcher, before the click-to-open warm-up and with
+  no first-contact maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`).
+- **Replayed on real data, through the tool, links active:** the 33/33 oversized search responses still on disk
+  are all sent under 40 000 characters (median 253 357 → 32 824, largest 39 701), showing 598/2 702 files with
+  the rest one call away.
+- Codex reviewed the first version: a continuation could reach a homonymous vault, bad arguments were refused only
+  after a warm-up contact, links pushed an "estimated 39 325" response to 61 551 characters, a link failure lost
+  the whole fan-out, an oversized first file was announced as a fit, and two mutations survived the suite. All
+  fixed and pinned by tests.
+- Tests: `tests/search-budget.test.mjs` (30) and one end-to-end test through the router binary in
+  `tests/search-scope.test.mjs`. Mutation-checked: 18/18 declared mutations behaved as declared (the two that
+  survived the first suite included), each file restored and verified by hash.
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 
