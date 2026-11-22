@@ -27,9 +27,28 @@
  * Never cut: a match object (sent whole or not at all — no `context` is ever
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
+import { cmp } from './total-order.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
+
+/**
+ * The order a CUT answer is paged in: score descending, then file name — a
+ * total order the router owns, so `fileOffset` means the same files on every
+ * call even if the vault returns tied results in another order (Codex,
+ * review 6: `[a,b,c]` then `[b,a,c]` repeated `a` and lost `b`). An answer
+ * that fits whole keeps the vault's own order, as it always did. A score that
+ * is not a number sorts after every number; equal keys keep their order.
+ */
+export function pagingOrder(matches) {
+  const score = (f) => (f && typeof f.score === 'number' && Number.isFinite(f.score) ? f.score : -Infinity);
+  return matches.slice().sort((a, b) => {
+    const sa = score(a);
+    const sb = score(b);
+    if (sa !== sb) return sb > sa ? 1 : -1;
+    return cmp(a && a.filename, b && b.filename);
+  });
+}
 
 /** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
 const INDENT_PER_LINE = 8;
@@ -200,6 +219,7 @@ export function cutToBudget(entries, {
  */
 const OVER_REASONS = {
   'first-file': 'no page the router tried fits, and this fallback page shows one file (with its first positions) rather than none — that file is what does not fit.',
+  files: 'no page the router tried fits; this is the smallest one it measured, and the files it shows do not fit together (a vault cut costs more than the file it would hide).',
   envelope: 'what is not a file (the query, the vaults\' errors, the scope report, an answer that is not a list of files) alone exceeds it, measured without any file.',
   'not-converged': 'the cut could not bring it under the budget.',
 };
@@ -227,7 +247,7 @@ export function describeBudget({
     const how = stuck >= cut
       ? `Their vault${cut > 1 ? 's' : ''} cannot be named in a next call (truncated.continueWith is null — see `
         + 'truncated.continueNote): narrow the query, and tell the user.'
-      : `To get them, call search with the arguments in truncated.continueWith${multiVault ? ' of each cut vault entry' : ''}, `
+      : `To get them, call search with the arguments in truncated.continueWith${multiVault ? ` of each cut vault entry${stuck ? ' whose continueWith is not null' : ''}` : ''}, `
         + `plus the same query — or narrow the query.${stuck ? ` ${stuck} cut vault(s) cannot be named (continueWith is null): tell the user.` : ''}`;
     parts.push(`${counts.filesNotShown} matching file(s) were not shown`
       + `${multiVault ? ` (in ${cut} vault(s))` : ''}. ${how}`);

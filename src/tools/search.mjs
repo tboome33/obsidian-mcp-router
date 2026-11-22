@@ -6,6 +6,7 @@ import {
 } from '../helpers/search-scope.mjs';
 import {
   searchBudgetRefusal, resolveBudgetOptions, cutToBudget, describeBudget, isBudgetable, assemblePage, cappedFile,
+  pagingOrder,
 } from '../helpers/search-budget.mjs';
 
 /**
@@ -19,6 +20,22 @@ export function searchArgsRefusal(args) {
   if (!args?.query) {
     // The message the handler always gave; now also given before any contact.
     const err = new Error('Missing required argument: query');
+    err.code = 'ERR_SEARCH_BAD_ARGUMENT';
+    return err;
+  }
+  // The schema's types, enforced before any contact: the MCP layer does not
+  // apply them, and `query: 37` or `contextLength: "twenty"` once reached the
+  // vault (Codex, review 6).
+  if (typeof args.query !== 'string') {
+    const err = new Error(`search: query must be a string (got ${typeof args.query}).`);
+    err.code = 'ERR_SEARCH_BAD_ARGUMENT';
+    return err;
+  }
+  const cl = args.contextLength;
+  if (cl !== undefined && !(typeof cl === 'number' && Number.isFinite(cl) && cl >= 0)) {
+    let shown;
+    try { shown = JSON.stringify(cl) ?? String(cl); } catch { shown = '(unprintable)'; }
+    const err = new Error(`search: contextLength must be a number >= 0 (got ${shown}).`);
     err.code = 'ERR_SEARCH_BAD_ARGUMENT';
     return err;
   }
@@ -102,6 +119,15 @@ const PER_VAULT_RESERVE = 64;
 const REFILL_SLACK = 1000;
 /** How much shorter than its worst case the budget note of a real page can be. */
 const SEED_NOTE_SLACK = 2000;
+/** How much `refund` (a lower bound of a vault's block) can fall short of the block. */
+const REFUND_MARGIN = 64;
+/**
+ * The most pages one search measures in its OPTIONAL steps (take-back, tries,
+ * moves, refill): beyond it, the best page found so far is sent. A page is
+ * never sent unmeasured; the cap bounds time, at the price of a page that
+ * might have held more files (review 6: 320 vaults took 2 s).
+ */
+const MAX_MEASURES = 150;
 
 /**
  * Apply the size budget to `page` (one entry per vault, links included,
@@ -124,12 +150,15 @@ const SEED_NOTE_SLACK = 2000;
  *      its worst case (every vault cut).
  *   4. The packed page is MEASURED. Over: the last files admitted are taken
  *      back. Then a measured refill (see there), until a round adds nothing.
- *   5. If no packed page fits, the vaults' first files are tried alone, then
- *      moves together — a first file, or a whole vault when its estimate fits
- *      — cheapest first (Codex, review 5). The first page that fits seeds the
- *      refill. If none fits, a fallback page is sent: the first file with its
- *      first positions, and the cause MEASURED on that very page with its
- *      files removed — the envelope, or that file (Codex, review 4).
+ *   5. If no packed page fits: one measured page showing, whole, every vault
+ *      whose answer is estimated to cost less than the `truncated` block it
+ *      removes (Codex's rule, review 6 — it also covers the pairs and whole
+ *      small vaults of review 5, which a measured move-by-move search used to
+ *      handle and no longer needs to); then each vault's first file alone.
+ *      The first page that fits seeds the refill. If none fits, a fallback
+ *      page is sent: at most one file, with its first positions, and the cause
+ *      MEASURED on that very page with its files removed, carrying the wording
+ *      it is sent with — the envelope, or that file (reviews 4 and 6).
  *
  * WHAT THIS GUARANTEES: every page returned under the budget was measured on
  * the text actually sent, and a page over the budget says so. WHAT IT DOES
@@ -143,6 +172,10 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   const max = opts.maxResponseChars;
   const whole = build(page, null);
   if (max === 0 || wireLength(whole) <= max) return whole;
+  // A cut answer is paged in the router's own total order, so that a next
+  // page's `fileOffset` names the same files whatever order the vault returns
+  // its ties in (Codex, review 6). Idempotent on a page already in it.
+  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
 
   const mmpf = opts.maxMatchesPerFile;
   const fileIndent = multiVault ? 8 : 4;
@@ -182,7 +215,11 @@ function budgeted(page, opts, build, continueFor, multiVault) {
    * settled first; the overshoot wording is added only when the ordinary page
    * is already over — never the overshoot text causing the overshoot.
    */
-  const measure = (entries, counts, overReason, guess = 0) => {
+  let measures = 0;
+  /** The search may measure again: every optional step stops at MAX_MEASURES (review 6: 1 486 measures, 2 s). */
+  const canMeasure = () => measures < MAX_MEASURES;
+  const measure = (entries, counts, overReason, guess = 0, forceOver = false) => {
+    measures += 1;
     const stuckVaults = entries.filter((e) => e && e.truncated && e.truncated.continueWith === null).length;
     const settle = (over) => {
       let len = over ? 0 : guess;
@@ -197,12 +234,19 @@ function budgeted(page, opts, build, continueFor, multiVault) {
       }
       return { response, len };
     };
+    if (forceOver) return settle(true);
     const plain = settle(false);
     return plain.len <= max ? plain : settle(true);
   };
+  // The smallest page measured OVER the budget so far — the fallback when no
+  // page fits: a blind "first file only" page was once larger (105 176
+  // characters, 319 vaults cut) than the page showing every small vault.
+  let smallestOver = null;
   const finish = (shown, overReason = 'not-converged', guess = 0) => {
     const { entries, counts } = entriesFor(shown);
-    return measure(entries, counts, overReason, guess);
+    const m = measure(entries, counts, overReason, guess);
+    if (m.len > max && (!smallestOver || m.len < smallestOver.len)) smallestOver = { shown: shown.slice(), len: m.len };
+    return m;
   };
 
   // Each file's exact cost at its depth, computed once and in rank order per
@@ -291,85 +335,76 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   const worstLen = wireLength(build(worstEntries, worstBudget));
   const room = max - worstLen - PER_VAULT_RESERVE * vaultIdx.length;
 
-  // A lower bound of ANY page: the worst envelope, less every vault's
-  // `truncated` block and the note's slack, plus for each vault the cheaper of
-  // its block and its first file (a vault shows one or the other, or more).
-  // When even that is over, no page can fit and nothing is worth measuring.
-  const firstRaw = (i) => costAt(i, 0) + (fullCounts[i] === 1 ? refund(i) : 0);
-  const anyPageLowerBound = worstLen - SEED_NOTE_SLACK
-    - vaultIdx.reduce((s, i) => s + refund(i), 0)
-    + vaultIdx.reduce((s, i) => s + Math.max(0, Math.min(refund(i), firstRaw(i))), 0);
-  const hopeless = anyPageLowerBound > max;
+  // No "hopeless" shortcut: a lower bound built from `refund` (itself a
+  // LOWER bound of each block) is not a lower bound of a page, and its error
+  // grows with the number of vaults — 1 100 vaults once skipped the whole
+  // search while a page of 1 100 files fitted (Codex, review 6). The cost is
+  // bounded by MAX_MEASURES instead.
 
   let shown = page.map(() => 0);
   let r = null;
-  if (!hopeless) {
-    const packed = cutToBudget(page, { target: room, maxMatchesPerFile: mmpf, costOf, forceFirst: false });
-    if (packed.order.length) {
-      // 4 — measure; take back the last files admitted while over.
-      shown = packed.shown.slice();
-      const order = packed.order.slice();
-      r = finish(shown);
-      while (r.len > max && order.length) {
-        const i = order.pop();
-        shown[i] -= 1;
-        r = finish(shown, 'not-converged', r.len);
-      }
-      if (r.len > max || order.length === 0) r = null;
+  const packed = cutToBudget(page, { target: room, maxMatchesPerFile: mmpf, costOf, forceFirst: false });
+  if (packed.order.length) {
+    // 4 — measure; take back the last files admitted while over.
+    shown = packed.shown.slice();
+    const order = packed.order.slice();
+    r = finish(shown);
+    while (r.len > max && order.length && canMeasure()) {
+      const i = order.pop();
+      shown[i] -= 1;
+      r = finish(shown, 'not-converged', r.len);
+    }
+    if (r.len > max || order.length === 0) r = null;
+  }
+  if (!r) {
+    // 5a — ONE measurement first, Codex's cheap rule (review 6): every vault
+    // whose whole answer is estimated to cost less than the `truncated` block
+    // it removes is shown whole, at once. Many small vaults fit together this
+    // way where each alone, or one after another, looked too large.
+    const batch = page.map(() => 0);
+    for (const i of vaultIdx) {
+      const total = restCost(i, 0, refund(i));
+      if (total !== null && total <= 0) batch[i] = fullCounts[i];
+    }
+    if (batch.some((n) => n > 0)) {
+      const tried = finish(batch);
+      if (tried.len <= max) { shown = batch; r = tried; }
     }
   }
-  if (!r && !hopeless) {
-    // 5a — each vault's first file on its own, measured, unless a lower bound
-    // (the worst envelope less this vault's block and the note's slack) is
-    // already over.
+  if (!r) {
+    // 5b — each vault's first file on its own, measured, unless a lower bound
+    // (the worst envelope less an UPPER bound of this vault's block, and the
+    // note's slack) is already over.
     for (const i of vaultIdx) {
-      if (worstLen - refund(i) - SEED_NOTE_SLACK > max) continue;
+      if (!canMeasure()) break;
+      if (worstLen - refund(i) - REFUND_MARGIN - SEED_NOTE_SLACK > max) continue;
       const seed = page.map(() => 0);
       seed[i] = 1;
       const tried = finish(seed);
       if (tried.len <= max) { shown = seed; r = tried; break; }
     }
   }
-  if (!r && !hopeless) {
-    // 5b — moves TOGETHER: finishing a vault removes its block, so two first
-    // files can fit where each alone does not (Codex, review 5), and finishing
-    // a small vault whole can fit where its first file cannot (its block holds
-    // its name twice). Moves are a vault's first file, or all its files when
-    // few; cheapest estimate first; a move is kept while it shrinks the page.
-    const moves = [];
-    for (const i of vaultIdx) {
-      moves.push({ i, to: 1, cost: firstRaw(i) });
-      if (fullCounts[i] > 1) {
-        const total = restCost(i, 0, max);
-        if (total !== null) moves.push({ i, to: fullCounts[i], cost: total });
-      }
-    }
-    moves.sort((a, b) => a.cost - b.cost || a.i - b.i || a.to - b.to);
-    const acc = page.map(() => 0);
-    let cur = finish(acc);
-    for (const m of moves) {
-      const before = acc[m.i];
-      if (m.to <= before) continue;
-      acc[m.i] = m.to;
-      const tried = finish(acc, 'not-converged', cur.len);
-      if (tried.len <= max) { shown = acc.slice(); r = tried; break; }
-      if (tried.len < cur.len) cur = tried; else acc[m.i] = before;
-    }
-  }
   if (!r) {
-    // No page this search tried fits. The fallback page: the first file with
-    // its first positions; the cause measured on THIS page with its files
-    // (and their links) removed.
-    const one = page.map(() => 0);
-    if (vaultIdx.length) one[vaultIdx[0]] = 1;
-    const { entries, counts } = entriesFor(one);
+    // No page this search tried fits. The fallback page: the first file, if
+    // there is one, with its first positions — or the smallest page measured
+    // on the way, when it is smaller. Its cause is measured on THAT page with
+    // its files (and their links) removed, carrying the OVERSHOOT wording it
+    // is sent with (review 6: measured with the ordinary wording, an envelope
+    // already over once read as "first-file").
+    let fallback = page.map(() => 0);
+    if (vaultIdx.length) fallback[vaultIdx[0]] = 1;
+    const firstOnly = finish(fallback);
+    if (smallestOver && smallestOver.len < firstOnly.len) fallback = smallestOver.shown;
+    const { entries, counts } = entriesFor(fallback);
     const bare = entries.map((e) => {
       if (!isBudgetable(e)) return e;
       const { clickToOpenLinks, ...rest } = e;
       return { ...rest, matches: [] };
     });
-    const envelopeLen = measure(bare, counts, 'envelope').len;
-    return measure(entries, counts, vaultIdx.length && envelopeLen <= max ? 'first-file' : 'envelope').response;
+    const envelopeLen = measure(bare, counts, 'envelope', 0, true).len;
+    const filesShown = counts.filesShown;
+    const reason = filesShown === 0 || envelopeLen > max ? 'envelope' : filesShown === 1 ? 'first-file' : 'files';
+    return measure(entries, counts, reason).response;
   }
 
   // 4 — refill, round after round until a round adds nothing. In a round each
@@ -383,7 +418,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   // (review 5: 1 000 one-file rounds stopped a page that still had room).
   // Every step is measured; nothing is kept that does not fit.
   let failedLast = new Set();
-  for (let round = 0; round < 1000; round += 1) {
+  for (let round = 0; round < 1000 && canMeasure(); round += 1) {
     let grew = false;
     const failedNow = new Set();
     const growing = vaultIdx.filter((i) => shown[i] < fullCounts[i] && !failedLast.has(i));
@@ -406,6 +441,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
       }
       let ok = false;
       for (const to of steps) {
+        if (!canMeasure()) break;
         const before = shown[i];
         shown[i] = to;
         const tried = finish(shown, 'not-converged', r.len);
@@ -426,7 +462,7 @@ export async function search(registry, {
 } = {}) {
   // Checked again here for direct callers; the dispatcher already asked
   // before anything contacted a vault.
-  const refusal = searchArgsRefusal({ vault: name, query, maxResponseChars, maxMatchesPerFile, fileOffset });
+  const refusal = searchArgsRefusal({ vault: name, query, contextLength, maxResponseChars, maxMatchesPerFile, fileOffset });
   if (refusal) throw refusal;
   const opts = resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, fileOffset });
 
@@ -499,7 +535,9 @@ export async function search(registry, {
   // The offset is applied BEFORE the links are built: a file already skipped
   // must not be able to fail the page (Codex, review 2). With no offset this
   // is the very call the tool always made.
-  const shownFrom = opts.fileOffset ? all.slice(opts.fileOffset) : all;
+  // A next page counts its offset in the router's paging order, the order its
+  // previous page was cut in (`pagingOrder`).
+  const shownFrom = opts.fileOffset ? pagingOrder(all).slice(opts.fileOffset) : all;
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere

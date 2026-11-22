@@ -372,7 +372,10 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('no plateau: 16 long-named files and a huge 17th still end under the budget', async () => {
     const answer = [
       ...Array.from({ length: 16 }, (_, i) => file(`x${i}${'日'.repeat(210)}.md`, 1)),
-      file('huge.md', 1, { ctx: 'h'.repeat(50_001) }),
+      // Named to sort LAST: every file here has the same score, and a cut
+      // answer is paged by score then name (review 6) — as `huge.md` it would
+      // be paged first and, a vault showing a contiguous run, block the rest.
+      file('zz-huge.md', 1, { ctx: 'h'.repeat(50_001) }),
     ];
     const reg = registryOf([await fakeVault('a', answer)]);
     const r = await search(reg, { vault: 'a', query: 'q' });
@@ -600,6 +603,124 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(r.truncated.continueWith, null);
     assert.doesNotMatch(r.budget.note, /To get them, call search/);
     assert.match(r.budget.note, /cannot be named/);
+  });
+
+  // --- review 6 ---
+  test('review 6: 1 100 small vaults that fit together are found at a tight budget (no false "hopeless")', async () => {
+    // Codex's case needs ~1 100 vaults: a per-vault error in the old lower
+    // bound only exceeded its 2 000-character slack at that scale. One server
+    // answers for every vault, routed by a path prefix in its baseUrl.
+    // Spread over 25 servers: 1 100 simultaneous connections to ONE local
+    // server overflow its accept queue on Windows (ECONNREFUSED — the test's
+    // limit, not the router's).
+    const N = 1100;
+    const SERVERS = 25;
+    const bases = [];
+    for (let s = 0; s < SERVERS; s += 1) {
+      const server = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          const big = req.url.startsWith('/big/');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(big ? [mini('x', 'x'.repeat(800_000))] : [mini('a')]));
+        });
+      });
+      // Kept-alive connections must outlive a slow first call, or the second
+      // call reuses sockets the server already closed (ECONNRESET).
+      server.keepAliveTimeout = 120_000;
+      await new Promise((r) => server.listen({ port: 0, host: '127.0.0.1', backlog: 1024 }, r));
+      servers.push(server);
+      bases.push(`http://127.0.0.1:${server.address().port}`);
+    }
+    const vaults = Array.from({ length: N }, (_, i) => ({ name: `s${i}`, baseUrl: `${bases[i % SERVERS]}/s${i}`, apiKey: 'k', timeoutMs: 30_000, remote: true }));
+    vaults.push({ name: 'big', baseUrl: `${bases[0]}/big`, apiKey: 'k', timeoutMs: 30_000, remote: true });
+    const reg = registryOf(vaults);
+    const loose = await search(reg, { vault: '*', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 300_000 });
+    const errors = loose.perVault.filter((e) => !Array.isArray(e.matches));
+    assert.equal(errors.length, 0, `the harness itself failed: ${errors.length} vault(s) did not answer (${errors[0]?.error})`);
+    assert.equal(perVaultCounts(loose).slice(0, N).reduce((s, n) => s + n, 0), N, 'positive control: all small vaults fit at a loose budget');
+    const budget = loose.budget.responseChars + 5;
+    const tight = await search(reg, { vault: '*', query: 'q', maxMatchesPerFile: 1, maxResponseChars: budget });
+    const tightErrors = tight.perVault.filter((e) => !Array.isArray(e.matches));
+    assert.equal(tightErrors.length, 0, `the harness itself failed: ${tightErrors.length} vault(s) did not answer (${tightErrors[0]?.error})`);
+    assert.ok((await onWire(tight)).length <= budget, `${(await onWire(tight)).length} > ${budget}`);
+    assert.equal(perVaultCounts(tight).slice(0, N).reduce((s, n) => s + n, 0), N);
+  });
+
+  test('review 6: two moves that fit only together, the first paying a shared note', async () => {
+    const twoPositions = (n) => ({ filename: n, matches: [{ context: '' }, { context: 'y'.repeat(3000) }] });
+    const r = await fanOut([['v0', [twoPositions('s')]], ['v1', [twoPositions('s')]], ['heavy', [mini('big', 'g'.repeat(12_000))]]],
+      { maxMatchesPerFile: 1, maxResponseChars: 1660 });
+    assert.ok((await onWire(r)).length <= 1660, `${(await onWire(r)).length}`);
+    assert.deepEqual(perVaultCounts(r), [1, 1, 0]);
+  });
+
+  test('review 6: the cause of an overshoot is measured with the wording actually sent', async () => {
+    const v = await fakeVault('a', [mini('a', 'a'.repeat(2000))], { links: false });
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 500 });
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'envelope');
+  });
+
+  test('review 6: a next page names the same files when the vault returns its ties in another order', async () => {
+    const files = ['a', 'b', 'c'].map((n) => ({ filename: n, score: -1, matches: [{ context: 'z'.repeat(1000) }] }));
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        calls += 1;
+        // Neither order is the router's paging order (a, b, c): the first
+        // call must be re-ordered too, or a cut page left in the vault's order
+        // would go unnoticed (mutation U5 survived an already-sorted answer).
+        const order = calls === 1 ? [files[2], files[0], files[1]] : [files[1], files[2], files[0]];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(order));
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const v = { name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+    const reg = registryOf([v]);
+    const seen = [];
+    let args = { vault: 'a', query: 'q', maxResponseChars: 2400 };
+    for (let page = 0; page < 10; page += 1) {
+      const r = await search(reg, args);
+      seen.push(...r.matches.map((f) => f.filename));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.ok(calls >= 2, 'positive control: the vault was asked again, in its other order');
+    assert.deepEqual(seen.slice().sort(), ['a', 'b', 'c'], `pages gave ${seen.join(',')}`);
+  });
+
+  test('review 6: query and contextLength types are refused before any contact', () => {
+    assert.equal(searchArgsRefusal({ vault: 'a', query: 37 }).code, 'ERR_SEARCH_BAD_ARGUMENT');
+    assert.equal(searchArgsRefusal({ vault: 'a', query: 'q', contextLength: 'twenty' }).code, 'ERR_SEARCH_BAD_ARGUMENT');
+    assert.equal(searchArgsRefusal({ vault: 'a', query: 'q', contextLength: -1 }).code, 'ERR_SEARCH_BAD_ARGUMENT');
+    assert.equal(searchArgsRefusal({ vault: 'a', query: 'q', contextLength: 0 }), null, 'positive control: 0 is a valid context length');
+  });
+
+  test('review 6: with a mix of nameable and stuck vaults, the note points only at the nameable ones', async () => {
+    const files = (p) => Array.from({ length: 40 }, (_, i) => file(`${p}${i}.md`, 3, { ctx: 'y'.repeat(1500) }));
+    const r = await fanOut([['<env>', files('e')], ['b', files('b')]], {});
+    assert.equal(r.perVault[0].truncated.continueWith, null);
+    assert.ok(r.perVault[1].truncated.continueWith);
+    assert.match(r.budget.note, /whose continueWith is not null/);
+  });
+
+  test('review 6: when no page fits, the smallest page measured is sent, not a blind one-file page', async () => {
+    // Forty one-file vaults: cutting any of them costs more (its truncated
+    // block) than showing its file, so the smallest page shows all forty.
+    const spec = Array.from({ length: 40 }, (_, i) => [`v${String(i).padStart(2, '0')}`, [mini('a', 'c'.repeat(40))]]);
+    spec.push(['big', [mini('x', 'x'.repeat(100_000))]]);
+    const loose = await fanOut(spec, { maxResponseChars: 60_000 });
+    assert.equal(loose.budget.filesShown, 40, 'positive control: at a loose budget every small vault is shown');
+    const budget = loose.budget.responseChars - 50;
+    const r = await fanOut(spec, { maxResponseChars: budget });
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'files');
+    assert.equal(r.budget.filesShown, 40, 'the smallest page measured, not the first file alone');
+    assert.ok((await onWire(r)).length < budget + 2000, `${(await onWire(r)).length}`);
   });
 
   test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {
