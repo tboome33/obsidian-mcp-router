@@ -267,7 +267,7 @@ const TOOLS = [
   {
     name: 'search',
     description:
-      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer.',
+      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out) and, per cut vault, `truncated.continueWith` — the exact arguments that fetch the rest. Match text is never shortened; errors are never cut.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -284,6 +284,21 @@ const TOOLS = [
           description: 'Number of characters of context to return around each match. Default: 100.',
         },
         confirmAllVaults: CONFIRM_ALL_VAULTS_PROP,
+        maxResponseChars: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Size budget for the whole response, in characters. Default: 40000 (under the size a client shows without diverting it to a file). 0 = no budget. Below it, the response is unchanged.',
+        },
+        maxMatchesPerFile: {
+          type: 'integer',
+          minimum: 0,
+          description: 'When the budget is exceeded, how many match positions each file keeps. Default: 5. 0 = all.',
+        },
+        fileOffset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'One vault only: skip this many matching files, in the vault\'s answer order. Use the value given in truncated.continueWith. Default: 0.',
+        },
       },
       required: ['query'],
       additionalProperties: false,

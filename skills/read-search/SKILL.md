@@ -24,6 +24,18 @@ Call the obsidian-router `search` MCP tool with arguments parsed from $ARGUMENTS
 - `vault` — vault name. Omit for default. Pass `@bound` to search this workspace's primary and secondaries in one call (paused secondaries left out) — the normal choice when the workspace has a binding. Pass `*` to fan-out across ALL reachable vaults: exceptional; in a bound workspace by default (search scope `ask`) the router refuses it unless `confirmAllVaults: true`; the user can allow it without asking (`auto`) or forbid it (`never`, even with the flag).
 - `contextLength` — number of characters of surrounding context per match. Default 100.
 - `confirmAllVaults` — `true` only after the user said yes to searching every vault (see below). Never speculatively.
+- `maxResponseChars` — size budget for the whole response, default 40000; `0` = no budget. Leave it alone unless the user asks for everything at once.
+- `maxMatchesPerFile` — when the budget is exceeded, how many match positions each file keeps (default 5; `0` = all).
+- `fileOffset` — one vault only: skip that many matching files. Never compute it yourself: copy it from `truncated.continueWith`.
+
+## When the response was cut
+
+A response over the budget is cut, and says so; nothing is cut silently and no matched text is shortened.
+
+- `budget` (top level) gives the counts — `filesShown`, `filesNotShown`, `matchPositionsOmitted` — and a `note`.
+- A file with `matchesOmitted: N` has N more occurrences of the query than shown. It is a match either way; read it with `get_file` to see them all.
+- An entry (the response itself, or a vault in `perVault`) with `truncated` has more matching files. Its `truncated.continueWith` holds the exact arguments of the next call — pass them as they are. Ask for the next page only if the user needs more than what is shown, or narrow the query.
+- When you render a cut result, tell the user that more matches exist and how many.
 
 ## Argument parsing from $ARGUMENTS
 

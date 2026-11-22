@@ -10,6 +10,29 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### A size budget for `search` (phase 3 of the RTK borrowings)
+
+Measured first (phase 0, `scripts/measure-tool-responses.mjs`): 229 of 747 plain searches in this machine's
+Claude Code history came back too large for the client, which diverted each one to a file the agent then
+re-read in chunks. The weight was not the number of vaults but the number of **match positions**: the REST
+search returns every occurrence of every query word, and one search of ONE vault matched 8 notes and returned
+16 439 positions (1 197 876 bytes).
+
+- **Below the budget nothing changes**, byte for byte. The budget is `maxResponseChars` (default 40 000; `0` = none).
+- **Above it, two cuts.** Each file first keeps its first `maxMatchesPerFile` positions (default 5) and says how
+  many more it has (`matchesOmitted`). If that is still too large, files are admitted by rank, **one rank at a
+  time across the vaults**, so a fan-out shares one budget instead of the first vault taking it all.
+- **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, a
+  note); every cut vault carries `truncated.continueWith`, the exact arguments of the next call. The new
+  `fileOffset` argument (one vault only) pages through the rest in the vault's own answer order; a multi-vault
+  call refuses it.
+- **Never cut:** the text of a match (sent whole or not at all), a vault's error, the scope report
+  (`unanswered`, `coverageWarning`). The first matching file is always shown.
+- **Replayed on real data:** the 33/33 oversized search responses still on disk all fit after the cut
+  (median 253 357 → 28 406 characters, largest 36 090), showing 599/2 702 files with the rest one call away.
+- Tests: `tests/search-budget.test.mjs` (25), mutation-checked — 9/9 declared mutations behaved as declared,
+  each file restored and verified by hash.
+
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 
 ### Search scope — `vault: "@bound"`, and `vault: "*"` needs the user's yes in a bound workspace (by default)
