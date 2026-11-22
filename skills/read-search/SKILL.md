@@ -33,10 +33,10 @@ Call the obsidian-router `search` MCP tool with arguments parsed from $ARGUMENTS
 A response over the budget (measured as sent) is cut, and says so; nothing is cut silently. The budget never shortens a match: each one is shown whole or not at all. (The router's usual output sanitising still applies to every response, cut or not.)
 
 - `budget` (top level) gives the counts — `filesShown`, `filesNotShown`, `matchPositionsOmitted` — the measured `responseChars`, and a `note`.
-- `budget.overBudget: true` means the first matching file alone exceeds the budget: it is shown whole, and the client may still divert the response to a file.
+- `budget.overBudget: true` means the response is still over the budget, and `overBudgetReason` says why: `first-file` (the first matching file alone does not fit and is shown whole) or `envelope` (no file is shown; the query, errors or scope report alone exceed it). The client may then divert the response to a file.
 - A file with `matchesOmitted: N` has N more occurrences of the query than shown. It is a match either way; read it with `get_file` to see them all.
 - An entry (the response itself, or a vault in `perVault`) with `truncated` has more matching files. Its `truncated.continueWith` holds the arguments of the next page, without the query: pass them as they are, plus the same `query`. Ask for the next page only if the user needs more than what is shown, or narrow the query.
-- `continueWith: null` (with a `continueNote`) means that vault shares its name with another, and its remaining files cannot be fetched by name — tell the user.
+- `continueWith: null` (with a `continueNote`) means a call naming that vault would not reach it — another vault shares its name, its name is altered on the way to you, or it is registered under a reserved name. Its remaining files cannot be fetched page by page: tell the user.
 - With `fileOffset`, the counts and `truncated` describe the files from that offset on.
 - When you render a cut result, tell the user that more matches exist and how many.
 

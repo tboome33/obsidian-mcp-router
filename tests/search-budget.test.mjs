@@ -159,7 +159,14 @@ describe('argument refusals', () => {
   test('fileOffset with a selector is refused; with a name it is not', () => {
     assert.match(searchArgsRefusal({ vault: '@bound', fileOffset: 2 }).message, /applies to one vault/);
     assert.match(searchArgsRefusal({ vault: '*', fileOffset: 2 }).message, /applies to one vault/);
-    assert.equal(searchArgsRefusal({ vault: 'a', fileOffset: 2 }), null);
+    assert.equal(searchArgsRefusal({ vault: 'a', query: 'q', fileOffset: 2 }), null);
+  });
+  test('an empty query is refused by the same early check (no vault contacted for it either)', () => {
+    for (const query of ['', undefined]) {
+      const err = searchArgsRefusal({ vault: 'a', query });
+      assert.match(err.message, /Missing required argument: query/);
+      assert.equal(err.code, 'ERR_SEARCH_BAD_ARGUMENT');
+    }
     assert.equal(searchBudgetRefusal({ vault: '@bound', fileOffset: 0 }, () => true), null);
   });
 });
@@ -171,7 +178,7 @@ describe('argument refusals', () => {
 const servers = [];
 after(() => Promise.all(servers.map((s) => new Promise((r) => s.close(r)))));
 
-async function fakeVault(name, answer) {
+async function fakeVault(name, answer, { links = true } = {}) {
   const server = http.createServer((req, res) => {
     req.resume();
     req.on('end', () => {
@@ -185,7 +192,7 @@ async function fakeVault(name, answer) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   servers.push(server);
-  return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true, insecurePort: 27999 };
+  return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true, ...(links ? { insecurePort: 27999 } : {}) };
 }
 
 async function closedVault(name) {
@@ -318,5 +325,87 @@ describe('search tool — above the budget, measured on the wire', () => {
     const reg = registryOf([await closedVault('p')], { vault: 'p', also: [] });
     await assert.rejects(() => search(reg, { vault: '@bound', query: 'q', fileOffset: 3 }), /fileOffset applies to one vault/);
     await assert.rejects(() => search(reg, { vault: 'p', query: 'q', maxResponseChars: -5 }), /whole number/);
+  });
+});
+
+describe('search tool — Codex review 2, each finding reproduced', () => {
+  const bigFiles = (p, n = 60) => Array.from({ length: n }, (_, i) => file(`${p}${i}.md`, 3, { ctx: 'y'.repeat(1500) }));
+
+  test('a name the sanitiser alters is never offered as a next-page argument', async () => {
+    const v = await fakeVault('<env>', bigFiles('a'));
+    const r = await search(registryOf([v]), { vault: '<env>', query: 'q' });
+    assert.equal(r.truncated.continueWith, null);
+    assert.match(r.truncated.continueNote, /sanitiser/);
+  });
+
+  test('a vault registered under a reserved selector name is never offered as a next-page argument', async () => {
+    const vaults = [await fakeVault('@bound', bigFiles('a')), await fakeVault('b', bigFiles('b'))];
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q' });
+    const byName = Object.fromEntries(r.perVault.map((e) => [e.vault, e]));
+    assert.equal(byName['@bound'].truncated.continueWith, null);
+    assert.match(byName['@bound'].truncated.continueNote, /reserved name/);
+    assert.equal(byName.b.truncated.continueWith.vault, 'b', 'positive control: an ordinary name round-trips');
+  });
+
+  test('the budget measures the SANITISED text: neutralised tags cannot push the sent text over', async () => {
+    const answer = Array.from({ length: 30 }, (_, i) => file(`t${i}.md`, 1, { ctx: '<system-reminder'.repeat(100) }));
+    const r = await search(registryOf([await fakeVault('a', answer)]), { vault: 'a', query: 'q' });
+    const text = await onWire(r);
+    assert.ok(text.length <= MAX, `${text.length}`);
+    assert.equal(r.budget.responseChars, text.length, 'responseChars is the size actually sent');
+  });
+
+  test('U+2028 separators (turned into escaped newlines) cannot push the sent text over', async () => {
+    const answer = Array.from({ length: 30 }, (_, i) => file(`u${i}.md`, 1, { ctx: ' '.repeat(1500) }));
+    const r = await search(registryOf([await fakeVault('a', answer)]), { vault: 'a', query: 'q' });
+    assert.ok((await onWire(r)).length <= MAX);
+  });
+
+  test('a response that fits once sanitised is not cut (control bytes the sanitiser strips)', async () => {
+    const answer = [file('a.md', 1, { ctx: '\u0001'.repeat(45_000) }), file('b.md', 1)];
+    const r = await search(registryOf([await fakeVault('a', answer)]), { vault: 'a', query: 'q' });
+    assert.equal(Object.hasOwn(r, 'budget'), false);
+    assert.equal(r.matches.length, 2);
+  });
+
+  test('no plateau: 16 long-named files and a huge 17th still end under the budget', async () => {
+    const answer = [
+      ...Array.from({ length: 16 }, (_, i) => file(`x${i}${'日'.repeat(210)}.md`, 1)),
+      file('huge.md', 1, { ctx: 'h'.repeat(50_001) }),
+    ];
+    const reg = registryOf([await fakeVault('a', answer)]);
+    const r = await search(reg, { vault: 'a', query: 'q' });
+    const text = await onWire(r);
+    assert.ok(text.length <= MAX, `${text.length}`);
+    // Optimal, not merely under: a budget raised by one file's weight
+    // (each long-named file weighs ~2 700 characters here) shows one more.
+    const roomier = await search(reg, { vault: 'a', query: 'q', maxResponseChars: MAX + 3000 });
+    assert.equal(roomier.matches.length, r.matches.length + 1, `${r.matches.length} then ${roomier.matches.length}`);
+    assert.ok(r.matches.length >= 14, `${r.matches.length} files`);
+  });
+
+  test('files are never dropped while their first positions all fit (no links)', async () => {
+    // 130 files capped to one position fit (~35 600 characters); the old flat
+    // 250-character link allowance estimated them at ~68 000 and dropped files.
+    const answer = Array.from({ length: 130 }, (_, i) => file(`f${i}.md`, 8, { ctx: 's' }));
+    const r = await search(registryOf([await fakeVault('a', answer, { links: false })]), { vault: 'a', query: 'q', maxMatchesPerFile: 1 });
+    assert.equal(r.matches.length, 130);
+    assert.equal(r.budget.filesNotShown, 0);
+    assert.ok((await onWire(r)).length <= MAX);
+  });
+
+  test('a file before the offset cannot fail the page (links built after the offset)', async () => {
+    const v = await fakeVault('a', [file('bad\uD800.md', 1), file('ok.md', 1)]);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q', fileOffset: 1, maxResponseChars: 0 });
+    assert.deepEqual(r.matches.map((f) => f.filename), ['ok.md']);
+  });
+
+  test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {
+    const v = await fakeVault('a', []);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q'.repeat(1400), maxResponseChars: 1000 });
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'envelope');
+    assert.equal(r.budget.filesShown, 0);
+    assert.doesNotMatch(r.budget.note, /first matching file/);
   });
 });

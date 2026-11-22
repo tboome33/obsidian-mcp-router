@@ -33,16 +33,36 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
 
 /** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
 const INDENT_PER_LINE = 8;
-/** Room for the file's click-to-open link — the caller's measurement corrects it. */
-const LINK_ALLOWANCE = 250;
-
-/** The estimated weight of one file entry once on the wire. */
-export function fileCost(file) {
+/**
+ * The estimated weight of one file entry once on the wire. `linkAllowance` is
+ * the room its click-to-open link takes — the caller derives it from the links
+ * actually present (0 when the vault has none: a flat 250 per file once made
+ * a link-less answer show 93/260 files when 260/260 fitted — Codex, review 2).
+ */
+export function fileCost(file, linkAllowance = 0) {
   let text;
   try { text = JSON.stringify(file, null, 2) ?? ''; } catch { text = ''; }
   let lines = 1;
   for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) lines += 1;
-  return text.length + lines * INDENT_PER_LINE + LINK_ALLOWANCE;
+  return text.length + lines * INDENT_PER_LINE + linkAllowance;
+}
+
+/**
+ * The average wire room one link takes in these entries' link maps (key, URL,
+ * quotes, separator and indentation), or 0 when there is none.
+ */
+export function averageLinkCost(entries) {
+  let total = 0;
+  let count = 0;
+  for (const e of entries) {
+    const links = e && typeof e === 'object' && e.clickToOpenLinks;
+    if (!links || typeof links !== 'object') continue;
+    for (const [k, v] of Object.entries(links)) {
+      total += (JSON.stringify(k)?.length ?? 0) + (JSON.stringify(v)?.length ?? 0) + 4 + INDENT_PER_LINE;
+      count += 1;
+    }
+  }
+  return count ? Math.ceil(total / count) : 0;
 }
 
 export function isBudgetable(entry) {
@@ -110,12 +130,16 @@ function capPositions(file, max) {
  * page asked for) to an ESTIMATED `target` characters.
  *
  * @param {object[]} entries
- * @param {{ target: number, maxMatchesPerFile: number }} opts
+ * @param {{ target: number, maxMatchesPerFile: number, maxFiles?: number, linkAllowance?: number }} opts
+ *   `maxFiles` caps the files admitted in total, whatever the estimate says:
+ *   the caller lowers it after a measured overshoot, so every retry shows
+ *   strictly fewer files (an estimate-only retry once plateaued at the same
+ *   too-large page for all its attempts — Codex, review 2).
  * @returns {{ entries: object[], shown: number[], counts: object }}
  *   `shown[i]` files of entry i are kept (0 for an unbudgetable entry);
  *   `counts` = { filesShown, filesNotShown, matchPositionsOmitted, cutVaults }.
  */
-export function cutToBudget(entries, { target, maxMatchesPerFile }) {
+export function cutToBudget(entries, { target, maxMatchesPerFile, maxFiles = Infinity, linkAllowance = 0 }) {
   // Cut 1 — match positions per file. Costs are computed lazily, per rank
   // actually reached: a 10 000-file answer pays for the files it inspects.
   const capped = entries.map((e) => (isBudgetable(e)
@@ -125,7 +149,7 @@ export function cutToBudget(entries, { target, maxMatchesPerFile }) {
     let r = x.cache.get(k);
     if (!r) {
       r = capPositions(x.files[k], maxMatchesPerFile);
-      r.cost = fileCost(r.file);
+      r.cost = fileCost(r.file, linkAllowance);
       x.cache.set(k, r);
     }
     return r;
@@ -135,7 +159,7 @@ export function cutToBudget(entries, { target, maxMatchesPerFile }) {
   const shown = capped.map(() => 0);
   const stopped = capped.map((x) => !x.files);
   let used = 0;
-  let admittedAny = false;
+  let admitted = 0;
   for (let rank = 0; ; rank += 1) {
     let progressed = false;
     capped.forEach((x, i) => {
@@ -145,10 +169,10 @@ export function cutToBudget(entries, { target, maxMatchesPerFile }) {
       // The first file of the whole response is always admitted: an empty
       // answer to a search that found something would be worse than a big one.
       // The caller reports it when that file alone exceeds the budget.
-      if (used + c <= target || !admittedAny) {
+      if (admitted === 0 || (used + c <= target && admitted < maxFiles)) {
         used += c;
         shown[i] += 1;
-        admittedAny = true;
+        admitted += 1;
         progressed = true;
       } else {
         stopped[i] = true;
@@ -178,10 +202,25 @@ export function cutToBudget(entries, { target, maxMatchesPerFile }) {
 }
 
 /**
+ * Why a finished response is still over the budget — stated only from what
+ * the caller MEASURED (Codex, review 2: an empty answer whose envelope was too
+ * large was once blamed on a "first file" it did not have).
+ *   - 'first-file': one file is shown, and it is the only one the cut left;
+ *   - 'envelope': no file is shown — the query echo, errors or scope report
+ *     alone exceed the budget;
+ *   - 'not-converged': the cut stopped with several files and still over.
+ */
+const OVER_REASONS = {
+  'first-file': 'its first matching file alone does not fit, and is shown whole rather than not at all.',
+  envelope: 'no file is shown — what is left (the query, the vaults\' errors, the scope report) alone exceeds it.',
+  'not-converged': 'the cut could not bring it under the budget.',
+};
+
+/**
  * The `budget` field: counts, the measured size, and a note chosen from what
  * was ACTUALLY left out — never a claim the response does not bear out.
  */
-export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault }) {
+export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, responseChars, multiVault, overReason = 'first-file' }) {
   const parts = [];
   if (counts.matchPositionsOmitted > 0) {
     parts.push(`${counts.matchPositionsOmitted} match position(s) were left out: each file shows at most its first `
@@ -196,15 +235,15 @@ export function describeBudget({ maxResponseChars, maxMatchesPerFile, counts, re
   }
   const over = responseChars > maxResponseChars;
   const lead = over
-    ? `This response is ${responseChars} characters, OVER the ${maxResponseChars} budget: its first matching `
-      + 'file alone does not fit, and is shown whole rather than not at all. A client may divert it to a file.'
+    ? `This response is ${responseChars} characters, OVER the ${maxResponseChars} budget: `
+      + `${OVER_REASONS[overReason] ?? OVER_REASONS['not-converged']} A client may divert it to a file.`
     : `This response was cut to stay under ${maxResponseChars} characters, the size a client can show without `
       + 'diverting it to a file.';
   return {
     maxResponseChars,
     maxMatchesPerFile,
     responseChars,
-    ...(over ? { overBudget: true } : {}),
+    ...(over ? { overBudget: true, overBudgetReason: overReason } : {}),
     filesShown: counts.filesShown,
     filesNotShown: counts.filesNotShown,
     matchPositionsOmitted: counts.matchPositionsOmitted,

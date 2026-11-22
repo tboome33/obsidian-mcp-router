@@ -963,11 +963,22 @@ describe('GUARD: every tool that returns untrusted content sanitizes it', () => 
     // one line — a message concern, not a payload concern.
     assert.ok(modules.length >= 36, `only ${modules.length} tool modules found — the scan is broken`);
 
-    // And the boundary really is wired, in the right order.
+    // And the boundary really is wired, in the right order. The wire text is
+    // built by ONE function, `wireTextOf` (helpers/sanitize.mjs), which
+    // wrapResult sends and search's size budget measures — a tool may MEASURE
+    // the wire text, never return it: it still returns raw values, and the
+    // offender scan above still refuses any direct sanitize call in a tool.
     const dispatcher = fs.readFileSync(path.join(SRC, 'index.mjs'), 'utf8');
+    const wrapBody = dispatcher.slice(dispatcher.indexOf('async function wrapResult('));
     assert.match(
-      dispatcher, /sanitizeResponse\(raw, \{ maxLen: NO_TRUNCATION \}\)/,
-      'wrapResult no longer normalizes the response at the wire boundary',
+      wrapBody.slice(0, wrapBody.indexOf('\n}\n')), /text: wireTextOf\(raw\)/,
+      'wrapResult no longer sends the wire text built at the boundary',
+    );
+    const sanitizeSrc = fs.readFileSync(path.join(SRC, 'helpers', 'sanitize.mjs'), 'utf8');
+    const wireBody = sanitizeSrc.slice(sanitizeSrc.indexOf('export function wireTextOf('));
+    assert.match(
+      wireBody.slice(0, wireBody.indexOf('\n}\n')), /sanitizeResponse\(raw, \{ maxLen: NO_TRUNCATION \}\)/,
+      'wireTextOf no longer normalizes the response, untruncated, at the wire boundary',
     );
     const viewLinkAt = dispatcher.indexOf('viewLinkForWrite(');
     const wrapAt = dispatcher.indexOf('return await wrapResult(');

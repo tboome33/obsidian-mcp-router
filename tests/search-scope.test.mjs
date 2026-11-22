@@ -573,6 +573,7 @@ describe('E2E: search scope through the real router', () => {
         [2, { vault: '@bound', query: 'needle', fileOffset: 1 }, /fileOffset applies to one vault/],
         [3, { vault: '@bound', query: 'needle', maxResponseChars: -1 }, /maxResponseChars must be a whole number/],
         [4, { vault: 'primary', query: 'needle', maxMatchesPerFile: 1.5 }, /maxMatchesPerFile must be a whole number/],
+        [6, { vault: 'primary', query: '' }, /Missing required argument: query/],
       ];
       for (const [id, args, why] of refused) {
         const res = await rt.call(id, 'tools/call', { name: 'search', arguments: args });

@@ -180,7 +180,7 @@ import { createConformanceGate, createMaintenancePass } from './helpers/vault-co
 // circular imports or duplicated reads. Pre-v0.13.4 each tool hardcoded
 // the version string and drifted across releases.
 import { PKG_VERSION } from './helpers/pkg-version.mjs';
-import { sanitizeResponse, safeForMessage, NO_TRUNCATION } from './helpers/sanitize.mjs';
+import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './helpers/sanitize.mjs';
 // The ONE definition of "which files does this call really write", shared with
 // the projections scheduler — it used to be a second copy that drifted three
 // ways. See helpers/write-targets.mjs.
@@ -3986,12 +3986,13 @@ async function wrapResult(promise) {
   // mimeType}, …] }` — handled above. It must NOT come down here: the generic
   // stringify would fold the whole object, base64 included, into one text
   // block and destroy the typed image blocks the client needs to render.
-  const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
+  // One function for the wire text (helpers/sanitize.mjs): search's size
+  // budget measures this same text, so the two cannot drift apart.
   return {
     content: [
       {
         type: 'text',
-        text: typeof result === 'string' ? result : JSON.stringify(result, null, 2),
+        text: wireTextOf(raw),
       },
     ],
   };

@@ -19,11 +19,12 @@ search returns every occurrence of every query word, and one search of ONE vault
 16 439 positions (1 197 876 bytes).
 
 - **Below the budget nothing changes**, byte for byte. The budget is `maxResponseChars` (default 40 000; `0` = none),
-  checked against the **measured** size of the finished response — links and envelope included — not an estimate.
+  checked against the **text actually sent** — sanitised then serialised by `wireTextOf`, the one function
+  `wrapResult` now uses too — never an estimate.
 - **Above it, two cuts.** Each file first keeps its first `maxMatchesPerFile` positions (default 5) and says how
-  many more it has (`matchesOmitted`). If that is still too large, files are admitted by rank, **one rank at a
-  time across the vaults**, so a fan-out shares one budget instead of the first vault taking it all. The cut is
-  measured and tightened until it fits.
+  many more it has (`matchesOmitted`); if every file then fits, every file is shown. Otherwise files are admitted
+  **one rank at a time across the vaults**, so a fan-out shares one budget, and the number of files is found by a
+  binary search measured on the wire: the page shown is the largest that fits.
 - **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, its
   measured `responseChars`, a note stating only what happened); every cut vault carries
   `truncated.continueWith`, the arguments of the next page — to pass with the same query, which is never echoed
@@ -31,22 +32,28 @@ search returns every occurrence of every query word, and one search of ONE vault
   the rest in the vault's own answer order. Measured on this fleet: three queries (1 381, 1 312 and 193 files,
   up to 308 tied scores) came back twice in the same order, sorted by descending score.
 - **Never cut:** a match (sent whole or not at all), a vault's error, the scope report (`unanswered`,
-  `coverageWarning`). The first matching file is always shown; when it alone exceeds the budget the response
-  says so (`budget.overBudget`). A vault whose name another registered vault also carries gets
-  `continueWith: null` with a `continueNote`, never a call that would reach the other one.
+  `coverageWarning`). The first matching file is always shown; a response still over the budget says so, with
+  the measured cause (`budget.overBudget`, `overBudgetReason`: `first-file` or `envelope`).
+- **A next page is offered only if it reaches the same vault.** `continueWith` is `null`, with a `continueNote`,
+  when another registered vault carries the same name, when the response sanitiser alters the name on its way to
+  the client (`<env>` → `&lt;env>`), or when the vault is registered under a reserved selector name.
 - **Refused before any vault is contacted:** a malformed `maxResponseChars` / `maxMatchesPerFile` / `fileOffset`,
-  and `fileOffset` on `"*"` / `"@bound"` — checked in the dispatcher, before the click-to-open warm-up and with
-  no first-contact maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`).
+  `fileOffset` on `"*"` / `"@bound"`, and an empty query — checked in the dispatcher, before the click-to-open
+  warm-up and with no first-contact maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`; an empty query
+  used to contact the vault first and was classified `unknown`).
 - **Replayed on real data, through the tool, links active:** the 33/33 oversized search responses still on disk
-  are all sent under 40 000 characters (median 253 357 → 32 824, largest 39 701), showing 598/2 702 files with
+  are all sent under 40 000 characters (median 253 357 → 37 890, largest 39 901), showing 645/2 702 files with
   the rest one call away.
-- Codex reviewed the first version: a continuation could reach a homonymous vault, bad arguments were refused only
-  after a warm-up contact, links pushed an "estimated 39 325" response to 61 551 characters, a link failure lost
-  the whole fan-out, an oversized first file was announced as a fit, and two mutations survived the suite. All
-  fixed and pinned by tests.
-- Tests: `tests/search-budget.test.mjs` (30) and one end-to-end test through the router binary in
-  `tests/search-scope.test.mjs`. Mutation-checked: 18/18 declared mutations behaved as declared (the two that
-  survived the first suite included), each file restored and verified by hash.
+- Reviewed by Codex over two rounds, each finding reproduced before it was fixed. Round 1: a continuation could
+  reach a homonymous vault, bad arguments were refused only after a warm-up contact, links pushed an "estimated
+  39 325" response to 61 551 characters, a link failure lost the whole fan-out, an oversized first file was
+  announced as a fit, two mutations survived the suite. Round 2, on the repairs: the size was measured before
+  sanitising (37 221 measured, 44 121 sent), a sanitised or reserved name could still redirect a continuation,
+  the retries could plateau on a too-large page or drop files that fitted, a file before the offset could fail
+  the page, and an empty answer was blamed on a "first file".
+- Tests: `tests/search-budget.test.mjs` (40) and one end-to-end test through the router binary in
+  `tests/search-scope.test.mjs`. Mutation-checked: 25/25 declared mutations behaved as declared, each file
+  restored and verified by hash.
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 

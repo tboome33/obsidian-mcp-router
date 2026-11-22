@@ -395,6 +395,22 @@ export function sanitizeContent(input, opts = {}) {
 }
 
 /**
+ * THE TEXT A TOOL RESULT BECOMES ON THE WIRE — sanitised, then serialised.
+ * `wrapResult` (src/index.mjs) sends exactly this, and search's size budget
+ * measures exactly this: one function, so the size a tool measures is the size
+ * the client receives. Measuring the unsanitised JSON instead let a response
+ * measured at 37 221 characters go out at 44 121 (each neutralised tag grows
+ * by three characters) — Codex, review 2 of the phase-3 budget.
+ *
+ * @param {*} raw a tool result that is NOT a finished MCP content payload
+ * @returns {string}
+ */
+export function wireTextOf(raw) {
+  const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
+  return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+}
+
+/**
  * Walk a tool response object and apply `sanitizeLabel` to every string
  * field recursively. Non-strings pass through.
  *
