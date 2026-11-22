@@ -403,7 +403,9 @@ export function sanitizeContent(input, opts = {}) {
  * by three characters) — Codex, review 2 of the phase-3 budget.
  *
  * @param {*} raw a tool result that is NOT a finished MCP content payload
- * @returns {string}
+ * @returns {string|undefined} `undefined` for a value JSON cannot represent
+ *   (`undefined`, a function, a symbol) — as wrapResult always sent it. A
+ *   BigInt or a cycle throws, as before.
  */
 export function wireTextOf(raw) {
   const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });

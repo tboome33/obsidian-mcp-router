@@ -34,35 +34,16 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
 /** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
 const INDENT_PER_LINE = 8;
 /**
- * The estimated weight of one file entry once on the wire. `linkAllowance` is
- * the room its click-to-open link takes — the caller derives it from the links
- * actually present (0 when the vault has none: a flat 250 per file once made
- * a link-less answer show 93/260 files when 260/260 fitted — Codex, review 2).
+ * A rough weight of one file entry once on the wire — the packer's default
+ * cost, for callers that cannot measure. The search tool passes the exact
+ * size instead (see `costOf` in `cutToBudget`).
  */
-export function fileCost(file, linkAllowance = 0) {
+export function fileCost(file) {
   let text;
   try { text = JSON.stringify(file, null, 2) ?? ''; } catch { text = ''; }
   let lines = 1;
   for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) lines += 1;
-  return text.length + lines * INDENT_PER_LINE + linkAllowance;
-}
-
-/**
- * The average wire room one link takes in these entries' link maps (key, URL,
- * quotes, separator and indentation), or 0 when there is none.
- */
-export function averageLinkCost(entries) {
-  let total = 0;
-  let count = 0;
-  for (const e of entries) {
-    const links = e && typeof e === 'object' && e.clickToOpenLinks;
-    if (!links || typeof links !== 'object') continue;
-    for (const [k, v] of Object.entries(links)) {
-      total += (JSON.stringify(k)?.length ?? 0) + (JSON.stringify(v)?.length ?? 0) + 4 + INDENT_PER_LINE;
-      count += 1;
-    }
-  }
-  return count ? Math.ceil(total / count) : 0;
+  return text.length + lines * INDENT_PER_LINE;
 }
 
 export function isBudgetable(entry) {
@@ -126,93 +107,100 @@ function capPositions(file, max) {
 }
 
 /**
- * Cut a list of entries `{ vault?, matches: [...] }` (already sliced to the
- * page asked for) to an ESTIMATED `target` characters.
+ * The page made of the first `shown[i]` files of each entry, each file capped
+ * to its first positions — plus the counts the `budget` field reports.
  *
  * @param {object[]} entries
- * @param {{ target: number, maxMatchesPerFile: number, maxFiles?: number, linkAllowance?: number }} opts
- *   `maxFiles` caps the files admitted in total, whatever the estimate says:
- *   the caller lowers it after a measured overshoot, so every retry shows
- *   strictly fewer files (an estimate-only retry once plateaued at the same
- *   too-large page for all its attempts — Codex, review 2).
- * @returns {{ entries: object[], shown: number[], counts: object }}
- *   `shown[i]` files of entry i are kept (0 for an unbudgetable entry);
- *   `counts` = { filesShown, filesNotShown, matchPositionsOmitted, cutVaults }.
+ * @param {number[]} shown
+ * @param {number} maxMatchesPerFile
  */
-export function cutToBudget(entries, { target, maxMatchesPerFile, maxFiles = Infinity, linkAllowance = 0 }) {
-  // Cut 1 — match positions per file. Costs are computed lazily, per rank
-  // actually reached: a 10 000-file answer pays for the files it inspects.
-  const capped = entries.map((e) => (isBudgetable(e)
-    ? { entry: e, files: e.matches, cache: new Map() }
-    : { entry: e, files: null }));
-  const at = (x, k) => {
-    let r = x.cache.get(k);
-    if (!r) {
-      r = capPositions(x.files[k], maxMatchesPerFile);
-      r.cost = fileCost(r.file, linkAllowance);
-      x.cache.set(k, r);
-    }
-    return r;
-  };
-
-  // Cut 2 — files, one rank at a time across the vaults.
-  const shown = capped.map(() => 0);
-  const stopped = capped.map((x) => !x.files);
-  let used = 0;
-  let admitted = 0;
-  for (let rank = 0; ; rank += 1) {
-    let progressed = false;
-    capped.forEach((x, i) => {
-      if (stopped[i]) return;
-      if (rank >= x.files.length) { stopped[i] = true; return; }
-      const c = at(x, rank).cost;
-      // The first file of the whole response is always admitted: an empty
-      // answer to a search that found something would be worse than a big one.
-      // The caller reports it when that file alone exceeds the budget.
-      if (admitted === 0 || (used + c <= target && admitted < maxFiles)) {
-        used += c;
-        shown[i] += 1;
-        admitted += 1;
-        progressed = true;
-      } else {
-        stopped[i] = true;
-      }
-    });
-    if (!progressed) break;
-  }
-
+export function assemblePage(entries, shown, maxMatchesPerFile) {
   let filesShown = 0;
   let filesNotShown = 0;
   let matchPositionsOmitted = 0;
   const cutVaults = [];
-  const out = capped.map((x, i) => {
-    if (!x.files) return x.entry;
+  const out = entries.map((e, i) => {
+    if (!isBudgetable(e)) return e;
     const kept = [];
     for (let k = 0; k < shown[i]; k += 1) {
-      const r = at(x, k);
+      const r = capPositions(e.matches[k], maxMatchesPerFile);
       kept.push(r.file);
       matchPositionsOmitted += r.omitted;
     }
     filesShown += shown[i];
-    filesNotShown += x.files.length - shown[i];
-    if (shown[i] < x.files.length) cutVaults.push(x.entry.vault);
-    return { ...x.entry, matches: kept };
+    filesNotShown += e.matches.length - shown[i];
+    if (shown[i] < e.matches.length) cutVaults.push(e.vault);
+    return { ...e, matches: kept };
   });
   return { entries: out, shown, counts: { filesShown, filesNotShown, matchPositionsOmitted, cutVaults } };
+}
+
+/** The file at rank `k` of entry `e`, capped to its first positions. */
+export function cappedFile(e, k, maxMatchesPerFile) {
+  return capPositions(e.matches[k], maxMatchesPerFile).file;
+}
+
+/**
+ * Pack files into `target` characters, ONE RANK AT A TIME ACROSS THE VAULTS:
+ * the first file of every vault, then the second… A vault whose next file
+ * does not fit is SUSPENDED — it stops there, so what it shows is always a
+ * contiguous run — while the other vaults go on (a large file in one vault
+ * once evicted every small file of the others — Codex, review 3). A vault
+ * with nothing left leaves the rotation, so a round costs only the vaults
+ * still in it.
+ *
+ * @param {object[]} entries one per vault (unbudgetable ones are left as they are)
+ * @param {{ target: number, maxMatchesPerFile: number,
+ *           costOf?: (i: number, k: number, file: object) => number,
+ *           forceFirst?: boolean }} opts
+ *   `costOf` is the weight of the capped file at rank k of entry i (the tool
+ *   passes the exact size on the wire; the default is an estimate).
+ *   `forceFirst` admits the first file of the whole response when nothing
+ *   fits (an empty answer to a search that found something is worse).
+ * @returns {{ entries: object[], shown: number[], counts: object, order: number[] }}
+ *   `order` lists the entry index of each admitted file, in admission order.
+ */
+export function cutToBudget(entries, {
+  target, maxMatchesPerFile, costOf = (_i, _k, file) => fileCost(file), forceFirst = true,
+}) {
+  const shown = entries.map(() => 0);
+  const order = [];
+  let used = 0;
+  let active = entries.map((e, i) => i).filter((i) => isBudgetable(entries[i]) && entries[i].matches.length > 0);
+  while (active.length) {
+    const next = [];
+    for (const i of active) {
+      const k = shown[i];
+      const c = costOf(i, k, cappedFile(entries[i], k, maxMatchesPerFile));
+      if (used + c > target) continue; // suspended: this vault stops here
+      used += c;
+      shown[i] += 1;
+      order.push(i);
+      if (shown[i] < entries[i].matches.length) next.push(i);
+    }
+    active = next;
+  }
+  if (forceFirst && order.length === 0) {
+    const first = entries.findIndex((e) => isBudgetable(e) && e.matches.length > 0);
+    if (first !== -1) { shown[first] = 1; order.push(first); }
+  }
+  return { ...assemblePage(entries, shown, maxMatchesPerFile), order };
 }
 
 /**
  * Why a finished response is still over the budget — stated only from what
  * the caller MEASURED (Codex, review 2: an empty answer whose envelope was too
  * large was once blamed on a "first file" it did not have).
- *   - 'first-file': one file is shown, and it is the only one the cut left;
- *   - 'envelope': no file is shown — the query echo, errors or scope report
- *     alone exceed the budget;
- *   - 'not-converged': the cut stopped with several files and still over.
+ *   - 'first-file': the envelope alone fits, MEASURED without any file, and
+ *     the one file shown does not;
+ *   - 'envelope': the envelope alone — measured without any file — exceeds
+ *     the budget (Codex, review 3: deducing this from the file count blamed a
+ *     small file for a 1 474-character envelope);
+ *   - 'not-converged': a fallback that the tool does not reach today.
  */
 const OVER_REASONS = {
   'first-file': 'its first matching file alone does not fit, and is shown whole rather than not at all.',
-  envelope: 'no file is shown — what is left (the query, the vaults\' errors, the scope report) alone exceeds it.',
+  envelope: 'what is not a file (the query, the vaults\' errors, the scope report, an answer that is not a list of files) alone exceeds it, measured without any file.',
   'not-converged': 'the cut could not bring it under the budget.',
 };
 

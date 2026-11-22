@@ -208,7 +208,8 @@ function registryOf(vaults, binding = null) {
     vaults,
     workspaceBinding: binding,
     resolveVault(n) {
-      const v = n === undefined ? vaults[0] : vaults.find((x) => x.name === n);
+      // An omitted or empty name resolves to the default, as in the registry.
+      const v = n === undefined || n === '' ? vaults[0] : vaults.find((x) => x.name === n);
       if (!v) throw new Error(`unknown vault ${n}`);
       return v;
     },
@@ -394,10 +395,83 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.ok((await onWire(r)).length <= MAX);
   });
 
+  test('every file is shown when all of them fit once capped, even within a few files of the budget', async () => {
+    // Without the measured "all files, first positions" stage, the packer
+    // reserves the worst-case envelope and the refill adds a few files at most:
+    // a page that fits whole would lose its last files.
+    const answer = Array.from({ length: 300 }, (_, i) => file(`p${String(i).padStart(3, '0')}.md`, 6, { ctx: 'k'.repeat(4) }));
+    const reg = registryOf([await fakeVault('a', answer, { links: false })]);
+    // The size of the whole capped page: a budget just under the uncut answer
+    // is met by capping the positions alone, and that page states its size.
+    const uncut = (await onWire(await search(reg, { vault: 'a', query: 'q', maxResponseChars: 0 }))).length;
+    const capped = await search(reg, { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: uncut - 1 });
+    assert.equal(capped.matches.length, 300, 'positive control: capping the positions is enough under this budget');
+    const needed = capped.budget.responseChars;
+    // Now a budget only a few characters above that page.
+    const r = await search(reg, { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: needed + 5 });
+    assert.equal(r.matches.length, 300, `${r.matches.length}/300 at a budget of ${needed + 5}`);
+  });
+
   test('a file before the offset cannot fail the page (links built after the offset)', async () => {
     const v = await fakeVault('a', [file('bad\uD800.md', 1), file('ok.md', 1)]);
     const r = await search(registryOf([v]), { vault: 'a', query: 'q', fileOffset: 1, maxResponseChars: 0 });
     assert.deepEqual(r.matches.map((f) => f.filename), ['ok.md']);
+  });
+
+  test('review 3: a file that finishes a vault (its truncated block vanishing) does not cost the top result of another', async () => {
+    // Codex's case: adding b0 removes vault b's `truncated` block, larger than
+    // b0 itself — a page size that does not grow with every file.
+    // a0 sized so that a0 + b0 fit (measured: ~39 700 characters) while a0
+    // alone does not fit the room reserved for a fan-out whose every vault is cut.
+    const a = [file('a0.md', 1, { ctx: 'h'.repeat(37_800) }), ...[1, 2, 3, 4].map((k) => file(`a${k}.md`, 1, { ctx: '' })), file('a5.md', 1, { ctx: 'h'.repeat(5000) })];
+    const vaults = [await fakeVault('a', a, { links: false }), await fakeVault('b', [file('b0.md', 1, { ctx: '' })], { links: false })];
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q' });
+    const text = await onWire(r);
+    assert.ok(text.length <= MAX, `${text.length}`);
+    const shown = r.perVault.flatMap((e) => e.matches.map((f) => f.filename));
+    assert.ok(shown.includes('a0.md') && shown.includes('b0.md'), `shown: ${shown.join(', ')}`);
+  });
+
+  test('review 3: a large file in one vault does not evict the small files of the others', async () => {
+    const small = (p) => Array.from({ length: 10 }, (_, i) => file(`${p}${i}.md`, 1, { ctx: '' }));
+    const vaults = [
+      await fakeVault('a', small('a'), { links: false }),
+      await fakeVault('b', [file('big.md', 1, { ctx: 'g'.repeat(10_000) })], { links: false }),
+      await fakeVault('c', small('c'), { links: false }),
+    ];
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxResponseChars: 4000 });
+    const [ea, eb, ec] = r.perVault;
+    assert.ok((await onWire(r)).length <= 4000);
+    assert.equal(eb.matches.length, 0);
+    // Measured on this fixture: a:4 + c:3 = 3 703 characters, one more small
+    // file = 4 003. The version under review showed [1, 0, 0].
+    assert.ok(ea.matches.length + ec.matches.length >= 7, `a=${ea.matches.length} c=${ec.matches.length}`);
+    assert.ok(Math.abs(ea.matches.length - ec.matches.length) <= 1);
+  });
+
+  test('review 3: a single-vault answer that is not a list says when it is over, measured', async () => {
+    const v = await fakeVault('a', { error: 'x'.repeat(2500) });
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q', maxResponseChars: 1000 });
+    assert.equal(r.matches.error.length, 2500, 'never cut');
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'envelope');
+    assert.equal(r.budget.responseChars, (await onWire(r)).length);
+  });
+
+  test('review 3: with no vault named (or an empty name) the next page names the vault actually searched', async () => {
+    const files = Array.from({ length: 60 }, (_, i) => file(`n${i}.md`, 3, { ctx: 'y'.repeat(1500) }));
+    const reg = registryOf([await fakeVault('a', files), await fakeVault('b', files)]);
+    for (const args of [{ query: 'q' }, { vault: '', query: 'q' }]) {
+      const r = await search(reg, args);
+      assert.equal(r.truncated.continueWith.vault, 'a', JSON.stringify(args));
+    }
+  });
+
+  test('review 3: an envelope too large is named as the cause even when one file is shown', async () => {
+    const v = await fakeVault('a', [file('ok.md', 1, { ctx: '' })]);
+    const r = await search(registryOf([v]), { vault: 'a', query: 'q'.repeat(1400), maxResponseChars: 1000 });
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'envelope');
   });
 
   test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {
