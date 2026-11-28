@@ -10,6 +10,30 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### `obsidian-bases` skill — the syntax it taught was partly wrong, and a base never says so
+
+Found on 2026-11-29 by comparing the skill with the `obsidian-bases` skill Obsidian publishes
+(`obsidianmd/obsidian-skills`), then measured rather than copied: 32 single-purpose `.base` files
+over four notes, opened in Obsidian 1.15.1, rows and column headers read back from the DOM.
+
+- **Fixed — forms that fail silently.** `grouping: { by: … }` renders ungrouped (the key is
+  `groupBy: { property, direction }`); a bare `status:` under `properties:` leaves the raw column
+  header (it must be `note.status:`); `file.mday` / `file.cday` match nothing (`file.mtime` /
+  `file.ctime`); the infix operators `in` and `contains` match nothing (`.contains()` is a method).
+  The three example bases and the `/obsidian-bases` command text are rewritten accordingly.
+- **Corrected — sort.** `property:` is the key; `column:`, which the skill taught, is an older
+  spelling Obsidian still honours and rewrites to `property:` on open. `direction` must be
+  uppercase: a lowercase `desc` drops the entry.
+- **Removed — the advice against formulas.** Arithmetic, `if()` and a `Sum` summary rendered the
+  expected values; the skill now documents `formulas`, `summaries`, `limit`, per-view `filters` and
+  the `kanban` view.
+- **New — two things nobody had written down.** A base reports no error for any of the above, so
+  the skill now says what to check on first open. And Obsidian rewrites a `.base` file when it
+  opens it (32/32 test bases changed hash), so a `contentSha256` kept from the write is stale:
+  re-read before an `ifMatch` edit.
+- Each rule in the skill says whether it was measured or only documented. The help page's own
+  example writes the bare `status:` form; the measurement contradicts it.
+
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 
 ### Search scope — `vault: "@bound"`, and `vault: "*"` needs the user's yes in a bound workspace (by default)
