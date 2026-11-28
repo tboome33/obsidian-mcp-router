@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePluginsToClone } from './plugin-resolver.mjs';
 import { realPathWithMissingTail, isInsideRealPath } from '../src/helpers/real-path.mjs';
+import { isReservedSearchSelector } from '../src/helpers/search-scope.mjs';
 import {
   defaultNameFromPath,
   referenceVaultPath,
@@ -242,6 +243,26 @@ export function buildProvisionPlan({ vaultPath, opts = {}, cfg = {}, requiredPlu
     warnings.push({
       code: 'slug-collision',
       message: `Slug "${slug}" already maps to ${slugs.get(slug)}. Pass a distinct --name, or the router will not be able to disambiguate the two vaults.`,
+    });
+  }
+
+  // Reserved names — the search tools' multi-vault selectors. The real run
+  // refuses them (setupVault); the plan says so before anyone approves it.
+  // The skeleton flow names the vault after its folder, whatever --name says.
+  // Two independent checks (Codex, rounds 7-8): the name the vault would be
+  // registered under, and — for a skeleton, which is named after its folder
+  // whatever --name says — the folder's own name. Both are reported.
+  if (isReservedSearchSelector(slug) && !(opts.source === 'skeleton' && !opts.name)) {
+    warnings.push({
+      code: 'reserved-name',
+      message: `Vault name "${slug}" is reserved — search and search_smart read it as a multi-vault selector. Pass a different --name: the real run refuses this one.`,
+    });
+  }
+  if (opts.source === 'skeleton' && isReservedSearchSelector(defaultNameFromPath(abs))) {
+    // The remedy names what actually decides: the FOLDER.
+    warnings.push({
+      code: 'reserved-name',
+      message: `The folder name "${defaultNameFromPath(abs)}" is reserved — search and search_smart read it as a multi-vault selector, and the skeleton flow names the vault after its folder whatever --name says. Choose a folder with another name: the real run refuses this one.`,
     });
   }
 

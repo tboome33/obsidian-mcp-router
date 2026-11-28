@@ -884,7 +884,9 @@ describe('E2E: fan-out reachability — vault: "*" must not bypass vaultReach: "
       await handshake(rt);
       const res = await rt.call(2, 'tools/call', {
         name: 'search',
-        arguments: { vault: '*', query: 'hydrolienne' },
+        // This workspace is bound, so "*" needs the user's yes (search-scope);
+        // what is measured here is reachability inside an ACCEPTED fan-out.
+        arguments: { vault: '*', query: 'hydrolienne', confirmAllVaults: true },
       });
       assert.ok(!res.error && !res.result?.isError, `fan-out search failed: ${JSON.stringify(res.error || res.result)}\n${rt.stderrText()}`);
       const parsed = JSON.parse(res.result.content[0].text);
@@ -905,7 +907,7 @@ describe('E2E: fan-out reachability — vault: "*" must not bypass vaultReach: "
       await handshake(rt);
       const res = await rt.call(2, 'tools/call', {
         name: 'search_smart',
-        arguments: { vault: '*', query: 'hydrolienne', tier: 'local' },
+        arguments: { vault: '*', query: 'hydrolienne', tier: 'local', confirmAllVaults: true },
       });
       assert.ok(!res.error && !res.result?.isError, `fan-out search_smart failed: ${JSON.stringify(res.error || res.result)}\n${rt.stderrText()}`);
       const parsed = JSON.parse(res.result.content[0].text);

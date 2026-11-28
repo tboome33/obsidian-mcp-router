@@ -18,7 +18,10 @@
  *     which is the right answer — a fan-out is a name for "every vault this
  *     workspace may name", not an escape from the rule and not a request for
  *     any particular one. So a fan-out never produces a binding proposal, and
- *     there is nothing to replay.
+ *     there is nothing to replay. In a BOUND workspace, `"*"` without
+ *     `confirmAllVaults` is refused (helpers/search-scope.mjs) — a consent
+ *     refusal raised before any request leaves the process, which is not a
+ *     binding proposal either and has no effect to double.
  *
  * Both of those are properties of today's code, which is exactly why they are
  * pinned here rather than left as a note: the first is what makes the replay
@@ -197,20 +200,35 @@ describe('E2E: the replay invariant', () => {
     } finally { rt.kill(); }
   });
 
-  test('a FAN-OUT never refuses and never proposes — it narrows to what this workspace may name', async () => {
+  test('a FAN-OUT never proposes — refused without consent in a bound workspace, narrowed with it', async () => {
     // A fan-out is a name for "every vault this workspace may name", not a
-    // request for any particular one. Refusing it would make `vault: "*"`
-    // unusable the moment one vault is undeclared, and proposing from it would
-    // put one proposal per undeclared vault in front of the user at once —
-    // which is the solicitation trap 7 forbids, arriving by another door.
+    // request for any particular one. Refusing it for an undeclared vault
+    // would make `vault: "*"` unusable the moment one vault is undeclared, and
+    // proposing from it would put one proposal per undeclared vault in front
+    // of the user at once — which is the solicitation trap 7 forbids, arriving
+    // by another door.
     const vault = await startFakeVault();
     const { dir, configPath } = writeConfig(vault.port);
     const rt = startRouter({ configPath, cwd: dir });
     try {
       await handshake(rt);
-      const res = await rt.call(2, 'tools/call', {
+      // Without the user's yes, this BOUND workspace's "*" is refused — and
+      // the refusal is a consent question, never a binding proposal, raised
+      // before any search request reaches a vault.
+      const searchesBefore = vault.seen.filter((r) => r.url.startsWith('/search')).length;
+      const refused = await rt.call(2, 'tools/call', {
         name: 'search',
         arguments: { vault: '*', query: 'anything' },
+      });
+      assert.equal(refused.result?.isError, true, textOf(refused));
+      assert.match(textOf(refused), /confirmAllVaults: true/);
+      assert.equal(refused.result?._meta?.bindingProposal, undefined);
+      assert.ok(!textOf(refused).includes('BindingProposal:'), 'a refused fan-out proposed a binding');
+      assert.equal(vault.seen.filter((r) => r.url.startsWith('/search')).length, searchesBefore, 'a refused fan-out still searched');
+
+      const res = await rt.call(3, 'tools/call', {
+        name: 'search',
+        arguments: { vault: '*', query: 'anything', confirmAllVaults: true },
       });
       assert.notEqual(res.result?.isError, true, textOf(res));
       const text = textOf(res);

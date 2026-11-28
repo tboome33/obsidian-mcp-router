@@ -45,6 +45,8 @@
  * est servi hors loopback et hors maille WireGuard.
  */
 
+import { isReservedSearchSelector } from './search-scope.mjs';
+
 /** Marque-place émis à la place d'une clé. Jamais une vraie valeur. */
 export const API_KEY_PLACEHOLDER = '<apiKey>';
 
@@ -125,6 +127,9 @@ export function envKeyForVault(name) {
 export function buildRemoteVaultEntry(v) {
   const name = String(v?.name ?? '').trim();
   if (!name) throw new Error('buildRemoteVaultEntry: `name` requis');
+  if (isReservedSearchSelector(name)) {
+    throw new Error(`buildRemoteVaultEntry: le nom "${name}" est réservé (sélecteur multi-vault de search et search_smart)`);
+  }
   if (!Number.isInteger(v?.port) || v.port < 1 || v.port > 65535) {
     throw new Error(`buildRemoteVaultEntry: port invalide pour "${name}"`);
   }

@@ -28,6 +28,7 @@ import { registeredVaultPaths, vaultSlug, disabledVaultNames, isAbsoluteLocalPat
 import { updateConfigBindings } from '../helpers/workspace-bindings.mjs';
 import { safeForMessage } from '../helpers/sanitize.mjs';
 import { hostIsWireguardOrLoopback, isTruthyEnv } from '../registry.mjs';
+import { isReservedSearchSelector } from '../helpers/search-scope.mjs';
 
 /**
  * An absolute http(s) URL usable as a `baseUrl` — no scheme other than
@@ -76,6 +77,15 @@ export async function registerRemoteVaultTool(registry, args = {}, seams = {}) {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name) {
     throw new Error('register_remote_vault requires `name` — the vault name sessions will address it by.');
+  }
+  // "*" and "@bound" are the search tools' multi-vault selectors
+  // (helpers/search-scope.mjs): a vault registered under either could never
+  // be searched by name, and every other tool would read it as a name.
+  if (isReservedSearchSelector(name)) {
+    throw new Error(
+      `register_remote_vault: "${name}" is reserved — search and search_smart read it as a multi-vault selector. `
+      + 'Choose another name.',
+    );
   }
   const baseUrl = typeof args.baseUrl === 'string' ? args.baseUrl.replace(/\/+$/, '') : '';
   if (!isHttpUrl(baseUrl)) {

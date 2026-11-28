@@ -106,7 +106,7 @@ Then `/today` gets you straight into the right note, regardless of whether it ex
 
 ---
 
-### Example 3 — Smart recall across every vault
+### Example 3 — Smart recall across the workspace's vaults
 
 > Generic enough to be reusable as-is — but you may want to change the formatting or the result count.
 
@@ -114,12 +114,12 @@ Then `/today` gets you straight into the right note, regardless of whether it ex
 
 ```markdown
 ---
-description: Semantic search across ALL vaults. Returns the top 10 chunks.
+description: Semantic search across the vaults bound to this workspace. Returns the top 10 chunks.
 allowed-tools: search_smart
 ---
 
 Call the obsidian-router `search_smart` tool with:
-  vault: "*"
+  vault: "@bound"
   query: $ARGUMENTS
   limit: 10
 
@@ -131,7 +131,7 @@ If no results come back, suggest the user try the substring `search` tool
 instead, or to widen the query.
 ```
 
-Then `/recall how do I configure rate limiting` searches every configured vault by meaning.
+Then `/recall how do I configure rate limiting` searches, by meaning, the primary vault and the secondaries this workspace is bound to. `"@bound"` needs a workspace with a vault binding; in an unbound workspace, use `vault: "*"` (every reachable vault) instead. In a *bound* workspace `"*"` follows the workspace's search scope: by default (`ask`) it is refused unless the user has explicitly agreed to search all vaults and the call carries `confirmAllVaults: true`; the user may allow it without asking (`auto`) or forbid it (`never`). Either way, a command should not hard-code it.
 
 ---
 

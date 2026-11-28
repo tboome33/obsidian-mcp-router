@@ -539,7 +539,9 @@ describe('provision_vault — bindToWorkspace (decision ergonomie-creation-liais
       { path: 'C:/VAULTS/x', bindToWorkspace: true, linkWorkspace: '/explicit/ws' },
       { runDryRunPlan: async (input) => { seen = input.linkWorkspace; return okPlan(); }, runProvision: async () => okResult() },
     );
-    assert.equal(seen, '/explicit/ws');
+    // Resolved at the door since v0.124.0 (one absolute workspace for the
+    // dry run, the seal and the run) — still the explicit one, not the cwd.
+    assert.equal(seen, path.resolve('/explicit/ws'));
   });
 });
 
