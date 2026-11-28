@@ -187,6 +187,31 @@ export function normalizePrimaryTier(value, primary) {
   return { primaryTier: { vault: primary, mode: 'locked' } };
 }
 
+/**
+ * The workspace's SEARCH SCOPE — may an agent search every reachable vault
+ * (`search`/`search_smart` with `vault: "*"`) from here? Asked for by Roland
+ * on 2026-11-22, as a choice in the vault panel:
+ *
+ *   - `auto`  — yes, without asking (no `confirmAllVaults` needed);
+ *   - `ask`   — only after the user said yes (`confirmAllVaults: true`) — the
+ *               DEFAULT, never written down;
+ *   - `never` — no, whatever the call carries; only the user changes it.
+ *
+ * Present only when the stored entry carries the field. A value that IS there
+ * but cannot be read (a hand edit) fails closed, to `never`, as an unreadable
+ * primary tier fails to `locked`.
+ */
+export const SEARCH_SCOPE_MODES = Object.freeze(['auto', 'ask', 'never']);
+
+export function normalizeSearchScope(value) {
+  if (value === undefined) return {};
+  // "ask" is KEPT in the reading (a writer that sets it must override a
+  // stored "auto" carried through as an unknown field); `withBinding` then
+  // drops it from the stored entry, since it is the default.
+  if (SEARCH_SCOPE_MODES.includes(value)) return { searchScope: value };
+  return { searchScope: 'never' };
+}
+
 export function normalizeBinding(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const vault = raw.vault;
@@ -236,6 +261,9 @@ export function normalizeBinding(raw) {
   // carries one, so a binding that never qualified its primary reads exactly
   // as before — read-write, the decision's default.
   const primaryTier = normalizePrimaryTier(raw.primaryTier, vault);
+  // THE SEARCH SCOPE (2026-11-22): present only when stored and not the
+  // default, so a binding that never set it reads exactly as before.
+  const searchScope = normalizeSearchScope(raw.searchScope);
 
   return {
     vault,
@@ -247,6 +275,7 @@ export function normalizeBinding(raw) {
     alsoWritable,
     ...paused,
     ...primaryTier,
+    ...searchScope,
   };
 }
 
@@ -1395,7 +1424,70 @@ export function withoutRefusal(config, cwd, vault) {
  * @param {{ vault: string, also?: string[], locked?: boolean, confirmedVia?: string, confirmedAt?: string }} binding
  * @returns {object} a new config
  */
-export function withBinding(config, cwd, binding) {
+/** A binding write refused because it would add a vault under a "never" search scope. */
+export const NEVER_MEMBERSHIP_CODE = 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL';
+
+/**
+ * UNDER A "NEVER" SEARCH SCOPE, NO WRITER ADDS A VAULT TO THE BINDING unless
+ * its caller says the user's own click asked for it (Roland, 2026-11-22;
+ * Codex, review rounds 10 and 11). "Never" refuses searches of vaults outside
+ * the binding, so a binding that GAINS a vault — another primary, a new
+ * secondary — opens it to search by another door. The rule lives HERE, in the
+ * one function every binding writer goes through (confirm_workspace_binding,
+ * lock_vault --persist, the setup CLI's link and attach that provision_vault
+ * drives, the load-time migration, the tier setters), so a writer added
+ * tomorrow is held without knowing about it. Only confirm_workspace_binding
+ * passes `allowGrowUnderNever`, and only on the vault panel's mark.
+ *
+ * Read from what is stored: the entry's own scope (an unreadable value reads
+ * "never"), else the inherited one (a worktree whose main checkout says
+ * "never"). The current vaults are the readable binding's; for an entry too
+ * damaged to read, the names it spells — so repairing it with its own vaults
+ * stays possible. Removing vaults, or re-passing the same ones, is never held.
+ */
+function assertNeverMembershipHeld(storedRaw, current, normalized) {
+  if (!storedRaw || typeof storedRaw !== 'object' || Array.isArray(storedRaw)) return;
+  if (normalizeSearchScope(storedRaw.searchScope).searchScope !== 'never') return;
+  const known = new Set(current ? boundVaults(current) : [
+    ...(typeof storedRaw.vault === 'string' ? [storedRaw.vault] : []),
+    ...(Array.isArray(storedRaw.also) ? storedRaw.also.filter((n) => typeof n === 'string') : []),
+  ]);
+  const added = boundVaults(normalized).filter((n) => !known.has(n));
+  if (!added.length) return;
+  const shown = added.slice(0, 8).map((n) => `"${String(n).slice(0, 80)}"`).join(', ')
+    + (added.length > 8 ? ` and ${added.length - 8} more` : '');
+  const err = new Error(
+    `This workspace's search scope is "never" (never search vaults outside the binding), and this would bind `
+    + `${shown} — opening it to search. THE BINDING WAS NOT CHANGED. Adding a vault here is the user's click in the vault `
+    + 'panel; or the user first chooses another search scope there. Removing vaults needs neither.',
+  );
+  err.code = NEVER_MEMBERSHIP_CODE;
+  throw err;
+}
+
+/**
+ * The search scope stored for this workspace, as `withBinding` reads it for
+ * its rule: the own entry's (unreadable → "never"), else the inherited one,
+ * else null (no binding). For a writer that must refuse BEFORE doing anything
+ * else — provision_vault creates a vault before it binds it.
+ */
+export function storedSearchScope(config, cwd) {
+  const base = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
+  const own = rawBindingEntry(base, cwd);
+  if (own !== undefined) {
+    return own && typeof own === 'object' && !Array.isArray(own)
+      ? (normalizeSearchScope(own.searchScope).searchScope || 'ask')
+      : null;
+  }
+  const inherited = inheritedBindingSource(base, cwd);
+  if (!inherited) return null;
+  const raw = inherited.raw;
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (normalizeSearchScope(raw.searchScope).searchScope || 'ask')
+    : null;
+}
+
+export function withBinding(config, cwd, binding, { allowGrowUnderNever = false } = {}) {
   const key = canonicalWorkspaceKey(cwd);
   const normalized = normalizeBinding(binding);
   if (!key || !normalized) return config;
@@ -1439,6 +1531,16 @@ export function withBinding(config, cwd, binding) {
       ...(mainBinding.primaryTier ? { primaryTier: mainBinding.primaryTier } : {}),
       ...(Array.isArray(mainBinding.alsoPaused) && mainBinding.alsoPaused.length ? { alsoPaused: mainBinding.alsoPaused } : {}),
     };
+  }
+  // The inherited reading's scope travels in its opaque fields (`searchScope`
+  // is not in KNOWN below), so `storedRaw` carries it for a worktree too.
+  // ONE RESOLUTION FOR BOTH QUESTIONS: the scope and the current members come
+  // from the same reading — the own entry, or the inherited source resolved
+  // once above — never from a second lookup that a re-registered worktree
+  // could answer differently (Codex, review round 12).
+  if (!allowGrowUnderNever) {
+    const current = ownRaw !== undefined ? readBinding(base, cwd) : (inheritedSource ? inheritedSource.binding : null);
+    assertNeverMembershipHeld(storedRaw, current, normalized);
   }
   for (const storedKey of Object.keys(all)) {
     if (canonicalWorkspaceKey(storedKey) === key) delete all[storedKey];
@@ -1492,6 +1594,14 @@ export function withBinding(config, cwd, binding) {
     const kept = normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier;
     if (kept && kept.mode !== 'writable') entry.primaryTier = kept;
     else delete entry.primaryTier;
+  }
+  // THE SEARCH SCOPE, same rule: carried through by every writer that does
+  // not name it, "ask" (the default) never written down, an unreadable value
+  // kept as the "never" it reads as.
+  if (Object.prototype.hasOwnProperty.call(entry, 'searchScope')) {
+    const kept = normalizeSearchScope(entry.searchScope).searchScope;
+    if (kept && kept !== 'ask') entry.searchScope = kept;
+    else delete entry.searchScope;
   }
   all[key] = entry;
   // WRITING THE SAME BINDING BACK CHANGES NOTHING, and returning the input

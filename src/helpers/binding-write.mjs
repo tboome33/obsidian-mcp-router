@@ -383,7 +383,10 @@ export function applyBindingWrite(cfg, cwd, options, guards = {}) {
   if (guards.assertNames) guards.assertNames(cfg, ctx);
   const plan = planBindingWrite(ctx, options);
   if (guards.onPlan) guards.onPlan(plan, ctx);
-  return withBinding(cfg, cwd, plan.entry);
+  // Only the caller knows whether the user's own click asked for this write
+  // (the vault panel's mark): under a "never" search scope, withBinding holds
+  // the membership otherwise.
+  return withBinding(cfg, cwd, plan.entry, { allowGrowUnderNever: options.allowGrowUnderNever === true });
 }
 
 /**

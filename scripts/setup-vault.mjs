@@ -177,6 +177,7 @@ import {
   sameRegisteredPath,
 } from './vault-plan.mjs';
 import { pinProvisionTarget } from '../src/helpers/pin-provision-target.mjs';
+import { isReservedSearchSelector } from '../src/helpers/search-scope.mjs';
 
 // --- Config path: user-home, NOT relative to this script ---------------------
 // The script lives inside the router repo (which is git-tracked and may live
@@ -1140,6 +1141,7 @@ function printStatus() {
 }
 
 function initReference(refPath) {
+  refuseReservedVaultName(refPath);
   const abs = path.resolve(refPath);
   if (!fs.existsSync(abs)) fail(`Path does not exist: ${abs}`);
   if (!fs.existsSync(path.join(abs, '.obsidian'))) fail(`Not an Obsidian vault (no .obsidian/): ${abs}`);
@@ -3602,6 +3604,7 @@ function assertSafeBootstrapTarget(abs) {
 }
 
 async function bootstrapReference(targetPath, opts = {}) {
+  refuseReservedVaultName(targetPath);
   if (!fs.existsSync(SKELETON_DIR)) {
     fail(
       `Skeleton not found at ${SKELETON_DIR}.\n  ` +
@@ -3985,7 +3988,24 @@ async function probeVaultHealth(insecurePort, { timeoutMs = 15000, intervalMs = 
 // whether anything is already holding it, and a loopback bind check has no
 // synchronous form in Node. The change is contained: this function has two call
 // sites, both at the module's top level, where `await` is available.
+/**
+ * RESERVED NAMES — "*" and "@bound" are the search tools' multi-vault
+ * selectors (src/helpers/search-scope.mjs): a vault registered under either
+ * could never be searched by name. Called FIRST in every entry point that
+ * gives a vault its name (setupVault, bootstrapReference, initReference),
+ * before the config is loaded or migrated and before any directory exists
+ * (Codex, review round 3).
+ */
+function refuseReservedVaultName(vaultPath, customName) {
+  const slug = customName ? String(customName).toLowerCase() : defaultNameFromPath(path.resolve(vaultPath));
+  if (isReservedSearchSelector(slug)) {
+    fail(`Vault name "${slug}" is reserved — search and search_smart read it as a multi-vault selector.\n`
+      + '   Pass a different --name, or a folder with another name.');
+  }
+}
+
 async function setupVault(vaultPath, opts = {}) {
+  refuseReservedVaultName(vaultPath, opts.wizard?.name);
   const cfg = loadConfig();
   // Reconcile the registry's shape BEFORE anything reads it to allocate. A
   // legacy HTTPS-only registry is at its most dangerous at exactly this
@@ -8303,6 +8323,12 @@ if (args.includes('--sync-plugins')) {
 // inside those roots, compared as given (Codex review, rounds 1 and 3). The
 // current config's roots are asked too — both must agree.
 if (args.includes('--pin-target')) {
+  // The pin creates the missing levels of the target: refuse a reserved name
+  // BEFORE it writes anything (Codex, review round 3).
+  if (vaultArg) refuseReservedVaultName(vaultArg, nameFlag);
+  // The skeleton flow names the vault after its FOLDER, whatever --name says:
+  // that name is checked too, before the pin creates the folder (Codex, round 6).
+  if (vaultArg && wizardOpts.source === 'skeleton') refuseReservedVaultName(vaultArg);
   let frozenRoots = null;
   if (approvedRootsFlag !== undefined && approvedRootsFlag !== null) {
     try { frozenRoots = JSON.parse(approvedRootsFlag); } catch { frozenRoots = undefined; }

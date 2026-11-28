@@ -26,7 +26,8 @@ Quel que soit le mode, le vault expose 4 fichiers canoniques sous `wiki-meta/` (
 
 1. **Catalog scan** : lire `wiki-meta/catalog.md`. En **cwd-is-vault**, via `Read("wiki-meta/catalog.md")` (filesystem direct). En **workspace-bound**, via `mcp__obsidian-router__get_file({ vault: "<slug>", path: "wiki-meta/catalog.md" })` — le cwd n'a pas de `wiki/`, seul le vault associé en a un.
 2. **Direct read** : si une page semble pertinente, la lire avec la même mécanique (`Read` ou `get_file` selon le mode).
-3. **Semantic search** : pour des sujets fit-by-meaning, lancer `mcp__obsidian-router__search_smart`. En **cwd-is-vault** omit `vault:` (utilise le default = cwd). En **workspace-bound** passer `vault: "<slug>"` explicite pour cibler le vault associé.
+3. **Semantic search** : pour des sujets fit-by-meaning, lancer `mcp__obsidian-router__search_smart`. En **cwd-is-vault** omit `vault:` (utilise le default = cwd). En **workspace-bound** passer `vault: "<slug>"` explicite pour cibler le vault associé — ou, si le workspace a aussi des vaults secondaires, `vault: "@bound"`, qui cherche en un seul appel dans le principal et ses secondaires (hors secondaires en pause) et nomme dans la réponse tout vault lié écarté ou muet.
+   - **Jamais `vault: "*"` par réflexe.** `"*"` interroge tous les vaults joignables, y compris ceux qui n'ont rien à voir avec le projet. Dans un workspace lié, le router le refuse tant que l'utilisateur n'a pas accepté explicitement, après la question *« Veux-tu que je recherche dans l'ensemble des vaults déclarés et accessibles ? »* ; l'appel porte alors `confirmAllVaults: true`. C'est le réglage par défaut : l'utilisateur peut, dans le panneau des vaults, autoriser cette recherche sans demande, ou l'interdire tout à fait (et alors aucun accord ne la débloque). Dans une recherche globale acceptée, un vault hors du workspace qui ne répond pas n'est pas une lacune de la réponse : ne pas le présenter comme « non vérifié ».
 4. **Cite + enrich** : référencer les notes trouvées dans la réponse en utilisant le format click-to-open (`[label](http://127.0.0.1:<insecurePort>/mcp-router-bridge/open/<URL-encoded-path>)`, ou `/open/` pour un bridge antérieur à 0.10.0 — voir la convention `Obsidian vault links` du CLAUDE.md global). Bâtir la réponse au-dessus du contexte existant plutôt que from scratch.
 
 ### Skip-conditions (légitimes — pas besoin de wiki-query)
@@ -72,5 +73,7 @@ Roland 2026-05-23 a observé : dans une session sur le vault DEDIBOX, il a deman
 - **Defense-in-depth** : cette convention vit en 3 endroits — (a) cette installation per-vault via `/obsidian-router:conventions install wiki-query-first`, (b) la section globale dans `~/.claude/CLAUDE.md`, (c) le hook `wiki-query-first-nudge` v0.11.5+. Couches redondantes intentionnellement.
 
 ### Historique
+
+2026-11-22 : étape 3 complétée (`"@bound"`, et `"*"` soumis à accord dans un workspace lié) après qu'une recherche `"*"` lancée dans un workspace lié a balayé 13 vaults sans rapport et présenté un vault fermé comme « non vérifié ».
 
 Ajoutée 2026-05-23 (router v0.11.5) après l'observation Roland citée ci-dessus. Pattern reconnu : c'est le 3e cas de "Claude oublie une règle de contexte au moment de l'application" (après vault-link-linter v0.11.3 pour les liens cliquables et doc-propagation-checker v0.11.4 pour les docs post-commit). Le pattern de fix est maintenant codifié : (1) convention installable, (2) section globale CLAUDE.md, (3) hook déterministe sur l'event approprié (Stop / PostToolUse / UserPromptSubmit selon le moment du trigger).

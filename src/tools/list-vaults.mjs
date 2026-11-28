@@ -472,6 +472,13 @@ export async function listVaults(registry, sharedConfig = null) {
       primaryMode: b.primaryTier && b.primaryTier.vault === b.vault && ['locked', 'soft'].includes(b.primaryTier.mode)
         ? b.primaryTier.mode
         : 'writable',
+      // The workspace's SEARCH SCOPE (2026-11-22, set_search_scope_mode):
+      // whether search / search_smart may query every reachable vault —
+      // "ask" (the default) unless the user chose "auto" or "never". An
+      // unreadable stored value reads as "never", as the router applies it.
+      searchScope: b.searchScope === undefined || b.searchScope === 'ask'
+        ? 'ask'
+        : (b.searchScope === 'auto' ? 'auto' : 'never'),
       // A GIT WORKTREE WITH NO ENTRY OF ITS OWN reads its main checkout's
       // binding (v0.123.0): the main checkout's path, or null when the
       // binding is this workspace's own.

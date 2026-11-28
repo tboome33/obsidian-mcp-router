@@ -74,8 +74,13 @@ import {
   describeUnresolvedSecondaries,
   writerBindableNames,
   BINDING_INCOHERENCE,
+  normalizeSearchScope,
 } from '../helpers/workspace-bindings.mjs';
+
+/** A clear refused because it would lift a "never" search scope. */
+export const CLEAR_HOLDS_NEVER_CODE = 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE';
 import { disabledVaultNames } from '../helpers/vault-slug.mjs';
+import { FROM_VAULT_PANEL_PROP } from './set-search-scope-mode.mjs';
 import { upsertDotenvVar } from '../helpers/dotenv-writer.mjs';
 import {
   envKeyOrigin,
@@ -291,6 +296,32 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       // this worktree's import window for an act that removed nothing.
       // (Codex, review round 2.)
       if (raw === undefined && had?.inheritedFrom) return cfg;
+      // A "NEVER" SEARCH SCOPE IS NOT CLEARED AWAY (Roland, 2026-11-22). With
+      // no binding, `vault: "*"` is free again — so a clear would undo the
+      // user's "never search outside the binding" by another door than
+      // set_search_scope_mode, which refuses an agent's loosening. Read from
+      // the RAW entry, so an entry too damaged to read as a binding but whose
+      // scope reads "never" (an unreadable value included) is held too.
+      // The user first chooses another scope in the vault panel; then clears.
+      if (raw && typeof raw === 'object' && normalizeSearchScope(raw.searchScope).searchScope === 'never') {
+        const err = new Error(
+          `confirm_workspace_binding: this workspace's search scope is "never" (never search vaults outside the binding), and `
+          + 'clearing the binding would lift it — without a binding, vault: "*" is free. NOTHING WAS CHANGED. '
+          + (had
+            ? 'The user first chooses another search scope in the vault panel (Configuration tab), then the '
+              + 'binding can be cleared.'
+            // An entry too damaged to read as a binding: the panel's choice
+            // (set_search_scope_mode) needs a readable binding, so the repair
+            // comes first — re-binding the vaults the entry already names
+            // stays open under "never" (Codex, review round 10).
+            : 'The entry cannot be read as a binding: repair it first (the entry for this workspace in your router config; then '
+              + 'confirm_workspace_binding with the vaults it already names; by hand in the config when it names '
+              + 'none), then the user chooses another search '
+              + 'scope in the vault panel, then the binding can be cleared.'),
+        );
+        err.code = CLEAR_HOLDS_NEVER_CODE;
+        throw err;
+      }
       const cleared = withMigrationState(withoutBinding(cfg, cwd), { cwd, recordImported: true });
       after = readBinding(cleared, cwd);
       return cleared;
@@ -889,6 +920,9 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   let writePlan = null;
   const next = updateConfigBindings(configPath, (cfg) => applyBindingWrite(cfg, cwd, {
     mode: BINDING_WRITE_MODE.REPLACE,
+    // Under a "never" search scope, a write that adds a vault needs the vault
+    // panel's mark (withBinding holds it otherwise; Roland, 2026-11-22).
+    allowGrowUnderNever: args[FROM_VAULT_PANEL_PROP] === true,
     primary,
     also,
     // TRI-STATE, passed through as it came. `true` locks, `false` unlocks, and
