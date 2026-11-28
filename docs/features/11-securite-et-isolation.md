@@ -13,7 +13,7 @@ Un routeur qui voit **tous** vos vaults doit aussi savoir se restreindre : à un
 | Appel visant le vault verrouillé | ✅ passe normalement |
 | Appel **sans** `vault` explicite | ✅ résolu vers le vault verrouillé (court-circuite la cascade de défaut) |
 | Appel visant un **autre** vault | ❌ refusé avec un message explicite |
-| Fan-out `vault: "*"` | ❌ refusé |
+| Fan-out `vault: "*"` ou `vault: "@bound"` | ❌ refusé (même message : *Cannot fan-out …: this session is locked to one vault…*, avec la valeur demandée recopiée) |
 | `list_vaults` | ✅ fonctionne toujours ; expose `lockedTo` pour afficher l'état |
 
 **Comment l'utiliser.** Trois portes d'entrée :

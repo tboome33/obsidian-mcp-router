@@ -6,7 +6,7 @@
   <a href="https://github.com/tboome33/obsidian-mcp-router/actions/workflows/test.yml"><img src="https://github.com/tboome33/obsidian-mcp-router/actions/workflows/test.yml/badge.svg" alt="tests"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%E2%89%A520.19.0-brightgreen.svg" alt="node"></a>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.123.0-blueviolet.svg" alt="version"></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.124.0-blueviolet.svg" alt="version"></a>
 </p>
 
 # obsidian-mcp-router
@@ -25,7 +25,7 @@ What you get:
 
 - **One install** — the Claude Code plugin ships and launches the server (one `~/.claude.json` entry on dev setups) → all vaults visible from any Claude Desktop/Code session.
 - **Local + remote vaults**, treated identically. Drop the URL + API key into the config; the router doesn't care where the vault actually runs.
-- **Cross-vault search**: pass `vault: "*"` to the `search` tool to fan-out across every vault in parallel.
+- **Multi-vault search**: pass `vault: "@bound"` to `search` or `search_smart` to search, in one call, the vaults your workspace is bound to. `vault: "*"` (every reachable vault) is the exception: in a bound workspace it follows the workspace's search scope — by default it needs the user's explicit yes (`confirmAllVaults: true`); the user can allow it without asking, or forbid it.
 
 ## Capabilities
 
@@ -37,13 +37,13 @@ What you get:
 | File management | `move_file` (also accepts `ifMatch`, checked against the source) |
 | Templater | `execute_template` |
 | Router state | `lock_vault`, `unlock_vaults`, `set_auto_enrich_mode` |
-| Workspace binding | `confirm_workspace_binding` (bind this workspace to a primary vault, add secondaries, refuse a proposal), `set_secondary_vault_mode` (a secondary's write tier: `locked` / `soft` / `writable`), `set_primary_vault_mode` (the same three tiers for the PRIMARY, which is read-write unless the user narrows it) |
+| Workspace binding | `confirm_workspace_binding` (bind this workspace to a primary vault, add secondaries, refuse a proposal), `set_secondary_vault_mode` (a secondary's write tier: `locked` / `soft` / `writable`), `set_primary_vault_mode` (the same three tiers for the PRIMARY, which is read-write unless the user narrows it), `set_search_scope_mode` (whether search may query vaults outside the binding: `auto` / `ask` / `never`) |
 | Vault provisioning | `plan_vault`, `provision_vault` — defaults-first vault-creation wizard engine; `register_remote_vault` records an already-running remote vault (URL + key) straight from a conversation, `unregister_vault` takes one out |
 | Conversion | `pdf_to_markdown`, `docx_to_markdown`, `xlsx_to_markdown`, `pptx_to_markdown`, `image_to_markdown`, `audio_to_markdown`, `youtube_to_markdown`, `bing_search_to_markdown`, `webpage_to_markdown`, `git_repo_to_markdown`, plus `pdf_to_markdown_docling` (opt-in high-fidelity PDF via [Docling](https://github.com/docling-project/docling), MIT) — port of [zcaceres/markdownify-mcp](https://github.com/zcaceres/markdownify-mcp) (MIT). Also `pptx_extract_assets` (a deck's embedded images to disk, per slide — no Python), `pdf_to_images` (render PDF pages to PNG the model can *see*) and `filter_relevant_blocks` (BM25 relevance filter over already-acquired markdown). |
 | Web/page metadata | `extract_page_metadata`, `propose_linked_sources`, `download_page_assets` |
 | Wiki maintenance & sources | `write_bundle` (journaled multi-file bundle — all-or-nothing apply with rollback), `refresh_okf_projections` (regenerate the generated OKF navigation), `build_search_index` (local BM25 search tier, works on every vault), `record_source` / `audit_sources` (provenance ledger for ingested content), `audit_vault_conventions` (which conventions a vault is really under — ambiguous files, missing recommended ones, template copies; read-only, repairs proposed never applied) |
 | Context & graph | `get_wiki_context_pack`, `build_wiki_graph`, `build_wiki_tour`, `get_page_neighbors`, `wiki_path`, `find_boundary_pages`, `find_twin_pages`, `build_open_link`, `open_in_obsidian`, `get_view_link` |
-| Cross-vault | every tool accepts `vault: "*"` for fan-out |
+| Multi-vault search | `search` and `search_smart` accept `vault: "@bound"` (the workspace's bound vaults); `"*"` (all vaults) needs the user's yes in a bound workspace by default (search scope `ask`; the user can allow it without asking, or forbid it) |
 
 Semantic search (`search_smart`), Templater execution (`execute_template`) and click-to-open links (`build_open_link`, `open_in_obsidian`, the auto-emitted `clickToOpenUrl` on write results) require the [`obsidian-mcp-router-bridge`](https://github.com/tboome33/obsidian-mcp-router-bridge) plugin to be installed in each target vault — it registers the matching `/search/smart`, `/templates/execute` and `/open/*` routes on Local REST API. Bridge **≥ 0.7.0** also registers `PUT /vault-cas/*`, which makes `ifMatch` writes **atomic** (read-compare-write inside the Obsidian process); without it, `ifMatch` still works everywhere through a checked — but non-atomic — GET-compare fallback. Bridge **≥ 0.9.0** additionally serves `GET /smart-env/sources` — the Smart Connections vector store, a dot-directory Local REST API itself will not serve — which is what lets `find_twin_pages` run against a **remote** vault; and its loopback-only `GET /ping?v=<vault>` answers 200 only for the vault actually listening on that port, the one-click self-test behind click-to-open port checks. The conversion tools require Python 3.10+ on `PATH` plus an explicit `npm run install-markitdown` (opt-in) — see the **Conversion tools — runtime dependencies** section below. Everything else works against the standard Local REST API endpoints alone.
 
@@ -839,7 +839,7 @@ If you set `OBSIDIAN_ROUTER_DEFAULT_VAULT="something"` and the router can't find
 
 ### Lock mode (single-vault isolation)
 
-By default the router is in **multi-vault mode**: any tool call can target any registered vault via the `vault` parameter, and `vault: "*"` fans out across all of them. This is the right default for power users who want one MCP entry to rule them all.
+By default the router is in **multi-vault mode**: any tool call can target any registered vault via the `vault` parameter. The search tools can also span several vaults: `vault: "@bound"` queries the vaults your workspace is bound to, and `vault: "*"` queries all of them (in a bound workspace that needs the user's explicit yes by default — search scope `ask`; the user can allow it without asking, or forbid it). This is the right default for power users who want one MCP entry to rule them all.
 
 For situations where you want the **opposite** — one vault for the whole session, with the router refusing every cross-vault drift — use **lock mode**.
 
@@ -884,7 +884,7 @@ To unlock:
 | Tool call with `vault: <locked-vault>` | ✅ proceeds normally |
 | Tool call without explicit `vault` | ✅ resolves to the locked vault (overrides the default cascade) |
 | Tool call with `vault: <other-vault>` | ❌ throws `Router is locked to vault "<X>". Cannot operate on "<other>". Use unlock_vaults first or specify "<X>".` |
-| Tool call with `vault: "*"` (cross-vault fan-out) | ❌ throws `Cannot fan-out: router is locked to vault "<X>". Use unlock_vaults first or specify "<X>" instead of "*".` |
+| Tool call with `vault: "*"` or `vault: "@bound"` (multi-vault search) | ❌ throws `Cannot fan-out "*": this session is locked to one vault — omit vault to search it, or call unlock_vaults first. Locked to vault "<X>".` |
 | `list_vaults` | ✅ always works. Response includes new field `lockedTo: "<X>"` so callers can render the lock state. |
 
 #### Three concrete cases
@@ -1088,8 +1088,8 @@ Full design — the seven decisions behind it, the migration's journal-and-resum
 | `list_vaults` | Catalogue of all configured vaults with online status + latency. Always call this first. |
 | `list_files` | List files in a directory of a specific vault. |
 | `get_file` | Read full file content (markdown + frontmatter). |
-| `search` | Plain-text (substring) search. Pass `vault: "*"` to fan-out across all vaults. |
-| `search_smart` | Semantic (meaning-based) search via Smart Connections embeddings. Returns ranked chunks with cosine scores and breadcrumbs. Requires `obsidian-mcp-router-bridge` + `smart-connections` plugins enabled in the target vault. Supports `vault: "*"` for cross-vault semantic search. On the semantic tier it also returns a **`freshness`** block naming the hits whose page has been modified since it was indexed (see below). |
+| `search` | Plain-text (substring) search. Pass `vault: "@bound"` to search the primary and secondaries your workspace is bound to in one call (see "Searching several vaults" below). `vault: "*"` searches every reachable vault, but in a bound workspace it is refused by default (search scope `ask`) unless the call carries `confirmAllVaults: true`, set only after the user explicitly agreed; the user can allow it without asking (`auto`) or forbid it (`never`). |
+| `search_smart` | Semantic (meaning-based) search via Smart Connections embeddings. Returns ranked chunks with cosine scores and breadcrumbs. Requires `obsidian-mcp-router-bridge` + `smart-connections` plugins enabled in the target vault. Supports `vault: "@bound"` (the workspace's bound vaults) and, with the user's explicit yes in a bound workspace (by default, search scope `ask`), `vault: "*"` for multi-vault semantic search. On the semantic tier it also returns a **`freshness`** block naming the hits whose page has been modified since it was indexed (see below). |
 | `write_file` | Create a new file or replace the entire content of an existing one. Pass `ifNew: true` to refuse to overwrite. |
 | `append_to_file` | Append content at the end of a file. Auto-creates the file unless `requireExisting: true`. |
 | `patch_file` | Surgical edit by `heading` / `block` / `frontmatter` target — insert under a heading without rewriting the whole file, replace a block by id, update a single frontmatter key. |
@@ -1199,8 +1199,10 @@ Once the router is registered in Claude, you'd typically prompt Claude in natura
 ```jsonc
 // search — substring match, with surrounding context.
 { "vault": "tradingview", "query": "AL2SI", "contextLength": 80 }
-// Cross-vault fan-out:
-{ "vault": "*",          "query": "money management" }
+// Every vault bound to this workspace, in one call:
+{ "vault": "@bound",     "query": "money management" }
+// Every reachable vault — see "Searching several vaults" below:
+{ "vault": "*", "confirmAllVaults": true, "query": "money management" }
 ```
 
 ```jsonc
@@ -1213,9 +1215,20 @@ Once the router is registered in Claude, you'd typically prompt Claude in natura
   "excludeFolders": [".trash"],
   "limit": 10
 }
-// Cross-vault semantic fan-out:
-{ "vault": "*", "query": "what did I learn this week?" }
+// Semantic search over the workspace's bound vaults:
+{ "vault": "@bound", "query": "what did I learn this week?" }
 ```
+
+#### Searching several vaults — `"@bound"` and `"*"`
+
+`search` and `search_smart` (and only those two) accept two special values for `vault`:
+
+- **`"@bound"`** searches, in one call, the primary vault and the secondaries of the current workspace's binding. A paused secondary is left out, and so is a secondary this session has not loaded or holds no API key for. Every vault left out is named in `skipped` (reason: `paused`, `not-loaded`, `missing-api-key` or `unreachable`); a bound vault that was queried and did not answer is named in `unanswered`. `coverageWarning` starts with "INCOMPLETE" whenever one of them applies — the results then say nothing about those vaults. The response also carries `scope: "bound"`, `boundVaults` and `searched`. In a workspace with **no** binding, `"@bound"` is refused (validation error).
+- **`"*"`** searches every vault this session can reach (`vaultReach` / `openVaults` still apply). With **no** binding, nothing changed: no refusal, no extra response field. In a workspace that **has** a binding it is refused by default (search scope `ask`; error category `permission`) unless the call carries `confirmAllVaults: true`, which the agent may set only after asking the user "Do you want me to search all declared and reachable vaults?" and getting an explicit yes. The refusal names the bound vaults, gives the `"@bound"` call to make instead, and the question to ask. Once accepted, the response adds `scope: "all"`, `boundVaults`, `unanswered` (bound vaults that did not answer — a real gap, flagged by `coverageWarning`) and `unansweredOutsideBinding`, with a `coverageNote` saying those are **not** a gap.
+- A **locked** session (`lock_vault`) refuses both values with the same "Cannot fan-out …: this session is locked to one vault…" message.
+- **Each bound workspace chooses how `"*"` behaves** (its *search scope*, `set_search_scope_mode`, offered as three choices in the vault panel's Configuration tab): `ask` — the default described above, `"*"` needs `confirmAllVaults: true` after the user's yes; `auto` — `"*"` passes without asking; `never` — `"*"` is refused even with `confirmAllVaults`. `never` also refuses a search that names one vault outside the binding. `"@bound"` is not affected (a locked session still refuses it, as above). `list_vaults` reports it as `workspaceBinding.searchScope`. Changing it is the user's call, and loosening it (`never` → `ask` → `auto`) is the panel's click only: the router refuses a looser mode without the panel's `fromVaultPanel` mark, and the panel refuses that mark to the model, so the agent can only tighten it; and while it is `never`, `confirm_workspace_binding({ clear: true })` is refused (no binding would make `"*"` free), as is any binding write that would add a vault (`lock_vault` with `persist`, `provision_vault` with `bindToWorkspace` — refused before anything is created, from the panel too, unless the scope turns to `never` while the run is under way — the binding is then refused at its end only if it adds a vault — and `confirm_workspace_binding`, unless it is the panel's binding click). In Claude Code's auto mode, the panel needs the `mcp__plugin_obsidian-router_router__set_search_scope_mode` permission rule, which no longer lets the model loosen the scope.
+
+Why: on 2026-11-22, in a workspace bound to a primary plus one secondary, an agent ran `search` with `"*"`, scanned 13 vaults including unrelated ones, and reported a closed, unrelated vault as "not verified". The rule: in a bound workspace, search the bound vaults; searching all vaults is exceptional and needs explicit consent. Like reachability and the write tiers, this is hygiene against inadvertence, not access control — nothing can verify that the user really said yes.
 
 #### Freshness — when a semantic hit is older than the page it names
 
@@ -1395,7 +1408,7 @@ Apache 2.0 — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE). No usage restric
   <a href="https://github.com/tboome33/obsidian-mcp-router/actions/workflows/test.yml"><img src="https://github.com/tboome33/obsidian-mcp-router/actions/workflows/test.yml/badge.svg" alt="tests"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%E2%89%A520.19.0-brightgreen.svg" alt="node"></a>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.123.0-blueviolet.svg" alt="version"></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.124.0-blueviolet.svg" alt="version"></a>
 </p>
 
 > Serveur MCP qui aiguille les appels d'outils Claude vers **plusieurs** vaults Obsidian — locaux ou distants — via le plugin [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api).
@@ -1410,7 +1423,7 @@ Ce que tu obtiens :
 
 - **Une seule installation** — le plugin Claude Code embarque et lance le serveur (une entrée `~/.claude.json` sur les setups de dev) → tous les vaults sont visibles depuis n'importe quelle session Claude Desktop ou Code.
 - **Vaults locaux et distants traités à l'identique**. Pose l'URL + la clé API dans le config ; le router se moque d'où le vault tourne réellement.
-- **Recherche cross-vault** : passe `vault: "*"` à l'outil `search` pour lancer la recherche sur tous les vaults en parallèle.
+- **Recherche multi-vault** : passe `vault: "@bound"` à `search` ou `search_smart` pour chercher, en un seul appel, dans les vaults auxquels ton workspace est rattaché. `vault: "*"` (tous les vaults accessibles) reste l'exception : dans un workspace rattaché, il suit la portée de recherche du workspace — par défaut il demande l'accord explicite de l'utilisateur (`confirmAllVaults: true`) ; l'utilisateur peut l'autoriser sans demande, ou l'interdire.
 
 ### Capacités
 
@@ -1422,13 +1435,13 @@ Ce que tu obtiens :
 | Gestion de fichiers | `move_file` |
 | Templater | `execute_template` |
 | État du router | `lock_vault`, `unlock_vaults`, `set_auto_enrich_mode` |
-| Liaison de workspace | `confirm_workspace_binding` (rattacher ce workspace à un vault principal, ajouter des secondaires, refuser une proposition), `set_secondary_vault_mode` (palier d'écriture d'un secondaire : `locked` / `soft` / `writable`) |
+| Liaison de workspace | `confirm_workspace_binding` (rattacher ce workspace à un vault principal, ajouter des secondaires, refuser une proposition), `set_secondary_vault_mode` (palier d'écriture d'un secondaire : `locked` / `soft` / `writable`), `set_search_scope_mode` (la recherche peut-elle viser des vaults hors du rattachement : `auto` / `ask` / `never`) |
 | Provisionnement de vault | `plan_vault`, `provision_vault` — moteur du wizard de création de vault (défauts d'abord) ; `register_remote_vault` enregistre depuis une conversation un vault distant déjà en service (URL + clé), `unregister_vault` le retire |
 | Conversion | `pdf_to_markdown`, `docx_to_markdown`, `xlsx_to_markdown`, `pptx_to_markdown`, `image_to_markdown`, `audio_to_markdown`, `youtube_to_markdown`, `bing_search_to_markdown`, `webpage_to_markdown`, `git_repo_to_markdown`, plus `pdf_to_markdown_docling` (opt-in high-fidelity PDF via [Docling](https://github.com/docling-project/docling), MIT) — port de [zcaceres/markdownify-mcp](https://github.com/zcaceres/markdownify-mcp) (MIT). Aussi `pptx_extract_assets` (les images embarquées d'un deck sur disque, par diapositive — sans Python), `pdf_to_images` (rend les pages d'un PDF en PNG que le modèle peut *voir*) et `filter_relevant_blocks` (filtre de pertinence BM25 sur du markdown déjà acquis). |
 | Métadonnées web/page | `extract_page_metadata`, `propose_linked_sources`, `download_page_assets` |
 | Maintenance du wiki & sources | `write_bundle` (bundle multi-fichiers journalisé — application tout-ou-rien avec rollback), `refresh_okf_projections` (régénère la navigation OKF générée), `build_search_index` (index BM25 local, marche sur tous les vaults), `record_source` / `audit_sources` (registre de provenance du contenu ingéré), `audit_vault_conventions` (les conventions sous lesquelles un vault est réellement — fichiers en double, recommandées absentes, copies du modèle ; lecture seule, réparations proposées jamais appliquées) |
 | Contexte & graphe | `get_wiki_context_pack`, `build_wiki_graph`, `build_wiki_tour`, `get_page_neighbors`, `wiki_path`, `find_boundary_pages`, `find_twin_pages`, `build_open_link`, `open_in_obsidian`, `get_view_link` |
-| Cross-vault | tous les outils acceptent `vault: "*"` pour fan-out |
+| Recherche multi-vault | `search` et `search_smart` acceptent `vault: "@bound"` (les vaults rattachés au workspace) ; `"*"` (tous les vaults) demande par défaut l'accord de l'utilisateur dans un workspace rattaché (portée de recherche `ask` ; l'utilisateur peut l'autoriser sans demande, ou l'interdire) |
 
 La recherche sémantique (`search_smart`), l'exécution Templater (`execute_template`) et les liens click-to-open (`build_open_link`, `open_in_obsidian`, le `clickToOpenUrl` auto-émis sur les résultats d'écriture) nécessitent que le plugin [`obsidian-mcp-router-bridge`](https://github.com/tboome33/obsidian-mcp-router-bridge) soit installé dans chaque vault cible — il enregistre les routes correspondantes `/search/smart`, `/templates/execute` et `/open/*` sur Local REST API. Le bridge **≥ 0.7.0** enregistre aussi `PUT /vault-cas/*`, qui rend les écritures `ifMatch` **atomiques** (lecture-comparaison-écriture dans le process Obsidian) ; sans lui, `ifMatch` marche partout via un repli vérifié mais non atomique. Le bridge **≥ 0.9.0** sert en plus `GET /smart-env/sources` — le magasin de vecteurs Smart Connections, un dot-répertoire que Local REST API refuse lui-même de servir — ce qui permet à `find_twin_pages` de tourner sur un vault **distant** ; et son `GET /ping?v=<vault>` (loopback seul) ne répond 200 que pour le vault qui écoute réellement sur ce port — l'auto-test en un clic derrière les vérifications de ports du click-to-open. Les outils de conversion nécessitent Python 3.10+ sur le `PATH` plus un `npm run install-markitdown` explicite (opt-in) — voir la section anglaise « Conversion tools — runtime dependencies ». Tout le reste fonctionne contre les endpoints standards de Local REST API seuls.
 
@@ -2124,7 +2137,7 @@ Si tu mets `OBSIDIAN_ROUTER_DEFAULT_VAULT="quelque-chose"` et que le router ne t
 
 ### Mode lock (isolation mono-vault)
 
-Par défaut le router est en **mode multi-vault** : chaque appel d'outil peut cibler n'importe quel vault enregistré via le paramètre `vault`, et `vault: "*"` fait du fan-out sur tous. C'est le bon défaut quand tu veux qu'une seule entrée MCP serve tout le monde.
+Par défaut le router est en **mode multi-vault** : chaque appel d'outil peut cibler n'importe quel vault enregistré via le paramètre `vault`. Les outils de recherche peuvent aussi viser plusieurs vaults : `vault: "@bound"` interroge ceux auxquels ton workspace est rattaché, et `vault: "*"` les interroge tous (dans un workspace rattaché, il faut pour cela par défaut l'accord explicite de l'utilisateur — portée de recherche `ask` ; l'utilisateur peut l'autoriser sans demande, ou l'interdire). C'est le bon défaut quand tu veux qu'une seule entrée MCP serve tout le monde.
 
 Pour les situations où tu veux **l'inverse** — un seul vault pour toute la session, le router refusant tout débordement — utilise le **mode lock**.
 
@@ -2169,7 +2182,7 @@ Pour déverrouiller :
 | Appel d'outil avec `vault: <vault-locké>` | ✅ procède normalement |
 | Appel d'outil sans `vault` explicite | ✅ résout vers le vault locké (override la cascade default) |
 | Appel d'outil avec `vault: <autre-vault>` | ❌ throw `Router is locked to vault "<X>". Cannot operate on "<autre>". Use unlock_vaults first or specify "<X>".` |
-| Appel d'outil avec `vault: "*"` (fan-out cross-vault) | ❌ throw `Cannot fan-out: router is locked to vault "<X>". Use unlock_vaults first or specify "<X>" instead of "*".` |
+| Appel d'outil avec `vault: "*"` ou `vault: "@bound"` (recherche multi-vault) | ❌ throw `Cannot fan-out "*": this session is locked to one vault — omit vault to search it, or call unlock_vaults first. Locked to vault "<X>".` |
 | `list_vaults` | ✅ marche toujours. Réponse inclut un nouveau champ `lockedTo: "<X>"` pour que les callers puissent rendre l'état du lock. |
 
 #### Trois cas concrets
@@ -2349,8 +2362,8 @@ Design complet — les sept décisions qui le fondent, la mécanique de journal 
 | `list_vaults` | Catalogue de tous les vaults configurés avec leur état online + latence. À appeler en premier. |
 | `list_files` | Liste les fichiers d'un répertoire d'un vault donné. |
 | `get_file` | Lit le contenu complet d'un fichier (markdown + frontmatter). |
-| `search` | Recherche texte simple (substring). Passe `vault: "*"` pour lancer la recherche sur tous les vaults en parallèle. |
-| `search_smart` | Recherche sémantique (par sens) via les embeddings de Smart Connections. Retourne les chunks classés avec scores cosinus et breadcrumbs (chemin de titres). Nécessite les plugins `obsidian-mcp-router-bridge` + `smart-connections` activés dans le vault cible. Supporte `vault: "*"` pour la recherche sémantique cross-vaults. |
+| `search` | Recherche texte simple (substring). Passe `vault: "@bound"` pour chercher, en un seul appel, dans le vault principal et les secondaires auxquels ton workspace est rattaché (voir « Chercher dans plusieurs vaults » plus bas). `vault: "*"` cherche dans tous les vaults accessibles, mais dans un workspace rattaché il est refusé par défaut (portée de recherche `ask`) tant que l'appel ne porte pas `confirmAllVaults: true`, posé seulement après l'accord explicite de l'utilisateur ; l'utilisateur peut l'autoriser sans demande (`auto`) ou l'interdire (`never`). |
+| `search_smart` | Recherche sémantique (par sens) via les embeddings de Smart Connections. Retourne les chunks classés avec scores cosinus et breadcrumbs (chemin de titres). Nécessite les plugins `obsidian-mcp-router-bridge` + `smart-connections` activés dans le vault cible. Supporte `vault: "@bound"` (les vaults rattachés au workspace) et, avec l'accord explicite de l'utilisateur dans un workspace rattaché (par défaut, portée `ask`), `vault: "*"` pour la recherche sémantique multi-vaults. |
 | `write_file` | Crée un fichier ou remplace son contenu intégral. Passe `ifNew: true` pour refuser l'écrasement. |
 | `append_to_file` | Ajoute du contenu en fin de fichier. Crée le fichier si absent (sauf si `requireExisting: true`). |
 | `patch_file` | Édition chirurgicale par cible `heading` / `block` / `frontmatter` — insérer sous un titre sans réécrire tout le fichier, remplacer un bloc par id, modifier une clé de frontmatter. |
@@ -2419,8 +2432,10 @@ Une fois le router enregistré dans Claude, tu prompteras Claude en langage natu
 ```jsonc
 // search — recherche substring avec contexte.
 { "vault": "tradingview", "query": "AL2SI", "contextLength": 80 }
-// Fan-out cross-vaults :
-{ "vault": "*",          "query": "money management" }
+// Tous les vaults rattachés à ce workspace, en un appel :
+{ "vault": "@bound",     "query": "money management" }
+// Tous les vaults accessibles — voir « Chercher dans plusieurs vaults » plus bas :
+{ "vault": "*", "confirmAllVaults": true, "query": "money management" }
 ```
 
 ```jsonc
@@ -2433,9 +2448,20 @@ Une fois le router enregistré dans Claude, tu prompteras Claude en langage natu
   "excludeFolders": [".trash"],
   "limit": 10
 }
-// Fan-out sémantique cross-vaults :
-{ "vault": "*", "query": "qu'est-ce que j'ai appris cette semaine ?" }
+// Recherche sémantique sur les vaults rattachés au workspace :
+{ "vault": "@bound", "query": "qu'est-ce que j'ai appris cette semaine ?" }
 ```
+
+##### Chercher dans plusieurs vaults — `"@bound"` et `"*"`
+
+`search` et `search_smart` (et eux seuls) acceptent deux valeurs spéciales pour `vault` :
+
+- **`"@bound"`** cherche, en un seul appel, dans le vault principal et les secondaires du rattachement du workspace courant. Un secondaire en pause est laissé de côté, de même qu'un secondaire que la session n'a pas chargé ou dont elle n'a pas la clé d'API. Chaque vault écarté est nommé dans `skipped` (raison : `paused`, `not-loaded`, `missing-api-key` ou `unreachable`) ; un vault rattaché qui a été interrogé sans répondre est nommé dans `unanswered`. `coverageWarning` commence par « INCOMPLETE » dès que l'un de ces cas se présente : les résultats ne disent alors rien de ces vaults. La réponse porte aussi `scope: "bound"`, `boundVaults` et `searched`. Dans un workspace **sans** rattachement, `"@bound"` est refusé (erreur de validation).
+- **`"*"`** cherche dans tous les vaults que la session peut atteindre (`vaultReach` / `openVaults` s'appliquent toujours). Sans rattachement, rien n'a changé : ni refus, ni champ supplémentaire dans la réponse. Dans un workspace **rattaché**, il est refusé par défaut (portée `ask` ; catégorie d'erreur `permission`) tant que l'appel ne porte pas `confirmAllVaults: true`, que l'agent ne peut poser qu'après avoir demandé à l'utilisateur « Voulez-vous que je cherche dans tous les vaults déclarés et accessibles ? » et reçu un oui explicite. Le refus nomme les vaults rattachés, donne l'appel `"@bound"` à faire à la place et la question à poser. Une fois la recherche acceptée, la réponse ajoute `scope: "all"`, `boundVaults`, `unanswered` (les vaults rattachés qui n'ont pas répondu : un vrai trou, signalé par `coverageWarning`) et `unansweredOutsideBinding`, avec un `coverageNote` qui précise que ceux-là ne sont **pas** un trou.
+- Une session **verrouillée** (`lock_vault`) refuse les deux valeurs, avec le même message « Cannot fan-out …: this session is locked to one vault… ».
+- **Chaque workspace rattaché choisit le comportement de `"*"`** (sa *portée de recherche*, `set_search_scope_mode`, proposée en trois choix dans l'onglet Configuration du panneau des vaults) : `ask` — le défaut décrit plus haut, `"*"` demande `confirmAllVaults: true` après le oui de l'utilisateur ; `auto` — `"*"` passe sans demander ; `never` — `"*"` est refusé même avec `confirmAllVaults`. `never` refuse aussi une recherche qui nomme un vault hors du rattachement. `"@bound"` n'est pas concerné (une session verrouillée le refuse toujours, comme dit plus haut). `list_vaults` l'expose dans `workspaceBinding.searchScope`. Le changer est une décision de l'utilisateur, et l'élargir (`never` → `ask` → `auto`) ne se fait que par un clic dans le panneau : le router refuse un mode plus large sans la marque `fromVaultPanel` du panneau, et le panneau refuse cette marque au modèle, qui ne peut donc que le resserrer ; et tant qu'il vaut `never`, `confirm_workspace_binding({ clear: true })` est refusé (sans rattachement, `"*"` serait libre), tout comme toute écriture de rattachement qui ajouterait un vault (`lock_vault` avec `persist` ; `provision_vault` avec `bindToWorkspace`, refusé avant toute création, même depuis le panneau, sauf si le choix passe à `never` pendant la création — le rattachement n'est alors refusé à la fin que s'il ajoute un vault ; et `confirm_workspace_binding`, sauf si c'est le clic de rattachement du panneau). En mode automatique de Claude Code, le panneau a besoin de la règle de permission `mcp__plugin_obsidian-router_router__set_search_scope_mode`, qui ne permet plus au modèle d'élargir la recherche.
+
+Pourquoi : le 22 novembre 2026, dans un workspace rattaché à un vault principal et à un secondaire, un agent a lancé `search` avec `"*"`, balayé 13 vaults dont des vaults sans rapport, et signalé un vault fermé et sans rapport comme « non vérifié ». La règle : dans un workspace rattaché, on cherche dans les vaults rattachés ; chercher partout est exceptionnel et demande par défaut un accord explicite (l'utilisateur peut changer ce comportement, voir la portée de recherche ci-dessus). Comme la portée et les niveaux d'écriture, c'est une hygiène contre l'inadvertance, pas un contrôle d'accès : rien ne peut vérifier que l'utilisateur a vraiment dit oui.
 
 ##### Fraîcheur — quand un résultat sémantique est plus vieux que la page qu'il nomme
 

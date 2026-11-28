@@ -2079,6 +2079,10 @@ describe('GUARD — a workspace file proposes a vault; only the host may choose 
       'hooks/_helpers/doc-drift-detector.mjs',
       'hooks/_helpers/workspace-vault.mjs',
       'hooks/vault-link-linter.mjs',
+      // Reads the host's lock to avoid advising "@bound" to a locked session
+      // (search scope, 2026-11-22) — through the gate, so a cloned .env
+      // cannot make the nudge believe the session is locked.
+      'hooks/wiki-query-first-nudge.mjs',
       'src/index.mjs',
       'src/registry.mjs',
       // `unlock_vaults --persist` asks whether the HOST re-imposes the lock

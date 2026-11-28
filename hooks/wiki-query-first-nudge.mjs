@@ -59,7 +59,10 @@ import {
   readRouterConfig,
   detectVaultContext,
   defaultNameFromPath,
+  bindingIsActive,
 } from './_helpers/workspace-vault.mjs';
+import { readBinding, authoritativeLockedVault } from '../src/helpers/workspace-bindings.mjs';
+import { vaultReachMode, openVaultEntries } from '../src/helpers/vault-slug.mjs';
 
 /**
  * Read the vault's `obsidian-local-rest-api/data.json` and return the
@@ -119,9 +122,14 @@ let stdinRaw = '';
 try { stdinRaw = fs.readFileSync(0, 'utf8'); } catch { process.exit(0); }
 let input;
 try { input = JSON.parse(stdinRaw || '{}'); } catch { process.exit(0); }
+// Valid JSON is not necessarily an object (`null`, `42`, `[]`): a hook that
+// throws here breaks every prompt of the session (Codex, review 2026-11-22).
+if (!input || typeof input !== 'object' || Array.isArray(input)) process.exit(0);
 
 const prompt = typeof input.prompt === 'string' ? input.prompt : '';
-const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+// A `cwd` that is not a string (`42`) made path.join throw (Codex, review
+// round 2): only a non-empty string is a directory.
+const cwd = (typeof input.cwd === 'string' && input.cwd) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
 // Load workspace `.env` BEFORE checking vault context — this lets
 // `OBSIDIAN_ROUTER_DEFAULT_VAULT` from `<cwd>/.env` participate in the
@@ -166,9 +174,81 @@ const readGuidance = isWorkspaceBound
   ? `Use \`mcp__obsidian-router__get_file({ vault: "${ctx.slug}", path: "wiki-meta/<scaffold>" or "wiki/<page>" })\` to read vault files — the cwd has no \`wiki-meta/\` or \`wiki/\` directory, only the associated vault has the notes.`
   : `Use \`Read\` on \`wiki-meta/<scaffold>\` (or \`wiki/<page>\`) directly (cwd IS the vault), or \`mcp__obsidian-router__get_file({ path: "wiki-meta/<scaffold>" })\` for the same result via MCP.`;
 
-const searchGuidance = isWorkspaceBound
-  ? `Run \`mcp__obsidian-router__search_smart({ vault: "${ctx.slug}", query: "<keywords>" })\` for semantic-fit topics.`
-  : `Run \`mcp__obsidian-router__search_smart({ query: "<keywords>" })\` (vault: omit, uses cwd default).`;
+// SEARCH SCOPE (2026-11-22). A workspace with secondaries searches them in the
+// same call with `vault: "@bound"`; `vault: "*"` (every vault) is never the
+// reflex — the router refuses it in a bound workspace until the user said yes
+// (helpers/search-scope.mjs). Only a CONFIRMED binding gets this advice — a
+// vault chosen by the host has no binding, and there the router does not
+// refuse "*". The secondaries named are the ones the router would really
+// search: paused ones and ones not active in the config are left out, and a
+// LOCKED binding (the router refuses every fan-out) gets the primary alone.
+const scopeAdvice = (() => {
+  const none = { bound: false, locked: false, secondaries: [] };
+  if (!isWorkspaceBound || ctx.boundBy !== 'binding') return none;
+  try {
+    const b = readBinding(cfg, cwd);
+    if (!b || b.vault !== ctx.slug) return none;
+    // The lock a HOST set, never one this project's .env proposes (loaded
+    // above): `authoritativeLockedVault` is the gate every lock reader shares.
+    // A host lock names its OWN vault, which may be a secondary — advise that
+    // one, not the primary (Codex, review round 2). A lock taken at runtime
+    // with lock_vault is invisible to a hook; the router's refusal then says
+    // what to do.
+    // Same precedence as the router: a LOCKED BINDING wins over a host lock
+    // (Codex, review round 3).
+    // A host lock naming a vault this config does not hold active, or a
+    // secondary paused here, is discarded by the router — so it is ignored
+    // here too, rather than advising a search the router would not run
+    // (Codex, review round 4).
+    const pausedHere = new Set(Array.isArray(b.alsoPaused) ? b.alsoPaused : []);
+    const boundHere = new Set([b.vault, ...(Array.isArray(b.also) ? b.also : [])]);
+    // Reachability, as the router reads it: with vaultReach "declared", a
+    // vault outside the binding answers only when it is in openVaults
+    // (Codex, review round 5).
+    // Read through the config's own accessors, as every other reader does.
+    const reachable = (n) => boundHere.has(n) || vaultReachMode(cfg) !== 'declared'
+      || openVaultEntries(cfg).includes(n);
+    const rawHostLock = authoritativeLockedVault();
+    const hostLock = rawHostLock && bindingIsActive(cfg, rawHostLock) && !pausedHere.has(rawHostLock) && reachable(rawHostLock)
+      ? rawHostLock : null;
+    const lockedTo = b.locked === true ? b.vault : hostLock;
+    const s0 = b.searchScope;
+    const scope0 = s0 === undefined || s0 === 'ask' ? 'ask' : (s0 === 'auto' ? 'auto' : 'never');
+    if (lockedTo) {
+      return { bound: true, locked: true, lockedTo, secondaries: [], scope: scope0, lockOutsideNever: scope0 === 'never' && !boundHere.has(lockedTo) };
+    }
+    const locked = false;
+    const paused = new Set(Array.isArray(b.alsoPaused) ? b.alsoPaused : []);
+    const secondaries = (Array.isArray(b.also) ? b.also : [])
+      .filter((n) => typeof n === 'string' && n && !paused.has(n) && bindingIsActive(cfg, n));
+    // The workspace's search scope (set_search_scope_mode, the vault panel):
+    // what this nudge says about "*" follows it. An unreadable value reads as
+    // "never", like in the router.
+    const s = b.searchScope;
+    const scope = s === undefined || s === 'ask' ? 'ask' : (s === 'auto' ? 'auto' : 'never');
+    return { bound: true, locked, lockedTo: null, secondaries, scope };
+  } catch {
+    return none;
+  }
+})();
+
+const NO_STAR = scopeAdvice.scope === 'auto'
+  ? 'vault: "*" (every reachable vault, unrelated ones included) is allowed here without asking — this workspace\'s user chose so — but use it only when the question really spans vaults outside this project.'
+  : scopeAdvice.scope === 'never'
+    ? 'vault: "*" (every vault) is FORBIDDEN here: this workspace\'s user chose to never search vaults outside its binding. Do not ask to change it.'
+    : 'Never use vault: "*" (every vault) as a reflex: it is refused here unless the user explicitly agreed to search all declared and reachable vaults.';
+
+const searchGuidance = !isWorkspaceBound
+  ? `Run \`mcp__obsidian-router__search_smart({ query: "<keywords>" })\` (vault: omit, uses cwd default).`
+  : !scopeAdvice.bound
+    ? `Run \`mcp__obsidian-router__search_smart({ vault: "${ctx.slug}", query: "<keywords>" })\` for semantic-fit topics.`
+    : scopeAdvice.locked
+      ? (scopeAdvice.lockOutsideNever
+        ? `No vault search is possible here: this session is locked to "${scopeAdvice.lockedTo}", which is outside the workspace's binding, and its user chose to never search vaults outside the binding. Do not search; tell the user if a search is needed.`
+        : `Run \`mcp__obsidian-router__search_smart({ vault: "${scopeAdvice.lockedTo}", query: "<keywords>" })\` for semantic-fit topics (this session is locked to it: multi-vault searches are refused).`)
+      : scopeAdvice.secondaries.length
+        ? `Run \`mcp__obsidian-router__search_smart({ vault: "@bound", query: "<keywords>" })\` for semantic-fit topics — ONE call covers "${ctx.slug}" and its secondaries (${scopeAdvice.secondaries.map((n) => `"${n}"`).join(', ')}); a bound vault that is skipped or does not answer is named in the response. ${NO_STAR}`
+        : `Run \`mcp__obsidian-router__search_smart({ vault: "${ctx.slug}", query: "<keywords>" })\` for semantic-fit topics. ${NO_STAR}`;
 
 const modeLine = isWorkspaceBound
   ? `This workspace (cwd) is a code/dev project ASSOCIATED with the Obsidian vault \`${ctx.slug}\` (path: \`${ctx.vaultPath}\`). The vault holds the notes — cwd is just the code.`
@@ -298,8 +378,9 @@ const chatLinkBlock = urlPrefix ? [
   '           get_frontmatter / execute_template now carry a',
   '           `clickToOpenUrl` field — copy that verbatim.',
   '       (b) search / search_smart return a `clickToOpenLinks` map at the',
-  '           response top level: { "<path>": "<url>", ... }. Look up the',
-  '           path of any hit you want to cite.',
+  '           response top level: { "<path>": "<url>", ... } — for a',
+  '           multi-vault search ("@bound", "*") it is on each perVault',
+  '           entry instead. Look up the path of any hit you want to cite.',
   '       (c) for any other file (cross-references, wikilink targets you',
   '           didn\'t fetch): call `mcp__obsidian-router__build_open_link`',
   '           with `{ paths: [...] }` to batch-build URLs in ONE call.',

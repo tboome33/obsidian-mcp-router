@@ -735,6 +735,10 @@ describe('GUARD: every write tool runs caller paths through the containment guar
       // `updateConfigBindings`; the caller's `vault` must equal the binding's
       // own primary inside the lock, and it carries no path at all.
       'set-primary-vault-mode.mjs',
+      // 2026-11-22 — set-search-scope-mode.mjs. The same shape: writes ONLY
+      // `registry.configPath` through `updateConfigBindings`, a closed `mode`
+      // vocabulary and no path or vault parameter at all.
+      'set-search-scope-mode.mjs',
       // install-conventions.mjs — writes ONLY the conventions file it resolves
       // itself among the fixed candidates CLAUDE_MD_CANDIDATES (CLAUDE.md,
       // wiki-meta/CLAUDE.md, Documentation/CLAUDE.md). The tool has no path

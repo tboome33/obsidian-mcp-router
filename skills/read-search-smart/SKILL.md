@@ -21,7 +21,8 @@ Call the obsidian-router `search_smart` MCP tool with arguments parsed from $ARG
 - `query` — natural-language query (not a literal substring).
 
 **Optional**:
-- `vault` — vault name. Omit for default. Pass `*` to fan-out across ALL vaults.
+- `vault` — vault name. Omit for default. Pass `@bound` to search this workspace's primary and secondaries in one call (paused secondaries left out) — the normal choice when the workspace has a binding. Pass `*` to fan-out across ALL reachable vaults: exceptional; in a bound workspace by default (search scope `ask`) the router refuses it unless `confirmAllVaults: true`; the user can allow it without asking (`auto`) or forbid it (`never`, even with the flag).
+- `confirmAllVaults` — `true` only after the user said yes to searching every vault (see below). Never speculatively.
 - `folders` — array of folder prefixes to restrict results (e.g. `["Sessions", "Trades"]`).
 - `excludeFolders` — array of folder prefixes to exclude (e.g. `[".trash", "Templates"]`).
 - `limit` — max results (default 10).
@@ -31,7 +32,10 @@ Call the obsidian-router `search_smart` MCP tool with arguments parsed from $ARG
 
 - bare text in $ARGUMENTS → `query`, default vault, default limit
 - `vault=X query="..."` → split
-- `--all` or "across all vaults" → set `vault: "*"`
+- `--bound` or "in the bound vaults" / "dans les vaults liés" → set `vault: "@bound"`
+- `--all` or "across all vaults" → set `vault: "*"`. The user asking for it in their own words IS the explicit yes, so also set `confirmAllVaults: true`. Never set it on your own initiative: if you think a wider search would help, ask first — *"Do you want me to search all declared and reachable vaults?"*, in the user's language.
+- The workspace's search scope (`list_vaults` → `workspaceBinding.searchScope`, set by the user in the vault panel) decides what `*` needs: `ask` (default) — the yes above; `auto` — nothing; `never` — `*` is refused whatever you pass, and so is naming a vault outside the binding. Relay a refusal under `never`; never change the scope yourself.
+- In a multi-vault response, read `coverageWarning` (a bound vault skipped or silent — a real gap, tell the user) apart from `coverageNote` / `unansweredOutsideBinding` (vaults outside the workspace that did not answer during an accepted `*` search — NOT a gap; never call them "unverified").
 - `--limit 20` or `limit=20` → set `limit`
 - `--in Sessions,Trades` or `folders=Sessions,Trades` → set `folders`
 - `--local` / "recherche déterministe" / "sans plugin" → set `tier: "local"`

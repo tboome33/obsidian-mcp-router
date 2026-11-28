@@ -716,7 +716,9 @@
       "tools": [
         "search"
       ],
-      "toolsMentionedNotCalled": [],
+      "toolsMentionedNotCalled": [
+        "list_vaults"
+      ],
       "writeMode": "read-only",
       "requires": {
         "shell": false,
@@ -741,7 +743,8 @@
         "search_smart"
       ],
       "toolsMentionedNotCalled": [
-        "build_search_index"
+        "build_search_index",
+        "list_vaults"
       ],
       "writeMode": "read-only",
       "requires": {

@@ -21,14 +21,18 @@ Call the obsidian-router `search` MCP tool with arguments parsed from $ARGUMENTS
 - `query` — the substring to find.
 
 **Optional**:
-- `vault` — vault name. Omit for default. Pass `*` to fan-out across ALL vaults in parallel.
+- `vault` — vault name. Omit for default. Pass `@bound` to search this workspace's primary and secondaries in one call (paused secondaries left out) — the normal choice when the workspace has a binding. Pass `*` to fan-out across ALL reachable vaults: exceptional; in a bound workspace by default (search scope `ask`) the router refuses it unless `confirmAllVaults: true`; the user can allow it without asking (`auto`) or forbid it (`never`, even with the flag).
 - `contextLength` — number of characters of surrounding context per match. Default 100.
+- `confirmAllVaults` — `true` only after the user said yes to searching every vault (see below). Never speculatively.
 
 ## Argument parsing from $ARGUMENTS
 
 - the entire $ARGUMENTS as `query` is fine for the most common case
-- `vault=X query="some words"` or `vault=* query="words"`
-- if user includes `--all` or "across all vaults", set `vault` to `*`
+- `vault=X query="some words"` or `vault=@bound query="words"`
+- if user includes `--bound` or "in the bound vaults" / "dans les vaults liés", set `vault` to `@bound`
+- if user includes `--all` or "across all vaults", set `vault` to `*` AND `confirmAllVaults: true` — the user asking for it in their own words is the explicit yes. Never set it on your own initiative: ask first, *"Do you want me to search all declared and reachable vaults?"*, in the user's language.
+- The workspace's search scope (`list_vaults` → `workspaceBinding.searchScope`, set by the user in the vault panel) decides what `*` needs: `ask` (default) — the yes above; `auto` — nothing; `never` — `*` is refused whatever you pass, and so is naming a vault outside the binding. Relay a refusal under `never`; never change the scope yourself.
+- In a multi-vault response, a `coverageWarning` names bound vaults that were skipped or silent (a real gap — tell the user); `unansweredOutsideBinding` lists vaults outside the workspace that did not answer during an accepted `*` search (NOT a gap — never call them "unverified").
 
 ## Output format
 
