@@ -38,15 +38,23 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * call even if the vault returns tied results in another order (Codex,
  * review 6: `[a,b,c]` then `[b,a,c]` repeated `a` and lost `b`). An answer
  * that fits whole keeps the vault's own order, as it always did. A score that
- * is not a number sorts after every number; equal keys keep their order.
+ * is not a number sorts after every number. Two entries with the same score
+ * and the same name are ordered by their whole serialised text (Codex,
+ * review 7: two `same` entries swapped between calls showed `A` twice), so
+ * only entries identical in every byte keep the vault's order — and those are
+ * interchangeable.
  */
 export function pagingOrder(matches) {
   const score = (f) => (f && typeof f.score === 'number' && Number.isFinite(f.score) ? f.score : -Infinity);
+  const textOf = (f) => {
+    try { return JSON.stringify(f) ?? ''; } catch { return ''; }
+  };
   return matches.slice().sort((a, b) => {
     const sa = score(a);
     const sb = score(b);
     if (sa !== sb) return sb > sa ? 1 : -1;
-    return cmp(a && a.filename, b && b.filename);
+    const byName = cmp(a && a.filename, b && b.filename);
+    return byName !== 0 ? byName : cmp(textOf(a), textOf(b));
   });
 }
 
@@ -215,12 +223,19 @@ export function cutToBudget(entries, {
  *   - 'envelope': the envelope alone — measured without any file — exceeds
  *     the budget (Codex, review 3: deducing this from the file count blamed a
  *     small file for a 1 474-character envelope);
+ *   - 'files': the envelope alone fits, and the several files shown do not;
  *   - 'not-converged': a fallback that the tool does not reach today.
+ *
+ * The 'envelope' wording is the LONGEST of the three, and that is what makes
+ * one measurement decide truthfully (Codex, review 7): the tool measures the
+ * page without its files under the 'envelope' wording. Over → 'envelope' is
+ * true as sent. Under → the same page under a shorter wording is under too,
+ * so 'first-file' / 'files' is true as sent. A test holds the lengths.
  */
-const OVER_REASONS = {
+export const OVER_REASONS = {
   'first-file': 'no page the router tried fits, and this fallback page shows one file (with its first positions) rather than none — that file is what does not fit.',
-  files: 'no page the router tried fits; this is the smallest one it measured, and the files it shows do not fit together (a vault cut costs more than the file it would hide).',
-  envelope: 'what is not a file (the query, the vaults\' errors, the scope report, an answer that is not a list of files) alone exceeds it, measured without any file.',
+  files: 'no page the router tried fits; this is the smallest page it measured, and the files it shows do not fit together (a vault cut costs more than the files it would hide).',
+  envelope: 'what is not a file (the query, the vaults\' errors, the scope report, the budget note, an answer that is not a list of files) alone exceeds it, measured on this very page without any of its files.',
   'not-converged': 'the cut could not bring it under the budget.',
 };
 

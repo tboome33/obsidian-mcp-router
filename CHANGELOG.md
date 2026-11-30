@@ -31,31 +31,35 @@ search returns every occurrence of every query word, and one search of ONE vault
   then, round after round, each vault is offered one more file, then — as a last resort, when the estimate of
   its remaining files fits — all of them at once; a vault left alone to grow is offered batches. Every step is
   kept only if the measured page still fits. If no packed page fits, one measured page shows, whole, every vault
-  whose answer is estimated to cost less than the `truncated` block it removes; then each vault's first file is
-  tried alone. The optional steps stop after 150 measured pages: the cap bounds time, never the guarantee.
+  whose entry is no larger whole than cut (computed exactly, links included); if that page is over, the same
+  without the vaults whose files lose positions; then each vault's first file is tried alone, cheapest first.
+  The optional steps stop after 150 measured pages: the cap bounds time, never the guarantee.
 - **What is guaranteed, and what is not.** Every page sent under the budget was measured, on the text actually
   sent; the overshoot wording is added only to a page whose ordinary version is already over. Finding the page
   that shows the most files is a HEURISTIC search, not an exhaustive one — trying every combination of
   per-vault prefixes would be exponential. So a page over the budget can be sent although some untried page
-  would fit; it then says so (`budget.overBudget`). Codex's six review rounds found such cases each time; each
+  would fit; it then says so (`budget.overBudget`). Codex's seven review rounds found such cases each time; each
   one found is a test now. The budget applies to RESULTS: an error the call throws (a vault answering with an
   HTTP error, a refused argument) goes through the error channel and is not budgeted.
-- **Cost:** 95 ms for a 10 000-file answer, 31 ms for a 5 MB one, 48 ms for a 200-vault fan-out, 74 ms for 320
-  vaults (search plus serialisation, median of three).
+- **Cost:** 96 ms for a 10 000-file answer, 30 ms for a 5 MB one, 59 ms for a 200-vault fan-out, 80 ms for 320
+  vaults (search plus serialisation, median of three). The worst case measured: 965 ms for 260 vaults of
+  2 000-character files where no page fits, all 150 optional tries spent.
 - **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, its
   measured `responseChars`, a note stating only what happened); every cut vault carries
   `truncated.continueWith`, the arguments of the next page — to pass with the same query, which is never echoed
   into it (the response sanitiser would alter it). The new `fileOffset` argument (one vault only) pages through
   the rest. A CUT answer is paged in the router's own order — score descending, then file name — so a next page
-  means the same files even if the vault returns its tied results in another order (an answer that fits whole
-  keeps the vault's order, as before). Measured on this fleet: three queries (1 381, 1 312 and 193 files, up to
+  means the same files even if the vault returns its tied results in another order; two results with the same
+  score and name are ordered by their text. A call that passes `fileOffset`, zero included, gets that order; a
+  call without it whose answer fits whole keeps the vault's order, as before. Measured on this fleet: three queries (1 381, 1 312 and 193 files, up to
   308 tied scores) came back twice in the same order; the router's order holds either way.
 - **Never cut:** a match (sent whole or not at all), a vault's error, the scope report (`unanswered`,
   `coverageWarning`), an answer that is not a list of files. When the search finds no page under the budget, it
-  sends a fallback page — the first file with its first positions, or the smallest page it measured when that is
-  smaller — and says so, with the cause measured on that very page, files removed, with the wording it is sent
-  with (`budget.overBudget`, `overBudgetReason`: `envelope` when what is not a file already exceeds the budget,
-  `first-file` for one file, `files` for several). A single-vault answer that is not a list says so too when it
+  sends a fallback page — the smaller, as sent, of the first file with its first positions and the smallest page
+  it measured — and says so, with the cause measured on that very page with its files removed
+  (`budget.overBudget`, `overBudgetReason`: `envelope` when what is not a file already exceeds the budget,
+  `first-file` for one file, `files` for several). The `envelope` wording is the longest of the three, so one
+  measurement under it makes the stated cause true as sent, whichever it is. A single-vault answer that is not a list says so too when it
   is over.
 - **The next page names the vault actually searched**, even when the call named none (a changed default would
   otherwise send it elsewhere) or an empty one.
@@ -64,13 +68,16 @@ search returns every occurrence of every query word, and one search of ONE vault
   the client (`<env>` → `&lt;env>`), or when the vault is registered under a reserved selector name.
 - **Refused before any vault is contacted:** a malformed `maxResponseChars` / `maxMatchesPerFile` / `fileOffset`,
   `fileOffset` on `"*"` / `"@bound"`, an empty query, a `query` that is not a string, a `contextLength` that is
-  not a number ≥ 0 — checked in the dispatcher, before the click-to-open warm-up and with no first-contact
-  maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`). Behaviour change: an empty query used to contact
-  the vault first and was classified `unknown`; `query: 37` or `contextLength: "twenty"` used to reach the vault.
+  not a number ≥ 0, a `vault` that is not a string, a `confirmAllVaults` that is not a boolean, an argument the
+  schema does not declare — checked in the dispatcher on the arguments as given, before the click-to-open warm-up
+  and with no first-contact maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`). Behaviour change: an
+  empty query used to contact the vault first and was classified `unknown`; `query: 37`, `contextLength:
+  "twenty"`, `confirmAllVaults: "false"` or an unknown argument used to reach the vault, and `vault: false`
+  searched the default vault.
 - **Replayed on real data, through the tool, links active:** the 33/33 oversized search responses still on disk
   are all sent under 40 000 characters (median 253 357 → 37 890, largest 39 901), showing 645/2 702 files with
   the rest one call away.
-- **Reviewed by Codex over six rounds**, each finding reproduced before it was fixed; every round from the second
+- **Reviewed by Codex over seven rounds**, each finding reproduced before it was fixed; every round from the second
   attacked the previous round's repairs, and each found real defects in them.
   - Round 1: a continuation could reach a homonymous vault; bad arguments were refused only after a warm-up
     contact; links pushed an "estimated 39 325" response to 61 551 characters; a link failure lost the whole
@@ -101,14 +108,25 @@ search returns every occurrence of every query word, and one search of ONE vault
     the one-measurement batch step covers every case it handled, and no test could tell them apart. And while
     measuring the 320-vault case, a blind one-file fallback was found larger than the page showing every small
     vault (105 176 against 78 173): the fallback is now the smallest page measured.
-- Tests: `tests/search-budget.test.mjs` (66) and one end-to-end test through the router binary in
-  `tests/search-scope.test.mjs`. The tests of rounds 4 to 6 use Codex's own file shapes and fail on the code they
-  fix (7/7, 6/6 and 7/7, the 1 100-vault case at Codex's exact figures). Mutation-checked: 51/51 declared
-  mutations behaved as declared, each file restored and verified by hash — 42 turn the declared tests red,
-  including the guarantee itself (a refill that keeps a page without measuring it); 9 survive by declaration:
-  estimate and search layers that the measured steps compensate (they save measurements or find pages sooner;
-  none carries the guarantee), and the overshoot-wording guard on the take-back path, which exact costs leave
-  unreached.
+  - Round 7 attacked round 6's repairs and found no blocking defect, but six important ones. The cheap rule
+    worked on an estimate that missed a saving of one character per vault (2 102 sent where 1 913 fitted) — it is
+    now exact. When its page was over, the part that fitted was dropped too (1 989 sent where 1 740 fitted). The
+    first files were tried in registry order, so the 150-page cap stopped before the one that fitted (87 464
+    sent where 85 576 fitted, 1 238 ms for 260 vaults — now cheapest first, 69 ms; when no page fits at all, the
+    150 tries still cost 965 ms for 260 vaults, against 1 223 ms before). The cause of an overshoot was
+    still decided under a wording 10 characters shorter than the one sent. `vault: false`,
+    `confirmAllVaults: "false"` and unknown arguments reached the vault. A next page at `fileOffset: 0` lost the
+    announced order. Two minor ones: the fallback compared its two pages before their final wording (2 398 sent
+    where 2 397 was possible), and two results with the same score and name could repeat across pages.
+- Tests: `tests/search-budget.test.mjs` (75) and one end-to-end test through the router binary in
+  `tests/search-scope.test.mjs`. The tests of rounds 4 to 7 use Codex's own file shapes and fail on the code they
+  fix (7/7, 6/6, 7/7 and 9/9, at Codex's exact figures). Mutation-checked on a private copy of the tree: 63/63
+  declared mutations behaved as declared, each file restored and verified by hash — 52 turn tests red, including
+  the guarantee itself (a refill that keeps a page without measuring it); 11 survive by declaration: estimate
+  and search layers that the measured steps compensate (they save measurements or find pages sooner; none
+  carries the guarantee), a cache that only saves time, and the overshoot-wording guard on the take-back path,
+  which exact costs leave unreached. One layer declared a survivor (single first files tried alone) is now
+  caught by two round-7 tests.
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 

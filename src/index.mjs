@@ -267,7 +267,7 @@ const TOOLS = [
   {
     name: 'search',
     description:
-      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars (measured as sent) is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out, its measured size) and, per cut vault, `truncated.continueWith` — the arguments of the next page: pass them with the same query. The budget never shortens a match and never cuts an error; when the router finds no page under the budget (its search is a heuristic), it sends at most one file with its first positions and flags budget.overBudget with the measured cause. The budget applies to results; an error the call throws is not budgeted.',
+      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars (measured as sent) is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out, its measured size) and, per cut vault, `truncated.continueWith` — the arguments of the next page: pass them with the same query. The budget never shortens a match and never cuts an error; when the router finds no page under the budget (its search is a heuristic), it sends the smaller of two pages as sent — the first file with its first positions, or the smallest page it measured — and flags budget.overBudget with the measured cause. The budget applies to results; an error the call throws is not budgeted.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -297,7 +297,7 @@ const TOOLS = [
         fileOffset: {
           type: 'integer',
           minimum: 0,
-          description: 'One vault only: skip this many matching files, in the vault\'s answer order. Use the value given in truncated.continueWith. Counts and truncated then describe the files from this offset on. Default: 0.',
+          description: 'One vault only: skip this many matching files, in the router\'s paging order (score, then file name — the order a cut page is shown in). Use the value given in truncated.continueWith. Counts and truncated then describe the files from this offset on. Default: 0.',
         },
       },
       required: ['query'],
