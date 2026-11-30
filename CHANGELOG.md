@@ -10,6 +10,15 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Tests
+
+- `tests/redact-secrets.test.mjs`: the "cost stays proportional to the text" cases no longer hold
+  each 400 KB masking to a fixed 2000 ms cap, which failed a correct build on an overloaded CI
+  runner (2783 ms; 556 ms is usual). Each case now times the full text and a 1/16 slice in the
+  same child process and fails when the ratio passes 64 (linear ≈ 16, quadratic ≈ 256). Idle
+  ratios 14–20, 48 parallel runs at most 36.5; an injected quadratic scan fails 14/14 cases
+  (ratios 80–241) where the old cap passed all of them, and an unbounded reach is still killed.
+
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 
 ### Search scope — `vault: "@bound"`, and `vault: "*"` needs the user's yes in a bound workspace (by default)
