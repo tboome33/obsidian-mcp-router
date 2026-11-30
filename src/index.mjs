@@ -281,6 +281,7 @@ const TOOLS = [
         },
         contextLength: {
           type: 'number',
+          minimum: 0,
           description: 'Number of characters of context to return around each match. Default: 100.',
         },
         confirmAllVaults: CONFIRM_ALL_VAULTS_PROP,

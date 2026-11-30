@@ -26,7 +26,7 @@ Call the obsidian-router `search` MCP tool with arguments parsed from $ARGUMENTS
 - `confirmAllVaults` — `true` only after the user said yes to searching every vault (see below). Never speculatively.
 - `maxResponseChars` — size budget for the whole response, default 40000; `0` = no budget. Leave it alone unless the user asks for everything at once.
 - `maxMatchesPerFile` — when the budget is exceeded, how many match positions each file keeps (default 5; `0` = all).
-- `fileOffset` — one vault only: skip that many matching files. Never compute it yourself: copy it from `truncated.continueWith`.
+- `fileOffset` — one vault only (with `@bound` or `*` it is refused, zero included): skip that many matching files. Never compute it yourself: copy it from `truncated.continueWith`.
 
 ## When the response was cut
 
@@ -38,7 +38,7 @@ A response over the budget (measured as sent) is cut, and says so; nothing is cu
 - An entry (the response itself, or a vault in `perVault`) with `truncated` has more matching files. Its `truncated.continueWith` holds the arguments of the next page, without the query: pass them as they are, plus the same `query`. Ask for the next page only if the user needs more than what is shown, or narrow the query.
 - `continueWith: null` (with a `continueNote`) means a call naming that vault would not reach it — another vault shares its name, its name is altered on the way to you, or it is registered under a reserved name. Its remaining files cannot be fetched page by page: tell the user.
 - With `fileOffset` (zero included), the files come in the router's paging order — score, then file name — the order a cut page is shown in; the counts and `truncated` describe the files from that offset on.
-- An argument outside the list above, or of the wrong type (`vault` not a string, `confirmAllVaults` not `true`/`false`, `query` not a string, `contextLength` not a number ≥ 0, a knob not a whole number ≥ 0), is refused before any vault is contacted.
+- An argument outside the list above, or of the wrong type (`vault` not a string, `confirmAllVaults` not `true`/`false`, `query` not a string, `contextLength` not a number ≥ 0, a knob not a whole number ≥ 0), is refused before any vault is contacted. A file name that is not a string is paged after the others; it never fails the call.
 - When you render a cut result, tell the user how many files and positions were left out — from `budget.filesNotShown` and `budget.matchPositionsOmitted`, only when they are not zero.
 - The budget applies to results. An error the call throws (a vault that answers with an HTTP error, a refused argument) is not budgeted.
 

@@ -168,7 +168,7 @@ describe('argument refusals', () => {
       assert.match(err.message, /Missing required argument: query/);
       assert.equal(err.code, 'ERR_SEARCH_BAD_ARGUMENT');
     }
-    assert.equal(searchBudgetRefusal({ vault: '@bound', fileOffset: 0 }, () => true), null);
+    assert.equal(searchBudgetRefusal({ vault: '@bound', fileOffset: 0 }, () => true)?.code, 'ERR_SEARCH_BAD_ARGUMENT', 'review 8: present, zero included');
   });
 });
 
@@ -892,6 +892,98 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(turn.budget.overBudget, true, 'positive control: no page fits');
     assert.equal(turn.budget.filesShown, 1, `${turn.budget.filesShown} files, ${(await onWire(turn)).length} characters`);
     assert.equal((await onWire(turn)).length, 1775);
+  });
+
+  // --- review 8 (Codex's shapes and figures) ---
+  /** N vaults without links, `answerFor(i)` each, spread over ten local servers. */
+  const manyVaults = async (N, answerFor) => {
+    const bases = [];
+    for (let s = 0; s < 10; s += 1) {
+      const server = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          const i = Number(/^\/v(\d+)\//.exec(req.url)?.[1]);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(answerFor(i)));
+        });
+      });
+      server.keepAliveTimeout = 120_000;
+      await new Promise((r) => server.listen({ port: 0, host: '127.0.0.1', backlog: 1024 }, r));
+      servers.push(server);
+      bases.push(`http://127.0.0.1:${server.address().port}`);
+    }
+    return Array.from({ length: N }, (_, i) => ({ name: `v${String(i).padStart(3, '0')}`, baseUrl: `${bases[i % 10]}/v${i}`, apiKey: 'k', timeoutMs: 30_000, remote: true }));
+  };
+
+  test('review 8: a tie is paged in the same order whatever order the vault serialises its keys in', async () => {
+    const same = (c) => ({ filename: 'same', score: 1, matches: [{ context: c + 'x'.repeat(1100) }] });
+    // Same values on every call; the second call writes A's keys in another order.
+    const reordered = (f) => ({ score: f.score, matches: f.matches, filename: f.filename });
+    const { vault, state } = await countingVault('a', (n) => (n === 1 ? [same('A'), same('B')] : [same('B'), reordered(same('A'))]));
+    const reg = registryOf([vault]);
+    const seen = [];
+    let args = { vault: 'a', query: 'q', maxResponseChars: 2180 };
+    for (let page = 0; page < 5; page += 1) {
+      const r = await search(reg, args);
+      seen.push(...r.matches.map((f) => f.matches[0].context[0]));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.ok(state.calls >= 2, 'positive control: the vault answered again');
+    assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
+  });
+
+  test('review 8: a one-file page that fits is found when the cheapest FILE is not the cheapest PAGE', async () => {
+    // 151 first files cheaper as files but each adding the "positions left
+    // out" sentence; the last one is larger as a file and loses no position.
+    const N = 152;
+    const vaults = await manyVaults(N, (i) => [i < N - 1
+      ? { filename: 'f', matches: [{ context: 'c'.repeat(400) }, { context: 'c'.repeat(1000) }] }
+      : { filename: 'f', matches: [{ context: 'c'.repeat(450) }] }]);
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 55_653 });
+    assert.equal(r.perVault.filter((e) => !Array.isArray(e.matches)).length, 0, 'the harness itself failed');
+    assert.ok((await onWire(r)).length <= 55_653, `${(await onWire(r)).length}`);
+    assert.equal(perVaultCounts(r)[N - 1], 1);
+  });
+
+  test('review 8: one vault shown whole is tried when that page is the one that fits', async () => {
+    const r = await fanOut([['aa', [mini('a', 'c'.repeat(10)), mini('b', 'c'.repeat(10))]], ['zz', [mini('z', 'z'.repeat(9999))]]],
+      { maxResponseChars: 1312 });
+    assert.ok((await onWire(r)).length <= 1312, `${(await onWire(r)).length}`);
+    assert.deepEqual(perVaultCounts(r), [2, 0]);
+  });
+
+  test('review 8: arguments a JavaScript caller can hide are refused before any contact', async () => {
+    const { vault, state } = await countingVault('a', () => [mini('a')]);
+    const reg = registryOf([vault]);
+    const hidden = Object.defineProperty({ vault: 'a', query: 'q' }, 'extra', { value: 1, enumerable: false });
+    const cases = {
+      'inherited query': Object.assign(Object.create({ query: 'q' }), { vault: 'a' }),
+      'inherited unknown key': Object.assign(Object.create({ extra: 1 }), { vault: 'a', query: 'q' }),
+      'symbol key': { vault: 'a', query: 'q', [Symbol('s')]: 1 },
+      'non-enumerable key': hidden,
+      'fileOffset 0 on "*"': { vault: '*', query: 'q', fileOffset: 0 },
+    };
+    for (const [label, args] of Object.entries(cases)) {
+      assert.equal(searchArgsRefusal(args)?.code, 'ERR_SEARCH_BAD_ARGUMENT', label);
+      await assert.rejects(search(reg, args), { code: 'ERR_SEARCH_BAD_ARGUMENT' }, label);
+    }
+    assert.equal(state.calls, 0, 'no refused call reached the vault');
+    await search(reg, Object.assign(Object.create(null), { vault: 'a', query: 'q' }));
+    assert.equal(state.calls, 1, 'positive control: a plain object with no prototype passes');
+  });
+
+  test('review 8: a file name that is not a string cannot fail the other vaults', async () => {
+    const odd = [{ filename: { toString: 'nom' }, score: 1, matches: [{ context: 'x' }] }, { filename: 'b', score: 1, matches: [{ context: 'y' }] }];
+    const r = await fanOut([['ok', [mini('a')]], ['odd', odd]], { maxResponseChars: 100 });
+    assert.equal(r.perVault.length, 2);
+    assert.equal(r.budget.overBudget, true, 'positive control: the cut ran');
+  });
+
+  test('review 8: contextLength is declared >= 0 in the published schema, as the guard enforces', () => {
+    const tool = _internals.TOOLS?.find?.((t) => t.name === 'search');
+    assert.ok(tool, 'the search tool definition is reachable');
+    assert.equal(tool.inputSchema.properties.contextLength.minimum, 0);
   });
 
   test('an envelope too large with no file is said to be the envelope, never a "first file"', async () => {

@@ -38,24 +38,90 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * call even if the vault returns tied results in another order (Codex,
  * review 6: `[a,b,c]` then `[b,a,c]` repeated `a` and lost `b`). An answer
  * that fits whole keeps the vault's own order, as it always did. A score that
- * is not a number sorts after every number. Two entries with the same score
- * and the same name are ordered by their whole serialised text (Codex,
- * review 7: two `same` entries swapped between calls showed `A` twice), so
- * only entries identical in every byte keep the vault's order — and those are
- * interchangeable.
+ * is not a number sorts after every number. A name that is not a string
+ * sorts after every string, by its canonical text — never coerced (Codex,
+ * review 8: `filename: {toString: "nom"}` threw, and the whole fan-out was
+ * lost). Two entries with the same score and the same name are ordered by
+ * their CANONICAL text — object keys sorted, arrays kept in order (review 7:
+ * two `same` entries swapped between calls showed `A` twice; review 8: the
+ * same values with their keys written in another order did too). So only
+ * entries equal in every value keep the vault's order — and those are
+ * interchangeable. Each key is computed once per entry, and only for ties.
  */
 export function pagingOrder(matches) {
-  const score = (f) => (f && typeof f.score === 'number' && Number.isFinite(f.score) ? f.score : -Infinity);
-  const textOf = (f) => {
-    try { return JSON.stringify(f) ?? ''; } catch { return ''; }
+  const n = matches.length;
+  const scores = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const f = matches[i];
+    scores[i] = f && typeof f.score === 'number' && Number.isFinite(f.score) ? f.score : -Infinity;
+  }
+  const names = new Array(n);
+  const texts = new Array(n);
+  const nameOf = (i) => {
+    if (names[i] === undefined) {
+      const v = matches[i] && typeof matches[i] === 'object' ? matches[i].filename : undefined;
+      names[i] = typeof v === 'string' ? { rank: 0, text: v } : { rank: 1, text: canonicalText(v) };
+    }
+    return names[i];
   };
-  return matches.slice().sort((a, b) => {
-    const sa = score(a);
-    const sb = score(b);
-    if (sa !== sb) return sb > sa ? 1 : -1;
-    const byName = cmp(a && a.filename, b && b.filename);
+  const textOf = (i) => {
+    if (texts[i] === undefined) texts[i] = canonicalText(matches[i]);
+    return texts[i];
+  };
+  const idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort((a, b) => {
+    if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
+    const na = nameOf(a);
+    const nb = nameOf(b);
+    if (na.rank !== nb.rank) return na.rank - nb.rank;
+    const byName = cmp(na.text, nb.text);
     return byName !== 0 ? byName : cmp(textOf(a), textOf(b));
   });
+  return idx.map((i) => matches[i]);
+}
+
+/**
+ * A text that depends only on a JSON value's VALUES: object keys sorted (by
+ * `cmp`), arrays in order, a value JSON cannot write (undefined, a function,
+ * a cycle) written as a fixed marker. Never coerces, never throws.
+ */
+export function canonicalText(value) {
+  // Depth, not a set of visited objects: a value parsed from JSON has no
+  // cycle, and a set costs more than the walk (a cycle ends at the cap).
+  // Keys repeat from object to object: each is quoted once.
+  const quoted = new Map();
+  const walk = (v, depth) => {
+    if (v === null) return 'null';
+    const t = typeof v;
+    if (t === 'string') return JSON.stringify(v);
+    if (t === 'number') return Number.isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t !== 'object') return '~';
+    if (depth > 64) return '~deep';
+    const d = depth + 1;
+    let out;
+    if (Array.isArray(v)) {
+      out = '[';
+      for (let i = 0; i < v.length; i += 1) out += (i ? ',' : '') + walk(v[i], d);
+      out += ']';
+    } else {
+      let keys = Object.keys(v);
+      // Already in order (the usual case): no sort.
+      for (let i = 1; i < keys.length; i += 1) {
+        if (cmp(keys[i - 1], keys[i]) > 0) { keys = keys.slice().sort(cmp); break; }
+      }
+      out = '{';
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        let q = quoted.get(k);
+        if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
+        out += `${i ? ',' : ''}${q}:${walk(v[k], d)}`;
+      }
+      out += '}';
+    }
+    return out;
+  };
+  return walk(value, 0);
 }
 
 /** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
@@ -99,7 +165,9 @@ export function searchBudgetRefusal(args, isSelector) {
       return err;
     }
   }
-  if (args?.fileOffset > 0 && isSelector(args?.vault)) {
+  // PRESENT, zero included (Codex, review 8): an offset is counted in one
+  // vault's paging order, and a multi-vault page is not paged that way.
+  if (args?.fileOffset !== undefined && isSelector(args?.vault)) {
     const err = new Error('search: fileOffset applies to one vault. Name the vault — a multi-vault answer gives, '
       + 'for each cut vault, the arguments of the next call in truncated.continueWith.');
     err.code = 'ERR_SEARCH_BAD_ARGUMENT';

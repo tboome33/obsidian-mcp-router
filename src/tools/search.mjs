@@ -31,11 +31,30 @@ export function searchArgsRefusal(args) {
   if (args !== undefined && (args === null || typeof args !== 'object' || Array.isArray(args))) {
     return bad('search: the arguments must be an object.');
   }
+  // A plain object, read by its OWN properties only (Codex, review 8): an
+  // inherited `query`, an inherited or non-enumerable unknown key, or a
+  // symbol key passed straight through for a JavaScript caller. What an MCP
+  // client sends is always a plain object; a key named `__proto__` is removed
+  // by the MCP SDK before any tool sees it, so it can neither be refused nor
+  // have any effect.
+  if (args !== undefined) {
+    const proto = Object.getPrototypeOf(args);
+    if (proto !== Object.prototype && proto !== null) return bad('search: the arguments must be a plain object.');
+    const keys = Reflect.ownKeys(args);
+    const symbols = keys.filter((k) => typeof k === 'symbol');
+    if (symbols.length) return bad('search: the arguments carry a symbol key, which no client can send.');
+    const hidden = keys.filter((k) => !Object.getOwnPropertyDescriptor(args, k).enumerable);
+    if (hidden.length) {
+      return bad(`search: non-enumerable argument(s) ${hidden.map((k) => JSON.stringify(k)).join(', ')} — no client can send one.`);
+    }
+  }
   const unknown = Object.keys(args ?? {}).filter((k) => !SEARCH_ARGS.has(k));
   if (unknown.length) {
     return bad(`search: unknown argument(s) ${unknown.map((k) => JSON.stringify(k)).join(', ')} — `
       + `accepted: ${[...SEARCH_ARGS].join(', ')}.`);
   }
+  // From here on, only own properties are read.
+  args = ownArgs(args);
   // `""` is a string the schema accepts, and it has always meant the default
   // vault (a review-3 test holds it); `false`, `null` or a number is not.
   if (args?.vault !== undefined && typeof args.vault !== 'string') {
@@ -69,6 +88,13 @@ export function searchArgsRefusal(args) {
     return err;
   }
   return null;
+}
+
+/** The arguments' own properties, in an object with no prototype: nothing inherited is ever read. */
+function ownArgs(args) {
+  const out = Object.create(null);
+  if (args && typeof args === 'object') for (const k of Object.keys(args)) if (SEARCH_ARGS.has(k)) out[k] = args[k];
+  return out;
 }
 
 /**
@@ -146,10 +172,11 @@ function linkCost(path, url, indent) {
 const PER_VAULT_RESERVE = 64;
 /** How far over the measured room a next step may be and still be TRIED (then measured). */
 const REFILL_SLACK = 1000;
-/** How much shorter than its worst case the budget note of a real page can be. */
-const SEED_NOTE_SLACK = 2000;
-/** How much `refund` (a lower bound of a vault's block) can fall short of the block. */
-const REFUND_MARGIN = 64;
+/**
+ * How far the ranked size of a single-vault page may be from the measured one:
+ * the ranking holds every byte but the digits of `responseChars`.
+ */
+const RANK_SLACK = 16;
 /**
  * The most pages one search measures in its OPTIONAL steps (take-back, tries,
  * moves, refill): beyond it, the best page found so far is sent. A page is
@@ -170,8 +197,10 @@ const MAX_MEASURES = 150;
  *      file is shown (Codex, review 2).
  *   3. Otherwise files are PACKED rank by rank across the vaults, a vault that
  *      meets a file too large for the room left being suspended while the
- *      others go on (Codex, review 3). Each file's cost is its exact wire size
- *      at its depth, a link shared by several files counted once per vault,
+ *      others go on (Codex, review 3). Each file's cost is an ESTIMATE of what
+ *      it adds — its own wire size at its depth, a link shared by several files
+ *      counted once per vault (the link map's own braces, added by the first
+ *      link, are not: review 8) —
  *      and the LAST file of a vault is credited with the `truncated` block its
  *      admission removes (Codex, review 4: finishing a vault can make a page
  *      smaller, and a cost model blind to it sent a page over the budget while
@@ -183,8 +212,10 @@ const MAX_MEASURES = 150;
  *      whose entry is no larger whole than cut — exact, links included
  *      (Codex's rule, review 6, made exact in review 7; it also covers the
  *      pairs and whole small vaults of review 5) — and, if that page is over,
- *      the same without the vaults whose files lose positions; then each
- *      vault's first file alone, cheapest first (review 7). The first page
+ *      the same without the vaults whose files lose positions; then the pages
+ *      that show ONE vault — its first file, or all of it — ranked by their
+ *      exact size relative to one another (entry and budget note), the
+ *      cheapest always measured (reviews 7 and 8). The first page
  *      that fits seeds the refill. If none fits, a fallback page is sent: the
  *      first file with its first positions, or the smallest page measured on
  *      the way (which can show several files) — whichever is smaller as sent —
@@ -275,7 +306,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     };
     if (forceOver) return settle(true);
     const plain = settle(false);
-    return plain.len <= max ? plain : settle(true);
+    // `plainLen`: the page under its ordinary wording — the size the
+    // single-vault ranking calibrates on (an over page adds its lead).
+    return plain.len <= max ? { ...plain, plainLen: plain.len } : { ...settle(true), plainLen: plain.len };
   };
   // The smallest page measured OVER the budget so far — the fallback when no
   // page fits: a blind "first file only" page was once larger (105 176
@@ -435,20 +468,62 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     }
   }
   if (!r) {
-    // 5b — each vault's first file on its own, measured, CHEAPEST FIRST
-    // (review 7: in registry order, 150 large first files were measured, and
-    // the cap stopped the search before the one that fitted) — unless a lower
-    // bound (the worst envelope less an UPPER bound of this vault's block, and
-    // the note's slack) is already over.
-    const byCost = vaultIdx.slice().sort((a, b) => costAt(a, 0) - costAt(b, 0) || a - b);
-    let guess = 0;
-    for (const i of byCost) {
-      if (!canMeasure()) break;
-      if (worstLen - refund(i) - REFUND_MARGIN - SEED_NOTE_SLACK > max) continue;
+    // 5b — pages that show ONE vault: its first file alone, or the whole
+    // vault. Ranked by their EXACT size relative to one another: the vault's
+    // entry serialised at its depth (links and separators included), plus
+    // the `budget` field those counts produce (review 8: ranked by the file
+    // alone, 151 files that each added the "positions left out" sentence
+    // went before the one that did not, and the cap stopped the search; and
+    // a whole vault of two files, the page that fitted, was never tried).
+    // The cheapest is always measured; the rest are measured cheapest first
+    // while their size — the first measurement plus their difference to it —
+    // can still fit.
+    const entryIndent = multiVault ? 4 : 0;
+    const emptyEntry = new Map();
+    const emptyCost = (i) => {
+      if (!emptyEntry.has(i)) emptyEntry.set(i, partCost(entryAt(i, 0), entryIndent));
+      return emptyEntry.get(i);
+    };
+    const stuck = (i) => truncatedFor(i, 0).continueWith === null;
+    const stuckAll = vaultIdx.filter(stuck).length;
+    const omittedIn = (i, n) => {
+      let s = 0;
+      for (let k = 0; k < n; k += 1) {
+        const m = page[i].matches[k]?.matches;
+        if (mmpf > 0 && Array.isArray(m) && m.length > mmpf) s += m.length - mmpf;
+      }
+      return s;
+    };
+    const budgetCost = new Map();
+    const candidates = [];
+    for (const i of vaultIdx) {
+      for (const n of fullCounts[i] > 1 ? [1, fullCounts[i]] : [1]) {
+        const finished = n === fullCounts[i];
+        const counts = {
+          filesShown: n,
+          filesNotShown: totalFiles - n,
+          matchPositionsOmitted: omittedIn(i, n),
+          cutVaults: finished ? vaultIdx.filter((j) => j !== i).map((j) => page[j].vault) : vaultIdx.map((j) => page[j].vault),
+        };
+        const stuckVaults = stuckAll - (finished && stuck(i) ? 1 : 0);
+        const bkey = `${n}:${counts.matchPositionsOmitted}:${counts.cutVaults.length}:${stuckVaults}`;
+        if (!budgetCost.has(bkey)) {
+          budgetCost.set(bkey, partCost(describeBudget({
+            maxResponseChars: max, maxMatchesPerFile: mmpf, counts, responseChars: max, multiVault, stuckVaults,
+          }), 2));
+        }
+        const key = partCost(entryAt(i, n), entryIndent) - emptyCost(i) + budgetCost.get(bkey);
+        candidates.push({ i, n, key });
+      }
+    }
+    candidates.sort((a, b) => a.key - b.key || a.i - b.i || a.n - b.n);
+    let base = null;
+    for (const c of candidates) {
+      if (base && (!canMeasure() || base.plainLen + (c.key - base.key) > max + RANK_SLACK)) continue;
       const seed = page.map(() => 0);
-      seed[i] = 1;
-      const tried = finish(seed, 'not-converged', guess);
-      guess = tried.len;
+      seed[c.i] = c.n;
+      const tried = finish(seed, 'not-converged', base ? base.plainLen + (c.key - base.key) : 0);
+      if (!base) base = { plainLen: tried.plainLen, key: c.key };
       if (tried.len <= max) { shown = seed; r = tried; break; }
     }
   }
@@ -538,6 +613,7 @@ export async function search(registry, args = {}) {
   // dispatcher already asked before anything contacted a vault.
   const refusal = searchArgsRefusal(args);
   if (refusal) throw refusal;
+  args = ownArgs(args);
   const {
     vault: name, query, contextLength = 100, confirmAllVaults = false,
     maxResponseChars, maxMatchesPerFile, fileOffset,
