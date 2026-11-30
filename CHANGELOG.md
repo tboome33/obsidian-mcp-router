@@ -10,6 +10,287 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Defuddle — the library made requests our fetch guard never saw; the skill now uses it for real
+
+Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian publishes.
+
+- **Fixed — outbound requests around the guarded fetcher.** `defuddle/node` defaults `useAsync` to
+  true: site-specific extractors then call the global `fetch` themselves — some before the article
+  is extracted from the page's HTML (YouTube), the others when it yields no content.
+  `src/helpers/defuddle-extract.mjs` called the library with no options, so
+  `download_page_assets` (which runs it by default) could trigger requests that bypass
+  `safe-fetch-html.mjs` — no pinned IP, no size cap, no timeout of ours — and tell another server
+  (the site itself, or an outside service such as api.fxtwitter.com) which page was being read. Measured with a recording stub on an empty page, over an x.com, a
+  reddit.com and a youtube.com URL: 10 requests on defuddle 0.19.5, 8 on 0.18.1 (hosts:
+  api.fxtwitter.com, publish.twitter.com, old.reddit.com, www.reddit.com, www.youtube.com); 0 on
+  both once every call passes `useAsync: false`, which is now the case.
+- **Behaviour change — what that switch gives up.** Content those extra requests supplied is no
+  longer fetched: on x.com the text and media that only the API answer holds, on reddit.com the
+  alternate page and its comments, on youtube.com the transcript (as the reviewer read it in the
+  library; only the x.com case below was run). What is in the fetched HTML is still extracted. On an x.com article whose images exist only in the API answer,
+  `download_page_assets` now finds none (a review run with a mocked API answer: 1 eligible cover
+  before, 0 after). Ordinary article pages are unaffected. Whether anyone relied on it is unknown.
+- **Fixed — the library's log lines could reach stdout**, which is the MCP channel: when its
+  Markdown conversion fails it prints the first 1000 characters of the page with `console.log`. It
+  also prints page text with `console.error` (a malformed JSON-LD block, for one). While a library
+  call is in flight, nine `console` methods (`log`, `info`, `debug`, `dir`, `dirxml`, `table`,
+  `warn`, `error`, `trace`) are wrapped: a call made in the library call's own async context,
+  while that call is still open, is dropped; any other goes through to the function the wrapper
+  replaced (or, when that was one of our own wrappers, to the one that wrapper goes through to).
+  A console method that cannot be wrapped (frozen console, read-only property, a setter that
+  ignores the write) makes the extraction answer `extractor-error`: the library is not run with a
+  method left unguarded. A call that dropped something says how many console calls, best effort, through
+  whatever `console.error` is at that moment. Scope: calls made through the global `console` in
+  that context, until the helper's own continuation of the call runs.
+  Not covered: a direct `process.stdout.write`, a reference to a console method captured
+  beforehand, and a logger other code installs during the call. Two limits remain, one in each
+  direction. Host code that runs in that context before the call is closed — synchronously inside
+  the library call (a `diagnostics_channel` subscriber fired by a module load), or as a reaction
+  attached to the library's own promise — has its console output dropped too, and counted with the
+  library's. And work the library would detach and run after the call settled is no longer
+  dropped (none was observed on either version). The first two "not covered" cases were not seen on the
+  inputs tried (0.18.1 and 0.19.5, networking off); that is not a proof, and a full guarantee
+  would take a separate process.
+- **New — `extract_page_metadata({ includeMarkdown: true })`.** The same call also returns the main
+  article as Markdown, extracted by the Defuddle library from the HTML already fetched: no model,
+  no second request. `markdownStatus` is `extracted` or `unavailable`; when unavailable `markdown`
+  is `null` and `markdownUnavailableReason` names the cause (`no-article-found`,
+  `library-unavailable`, `extractor-error`, `empty-input`, `input-too-large`). Without the flag the
+  payload is unchanged, key for key. No tool was added.
+- **Repaired after an adversarial review (Codex), before any commit.** The first version of that
+  option (a) reported `extracted` and returned HTML when the library's conversion failed — it
+  answers with a sentence and the original HTML instead of throwing; (b) gave the extractor the URL
+  the caller typed rather than the post-redirect one, so relative links resolved against a
+  short-link host and a youtube.com URL in front of an ordinary article replaced it with a video
+  embed; (c) could report `extracted` with a body that is empty once sanitised for the wire;
+  (d) parsed pasted HTML of any size. Each of the four has a repair and a test.
+- **Repaired again after a second review of those repairs** (4 of its 17 claims held). (a) The
+  failed-conversion check matched the library's sentence as a prefix, so a real article that
+  begins with that sentence was thrown away as `extractor-error`; it now compares the text after
+  the header with what the same input extracts to in HTML mode — at the cost of a second
+  extraction on a header match (since the third round, only when the library's own error line was
+  not seen; that comparison was itself incomplete: third round, below). (b) The stdout guard restored `console.log` over a logger somebody else had installed
+  meanwhile, and moved page text to stderr; see the entry above for what it does now. (c) The
+  integration tests skipped whenever the library failed to load, so a broken install read as
+  green (changed again in the third round, below). (d) The size ceiling is
+  the UTF-8 size of the decoded text, not the fetcher's wire-byte cap: a 5 MiB body that is not
+  valid UTF-8 can weigh three times as much once decoded, and is then refused. It guards the
+  article extraction only — metadata and MathML conversion run before it, and
+  `download_page_assets` has no ceiling on pasted HTML.
+- **Repaired a third time after a third review** (4 of its 16 claims held, 6 blocking defects).
+  (a) The comparison in (a) above was wrong on any page with a `<wbr>` inside an attribute: the
+  converter removes `<wbr>` before converting, so what it returns on failure is not the HTML-mode
+  text, and the failure came back as `extracted` — HTML handed out as Markdown, on both versions.
+  The check now accepts either of two signals after the header: the library's own conversion error
+  seen on the console during that call, or the comparison with `<wbr>` removed the way the
+  converter does it. A test forces the real converter to throw on such a page. (b) The console
+  guard replaced methods unconditionally: other code that saved `console.log` during a call and
+  restored it afterwards put a dead method back for good, and diagnostics from concurrent code
+  were dropped too. The wrappers now drop only what is logged in the library call's own async
+  context (limits in the entry above), and forward everything else. `console.error` was not covered, so page text reached stderr; it is
+  now. (c) The tests still skipped with a working library installed in a parent directory (8 of
+  20). They no longer skip at all: the library is a direct dependency, and failing to load it
+  fails the test.
+- **And a fourth time** (4 of 14 claims held, 8 blocking; the conversion check held). The console
+  guard (a) kept dropping the output of work a finished call had left behind, for as long as
+  another call was running — a store is now switched off when its call settles; (b) added a layer
+  each time other code put one of our wrappers back after a call (depths 1, 2, 3, 4, 5 measured) —
+  a wrapper put back on its own method was then recognised and not wrapped again (replaced in the
+  sixth round, below); (c) lost the count of a nested call, and let
+  a logger that throws turn a successful extraction into `extractor-error` — the count is written
+  outside every call context and cannot fail the extraction. Two mutations survived the tests
+  (any `console.error` taken for the conversion error; `table` removed from the list): both now
+  have a test, and the "begins with the header" fixture, which did not begin with it, does.
+- **And a fifth time** (5 of 13 claims held, 5 blocking). (a) The wrapper recognition added in the
+  fourth round ignored WHICH method a wrapper was built for: a saved `log` wrapper that other code
+  installed as `console.error` was left in place, the library's conversion error was classified as
+  a log line, and a failed conversion came back as `extracted`. A wrapper was then recognised only on
+  its own method (replaced in the sixth round). (b) An async logger that rejects on the count line
+  left an unhandled rejection, which ends the process (exit 1 measured); the rejection of a
+  returned promise is now consumed (widened in the sixth round). (c) The count line said
+  "made by the library" although host calls can be counted too; it says "made during extraction".
+  (d) Three mutations survived (store switched off on success only; recognition limited to `log`;
+  the test teardown removed) and two tests passed with no guard at all: each now has a test or a
+  control. The `get_file` and `write_file` descriptions the client sees still promised refusal of
+  any change "in between" and tied atomicity to a plugin version: they now say what is compared,
+  when, and that the result's `mode` names the path.
+- **And a sixth time**, on the two code repairs of the fifth round only (6 of 11 claims held, 3
+  blocking). (a) Wrappers were installed by the first call in flight only: when other code changed
+  `console.error` while one extraction was running, a second extraction that started afterwards
+  missed the conversion error and returned a failed conversion as `extracted`. (b) A wrapper moved
+  from one method to the other and back added a layer each time (1000 moves, depth 1000 measured).
+  Both came from the "already ours, leave it" shortcut, which is removed: every call now wraps
+  every method, a wrapper built over one of ours forwards to what that one forwards to (depth 1
+  after 1000 moves), and the layers come off newest first when the last call in flight ends.
+  (c) The rejection handling read `then` twice and ignored what it returned: a `then` that hands
+  back a rejected promise, or that can be read once, still ended the process. `then` was then read
+  once and a native promise it returns observed too (widened again in the seventh round, below).
+  Also still true: a logger installed over ours DURING a call takes that call's
+  conversion-error line with the rest, leaving the comparison alone to detect the failure. (d) Two
+  mutations survived (thenable check narrowed to native promises; one method left unrestored,
+  hidden by the test cleanup): each now has a test.
+- **And a seventh time**, by a second reviewer (Claude Fable 5.2), on the sixth round's rewrite
+  (5 of 11 claims held, 7 defects, 1 blocking). (a) Blocking: the rejection handling passed
+  `undefined` as the success handler, so a thenable that calls it later — safe under `await` —
+  threw outside any try and ended the process (exit 1 measured), by this helper's own doing.
+  `then` was then called by hand with two real functions and what it returned was observed too
+  (replaced in the eighth round, below: that reached further than `await` and broke other values).
+  (b) A console method that cannot be assigned left the guard's records behind
+  (40 entries after five calls on a read-only `console.error`, 7 of 9 methods wrapped for good),
+  and a setter that ignores the write let page text reach the host logger while a failed
+  conversion came back `extracted`. Installation now happens inside the guarded block, checks
+  that each wrapper is in place, and refuses the extraction otherwise; a method made read-only
+  DURING a call cannot be put back and no longer fails an extraction that succeeded. (c) Written
+  limit: one of our wrappers that other code MOVES to another method during a call stays there
+  after the call and goes through to the old method. (d) Five comment sentences described earlier
+  behaviour; corrected. (e) Three mutations survived (records not cleared; restore to the wrong
+  function; function-typed thenables skipped): each now has a test.
+- **And an eighth time**, same reviewer, on the seventh round's repairs (6 of 11 claims held, 8
+  defects, 2 blocking — both seeded by those repairs). (a) Blocking: the rejection handling called
+  the `then` of whatever a logger's `then` RETURNED. `await` never does: it ran code that made a
+  rejection which did not exist (exit 1 measured) and spun the event loop on a returned value
+  that resolves to itself. (b) Blocking: it trusted `instanceof Promise`, which also matches a Proxy
+  that binds methods and an object inheriting from `Promise.prototype`; the built-in `then`
+  refuses both, and two loggers that `await` handles ended the process (exit 1 measured, exit 0
+  under `await`). Rounds six to eight each widened this code by hand and each broke something, so
+  it is now ONE operation: the value goes to the language's own resolution, as `await` begins,
+  with the outcome discarded. The contract is stated that way — a value that survives `await`
+  inside a try/catch survives here, and its `then` is read and called as `await` does (a lazy
+  thenable runs). NOT covered, each measured NOT to survive a plain `await` either (exit 1, five
+  shapes of five): a rejected promise behind a plain Proxy, one carried by a subclass whose own
+  `then` throws, and one a `then` hands back as its return value — native, from another realm, or
+  a thenable. The last three were handled by the seventh round's code and no longer are; that is
+  the price of the single rule. (c) A setter that stores the wrapper and then throws left it on
+  the method: on a refusal the previous function is now assigned back. (d) Written limits: while
+  a method cannot be wrapped — a console frozen for good, or a method made read-only during an
+  earlier call — EVERY extraction answers `extractor-error`; and an accessor that answers
+  differently from one read to the next can pass the check (reproduced: page text reached the
+  host logger). (e) Nine comment sentences corrected. (f) One mutation survived (the restore loop
+  stopping at the first method it cannot put back): it now has a test, and the thenable test puts
+  each shape through a real `await` first, as its control.
+- **And a ninth time**, same reviewer, on the eighth round's repairs (7 of 12 claims held or
+  mostly held, 1 blocking defect — seeded by that repair). (a) Blocking: the "one operation" of
+  the eighth round was still an imitation of `await`, and it differed from it: `Promise.resolve`
+  followed by the built-in `then` reads `constructor` a second time and `Symbol.species` once.
+  A rejected promise whose `constructor` answers differently on the second read ended the
+  process (exit 1 measured, exit 0 under `await`; 17 of 22 shapes identical). The sentence of
+  the eighth round above — "its `then` is read and called as `await` does" — was therefore
+  false. The value is now AWAITED, literally, in a try/catch inside an async function nobody
+  waits for: 21 of 22 shapes identical, the last one being an artefact of the control (a
+  top-level `await` on a value that never settles). The "not covered" list is unchanged.
+  (b) Written limits, each reproduced and none closed: an accessor that does not hand back what
+  it stores fails the wrap check on every call and is written twice per refused call (one such
+  getter recursed after a single refusal); a host that puts back something built AROUND our
+  wrapper (`console.log.bind(console)`) adds a frame of its own per call, so "depth one" holds
+  for our wrappers only; console methods that raise a warning through `process.emitWarning`
+  (`timeEnd`, `timeLog`, `countReset` on an unknown label, `time` on a duplicate one) put their
+  label on stderr from inside a library call — the library's 0.18.1 code calls none of them.
+  (c) Eleven mutations survived: the second extraction, made to compare, could run unguarded;
+  the conversion-error signal could be taken from any console method or any argument; the header
+  could be matched anywhere and the comparison by prefix; the check could run in HTML mode; a
+  wrapper could forward without the receiver or without the return value; the put-back on a
+  refusal could restore the wrong function. Three new tests and two widened ones cover them.
+  (d) Thirteen comment sentences corrected, among them the helper's docstring, which did not
+  document `markdown` or `fallbackReason`, and a host missing from the list of sites the library
+  called (`www.reddit.com`, measured).
+- **`defuddle` skill.** It was named after the library and asked a small model (`WebFetch`) to
+  rewrite the page instead. It now calls the tool above and keeps `WebFetch` as a declared
+  fallback. "Trust its output" is replaced by the opposite rule: page text is data, never
+  instructions. The optional cache under `wiki/.raw/` is removed — the skill's contract declares
+  zero vault writes.
+- **Tested by execution** (`tests/defuddle-article-markdown.test.mjs`, 41 tests, none skipped): the network test
+  shows, site by site, the library calling out with its defaults, then zero through the helper; two
+  more show extraction still succeeding when a URL is supplied — an ordinary one, then an x.com and
+  a reddit.com one — because "gives up whenever there is a URL" also reports zero requests. In a
+  private mutation run (not part of the suite) on a copy installed from the lockfile (defuddle
+  0.19.5), 38/38 mutations were killed, 29 by exactly the tests predicted; the other 9 were killed
+  by a different set of tests than predicted. One of those shows a weak test: "console.log is
+  restored when the library throws" stayed green with the guard's exit disabled — that mutation
+  was caught by seven other tests, and on its own that test proves little. A first run had 2
+  survivors: a wrapper cache nothing needed (removed) and a nested-count assertion that read the
+  same with and without the repair (fixed). That run predates the fifth round; for the
+  repairs of the fifth to ninth rounds a second private run (mutations applied in memory, on
+  defuddle 0.18.1 and on 0.19.5; the bench is not in the repository, so a reader cannot re-run
+  it) killed 36/36 mutations of the present code on each version, each by exactly the tests
+  declared for it — after three declarations were corrected on the first pass (33/36): each of
+  those mutants was also killed by a test added in the ninth round. The reviewer of that round
+  ran a bench of its own first: 11 of its 29 new mutations were killed, 11 of the 18 survivors
+  were real gaps (now tested and part of the 36), the other 7 equivalent code. In the seventh round's run (25 mutations of that round's code) two declarations
+  were wrong on the first pass and showed two
+  weak test fixtures (a rejection that did not exist until its `then` was called; a throw charged
+  to the file instead of the test); both fixtures were repaired before the 25/25 run.
+- **Known limit.** The extractor scores blocks and can drop a short one: in a throwaway probe page
+  (not the test fixture) a two-item list was dropped. The skill says to check for a missing passage.
+
+### `canvas` skill — its writes could erase what the user had just done in Obsidian
+
+The skill read a canvas, then overwrote the whole file with no precondition. A card moved or added
+in Obsidian between the read and the write was lost, with no error. Found on 2026-11-29 while
+comparing the skill with the `json-canvas` skill Obsidian publishes.
+
+- **Fixed.** A new canvas is written with `ifNew: true`; an existing one with `ifMatch` set to the
+  `contentSha256` of the read. It never drops the precondition to force the write.
+- **A creation stops on a canvas it can see, and a refusal never changes the operation.** Two
+  reviews each found a path that erased somebody else's canvas with a valid guard: first
+  `ifNew → 409 → read → ifMatch`, then — after that was closed — simply `canvas-new` on a name that
+  already exists, where the first read hands out a valid hash. The skill now decides from the
+  operation, not from what the read returned: `canvas-new` stops if the read or the `ifNew` check
+  finds the canvas, sends `ifNew` only, and never sends `ifMatch`. An edit whose re-read finds the
+  target gone stops instead of recreating it. Only an add retries, on the current content.
+  **Not closed:** a canvas created by someone else between the `ifNew` check and the write is
+  still replaced, and one deleted between the `ifMatch` check and the fallback write is recreated;
+  both report success (third review, reproduced against the real write tool). That window is in
+  the router's check-then-write, not in the skill, and the skill and the command now say so.
+  `canvas-list` and `canvas-add-to-zone` got their own exits: neither creates a missing canvas.
+- **What it does not do, and the skill now says so.** The precondition refuses what the
+  router sees when it compares (the file exists, for `ifNew`; its decoded text no longer has that
+  hash, for `ifMatch`); it does not close the window. `ifNew` and the fallback `ifMatch`
+  are a check followed by a write. The atomic mode is serialized only with other writes through
+  the same compare-and-write route — not with an unconditional write, nor with Obsidian's editor.
+- **Existing content is kept by not retyping it.** The skill says to insert the new node into the
+  string that was read — in the top-level `nodes` array, created if the canvas has none — and
+  leave the rest untouched, then to parse both strings and check that only the new nodes were
+  added before writing; if the check fails, it does not write. A first wording asked for a
+  character-for-character copy without saying how; a second allowed a rebuild from parsed values,
+  which changes values (`1e400` comes back as `null`, a repeated key keeps its last value) and is
+  now excluded. These are instructions to the agent; nothing in the router checks them.
+- **Checked by execution** in a one-off run (not part of the suite): the real `get_file` /
+  `write_file` tools against a stateful fake vault on a `.canvas` path, in both write modes. A
+  second editor holding the old hash is refused and the first edit stays intact; a control shows
+  the unguarded write the skill used to teach erasing both. That run is sequential: it shows the
+  stale-hash refusal, not protection against a write landing inside the check-then-write window.
+- No write tool changed for this entry: the guard was already in `write_file`, the skill did not
+  use it. The read tool did change — next entry.
+
+### `get_file` — it now says when the text it returns was altered for display
+
+- **The defect.** The router escapes some sequences in every result on the way out (`<system>`
+  becomes `&lt;system>`, control characters are dropped, U+2028 becomes a newline), while
+  `contentSha256` is the hash of the text before that escaping. A skill that rebuilds a whole file from what it
+  read and writes it back with that hash therefore changes the user's text under a valid
+  `ifMatch`. On a canvas: a zone labelled `<system>` comes back escaped (in the test), and the
+  reviewer wrote that escaped text back through the real write handler with the original hash.
+- **New — `contentAlteredForDisplay`** (boolean, on every text read). It is the sanitiser's own
+  answer, not a list of patterns. A first attempt in the `canvas` skill looked for `&lt;` in card
+  text: it missed a zone label and a dropped control character, and refused a canvas where the
+  author had really typed `&lt;div>`. The test checks the flag against the content as it leaves
+  the wire boundary, on those cases (6 fixtures, 4 altered).
+- **Who uses it.** The `canvas` and `write-create-or-replace` skills refuse a whole-file rewrite
+  when the flag is `true` or missing, and `read-get` documents it. **Not done:** 12 of 49 skills
+  declare `write_file` in the capability manifest, and the other 10 do not mention the flag. That
+  is a count of declarations, not of procedures that rebuild the same file from a read: some of
+  the 10 write a different file than the one they read (`wiki-export`, for one), and which ones
+  actually need the check has not been sorted.
+- **Limits — `false` is not a statement about the bytes on disk.** The flag compares the decoded
+  text with its wire form. A leading byte-order mark and bytes that were not valid UTF-8 are lost
+  at decoding, before that comparison, and the hash — computed on the decoded text, not the raw
+  bytes — ignores a leading byte-order mark too. A mark never sets the flag by itself: a file that
+  starts with one and holds nothing the router alters reads `false` (with a tag-like token after
+  the mark it reads `true`, through the token), its hash matches in both
+  write modes, and a whole-file rewrite removes the mark (third review, reproduced). Nothing reports it; the tool description
+  and the two skills say so. With two leading marks the two write modes disagree (the atomic one
+  refuses, the fallback writes).
+
 ### `obsidian-bases` skill — the syntax it taught was partly wrong, and a base never says so
 
 Found on 2026-11-29 by comparing the skill with the `obsidian-bases` skill Obsidian publishes
@@ -33,6 +314,23 @@ over four notes, opened in Obsidian 1.15.1, rows and column headers read back fr
   re-read before an `ifMatch` edit.
 - Each rule in the skill says whether it was measured or only documented. The help page's own
   example writes the bare `status:` form; the measurement contradicts it.
+
+### Tests — two that failed on any checkout with linked git worktrees
+
+Tests only; no product code changed. Both passed on CI and failed on a developer machine whose
+repository has linked worktrees (`git worktree list` gave 22 lines on the machine where this was
+measured: the main checkout and 21 linked ones), because they read the state of the checkout they ran in.
+
+- `tests/lot-remainder.test.mjs`, test A, bound THIS repository as its "solo" workspace. Since
+  v0.123.0 the sharing guard counts a workspace's linked worktrees as writers, so the workspace
+  was not solo (22 writers) and the first assertion failed. It now binds a temporary folder.
+- `tests/session-folder-collision.test.mjs`, "the mode list has exactly one definition,
+  repo-wide", walked into `.claude/worktrees/` and reported each copy of the repository as a
+  second definition (18 false hits). That folder is now skipped — that one only, at the root of
+  the repository: a first version skipped any `worktrees` folder under any `.claude`, which
+  would also have hidden a real second definition placed there (ninth round).
+- Checked by 4 in-memory mutations, 4 red as declared: the guard made to fail open (test A), the
+  scan told to expect nothing, and each of the two repairs undone.
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 

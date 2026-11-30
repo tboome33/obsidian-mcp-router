@@ -7,11 +7,13 @@ description: Create or edit Obsidian Bases (.base files) — the native database
 
 Obsidian Bases are YAML files with a `.base` extension that produce live database-like views.
 
-**A base never reports a syntax error.** A key Obsidian does not know, a wrong property name, an
-operator that does not exist: each one is dropped or evaluates to nothing, and the view renders
-anyway — unsorted, ungrouped, or empty. Every "WRONG" form below was measured to fail that way,
-with no message in the view. So the syntax has to be right on the first write, and step 5 (look at
-the result) is not optional.
+**A base can be wrong and report no error.** Every mistake measured for this page behaved that way:
+a key Obsidian does not know, a wrong property name, an operator that does not exist were each
+dropped or evaluated to nothing, and the view rendered anyway — unsorted, ungrouped, or empty, with
+no message. Those are the "WRONG" forms below. Mistakes that were not measured may behave
+differently (a wrong function name was not tried; malformed YAML, per Obsidian's own skill, shows a
+YAML error). So do not count on a message: the syntax has to be right on the first write, and
+step 5 (look at the result) is not optional.
 
 ## What was measured, and what was not
 
@@ -179,7 +181,8 @@ Rules worth knowing before writing date formulas (documented, not measured here)
 - Quote a formula that contains double quotes in single quotes: `'if(done, "Yes", "No")'`.
 
 The function list is at <https://help.obsidian.md/bases/functions>. Read it rather than guess a
-function name — a wrong name fails as silently as everything else.
+function name. What a wrong function name does was not measured here; the measured mistakes above
+all failed with no message, so do not count on one.
 
 ## Steps
 
@@ -309,7 +312,8 @@ is replaced by `sort: []`. Two consequences:
 
 Bases render in the Obsidian UI when opened. The user must open the `.base` file in Obsidian to see the live view. Mention this — they might not realize it's not a markdown file.
 
-Because nothing reports an error, say plainly what to check on first open: the row count, the
+Because none of the mistakes measured here showed a message, say plainly what to check on first
+open: the row count, the
 column headers (a header showing the raw property name means a `properties:` key is missing its
 `note.` prefix), and that the rows are in the order and the groups asked for. An empty view on a
 scope that has notes means a filter matched nothing — suspect the property name first.

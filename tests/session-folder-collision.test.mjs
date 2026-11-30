@@ -773,6 +773,13 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       try { listing = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
       for (const e of listing) {
         if (SKIP.has(e.name)) continue;
+        // Linked git worktrees kept under the repository are whole COPIES of
+        // it (AGENTS.md: generated working copies), each with its own copy of
+        // the one definition. On a machine that has some, every copy was
+        // reported as a second binding (18 false hits measured).
+        // Only THE `.claude/worktrees` of this repository: a folder of that
+        // name anywhere else is source like any other and is scanned.
+        if (e.name === 'worktrees' && dir === path.join(REPO_ROOT, '.claude')) continue;
         const p = path.join(dir, e.name);
         if (e.isDirectory()) { walk(p); continue; }
         if (!/\.(mjs|js|cjs|ts|mts|cts)$/.test(e.name)) continue;
