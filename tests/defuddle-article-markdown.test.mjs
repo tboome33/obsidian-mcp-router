@@ -18,12 +18,16 @@
  *
  * Hermetic: the `html` input branch, plus the `url` branch with an INJECTED
  * fetcher (the redirect test); the global `fetch` is replaced for the duration
- * of each test and restored after. Nothing is written anywhere.
+ * of each test and restored after. Nothing is written anywhere. Four tests
+ * start child processes (the helper keeps the outcome of its one load for the
+ * life of a process, so each shape of library needs a process of its own).
  */
 
-import { test, describe, beforeEach, afterEach, after } from 'node:test';
+import { test, describe, before as beforeAll, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import * as nodeModule from 'node:module';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 
 import {
   handleExtractPageMetadata,
@@ -94,6 +98,9 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  // By assignment: right for the own, writable data properties the
+  // precondition below requires. It compares and restores VALUES — a test that left an accessor
+  // returning the same function would not be seen (twelfth round).
   for (const [name, method] of Object.entries(realConsole)) console[name] = method;
 });
 
@@ -101,6 +108,29 @@ afterEach(() => {
 // everything has run. Without this, removing the restoration line left
 // console.error replaced at process exit with 27/27 green (fifth Codex round).
 const consoleAtLoad = Object.fromEntries(QUIETED_CONSOLE_METHODS.map((name) => [name, console[name]]));
+
+// WHAT THIS FILE NEEDS FROM THE MACHINE, said once and in red rather than
+// through three unrelated failures: a console that has all nine methods as
+// its OWN properties, as Node's does. Several tests count "nine wrapped" or
+// call each of the nine, and the teardown above restores by assignment
+// (eleventh round: run on a console with no `table`, 3 of 43 failed with
+// messages about something else). When it is not so, this hook fails, the
+// run exits 1 and the tests are reported CANCELLED, not failed one by one.
+// "Own property" means a DATA property, writable and configurable: the tests
+// assign to these methods and redefine them (thirteenth round: a getter-only
+// `error` and a non-configurable `table` passed a check that only read them,
+// and each then failed one test with a message about something else).
+const descriptorsAtLoad = Object.fromEntries(
+  QUIETED_CONSOLE_METHODS.map((name) => [name, Object.getOwnPropertyDescriptor(console, name)]),
+);
+beforeAll(() => {
+  const unusable = QUIETED_CONSOLE_METHODS.filter((name) => {
+    const d = descriptorsAtLoad[name];
+    return !d || typeof d.value !== 'function' || d.writable !== true || d.configurable !== true;
+  });
+  assert.deepEqual(unusable, [], 'this file needs a stock console: these methods were not own, writable, configurable function properties when it was loaded');
+});
+
 after(() => {
   for (const name of QUIETED_CONSOLE_METHODS) {
     assert.equal(console[name], consoleAtLoad[name], `console.${name} was left replaced after the last test`);
@@ -111,8 +141,8 @@ after(() => {
  * The real library, as Node resolves it — or a FAILED test. Never a skip.
  *
  * `defuddle` is a direct dependency of this package, so a checkout where it
- * does not load cannot run the product either, and saying so in red is the
- * honest report. Two earlier versions skipped instead: one on any
+ * does not load cannot extract an article (the product still runs and answers
+ * `library-unavailable`), and saying so in red is the honest report. Two earlier versions skipped instead: one on any
  * ERR_MODULE_NOT_FOUND ("11 passed, 6 skipped, 0 failed" on a broken install,
  * second Codex round), one whenever `node_modules/defuddle/package.json` was
  * missing next to this repository — which is also the case when the package is
@@ -125,6 +155,63 @@ async function loadRealDefuddle() {
     throw new Error('defuddle/node loaded but exports no Defuddle function');
   }
   return mod.Defuddle;
+}
+
+/**
+ * Ask the helper three times, in a CHILD process whose `defuddle/node` import
+ * is decided by `onDefuddle` — statements that end the body of a `resolve`
+ * hook for that specifier (they `return` a redirect or `throw`). Returns, for
+ * each of the three answers, its `fallbackReason`, or its content when there
+ * is none.
+ *
+ * A child, because the helper keeps the outcome of its one load for the life
+ * of a process. The answer comes back after a MARKER: what a preload of the
+ * developer's or of a CI prints BEFORE it on the child's stdout, as
+ * NODE_OPTIONS can bring one, is ignored (nineteenth round: parsing the
+ * whole of stdout failed on a preload that printed one number). Not ignored:
+ * text printed on the same line AFTER the answer.
+ */
+const SEQUENTIAL = "for (let i = 0; i < 3; i += 1) answers.push(await extractMainContent('<p>x</p>'));";
+const OVERLAPPING = "answers.push(...await Promise.all([1, 2, 3].map(() => extractMainContent('<p>x</p>'))));";
+const CHILD_ANSWER = '@@defuddle-child-answer ';
+function askThreeTimesInAChild(onDefuddle, calls) {
+  const body = ` if (specifier === 'defuddle/node') { ${onDefuddle} } return next(specifier, context); }`;
+  const asyncHooks = `export async function resolve(specifier, context, next) {${body}`;
+  const preload = "import * as nodeModule from 'node:module';"
+    + " if (typeof nodeModule.registerHooks === 'function') {"
+    + `   nodeModule.registerHooks({ resolve(specifier, context, next) {${body} });`
+    + " } else {"
+    + `   nodeModule.register(${JSON.stringify(`data:text/javascript,${encodeURIComponent(asyncHooks)}`)});`
+    + " }";
+  const helper = new URL('../src/helpers/defuddle-extract.mjs', import.meta.url).href;
+  const script = `const { extractMainContent } = await import(${JSON.stringify(helper)});`
+    + ` const answers = []; ${calls}`
+    // The marker is put together IN the child: written whole in this script,
+    // it would also be in the child's command line, and a preload that
+    // prints that command line would print a second marker (twenty-first
+    // round: one that logged `process.execArgv` at exit broke the parsing).
+    + ` console.log(${JSON.stringify(CHILD_ANSWER.slice(0, 6))} + ${JSON.stringify(CHILD_ANSWER.slice(6))}`
+    + " + JSON.stringify(answers.map((a) => a.fallbackReason ?? a.content)));"
+    // One more turn of the event loop before the child ends, so that a
+    // rejection nobody handled is reported — and it is fatal: see the flag.
+    + " await new Promise((resolve) => { setImmediate(resolve); });";
+  assert.ok(!script.includes(CHILD_ANSWER), 'the marker is written whole in the child script');
+  const r = spawnSync(
+    process.execPath,
+    [
+      '--unhandled-rejections=strict',
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`,
+      '--input-type=module', '-e', script,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(r.status, 0, `the child failed: ${r.stderr}`);
+  // The marker wherever it stands, then up to the end of that line: a
+  // preload that printed text WITHOUT a line end puts it in the middle of
+  // one (twentieth round: looked for at the start of a line, it was missed).
+  const at = r.stdout.lastIndexOf(CHILD_ANSWER);
+  assert.ok(at >= 0, `the child printed no answer: ${r.stdout}`);
+  return JSON.parse(r.stdout.slice(at + CHILD_ANSWER.length).split(/\r?\n/)[0]);
 }
 
 describe('defuddle-extract — no outbound request', () => {
@@ -268,6 +355,125 @@ describe('extract_page_metadata — includeMarkdown', () => {
     assert.equal((await extractMainContent('<p>x</p>', { _defuddleFn: async () => ({ content: '<p>x</p>' }) })).fallbackReason, undefined);
   });
 
+  test('what the library parsed along the way is passed on: title, author, image, word count', async () => {
+    // The helper's documented result. Losing the word count passed every test
+    // (seventeenth round), and so would have the three others.
+    const full = async () => ({ content: '<p>x</p>', title: 'T', author: 'A', image: 'https://example.org/i.png', wordCount: 60 });
+    assert.deepEqual(await extractMainContent('<p>x</p>', { _defuddleFn: full }), {
+      content: '<p>x</p>', title: 'T', author: 'A', image: 'https://example.org/i.png', wordCount: 60, usedFallback: false,
+    });
+    // Absent or EMPTY, the three texts are `undefined`; the word count is
+    // `undefined` unless it is a number. (The texts are not type-checked: any
+    // truthy value the library put there would pass through.)
+    const bare = async () => ({ content: '<p>x</p>', title: '', author: '', image: '', wordCount: '60' });
+    assert.deepEqual(await extractMainContent('<p>x</p>', { _defuddleFn: bare }), {
+      content: '<p>x</p>', title: undefined, author: undefined, image: undefined, wordCount: undefined, usedFallback: false,
+    });
+    // A count of zero is a count.
+    const zero = async () => ({ content: '<p>x</p>', wordCount: 0 });
+    assert.equal((await extractMainContent('<p>x</p>', { _defuddleFn: zero })).wordCount, 0);
+    // And what the library is HANDED in HTML mode: the input as it came and
+    // the page URL, against which it resolves links and images (nineteenth
+    // round: the URL could be dropped from this call with every test green,
+    // and a relative image then came back relative).
+    const handed = [];
+    await extractMainContent(' <p>x</p> ', {
+      url: 'https://example.org/dir/page',
+      _defuddleFn: async (html, url, options) => { handed.push({ html, url, options }); return { content: '<p>x</p>' }; },
+    });
+    assert.deepEqual(handed, [{ html: ' <p>x</p> ', url: 'https://example.org/dir/page', options: { useAsync: false } }]);
+  });
+
+  test('a library whose export CHANGED SHAPE is unavailable — on the first call and on every later one', async () => {
+    // In a child each time, because the helper keeps what it loaded — or that
+    // it failed to load — for the life of the process. Three shapes of
+    // `defuddle/node`: an export that is an OBJECT (the second call used to
+    // answer `extractor-error`: the export was kept before it was checked —
+    // seventeenth round); an export that is NULL; and NO export of that name,
+    // the likeliest upstream change, a rename (eighteenth round: a check that
+    // let every falsy export through passed with the first shape alone).
+    //
+    // Two ways of redirecting the import. The asynchronous hooks exist on
+    // every supported Node; the synchronous ones are used where the runtime
+    // has them (not on Node 20, 22 before 22.15, 23 before 23.5) because a
+    // preload that itself redirects `defuddle/node` through synchronous
+    // hooks — a mutation bench does — is served first and leaves an
+    // asynchronous redirect unused.
+    for (const [what, moduleText] of Object.entries({
+      'an object': 'export const Defuddle = {};',
+      'null': 'export const Defuddle = null;',
+      'no export of that name': 'export const Renamed = function renamed() {};',
+    })) {
+      const replacement = `data:text/javascript,${encodeURIComponent(moduleText)}`;
+      const redirect = `return { url: ${JSON.stringify(replacement)}, shortCircuit: true };`;
+      assert.deepEqual(
+        askThreeTimesInAChild(redirect, SEQUENTIAL),
+        ['library-unavailable', 'library-unavailable', 'library-unavailable'],
+        `a library whose export is ${what}`,
+      );
+    }
+  });
+
+  test('a library that FAILED to load once is unavailable for good — also for calls that overlap', async () => {
+    // The import fails the first time it is resolved and would succeed after.
+    // One load, one outcome: every call of the process answers
+    // `library-unavailable`, whether the calls follow each other or start
+    // together. Before the nineteenth round two overlapping first calls each
+    // started a load and the second one got the library; and nothing tested
+    // that a failure is remembered (removing the memory passed every test).
+    const working = `data:text/javascript,${encodeURIComponent('export const Defuddle = async () => ({ content: "LOADED-LATER" });')}`;
+    const failsOnce = "globalThis.__defuddleLoads = (globalThis.__defuddleLoads || 0) + 1;"
+      + " if (globalThis.__defuddleLoads === 1) throw new Error('offline');"
+      + ` return { url: ${JSON.stringify(working)}, shortCircuit: true };`;
+    const unavailable = ['library-unavailable', 'library-unavailable', 'library-unavailable'];
+    assert.deepEqual(askThreeTimesInAChild(failsOnce, SEQUENTIAL), unavailable, 'three calls in a row');
+    assert.deepEqual(askThreeTimesInAChild(failsOnce, OVERLAPPING), unavailable, 'three calls started together');
+    // The instrument: the same redirect WITHOUT the failure gives the library.
+    const alwaysWorks = `return { url: ${JSON.stringify(working)}, shortCircuit: true };`;
+    assert.deepEqual(askThreeTimesInAChild(alwaysWorks, OVERLAPPING), ['LOADED-LATER', 'LOADED-LATER', 'LOADED-LATER']);
+  });
+
+  test('a caller that brings its own extractor never starts a load — no rejection is left behind', async () => {
+    // The library is ABSENT and every caller injects an extractor. Nothing
+    // may try to load the library: a load started for nobody would reject
+    // with nobody to hear it, and the child treats that as fatal
+    // (twenty-first round: loading before looking at the injected function
+    // passed every test and ended such a process). What this catches is the
+    // REJECTION left behind; a helper that loaded for nobody and silenced
+    // the rejection itself would pass (twenty-second round, said).
+    const absent = "throw new Error('library absent');";
+    const injected = "for (let i = 0; i < 3; i += 1) answers.push(await extractMainContent('<p>x</p>', { _defuddleFn: async () => ({ content: 'INJECTED' }) }));";
+    assert.deepEqual(askThreeTimesInAChild(absent, injected), ['INJECTED', 'INJECTED', 'INJECTED']);
+    // The instrument: without an injected extractor the same child answers
+    // "unavailable" — the library really is absent there.
+    assert.deepEqual(askThreeTimesInAChild(absent, SEQUENTIAL), ['library-unavailable', 'library-unavailable', 'library-unavailable']);
+  });
+
+  // Only a SYNCHRONOUS resolution hook can run code of the host inside the
+  // helper's import: runtimes without `module.registerHooks` cannot produce
+  // the case, so there is nothing to measure on them — SKIPPED with that
+  // reason, not passed. Declared as an option, not called from the body: on
+  // Node v22.14.0 a skip called from the body left this file's per-test
+  // teardown undone (console.error stayed replaced; measured).
+  const NO_SYNC_HOOKS = typeof nodeModule.registerHooks === 'function'
+    ? false
+    : `module.registerHooks is not available on ${process.version}: the re-entry cannot be produced`;
+  test('a load that RE-ENTERS the helper while it starts is still one load', { skip: NO_SYNC_HOOKS }, async () => {
+    // The first resolution asks the helper again, from inside, then fails;
+    // a later one would succeed. One load: the outer caller, the inner one
+    // and a later one all answer "unavailable" (twenty-first round: the
+    // inner one started a second load and got the library).
+    const working = `data:text/javascript,${encodeURIComponent('export const Defuddle = async () => ({ content: "LOADED-LATER" });')}`;
+    const reenters = "globalThis.__defuddleLoads = (globalThis.__defuddleLoads || 0) + 1;"
+      + " if (globalThis.__defuddleLoads === 1) { globalThis.__inner = globalThis.__ask('<p>inner</p>'); throw new Error('unavailable'); }"
+      + ` return { url: ${JSON.stringify(working)}, shortCircuit: true };`;
+    const calls = "globalThis.__ask = extractMainContent;"
+      + " answers.push(await extractMainContent('<p>outer</p>'));"
+      + " answers.push(await globalThis.__inner);"
+      + " answers.push(await extractMainContent('<p>later</p>'));";
+    assert.deepEqual(askThreeTimesInAChild(reenters, calls), ['library-unavailable', 'library-unavailable', 'library-unavailable']);
+  });
+
   test('a failed conversion is UNAVAILABLE — the library answers with HTML behind a sentence, it does not throw', async () => {
     // What defuddle returns when its HTML→Markdown step throws: the header,
     // then exactly the HTML that HTML mode extracts from the same input.
@@ -311,6 +517,23 @@ describe('extract_page_metadata — includeMarkdown', () => {
       (await extractMainContent('<p>x</p>', { markdown: true, _defuddleFn: wbr })).fallbackReason,
       'extractor-error',
     );
+    // Every spelling the converter's own expression removes, not only the
+    // lower-case, unclosed one (tenth round: a case-sensitive expression and
+    // one without the self-closing forms passed every test).
+    // Any RUN of white space before the end, not one character at most
+    // (thirteenth round: `<wbr  />` came back as an article with `\s?`).
+    for (const spelling of ['<wbr>', '<WBR>', '<wbr/>', '<wbr />', '<Wbr\t/>', '<wbr  />', '<wbr \n\t>']) {
+      const spelled = async (_h, _u, options) => ({
+        content: options.markdown
+          ? `${CONVERSION_FAILURE_HEADER}<a title="">word</a>`
+          : `<a title="${spelling}">word</a>`,
+      });
+      assert.equal(
+        (await extractMainContent('<p>x</p>', { markdown: true, _defuddleFn: spelled })).fallbackReason,
+        'extractor-error',
+        `a failed conversion on a page with ${JSON.stringify(spelling)} came back as an article`,
+      );
+    }
 
     // The library's own error line, seen during the call, settles it even when
     // the text after the header matches nothing we can recompute.
@@ -348,6 +571,69 @@ describe('extract_page_metadata — includeMarkdown', () => {
       return { content: options.markdown ? `${CONVERSION_FAILURE_HEADER}an article.` : '<p>other</p>' };
     });
     assert.equal(onLog.usedFallback, false, 'the sentence on console.log was taken for the signal');
+
+    // Tenth round: seven more loosenings passed every test. Same on each of
+    // the eight wrapped methods that are not console.error — warn included.
+    for (const method of QUIETED_CONSOLE_METHODS.filter((name) => name !== 'error')) {
+      const out = await run(async (_h, _u, options) => {
+        if (options.markdown) console[method](CONVERSION_ERROR_LOG, new Error('not the error stream'));
+        return { content: options.markdown ? `${CONVERSION_FAILURE_HEADER}an article.` : '<p>other</p>' };
+      });
+      assert.equal(out.usedFallback, false, `the sentence on console.${method} was taken for the signal`);
+    }
+
+    // On console.error, first argument, but not the SAME string: longer, or
+    // spelled in another case.
+    // The last one is not a string at all: an array that a LOOSE comparison
+    // takes for the sentence (twelfth round).
+    for (const nearly of [`${CONVERSION_ERROR_LOG} and more`, CONVERSION_ERROR_LOG.toLowerCase(), ` ${CONVERSION_ERROR_LOG}`, [CONVERSION_ERROR_LOG]]) {
+      assert.notEqual(nearly, CONVERSION_ERROR_LOG, 'the near miss IS the signal: nothing is measured');
+      const out = await run(async (_h, _u, options) => {
+        if (options.markdown) console.error(nearly, new Error('forced'));
+        return { content: options.markdown ? `${CONVERSION_FAILURE_HEADER}an article.` : '<p>other</p>' };
+      });
+      assert.equal(out.usedFallback, false, `${JSON.stringify(nearly)} was taken for the signal`);
+    }
+
+    // The real signal, but white space BEFORE the header: it does not start
+    // the text.
+    const headerAfterSpace = await run(async (_h, _u, options) => {
+      if (options.markdown) console.error(CONVERSION_ERROR_LOG, new Error('forced'));
+      return { content: options.markdown ? `\n${CONVERSION_FAILURE_HEADER}<p>raw</p>` : '<p>raw</p>' };
+    });
+    assert.equal(headerAfterSpace.usedFallback, false, 'a header after leading white space was taken for a failure');
+    // And it comes back AS IT WAS, leading newline included: without this line
+    // the case passed with a fixture that had no header at all, and with a
+    // helper that trimmed every article (eleventh round).
+    assert.equal(headerAfterSpace.content, `\n${CONVERSION_FAILURE_HEADER}<p>raw</p>`);
+
+    // The real signal again, and the header in ANOTHER CASE: not the header.
+    const headerOtherCase = await run(async (_h, _u, options) => {
+      if (options.markdown) console.error(CONVERSION_ERROR_LOG, new Error('forced'));
+      return { content: options.markdown ? `${CONVERSION_FAILURE_HEADER.toUpperCase()}<p>raw</p>` : '<p>raw</p>' };
+    });
+    assert.notEqual(CONVERSION_FAILURE_HEADER.toUpperCase(), CONVERSION_FAILURE_HEADER, 'the header has no letter: nothing is measured');
+    assert.equal(headerOtherCase.usedFallback, false, 'a header spelled in another case was taken for a failure');
+
+    // The comparison is an EQUALITY, each of these an article: the HTML-mode
+    // content at the END of the text, the text INSIDE it, equal but for white
+    // space on either side, and (twelfth round) NOTHING after the header, or
+    // the same letters in another case.
+    const comparisons = {
+      'is empty after the header': ['', '<p>raw</p>'],
+      'equals it in another case': ['<P>RAW</P>', '<p>raw</p>'],
+      'ends with the HTML-mode content': ['An article about <p>raw</p>', '<p>raw</p>'],
+      'is contained in the HTML-mode content': ['raw', '<p>raw</p>'],
+      'equals it once trimmed': ['<p>raw</p>\n', '<p>raw</p>'],
+      'equals it once the other side is trimmed': ['<p>raw</p>', ' <p>raw</p>'],
+    };
+    for (const [what, [afterHeader, htmlContent]] of Object.entries(comparisons)) {
+      const out = await run(async (_h, _u, options) => ({
+        content: options.markdown ? `${CONVERSION_FAILURE_HEADER}${afterHeader}` : htmlContent,
+      }));
+      assert.equal(out.usedFallback, false, `a text that ${what} was taken for a failure`);
+      assert.equal(out.content, `${CONVERSION_FAILURE_HEADER}${afterHeader}`);
+    }
 
     // On console.error, but not as the FIRST argument.
     const notFirst = await run(async (_h, _u, options) => {
@@ -389,9 +675,18 @@ describe('extract_page_metadata — includeMarkdown', () => {
     console.error = (...a) => { reached.push(`error ${a.join(' ')}`); };
     try {
       let htmlPasses = 0;
-      const out = await extractMainContent('<p>x</p>', {
+      const passes = [];
+      // White space on both sides: the library is handed the input AS IT CAME
+      // (twelfth round: a trimmed copy passed with a fixture that had none).
+      const INPUT = '\n  <p>THE-INPUT</p> \n';
+      const out = await extractMainContent(INPUT, {
         markdown: true,
-        _defuddleFn: async (_h, _u, options) => {
+        url: 'https://example.org/the-page',
+        _defuddleFn: async (html, url, options) => {
+          // The object ITSELF, not a copy of its own properties: the library
+          // reads inherited options too (eleventh round: an option placed on
+          // the prototype of the second pass's object passed every test).
+          passes.push({ html, url, options });
           if (options.markdown) return { content: `${CONVERSION_FAILURE_HEADER}<p>raw</p>` };
           htmlPasses += 1;
           console.log('PAGE-TEXT-FROM-THE-SECOND-PASS');
@@ -399,6 +694,47 @@ describe('extract_page_metadata — includeMarkdown', () => {
         },
       });
       assert.equal(htmlPasses, 1, 'no second extraction ran: nothing is measured');
+      // It is the SAME extraction but for the mode: same HTML, same URL (the
+      // library resolves links against it), networking off, no Markdown
+      // (tenth round: the URL could be dropped with every test green).
+      assert.deepEqual(passes, [
+        { html: INPUT, url: 'https://example.org/the-page', options: { useAsync: false, markdown: true } },
+        { html: INPUT, url: 'https://example.org/the-page', options: { useAsync: false } },
+      ]);
+      // Every OWN key, the ones a comparison does not enumerate included
+      // (twelfth round: a non-enumerable option passed).
+      assert.deepEqual(passes.map((pass) => Reflect.ownKeys(pass.options)), [['useAsync', 'markdown'], ['useAsync']]);
+      // Said outright, because the comparison above let it through on Node
+      // v24.13.0: nothing is inherited from an object of OUR making either.
+      // Each options object is a plain one. (What a host put on
+      // `Object.prototype` itself is still read by the library; that is the
+      // host's.)
+      for (const [i, pass] of passes.entries()) {
+        assert.equal(Object.getPrototypeOf(pass.options), Object.prototype, `pass ${i + 1} was handed options with a prototype of their own`);
+        // Never the shared frozen constant: a library that writes to its
+        // options would throw on that one.
+        assert.notEqual(pass.options, DEFUDDLE_BASE_OPTIONS, `pass ${i + 1} was handed the shared constant itself`);
+        assert.equal(Object.isFrozen(pass.options), false, `pass ${i + 1} was handed a frozen object`);
+        // Nor a sealed one, which is not "frozen" and still refuses a new
+        // property (fifteenth round: sealing the second pass's options
+        // passed, and a library that annotated them got `extractor-error`).
+        assert.equal(Object.isExtensible(pass.options), true, `pass ${i + 1} was handed options that cannot take a new property`);
+      }
+      // And a NEW object for each pass of each extraction: a library that
+      // annotates its options must not find the previous call's annotation
+      // (thirteenth round: one object kept for every second pass passed).
+      const objects = passes.map((pass) => pass.options);
+      for (let i = 0; i < 2; i += 1) {
+        await extractMainContent(INPUT, {
+          markdown: true,
+          _defuddleFn: async (_h, _u, options) => {
+            objects.push(options);
+            return { content: options.markdown ? `${CONVERSION_FAILURE_HEADER}<p>raw</p>` : '<p>raw</p>' };
+          },
+        });
+      }
+      assert.equal(objects.length, 6, 'three extractions of two passes each were expected: nothing is measured');
+      assert.equal(new Set(objects).size, 6, 'an options object was handed to the library twice');
       assert.equal(out.fallbackReason, 'extractor-error');
       assert.deepEqual(reached, ['error defuddle-extract: dropped 1 console call(s) made during extraction']);
     } finally {
@@ -945,7 +1281,8 @@ describe('extract_page_metadata — includeMarkdown', () => {
     const logBefore = console.log;
     const reached = [];
     let receiver;
-    const recorder = function hostLog(...a) { receiver = this; reached.push(a.join(' ')); return 'HOST-RETURN'; };
+    let received;
+    const recorder = function hostLog(...a) { receiver = this; received = a; reached.push(String(a[0])); return 'HOST-RETURN'; };
     console.log = recorder;
     try {
       let savedByOther;
@@ -958,12 +1295,27 @@ describe('extract_page_metadata — includeMarkdown', () => {
       });
       assert.notEqual(savedByOther, recorder, 'the other owner did not save our wrapper: nothing is measured');
       console.log = savedByOther;
-      const returned = console.log('AFTER-THE-CALL');
+      const second = { an: 'object' };
+      const third = ['an', 'array'];
+      const returned = console.log('AFTER-THE-CALL', second, third);
       assert.deepEqual(reached, ['AFTER-THE-CALL']);
+      // EVERY argument, each one the very value that was passed: not the first
+      // alone, not their text, not one joined string (tenth round: all three
+      // passed every test).
+      assert.equal(received.length, 3, 'the real method did not get three arguments');
+      assert.equal(received[0], 'AFTER-THE-CALL');
+      assert.equal(received[1], second, 'the second argument is not the object that was passed');
+      assert.equal(received[2], third, 'the third argument is not the array that was passed');
       // It reaches it AS the host would: same receiver, and what the method
       // returns comes back (ninth round: neither was checked).
       assert.equal(receiver, console, 'the real method did not get the console as its receiver');
       assert.equal(returned, 'HOST-RETURN', 'what the real method returned was lost');
+      // The receiver is whatever the CALL has, not always the console: a host
+      // that keeps the saved function on an object of its own gets that
+      // object (seventeenth round: a wrapper that forced `console` passed).
+      const sink = { log: savedByOther };
+      sink.log('ON-ANOTHER-OBJECT');
+      assert.equal(receiver, sink, 'the real method did not get the object it was called on');
     } finally {
       console.log = logBefore;
     }
@@ -1063,6 +1415,157 @@ describe('extract_page_metadata — includeMarkdown', () => {
       assert.equal(stored, hostWarn, 'our wrapper stayed on the method after the refusal');
     } finally {
       Object.defineProperty(console, 'warn', descriptor);
+    }
+
+    // The same when the setter stores and does NOT throw, but the method reads
+    // back as something else: the write is refused all the same, and what was
+    // there is written back (tenth round: putting it back only after a THROW
+    // passed every test).
+    const decoy = () => {};
+    stored = hostWarn;
+    Object.defineProperty(console, 'warn', {
+      configurable: true,
+      get: () => (stored === hostWarn ? hostWarn : decoy),
+      set: (value) => { stored = value; },
+    });
+    try {
+      const out = await extractMainContent('<p>x</p>', { _defuddleFn: async () => ({ content: '<p>x</p>' }) });
+      assert.equal(out.fallbackReason, 'extractor-error');
+      assert.equal(stored, hostWarn, 'our wrapper stayed in the setter\'s store after a refusal that did not throw');
+    } finally {
+      Object.defineProperty(console, 'warn', descriptor);
+    }
+  });
+
+  test('a console method that holds NO function is left alone, and the extraction runs', async () => {
+    // A host that removed `console.table`. Wrapping it would put a function
+    // where the host has none, and that function would throw when called from
+    // outside a library call (tenth round: wrapping it passed every test).
+    // An accessor, so that every write BY ASSIGNMENT is seen (the helper has
+    // no other way of writing; a `defineProperty` would go unseen): a helper that installed a
+    // function and took it away again between two reads passed a version of
+    // this test that only read the method (eleventh round).
+    const descriptor = Object.getOwnPropertyDescriptor(console, 'table');
+    let writes = 0;
+    Object.defineProperty(console, 'table', { configurable: true, get: () => undefined, set: () => { writes += 1; } });
+    try {
+      let during = 'not-read';
+      let othersWrapped = 0;
+      const before = QUIETED_CONSOLE_METHODS.map((name) => console[name]);
+      const out = await extractMainContent('<p>x</p>', {
+        _defuddleFn: async () => {
+          during = typeof console.table;
+          othersWrapped = QUIETED_CONSOLE_METHODS.filter((name, i) => console[name] !== before[i]).length;
+          return { content: '<p>x</p>' };
+        },
+      });
+      assert.equal(out.usedFallback, false);
+      assert.equal(othersWrapped, QUIETED_CONSOLE_METHODS.length - 1, 'the other eight were not wrapped: nothing is measured');
+      assert.equal(during, 'undefined', 'a function was installed on a method the host had removed');
+      assert.equal(console.table, undefined);
+      assert.equal(writes, 0, 'the method the host had removed was written to');
+
+      // And with NO property at all, which the helper could tell from an
+      // accessor answering `undefined` (thirteenth round: a helper that
+      // refused an absent method passed). The host still gets its article,
+      // and no property appears.
+      delete console.table;
+      assert.equal(Object.hasOwn(console, 'table'), false, 'the property is still there: nothing is measured');
+      let absentDuring = 'not-read';
+      const absent = await extractMainContent('<p>x</p>', {
+        _defuddleFn: async () => { absentDuring = Object.hasOwn(console, 'table'); return { content: '<p>x</p>' }; },
+      });
+      assert.equal(absent.usedFallback, false, 'a console with one method removed was refused');
+      assert.equal(absent.content, '<p>x</p>');
+      assert.equal(absentDuring, false, 'a property appeared during the call on a method the host had removed');
+      assert.equal(Object.hasOwn(console, 'table'), false, 'a property was left on a method the host had removed');
+
+      // And with a value that is THERE and is not a function — a host that
+      // switched the method off with `false`. Both cases above are "nothing";
+      // a helper that skipped only those wrapped this one (fifteenth round).
+      Object.defineProperty(console, 'table', { configurable: true, writable: true, value: false });
+      let switchedOffDuring = 'not-read';
+      const switchedOff = await extractMainContent('<p>x</p>', {
+        _defuddleFn: async () => { switchedOffDuring = console.table; return { content: '<p>x</p>' }; },
+      });
+      assert.equal(switchedOff.usedFallback, false, 'a console with one method switched off was refused');
+      assert.equal(switchedOffDuring, false, 'a function was installed on a method the host had switched off');
+      assert.equal(console.table, false);
+    } finally {
+      // The descriptor exists: the file's precondition requires an own `table`.
+      Object.defineProperty(console, 'table', descriptor);
+    }
+  });
+
+  test('the extraction does not WAIT for the count line\'s logger', async () => {
+    // The logger's promise never settles. The extraction answers all the same
+    // (tenth round: awaiting the logger passed every test, and then this hangs).
+    const errorBefore = console.error;
+    let loggerCalls = 0;
+    // THE MEASUREMENT READS NO CLOCK AND RACES NO TWO KINDS OF CALLBACK (a
+    // 5 s timer is still there, as a guard against a hang only). Three earlier
+    // versions: a 5 s bound let a wait of 3 s through (twelfth round); a 1 s
+    // bound failed with nothing wrong when the host paused for a second
+    // (thirteenth); an immediate scheduled from inside the logger was beaten
+    // by a 0 ms timer 95 times in 100 when this test ran alone on v24.13.0,
+    // and by a helper that armed its own immediate first (fourteenth).
+    //
+    // What is counted now is MICROTASKS. With a stub that answers at once,
+    // the whole extraction — before and after the logger — is synchronous
+    // code and microtasks. A chain of HOPS microtasks is started just before
+    // it; the engine runs every queued microtask before it runs any timer,
+    // immediate or I/O callback, so a helper that waits for one of those, at
+    // any point and for however short a time, answers after the chain has
+    // finished. A helper that waits for the logger never answers: the 5 s
+    // timer is only there so that it fails this test instead of hanging the
+    // file.
+    //
+    // NOT caught, and said: a helper that BLOCKS synchronously (no callback
+    // is waited for), and one that only adds a few microtasks of its own
+    // (the unmutated call answers at hop 3; a thousand more would be caught).
+    // A wait through `process.nextTick` is caught too (measured, 50 of 50).
+    //
+    // Twice: the logger hands back a native promise that never settles, then
+    // a THENABLE of its own make that never calls back — a helper that waited
+    // for the second kind only passed (fifteenth round).
+    const HOPS = 1000;
+    const pending = {
+      'a native promise': () => new Promise(() => {}),
+      'a thenable': () => ({ then() { /* never calls back */ } }),
+    };
+    try {
+      for (const [what, make] of Object.entries(pending)) {
+        loggerCalls = 0;
+        console.error = () => { loggerCalls += 1; return make(); };
+        let hops = 0;
+        const chain = (async () => { while (hops < HOPS) { await null; hops += 1; } })();
+        let timer;
+        try {
+          const outcome = await Promise.race([
+            extractMainContent('<p>x</p>', {
+              _defuddleFn: async () => { console.log('dropped'); return { content: '<p>x</p>' }; },
+            }).then((out) => ({ out, hopsAtTheAnswer: hops })),
+            new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), 5000); }),
+          ]);
+          assert.equal(loggerCalls, 1, `${what}: the count line was not written: nothing is measured`);
+          // The guard reads a clock; it says what it saw, not why.
+          assert.equal(outcome.timedOut, undefined, `${what}: the extraction had not answered after 5 s`);
+          assert.equal(outcome.out.content, '<p>x</p>');
+          assert.ok(
+            outcome.hopsAtTheAnswer < HOPS,
+            `${what}: the answer came after the chain of ${HOPS} microtask hops had finished`,
+          );
+          // Two checks of the COUNTER, no more: it had started when the
+          // answer came, and it does reach its end.
+          assert.ok(outcome.hopsAtTheAnswer > 0, `${what}: the chain had not started when the answer came: nothing is measured`);
+          await chain;
+          assert.equal(hops, HOPS);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } finally {
+      console.error = errorBefore;
     }
   });
 

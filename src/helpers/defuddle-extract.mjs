@@ -2,8 +2,8 @@
  * Thin wrapper around `defuddle/node` for use in the ingestion pipeline.
  *
  * `defuddle` (kepano/defuddle, MIT, the same library obsidian-clipper uses
- * for content extraction) parses an HTML page in a JSDOM-backed virtual
- * DOM and returns the "article body" stripped of navigation, header,
+ * for content extraction) parses an HTML page in a virtual DOM (LinkeDOM
+ * for an HTML string, as measured on 0.19.5 — not JSDOM) and returns the "article body" stripped of navigation, header,
  * sidebar, footer, ads, social-share widgets, related-article rails,
  * cookie banners, etc.
  *
@@ -63,7 +63,8 @@
  *
  *   Every call below therefore passes `useAsync: false`. The page was already
  *   fetched, through the guarded fetcher, by whoever calls this; extraction
- *   is a pure function of the HTML it was handed, or it is unavailable.
+ *   is a function of what it was handed — the HTML, the page URL (links are
+ *   resolved against it) and the mode — or it is unavailable.
  *
  * @module defuddle-extract
  */
@@ -119,7 +120,7 @@ export const CONVERSION_ERROR_LOG = 'Error converting HTML to Markdown:';
 /**
  * THE LIBRARY TALKS ON THE CONSOLE, AND WHAT IT SAYS IS PAGE TEXT. In the
  * failed-conversion path it calls console.log with the first 1000 characters
- * of the page; on a malformed JSON-LD block it calls console.error with the
+ * of the article HTML it was converting; on a malformed JSON-LD block it calls console.error with the
  * block. Stdout is the MCP channel — one stray line desynchronises the
  * framing, with attacker-chosen bytes in it — and stderr is a log file, which
  * is not where a fetched page belongs either.
@@ -151,7 +152,8 @@ export const CONVERSION_ERROR_LOG = 'Error converting HTML to Markdown:';
  * WHAT THIS COVERS, exactly: a call of one of the nine methods listed below,
  * made through the global `console` object from inside a library call (the
  * other console methods that print — `assert`, `group`, `count`, `time` —
- * go through one of the nine). Not covered: `process.stdout.write`; the
+ * go through one of the nine). Not covered: `process.stdout.write` and
+ * `process.stderr.write` called directly; the
  * WARNINGS some console methods raise through `process.emitWarning`, which
  * carry the label they were given to stderr (`timeEnd`, `timeLog` or
  * `countReset` on an unknown label, `time` on a duplicate one — ninth round;
@@ -171,7 +173,7 @@ export const CONVERSION_ERROR_LOG = 'Error converting HTML to Markdown:';
  * put it on, it stays there, and it passes through to the old `console.log`
  * (seventh round, reproduced). That is what the host's assignment asked for.
  *
- * More rules, each one a defect found by a review round (fourth to ninth):
+ * More rules, each one a defect found by a review round (fourth to thirteenth):
  *
  *   - A store is switched off when its call settles. Work the call left behind
  *     (a promise continuation, a timer) still carries the store; without the
@@ -188,7 +190,22 @@ export const CONVERSION_ERROR_LOG = 'Error converting HTML to Markdown:';
  *   - Every call wraps, at its start, every method that holds a function,
  *     overlapping calls included, and the layers are taken off newest first
  *     when the last call in flight ends. A method that cannot be wrapped fails
- *     the extraction (see `installConsoleWrappers`).
+ *     the extraction (see `installConsoleWrappers`). Two limits of "when the
+ *     last call ends" (tenth round, both reproduced). A library call that
+ *     NEVER settles keeps every later call's layers recorded: one more per
+ *     method that holds a function, per LIBRARY PASS — nine for an ordinary
+ *     extraction on a stock console (9, 99, 909 and 9009 entries after 0, 10,
+ *     100 and 1000 later calls), eighteen for a Markdown extraction that has
+ *     to compare (two passes), eight when the host removed one method
+ *     (eleventh round), and six for an attempt REFUSED at `warn` on a stock
+ *     console: the methods before it in the list were wrapped (five if one of
+ *     them is missing) and that attempt ran no library pass — an earlier pass
+ *     of the same extraction may have run (twelfth and thirteenth rounds) — and
+ *     the console stays wrapped, passing through, until
+ *     the process ends. And a console SETTER that starts an extraction of its
+ *     own while the layers are being taken off can leave wrappers on the
+ *     methods the loop had not reached yet (it goes newest first: a setter on
+ *     `dir` left `log`, `info` and `debug` wrapped); they pass through.
  *   - The count line is written from OUTSIDE every store (a helper call nested
  *     in another one would otherwise have its report dropped by the outer
  *     one), and a logger that throws there cannot turn a successful extraction
@@ -256,7 +273,9 @@ function wrapperFor(name, displaced) {
  * only once it is in place.
  *
  * Consequences, stated: while a method stays unwrappable EVERY extraction
- * answers `extractor-error` — a console frozen for good
+ * that gets past the empty-input check and the library load answers
+ * `extractor-error`, without the library being called (an empty input still
+ * answers `empty-input`, a missing library `library-unavailable`) — a console frozen for good
  * (`node --frozen-intrinsics`), or a method that was made read-only during an
  * earlier call (see the restore loop). And the check is one read after one
  * write: an accessor that answers differently from one read to the next can
@@ -311,13 +330,35 @@ function installConsoleWrappers() {
  *
  * A promise, an async logger, a thenable of any make that `await` accepts, a
  * value that never settles (the async function then stays suspended; nothing
- * holds it). Like any `await`, this RUNS a lazy thenable.
+ * holds it). Like any `await`, this RUNS a lazy thenable, and the part of
+ * `await` that is synchronous — reading the value's `constructor` and `then` —
+ * runs before the extraction returns: a getter that takes 400 ms delays it by
+ * 400 ms (tenth round, measured). So does the BODY of a thenable's `then`: it
+ * is called in a microtask that runs before the extraction's own continuation
+ * (twelfth round, 400 ms again). What the logger's promise does after that is
+ * not waited for.
  *
- * NOT covered, because `await` does not survive them either: a rejected
- * promise that the resolution cannot attach to — behind a plain Proxy,
- * carried by a subclass whose own `then` throws, or handed back by a `then`
- * as its RETURN value (which the language ignores). A logger that makes such
- * a value has to handle its own rejection.
+ * NOT covered, because `await` does not survive it either — stated as a RULE,
+ * since a list of makes was incomplete (tenth round: seven more shapes, all
+ * ending the process under a plain `await` too): A REJECTED PROMISE, OR AN
+ * ERROR THROWN LATER, THAT THE `await` NEVER GETS TO HOLD. What `await` does
+ * hold is discarded: the value itself when it can attach to it, and whatever
+ * reading `constructor` or `then`, or calling `then`, throws on the spot (a
+ * `then` that throws, a `then` getter that throws, a `constructor` getter
+ * that throws on a FULFILLED promise all survive — twelfth round, 3 of 3).
+ * Examples of what it does not hold, not a census, each one measured to end
+ * the process under a plain `await` and here alike: a rejected promise the
+ * logger wrapped in a plain Proxy; a rejected promise whose `constructor`
+ * getter throws; a `then` that makes a rejection and drops it, hands one back
+ * as its RETURN value (which the language ignores), or throws later from a
+ * timer. A logger that makes such a value has to handle its own rejection.
+ *
+ * NOT an example, although a tenth-round version of this comment listed it: a
+ * rejected promise of this realm that merely carries an own `then` — not
+ * callable, throwing, or ignoring its handlers. `await` does not consult the
+ * `then` of a native promise whose `constructor` is the realm's `Promise`, so
+ * such a value survives both (eleventh round: 3 of 3 survived). The same
+ * object with a foreign `constructor` is consulted, and does not.
  */
 function consumeRejection(value) {
   (async () => { try { await value; } catch { /* discarded: that is the point */ } })();
@@ -416,25 +457,41 @@ async function isFailedConversion(content, conversionErrorLogged, extractAsHtml)
 }
 
 // Cache the resolved `Defuddle` function across calls. Hit on call 2+.
-let _cachedDefuddle = null;
-let _cachedDefuddleError = null;
+// A FAILED load is remembered too, for the life of the process: a library
+// that could not be imported once is not tried again.
+//
+// ONE LOAD, kept as its promise, whatever its outcome. Two variables — the
+// function, and the error — were kept before, and two cases slipped between
+// them (nineteenth round, both reproduced): a failure whose thrown value is
+// falsy (`throw null`) was not remembered, so the next call tried again and
+// could succeed; and two first calls that overlapped each started a load of
+// their own and could get different answers. With one promise every caller,
+// first or later, overlapping or not, gets the same outcome.
+let _defuddleLoad = null;
 
-async function loadDefuddle() {
-  if (_cachedDefuddle) return _cachedDefuddle;
-  if (_cachedDefuddleError) throw _cachedDefuddleError;
-  try {
+//
+// The promise is STORED BEFORE the import starts (the import runs in a
+// reaction of an already-settled promise, one microtask later). Started in
+// the same expression that stores it, the import could run code — a
+// synchronous module-resolution hook — that called this helper again while
+// the variable was still empty: a second load began, and that inner caller
+// could get the library when everyone else got "unavailable" (twenty-first
+// round, reproduced: 2 loads, answers differing).
+function loadDefuddle() {
+  _defuddleLoad ??= Promise.resolve().then(async () => {
     const mod = await import('defuddle/node');
-    _cachedDefuddle = mod.Defuddle;
-    if (typeof _cachedDefuddle !== 'function') {
+    if (typeof mod.Defuddle !== 'function') {
       // Defensive: defuddle changed its export shape upstream. Treat as
-      // load failure so we hit the usedFallback path.
+      // load failure so we hit the usedFallback path. Checked BEFORE the
+      // value is kept: kept first, a truthy export that is not a function
+      // was served from the cache on the next call, which then answered
+      // `extractor-error` instead of `library-unavailable` (seventeenth
+      // round).
       throw new Error('defuddle/node did not export a Defuddle function');
     }
-    return _cachedDefuddle;
-  } catch (e) {
-    _cachedDefuddleError = e;
-    throw e;
-  }
+    return mod.Defuddle;
+  });
+  return _defuddleLoad;
 }
 
 /**
@@ -467,6 +524,18 @@ async function loadDefuddle() {
  *       `extractor-error`     defuddle threw, its Markdown conversion failed,
  *                             or a console method could not be wrapped.
  *     The caller then falls back to scanning the original HTML.
+ *
+ *   The promise REJECTS, instead of answering with a reason, when something
+ *   throws BEFORE the library is reached — everything up to the `try` below:
+ *   reading `opts` (`null`, a revoked Proxy, a property getter that throws —
+ *   tenth and eleventh rounds), and trimming the input (a host that replaced
+ *   `String.prototype.trim` with a function that throws). Callers in this
+ *   repository always pass a plain object. And AFTER the last line: the
+ *   language reads `then` on the object this function returns, so a host
+ *   that defined `Object.prototype.then` decides what the promise does — it
+ *   rejected, or never settled, on each of the six `return` statements below
+ *   (3 tried in the twelfth round, 6 of 6 in the thirteenth). Nothing between
+ *   the `try` and the return was seen to reject.
  */
 export async function extractMainContent(html, opts = {}) {
   const { url, markdown = false, _defuddleFn } = opts;
@@ -532,7 +601,7 @@ export async function extractMainContent(html, opts = {}) {
       usedFallback: false,
     };
   } catch {
-    // Defuddle is best-effort. Pathological HTML, JSDOM parse errors,
+    // Defuddle is best-effort. Pathological HTML, DOM parse errors,
     // CSS-too-complex, etc. should not break ingestion. Signal fallback.
     return { content: '', usedFallback: true, fallbackReason: 'extractor-error' };
   }

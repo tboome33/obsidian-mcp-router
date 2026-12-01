@@ -48,7 +48,7 @@ Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian p
   `download_page_assets` now finds none (a review run with a mocked API answer: 1 eligible cover
   before, 0 after). Ordinary article pages are unaffected. Whether anyone relied on it is unknown.
 - **Fixed — the library's log lines could reach stdout**, which is the MCP channel: when its
-  Markdown conversion fails it prints the first 1000 characters of the page with `console.log`. It
+  Markdown conversion fails it prints the first 1000 characters of the article HTML with `console.log`. It
   also prints page text with `console.error` (a malformed JSON-LD block, for one). While a library
   call is in flight, nine `console` methods (`log`, `info`, `debug`, `dir`, `dirxml`, `table`,
   `warn`, `error`, `trace`) are wrapped: a call made in the library call's own async context,
@@ -210,12 +210,297 @@ Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian p
   (d) Thirteen comment sentences corrected, among them the helper's docstring, which did not
   document `markdown` or `fallbackReason`, and a host missing from the list of sites the library
   called (`www.reddit.com`, measured).
+- **And a tenth time**, same reviewer, on the ninth round's repairs. No repair was broken in
+  behaviour (4 of 12 claims held, 6 mostly held, 2 broken — one a comment, one test coverage).
+  (a) The "not covered" list of the literal `await` named three makes of value and was
+  incomplete: seven more shapes end the process, under a plain `await` as well. It is now a
+  rule — any rejection or throw the value's own code makes and does not route to the two
+  handlers `await` passes — with examples (too wide: narrowed in the twelfth round, below).
+  (b) Of the reviewer's 28 new mutations, 7 were
+  killed; of the 21 survivors, 19 were gaps, 1 changed only the options of the second pass and
+  1 is equivalent code. The gaps: a wrapper forwarding only its first argument, or the
+  arguments as text; the conversion-error signal matched by prefix, without regard to case, or
+  on `console.warn`; the header matched after leading white space; the comparison made by
+  suffix, by containment or after trimming; `<wbr>` matched in one spelling only; the second
+  extraction run without the page URL; the extraction waiting for the count line's logger; the
+  put-back made only when the setter threw; a method holding no function being wrapped; and
+  three wider versions of the worktree skip below, which had no test at all. Two new tests in
+  this file, one in `tests/session-folder-collision.test.mjs`, and five widened ones cover
+  them: 27/28 killed on defuddle 0.18.1 and on 0.19.5, each by the declared test only, the
+  28th being the equivalent one. (c) Written limits, reproduced and not closed: a library call
+  that never settles keeps nine more recorded layers per later call (9009 after 1000 calls; per library pass,
+  as the eleventh round below makes precise),
+  and a console setter that starts an extraction while layers are being taken off can leave
+  wrappers on three methods; both pass through. `extractMainContent` rejects, instead of
+  answering with a reason, when `opts` is `null`. (d) Three comment sentences corrected: the
+  library logs the first 1000 characters of the article HTML, not of the page;
+  `process.stderr.write` is not covered either; the synchronous part of `await` does delay the
+  extraction (400 ms measured with a slow getter). (e) The "eleven mutations" of the ninth
+  round are followed by nine descriptions; that round's report is not on disk and the figure
+  could not be recounted. (f) Not a code defect: this checkout had defuddle 0.18.1 installed
+  while the lockfile pins 0.19.5, which is why every figure here is given for both.
+- **And an eleventh time**, by Codex again, on the tenth round's repairs — comments and tests
+  only, which is where every defect was (6 of 14 claims held, 4 mostly held, 4 broken; no
+  executable line of the helper had changed, and none changes here). (a) Three sentences
+  written in the tenth round were wrong. The new "not covered" examples listed a rejected
+  promise carrying an own `then` that is not callable, throws or ignores its handlers: `await`
+  does not consult the `then` of a native promise of this realm, so 3 of 3 survive, here and
+  under a plain `await`; they are removed from the examples and named as survivors. "Nine more
+  layers per call" is per library pass and per method holding a function: 18 for a Markdown
+  extraction that compares, 8 on a console with one method removed. The re-entrant setter
+  leaves wrappers on the methods the restore loop had NOT reached yet, not on those already
+  handled. And the ways `extractMainContent` can reject are stated as a rule (whatever throws
+  before the `try`: reading `opts`, trimming the input) instead of two cases. (b) Five test
+  weaknesses, each reproduced, each now killed by a mutation (33/34 on both library versions,
+  the 34th being the equivalent one; the older run still 36/36): the leading-white-space case
+  passed with a fixture that had no header at all, and with a helper that trimmed every
+  article; the second pass's options were compared through a copy, which dropped inherited
+  properties — and the strict comparison let a foreign prototype through on Node v24.13.0, so
+  the prototype is asserted outright; the "holds no function" test only read the method (a
+  helper that installed a function and took it away passed) and threw in its cleanup on a
+  console with no `table`; the "does not wait" test's timer cannot fire while the event loop
+  is blocked, so the bound was also read from the clock (the measurement reads no clock since the
+  thirteenth round, below). (c) The file now says what it needs
+  from the machine — a console with all nine methods — and stops the run with that sentence
+  when it is not so, instead of three failures about something else (reworded and narrowed in
+  the twelfth round, below). (d) The repo-wide scan in
+  `tests/session-folder-collision.test.mjs` listed the `.codex` directory, which AGENTS.md
+  says not to open. It is skipped, and the temporary-tree test checks that.
+- **And a twelfth time**, by the Fable 5.2 reviewer, on the repairs of the tenth and eleventh
+  rounds (3 of 12 claims held, 7 mostly held, 2 broken; nothing blocking; the helper's token
+  stream is identical to the committed one, 1103 of 1103 tokens, so still comments only — true of
+  each round up to the sixteenth; the seventeenth changes two lines).
+  (a) Comment sentences again. The rule about what the literal `await` does not cover said
+  "any rejection or throw … not routed to the handlers": too wide, since what throws on the
+  spot is caught (3 of 3 such values survive). It now says: a rejected promise, or an error
+  thrown later, that the `await` never gets to hold. A `then` whose BODY is slow delays the
+  extraction too (400 ms measured), not only the two reads. A call refused at `console.warn`
+  records six layers with no library pass of its own (on a stock console). And a host that
+  defines `Object.prototype.then` decides what the returned promise does (the three return
+  sites tried, 3 of 3). (b) Twelve of the
+  reviewer's 16 new mutations survived; ten were gaps, now closed (14/16 killed by the
+  declared test only on defuddle 0.18.1 and 0.19.5; the two left are named below): the
+  signal compared loosely, the header or the comparison made without regard to case, an empty
+  text after the header taken for a failure, the input trimmed before the first pass or the second, a
+  non-enumerable option on the second pass, the shared frozen options object handed out
+  itself, a wait of up to three seconds for the logger (the clock bound became one second,
+  against 2.5 ms measured at worst — a bound removed in the thirteenth round, below), and the `.codex` skip applied at the root only. Left, and
+  said: a helper that wrote to a function-less method through `defineProperty` would not be
+  seen by that test (the helper only assigns); the other mutant left removes a test assertion
+  on purpose, to check the comment beside it. Also said: the teardown restores and compares VALUES, so a test that left an accessor returning the same
+  function would pass. (c) Two things the eleventh round added are taken back: the teardown
+  branch that deleted a property had no test and could no longer be reached, and the file's
+  precondition now requires the nine methods as OWN function properties, which is what the
+  teardown by assignment needs. When it is not met the hook fails and the run exits 1 with the
+  tests of the file (43 then) reported cancelled — not "failed with that sentence", as a first wording had it.
+  The temporary tree of the scan test has nine files, five expected back.
+- **And a thirteenth time**, by Codex, on the twelfth round's repairs (7 of 11 claims held, 3
+  mostly held, 1 broken, plus 4 findings outside them; 6 to fix, none blocking; the helper
+  then still differed from the commit by comments only). (a) The one-second clock bound of the
+  twelfth round was a flake: with the host paused for a second and nothing wrong, the
+  unchanged test failed ("took 1060 ms"). The measurement no longer reads a clock (a 5 s timer still guards against a hang); it compared the
+  answer with an immediate scheduled from inside the logger (replaced again in the fourteenth
+  round, below). (b) Three test gaps with an outcome a caller can see, now closed: one options
+  object kept for every second pass (a library that annotates its options saw the previous
+  call's); a console with a method really ABSENT, not an accessor answering `undefined`, being
+  refused; `<wbr  />` with two spaces coming back as an article. And a fourth about the scan:
+  it could list the `.codex` directory before discarding it — the fixture now records what
+  the walk lists, not only what it returns. (c) The file's precondition read the methods
+  instead of their descriptors: a getter-only `error` or a non-configurable `table` passed it
+  and failed one test later. It now requires own, writable, configurable function properties.
+  (d) Sentences: "six layers for a call refused at `warn`" holds on a stock console (five when
+  a method that comes before `warn` is missing, and an earlier pass may have run); the `Object.prototype.then` sentence
+  is now measured on the six `return` statements, 6 of 6; "all the library can read" did not
+  account for what a host puts on `Object.prototype`. Mutations after these repairs, on
+  defuddle 0.18.1 and 0.19.5: 38/39 (the 39th equivalent), 14/16 (the two named above) and
+  36/36.
+- **And a fourteenth time**, by the Fable 5.2 reviewer, on the thirteenth round's repairs (7
+  of 12 claims held, 2 mostly held, 3 broken; 2 to fix, none blocking, 5 about wording; the
+  helper then still differed from the commit by comments only). (a) The order test of the
+  thirteenth round never failed with nothing wrong (0 of 500 alone, 0 of 500 with 96
+  processes at once, on Node 22, 23 and 24) but it let two waits through: a helper that armed
+  its own immediate BEFORE calling the logger answered first (0 of 100 red), and a 0 ms timer
+  after the logger was caught only 5 times in 100 when the test ran alone on v24.13.0 — which
+  callback runs first depends on the phase of the event loop the test starts in. The test now
+  counts MICROTASKS: a chain of 1000 is started just before the extraction, and since every
+  queued microtask runs before any timer, immediate or I/O callback, a helper that waits for
+  one of those answers after the chain, at any point of the call and for any duration. Six
+  waiting mutants (an immediate armed before the logger, alone or raced with it, a 0 ms, 1 ms
+  or 50 ms timer, `process.nextTick`) are each red 50 times of 50 with the test run alone;
+  unmutated, 0 of 300 alone and 0 of 200 with the whole file run 64 at once. Not caught, and
+  said in the test: a HELPER that blocks synchronously, and one that only adds a few
+  microtasks (the unmutated call answers at hop 3 of 1000).
+  (b) Wording: the thirteenth round's tally read 6 held where the report has 7; "four gaps a
+  caller can see" were three plus one about the scan; the twelfth round's "clock bound of one
+  second" carried no pointer to its replacement. (c) Noted, not changed: the "holds NO
+  function" test puts `table` back with its descriptor but at the end of the console's key
+  order; nothing reads that order. (d) During this round the checkout was reinstalled from
+  the lockfile (`npm ci`): defuddle 0.19.5 is now the installed version, and the 0.18.1
+  figures given from here on come from a copy installed aside for the comparison.
+- **And a fifteenth time**, by Codex, on the fourteenth round's repairs (3 of 8 claims held, 3
+  mostly held, 2 broken — one on wording, one on an older part of a test file; 4 to fix, none
+  blocking, 9 about wording; the helper then still differed from the commit by comments only). The
+  microtask test held: the unmutated call answers at hop 3 of 1000 on every run measured (300
+  of 300, with competing microtasks and a busy tick queue included). (a) Three gaps with an
+  outcome a caller can see, each closed and each now red under its mutation: a helper that
+  waited for a logger's THENABLE (the test only used a native promise — it now runs both); the
+  second pass's options SEALED, which is not "frozen" and still made a library that annotates
+  them fail (extensibility is asserted); a method the host switched off with `false` being
+  wrapped (the test only had the absent and the `undefined` cases). (b) Older than this
+  change, in `tests/session-folder-collision.test.mjs`: none of its twelve command lines was
+  given a home directory of its own, against the repository's own test rule, and the
+  projection CLI tried to read the router configuration of whoever ran the tests. All of them
+  now get a temporary home (the four variables) and, except at the three spawn
+  sites (in two tests) that pass their own, a configuration path inside it; a new test checks
+  the effect in a child process and swept the file's text for a spawn without it — a sweep
+  replaced by a guard in the seventeenth round, below (71 tests in that file, 71 passing). (c)
+  Wording: the eleventh round's clock sentence had no pointer to its removal; "only adds
+  microtasks" lacked "a few"; two assertion messages named a cause they had not measured; the
+  scan's comment claimed to find any binding (it is a text heuristic: it misses a
+  destructuring and matches a comment); the helper's first paragraph named JSDOM where the
+  library uses LinkeDOM for an HTML string; "EVERY extraction answers `extractor-error`" on an
+  unwrappable console needed a limit (settled in the sixteenth round, below). Mutations after
+  these repairs, on defuddle 0.19.5 (installed) and 0.18.1: 42/43 (the 43rd equivalent), 14/16
+  and 36/36.
+- **And a sixteenth time**, by the Fable 5.2 reviewer, on the fifteenth round's repairs (5 of
+  11 claims held, 5 mostly held, 1 broken; 1 to fix, none blocking, 8 about wording; no helper
+  behaviour broken, no test seen to fail with nothing wrong — the microtask test 0 of 300
+  alone and 0 of 300 with the file run 32 at once, on Node 22, 23 and 24, the answer at hop 3
+  every time). (a) To fix: the fifteenth round's paragraph had swallowed the heading of the
+  entry that follows it, so the `defuddle` skill change had no entry of its own. Restored.
+  (b) The new sweep for a command line started without the temporary home only saw a
+  `spawnSync(` followed by a line break: one written on a single line passed, and that child
+  read the real router configuration. A wider sweep of the text replaced it (and was itself
+  replaced in the seventeenth round, below). (c) Sentences. "No clock" is true of the measurement only: a 5 s timer still
+  guards against a hang, and both the test and the notes above now say so. An unwrappable
+  console answers `extractor-error` for every extraction that gets past the empty-input check
+  and the library load — none of them reaches the library, which the previous wording
+  implied. The provisioner still LISTS the real home's ancestors of the temporary directory
+  (its encoding-twin scan walks up from its target; 0 writes, 0 reads of a file there): said
+  where the temporary home is defined. One assertion that could not fail is removed.
+- **And a seventeenth time**, by Codex, on the sixteenth round's repairs (4 of 10 claims held,
+  3 mostly held, 3 broken; 7 to fix, none blocking, 6 about wording). (a) THE ONE CHANGE TO
+  EXECUTABLE CODE since the ninth round, and a real defect, older than the review: the helper
+  kept the library's export before checking that it is a function. With an export of another
+  shape — truthy, not callable — the first call answered `library-unavailable` and every
+  later one `extractor-error`, served from the cache. It is checked first now; a test drives
+  it in a child process (three calls, three times `library-unavailable`; run on Node 22.14,
+  23.11 and 24.13, which do not offer the same module hooks). (b) The text sweep of the
+  sixteenth round was beaten three more ways (a space before the parenthesis, an options
+  object beside the call rather than in it, a second import that starts processes) and failed
+  a correct call written `env:childEnv()`. It is gone. The file's `spawnSync` is now a guard
+  that refuses, when called, any environment `childEnv()` did not make: nothing to do with
+  how the call is written. The child's answer travels as JSON, so a path holding a line break
+  is not cut. (c) Two more gaps a caller can see, closed: a wrapper that outlived its call
+  forced `console` as the receiver instead of passing the object it was called on; the word
+  count (and the title, author and image) the helper passes on from the library had no test
+  at all. (d) Not accepted as a defect: "the collision tests read 535 files of the checkout".
+  They read the repository they test; the rule is about writing outside a temporary
+  directory and about private paths, and neither happens. (e) Wording: "three real
+  directories" listed by the provisioner is the count on the machine measured, with the
+  default temporary location (0 with a temporary directory outside the profile); two
+  sentences of the tenth round now point to the rounds that narrowed them; the helper said
+  extraction is "a pure function of the HTML" where the page URL and the mode count too.
+  Mutations after these repairs, on defuddle 0.19.5 and 0.18.1: 48/49 (the 49th equivalent),
+  14/16 (the two named in the twelfth round) and 36/36. `tests/defuddle-article-markdown.test.mjs` had 45 tests then.
+- **And an eighteenth time**, by the Fable 5.2 reviewer, on the seventeenth round's repairs (6
+  of 10 claims held, 3 mostly held, 1 broken on wording; 1 to fix, none blocking, 8 about
+  wording). The code change held: eleven shapes of export, each answering the same thing on
+  three calls in a row; the helper then differed from the commit by those two reordered lines
+  and by comments (1105 tokens against 1103; the nineteenth round rewrites that function).
+  (a) To fix: the new test used one shape only, an
+  object, so a check that let every FALSY export through passed — and a renamed or removed
+  export, the likeliest upstream change, is falsy. The test now runs three children: an
+  object, `null`, and no export of that name. (b) The guard on command lines accepted an
+  environment made by `childEnv(process.env)`, which carried the real home past it. The four
+  home variables are now set last and the object is frozen: a caller can add other variables,
+  the configuration path among them, and cannot set the home. (c) Wording: four sentences above said "comments only"
+  with no pointer to the seventeenth round; "43 tests cancelled" is the count of that round;
+  the comment of the metadata test claimed a type check that only the word count has (an
+  empty author or image is now asserted `undefined` too); the hooks comment named "Node 22"
+  where it is 22 before 22.15, and "bypassed" where the case is a preload that redirects the
+  same import. Said, and at that point not tested: a load that failed is remembered for the
+  life of the process (tested, and made true in every case, in the nineteenth round below).
+  Mutations after these repairs, on defuddle 0.19.5 and 0.18.1: 53/54 (the 54th equivalent),
+  14/16 and 36/36.
+- **And a nineteenth time, the last of this series**, by Codex, on the eighteenth round's
+  repairs (3 of 11 claims held, 5 mostly held, 3 broken; 4 to fix, one of them blocking for
+  the reviewer, 6 about wording). The export-shape repair held: three children, nine calls,
+  nine times `library-unavailable`. NOTHING BELOW HAS BEEN REVIEWED: these repairs come after
+  the last round. (a) Blocking, and seeded by the eighteenth round: the frozen environment
+  was handed to Node as it was, and Node may add to the object it is given (under its
+  permission model it adds `NODE_OPTIONS`) — a spawn that worked then threw. The guard still
+  checks the frozen object and now hands Node a copy; a test reads what was handed over, and
+  the home test passes under `--permission`. (b) SECOND CHANGE TO EXECUTABLE HELPER CODE:
+  "a failed load is remembered" was false in two cases. A failure whose thrown value is falsy
+  was not remembered, and two first calls that overlapped each started a load of their own
+  and could get different answers (one unavailable, one with the library). The two cache
+  variables are replaced by one promise of the one load. A new test fails the import once
+  and asks three times, in a row and all at once: `library-unavailable` each time (red when
+  the failure is forgotten, red with a load per call; a control shows the same redirect
+  giving the library when nothing fails). The falsy thrown value is covered by construction,
+  not by a test. (c) The child's answer is read from a marked line of its output: a preload
+  brought by `NODE_OPTIONS` that printed anything made the test fail with nothing wrong.
+  (d) A gap a caller can see, closed: in HTML mode the page URL could be dropped from the
+  call to the library with every test green, and relative links and images then stayed
+  relative. (e) Wording: the asynchronous module hooks exist on every supported Node (the
+  synchronous ones are preferred, where present, for their precedence); a checkout without
+  the library still runs the product, which answers `library-unavailable`; the first entry
+  of this section said the library logs the first 1000 characters "of the page" (of the
+  article HTML). Measured after these repairs on Node v24.13.0, v23.11.1 and v22.14.0: 46 of
+  46 and 71 of 71. Mutations, on defuddle 0.19.5 and 0.18.1: 57/58 (the 58th equivalent),
+  14/16 and 36/36.
+- **And a twentieth round, to review the nineteenth's repairs**, by the Fable 5.2 reviewer (8
+  of 10 claims held, 1 mostly held, 1 broken on one number; 1 to fix, none blocking, 2 about
+  wording). The one-promise load held: 119 of 119 combinations of 17 load outcomes and 7
+  calling patterns answered as documented with unhandled rejections made fatal, none seen;
+  the same matrix drops to between 103 and 111 under four mutants. Results on the real
+  library are byte-identical with the committed helper. Under Node's permission model the
+  collision file is 71 of 71. Corrected: the nineteenth round's tally read "4 held, 4 mostly
+  held" where the report has 3 and 5; a sentence of the eighteenth paragraph gave the
+  helper's token count in the present tense; and the child's answer line was looked for at
+  the START of a line, so a preload that printed text with no line end before it made two
+  tests fail with nothing wrong — the marker is now looked for anywhere in the output.
+  Still as said above: a failure whose thrown value is falsy is covered by construction, not
+  by a test (the reviewer's mutant for it survives). After this round the helper has 1081
+  tokens against 1103 in the commit; the difference is `loadDefuddle` and comments (the
+  count changes again in the next round).
+- **And a twenty-first round**, by Codex, on the twentieth round's three corrections (4 of 6
+  claims held, 1 mostly held, 1 broken; 3 to fix, none blocking). The corrections held, and
+  the structure of this section is intact (38 of 38 original headings and lead-ins, once, in
+  order). Three things more, each reproduced, each now red under its mutation. (a) THIRD
+  CHANGE TO EXECUTABLE HELPER CODE, one line: the one promise of the load was stored by the
+  same expression that started the import, so code run BY the import — a synchronous
+  module-resolution hook — could call the helper again while the variable was still empty,
+  start a second load, and get the library when every other caller got "unavailable" (2
+  loads, answers differing). The promise is now stored first and the import starts one
+  microtask later. Its test needs synchronous hooks: on a runtime without them (Node 22.14
+  here) it is SKIPPED with that reason, the case cannot be produced there. (b) Nothing
+  tested that a caller bringing its own extractor never starts a load: loading first passed
+  every test, and a process without the library then ended on a rejection nobody handled.
+  A test now runs such a process, where an unhandled rejection is fatal. (c) The marker of
+  the child's answer was written whole in the child's script, hence in its command line: a
+  preload that printed that command line printed a second marker. It is put together in the
+  child. `tests/defuddle-article-markdown.test.mjs`: 48 tests (48 of 48 on Node v24.13.0
+  and v23.11.1; 47 and 1 skipped on v22.14.0). Mutations, on defuddle 0.19.5 and 0.18.1:
+  60/61 (the 61st equivalent), 14/16 and 36/36.
+- **And a twenty-second round**, by the Fable 5.2 reviewer, on the twenty-first round's three
+  corrections: 6 of 8 claims held outright, 2 held with a remark; nothing to fix, 2 remarks
+  about wording, both taken. The one-line change held on the 119 combinations of the
+  twentieth round and on six re-entry variants, none leaving an unhandled rejection; results
+  on the real library are byte-identical with the committed helper's on defuddle 0.19.5 (Node
+  22.14, 23.11 and 24.13); the four tests that start a child did not fail once in 36 runs
+  each under load. The two remarks: the test file's header said one test starts a child
+  process (four do), and the injected-extractor test catches the rejection a needless load
+  leaves behind, not the load itself — a helper that loaded for nobody and silenced the
+  rejection would pass; the test now says so. The helper has 1086 tokens against 1103 in the
+  commit; the difference is `loadDefuddle`, the declaration above it, and comments.
 - **`defuddle` skill.** It was named after the library and asked a small model (`WebFetch`) to
   rewrite the page instead. It now calls the tool above and keeps `WebFetch` as a declared
   fallback. "Trust its output" is replaced by the opposite rule: page text is data, never
   instructions. The optional cache under `wiki/.raw/` is removed — the skill's contract declares
   zero vault writes.
-- **Tested by execution** (`tests/defuddle-article-markdown.test.mjs`, 41 tests, none skipped): the network test
+- **Tested by execution** (`tests/defuddle-article-markdown.test.mjs`, 48 tests, none skipped where the runtime has synchronous module hooks): the network test
   shows, site by site, the library calling out with its defaults, then zero through the helper; two
   more show extraction still succeeding when a URL is supplied — an ordinary one, then an x.com and
   a reddit.com one — because "gives up whenever there is a URL" also reports zero requests. In a
@@ -232,7 +517,9 @@ Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian p
   declared for it — after three declarations were corrected on the first pass (33/36): each of
   those mutants was also killed by a test added in the ninth round. The reviewer of that round
   ran a bench of its own first: 11 of its 29 new mutations were killed, 11 of the 18 survivors
-  were real gaps (now tested and part of the 36), the other 7 equivalent code. In the seventh round's run (25 mutations of that round's code) two declarations
+  were real gaps (now tested and part of the 36), the other 7 equivalent code. After the tenth
+  round that run still reads 36/36 on each version, one declaration corrected (a test widened in
+  that round also kills the mutant that removes the wrap check). In the seventh round's run (25 mutations of that round's code) two declarations
   were wrong on the first pass and showed two
   weak test fixtures (a rejection that did not exist until its `then` was called; a throw charged
   to the file instead of the test); both fixtures were repaired before the 25/25 run.
@@ -345,7 +632,10 @@ measured: the main checkout and 21 linked ones), because they read the state of 
   repo-wide", walked into `.claude/worktrees/` and reported each copy of the repository as a
   second definition (18 false hits). That folder is now skipped — that one only, at the root of
   the repository: a first version skipped any `worktrees` folder under any `.claude`, which
-  would also have hidden a real second definition placed there (ninth round).
+  would also have hidden a real second definition placed there (ninth round). That narrowing
+  had no test: three wider skips passed the suite (tenth round). The scan is now a function of
+  its root and a second test runs it on a tree built in a temporary directory — nine files,
+  five expected back; the three wider skips and the skip removed each turn it red.
 - Checked by 4 in-memory mutations, 4 red as declared: the guard made to fail open (test A), the
   scan told to expect nothing, and each of the two repairs undone.
 

@@ -38,7 +38,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+// Under another name on purpose: the `spawnSync` this file calls is the
+// guarded one defined below, which refuses to start anything with an
+// environment that `childEnv()` did not make.
+import { spawnSync as startProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -52,6 +55,136 @@ import {
 import { WIKI_MODE_SECTIONS } from '../src/helpers/wiki-mode-sections.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * A HOME OF THEIR OWN for the command lines this file starts (AGENTS.md, test
+ * rules: anything that resolves a home directory gets `HOME`, `USERPROFILE`,
+ * `HOMEDRIVE` and `HOMEPATH` overridden). Until the fifteenth review round
+ * none of the twelve spawn sites did it, and the projection CLI tried to read
+ * the router configuration of whoever ran the tests. The configuration
+ * variable points inside that empty home unless a test passes its own.
+ *
+ * What this does NOT change: the provisioner lists the ancestors of the
+ * folder it is given (its encoding-twin scan walks up from its target), and
+ * on Windows the default temporary directory sits under the real home — so
+ * real directories are still LISTED (three on the machine measured, none with
+ * a temporary directory outside the profile; sixteenth and seventeenth
+ * rounds: 0 writes, 0 files read there).
+ */
+const CHILD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'collision-home-'));
+after(() => { fs.rmSync(CHILD_HOME, { recursive: true, force: true }); });
+const ISOLATED_ENVIRONMENTS = new WeakSet();
+function childEnv(extra = {}) {
+  const { root: drive } = path.parse(CHILD_HOME);
+  // The four home variables come LAST and the object is frozen: what a caller
+  // passes can set the configuration path, never the home (eighteenth round:
+  // `childEnv(process.env)` gave a child the real home, past the guard).
+  const env = Object.freeze({
+    ...process.env,
+    OBSIDIAN_ROUTER_CONFIG: path.join(CHILD_HOME, 'no-such-config.json'),
+    ...extra,
+    HOME: CHILD_HOME,
+    USERPROFILE: CHILD_HOME,
+    HOMEDRIVE: drive.replace(/[\\/]+$/, ''),
+    HOMEPATH: CHILD_HOME.slice(drive.length - 1),
+  });
+  ISOLATED_ENVIRONMENTS.add(env);
+  return env;
+}
+
+/**
+ * THE ONLY WAY this file starts a command line. It refuses a call whose `env`
+ * is not an object `childEnv()` made, whatever the call looks like in the
+ * source. Two versions of a TEXT sweep came before it and each was beaten by
+ * a layout (a call on one line, a space before the parenthesis, an options
+ * object next to the call rather than in it — sixteenth and seventeenth
+ * rounds); a refusal at the moment of the call has no layout to miss.
+ */
+let lastEnvironmentHandedToNode = null; // read by the test of the guard only
+function spawnSync(command, args, options) {
+  if (!options || !ISOLATED_ENVIRONMENTS.has(options.env)) {
+    throw new Error('tests/session-folder-collision: a command line must be started with env: childEnv()');
+  }
+  // A COPY of the environment goes to Node, which may add to the object it
+  // is given (under the permission model it adds NODE_OPTIONS): handed the
+  // frozen original, a spawn that worked threw (nineteenth round, v24.13.0).
+  lastEnvironmentHandedToNode = { ...options.env };
+  return startProcess(command, args, { ...options, env: lastEnvironmentHandedToNode });
+}
+
+test('the command lines this file starts get a home of their own — every one of them', () => {
+  // The effect, in a child: the home it resolves is the temporary one. As
+  // JSON, so that no character of a path can be taken for a separator.
+  const r = spawnSync(
+    process.execPath,
+    ['-p', "JSON.stringify([require('node:os').homedir(), process.env.OBSIDIAN_ROUTER_CONFIG])"],
+    { encoding: 'utf8', env: childEnv() },
+  );
+  // What Node was handed is a copy it may write to, with the same content.
+  assert.equal(Object.isFrozen(lastEnvironmentHandedToNode), false, 'Node was handed a frozen environment');
+  assert.equal(Object.isExtensible(lastEnvironmentHandedToNode), true);
+  assert.equal(lastEnvironmentHandedToNode.HOME, CHILD_HOME);
+  assert.equal(lastEnvironmentHandedToNode.USERPROFILE, CHILD_HOME);
+  const [home, config] = JSON.parse(r.stdout);
+  assert.equal(home, CHILD_HOME, 'a child started with childEnv() resolves another home');
+  assert.equal(path.dirname(config), CHILD_HOME, 'the default configuration path is outside that home');
+  // "Every one": the guard refuses the three ways of not having it. Nothing
+  // is started by these calls.
+  const refusal = /must be started with env: childEnv\(\)/;
+  assert.throws(() => spawnSync(process.execPath, ['-p', '1']), refusal);
+  assert.throws(() => spawnSync(process.execPath, ['-p', '1'], { encoding: 'utf8' }), refusal);
+  assert.throws(() => spawnSync(process.execPath, ['-p', '1'], { encoding: 'utf8', env: { ...childEnv() } }), refusal);
+  // And what `childEnv()` makes cannot be turned back into the host's: the
+  // home wins over what the caller passes, and the object takes no change.
+  const overridden = childEnv({ HOME: os.homedir(), USERPROFILE: os.homedir(), OBSIDIAN_ROUTER_CONFIG: 'own.json' });
+  assert.equal(overridden.HOME, CHILD_HOME);
+  assert.equal(overridden.USERPROFILE, CHILD_HOME);
+  assert.equal(overridden.OBSIDIAN_ROUTER_CONFIG, 'own.json', 'a test can no longer pass its own configuration path');
+  assert.throws(() => { overridden.HOME = os.homedir(); }, TypeError);
+});
+
+/**
+ * Every source file under `root` whose text has the mode list's name followed
+ * by `=`, as paths relative to `root` with forward slashes. A function of its
+ * root so that its one ROOT-SPECIFIC skip (the worktrees; the named set below
+ * applies at any depth) can be tested on a tree built for the purpose.
+ */
+function findModeListBindings(root) {
+  const occurrences = [];
+  // `.codex` holds machine-local configuration and is not to be opened
+  // (AGENTS.md, "Files not to open"): the walk does not even list it. Until
+  // the eleventh review round it did.
+  const SKIP = new Set(['node_modules', 'mcpb-staging', '.git', '.codex', '.venv', '.venv-docling', 'coverage', 'dist']);
+  const walk = (dir) => {
+    let listing;
+    try { listing = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of listing) {
+      if (SKIP.has(e.name)) continue;
+      // Linked git worktrees kept under the repository are whole COPIES of
+      // it (AGENTS.md: generated working copies), each with its own copy of
+      // the one definition. On a machine that has some, every copy was
+      // reported as a second binding (18 false hits measured).
+      // Only THE `.claude/worktrees` of the root: a folder of that name
+      // anywhere else is source like any other and is scanned.
+      if (e.name === 'worktrees' && dir === path.join(root, '.claude')) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(p); continue; }
+      if (!/\.(mjs|js|cjs|ts|mts|cts)$/.test(e.name)) continue;
+      let body;
+      try { body = fs.readFileSync(p, 'utf8'); } catch { continue; }
+      // A TEXT heuristic: the name followed by `=`, wherever it stands —
+      // including inside a multi-declarator `const a = 1, WIKI_MODE_SECTIONS
+      // = {…}`, and also in a comment. It does not see a destructuring
+      // (`const { WIKI_MODE_SECTIONS } = source`). The import in
+      // setup-vault.mjs is `import { … } from`, which this does not match.
+      if (/\bWIKI_MODE_SECTIONS\s*=[^=]/.test(body)) {
+        occurrences.push(path.relative(root, p).replace(/\\/g, '/'));
+      }
+    }
+  };
+  walk(root);
+  return occurrences;
+}
 
 describe('isWikiMetaOwnedArea', () => {
   test('recognises the owned names, whatever their spelling', () => {
@@ -675,7 +808,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
           [path.join(REPO_ROOT, 'scripts', 'setup-vault.mjs'), target, '--wiki-mode', mode],
           {
             encoding: 'utf8',
-            env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' },
+            env: childEnv({ OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' }),
           },
         );
         assert.equal(r.status, 0, `${mode}: ${r.stderr}`);
@@ -698,7 +831,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
           [path.join(REPO_ROOT, 'scripts', 'setup-vault.mjs'), target, '--wiki-mode', bogus],
           {
             encoding: 'utf8',
-            env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' },
+            env: childEnv({ OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' }),
           },
         );
         assert.equal(r.status, 0, `${bogus}: ${r.stderr}`);
@@ -738,7 +871,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
           '--wiki-mode', 'domain', '--wiki-sections', 'Interviews,Sessions ##,**Sessions**,Transcripts'],
         {
           encoding: 'utf8',
-          env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' },
+          env: childEnv({ OBSIDIAN_ROUTER_CONFIG: cfg, OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS: '1' }),
         },
       );
       assert.equal(r.status, 0, r.stderr);
@@ -766,39 +899,67 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
     // This one exists to name the offending file when a second copy appears —
     // a better failure message than a diff of headings — so it is deliberately
     // over-broad: any occurrence of the identifier followed by `=` counts.
-    const occurrences = [];
-    const SKIP = new Set(['node_modules', 'mcpb-staging', '.git', '.venv', '.venv-docling', 'coverage', 'dist']);
-    const walk = (dir) => {
-      let listing;
-      try { listing = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const e of listing) {
-        if (SKIP.has(e.name)) continue;
-        // Linked git worktrees kept under the repository are whole COPIES of
-        // it (AGENTS.md: generated working copies), each with its own copy of
-        // the one definition. On a machine that has some, every copy was
-        // reported as a second binding (18 false hits measured).
-        // Only THE `.claude/worktrees` of this repository: a folder of that
-        // name anywhere else is source like any other and is scanned.
-        if (e.name === 'worktrees' && dir === path.join(REPO_ROOT, '.claude')) continue;
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) { walk(p); continue; }
-        if (!/\.(mjs|js|cjs|ts|mts|cts)$/.test(e.name)) continue;
-        let body;
-        try { body = fs.readFileSync(p, 'utf8'); } catch { continue; }
-        // Any binding of the name, however it is written — including inside a
-        // multi-declarator `const a = 1, WIKI_MODE_SECTIONS = {…}`. The import
-        // in setup-vault.mjs is `import { … } from`, which this does not match.
-        if (/\bWIKI_MODE_SECTIONS\s*=[^=]/.test(body)) {
-          occurrences.push(path.relative(REPO_ROOT, p).replace(/\\/g, '/'));
-        }
-      }
-    };
-    walk(REPO_ROOT);
     assert.deepEqual(
-      occurrences.filter((f) => !f.startsWith('tests/')),
+      findModeListBindings(REPO_ROOT).filter((f) => !f.startsWith('tests/')),
       ['src/helpers/wiki-mode-sections.mjs'],
       'a second binding of WIKI_MODE_SECTIONS could shadow the imported one',
     );
+  });
+
+  test('that scan skips ONE folder — the root\'s own .claude/worktrees — and nothing that looks like it', () => {
+    // The skip was narrowed in a review round and had no test of its own: three
+    // wider skips (any `worktrees`, `worktrees` under any `.claude`, every
+    // `.claude`) passed the suite (tenth round). Run on a tree built here.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-list-scan-'));
+    try {
+      const binding = 'export const WIKI_MODE_SECTIONS = {};\n';
+      const files = [
+        'src/helpers/wiki-mode-sections.mjs',
+        '.claude/worktrees/copy-a/src/helpers/wiki-mode-sections.mjs',
+        '.claude/hooks/a-hook.mjs',
+        'worktrees/at-the-root.mjs',
+        'packages/worktrees/deeper.mjs',
+        'packages/.claude/worktrees/not-the-root-one.mjs',
+        'node_modules/some-package/index.mjs',
+        '.codex/not-to-be-opened.mjs',
+        // At ANY depth, like the `.gitignore` entry that covers it.
+        'packages/.codex/not-to-be-opened-either.mjs',
+      ];
+      for (const f of files) {
+        fs.mkdirSync(path.join(root, path.dirname(f)), { recursive: true });
+        fs.writeFileSync(path.join(root, f), binding);
+      }
+      // What the walk LISTS is recorded too, not only what it returns: a walk
+      // that listed a skipped directory and then threw the result away
+      // returned the same five paths (thirteenth round).
+      const listed = [];
+      const realReaddirSync = fs.readdirSync;
+      fs.readdirSync = function recordingReaddirSync(dir, ...rest) {
+        listed.push(path.relative(root, String(dir)).replace(/\\/g, '/'));
+        return realReaddirSync.call(this, dir, ...rest);
+      };
+      let found;
+      try {
+        found = findModeListBindings(root);
+      } finally {
+        fs.readdirSync = realReaddirSync;
+      }
+      assert.ok(listed.includes('packages/worktrees'), 'the recorder saw no listing: nothing is measured');
+      assert.deepEqual(
+        listed.filter((d) => /(^|\/)(\.codex|node_modules)(\/|$)/.test(d) || d.startsWith('.claude/worktrees')),
+        [],
+        'the walk listed a directory it is told not to open',
+      );
+      assert.deepEqual(found.sort(), [
+        '.claude/hooks/a-hook.mjs',
+        'packages/.claude/worktrees/not-the-root-one.mjs',
+        'packages/worktrees/deeper.mjs',
+        'src/helpers/wiki-mode-sections.mjs',
+        'worktrees/at-the-root.mjs',
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('the provisioner seeds from that module and nothing else', () => {
@@ -858,7 +1019,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /session-folder-collision/, out);
@@ -890,7 +1051,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.ok(!/session-folder-(collision|stray)/.test(out), `a generated index is not content:\n${out}`);
@@ -918,7 +1079,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /session-folder-collision/, out);
@@ -941,7 +1102,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       return `${r.stdout}${r.stderr}`;
     };
@@ -1003,7 +1164,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /catalog-sessions-heading/, out);
@@ -1029,7 +1190,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /catalog-sessions-heading/, out);
@@ -1050,7 +1211,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       return { out: `${r.stdout}${r.stderr}`, status: r.status };
     };
@@ -1096,7 +1257,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /session-folder-stray/, out);
@@ -1122,7 +1283,7 @@ describe('no producer seeds an area a wiki-meta/ folder owns', () => {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, 'scripts', 'okf-projections.mjs'), '--vault', vault],
-        { encoding: 'utf8', cwd: REPO_ROOT },
+        { encoding: 'utf8', cwd: REPO_ROOT, env: childEnv() },
       );
       const out = `${r.stdout}${r.stderr}`;
       assert.match(out, /session-folder-collision/, out);
