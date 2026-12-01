@@ -1424,7 +1424,70 @@ export function withoutRefusal(config, cwd, vault) {
  * @param {{ vault: string, also?: string[], locked?: boolean, confirmedVia?: string, confirmedAt?: string }} binding
  * @returns {object} a new config
  */
-export function withBinding(config, cwd, binding) {
+/** A binding write refused because it would add a vault under a "never" search scope. */
+export const NEVER_MEMBERSHIP_CODE = 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL';
+
+/**
+ * UNDER A "NEVER" SEARCH SCOPE, NO WRITER ADDS A VAULT TO THE BINDING unless
+ * its caller says the user's own click asked for it (Roland, 2026-11-22;
+ * Codex, review rounds 10 and 11). "Never" refuses searches of vaults outside
+ * the binding, so a binding that GAINS a vault — another primary, a new
+ * secondary — opens it to search by another door. The rule lives HERE, in the
+ * one function every binding writer goes through (confirm_workspace_binding,
+ * lock_vault --persist, the setup CLI's link and attach that provision_vault
+ * drives, the load-time migration, the tier setters), so a writer added
+ * tomorrow is held without knowing about it. Only confirm_workspace_binding
+ * passes `allowGrowUnderNever`, and only on the vault panel's mark.
+ *
+ * Read from what is stored: the entry's own scope (an unreadable value reads
+ * "never"), else the inherited one (a worktree whose main checkout says
+ * "never"). The current vaults are the readable binding's; for an entry too
+ * damaged to read, the names it spells — so repairing it with its own vaults
+ * stays possible. Removing vaults, or re-passing the same ones, is never held.
+ */
+function assertNeverMembershipHeld(storedRaw, current, normalized) {
+  if (!storedRaw || typeof storedRaw !== 'object' || Array.isArray(storedRaw)) return;
+  if (normalizeSearchScope(storedRaw.searchScope).searchScope !== 'never') return;
+  const known = new Set(current ? boundVaults(current) : [
+    ...(typeof storedRaw.vault === 'string' ? [storedRaw.vault] : []),
+    ...(Array.isArray(storedRaw.also) ? storedRaw.also.filter((n) => typeof n === 'string') : []),
+  ]);
+  const added = boundVaults(normalized).filter((n) => !known.has(n));
+  if (!added.length) return;
+  const shown = added.slice(0, 8).map((n) => `"${String(n).slice(0, 80)}"`).join(', ')
+    + (added.length > 8 ? ` and ${added.length - 8} more` : '');
+  const err = new Error(
+    `This workspace's search scope is "never" (never search vaults outside the binding), and this would bind `
+    + `${shown} — opening it to search. THE BINDING WAS NOT CHANGED. Adding a vault here is the user's click in the vault `
+    + 'panel; or the user first chooses another search scope there. Removing vaults needs neither.',
+  );
+  err.code = NEVER_MEMBERSHIP_CODE;
+  throw err;
+}
+
+/**
+ * The search scope stored for this workspace, as `withBinding` reads it for
+ * its rule: the own entry's (unreadable → "never"), else the inherited one,
+ * else null (no binding). For a writer that must refuse BEFORE doing anything
+ * else — provision_vault creates a vault before it binds it.
+ */
+export function storedSearchScope(config, cwd) {
+  const base = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
+  const own = rawBindingEntry(base, cwd);
+  if (own !== undefined) {
+    return own && typeof own === 'object' && !Array.isArray(own)
+      ? (normalizeSearchScope(own.searchScope).searchScope || 'ask')
+      : null;
+  }
+  const inherited = inheritedBindingSource(base, cwd);
+  if (!inherited) return null;
+  const raw = inherited.raw;
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (normalizeSearchScope(raw.searchScope).searchScope || 'ask')
+    : null;
+}
+
+export function withBinding(config, cwd, binding, { allowGrowUnderNever = false } = {}) {
   const key = canonicalWorkspaceKey(cwd);
   const normalized = normalizeBinding(binding);
   if (!key || !normalized) return config;
@@ -1468,6 +1531,16 @@ export function withBinding(config, cwd, binding) {
       ...(mainBinding.primaryTier ? { primaryTier: mainBinding.primaryTier } : {}),
       ...(Array.isArray(mainBinding.alsoPaused) && mainBinding.alsoPaused.length ? { alsoPaused: mainBinding.alsoPaused } : {}),
     };
+  }
+  // The inherited reading's scope travels in its opaque fields (`searchScope`
+  // is not in KNOWN below), so `storedRaw` carries it for a worktree too.
+  // ONE RESOLUTION FOR BOTH QUESTIONS: the scope and the current members come
+  // from the same reading — the own entry, or the inherited source resolved
+  // once above — never from a second lookup that a re-registered worktree
+  // could answer differently (Codex, review round 12).
+  if (!allowGrowUnderNever) {
+    const current = ownRaw !== undefined ? readBinding(base, cwd) : (inheritedSource ? inheritedSource.binding : null);
+    assertNeverMembershipHeld(storedRaw, current, normalized);
   }
   for (const storedKey of Object.keys(all)) {
     if (canonicalWorkspaceKey(storedKey) === key) delete all[storedKey];

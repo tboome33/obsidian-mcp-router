@@ -82,6 +82,7 @@ import {
   migrationDecision,
   withMigrationState,
   withBinding,
+  NEVER_MEMBERSHIP_CODE,
   updateConfigBindings,
   canonicalWorkspaceKey,
   readRefusals,
@@ -1333,14 +1334,13 @@ function importDotenvHintOnce(config, cfgPath, vaults) {
       // An INHERITED binding is never recorded as this worktree's decision:
       // the day the worktree stops inheriting, its own case is still open.
       if (!decision.import) return withMigrationState(cfg, { at, cwd, recordImported: decision.record && !inheritsHere(cfg) });
-      imported = {
-        vault: decision.vault,
-        at,
-        locked: decision.locked,
-        dotenvFile: (decision.locked ? lockFile : dotenvFile) || null,
-      };
-      return withMigrationState(
-        withBinding(cfg, cwd, {
+      // An import never widens a "never" search scope: withBinding refuses a
+      // vault added under it, and at LOAD that refusal must not stop the
+      // router — the import is skipped and its window left open, so the
+      // user's own choice, made later, decides.
+      let boundCfg;
+      try {
+        boundCfg = withBinding(cfg, cwd, {
           vault: decision.vault,
           also: [],
           // A LOCK THE WORKSPACE FILE CARRIED COMES ACROSS. Dropping it turned
@@ -1351,7 +1351,19 @@ function importDotenvHintOnce(config, cfgPath, vaults) {
           // later the human reading this config must be able to tell a
           // confirmation they gave from one the router inferred from a file.
           confirmedVia: 'migration',
-        }),
+        });
+      } catch (err) {
+        if (err?.code === NEVER_MEMBERSHIP_CODE) return withMigrationState(cfg, { at, cwd, recordImported: false });
+        throw err;
+      }
+      imported = {
+        vault: decision.vault,
+        at,
+        locked: decision.locked,
+        dotenvFile: (decision.locked ? lockFile : dotenvFile) || null,
+      };
+      return withMigrationState(
+        boundCfg,
         { at, cwd, recordImported: true },
       );
     });

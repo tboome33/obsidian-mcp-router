@@ -213,6 +213,52 @@ vault as "not verified". The tool descriptions presented `"*"` as an ordinary op
   scope. The `INVESTIGATION_REFLEX` nudge says what the chosen scope allows. **In Claude Code's auto
   mode, the panel needs one more permission rule**:
   `mcp__plugin_obsidian-router_router__set_search_scope_mode`.
+- **Loosening the search scope is the user's click, never the agent's** (Roland, 2026-11-22). Claude
+  Code does not tell the panel's call from the model's, so the permission rule above would also have
+  let the model move `ask` to `auto` and then search everywhere unasked. Two locks now: the router
+  refuses a change towards a looser mode (`never` → `ask` → `auto`) unless the call carries
+  `fromVaultPanel: true` (code `ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL`, category `permission`, nothing
+  written; an unreadable stored value counts as `never`); the vault panel mod refuses that mark to
+  the model — its `tool.call` hook hears the model's calls (under any server name, a hub's prefix
+  included), never the panel's own `$.mcp.call`. Tightening and an unchanged mode stay open to the
+  agent. The panel's check denies the call if it fails itself (the engine skips a hook that throws;
+  that branch is not exercised by a test); it matches the tool name as whatever follows its last `__`, and errs towards refusing: another
+  server's tool literally named `…__set_search_scope_mode` carrying a `fromVaultPanel` argument would
+  be refused too (accepted), while `reset_search_scope_mode` or `audit-set_search_scope_mode` is not — and a hub that
+  renames the router's tools is not recognised either (see "Not covered").
+  **Under `never`, the binding cannot be undone or widened by the agent** (found by the Codex
+  review; chosen by Roland). Without a binding `"*"` is free, so `confirm_workspace_binding({ clear:
+  true })` is refused while the stored scope reads `never` (an unreadable value included; code
+  `ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE`) — the user first chooses another scope in the panel, or, for
+  an entry too damaged to read, repairs it first in the config. And no binding writer adds a vault
+  (another primary, a new secondary) under `never`: the rule is inside `withBinding`, the one
+  function every writer goes through — `confirm_workspace_binding` (accepted proposals included),
+  `lock_vault --persist`, the setup CLI's link and attach, the load-time migration (which then
+  skips the import and leaves its window open; that branch is not exercised by a test). Code
+  `ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL`, category `permission`. Scope and current members are
+  read from one resolution (an inheriting worktree is not looked up twice). Only
+  `confirm_workspace_binding` may waive it, on the panel's mark: the panel's own binding clicks
+  carry it, and its hook refuses it to the model on this tool too; a test scans the source so that
+  no second writer passes the waiver. Removing vaults, or re-passing the same ones, is never held.
+  Where each writer stops: `confirm_workspace_binding` and the clear write nothing to the config
+  (an acceptance's preflight has already refreshed the session's refusals from the file by then — a
+  read, not a write); `lock_vault` with `persist` takes its in-memory lock back and writes no
+  `.env` hint; `provision_vault` with `bindToWorkspace` / `linkWorkspace` is refused BEFORE
+  anything is created — the panel's "Create and bind" included: the user first chooses another
+  scope, or creates the vault unbound. Under `never` it is refused whole, even to re-provision the
+  primary (the child binds its own slug or alias, which the preflight cannot match reliably); a
+  skeleton, never bound, is not asked; a config that exists but cannot be read is refused. The refusal never quotes the config (a parse error can quote a
+  key), and `linkWorkspace` is resolved to an absolute path at the door of
+  both `plan_vault` and `provision_vault`, so the preview, its seal, the preflight and the child
+  all name the same workspace (a Windows drive-relative `C:ws` resolved differently in each process). A pre-existing exposure is left as it was: when the setup child itself fails, up
+  to 800 characters of its stderr reach the refusal, and a config made malformed DURING a run can
+  have the parser quote a key there. Not closed: another session turning
+  the scope to `never` while the run is under way — the vault is then created, and its binding is
+  refused only if it adds a vault. The setup CLI run by hand (`--link-workspace`, attach)
+  reports the refusal as a config failure, after the vault it was asked to create exists.
+  Not covered: another MCP client without the panel whose agent forges the mark against the tool's
+  description; a proxy that renames the tool or nests its arguments; an agent with a shell that edits
+  the config file by hand.
 - **Known limits of the scope setting's helpers.** The `INVESTIGATION_REFLEX` nudge cannot see a
   lock taken at runtime with `lock_vault`, nor a binding whose primary is disabled (it may then
   speak of the host's default vault, of the current folder's own catalogue, or say nothing); the
@@ -243,10 +289,11 @@ vault as "not verified". The tool descriptions presented `"*"` as an ordinary op
   (`install_conventions`), once this version is installed.
 - Like reachability and the write tiers, this is hygiene against inadvertence, not access control:
   nothing can verify that the user really said yes.
-- Tests: `tests/search-scope.test.mjs` (new, 73 — the pure scope decision, the tool, and the real
+- Tests: `tests/search-scope.test.mjs` (new, 100 — the pure scope decision, the tool, and the real
   router against fake vaults that count every request, a vault registered as `*` and one as `@bound`
-  among them); `tests/wiki-query-first-nudge.test.mjs` and `tests/vault-panel.test.tsx` (157 as the
-  runner counts them) extended. The full suite: 8433/8448 pass, 13 skipped, 2 failing for this
+  among them); `tests/wiki-query-first-nudge.test.mjs` and `tests/vault-panel.test.tsx` (158 as the
+  runner counts them) extended. The locks against loosening: 37 more mutations (30 router,
+  7 panel), each killed as declared. The full suite: 8460/8475 pass, 13 skipped, 2 failing for this
   machine only (both read the 20 git worktrees open under `.claude/worktrees/`; one passes 12/12 on
   a copy without them). Mutations: 74, one rule at a time on a private copy (71 router, 3 panel),
   each killed as declared, every file restored by hash. Reviewed adversarially by Codex

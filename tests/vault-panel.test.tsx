@@ -96,6 +96,7 @@ test('the panel lists the binding and changes it through the router', async ($, 
     vault: 'main',
     also: ['docs', 'notes', 'extra'],
     open: false,
+    fromVaultPanel: true,
   })
 
   // The open-all is the one binding call that lets the router open the closed
@@ -104,6 +105,7 @@ test('the panel lists the binding and changes it through the router', async ($, 
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({
     vault: 'main',
     also: ['docs', 'notes'],
+    fromVaultPanel: true,
   })
 
   await ui.press({ key: 'remove-docs' })
@@ -111,6 +113,7 @@ test('the panel lists the binding and changes it through the router', async ($, 
     vault: 'main',
     also: ['notes'],
     open: false,
+    fromVaultPanel: true,
   })
   await ui.unmount()
 })
@@ -310,7 +313,7 @@ test('a click works from the binding as the router has it now, and never sends t
   state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, locked: true, also: ['notes'] } }
   await addVaults(ui, ['extra'])
   const sent = calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args
-  expect(sent).toEqual({ vault: 'main', also: ['notes', 'extra'], open: false })
+  expect(sent).toEqual({ vault: 'main', also: ['notes', 'extra'], open: false, fromVaultPanel: true })
   expect(sent && 'locked' in sent).toBe(false)
   await ui.unmount()
 })
@@ -335,6 +338,7 @@ test('a click is computed from the entry on file and sent with its digest', asyn
     also: ['notes', 'extra'],
     ifBindingDigest: 'd'.repeat(64), ifNoOtherSpellings: true,
     open: false,
+    fromVaultPanel: true,
   })
   await ui.unmount()
 })
@@ -372,6 +376,7 @@ test('a Principal pick is sent with the digest of the unbound entry', async ($, 
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({
     vault: 'notes',
     ifBindingDigest: 'e'.repeat(64), ifNoOtherSpellings: true,
+    fromVaultPanel: true,
   })
   await ui.unmount()
 })
@@ -660,7 +665,7 @@ test('a binding answer without `also` draws, and a click still sends a list', as
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : 0$/ })).toBeTruthy()
   await addVaults(ui, ['extra'])
-  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['extra'], open: false })
+  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['extra'], open: false, fromVaultPanel: true })
   await ui.unmount()
 })
 
@@ -926,14 +931,14 @@ test('a click starts from the entry the router last reported: no list_vaults bef
   const before = calls.length
   await addVaults(ui, ['extra'])
   expect(calls[before]?.tool).toBe('confirm_workspace_binding')
-  expect(calls[before]?.args).toEqual({ vault: 'main', also: ['notes', 'extra'], ifBindingDigest: 'd'.repeat(64), ifNoOtherSpellings: true, open: false })
+  expect(calls[before]?.args).toEqual({ vault: 'main', also: ['notes', 'extra'], ifBindingDigest: 'd'.repeat(64), ifNoOtherSpellings: true, open: false, fromVaultPanel: true })
 
   // Second click: computed from what the first write answered — still no read first.
   await openClosed(ui)
   const second = calls.length
   await ui.press({ key: 'remove-notes' })
   expect(calls[second]?.tool).toBe('confirm_workspace_binding')
-  expect(calls[second]?.args).toEqual({ vault: 'main', also: ['extra'], ifBindingDigest: 'e'.repeat(64), ifNoOtherSpellings: true, open: false })
+  expect(calls[second]?.args).toEqual({ vault: 'main', also: ['extra'], ifBindingDigest: 'e'.repeat(64), ifNoOtherSpellings: true, open: false, fromVaultPanel: true })
   await ui.unmount()
 })
 
@@ -951,7 +956,7 @@ test('a write refused as stale is rebuilt once from a fresh read and sent again'
     'list_vaults',
     'confirm_workspace_binding',
   ])
-  expect(calls[before + 2]?.args).toEqual({ vault: 'main', also: ['notes'], ifBindingDigest: 'f'.repeat(64), ifNoOtherSpellings: true, open: false })
+  expect(calls[before + 2]?.args).toEqual({ vault: 'main', also: ['notes'], ifBindingDigest: 'f'.repeat(64), ifNoOtherSpellings: true, open: false, fromVaultPanel: true })
   // It went through: no failure on screen.
   expect(await ui.find({ type: 'Text', text: /modifiée pendant l'envoi/ })).toBeFalsy()
   await ui.unmount()
@@ -1518,7 +1523,7 @@ test('"Ajouter un vault": the vaults to add at the left, the secondaries at the 
   expect((await wide.find({ key: 'pick-left-row-extra' }))?.props?.backgroundColor).toBe('diffAddedDimmed')
   expect((await wide.find({ type: 'Button', key: 'add-move-right' }))?.props?.variant).toBe('primary')
   await wide.press({ key: 'add-move-right' })
-  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['docs', 'notes', 'extra'], open: false })
+  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['docs', 'notes', 'extra'], open: false, fromVaultPanel: true })
   // ← takes the ticked secondaries out.
   await wide.press({ key: 'pick-right-docs' })
   await wide.press({ key: 'add-move-left' })
@@ -4490,7 +4495,7 @@ test('the Configuration tab sets the search scope: three choices, one per line, 
   expect((await ui.find({ type: 'Button', key: 'config-search-btn-never' }))?.props?.label).toMatch(/^○ Ne jamais autoriser de recherches dans des vaults non liés au workspace$/)
   // A press tells the router, and the list is drawn with the choice it recorded.
   await ui.press({ key: 'config-search-btn-never' })
-  expect(calls.find(c => c.tool === 'set_search_scope_mode')?.args).toEqual({ mode: 'never' })
+  expect(calls.find(c => c.tool === 'set_search_scope_mode')?.args).toEqual({ mode: 'never', fromVaultPanel: true })
   expect(await eventually(async () => /^◉/.test((await ui.find({ type: 'Button', key: 'config-search-btn-never' }))?.props?.label ?? ''))).toBe(true)
   // Pressing the choice in force asks nothing.
   const before = calls.filter(c => c.tool === 'set_search_scope_mode').length
@@ -4499,6 +4504,83 @@ test('the Configuration tab sets the search scope: three choices, one per line, 
   // would have landed within these ticks.
   for (let i = 0; i < 50; i += 1) await Promise.resolve()
   expect(calls.filter(c => c.tool === 'set_search_scope_mode').length).toBe(before)
+  await ui.unmount()
+})
+
+test("the model's call carrying the panel's mark is refused before the router; its tightening passes; the pane's own click is not stopped", async ($, on) => {
+  const list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, primaryMode: 'writable', searchScope: 'ask' } }
+  const calls = wire(on, {
+    list,
+    answers: {
+      audit_vault_conventions: () => ({ library: [], conventionsFile: 'CLAUDE.md', candidates: [], languages: null }),
+      set_search_scope_mode: (args: { mode: string }) => {
+        list.workspaceBinding.searchScope = args.mode
+
+        return { mode: args.mode, modeInForceHere: args.mode }
+      },
+    },
+  })
+  hooksScript(on, { enabled: [], global: [], runs: [] })
+  // What a call the guard lets past reaches: the tool itself.
+  const ran: string[] = []
+  on('tool.call', (_, e) => {
+    ran.push(e.tool)
+
+    return { result: 'ok' }
+  })
+  await begin($)
+  // The model forging the mark, under the plugin's name, a hand-declared
+  // router's, and another server name: each refused, nothing runs.
+  for (const tool of [
+    'mcp__plugin_obsidian-router_router__set_search_scope_mode',
+    'mcp__obsidian-router__set_search_scope_mode',
+    'mcp__my_router__set_search_scope_mode',
+  ]) {
+    const out = await $.tool.call({ tool, mode: 'auto', fromVaultPanel: true }).then(
+      r => JSON.stringify(r),
+      err => String(err instanceof Error ? err.message : err),
+    )
+    expect(out).toMatch(/vault panel's own mark/)
+  }
+  // Even a false mark: the key is the panel's alone.
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__set_search_scope_mode', mode: 'auto', fromVaultPanel: false }).catch(() => undefined)
+  // The binding tool takes the mark too (a vault added under "never"): the
+  // model's call carrying it is refused, under any server name.
+  for (const tool of ['mcp__plugin_obsidian-router_router__confirm_workspace_binding', 'mcp__my_router__confirm_workspace_binding']) {
+    const out = await $.tool.call({ tool, vault: 'main', also: ['extra'], fromVaultPanel: true }).then(
+      r => JSON.stringify(r),
+      err => String(err instanceof Error ? err.message : err),
+    )
+    expect(out).toMatch(/vault panel's own mark/)
+  }
+  expect(ran).toEqual([])
+  // Another server's tool whose name merely ENDS like ours is not ours.
+  await $.tool.call({ tool: 'mcp__other__reset_search_scope_mode', fromVaultPanel: true })
+  await $.tool.call({ tool: 'mcp__other__audit_set_search_scope_mode', fromVaultPanel: true })
+  await $.tool.call({ tool: 'mcp__other__audit-set_search_scope_mode', fromVaultPanel: true })
+  expect(ran).toEqual(['mcp__other__reset_search_scope_mode', 'mcp__other__audit_set_search_scope_mode', 'mcp__other__audit-set_search_scope_mode'])
+  ran.length = 0
+  // A guard errs towards refusing: a server name ending in `_` is held, and so
+  // is a tool literally ending in `__set_search_scope_mode` (accepted).
+  for (const tool of ['mcp__my_router___set_search_scope_mode', 'mcp__other__audit__set_search_scope_mode']) {
+    const out = await $.tool.call({ tool, fromVaultPanel: true }).then(r => JSON.stringify(r), err => String(err instanceof Error ? err.message : err))
+    expect(out).toMatch(/vault panel's own mark/)
+  }
+  expect(ran).toEqual([])
+  ran.length = 0
+  // The model binding without the mark passes on to the router.
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__confirm_workspace_binding', vault: 'main', also: [] })
+  expect(ran).toEqual(['mcp__plugin_obsidian-router_router__confirm_workspace_binding'])
+  ran.length = 0
+  // The model tightening carries no mark and passes.
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__set_search_scope_mode', mode: 'never' })
+  expect(ran).toEqual(['mcp__plugin_obsidian-router_router__set_search_scope_mode'])
+  // The pane's own click still reaches the router, mark and all.
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await ui.press({ key: 'config-search-btn-auto' })
+  expect(await eventually(async () => calls.some(c => c.tool === 'set_search_scope_mode'))).toBe(true)
+  expect(calls.find(c => c.tool === 'set_search_scope_mode')?.args).toEqual({ mode: 'auto', fromVaultPanel: true })
   await ui.unmount()
 })
 
