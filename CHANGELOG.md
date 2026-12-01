@@ -639,6 +639,15 @@ measured: the main checkout and 21 linked ones), because they read the state of 
 - Checked by 4 in-memory mutations, 4 red as declared: the guard made to fail open (test A), the
   scan told to expect nothing, and each of the two repairs undone.
 
+### Tests
+
+- `tests/redact-secrets.test.mjs`: the "cost stays proportional to the text" cases no longer hold
+  each 400 KB masking to a fixed 2000 ms cap, which failed a correct build on an overloaded CI
+  runner (2783 ms; 556 ms is usual). Each case now times the full text and a 1/16 slice in the
+  same child process and fails when the ratio passes 64 (linear ≈ 16, quadratic ≈ 256). Idle
+  ratios 14–20, 48 parallel runs at most 36.5; an injected quadratic scan fails 14/14 cases
+  (ratios 80–241) where the old cap passed all of them, and an unbounded reach is still killed.
+
 ### A size budget for `search` (phase 3 of the RTK borrowings)
 
 Measured first (phase 0, `scripts/measure-tool-responses.mjs`): 229 of 747 plain searches in this machine's
