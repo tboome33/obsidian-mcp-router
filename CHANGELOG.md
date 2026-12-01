@@ -30,8 +30,11 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   note's text. These are bytes, not tokens: indentation costs fewer tokens than characters, and
   no tokenizer for the target model is available offline (item 0.3 of the roadmap stays open).
 - **The search budget measures the new wire.** `maxResponseChars` (40 000 by default) still
-  counts the characters actually sent, so the same budget holds more results — how many more
-  depends on their shape, since compaction removes structure, not text: in Codex's measurements,
+  counts the characters actually sent, so the same budget usually holds more results — how many
+  more depends on their shape, since compaction removes structure, not text. Not always: the
+  packer's choices shift with the costs, and Codex found a page that shows fewer (two vaults,
+  one 3 000-character file then twenty 40-character ones, at 4 200: 16 files before, 5 now —
+  the large first result is now admitted). In Codex's measurements,
   a 4 000-character page of tiny files goes from 7 to 20 of 20, a 40 000-character page of files
   with 2 000-character contexts from 18 to 19 of 100. The budget's cost model (`partCost`,
   `linkCost`, the `truncated` refund in `src/tools/search.mjs`, `fileCost` in
@@ -65,30 +68,37 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   (budgets now at the first fitting page, 884 and 1 131). Three refill tests passed with the
   refill removed, because the packer already showed everything (1 228 then — 1 755 since the
   third review, below — 11 727 with
-  150-character files, and a 39 015-character first file — at 39 000 it still fitted alone).
+  150-character files, and a first file whose context repeats a letter 39 015 times — at 39 000 it still fitted alone).
   Lone-vault batches could be removed with the whole suite green (Codex's shape is now in the
   test: 321 files of 1 200 with them, 149 without), and the 32-file cap on finishing a vault was
   only caught by accident (200 files at 16 145). The default-budget "together" fixture let one
   file fit alone (error now 39 050). The all-files stage is an optimisation the refill can
   replace (declared so). A first-fit figure was off by one. His third review found three more:
   a link path shared by many files could be charged once per file with the suite green (the
-  path is now 500 characters long, and 23 of 24 files are shown when it is), the "finishes a
+  path now repeats a letter 500 times, and 23 of 24 files are shown when it is), the "finishes a
   vault in one step" test reached its page through a lone-vault batch, never through the step
   it names (a second growing vault now keeps the batches out: 1 755), and the overshoot-wording
   test had room for both wordings (875 now). A fourth review, by Fable, found a fourth refill
   test passing with the refill removed (the packer admitted both files at 1 400; now 860, the
   first budget showing both), and a default-budget fixture the packer and the one-vault pages
-  both found (its second file now 39 150 characters, so only the one-vault pages find it).
+  both found (its second file's context now 39 150 characters, so only the one-vault pages find it).
+  Codex's fifth review found five more defects the suite let through, each now pinned. Trying
+  one-vault pages in registry order instead of cheapest first CAN cost a page (phase 3 had
+  judged it a cost in measurements only): with the other 259 files at 301 characters instead of
+  2 000, that order hits the measurement cap before the small last file and sends 49 818
+  characters over a 49 641 budget. The "no false hopeless" test no longer reached the scale where
+  the old lower bound fired (compact errors are smaller): 2 000 vaults now, not 1 100. Three
+  checks read a key instead of its value: `maxMatchesPerFile: 0` now compares every position
+  kept, the bound fan-out compares its link maps, and the empty-vault test reads the note's
+  count of cut vaults (it said 13 with the old check green).
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 79 mutations, every file restored and checked by hash, and
-  78 behave as declared. Each declared mutation names the tests it must turn red; nine
-  are declared to survive (optimisations, safety nets, performance) and do — though one of them
-  (no all-files stage) turned one unnamed test red in one full run of four, and never when run
-  alone: an intermittent red, not yet explained. The one unexpected
-  survivor is phase 3's: one-vault pages tried in registry order cost measurements, not pages.
-  Going back to the indented layout turns `wrapResult`'s whole-text test and 18 of the 82
-  budget tests red.
+  The bench now holds 83 mutations, every file restored and checked by hash, and all 83
+  behave as declared: each names the tests it must turn red, and nine are declared to survive
+  (optimisations, safety nets, performance) and do — though one of them (no all-files stage)
+  turned one unnamed test red in one full run of five, and never when run alone: an
+  intermittent red, not yet explained. Going back to the indented layout turns `wrapResult`'s
+  whole-text test and 18 of the 82 budget tests red.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 

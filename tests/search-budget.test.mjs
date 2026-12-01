@@ -92,6 +92,9 @@ describe('cutToBudget — the incident shape', () => {
     const r = cut(entries, { maxMatchesPerFile: 0 });
     assert.ok(r.shown[0] >= 1 && r.shown[0] < 8);
     for (const f of r.entries[0].matches) assert.equal(Object.hasOwn(f, 'matchesOmitted'), false);
+    // Every position of every shown file, not merely no `matchesOmitted`
+    // (dropping the last one passed the line above — Codex, phase-1 review).
+    r.entries[0].matches.forEach((f, i) => assert.deepEqual(f.matches, big[i].matches, f.filename));
   });
 });
 
@@ -247,6 +250,14 @@ describe('search tool — below the budget nothing changes', () => {
     const r = await search(registryOf(vaults, { vault: 'p', also: ['s'] }), { vault: '@bound', query: 'q' });
     assert.equal(Object.hasOwn(r, 'budget'), false);
     for (const e of r.perVault) assert.deepEqual(Object.keys(e), ['vault', 'matches', 'clickToOpenLinks']);
+    // The links themselves, not only their key (an empty map passed the line
+    // above — Codex, phase-1 review).
+    const byName = Object.fromEntries(vaults.map((v) => [v.name, v]));
+    for (const e of r.perVault) {
+      const expected = collectClickToOpenLinks(byName[e.vault], e.matches).clickToOpenLinks;
+      assert.ok(Object.keys(expected).length >= 1, 'positive control: this vault has a link');
+      assert.deepEqual(e.clickToOpenLinks, expected, e.vault);
+    }
   });
 
   test('a link that cannot be built fails ITS vault only, as before the budget', async () => {
@@ -407,7 +418,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('files are never dropped while their first positions all fit (no links)', async () => {
     // 130 files capped to one position fit (17 361 characters in compact
     // JSON, RTK phase 1); the old flat
-    // 250-character link allowance estimated them at ~68 000 and dropped files.
+    // 250-character link allowance estimated them at ~75 550 (Codex, running
+    // that cost function) and dropped files.
     const answer = Array.from({ length: 130 }, (_, i) => file(`f${i}.md`, 8, { ctx: 's' }));
     const r = await search(registryOf([await fakeVault('a', answer, { links: false })]), { vault: 'a', query: 'q', maxMatchesPerFile: 1 });
     assert.equal(r.matches.length, 130);
@@ -546,10 +558,10 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 4: a link path shared by many files is counted once — every file shown when all fit', async () => {
-    // A 500-character shared path: charging it once per file (mutation S3)
-    // then shows 23 of the 24 files. At the former 175 characters the
-    // finishing step made up for it and all 24 were shown (Codex, phase-1
-    // review).
+    // A shared path of 500 's' (508 characters with `wiki/` and `.md`):
+    // charging it once per file (mutation S3) then shows 23 of the 24 files.
+    // With 175 's' the lone-vault batches made up for it (10 → 16 → 20 → 22
+    // → 24) and all 24 were shown (Codex, phase-1 review).
     const shared = `wiki/${'s'.repeat(500)}.md`;
     const files = Array.from({ length: 24 }, (_, i) => ({
       filename: `f${i}.md`,
@@ -584,8 +596,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
 
   test('review 4: the refill reaches every vault, not the first forty', async () => {
     // Compact JSON (RTK phase 1): with empty files at the indented era's
-    // 20 600, the packer admitted all 49 at once and the refill never ran
-    // (Codex, phase-1 review). With 150-character files
+    // 20 600, the packer admitted all 49 at once; the refill ran once, on the
+    // heavy vault, and added nothing (Codex, phase-1 review). With 150-character files
     // it must: 11 727 is the first budget showing all 49; without the refill,
     // one file is shown.
     const spec = Array.from({ length: 49 }, (_, i) => [`s${String(i).padStart(2, '0')}`, [mini(`f${i}`, 'f'.repeat(150))]]);
@@ -633,6 +645,10 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const r = await fanOut(spec, { maxResponseChars: 2000 });
     assert.ok((await onWire(r)).length <= 2000, `${(await onWire(r)).length}`);
     assert.equal(r.perVault[1].matches.length, 1);
+    // The note names the one cut vault, not the twelve empty ones (counting
+    // them said "in 13 vault(s)" with the test above green — Codex, phase-1
+    // review).
+    assert.match(r.budget.note, /\(in 1 vault\(s\)\)/);
   });
 
   test('review 5: the refill offers each vault one file before finishing another', async () => {
@@ -692,14 +708,19 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   // --- review 6 ---
-  test('review 6: 1 100 small vaults that fit together are found at a tight budget (no false "hopeless")', async () => {
-    // Codex's case needs ~1 100 vaults: a per-vault error in the old lower
-    // bound only exceeded its 2 000-character slack at that scale. One server
+  test('review 6: 2 000 small vaults that fit together are found at a tight budget (no false "hopeless")', async () => {
+    // Codex's case needed ~1 100 vaults on the indented wire: a per-vault
+    // error in the old lower bound only exceeded its 2 000-character slack at
+    // that scale. In compact JSON (RTK phase 1) each vault's error is smaller:
+    // at 1 100 the old bound (80 359) stays under the budget (81 079) and
+    // never fires, so the test passed with the old "hopeless" shortcut back;
+    // at 2 000 it fires, and that mutant shows one file in 424 659 characters
+    // instead of all 2 000 (mutation HB; Codex, phase-1 review). One server
     // answers for every vault, routed by a path prefix in its baseUrl.
     // Spread over 25 servers: 1 100 simultaneous connections to ONE local
     // server overflow its accept queue on Windows (ECONNREFUSED — the test's
     // limit, not the router's).
-    const N = 1100;
+    const N = 2000;
     const SERVERS = 25;
     const bases = [];
     for (let s = 0; s < SERVERS; s += 1) {
@@ -859,12 +880,13 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 7: a first file that fits is found whatever the registry order (cheapest first)', async () => {
-    // 260 one-file vaults; only the LAST one's file is small. In the version
-    // Codex reviewed, trying them in registry order hit the 150-measure cap
-    // before it. The current search reaches it without exhausting the cap:
-    // with the cheapest-first sort removed, it measures two candidates (the
-    // first and the last) and still passes (Codex, phase-1 review) — the
-    // bench's one unexpected survivor, V3.
+    // 260 one-file vaults; only the LAST one's file is small. In registry
+    // order, the 150-measure cap stops the search before it. With the others
+    // at 2 000 characters the cheapest-first sort could be removed with this
+    // test green (two candidates measured); at 301 — one character above the
+    // last — the search without the sort measures 149 candidates, misses the
+    // last file and sends 49 818 characters over the budget (mutation V3;
+    // Codex, phase-1 review).
     const N = 260;
     const SERVERS = 10;
     const bases = [];
@@ -874,7 +896,7 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
         req.on('end', () => {
           const last = req.url.startsWith(`/v${N - 1}/`);
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify([mini('f', 'c'.repeat(last ? 300 : 2000))]));
+          res.end(JSON.stringify([mini('f', 'c'.repeat(last ? 300 : 301))]));
         });
       });
       server.keepAliveTimeout = 120_000;
