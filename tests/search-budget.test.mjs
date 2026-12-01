@@ -26,6 +26,21 @@ import {
   OVER_REASONS,
 } from '../src/helpers/search-budget.mjs';
 import { search, searchArgsRefusal } from '../src/tools/search.mjs';
+
+// RTK phase 1: `fileCost` is what one more entry adds to a compact JSON list
+// (its text and one comma) — the cost the packer charges callers that do not
+// measure. Checked as that growth, not as a formula.
+test('fileCost is the growth of a compact JSON list by one more entry', () => {
+  const head = { filename: 'h.md', matches: [{ context: 'x' }] };
+  for (const entry of [
+    { filename: 'a.md', matches: [{ context: 'line one\nline two', match: { start: 0, end: 2 } }] },
+    { filename: 'b "q".md', matches: [] },
+    { filename: 'c.md', score: -1, matches: [{ context: { path: 'wiki/x.md' } }, { context: '' }] },
+  ]) {
+    const growth = JSON.stringify([head, entry]).length - JSON.stringify([head]).length;
+    assert.equal(fileCost(entry), growth, entry.filename);
+  }
+});
 import { collectClickToOpenLinks } from '../src/helpers/click-to-open-walker.mjs';
 import { _internals } from '../src/index.mjs';
 
@@ -495,18 +510,25 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   const perVaultCounts = (r) => r.perVault.map((e) => e.matches.length);
 
   test('review 4: finishing a vault (its truncated block removed) is counted — no overshoot when a page fits', async () => {
+    // Compact JSON (RTK phase 1): 860 is the first budget showing both files
+    // (page of 860 characters); at the former 1 400 the packer admitted both
+    // at once, and the test passed with the refill disabled (Fable, phase-1
+    // review). Here, without the refill, only c is shown (mutation R1).
     // The page, not the estimate: removing the refund that estimate counts
     // (mutation S1) leaves this test green, because the measured refill
-    // reaches the same page (no budget from 500 to 2 500 separates them,
-    // whatever the three contexts — swept). S1 is caught by the lone growing
-    // vault test.
-    const r = await fanOut([['v0', [mini('a'), mini('b', 'x'.repeat(5000))]], ['v1', [mini('c')]]], { maxResponseChars: 1400 });
-    assert.ok((await onWire(r)).length <= 1400, `${(await onWire(r)).length}`);
+    // reaches the same page (no budget from 500 to 2 500 separates them on
+    // this shape — swept). S1 is caught by the lone growing vault test.
+    const r = await fanOut([['v0', [mini('a'), mini('b', 'x'.repeat(5000))]], ['v1', [mini('c')]]], { maxResponseChars: 860 });
+    assert.ok((await onWire(r)).length <= 860, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [1, 1]);
   });
 
   test('review 4: at the default budget, a second vault\'s file that fits is sent rather than an oversized first', async () => {
-    const r = await fanOut([['v0', [mini('x', 'x'.repeat(45_000))]], ['v1', [mini('y', 'y'.repeat(38_375))]]], {});
+    // Compact JSON (RTK phase 1): with 38 375 the page was 39 175 and the
+    // packer found it as well as the one-vault pages did; with 39 150 it is
+    // 39 950, and without the one-vault pages (mutation S6) no page fits
+    // (Fable, phase-1 review).
+    const r = await fanOut([['v0', [mini('x', 'x'.repeat(45_000))]], ['v1', [mini('y', 'y'.repeat(39_150))]]], {});
     assert.ok((await onWire(r)).length <= MAX, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [0, 1]);
     assert.equal(Object.hasOwn(r.budget, 'overBudget'), false);
@@ -514,7 +536,7 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
 
   test('review 4: the overshoot wording never causes the overshoot', async () => {
     // Compact JSON (RTK phase 1): the page sent is 817 characters; the same
-    // page under the overshoot wording would be 895. At 875 only the first
+    // page under the overshoot wording would be 892 (Fable). At 875 only the first
     // fits: deciding with the overshoot wording sends a 1 040-character page
     // declared over (mutation S5; at the former 1 175 both fitted — Codex,
     // phase-1 review).

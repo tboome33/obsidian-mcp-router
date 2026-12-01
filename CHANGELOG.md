@@ -42,7 +42,9 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   count), and a file whose text the sanitiser lengthens (`fileCost`, the default for callers that
   do not measure). A string part — a vault answering a bare string among its files reaches it —
   was undercounted by its quotes and is now measured as JSON (Codex: 4 characters, the true
-  growth); no test pins that line. Under a positive budget every page sent is measured, as in
+  growth); no test pins that line, nor `linkCost` (removing its charge leaves the suite green,
+  as before this change: the measured refill and take-back make up for it — Fable). `fileCost`
+  is now checked as what one more entry adds to a compact list. Under a positive budget every page sent is measured, as in
   phase 3 (`maxResponseChars: 0` turns the budget off: the answer goes out uncut and unmeasured).
   Codex's three rounds compared the measured text with the text sent on 64, then 510, then 720
   searches (single vault, fan-out, continuations, non-list answers, sanitised strings, colliding
@@ -61,7 +63,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   this lot found seven more tests that passed without exercising what they name — the bench
   only sees the mutations it holds. Two "fit only together" fixtures let one file fit alone
   (budgets now at the first fitting page, 884 and 1 131). Three refill tests passed with the
-  refill removed, because the packer already showed everything (now 1 228, 11 727 with
+  refill removed, because the packer already showed everything (1 228 then — 1 755 since the
+  third review, below — 11 727 with
   150-character files, and a 39 015-character first file — at 39 000 it still fitted alone).
   Lone-vault batches could be removed with the whole suite green (Codex's shape is now in the
   test: 321 files of 1 200 with them, 149 without), and the 32-file cap on finishing a vault was
@@ -72,15 +75,19 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   path is now 500 characters long, and 23 of 24 files are shown when it is), the "finishes a
   vault in one step" test reached its page through a lone-vault batch, never through the step
   it names (a second growing vault now keeps the batches out: 1 755), and the overshoot-wording
-  test had room for both wordings (875 now). Figures in test comments were measured on this
-  tree, by this work or by Codex, who is named where a figure is his.
-  The bench now holds 78 mutations, every file restored and checked by hash, and
-  77 behave as declared. Each declared mutation names the tests it must turn red; nine
+  test had room for both wordings (875 now). A fourth review, by Fable, found a fourth refill
+  test passing with the refill removed (the packer admitted both files at 1 400; now 860, the
+  first budget showing both), and a default-budget fixture the packer and the one-vault pages
+  both found (its second file now 39 150 characters, so only the one-vault pages find it).
+  Figures in test comments were measured on this tree, by this work or by the reviewer named
+  beside a figure that is his.
+  The bench now holds 79 mutations, every file restored and checked by hash, and
+  78 behave as declared. Each declared mutation names the tests it must turn red; nine
   are declared to survive (optimisations, safety nets, performance) and do — though one of them
-  (no all-files stage) turned one unnamed test red in one full run of three, and never when run
+  (no all-files stage) turned one unnamed test red in one full run of four, and never when run
   alone: an intermittent red, not yet explained. The one unexpected
   survivor is phase 3's: one-vault pages tried in registry order cost measurements, not pages.
-  Going back to the indented layout turns `wrapResult`'s whole-text test and 16 of the 81
+  Going back to the indented layout turns `wrapResult`'s whole-text test and 18 of the 82
   budget tests red.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
