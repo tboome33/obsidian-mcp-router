@@ -40,6 +40,7 @@ import { countProseWords, _internals as scoreInternals } from '../src/helpers/bo
 import { applyHeadingPatch } from '../src/helpers/heading-patch.mjs';
 import { serialiseDigest, computePageHash, digestPathForPage } from '../src/helpers/digest-generator.mjs';
 import { blankStringsAndComments } from './_source-scan.mjs';
+import { readTestList } from './_run-all.mjs';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -858,7 +859,7 @@ describe('PIN: containment refuses route escapes', () => {
 // ---------------------------------------------------------------------------
 
 describe('GUARD: every test file is actually run', () => {
-  test('no test file is missing from package.json scripts.test', () => {
+  test('no test file is missing from the npm test list', () => {
     // The whole of this file — every pin, every guard — hangs off one line in
     // `package.json`. If a future test file is written and not added there, it
     // never runs, and CI reports green for code nobody checked. That has
@@ -869,11 +870,15 @@ describe('GUARD: every test file is actually run', () => {
     // In sync today (119 files, 119 listed) — by diligence, with nothing
     // enforcing it. For a release whose thesis is "make the rule hold
     // mechanically", this was the one guard missing.
+    //
+    // Since December 2026 the list lives in `tests/test-files.txt`, read by
+    // `tests/_run-all.mjs` (the inline list outgrew cmd.exe's 8191-char
+    // command line). The guard reads it through the runner's own parser, so
+    // it audits exactly what `npm test` runs.
     const ROOT = path.join(SRC, '..');
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-    const listed = new Set(
-      (pkg.scripts?.test ?? '').split(/\s+/).filter((t) => t.endsWith('.test.mjs')),
-    );
+    assert.equal(pkg.scripts?.test, 'node tests/_run-all.mjs', '`npm test` must go through the runner that reads the list');
+    const listed = new Set(readTestList(ROOT));
     // RECURSIVE. The first version used one top-level `readdirSync`, so a test
     // at `tests/sub/x.test.mjs` would sit dark and this guard would stay green
     // — the exact failure it exists to prevent, one directory deeper. There

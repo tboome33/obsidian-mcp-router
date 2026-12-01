@@ -38,6 +38,7 @@ import {
   QUICK_REFERENCE_MANIFEST, QUICK_REFERENCE_PAGES, sha256OfFile, quickReferenceFreshness,
 } from '../src/helpers/quick-reference.mjs';
 import { _internals } from '../src/index.mjs';
+import { readTestList, TEST_LIST } from './_run-all.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REAL_TOOL_NAMES = new Set(_internals.TOOLS.map((t) => t.name));
@@ -1526,11 +1527,12 @@ describe('the live repo', () => {
   // — adding a test file and forgetting the list — not a deliberate removal of
   // the guard itself.
   test('every test file on disk actually runs in `npm test` (no dark tests)', () => {
+    // The list itself lives in `tests/test-files.txt` (see tests/_run-all.mjs:
+    // the inline list outgrew cmd.exe's 8191-char command line); it is read
+    // here through the runner's own parser, so the guard audits what runs.
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    const script = String(pkg.scripts?.test ?? '');
-    const listed = new Set(
-      script.split(/\s+/).filter((t) => t.startsWith('tests/') && t.endsWith('.test.mjs')),
-    );
+    assert.equal(pkg.scripts?.test, 'node tests/_run-all.mjs');
+    const listed = new Set(readTestList(REPO_ROOT));
     // RECURSIVE: a plain readdirSync would make any test in a `tests/`
     // subdirectory invisible to the very check meant to find dark tests.
     const onDisk = fs
@@ -1543,12 +1545,12 @@ describe('the live repo', () => {
     assert.deepEqual(
       dark,
       [],
-      `these test files exist but never run in CI — add them to package.json "scripts.test":\n  ${dark.join('\n  ')}`,
+      `these test files exist but never run in CI — add them to ${TEST_LIST}:\n  ${dark.join('\n  ')}`,
     );
     // And the mirror: a listed file that no longer exists would make `npm test`
     // die on a missing path, which is loud, but naming it here is cheaper.
     const ghosts = [...listed].filter((f) => !fs.existsSync(path.join(REPO_ROOT, f))).sort();
-    assert.deepEqual(ghosts, [], `listed in "scripts.test" but absent from disk:\n  ${ghosts.join('\n  ')}`);
+    assert.deepEqual(ghosts, [], `listed in ${TEST_LIST} but absent from disk:\n  ${ghosts.join('\n  ')}`);
   });
 
   test('countArtifacts reports what is really on disk', () => {
