@@ -84,25 +84,32 @@ export function pagingOrder(matches) {
  * A text that depends only on a JSON value's VALUES: object keys sorted (by
  * `cmp`), arrays in order, a value JSON cannot write (undefined, a function,
  * a cycle) written as a fixed marker. Never coerces, never throws.
+ *
+ * No depth cap: a cap at 64 levels wrote every deeper value as one marker,
+ * so two entries differing only below it got the same text and a vault that
+ * swapped them between calls paged one twice and the other never (Codex,
+ * phase-1 review 7, reproduced on main). A cycle — only possible from a
+ * caller that does not parse JSON — is cut where it closes (the objects on
+ * the current path are tracked). A value nested deeper than the stack allows
+ * gets one marker for the whole value, so the function still never throws.
  */
 export function canonicalText(value) {
-  // Depth, not a set of visited objects: a value parsed from JSON has no
-  // cycle, and a set costs more than the walk (a cycle ends at the cap).
   // Keys repeat from object to object: each is quoted once.
   const quoted = new Map();
-  const walk = (v, depth) => {
+  const path = new Set();
+  const walk = (v) => {
     if (v === null) return 'null';
     const t = typeof v;
     if (t === 'string') return JSON.stringify(v);
     if (t === 'number') return Number.isFinite(v) ? String(v) : 'null';
     if (t === 'boolean') return v ? 'true' : 'false';
     if (t !== 'object') return '~';
-    if (depth > 64) return '~deep';
-    const d = depth + 1;
+    if (path.has(v)) return '~cycle';
+    path.add(v);
     let out;
     if (Array.isArray(v)) {
       out = '[';
-      for (let i = 0; i < v.length; i += 1) out += (i ? ',' : '') + walk(v[i], d);
+      for (let i = 0; i < v.length; i += 1) out += (i ? ',' : '') + walk(v[i]);
       out += ']';
     } else {
       let keys = Object.keys(v);
@@ -115,13 +122,19 @@ export function canonicalText(value) {
         const k = keys[i];
         let q = quoted.get(k);
         if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
-        out += `${i ? ',' : ''}${q}:${walk(v[k], d)}`;
+        out += `${i ? ',' : ''}${q}:${walk(v[k])}`;
       }
       out += '}';
     }
+    path.delete(v);
     return out;
   };
-  return walk(value, 0);
+  try {
+    return walk(value);
+  } catch {
+    // Deeper than the stack: one marker for the whole value.
+    return '~deep';
+  }
 }
 
 /**

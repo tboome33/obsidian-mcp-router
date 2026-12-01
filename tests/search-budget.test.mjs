@@ -91,14 +91,14 @@ describe('cutToBudget — the incident shape', () => {
   test('maxMatchesPerFile 0 keeps every position: files are cut instead', () => {
     // A copy taken BEFORE the cut: comparing with `big` itself let a cut that
     // shortened the input array in place pass (Fable, phase-1 review).
-    const before = structuredClone(big.map((f) => f.matches));
+    const before = structuredClone(big);
     const r = cut(entries, { maxMatchesPerFile: 0 });
     assert.ok(r.shown[0] >= 1 && r.shown[0] < 8);
     for (const f of r.entries[0].matches) assert.equal(Object.hasOwn(f, 'matchesOmitted'), false);
     // Every position of every shown file, not merely no `matchesOmitted`
     // (dropping the last one passed the line above — Codex, phase-1 review).
-    r.entries[0].matches.forEach((f, i) => assert.deepEqual(f.matches, before[i], f.filename));
-    assert.deepEqual(big.map((f) => f.matches), before, 'the input is not changed');
+    r.entries[0].matches.forEach((f, i) => assert.deepEqual(f.matches, before[i].matches, f.filename));
+    assert.deepEqual(big, before, 'the input is not changed (positions, score, every field)');
   });
 });
 
@@ -256,6 +256,9 @@ describe('search tool — below the budget nothing changes', () => {
     const vaults = [await fakeVault('p', [file('p.md', 2)], { port: 27999 }), await fakeVault('s', [file('s.md', 2)], { port: 27998 })];
     const r = await search(registryOf(vaults, { vault: 'p', also: ['s'] }), { vault: '@bound', query: 'q' });
     assert.equal(Object.hasOwn(r, 'budget'), false);
+    // Both vaults, in order: dropping one passed the per-entry checks below
+    // (Codex, phase-1 review 7).
+    assert.deepEqual(r.perVault.map((e) => e.vault), ['p', 's']);
     for (const e of r.perVault) assert.deepEqual(Object.keys(e), ['vault', 'matches', 'clickToOpenLinks']);
     // The links themselves, not only their key (an empty map passed the line
     // above — Codex, phase-1 review).
@@ -358,9 +361,22 @@ describe('search tool — above the budget, measured on the wire', () => {
   });
 
   test('refusals reach no vault: fileOffset on "@bound", a malformed number', async () => {
-    const reg = registryOf([await closedVault('p')], { vault: 'p', also: [] });
+    // An OPEN vault that counts its calls: with a closed one a refusal sent
+    // after contacting the vault still matched (Codex, phase-1 review 7).
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => { calls += 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('[]'); });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const p = { name: 'p', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+    const reg = registryOf([p], { vault: 'p', also: [] });
     await assert.rejects(() => search(reg, { vault: '@bound', query: 'q', fileOffset: 3 }), /fileOffset applies to one vault/);
     await assert.rejects(() => search(reg, { vault: 'p', query: 'q', maxResponseChars: -5 }), /whole number/);
+    assert.equal(calls, 0, 'no vault was contacted');
+    await search(reg, { vault: 'p', query: 'q' });
+    assert.equal(calls, 1, 'positive control: this vault counts the calls it gets');
   });
 });
 
@@ -506,6 +522,11 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     // passed the lines above — Fable, phase-1 review).
     assert.equal(r.budget.filesShown, 0);
     assert.equal(r.budget.filesNotShown, 0);
+    // Nor a position left out, and the note states the size actually sent
+    // (one omitted position, or the size plus one, passed — Codex, phase-1
+    // review 7).
+    assert.equal(r.budget.matchPositionsOmitted, 0);
+    assert.match(r.budget.note, new RegExp(`^This response is ${r.budget.responseChars} characters, OVER the 1000 budget`));
   });
 
   test('review 3: with no vault named (or an empty name) the next page names the vault actually searched', async () => {
@@ -727,12 +748,13 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     // at 1 100 the old bound (80 359) stays under the budget (81 079) and
     // never fires, so the test passed with the old "hopeless" shortcut back;
     // at 2 000 it fires, and that mutant shows one file in 424 659 characters
-    // instead of all 2 000 (mutation HB; Codex, phase-1 review). One server
-    // answers for every vault, routed by a path prefix in its baseUrl.
-    // Spread over 25 servers: 2 000 simultaneous connections to ONE local
+    // instead of all 2 000 (mutation HB; Codex, phase-1 review). 25 local
+    // servers answer for the vaults, each vault routed by a path prefix in
+    // its baseUrl: 2 000 simultaneous connections to ONE local
     // server overflow its accept queue on Windows (ECONNREFUSED — the test's
-    // limit, not the router's). Each run leaves ~3 200 loopback ports in
-    // TIME_WAIT for about two minutes (Fable, phase-1 review): runs of this
+    // limit, not the router's). Each run leaves 2 000 to 3 200 loopback ports in
+    // TIME_WAIT for about two minutes (Fable ~3 200, Codex 2 022, phase-1
+    // reviews 6 and 7): runs of this
     // file back to back can fail with EADDRINUSE or "the harness itself
     // failed" — a red that says nothing about the code; wait and re-run.
     const N = 2000;
@@ -995,6 +1017,28 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
   });
 
+  test('two entries that differ only deep inside are still told apart (paged once each)', async () => {
+    // Codex, phase-1 review 7: the canonical text stopped at depth 64 with a
+    // fixed marker, so two entries differing only at the leaf of 70 nested
+    // objects had the same text, and a vault that swapped them between calls
+    // showed A twice and B never (on main too).
+    const nest = (depth, leaf) => { let v = leaf; for (let i = 0; i < depth; i += 1) v = { k: v }; return v; };
+    const same = (c) => ({ filename: 'same', score: 1, matches: [{ context: 'x'.repeat(1500), deep: nest(70, c) }] });
+    const { vault, state } = await countingVault('a', (n) => (n === 1 ? [same('A'), same('B')] : [same('B'), same('A')]));
+    const reg = registryOf([vault]);
+    const seen = [];
+    let args = { vault: 'a', query: 'q', maxResponseChars: 3400 };
+    const leafOf = (f) => { let v = f.matches[0].deep; while (v && typeof v === 'object') v = v.k; return v; };
+    for (let page = 0; page < 5; page += 1) {
+      const r = await search(reg, args);
+      seen.push(...r.matches.map(leafOf));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.ok(state.calls >= 2, 'positive control: the vault answered again, in its other order');
+    assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
+  });
+
   test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {
     const spec = [['v0', [mini('a', 'c'.repeat(95))]], ['v1', [mini('a', 'c'.repeat(109))]],
       ['w0', [mini('a', 'c'.repeat(121))]], ['w1', [mini('a', 'c'.repeat(121))]], ['hh', [mini('z', 'z'.repeat(9999))]]];
@@ -1180,11 +1224,88 @@ describe('search tool — the values a page states, not only its keys (phase-1 r
   });
 
   test('a name that is not a string is paged after every string name', async () => {
-    const odd = { filename: { z: 1 }, score: 1, matches: [{ context: 'c'.repeat(900) }] };
+    // The number 0 as a name: its canonical text "0" sorts BEFORE both string
+    // names, so only the type rule puts it last (an object name, whose text
+    // starts with "{", sorted last without the rule — Codex, phase-1 review 7).
+    const odd = { filename: 0, score: 1, matches: [{ context: 'c'.repeat(900) }] };
     const reg = registryOf([await fakeVault('a', [odd, scored('zz.md', 1), scored('aa.md', 1)])]);
-    const r = await search(reg, { vault: 'a', query: 'q', maxResponseChars: 2600 });
+    const names = [];
+    let args = { vault: 'a', query: 'q', maxResponseChars: 2600 };
+    for (let page = 0; page < 8; page += 1) {
+      const r = await search(reg, args);
+      if (page === 0) assert.ok(r.truncated, 'positive control: the answer is cut');
+      names.push(...r.matches.map((f) => f.filename));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.deepEqual(names, ['aa.md', 'zz.md', 0]);
+  });
+
+  test('a fan-out\'s next page carries the caller\'s options and the counts of its cut vault', async () => {
+    // Codex, phase-1 review 7: the continuation test above uses one vault;
+    // the fan-out builds its own block, and wrong values there passed.
+    const files = (p) => Array.from({ length: 12 }, (_, i) => scored(`${p}${String(i).padStart(2, '0')}.md`, -1));
+    const reg = registryOf([await fakeVault('p', files('p')), await fakeVault('s', files('s'))]);
+    const r = await search(reg, { vault: '*', query: 'q', contextLength: 37, maxMatchesPerFile: 2, maxResponseChars: 9000 });
+    const e = r.perVault.find((x) => x.vault === 'p');
+    assert.ok(e.truncated && e.matches.length >= 2, `positive control: p is cut after several files (${e.matches.length})`);
+    const shown = e.matches.length;
+    assert.deepEqual(e.truncated.continueWith, { vault: 'p', contextLength: 37, fileOffset: shown, maxMatchesPerFile: 2, maxResponseChars: 9000 });
+    assert.equal(e.truncated.firstFileShown, 0);
+    assert.equal(e.truncated.filesShown, shown);
+    assert.equal(e.truncated.filesNotShown, 12 - shown);
+    const next = await search(reg, { ...e.truncated.continueWith, query: 'q' });
+    assert.equal(next.matches[0].filename, `p${String(shown).padStart(2, '0')}.md`);
+    assert.equal(next.truncated?.firstFileShown ?? shown, shown);
+  });
+
+  test('the query and contextLength echoed are the ones sent to the vault', async () => {
+    // Codex, phase-1 review 7: an echo could say "needle" and 37 while the
+    // request carried "q" and 100.
+    const seen = [];
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        seen.push(new URL(req.url, 'http://x').searchParams);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([scored('a.md', -1)]));
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const v = { name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+    for (const vault of ['a', '*']) {
+      seen.length = 0;
+      const r = await search(registryOf([v]), { vault, query: 'needle', contextLength: 37 });
+      assert.equal(seen.length, 1, vault);
+      assert.equal(seen[0].get('query'), 'needle', vault);
+      assert.equal(seen[0].get('contextLength'), '37', vault);
+      assert.equal(r.query, 'needle', vault);
+      assert.equal(r.contextLength, 37, vault);
+    }
+  });
+
+  test('maxMatchesPerFile 0 through the tool keeps every position of a shown file', async () => {
+    // Codex, phase-1 review 7: the tool could read 0 as "unset" (5) with the
+    // packer's own test green.
+    const ten = { filename: 'ten.md', score: -1, matches: Array.from({ length: 10 }, (_, i) => ({ context: `${i}`.repeat(50) })) };
+    const answer = [ten, ...Array.from({ length: 6 }, (_, i) => scored(`o${i}.md`, -2))];
+    const r = await search(registryOf([await fakeVault('a', answer)]), { vault: 'a', query: 'q', maxMatchesPerFile: 0, maxResponseChars: 3000 });
     assert.ok(r.truncated, 'positive control: the answer is cut');
-    assert.equal(r.matches[0].filename, 'aa.md');
+    assert.equal(r.matches[0].filename, 'ten.md');
+    assert.equal(r.matches[0].matches.length, 10);
+    assert.equal(Object.hasOwn(r.matches[0], 'matchesOmitted'), false);
+  });
+
+  test('the cause of an overshoot is measured without the files AND their links', async () => {
+    // Codex, phase-1 review 7: measuring the bare page with the files' links
+    // still in it blamed the envelope although, without files and links, it
+    // fits; the cause is the one file shown.
+    const long = `${'p'.repeat(300)}.md`;
+    const r = await search(registryOf([await fakeVault('a', [{ filename: long, score: -1, matches: [{ context: 'a'.repeat(2000) }] }])]), { vault: 'a', query: 'q', maxResponseChars: 1000 });
+    assert.ok(r.clickToOpenLinks && Object.hasOwn(r.clickToOpenLinks, long), 'positive control: the file is linked');
+    assert.equal(r.budget.overBudget, true);
+    assert.equal(r.budget.overBudgetReason, 'first-file');
   });
 
   test('an answer that fits keeps the vault\'s own order (one vault and fan-out)', async () => {
@@ -1244,6 +1365,9 @@ describe('search tool — the values a page states, not only its keys (phase-1 r
       const size = (await onWire(uncut)).length;
       const exact = await search(reg, { vault: 'a', query: 'q', maxResponseChars: size });
       assert.equal(Object.hasOwn(exact, 'budget'), false, 'exactly at the budget: sent as is');
+      // As is means every result (dropping one passed the line above —
+      // Codex, phase-1 review 7).
+      assert.deepEqual(exact.matches, uncut.matches);
       const under = await search(reg, { vault: 'a', query: 'q', maxResponseChars: size - 1 });
       assert.ok(under.budget, 'one character over the budget: the response says what happened');
       const sent = (await onWire(under)).length;

@@ -95,28 +95,48 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   `budget` field's numbers (`maxResponseChars`, `maxMatchesPerFile`, `matchPositionsOmitted`,
   `filesNotShown`), the note's counts, the `truncated` block (`firstFileShown`, the two counts
   swapped), the echoed `fileOffset`, the paging order by score and by name type, an uncut
-  answer left in the vault's own order, and a budget met exactly or missed by one character.
+  answer sorted although it should keep the vault's own order, and a budget met exactly or
+  missed by one character.
   Seven tests, drafted by Fable, now compare those values; the bound fan-out's two vaults get
-  two link ports (a link depends on its vault only through the port, so links built with the
-  wrong vault passed); `maxMatchesPerFile: 0` compares with a copy taken before the cut; a
+  two link ports (in these fixtures a link depends on its vault only through the port — and,
+  Codex adds, its cached open prefix — so links built with the wrong vault passed); `maxMatchesPerFile: 0` compares with a copy taken before the cut; a
   non-list answer states that it shows no file. Fable also measured why some reds came and
   went: the 2 000-vault test leaves ~3 200 loopback ports in TIME_WAIT for about two minutes,
   and runs back to back then fail with `EADDRINUSE` or "the harness itself failed" — a red
   that says nothing about the code (the likely cause of the intermittent red under "no
   all-files stage" in earlier bench runs). The bench now treats such a red as inconclusive,
   waits 130 s and runs again.
+  Codex's seventh review found a real defect (below, under Fixed) and more of the same class:
+  the fan-out's own continuation block (its offset, its options, its counts), a name-type
+  fixture whose object name sorted last without the rule (now the number 0, whose text sorts
+  first), an uncut `@bound` answer or an answer exactly at the budget that lost a result, an
+  echo of the query and context length the vault was never asked for, a refusal that a closed
+  vault could not show had contacted nothing, `maxMatchesPerFile: 0` read as unset by the tool,
+  a non-list answer claiming an omitted position, a note stating the size plus one, and the
+  overshoot cause measured on a bare page that still held its links (it blamed the envelope
+  for a page whose one file was the cause). Each is now a test, and each test was seen red
+  under its mutant.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 123 mutations, every file restored and checked by hash. In its full run
-  120 behaved as declared; the other three were a socket red (re-run alone: red as declared),
-  the echoed `fileOffset` mutant (the test's first page showed one file, so an offset of 1 was
-  right by chance — budget raised, now red) and "an all-files page exactly at the budget not
-  taken", which the measured refill makes up for, as it does for removing that stage (now
-  declared to survive). Each mutation names the tests it must turn red; twenty-one are declared
-  to survive — optimisations, safety nets, time bounds and estimate tuning (reserve per vault,
-  rank slack, measurement cap) whose pages are measured anyway; one of them is simply not pinned by any
-  test: the overshoot cause measured on a bare page that keeps its links. Going back to the
-  indented layout turns `wrapResult`'s whole-text test and 18 of the 89 budget tests red.
+  The bench now holds 134 mutations, every file restored and checked by hash: all 134 behave as declared. Each
+  mutation names the tests it must turn red; twenty are declared to survive — optimisations,
+  safety nets, time bounds and estimate tuning (reserve per vault, rank slack, measurement cap,
+  an all-files page at exactly the budget) whose pages are
+  measured anyway. Going back to the indented layout turns `wrapResult`'s whole-text test and
+  18 of the 94 budget tests red.
+
+### Fixed — two search results that differ only deep inside are no longer confused
+
+- **Paging no longer shows one result twice and loses the other.** The paging order breaks ties
+  between results of the same score and name by a canonical text of each result
+  (`canonicalText`, `src/helpers/search-budget.mjs`). That text stopped at 64 levels of nesting
+  and wrote everything deeper as one marker, so two results that differed only below that depth
+  got the same text — and a vault that returned them in another order on the next call made the
+  next page repeat one and never show the other (Codex, phase-1 review 7: 70 nested objects,
+  `A` then `A`; reproduced on `main`, so the defect predates this branch). The walk now has no
+  depth cap: a cycle (possible only from a caller that does not parse JSON) is cut where it
+  closes, and a value deeper than the stack allows gets one marker, so the function still never
+  throws. A test pins the case.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
