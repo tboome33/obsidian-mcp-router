@@ -43,7 +43,7 @@ import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta
 import { listVaults } from './tools/list-vaults.mjs';
 import { listFiles } from './tools/list-files.mjs';
 import { getFile } from './tools/get-file.mjs';
-import { search } from './tools/search.mjs';
+import { search, searchArgsRefusal } from './tools/search.mjs';
 import { searchSmartTool } from './tools/search-smart.mjs';
 import {
   resolveSearchScope, isScopedSearchCall, forbiddenNamedSearch, namedSearchForbidden, SEARCH_SCOPE_TOOLS,
@@ -180,7 +180,7 @@ import { createConformanceGate, createMaintenancePass } from './helpers/vault-co
 // circular imports or duplicated reads. Pre-v0.13.4 each tool hardcoded
 // the version string and drifted across releases.
 import { PKG_VERSION } from './helpers/pkg-version.mjs';
-import { sanitizeResponse, safeForMessage, NO_TRUNCATION } from './helpers/sanitize.mjs';
+import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './helpers/sanitize.mjs';
 // The ONE definition of "which files does this call really write", shared with
 // the projections scheduler — it used to be a second copy that drifted three
 // ways. See helpers/write-targets.mjs.
@@ -267,7 +267,7 @@ const TOOLS = [
   {
     name: 'search',
     description:
-      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer.',
+      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars (measured as sent) is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out, its measured size) and, per cut vault, `truncated.continueWith` — the arguments of the next page: pass them with the same query. The budget never shortens a match and never cuts an error; when the router finds no page under the budget (its search is a heuristic), it sends the smaller of two pages as sent — the first file with its first positions, or the smallest page it measured — and flags budget.overBudget with the measured cause. The budget applies to results; an error the call throws is not budgeted.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -281,9 +281,25 @@ const TOOLS = [
         },
         contextLength: {
           type: 'number',
+          minimum: 0,
           description: 'Number of characters of context to return around each match. Default: 100.',
         },
         confirmAllVaults: CONFIRM_ALL_VAULTS_PROP,
+        maxResponseChars: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Size budget for the whole response, in characters as sent. Default: 40000 (under the size a client shows without diverting it to a file). 0 = no budget. Below it, the response is unchanged.',
+        },
+        maxMatchesPerFile: {
+          type: 'integer',
+          minimum: 0,
+          description: 'When the budget is exceeded, how many match positions each file keeps. Default: 5. 0 = all.',
+        },
+        fileOffset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'One vault only: skip this many matching files, in the router\'s paging order (score, then file name — the order a cut page is shown in). Use the value given in truncated.continueWith. Counts and truncated then describe the files from this offset on. Default: 0.',
+        },
       },
       required: ['query'],
       additionalProperties: false,
@@ -3396,6 +3412,8 @@ export async function startServer({ configPath, watch = true } = {}) {
     // the search is refused, and the maintenance would be the one contact
     // with that vault this call still made (Codex, review round 4).
     if (forbiddenNamedSearch(name, args, reg)) return;
+    // Nor on a search refused for its own arguments: it contacted no vault.
+    if (name === 'search' && searchArgsRefusal(args)) return;
     let target;
     try {
       target = reg.resolveVault(args.vault);
@@ -3514,6 +3532,13 @@ export async function startServer({ configPath, watch = true } = {}) {
       if (Object.hasOwn(ASSET_OUTPUT_DIR_FIELDS, name)) {
         assertAssetOutputDirWritable(args, reg, sharedVaultConfig(), name);
         handlerContext = assetOutputDirContext(name, args, reg, sharedVaultConfig);
+      }
+
+      // search's size-budget arguments are refused HERE, before the warm-up
+      // below contacts any vault (Codex, review 1 of the phase-3 budget).
+      if (name === 'search') {
+        const refusal = searchArgsRefusal(args);
+        if (refusal) throw refusal;
       }
 
       // Which prefix the bridge serves click-to-open under — asked BEFORE the
@@ -3966,12 +3991,13 @@ async function wrapResult(promise) {
   // mimeType}, …] }` — handled above. It must NOT come down here: the generic
   // stringify would fold the whole object, base64 included, into one text
   // block and destroy the typed image blocks the client needs to render.
-  const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
+  // One function for the wire text (helpers/sanitize.mjs): search's size
+  // budget measures this same text, so the two cannot drift apart.
   return {
     content: [
       {
         type: 'text',
-        text: typeof result === 'string' ? result : JSON.stringify(result, null, 2),
+        text: wireTextOf(raw),
       },
     ],
   };
