@@ -719,6 +719,7 @@
         "search"
       ],
       "toolsMentionedNotCalled": [
+        "get_file",
         "list_vaults"
       ],
       "writeMode": "read-only",

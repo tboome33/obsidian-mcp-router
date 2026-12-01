@@ -444,11 +444,11 @@ async function closedPort() {
   return port;
 }
 
-function writeConfig(ports, { bound = true } = {}) {
+function writeConfig(ports, { bound = true, insecurePort } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'search-scope-e2e-'));
   tmpDirs.push(dir);
   const configPath = path.join(dir, 'config.json');
-  const remote = (name) => ({ name, baseUrl: `http://127.0.0.1:${ports[name]}`, apiKey: API_KEY, timeoutMs: 3000 });
+  const remote = (name) => ({ name, baseUrl: `http://127.0.0.1:${ports[name]}`, apiKey: API_KEY, timeoutMs: 3000, ...(insecurePort ? { insecurePort } : {}) });
   const key = canonicalWorkspaceKey(dir);
   fs.writeFileSync(configPath, JSON.stringify({
     portRegistry: {},
@@ -558,6 +558,41 @@ const settle = () => new Promise((r) => setTimeout(r, 500));
 const totalRequests = (vaults) => Object.fromEntries(Object.entries(vaults).map(([n, fv]) => [n, fv.seen.length]));
 
 describe('E2E: search scope through the real router', () => {
+  test('search size-budget arguments are refused before ANY vault is contacted (click-to-open warm-up included)', async () => {
+    const { vaults, ports } = await fleet();
+    // A declared link port and a cold cache: the dispatcher's click-to-open
+    // warm-up would contact the vaults before the handler runs (Codex, review
+    // 1 of the phase-3 budget).
+    const { dir, configPath } = writeConfig(ports, { insecurePort: 27999 });
+    const rt = startRouter({ configPath, cwd: dir });
+    try {
+      await handshake(rt);
+      await settle();
+      const before = totalRequests(vaults);
+      const refused = [
+        [2, { vault: '@bound', query: 'needle', fileOffset: 1 }, /fileOffset applies to one vault/],
+        [3, { vault: '@bound', query: 'needle', maxResponseChars: -1 }, /maxResponseChars must be a whole number/],
+        [4, { vault: 'primary', query: 'needle', maxMatchesPerFile: 1.5 }, /maxMatchesPerFile must be a whole number/],
+        [6, { vault: 'primary', query: '' }, /Missing required argument: query/],
+      ];
+      for (const [id, args, why] of refused) {
+        const res = await rt.call(id, 'tools/call', { name: 'search', arguments: args });
+        const text = textOf(res);
+        assert.equal(res.result?.isError, true, text);
+        assert.match(text, why);
+        assert.match(text, /Category: validation/);
+      }
+      await settle();
+      assert.deepEqual(totalRequests(vaults), before, 'a refused search reached a vault');
+
+      // POSITIVE CONTROL: the same "@bound" search, valid, moves the counters.
+      const ok = await rt.call(5, 'tools/call', { name: 'search', arguments: { vault: '@bound', query: 'needle' } });
+      assert.notEqual(ok.result?.isError, true, textOf(ok));
+      await settle();
+      assert.ok(totalRequests(vaults).primary > before.primary, 'the instrument did not move on an allowed call');
+    } finally { rt.kill(); }
+  });
+
   test('bound workspace: "*" without consent is refused, readable, and searches nothing', async () => {
     const { vaults, ports } = await fleet();
     const { dir, configPath } = writeConfig(ports);
