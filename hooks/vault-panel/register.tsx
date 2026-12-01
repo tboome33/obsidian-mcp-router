@@ -400,6 +400,27 @@ let paneEpoch = 0
 let generation = 0
 // Bumped by every refresh: a slower, older answer never overwrites a newer one.
 let lastRefresh = 0
+// Who holds the pane (`busy`). The mark lives in the session's state, which
+// outlives the code that set it: the plugin's own update reloads this module
+// while its update is still awaited, and the line that cleared the mark never
+// ran — the pane then refused every click for the rest of the session
+// (Roland, v0.124.0). So a start clears the mark, and work an earlier start
+// left running finds the number moved and leaves the mark alone.
+let busyHold = 0
+
+async function holdPane($: EngineInterface, doing: string) {
+  busyHold += 1
+  const mine = busyHold
+  await update($, busy, () => doing)
+
+  return mine
+}
+
+async function releasePane($: EngineInterface, mine: number) {
+  if (mine === busyHold) {
+    await update($, busy, () => null)
+  }
+}
 // The binding entry the router last reported, by a read or a write, with its
 // digest: what the next click is computed from. null: read it afresh.
 let lastOnFile: OnFile | null = null
@@ -1062,7 +1083,7 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     return 'busy'
   }
   let outcome: 'done' | 'failed' = 'done'
-  await update($, busy, () => action.doing)
+  const held = await holdPane($, action.doing)
   await update($, failure, () => null)
   try {
     let text: string
@@ -1093,7 +1114,7 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     outcome = 'failed'
     await update($, failure, () => plainly(message(err)))
   }
-  await update($, busy, () => null)
+  await releasePane($, held)
   background($)
 
   return outcome
@@ -1948,7 +1969,7 @@ async function updatePlugin($: EngineInterface) {
     return
   }
   await update($, updateState, s => (s ? { ...s, isRunning: true, log: null } : s))
-  await update($, busy, () => t('update.doing'))
+  const held = await holdPane($, t('update.doing'))
   const market = marketplaceOf($)
   const plugin = `obsidian-router@${market}`
   try {
@@ -1991,7 +2012,7 @@ async function updatePlugin($: EngineInterface) {
   } catch (err) {
     await update($, updateState, s => (s ? { ...s, isRunning: false, log: t('update.failed', { error: message(err) }) } : s))
   }
-  await update($, busy, () => null)
+  await releasePane($, held)
 }
 
 // ---- Creating a vault --------------------------------------------------------------
@@ -2299,6 +2320,11 @@ export const register: Register = on => {
     connectTries = 0
     lastOnFile = null
     canKeepEntry = false
+    // A mark an earlier start (or the module an update replaced) left on the
+    // pane: nothing of this start holds it yet.
+    busyHold += 1
+    await update($, busy, () => null)
+    await update($, updateState, s => (s?.isRunning ? { ...s, isRunning: false } : s))
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
     const optOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_PANEL')

@@ -10,6 +10,23 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Vault panel — the pane no longer stays locked after the plugin updates itself
+
+- **Fixed — every action refused until the session ended.** The pane marks itself busy while an
+  action runs, and that mark is kept in the session's state. "Update the plugin", run from the
+  pane, replaces the plugin, and Claude Code reloads the panel's module while that update is
+  still awaited: the line that clears the mark never ran, so the mark stayed and the pane
+  refused every action for the rest of the session (reported on v0.124.0, 2026-12-01). A start
+  of the panel now clears the mark and the update's "running" flag, and work an earlier start
+  left running no longer clears a mark it does not hold (`hooks/vault-panel/register.tsx`).
+- **Test.** One new test in `tests/vault-panel.test.tsx`: an update that never answers leaves
+  the mark (control: a click is not sent), a second start removes it and the next click is
+  sent. 159/159 with `claude plugin test .`; on a private copy with the clearing line removed,
+  that test fails and the 158 others pass.
+- **Limits.** The cause was read in the code, not observed in the stuck session, whose engine
+  state could not be inspected. The test replays the case with a second start in the same
+  module; the real replacement of the module by an update is not reproduced in the test runner.
+
 ### Defuddle — the library made requests our fetch guard never saw; the skill now uses it for real
 
 Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian publishes.
