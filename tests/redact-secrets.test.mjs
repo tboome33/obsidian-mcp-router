@@ -285,57 +285,84 @@ describe('redactDeep — tool arguments as objects', () => {
 describe('redactSecrets — cost stays proportional to the text', () => {
   // Measured before the bounds existed: 100 KB of `echo ` kept the masking
   // busy for more than 280 seconds (each `echo` read to the end of its line).
-  // The journal hook runs on every prompt and tool call. The limit below is
-  // about 50 times what the bounded rules take on a developer machine.
+  // The journal hook runs on every prompt and tool call.
+  //
+  // What is checked is the SHAPE of the cost, not a wall-clock cap. Each case
+  // is masked at full size (about 400 KB) and at 1/16 of it, in the same
+  // child process, the two sizes alternating so that a busy machine slows
+  // both alike. Linear cost makes the full text take about 16 times as long;
+  // a quadratic one, about 256 times. The test fails above RATIO_MAX = 64:
+  // four times the linear figure, a quarter of the quadratic one. Measured
+  // 2026-11-30 on a 32-thread machine: 14 to 20 when idle; with 48 runs of
+  // this block at once, a median of 17 and a worst case of 38 (the full text
+  // suffers more from memory contention than its slice). A fixed 2000 ms cap
+  // used to stand here; it failed a correct build on an overloaded CI runner
+  // (2783 ms where 556 ms is usual), and it could not tell a slow machine
+  // from a slow algorithm.
   //
   // Each measure runs in a CHILD process: a regex that runs away blocks its
   // own thread, so an in-process timer could never stop it. The child is
-  // killed at the limit and the test reports that.
+  // killed at KILL_MS and the test reports that.
   //
-  // About 400 KB each, just under CHECK_MAX_CHARS (the most the masking reads
-  // at all), so that a reach left unbounded shows as minutes, not as a second
-  // that a fast machine would let through. Each case is a JavaScript
-  // expression evaluated in the child.
-  const LIMIT_MS = 2000;
+  // Full size is just under CHECK_MAX_CHARS (the most the masking reads at
+  // all), so that a reach left unbounded shows as minutes. Each case is a
+  // JavaScript expression evaluated in the child, where R(n) is n scaled to
+  // the size being measured.
+  const RATIO_MAX = 64;
+  // Below this the full-size time is too short to measure a ratio from (a
+  // timer tick, a GC pause), and too short to hide a quadratic cost over
+  // 400 KB.
+  const FLOOR_MS = 10;
+  const KILL_MS = 60_000;
+  const ROUNDS = 5;
   const MODULE_URL = new URL('../src/helpers/redact-secrets.mjs', import.meta.url).href;
   const cases = {
-    'the word echo repeated': "'echo '.repeat(80000)",
-    'sudo -S repeated': "'sudo -S '.repeat(50000)",
-    'mysql repeated': "'mysql '.repeat(66666)",
-    'sshpass repeated': "'sshpass '.repeat(50000)",
-    'curl repeated': "'curl '.repeat(80000)",
-    'unclosed quoted assignments': "'A=\"'.repeat(133333)",
-    'unclosed JSON credential values': "'\"apiKey\":\"'.repeat(40000)",
-    'authorization repeated': "'authorization:'.repeat(28571)",
+    'the word echo repeated': "'echo '.repeat(R(80000))",
+    'sudo -S repeated': "'sudo -S '.repeat(R(50000))",
+    'mysql repeated': "'mysql '.repeat(R(66666))",
+    'sshpass repeated': "'sshpass '.repeat(R(50000))",
+    'curl repeated': "'curl '.repeat(R(80000))",
+    'unclosed quoted assignments': "'A=\"'.repeat(R(133333))",
+    'unclosed JSON credential values': "'\"apiKey\":\"'.repeat(R(40000))",
+    'authorization repeated': "'authorization:'.repeat(R(28571))",
     // Found by review: a run of blanks after a key, after `authorization:`,
     // and a token format restarting inside its own run.
-    'a key followed by blanks only': "'a: ' + ' '.repeat(400000)",
-    'authorization followed by blanks only': "'authorization:' + ' '.repeat(400000)",
-    'a dash and eyJ repeated': "'-eyJ'.repeat(100000)",
-    'continued lines repeated': "'mysql \\\\\\n'.repeat(50000)",
+    'a key followed by blanks only': "'a: ' + ' '.repeat(R(400000))",
+    'authorization followed by blanks only': "'authorization:' + ' '.repeat(R(400000))",
+    'a dash and eyJ repeated': "'-eyJ'.repeat(R(100000))",
+    'continued lines repeated': "'mysql \\\\\\n'.repeat(R(50000))",
     // A key header, then thousands of blank-line + key-line pairs and no END:
     // each blank line is checked against the line after it, once.
     'a private key cut into blank-separated lines':
-      "'-'.repeat(5) + 'BEGIN PRIVATE KEY' + '-'.repeat(5) + ('\\n\\n' + 'A'.repeat(64)).repeat(6000)",
+      "'-'.repeat(5) + 'BEGIN PRIVATE KEY' + '-'.repeat(5) + ('\\n\\n' + 'A'.repeat(64)).repeat(R(6000))",
     'thousands of BEGIN lines and one END line far away':
-      "('-'.repeat(5) + 'BEGIN PRIVATE KEY' + '-'.repeat(5) + '\\n\\n').repeat(13000) + '-'.repeat(5) + 'END PRIVATE KEY' + '-'.repeat(5)",
+      "('-'.repeat(5) + 'BEGIN PRIVATE KEY' + '-'.repeat(5) + '\\n\\n').repeat(R(13000)) + '-'.repeat(5) + 'END PRIVATE KEY' + '-'.repeat(5)",
   };
   for (const [name, expr] of Object.entries(cases)) {
-    test(`400 KB of ${name} is masked in under ${LIMIT_MS} ms`, () => {
+    test(`400 KB of ${name} costs at most ${RATIO_MAX}x its 1/16 slice (linear: ~16x)`, () => {
       const script = [
         `const { redactSecrets } = await import(${JSON.stringify(MODULE_URL)});`,
-        `const text = ${expr};`,
-        'const t = process.hrtime.bigint();',
-        'redactSecrets(text);',
-        'process.stdout.write(String(Number(process.hrtime.bigint() - t) / 1e6));',
+        `const make = (S) => { const R = (n) => Math.round(n * S); return ${expr}; };`,
+        'const small = make(1 / 16), big = make(1);',
+        'const time = (text) => { const t = process.hrtime.bigint(); redactSecrets(text); return Number(process.hrtime.bigint() - t) / 1e6; };',
+        'time(small);',
+        'let s = Infinity, b = Infinity;',
+        `for (let i = 0; i < ${ROUNDS}; i++) { s = Math.min(s, time(small)); b = Math.min(b, time(big)); }`,
+        'process.stdout.write(JSON.stringify({ s, b, sizes: [small.length, big.length] }));',
       ].join('\n');
       const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-        encoding: 'utf8', timeout: LIMIT_MS * 5,
+        encoding: 'utf8', timeout: KILL_MS,
       });
-      assert.equal(r.signal, null, `${name}: still running after ${LIMIT_MS * 5} ms, killed`);
+      assert.equal(r.signal, null, `${name}: still running after ${KILL_MS} ms, killed`);
       assert.equal(r.status, 0, r.stderr);
-      const ms = Number(r.stdout);
-      assert.ok(ms < LIMIT_MS, `${name}: ${Math.round(ms)} ms`);
+      const { s, b, sizes } = JSON.parse(r.stdout);
+      // The fixture itself must scale: a case whose two sizes came out equal
+      // would measure nothing.
+      assert.ok(sizes[1] > 12 * sizes[0], `${name}: sizes ${sizes} do not scale`);
+      assert.ok(sizes[1] <= CHECK_MAX_CHARS, `${name}: ${sizes[1]} chars is past CHECK_MAX_CHARS`);
+      const ratio = b / Math.max(s, 1e-3);
+      assert.ok(b < FLOOR_MS || ratio < RATIO_MAX,
+        `${name}: ${b.toFixed(1)} ms at full size, ${s.toFixed(2)} ms at 1/16, ratio ${ratio.toFixed(1)} (max ${RATIO_MAX})`);
     });
   }
 });
