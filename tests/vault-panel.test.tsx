@@ -2513,6 +2513,42 @@ test('the console updates the plugin through Claude Code: the marketplace, then 
   await ui.unmount()
 })
 
+// The update replaces the plugin, and Claude Code reloads this module while
+// the update is still awaited: the line that cleared the pane's "busy" mark
+// never ran, and the mark, kept in the session's state, refused every click
+// until the session ended (Roland, v0.124.0). Here the update never answers.
+test('a start clears the mark an unfinished update left on the pane: the next click is sent', async ($, on) => {
+  const calls = wire(on, { list: LIST, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  versions(on, '0.107.0', '0.108.0')
+  on('process.run', (_, e) => {
+    if (e.argv.includes('marketplace')) {
+      return new Promise<never>(() => undefined)
+    }
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await begin($)
+  let ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await eventually(() => ui.find({ type: 'Button', key: 'update-badge' }))
+  await ui.press({ key: 'update-badge' })
+  void ui.press({ key: 'update-run' }).catch(() => undefined)
+  await showTab(ui, 'nav-vaults')
+  await openClosed(ui)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Mise à jour du plugin…/ }))).toBeTruthy()
+  // The control: while the mark is there, a click is not sent.
+  await ui.press({ key: 'tier-writable-notes' })
+  expect(calls.filter(c => c.tool === 'set_secondary_vault_mode')).toEqual([])
+  await ui.unmount()
+
+  await begin($)
+  ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  expect(await ui.find({ type: 'Text', text: /Mise à jour du plugin…/ })).toBeFalsy()
+  await ui.press({ key: 'tier-writable-notes' })
+  expect(calls.find(c => c.tool === 'set_secondary_vault_mode')?.args).toEqual({ vault: 'notes', mode: 'writable' })
+  await ui.unmount()
+})
+
 test('the footer switch turns the automatic update on: kept in the store, applied at once while a newer version waits', async ($, on) => {
   const runs: (readonly string[])[] = []
   const toasts: string[] = []

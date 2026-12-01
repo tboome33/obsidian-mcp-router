@@ -247,7 +247,7 @@ const TOOLS = [
   {
     name: 'get_file',
     description:
-      'Read the full content of a file from a vault. Returns markdown text, metadata, and frontmatter. The result includes contentSha256 — pass it back as ifMatch on a later write/patch/delete/move to refuse the change if the file was modified in between (optimistic concurrency).',
+      'Read the full content of a file from a vault. Returns markdown text, metadata, and frontmatter. The result includes contentSha256 — the hash of the decoded text, one leading byte-order mark ignored. Pass it back as ifMatch on a later write/patch/delete/move: the change is refused when, at the moment the router compares, the file\'s text no longer has that hash (optimistic concurrency — a change landing after that comparison is not seen, except on the atomic write path the result\'s `mode` names). For a text read it also includes contentAlteredForDisplay, which compares the text the router decoded with the text it hands you: when true, the two differ (for example a tag-like token was escaped, a control character removed, or a line separator turned into a newline), while contentSha256 is still the hash of the decoded text — do not rebuild the whole file from that content and write it back; use a targeted edit (patch_file, append_to_file) or stop. If the field is absent the answer is unknown: act as if it were true. False does not vouch for the bytes on disk: a leading byte-order mark and bytes that were not valid UTF-8 are lost when the file is decoded, before this comparison, and a whole-file rewrite drops them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -308,7 +308,7 @@ const TOOLS = [
   {
     name: 'write_file',
     description:
-      'Create a new file or replace the entire content of an existing file. Pass ifNew: true to refuse to overwrite an existing file (server returns 409). Pass ifMatch (a contentSha256 from get_file) for an atomic compare-and-swap: the write is refused with a 409 conflict if the file changed since you read it — use it whenever another session (or an Obsidian edit) could have touched the file. The result echoes the new contentSha256 so you can chain edits without re-reading.',
+      'Create a new file or replace the entire content of an existing file. Pass ifNew: true to refuse the write when the file exists at the moment the router checks (409). Pass ifMatch (a contentSha256 from get_file) to refuse it with a 409 conflict when, at the moment the router compares, the file\'s text no longer has that hash — use it whenever another session (or an Obsidian edit) could have touched the file. Both narrow the window without closing it: the result\'s `mode` says which path ran — "if-match:atomic" compares and writes in one step, serialized only with other writes through that same route; "if-match:fallback" and "create-only" are a check followed by a write, and a change landing between the two is overwritten. The result echoes the new contentSha256 so you can chain edits without re-reading.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -321,7 +321,7 @@ const TOOLS = [
         },
         ifMatch: {
           type: 'string',
-          description: 'Optimistic-concurrency guard: the 64-hex contentSha256 from a prior get_file. Writes only if the file still hashes to this; otherwise 409. Atomic when the target vault runs obsidian-mcp-router-bridge >= 0.7.0, else a GET-compare fallback. REQUIRED (or ifNew for a new file) on a vault list_vaults reports as writesRequireIfMatch: true.',
+          description: 'Optimistic-concurrency guard: the 64-hex contentSha256 from a prior get_file. Writes only if the file\'s text hashes to this when the router compares; otherwise 409. The result\'s `mode` says how: "if-match:atomic" (possible when the target vault runs obsidian-mcp-router-bridge >= 0.7.0, not guaranteed for every write) or "if-match:fallback", a GET-compare followed by the write. REQUIRED (or ifNew for a new file) on a vault list_vaults reports as writesRequireIfMatch: true.',
         },
         confirmSecondaryWrite: CONFIRM_SECONDARY_WRITE_PROP,
       },

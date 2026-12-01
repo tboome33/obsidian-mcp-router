@@ -5,7 +5,7 @@ description: Create or edit Obsidian Bases (.base files) — native database vie
 Invoke the `obsidian-bases` skill.
 
 Common shapes the user will ask for:
-- Task tracker (`tasks.base`) — filter by `tags.contains("task")` and `status != "done"`
+- Task tracker (`tasks.base`) — filter by `file.hasTag("task")` and `status != "done"`
 - Reading list (`reading.base`) — filter by path prefix (`Reading/`), grouped by status
 - Wiki dashboard (`wiki/meta/dashboard.base`) — all wiki pages by type, sorted by `saved_at`
 - Project portfolio — filter by tag, sorted by due date

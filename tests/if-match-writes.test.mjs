@@ -444,6 +444,50 @@ describe('get_file — contentSha256 is the RAW hash, content is sanitized', () 
     assert.equal(out.content, 'contenu ordinaire é🙂');
     assert.equal(out.contentSha256, contentSha256('contenu ordinaire é🙂'));
   });
+
+  test('contentAlteredForDisplay says whether the text the client receives is the text on disk', async () => {
+    // The flag is checked against the THING IT DESCRIBES — the content as it
+    // comes out of the wire boundary — not against the predicate that computes
+    // it. Each case is a canvas, because a canvas is rewritten whole.
+    const { _internals } = await import('../src/index.mjs');
+    const canvas = (node) => JSON.stringify({ nodes: [node], edges: [] });
+    const DEL = String.fromCharCode(127);
+    const LINE_SEPARATOR = String.fromCharCode(0x2028);
+    const cases = [
+      // [label, raw file content, altered on the wire?]
+      ['ordinary canvas', canvas({ type: 'text', text: 'plain card é🙂' }), false],
+      // The user really typed the entity: nothing to escape, nothing changes.
+      // (A rule that looked for this pattern in the text refused this canvas.)
+      ['author-typed entity', canvas({ type: 'text', text: '&lt;div> in a card' }), false],
+      ['tag-like token in a card', canvas({ type: 'text', text: 'a <system-reminder> b' }), true],
+      // Not a card: a rule that only looked at card text missed it.
+      ['tag-like token in a group label', canvas({ type: 'group', label: '<system>' }), true],
+      // No `<` anywhere: the character simply disappears.
+      ['control character', canvas({ type: 'text', text: `A${DEL}B` }), true],
+      ['unicode line separator', canvas({ type: 'text', text: `A${LINE_SEPARATOR}B` }), true],
+    ];
+    let altered = 0;
+    for (const [label, raw, expected] of cases) {
+      behaviour.get = { status: 200, body: raw };
+      const out = await getFile(realRegistry(), { path: 'c.canvas' });
+      const wire = await _internals.wrapResult(Promise.resolve(out));
+      const received = JSON.parse(wire.content[0].text);
+      // The property itself, measured: did the content change on the way out?
+      assert.equal(received.content !== raw, expected, `${label}: the fixture does not behave as declared`);
+      // The flag, in the payload the client actually reads.
+      assert.equal(received.contentAlteredForDisplay, expected, `${label}: flag disagrees with the wire`);
+      assert.equal(received.contentSha256, contentSha256(raw), `${label}: the hash is of the file`);
+      if (expected) altered += 1;
+    }
+    assert.equal(altered, 4, 'the altered cases did not all run');
+  });
+
+  test('contentAlteredForDisplay is a boolean on every text read, false included — never merely absent', async () => {
+    behaviour.get = { status: 200, body: 'x' };
+    const out = await getFile(realRegistry(), { path: 'a.md' });
+    assert.equal(typeof out.contentAlteredForDisplay, 'boolean');
+    assert.equal(out.contentAlteredForDisplay, false);
+  });
 });
 
 // --- write_file tool: end-to-end atomic path (codex #5 + #9) ----------------
