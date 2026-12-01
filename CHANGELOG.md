@@ -91,14 +91,32 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   checks read a key instead of its value: `maxMatchesPerFile: 0` now compares every position
   kept, the bound fan-out compares its link maps, and the empty-vault test reads the note's
   count of cut vaults (it said 13 with the old check green).
+  Fable's sixth review found the same class wider: 27 value mutations passed the suite — the
+  `budget` field's numbers (`maxResponseChars`, `maxMatchesPerFile`, `matchPositionsOmitted`,
+  `filesNotShown`), the note's counts, the `truncated` block (`firstFileShown`, the two counts
+  swapped), the echoed `fileOffset`, the paging order by score and by name type, an uncut
+  answer left in the vault's own order, and a budget met exactly or missed by one character.
+  Seven tests, drafted by Fable, now compare those values; the bound fan-out's two vaults get
+  two link ports (a link depends on its vault only through the port, so links built with the
+  wrong vault passed); `maxMatchesPerFile: 0` compares with a copy taken before the cut; a
+  non-list answer states that it shows no file. Fable also measured why some reds came and
+  went: the 2 000-vault test leaves ~3 200 loopback ports in TIME_WAIT for about two minutes,
+  and runs back to back then fail with `EADDRINUSE` or "the harness itself failed" — a red
+  that says nothing about the code (the likely cause of the intermittent red under "no
+  all-files stage" in earlier bench runs). The bench now treats such a red as inconclusive,
+  waits 130 s and runs again.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 83 mutations, every file restored and checked by hash, and all 83
-  behave as declared: each names the tests it must turn red, and nine are declared to survive
-  (optimisations, safety nets, performance) and do — though one of them (no all-files stage)
-  turned one unnamed test red in one full run of five, and never when run alone: an
-  intermittent red, not yet explained. Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 18 of the 82 budget tests red.
+  The bench now holds 123 mutations, every file restored and checked by hash. In its full run
+  120 behaved as declared; the other three were a socket red (re-run alone: red as declared),
+  the echoed `fileOffset` mutant (the test's first page showed one file, so an offset of 1 was
+  right by chance — budget raised, now red) and "an all-files page exactly at the budget not
+  taken", which the measured refill makes up for, as it does for removing that stage (now
+  declared to survive). Each mutation names the tests it must turn red; twenty-one are declared
+  to survive — optimisations, safety nets, time bounds and estimate tuning (reserve per vault,
+  rank slack, measurement cap) whose pages are measured anyway; one of them is simply not pinned by any
+  test: the overshoot cause measured on a bare page that keeps its links. Going back to the
+  indented layout turns `wrapResult`'s whole-text test and 18 of the 89 budget tests red.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
