@@ -241,3 +241,5 @@ tests/install-conventions.test.mjs
 tests/attach-readiness.test.mjs
 tests/e2e-attach-blank-remote-vault.test.mjs
 tests/run-tests.test.mjs
+tests/tool-response-stats.test.mjs
+tests/wire-fidelity.test.mjs
