@@ -400,9 +400,10 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('every file is shown when all of them fit once capped, even within a few files of the budget', async () => {
-    // Without the measured "all files, first positions" stage, the packer
-    // reserves the worst-case envelope and the refill adds a few files at most:
-    // a page that fits whole would lose its last files.
+    // The measured "all files, first positions" stage sends this page at once.
+    // It is an optimisation, not the only way there (mutation N5, declared to
+    // survive): without it the packer admits 297 files and the refill adds the
+    // last three (Codex, phase-1 review). The test checks the page, not the path.
     const answer = Array.from({ length: 300 }, (_, i) => file(`p${String(i).padStart(3, '0')}.md`, 6, { ctx: 'k'.repeat(4) }));
     const reg = registryOf([await fakeVault('a', answer, { links: false })]);
     // The size of the whole capped page: a budget just under the uncut answer
@@ -425,9 +426,12 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('review 3: a file that finishes a vault (its truncated block vanishing) does not cost the top result of another', async () => {
     // Codex's case: adding b0 removes vault b's `truncated` block, larger than
     // b0 itself — a page size that does not grow with every file.
-    // a0 sized so that a0 + b0 fit (measured: ~39 700 characters) while a0
-    // alone does not fit the room reserved for a fan-out whose every vault is cut.
-    const a = [file('a0.md', 1, { ctx: 'h'.repeat(37_800) }), ...[1, 2, 3, 4].map((k) => file(`a${k}.md`, 1, { ctx: '' })), file('a5.md', 1, { ctx: 'h'.repeat(5000) })];
+    // a0 sized so that a0 + b0 fit (measured in compact JSON, RTK phase 1:
+    // 39 993 characters) while a0 alone does not fit the room reserved for a
+    // fan-out whose every vault is cut: without the refill, a0 is not shown.
+    // (At the indented era's 37 800 the packer admitted it at once — Codex,
+    // phase-1 review.)
+    const a = [file('a0.md', 1, { ctx: 'h'.repeat(39_000) }), ...[1, 2, 3, 4].map((k) => file(`a${k}.md`, 1, { ctx: '' })), file('a5.md', 1, { ctx: 'h'.repeat(5000) })];
     const vaults = [await fakeVault('a', a, { links: false }), await fakeVault('b', [file('b0.md', 1, { ctx: '' })], { links: false })];
     const r = await search(registryOf(vaults), { vault: '*', query: 'q' });
     const text = await onWire(r);
@@ -525,16 +529,25 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 4: the refill finishes a vault in one step when one more file alone does not fit', async () => {
-    const r = await fanOut([['v0', Array.from({ length: 10 }, (_, i) => mini(`a${i}`))], ['v1', [mini('big', 'g'.repeat(10_000))]]], { maxResponseChars: 2415 });
-    assert.ok((await onWire(r)).length <= 2415);
+    // Compact JSON (RTK phase 1): six files make 1 202, a seventh would make
+    // 1 247, all ten make 1 228 (finishing removes the truncated block).
+    // Without the refill one file is shown. At the indented era's 2 415 the
+    // packer admitted all ten at once (Codex, phase-1 review).
+    const r = await fanOut([['v0', Array.from({ length: 10 }, (_, i) => mini(`a${i}`))], ['v1', [mini('big', 'g'.repeat(10_000))]]], { maxResponseChars: 1228 });
+    assert.ok((await onWire(r)).length <= 1228);
     assert.deepEqual(perVaultCounts(r), [10, 0]);
   });
 
   test('review 4: the refill reaches every vault, not the first forty', async () => {
-    const spec = Array.from({ length: 49 }, (_, i) => [`s${String(i).padStart(2, '0')}`, [mini(`f${i}`)]]);
+    // Compact JSON (RTK phase 1): empty files are shown all at once by the
+    // step that batches vaults whose file costs less than their cut entry, so
+    // the refill never ran (Codex, phase-1 review). With 150-character files
+    // it must: 11 727 is the first budget showing all 49; without the refill,
+    // one file is shown.
+    const spec = Array.from({ length: 49 }, (_, i) => [`s${String(i).padStart(2, '0')}`, [mini(`f${i}`, 'f'.repeat(150))]]);
     spec.push(['heavy', [mini('h', 'h'.repeat(35_000))]]);
-    const r = await fanOut(spec, { maxResponseChars: 20_600 });
-    assert.ok((await onWire(r)).length <= 20_600);
+    const r = await fanOut(spec, { maxResponseChars: 11_727 });
+    assert.ok((await onWire(r)).length <= 11_727);
     assert.equal(perVaultCounts(r).slice(0, 49).reduce((s, n) => s + n, 0), 49);
   });
 
@@ -559,11 +572,15 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('review 5: the same at the default budget, a vault\'s large error kept', async () => {
     const r = await fanOut([
       ['a', [mini('a')]], ['b', [mini('b')]], ['c', [mini('c', 'x'.repeat(6000))]],
-      ['err', { error: 'x'.repeat(38_550) }],
+      // Compact JSON (RTK phase 1): with 38 550 one file alone fitted (Codex,
+      // phase-1 review). With 39 050 the page of both is 39 981, and no page
+      // is found at any smaller budget.
+      ['err', { error: 'x'.repeat(39_050) }],
     ], {});
     const text = await onWire(r);
     assert.ok(text.length <= MAX, `${text.length}`);
-    assert.equal(r.perVault[3].matches.error.length, 38_550, 'the error is never cut');
+    assert.deepEqual(perVaultCounts(r).slice(0, 3), [1, 1, 0]);
+    assert.equal(r.perVault[3].matches.error.length, 39_050, 'the error is never cut');
   });
 
   test('review 5: empty vaults are never counted as cut — a fitting single file is not ruled out', async () => {
@@ -589,11 +606,12 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 5: a lone growing vault is filled in batches, past the thirty-two-file step and the round cap', async () => {
-    // Compact JSON (RTK phase 1): 33 files no longer need batches — the packer
-    // admits two and the whole-vault step adds the other 31, under the old
-    // 32-file threshold (Codex, phase-1 review). 200 files at 16 145, the first
-    // budget showing them all, do: one file per round reaches the measurement
-    // cap at 66.
+    // Compact JSON (RTK phase 1): with 33 files the refill went 2 → 3 → 33 and
+    // never needed the 32-file step (Codex, phase-1 review). 200 files at
+    // 16 145, the first budget showing them all: the jump to 200 fits because
+    // finishing removes the vault's continuation block; with the whole-vault
+    // step capped at 32 files, one file at a time stops at 66, where the next
+    // file no longer fits.
     const r1 = await fanOut([
       ['one', [mini('o')]],
       ['b'.repeat(6000), Array.from({ length: 200 }, (_, i) => mini(`f${i}`))],
@@ -601,6 +619,13 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     ], { maxResponseChars: 16_145 });
     assert.ok((await onWire(r1)).length <= 16_145);
     assert.equal(perVaultCounts(r1)[1], 200);
+    // The lone-vault batches themselves (shape from Codex, phase-1 review):
+    // 110 one-file vaults and one vault of 1 200 files, at 24 000. With the
+    // batches 321 of its files are shown; without them, 149 (measured).
+    const grow = [...Array.from({ length: 110 }, (_, i) => [`v${i}`, [mini('a')]]), ['grow', Array.from({ length: 1200 }, (_, i) => mini(`f${i}`))]];
+    const rg = await fanOut(grow, { maxResponseChars: 24_000 });
+    assert.ok((await onWire(rg)).length <= 24_000);
+    assert.ok(perVaultCounts(rg)[110] >= 300, `${perVaultCounts(rg)[110]} files of the growing vault`);
     // Many small files in one vault: the page is filled to the budget.
     // 4 000 files: in compact JSON (RTK phase 1) each weighs ~48 characters,
     // so the 1 500 of the indented era no longer reach the budget.
@@ -823,7 +848,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const spec = Array.from({ length: 8 }, (_, i) => [`v${i}`, [mini('a', 'c'.repeat(40))]]);
     spec.push(['big', [mini('x', 'x'.repeat(10_000))]]);
     // Compact JSON (RTK phase 1): from 1 039 to 1 166 the envelope is the cause
-    // as sent, and a shorter envelope wording would claim the files instead.
+    // as sent, and with the envelope wording shortened to "what is not a file
+    // alone exceeds it." (mutation V4) the files would be claimed instead.
     const r = await fanOut(spec, { maxResponseChars: 1100 });
     assert.equal(r.budget.overBudget, true, 'positive control: no page fits here');
     // The same response, its files removed, its wording kept.
@@ -928,8 +954,9 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     // SMALLER as sent (1 582, under the first-file wording). Found by sweeping
     // random shapes against the mutant that skips the comparison: in compact
     // JSON (RTK phase 1) the indented era's shape (115/113 characters) no
-    // longer separates the two, and no three-vault shape with files of 100 to
-    // 125 characters does.
+    // longer separates the two, nor does any with these vault and file names
+    // and contexts of 100 to 125 characters (longer file names can — Codex,
+    // phase-1 review).
     const turn = await fanOut([['w0nnnnnnnnnnn', [mini('a', 'c'.repeat(392))]], ['v1', [mini('a', 'c'.repeat(351))]], ['hh', [mini('z', 'z'.repeat(9999))]]],
       { maxResponseChars: 1194 });
     assert.equal(turn.budget.overBudget, true, 'positive control: no page fits');

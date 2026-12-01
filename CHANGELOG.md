@@ -22,7 +22,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   U+2028 turned into a line feed — apply in both layouts). A client that matched the indented
   text (`"locked": true`) no longer matches — the one test in the repository that did now parses
   the response. Transcript statistics (`scripts/measure-tool-responses.mjs`) count a compact
-  response as not indented, which is what tells the two eras apart.
+  response as not indented, which tells the two eras apart — except an empty `[]` or `{}`,
+  spelled the same in both and counted as indented.
 - **Measured gain.** On the Claude Code transcripts of this machine (1 555 transcripts, 13 257
   router calls), compact JSON removes 3 047 284 of the 46 067 864 bytes of JSON responses
   (6.6 %): 24.0 % of `search`, 24.2 % of `list_vaults`, 0.2 % of `get_file`, whose weight is the
@@ -35,13 +36,16 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   with 2 000-character contexts from 18 to 19 of 100. The budget's cost model (`partCost`,
   `linkCost`, the `truncated` refund in `src/tools/search.mjs`, `fileCost` in
   `src/helpers/search-budget.mjs`) counted each part's indentation and line breaks; it now counts
-  its compact text and one comma. It stays an estimate in two corner cases Codex found: two link
+  its compact text and one comma. It stays an estimate where Codex found it off: the first link
+  of a vault (the link map's own property and braces are not counted — as before), two link
   paths that sanitise to the same spelling (the response adds a `~2` suffix the estimate does not
   count), and a file whose text the sanitiser lengthens (`fileCost`, the default for callers that
-  do not measure). A bare string part was undercounted (its quotes) and is now measured as JSON —
-  no current caller passes one, so no test reaches that line. Every page sent is measured, as in
-  phase 3: Codex checked 64 more single- and multi-vault cases, every reported length matched the
-  text sent, and all 32 pages over the budget said so.
+  do not measure). A string part — a vault answering a bare string among its files reaches it —
+  was undercounted by its quotes and is now measured as JSON (Codex: 4 characters, the true
+  growth); no test pins that line. Every page sent is measured, as in phase 3: Codex's two
+  rounds compared the measured text with the text sent on 64, then 510 searches (single vault,
+  fan-out, continuations, non-list answers, sanitised strings, colliding link keys); every
+  reported length matched, and every page over the budget said so.
 - **Tests — the search-budget suite re-calibrated, and re-proven by mutation.** Its tests are
   Codex's shapes from reviews 3 to 8, each tuned to the character on indented pages. Six failed
   outright. Worse, others kept passing while no longer testing anything: the phase-3 mutation
@@ -51,17 +55,24 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   mutant it exists to catch: budgets swept on the real code and on a private mutant copy side
   by side, and where no budget separated them, the shape searched (at random when needed) until
   one did. Shapes changed for the refill order, the `fileOffset: 0` continuation, the fallback
-  compared as sent, the whole-vault candidate and the lone-vault batches (33 files → 200: in
-  compact JSON the whole-vault step adds the 31 the packer leaves, under the old 32-file
-  threshold); two checks were added (a saving of exactly zero is batched; the 260-vault case at
-  its first fitting budget). Codex's review of this lot found three more tests that passed
-  without their stated precondition (a batching defect survived the whole suite; two "fit only
-  together" fixtures let one file fit alone) and a first-fit figure off by one; all four were
-  re-calibrated, and the batching defect is now in the bench. Figures written in test comments
-  were measured on this tree. The bench ends at 76/77 mutations as declared, every file
-  restored and checked by hash; the one survivor is the same as in phase 3 (one-vault pages
-  tried in registry order: it costs measurements, not pages). Going back to the indented layout
-  turns `wrapResult`'s whole-text test and 11 of the 81 budget tests red.
+  compared as sent and the whole-vault candidate; two checks were added (a saving of exactly
+  zero is batched; the 260-vault case at its first fitting budget). Codex's two reviews of this
+  lot then found eight more tests that passed without exercising what they name — the bench only
+  sees the mutations it holds. Two "fit only together" fixtures let one file fit alone (budgets
+  now at the first fitting page, 884 and 1 131). Three refill tests passed with the refill
+  removed, because the packer or the small-vault batch already showed everything (now 1 228,
+  11 727 with 150-character files, and a 39 000-character first file). Lone-vault batches could
+  be removed with the whole suite green (Codex's shape is now in the test: 321 files of 1 200
+  with them, 149 without), and the 32-file cap on finishing a vault was only caught by accident
+  (200 files at 16 145). The default-budget "together" fixture let one file fit alone (error
+  now 39 050). The all-files stage is an optimisation the refill can replace (declared so).
+  A first-fit figure was off by one. Figures written in test comments were measured on this
+  tree. The bench gained a mutation (no lone-vault batches with the cap at 32) and now ends at
+  76/77 as declared, every file restored and checked by hash: ten mutations declared to survive
+  (optimisations, safety nets) survive, two of them now turn a test red, and the one unexpected
+  survivor is phase 3's (one-vault pages tried in registry order: it costs measurements, not
+  pages). Going back to the indented layout turns `wrapResult`'s whole-text test and 15 of the
+  81 budget tests red.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
