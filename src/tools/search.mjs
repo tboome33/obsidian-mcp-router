@@ -140,32 +140,25 @@ function keepLinksFor(entry) {
   return Object.keys(kept).length ? { ...rest, clickToOpenLinks: kept } : rest;
 }
 
-/** Lines of `text` (1 + its newlines). */
-function lineCount(text) {
-  let n = 1;
-  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) n += 1;
-  return n;
-}
-
 /**
- * The EXACT room a value takes on the wire when pretty-printed `indent`
- * spaces deep inside the response: its own sanitised text (sanitising acts
- * string by string, so a part's text is the whole's), plus the indentation
- * every line gets at that depth, plus the separator. An upper bound by a
- * couple of characters (the last element has no comma).
+ * The EXACT room a value takes on the wire inside the response: its own
+ * sanitised text (sanitising acts string by string, so a part's text is the
+ * whole's), plus the comma that separates it from the next element. An upper
+ * bound by one character (the last element has no comma). The wire is compact
+ * JSON since RTK phase 1, so a part's room no longer depends on its depth.
  */
-function partCost(value, indent) {
+function partCost(value) {
   let text;
   try { text = wireTextOf(value) ?? ''; } catch { return Infinity; }
-  return text.length + lineCount(text) * indent + 2;
+  return text.length + 1;
 }
 
-/** The room one `"path": "url"` line of a link map takes, `indent` spaces deep. */
-function linkCost(path, url, indent) {
+/** The room one `"path":"url"` pair of a link map takes. */
+function linkCost(path, url) {
   let text;
   try { text = wireTextOf(Object.fromEntries([[path, url]])) ?? ''; } catch { return Infinity; }
-  // '{\n  "path": "url"\n}' → the pair line, re-indented, plus ",\n".
-  return text.length - 4 - 2 + indent + 2;
+  // '{"path":"url"}' → the pair without its braces, plus ",".
+  return text.length - 2 + 1;
 }
 
 /** Room left for the files: the cut answer's own lines need a little more. */
@@ -198,7 +191,7 @@ const MAX_MEASURES = 150;
  *   3. Otherwise files are PACKED rank by rank across the vaults, a vault that
  *      meets a file too large for the room left being suspended while the
  *      others go on (Codex, review 3). Each file's cost is an ESTIMATE of what
- *      it adds — its own wire size at its depth, a link shared by several files
+ *      it adds — its own wire size, a link shared by several files
  *      counted once per vault (the link map's own braces, added by the first
  *      link, are not: review 8) —
  *      and the LAST file of a vault is credited with the `truncated` block its
@@ -240,9 +233,6 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
 
   const mmpf = opts.maxMatchesPerFile;
-  const fileIndent = multiVault ? 8 : 4;
-  const linkIndent = multiVault ? 8 : 4;
-  const propIndent = multiVault ? 6 : 2;
   const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
   const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
 
@@ -321,16 +311,16 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     return m;
   };
 
-  // Each file's exact cost at its depth, computed once and in rank order per
+  // Each file's exact cost on the wire, computed once and in rank order per
   // vault — which is what lets a shared link path be counted once.
   const costCache = new Map();
   const linkSeen = page.map(() => new Set());
   const refundCache = new Map();
-  /** What admitting a vault's LAST file saves: its `truncated` block (a lower bound). */
+  /** What admitting a vault's LAST file saves: its `,"truncated":{…}` property. */
   const refund = (i) => {
     if (!refundCache.has(i)) {
       const block = truncatedFor(i, Math.max(0, fullCounts[i] - 1));
-      refundCache.set(i, Math.max(0, partCost(block, propIndent) - propIndent + '"truncated": '.length - 2));
+      refundCache.set(i, Math.max(0, partCost(block) + '"truncated":'.length));
     }
     return refundCache.get(i);
   };
@@ -338,13 +328,13 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     const key = `${i}:${k}`;
     let c = costCache.get(key);
     if (c === undefined) {
-      c = partCost(file, fileIndent);
+      c = partCost(file);
       const links = page[i].clickToOpenLinks;
       if (links && typeof links === 'object') {
         for (const p of vaultPathsIn(file)) {
           if (!Object.hasOwn(links, p) || linkSeen[i].has(p)) continue;
           linkSeen[i].add(p);
-          c += linkCost(p, links[p], linkIndent);
+          c += linkCost(p, links[p]);
         }
       }
       if (k === fullCounts[i] - 1) c -= refund(i);
@@ -360,12 +350,11 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   };
   /**
    * How many characters showing ALL of vault i's files adds to a page that
-   * shows none of them — exact for the entry (its text at its depth, links
+   * shows none of them — exact for the entry (its text, links
    * and separators included); negative when finishing the vault saves room.
    */
   const entryGrowth = (i) => {
-    const indent = multiVault ? 4 : 0;
-    return partCost(entryAt(i, fullCounts[i]), indent) - partCost(entryAt(i, 0), indent);
+    return partCost(entryAt(i, fullCounts[i])) - partCost(entryAt(i, 0));
   };
   /**
    * The estimated cost of showing vault i's files from rank `from` to its end,
@@ -470,7 +459,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   if (!r) {
     // 5b — pages that show ONE vault: its first file alone, or the whole
     // vault. Ranked by their EXACT size relative to one another: the vault's
-    // entry serialised at its depth (links and separators included), plus
+    // entry serialised (links and separators included), plus
     // the `budget` field those counts produce (review 8: ranked by the file
     // alone, 151 files that each added the "positions left out" sentence
     // went before the one that did not, and the cap stopped the search; and
@@ -478,10 +467,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     // The cheapest is always measured; the rest are measured cheapest first
     // while their size — the first measurement plus their difference to it —
     // can still fit.
-    const entryIndent = multiVault ? 4 : 0;
     const emptyEntry = new Map();
     const emptyCost = (i) => {
-      if (!emptyEntry.has(i)) emptyEntry.set(i, partCost(entryAt(i, 0), entryIndent));
+      if (!emptyEntry.has(i)) emptyEntry.set(i, partCost(entryAt(i, 0)));
       return emptyEntry.get(i);
     };
     const stuck = (i) => truncatedFor(i, 0).continueWith === null;
@@ -510,9 +498,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
         if (!budgetCost.has(bkey)) {
           budgetCost.set(bkey, partCost(describeBudget({
             maxResponseChars: max, maxMatchesPerFile: mmpf, counts, responseChars: max, multiVault, stuckVaults,
-          }), 2));
+          })));
         }
-        const key = partCost(entryAt(i, n), entryIndent) - emptyCost(i) + budgetCost.get(bkey);
+        const key = partCost(entryAt(i, n)) - emptyCost(i) + budgetCost.get(bkey);
         candidates.push({ i, n, key });
       }
     }

@@ -409,7 +409,7 @@ export function sanitizeContent(input, opts = {}) {
  */
 export function wireTextOf(raw) {
   const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
-  return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+  return typeof result === 'string' ? result : JSON.stringify(result);
 }
 
 /**

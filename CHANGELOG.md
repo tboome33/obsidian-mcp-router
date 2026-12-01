@@ -10,6 +10,45 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Responses go out as compact JSON (phase 1 of the RTK borrowings)
+
+- **Changed — no more indentation in tool responses.** Every JSON response the router sends was
+  indented with two spaces per level (`JSON.stringify(result, null, 2)` in `wireTextOf`,
+  `src/helpers/sanitize.mjs`, the one function that writes the wire text). It is now compact
+  JSON: the same values, in the same order, without the line breaks and spaces between them.
+  Nothing a response says changes, and nothing in a note's text changes: a note's text is one
+  JSON string, whose escapes are the same in both layouts. A client that parses the response
+  sees the same object; one that matched the indented text (`"locked": true`) no longer matches
+  — the one test in the repository that did now parses the response.
+- **Measured gain.** On the Claude Code transcripts of this machine (1 555 transcripts, 13 257
+  router calls), compact JSON removes 3 047 284 of the 46 067 864 bytes of JSON responses
+  (6.6 %): 24.0 % of `search`, 24.2 % of `list_vaults`, 0.2 % of `get_file`, whose weight is the
+  note's text. These are bytes, not tokens: indentation costs fewer tokens than characters, and
+  no tokenizer for the target model is available offline (item 0.3 of the roadmap stays open).
+- **The search budget measures the new wire.** `maxResponseChars` (40 000 by default) still
+  counts the characters actually sent, so a cut search now holds about a quarter more results
+  in the same room. The budget's cost model (`partCost`, `linkCost`, the `truncated` refund in
+  `src/tools/search.mjs`, `fileCost` in `src/helpers/search-budget.mjs`) counted each part's
+  indentation and line breaks; it now counts its compact text and one comma, which makes it
+  exact again rather than an over-estimate.
+- **Tests — the search-budget suite re-calibrated, and re-proven by mutation.** Its tests are
+  Codex's shapes from reviews 3 to 8, each tuned to the character on indented pages. Six failed
+  outright. Worse, others kept passing while no longer testing anything: the phase-3 mutation
+  bench, re-run on the compact wire, went from 75/76 mutations behaving as declared to 66/76 —
+  nine defects the suite used to catch passed unseen (a budget of 4 000 now holds all twenty
+  small files of the eviction test, for one). Every affected test was re-calibrated against the
+  mutant it exists to catch: budgets swept on the real code and on a private mutant copy side
+  by side, and where no budget separated them, the shape searched (at random when needed) until
+  one did. Six shapes changed (the refill order, the `fileOffset: 0` continuation, the
+  fallback compared as sent, the whole-vault candidate, and two new checks: a saving of exactly
+  zero is batched, and the 260-vault case at its first fitting budget). Each figure written in
+  a test comment was measured twice, before and after the cost-model change. The bench is back
+  to 75/76 on the final tree, every file restored and checked by hash; the one survivor is the
+  same as in phase 3 (one-vault pages tried in registry order: it costs measurements, not
+  pages). `wrapResult`'s
+  whole-text test now expects compact JSON: going back to the indented layout turns it and five
+  budget tests red.
+
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
 ### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)

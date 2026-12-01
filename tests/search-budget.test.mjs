@@ -254,7 +254,7 @@ describe('search tool — above the budget, measured on the wire', () => {
     const text = await onWire(r);
     assert.ok(text.length <= MAX, `${text.length} > ${MAX}`);
     assert.ok(r.truncated && r.budget.filesNotShown > 0);
-    assert.equal(r.budget.responseChars, JSON.stringify(r, null, 2).length);
+    assert.equal(r.budget.responseChars, text.length);
     // Links only for what is shown.
     assert.deepEqual(Object.keys(r.clickToOpenLinks).sort(), r.matches.map((f) => f.filename).sort());
   });
@@ -443,13 +443,15 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
       await fakeVault('b', [file('big.md', 1, { ctx: 'g'.repeat(10_000) })], { links: false }),
       await fakeVault('c', small('c'), { links: false }),
     ];
-    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxResponseChars: 4000 });
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxResponseChars: 2405 });
     const [ea, eb, ec] = r.perVault;
-    assert.ok((await onWire(r)).length <= 4000);
+    assert.ok((await onWire(r)).length <= 2405);
     assert.equal(eb.matches.length, 0);
-    // Measured on this fixture: a:4 + c:3 = 3 703 characters, one more small
-    // file = 4 003. The version under review showed [1, 0, 0].
-    assert.ok(ea.matches.length + ec.matches.length >= 7, `a=${ea.matches.length} c=${ec.matches.length}`);
+    // Measured on this fixture in compact JSON (RTK phase 1): a:6 + c:6 =
+    // 2 405 characters, one more small file = 2 513 (the indented era's 4 000
+    // now holds all twenty). The version under review showed [1, 0, 0]; a
+    // misfit that stops every vault shows [10, 0, 3]; no refill, [4, 0, 4].
+    assert.ok(ea.matches.length + ec.matches.length >= 12, `a=${ea.matches.length} c=${ec.matches.length}`);
     assert.ok(Math.abs(ea.matches.length - ec.matches.length) <= 1);
   });
 
@@ -570,11 +572,15 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 5: the refill offers each vault one file before finishing another', async () => {
+    // Compact JSON (RTK phase 1): with empty contexts vault a's four files
+    // always fit together, and the order of the refill no longer shows. With
+    // 50-character contexts, at 1 213, the refill shows a:2 + b:1; finishing
+    // a first shows a:4 + b:0 (found by sweeping shapes against that mutant).
     const r = await fanOut([
-      ['a', ['a0', 'a1', 'a2', 'a3'].map((n) => mini(n))],
-      ['b', [mini('b0'), mini('b1', 'x'.repeat(6000))]],
-    ], { maxResponseChars: 1705 });
-    assert.ok((await onWire(r)).length <= 1705);
+      ['a', ['a0', 'a1', 'a2', 'a3'].map((n) => mini(n, 'p'.repeat(50)))],
+      ['b', [mini('b0', 'q'.repeat(50)), mini('b1', 'x'.repeat(6000))]],
+    ], { maxResponseChars: 1213 });
+    assert.ok((await onWire(r)).length <= 1213);
     const [na, nb] = perVaultCounts(r);
     assert.ok(nb >= 1 && na >= 2, `a=${na} b=${nb}`);
   });
@@ -588,12 +594,14 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.ok((await onWire(r1)).length <= 13_475);
     assert.equal(perVaultCounts(r1)[1], 33);
     // Many small files in one vault: the page is filled to the budget.
-    const many = Array.from({ length: 1500 }, (_, i) => mini(`m${i}`));
+    // 4 000 files: in compact JSON (RTK phase 1) each weighs ~48 characters,
+    // so the 1 500 of the indented era (~215 each) no longer reach the budget.
+    const many = Array.from({ length: 4000 }, (_, i) => mini(`m${i}`));
     const ra = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_000 });
     const rb = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_400 });
     const sentA = (await onWire(ra)).length;
     assert.ok(sentA <= 150_000);
-    // Filled to within a few files (~215 characters each here) of the budget.
+    // Filled to within a few files (~48 characters each here) of the budget.
     assert.ok(sentA >= 150_000 - 1000, `${sentA}: the fill stopped early`);
     assert.ok(perVaultCounts(rb)[0] > perVaultCounts(ra)[0], 'a little more room shows more files: the fill is not stopped early');
   });
@@ -742,19 +750,31 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   };
 
   test('review 7: 5a counts the exact saving of finishing a vault, one character each', async () => {
-    // Showing 0, 1, 2, 3 of the small vaults: 1 916 → 1 915 → 1 914 → 1 913.
-    const spec = ['v0', 'v1', 'v2'].map((n) => [n, [mini('a', 'c'.repeat(121))]]);
-    spec.push(['hh', [mini('z', 'z'.repeat(9999))]]);
-    const r = await fanOut(spec, { maxResponseChars: 1914 });
-    assert.ok((await onWire(r)).length <= 1914, `${(await onWire(r)).length}`);
+    // Compact JSON (RTK phase 1): with 111-character files, finishing each
+    // small vault saves one character, and the page showing all three is
+    // 1 296; below it no page fits.
+    const spec = (c) => [...['v0', 'v1', 'v2'].map((n) => [n, [mini('a', 'c'.repeat(c))]]), ['hh', [mini('z', 'z'.repeat(9999))]]];
+    const r = await fanOut(spec(111), { maxResponseChars: 1296 });
+    assert.ok((await onWire(r)).length <= 1296, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [1, 1, 1, 0]);
+    // A saving of exactly zero (112-character files) is batched too. The page
+    // of the three is 1 299; at 1 298 none fits, and the smallest page
+    // measured — the batch, 1 490 as sent — goes, not the first file alone
+    // (1 521). Batching on `restCost` (the comma it counts makes zero look
+    // like one) never measures the batch.
+    const zero = await fanOut(spec(112), { maxResponseChars: 1298 });
+    assert.equal(zero.budget.overBudget, true, 'positive control: no page fits');
+    assert.deepEqual(perVaultCounts(zero), [1, 1, 1, 0], `${(await onWire(zero)).length}`);
+    assert.equal((await onWire(zero)).length, 1490);
   });
 
   test('review 7: when the 5a page is over, the same without the vaults that lose positions is tried', async () => {
     const twoPositions = { filename: 'a', matches: [{ context: '' }, { context: 'y'.repeat(3000) }] };
     const r = await fanOut([['v0', [mini('a')]], ['v1', [mini('a')]], ['v2', [twoPositions]], ['hh', [mini('z', 'z'.repeat(9999))]]],
-      { maxMatchesPerFile: 1, maxResponseChars: 1741 });
-    assert.ok((await onWire(r)).length <= 1741, `${(await onWire(r)).length}`);
+      { maxMatchesPerFile: 1, maxResponseChars: 1119 });
+    // Compact JSON (RTK phase 1): the 5a page (all three small vaults) is
+    // 1 177 characters, the page without v2 exactly 1 119.
+    assert.ok((await onWire(r)).length <= 1119, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [1, 1, 0, 0]);
   });
 
@@ -779,23 +799,27 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
       bases.push(`http://127.0.0.1:${server.address().port}`);
     }
     const vaults = Array.from({ length: N }, (_, i) => ({ name: `v${String(i).padStart(3, '0')}`, baseUrl: `${bases[i % SERVERS]}/v${i}`, apiKey: 'k', timeoutMs: 30_000, remote: true }));
-    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxResponseChars: 85_577 });
+    // Compact JSON (RTK phase 1): 49 641 is the first budget where a page fits
+    // (the small last file alone); at the indented era's 85 577, twenty files fit.
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxResponseChars: 49_641 });
     const errors = r.perVault.filter((e) => !Array.isArray(e.matches));
     assert.equal(errors.length, 0, `the harness itself failed: ${errors[0]?.error}`);
-    assert.ok((await onWire(r)).length <= 85_577, `${(await onWire(r)).length}`);
+    assert.ok((await onWire(r)).length <= 49_641, `${(await onWire(r)).length}`);
     assert.equal(perVaultCounts(r)[N - 1], 1, 'the small last file is the one shown');
   });
 
   test('review 7: the overshoot cause holds under the wording actually sent', async () => {
     const spec = Array.from({ length: 8 }, (_, i) => [`v${i}`, [mini('a', 'c'.repeat(40))]]);
     spec.push(['big', [mini('x', 'x'.repeat(10_000))]]);
-    const r = await fanOut(spec, { maxResponseChars: 1580 });
+    // Compact JSON (RTK phase 1): from 1 039 to 1 166 the envelope is the cause
+    // as sent, and a shorter envelope wording would claim the files instead.
+    const r = await fanOut(spec, { maxResponseChars: 1100 });
     assert.equal(r.budget.overBudget, true, 'positive control: no page fits here');
     // The same response, its files removed, its wording kept.
     const bare = { ...r, perVault: r.perVault.map((e) => (Array.isArray(e.matches) ? { ...e, matches: [] } : e)) };
     const bareLen = (await onWire(bare)).length;
-    if (r.budget.overBudgetReason === 'envelope') assert.ok(bareLen > 1580, `envelope claimed, bare page ${bareLen}`);
-    else assert.ok(bareLen <= 1580, `${r.budget.overBudgetReason} claimed, bare page ${bareLen} already over`);
+    if (r.budget.overBudgetReason === 'envelope') assert.ok(bareLen > 1100, `envelope claimed, bare page ${bareLen}`);
+    else assert.ok(bareLen <= 1100, `${r.budget.overBudgetReason} claimed, bare page ${bareLen} already over`);
   });
 
   test('review 7: the envelope wording is the longest overshoot wording, as sent', async () => {
@@ -819,10 +843,13 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 7: a continuation at fileOffset 0 follows the announced paging order', async () => {
-    const a = await countingVault('a', () => [mini('b', 'b'.repeat(900)), mini('a', 'a'.repeat(900))]);
+    const a = await countingVault('a', () => [mini('b', 'b'.repeat(600)), mini('a', 'a'.repeat(600))]);
     const b = await countingVault('b', () => [mini('z', 'z'.repeat(2800)), mini('a', 'a')]);
     const reg = registryOf([a.vault, b.vault]);
-    const first = await search(reg, { vault: '*', query: 'q', maxResponseChars: 2200 });
+    // Compact JSON (RTK phase 1): with 900-character files no budget both hides
+    // vault a on the first page and fits its two files on the next; with 600,
+    // every budget from 1 350 to 1 610 does.
+    const first = await search(reg, { vault: '*', query: 'q', maxResponseChars: 1500 });
     const entryA = first.perVault.find((e) => e.vault === 'a');
     assert.equal(entryA.matches.length, 0, 'positive control: the first page shows none of vault a');
     assert.equal(entryA.truncated.continueWith.fileOffset, 0);
@@ -846,17 +873,18 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
   });
 
-  test('review 7: the fallback is compared as sent (one file at 2 397 beats two at 2 398)', async () => {
+  test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {
     const spec = [['v0', [mini('a', 'c'.repeat(95))]], ['v1', [mini('a', 'c'.repeat(109))]],
       ['w0', [mini('a', 'c'.repeat(121))]], ['w1', [mini('a', 'c'.repeat(121))]], ['hh', [mini('z', 'z'.repeat(9999))]]];
-    const r = await fanOut(spec, { maxResponseChars: 2196 });
-    assert.ok((await onWire(r)).length <= 2196, `${(await onWire(r)).length}`);
-    // Below 2 195 no page fits, and the fallback chooses between the first
+    // Compact JSON (RTK phase 1): the first page that fits is 1 462 characters.
+    const r = await fanOut(spec, { maxResponseChars: 1462 });
+    assert.ok((await onWire(r)).length <= 1462, `${(await onWire(r)).length}`);
+    // Below 1 462 no page fits, and the fallback chooses between the first
     // file alone and the smallest page measured. Each response sent must be
     // no larger than the one-file page AS IT WOULD BE SENT, rebuilt here from
     // the response itself (Codex's method).
     let compared = 0;
-    for (let budget = 2120; budget < 2195; budget += 1) {
+    for (let budget = 1387; budget < 1462; budget += 1) {
       const over = await fanOut(spec, { maxResponseChars: budget });
       if (!over.budget.overBudget || over.budget.filesShown < 2) continue;
       compared += 1;
@@ -884,14 +912,18 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
       assert.ok(sent <= len, `budget ${budget}: sent ${sent} (${over.budget.filesShown} files) where the one-file page is ${len}`);
     }
     assert.ok(compared > 0, 'positive control: some budget reached a multi-file fallback');
-    // And the other way round: the smallest page measured shows two files
-    // (1 782 as sent), and the first file alone is SMALLER as sent (1 775) —
-    // its provisional size was the larger (found by sweeping shapes).
-    const turn = await fanOut([['v0', [mini('a', 'c'.repeat(115))]], ['v1', [mini('a', 'c'.repeat(113))]], ['hh', [mini('z', 'z'.repeat(9999))]]],
-      { maxResponseChars: 1562 });
+    // And the other way round: the smallest page measured shows v1's file
+    // (1 599 as sent, under the envelope wording), and the first file alone is
+    // SMALLER as sent (1 582, under the first-file wording). Found by sweeping
+    // random shapes against the mutant that skips the comparison: in compact
+    // JSON (RTK phase 1) the indented era's shape (115/113 characters) no
+    // longer separates the two, and no three-vault shape with files of 100 to
+    // 125 characters does.
+    const turn = await fanOut([['w0nnnnnnnnnnn', [mini('a', 'c'.repeat(392))]], ['v1', [mini('a', 'c'.repeat(351))]], ['hh', [mini('z', 'z'.repeat(9999))]]],
+      { maxResponseChars: 1194 });
     assert.equal(turn.budget.overBudget, true, 'positive control: no page fits');
-    assert.equal(turn.budget.filesShown, 1, `${turn.budget.filesShown} files, ${(await onWire(turn)).length} characters`);
-    assert.equal((await onWire(turn)).length, 1775);
+    assert.deepEqual(perVaultCounts(turn), [1, 0, 0], `${(await onWire(turn)).length} characters`);
+    assert.equal((await onWire(turn)).length, 1582);
   });
 
   // --- review 8 (Codex's shapes and figures) ---
@@ -940,16 +972,23 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const vaults = await manyVaults(N, (i) => [i < N - 1
       ? { filename: 'f', matches: [{ context: 'c'.repeat(400) }, { context: 'c'.repeat(1000) }] }
       : { filename: 'f', matches: [{ context: 'c'.repeat(450) }] }]);
-    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 55_653 });
+    // Compact JSON (RTK phase 1): that page is exactly 32 809 characters, and
+    // at 32 808 no page fits.
+    const r = await search(registryOf(vaults), { vault: '*', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 32_809 });
     assert.equal(r.perVault.filter((e) => !Array.isArray(e.matches)).length, 0, 'the harness itself failed');
-    assert.ok((await onWire(r)).length <= 55_653, `${(await onWire(r)).length}`);
+    assert.ok((await onWire(r)).length <= 32_809, `${(await onWire(r)).length}`);
     assert.equal(perVaultCounts(r)[N - 1], 1);
   });
 
   test('review 8: one vault shown whole is tried when that page is the one that fits', async () => {
-    const r = await fanOut([['aa', [mini('a', 'c'.repeat(10)), mini('b', 'c'.repeat(10))]], ['zz', [mini('z', 'z'.repeat(9999))]]],
-      { maxResponseChars: 1312 });
-    assert.ok((await onWire(r)).length <= 1312, `${(await onWire(r)).length}`);
+    // Compact JSON (RTK phase 1): two 10-character files are found by the
+    // other steps. A first file with five positions and a small second one
+    // are not: at 1 114, the first budget where that page fits, only the
+    // whole-vault candidate finds it (found by sweeping random shapes).
+    const first = { filename: 'a', matches: Array.from({ length: 5 }, () => ({ context: 'c'.repeat(37) })) };
+    const r = await fanOut([['aa', [first, mini('b', 'c'.repeat(3))]], ['zz', [mini('z', 'z'.repeat(9999))]]],
+      { maxResponseChars: 1114 });
+    assert.ok((await onWire(r)).length <= 1114, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [2, 0]);
   });
 

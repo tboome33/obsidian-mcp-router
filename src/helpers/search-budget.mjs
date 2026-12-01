@@ -124,19 +124,17 @@ export function canonicalText(value) {
   return walk(value, 0);
 }
 
-/** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
-const INDENT_PER_LINE = 8;
 /**
  * A rough weight of one file entry once on the wire — the packer's default
  * cost, for callers that cannot measure. The search tool passes the exact
- * size instead (see `costOf` in `cutToBudget`).
+ * size instead (see `costOf` in `cutToBudget`). The wire is compact JSON
+ * since RTK phase 1 (`wireTextOf`), so the entry's compact text plus the
+ * comma that separates it from the next one.
  */
 export function fileCost(file) {
   let text;
-  try { text = JSON.stringify(file, null, 2) ?? ''; } catch { text = ''; }
-  let lines = 1;
-  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) lines += 1;
-  return text.length + lines * INDENT_PER_LINE;
+  try { text = JSON.stringify(file) ?? ''; } catch { text = ''; }
+  return text.length + 1;
 }
 
 export function isBudgetable(entry) {
