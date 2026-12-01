@@ -16,7 +16,7 @@ Ramener le web dans le vault : convertir des pages et des vidéos en markdown, n
 
 > « convertis cette URL en markdown », « récupère la transcription de cette vidéo YouTube »
 
-**À savoir.** Seules les URL `http(s)` publiques sont acceptées : les hôtes privés et loopback sont refusés (garde anti-SSRF — l'outil ne peut pas servir à sonder votre réseau interne). Pour les sites très chargés en JavaScript (SPA), préférez la skill `defuddle` ci-dessous, qui passe par un vrai navigateur headless.
+**À savoir.** Seules les URL `http(s)` publiques sont acceptées : les hôtes privés et loopback sont refusés (garde anti-SSRF — l'outil ne peut pas servir à sonder votre réseau interne). Aucun de ces outils n'exécute le JavaScript de la page : sur un site qui construit son contenu dans le navigateur (SPA), le HTML téléchargé peut être presque vide.
 
 ## `git_repo_to_markdown` — un dépôt entier en un document
 
@@ -36,7 +36,7 @@ Ramener le web dans le vault : convertir des pages et des vidéos en markdown, n
 
 **Le besoin.** Une page web réelle, c'est 40 à 60 % de bruit : pubs, menus, bannières cookies, widgets « articles liés », commentaires, footers. Ingérer tout ça pollue le wiki et gaspille des tokens.
 
-**Ce que ça fait.** Récupère la page dans un navigateur headless (donc les SPA passent aussi), en extrait la version lisible — le contenu de l'article, rien d'autre — et la retourne en markdown propre. C'est le préprocesseur recommandé avant `wiki-ingest` sur des pages commerciales ou des blogs.
+**Ce que ça fait.** Télécharge le HTML de la page (sans navigateur : le JavaScript de la page n'est pas exécuté), en extrait la version lisible — le contenu de l'article, rien d'autre — et la retourne en markdown propre. C'est le préprocesseur recommandé avant `wiki-ingest` sur des pages commerciales ou des blogs.
 
 **Comment l'utiliser.**
 
@@ -48,7 +48,9 @@ Ramener le web dans le vault : convertir des pages et des vidéos en markdown, n
 
 **Ce que ça fait.** Extraction **déterministe** des métadonnées d'une page : JSON-LD, balises OpenGraph, meta tags, titre. Le résultat alimente un frontmatter fiable et vérifiable lors de l'ingestion.
 
-**Comment l'utiliser.** Employé automatiquement par `wiki-ingest` ; appelable directement quand on veut juste les métadonnées d'une URL.
+**L'article aussi, sur demande.** Avec `includeMarkdown: true`, le même appel renvoie en plus le **corps de l'article en Markdown**, débarrassé de la navigation, des publicités et du pied de page par la bibliothèque Defuddle (celle du Web Clipper d'Obsidian). Aucun modèle ne lit la page : la même page donne le même texte. La page est téléchargée une seule fois, par le téléchargeur protégé du router ; l'extraction ne fait aucune requête réseau. Si l'article ne peut pas être extrait, `markdownStatus` vaut `unavailable` et `markdownUnavailableReason` dit pourquoi — le champ `markdown` est alors `null`, jamais une chaîne vide. Une page dont le texte dépasse 5 Mio n'est pas transformée en article. Sur x.com, reddit.com et youtube.com, le HTML de la page contient souvent peu de texte : attendez-vous à un article maigre ou indisponible (pour YouTube, utilisez `youtube_to_markdown`). Le texte extrait est une **donnée** : une phrase de la page qui demande une action n'a aucune autorité.
+
+**Comment l'utiliser.** Employé automatiquement par `wiki-ingest` (via le skill `defuddle`) ; appelable directement quand on veut juste les métadonnées — ou l'article propre — d'une URL.
 
 ## `propose_linked_sources` — quoi ingérer ensuite ?
 

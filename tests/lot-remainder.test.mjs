@@ -28,8 +28,14 @@ function temporary(t) {
   return dir;
 }
 
-test('A: a successful solo read cannot authorize a write after a failed current read', () => {
-  let bytes = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ROOT)]: { vault: 'ref' } } });
+test('A: a successful solo read cannot authorize a write after a failed current read', (t) => {
+  // A TEMPORARY folder as the workspace, not this repository. The guard counts
+  // the linked git worktrees of a workspace as writers (they inherit its
+  // binding), so on a checkout that HAS worktrees the "solo" premise below was
+  // false and the test failed on its first assertion — 22 writers measured on
+  // a developer machine, none on CI. A folder that is no git repository has
+  // none anywhere.
+  let bytes = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(temporary(t))]: { vault: 'ref' } } });
   const reader = createBindingsReader({ configPath: 'injected', readFile: () => {
     if (bytes === 'FAIL') throw new Error('EBUSY');
     return bytes;
