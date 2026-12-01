@@ -10,6 +10,21 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Tests — `npm test` goes through a runner; the file list moves to `tests/test-files.txt`
+
+- **Fixed — `npm test` was about to break on Windows.** The `test` script listed every test file
+  inline, and npm runs scripts through cmd.exe on Windows, which refuses a command line longer
+  than 8191 characters. The line had reached 8095 characters; the next branch that added two
+  test files failed with "La ligne de commande est trop longue". `npm test` now runs
+  `tests/_run-all.mjs`, which reads the list from `tests/test-files.txt` (one path per line,
+  same order) and starts `node --test` with an argument array, so only the 32767-character
+  CreateProcess limit applies. Arguments after `npm test --` are passed to node. The runner
+  sits in `tests/`, which does not ship, and passes the suite the whole environment, as npm did.
+- **Adding a test file** now means adding one line to `tests/test-files.txt`. The two guards that
+  catch an unlisted ("dark") test file read that list through the runner's own parser.
+- **Test.** New `tests/run-tests.test.mjs`: the list parser (order, blank lines, comments, CR),
+  no duplicate entry, and `npm test` pointing at the runner.
+
 ### Vault panel — the pane no longer stays locked after the plugin updates itself
 
 - **Fixed — every action refused until the session ended.** The pane marks itself busy while an
