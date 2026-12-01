@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
+
 ### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)
 
 Asked by Roland on 2026-11-22, after a study of `rtk-ai/rtk` proposed lighter tool responses
