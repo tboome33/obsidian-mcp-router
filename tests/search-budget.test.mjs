@@ -547,8 +547,11 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
 
   // --- review 5 ---
   test('review 5: first files that fit only TOGETHER are found (each alone is over)', async () => {
-    const r = await fanOut([['a', [mini('a')]], ['b', [mini('b')]], ['c', [mini('c', 'x'.repeat(6000))]]], { maxResponseChars: 1400 });
-    assert.ok((await onWire(r)).length <= 1400, `${(await onWire(r)).length}`);
+    // Compact JSON (RTK phase 1): the page of both is 884, and no
+    // page is found at any smaller budget (at 1 400 one file alone fitted —
+    // Codex, phase-1 review).
+    const r = await fanOut([['a', [mini('a')]], ['b', [mini('b')]], ['c', [mini('c', 'x'.repeat(6000))]]], { maxResponseChars: 884 });
+    assert.ok((await onWire(r)).length <= 884, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [1, 1, 0]);
     assert.equal(Object.hasOwn(r.budget, 'overBudget'), false);
   });
@@ -586,16 +589,21 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   });
 
   test('review 5: a lone growing vault is filled in batches, past the thirty-two-file step and the round cap', async () => {
+    // Compact JSON (RTK phase 1): 33 files no longer need batches — the packer
+    // admits two and the whole-vault step adds the other 31, under the old
+    // 32-file threshold (Codex, phase-1 review). 200 files at 16 145, the first
+    // budget showing them all, do: one file per round reaches the measurement
+    // cap at 66.
     const r1 = await fanOut([
       ['one', [mini('o')]],
-      ['b'.repeat(6000), Array.from({ length: 33 }, (_, i) => mini(`f${i}`))],
+      ['b'.repeat(6000), Array.from({ length: 200 }, (_, i) => mini(`f${i}`))],
       ['big', [mini('g', 'g'.repeat(20_000))]],
-    ], { maxResponseChars: 13_475 });
-    assert.ok((await onWire(r1)).length <= 13_475);
-    assert.equal(perVaultCounts(r1)[1], 33);
+    ], { maxResponseChars: 16_145 });
+    assert.ok((await onWire(r1)).length <= 16_145);
+    assert.equal(perVaultCounts(r1)[1], 200);
     // Many small files in one vault: the page is filled to the budget.
     // 4 000 files: in compact JSON (RTK phase 1) each weighs ~48 characters,
-    // so the 1 500 of the indented era (~215 each) no longer reach the budget.
+    // so the 1 500 of the indented era no longer reach the budget.
     const many = Array.from({ length: 4000 }, (_, i) => mini(`m${i}`));
     const ra = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_000 });
     const rb = await fanOut([['m', many], ['x', [mini('x', 'x'.repeat(50_000))]]], { maxResponseChars: 150_400 });
@@ -659,8 +667,11 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('review 6: two moves that fit only together, the first paying a shared note', async () => {
     const twoPositions = (n) => ({ filename: n, matches: [{ context: '' }, { context: 'y'.repeat(3000) }] });
     const r = await fanOut([['v0', [twoPositions('s')]], ['v1', [twoPositions('s')]], ['heavy', [mini('big', 'g'.repeat(12_000))]]],
-      { maxMatchesPerFile: 1, maxResponseChars: 1660 });
-    assert.ok((await onWire(r)).length <= 1660, `${(await onWire(r)).length}`);
+      // Compact JSON (RTK phase 1): both moves make 1 131, and no
+      // page is found at any smaller budget (at 1 660 one move alone fitted —
+      // Codex, phase-1 review).
+      { maxMatchesPerFile: 1, maxResponseChars: 1131 });
+    assert.ok((await onWire(r)).length <= 1131, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [1, 1, 0]);
   });
 
@@ -983,12 +994,12 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   test('review 8: one vault shown whole is tried when that page is the one that fits', async () => {
     // Compact JSON (RTK phase 1): two 10-character files are found by the
     // other steps. A first file with five positions and a small second one
-    // are not: at 1 114, the first budget where that page fits, only the
+    // are not: at 1 113, the first budget where that page fits, only the
     // whole-vault candidate finds it (found by sweeping random shapes).
     const first = { filename: 'a', matches: Array.from({ length: 5 }, () => ({ context: 'c'.repeat(37) })) };
     const r = await fanOut([['aa', [first, mini('b', 'c'.repeat(3))]], ['zz', [mini('z', 'z'.repeat(9999))]]],
-      { maxResponseChars: 1114 });
-    assert.ok((await onWire(r)).length <= 1114, `${(await onWire(r)).length}`);
+      { maxResponseChars: 1113 });
+    assert.ok((await onWire(r)).length <= 1113, `${(await onWire(r)).length}`);
     assert.deepEqual(perVaultCounts(r), [2, 0]);
   });
 

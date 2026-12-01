@@ -146,14 +146,23 @@ function keepLinksFor(entry) {
  * whole's), plus the comma that separates it from the next element. An upper
  * bound by one character (the last element has no comma). The wire is compact
  * JSON since RTK phase 1, so a part's room no longer depends on its depth.
+ * `wireTextOf` sends a top-level string as is; inside a response a string is
+ * quoted and escaped, so a string part is measured as JSON (Codex, phase-1
+ * review: `partCost("x")` said 2 where `[1]` → `[1,"x"]` grows by 4).
  */
 function partCost(value) {
   let text;
   try { text = wireTextOf(value) ?? ''; } catch { return Infinity; }
+  if (typeof value === 'string') text = JSON.stringify(text);
   return text.length + 1;
 }
 
-/** The room one `"path":"url"` pair of a link map takes. */
+/**
+ * The room one `"path":"url"` pair of a link map takes. Exact for ordinary
+ * paths; not when two paths sanitise to the same spelling, which the response
+ * tells apart with a suffix (`~2`) this estimate does not count (Codex,
+ * phase-1 review). An estimate either way: every page is measured.
+ */
 function linkCost(path, url) {
   let text;
   try { text = wireTextOf(Object.fromEntries([[path, url]])) ?? ''; } catch { return Infinity; }

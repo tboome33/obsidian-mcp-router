@@ -16,21 +16,32 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   indented with two spaces per level (`JSON.stringify(result, null, 2)` in `wireTextOf`,
   `src/helpers/sanitize.mjs`, the one function that writes the wire text). It is now compact
   JSON: the same values, in the same order, without the line breaks and spaces between them.
-  Nothing a response says changes, and nothing in a note's text changes: a note's text is one
-  JSON string, whose escapes are the same in both layouts. A client that parses the response
-  sees the same object; one that matched the indented text (`"locked": true`) no longer matches
-  — the one test in the repository that did now parses the response.
+  Nothing a response says changes: parsed, the compact text gives the same value as the indented
+  one. A note's text is one JSON string, whose escapes are the same in both layouts; what reaches
+  the client is the SANITISED text, as before (the sanitiser's own changes — a neutralised tag,
+  U+2028 turned into a line feed — apply in both layouts). A client that matched the indented
+  text (`"locked": true`) no longer matches — the one test in the repository that did now parses
+  the response. Transcript statistics (`scripts/measure-tool-responses.mjs`) count a compact
+  response as not indented, which is what tells the two eras apart.
 - **Measured gain.** On the Claude Code transcripts of this machine (1 555 transcripts, 13 257
   router calls), compact JSON removes 3 047 284 of the 46 067 864 bytes of JSON responses
   (6.6 %): 24.0 % of `search`, 24.2 % of `list_vaults`, 0.2 % of `get_file`, whose weight is the
   note's text. These are bytes, not tokens: indentation costs fewer tokens than characters, and
   no tokenizer for the target model is available offline (item 0.3 of the roadmap stays open).
 - **The search budget measures the new wire.** `maxResponseChars` (40 000 by default) still
-  counts the characters actually sent, so a cut search now holds about a quarter more results
-  in the same room. The budget's cost model (`partCost`, `linkCost`, the `truncated` refund in
-  `src/tools/search.mjs`, `fileCost` in `src/helpers/search-budget.mjs`) counted each part's
-  indentation and line breaks; it now counts its compact text and one comma, which makes it
-  exact again rather than an over-estimate.
+  counts the characters actually sent, so the same budget holds more results — how many more
+  depends on their shape, since compaction removes structure, not text: in Codex's measurements,
+  a 4 000-character page of tiny files goes from 7 to 20 of 20, a 40 000-character page of files
+  with 2 000-character contexts from 18 to 19 of 100. The budget's cost model (`partCost`,
+  `linkCost`, the `truncated` refund in `src/tools/search.mjs`, `fileCost` in
+  `src/helpers/search-budget.mjs`) counted each part's indentation and line breaks; it now counts
+  its compact text and one comma. It stays an estimate in two corner cases Codex found: two link
+  paths that sanitise to the same spelling (the response adds a `~2` suffix the estimate does not
+  count), and a file whose text the sanitiser lengthens (`fileCost`, the default for callers that
+  do not measure). A bare string part was undercounted (its quotes) and is now measured as JSON —
+  no current caller passes one, so no test reaches that line. Every page sent is measured, as in
+  phase 3: Codex checked 64 more single- and multi-vault cases, every reported length matched the
+  text sent, and all 32 pages over the budget said so.
 - **Tests — the search-budget suite re-calibrated, and re-proven by mutation.** Its tests are
   Codex's shapes from reviews 3 to 8, each tuned to the character on indented pages. Six failed
   outright. Worse, others kept passing while no longer testing anything: the phase-3 mutation
@@ -39,15 +50,18 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   small files of the eviction test, for one). Every affected test was re-calibrated against the
   mutant it exists to catch: budgets swept on the real code and on a private mutant copy side
   by side, and where no budget separated them, the shape searched (at random when needed) until
-  one did. Six shapes changed (the refill order, the `fileOffset: 0` continuation, the
-  fallback compared as sent, the whole-vault candidate, and two new checks: a saving of exactly
-  zero is batched, and the 260-vault case at its first fitting budget). Each figure written in
-  a test comment was measured twice, before and after the cost-model change. The bench is back
-  to 75/76 on the final tree, every file restored and checked by hash; the one survivor is the
-  same as in phase 3 (one-vault pages tried in registry order: it costs measurements, not
-  pages). `wrapResult`'s
-  whole-text test now expects compact JSON: going back to the indented layout turns it and five
-  budget tests red.
+  one did. Shapes changed for the refill order, the `fileOffset: 0` continuation, the fallback
+  compared as sent, the whole-vault candidate and the lone-vault batches (33 files → 200: in
+  compact JSON the whole-vault step adds the 31 the packer leaves, under the old 32-file
+  threshold); two checks were added (a saving of exactly zero is batched; the 260-vault case at
+  its first fitting budget). Codex's review of this lot found three more tests that passed
+  without their stated precondition (a batching defect survived the whole suite; two "fit only
+  together" fixtures let one file fit alone) and a first-fit figure off by one; all four were
+  re-calibrated, and the batching defect is now in the bench. Figures written in test comments
+  were measured on this tree. The bench ends at 76/77 mutations as declared, every file
+  restored and checked by hash; the one survivor is the same as in phase 3 (one-vault pages
+  tried in registry order: it costs measurements, not pages). Going back to the indented layout
+  turns `wrapResult`'s whole-text test and 11 of the 81 budget tests red.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
