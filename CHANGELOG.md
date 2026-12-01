@@ -10,10 +10,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
-## [0.125.0] — 2026-12-01 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults; a size budget for plain search
+## [0.126.0] — 2026-12-01 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
-Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, after 0.123.0 then 0.124.0 were
-released, so the version never goes back.
+Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, after 0.123.0, 0.124.0 then
+0.125.0 were released, so the version never goes back.
 
 Asked by Roland on v0.120.0: the panel and the band showed in the CLI in a console, and in Claude
 Desktop even for a workspace with no vault; the only way out was `OBSIDIAN_ROUTER_NO_VAULT_PANEL`
@@ -73,6 +73,8 @@ in Claude Desktop too.
   panel out of the CLI, remove it: the CLI no longer draws it, and the variable also hid the
   panel in Claude Desktop.
 - A workspace that relied on the pane opening by itself without a binding now needs `/vaults`.
+
+## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
 ### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)
 
@@ -901,7 +903,6 @@ search returns every occurrence of every query word, and one search of ONE vault
   declared red survived: the one-vault pages left in registry order. It costs measurements, not pages — each
   page is kept or skipped by its own ranked size, whatever the order. Removing the one-vault pages altogether
   fails four tests (one of round 5, one of round 7, two of round 8).
-
 
 ## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
 
