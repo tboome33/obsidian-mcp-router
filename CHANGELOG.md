@@ -10,6 +10,55 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.125.1] — 2026-12-02 — on Windows with some Node versions, `createOnly` no longer mistakes an image already there for a conflict
+
+### `createOnly` — the same file was never recognised on Windows with Node 22.12–22.16, late 23.x and 24.0–24.1
+
+Found by a reviewer on 2026-12-01: three tests failed locally with Node 22.14.0 and 23.11.1 and
+passed with Node 24.13.0 and in CI. Nothing was ever overwritten; the defect made the asset tools
+refuse or duplicate what they should have recognised.
+
+- **The cause, measured** (Windows 11 build 26300, NTFS). To decide that a file already in the
+  output directory is the one it just looked at, the router compares the file's identity read by
+  PATH with its identity read from the open DESCRIPTOR: volume number (`dev`) and file number
+  (`ino`). With Node 22.14.0 (libuv 1.49.2) and Node 23.11.1 (libuv 1.50.0), the read by path
+  answers `dev` 0 and the read by descriptor answers the volume's number, for the same file. Node
+  24.13.0 (libuv 1.51.0) answers the same number both ways. So on the first two, the same file
+  never compared equal.
+- **Which Node versions.** Those that bundle libuv 1.49.x or 1.50.x: 22.12 to 22.16, the 23 line
+  from 23.3 at the latest, and 24.0 to 24.1 (read from the libuv version header in Node's sources
+  at each tag). Node 20.19.0 (libuv 1.46) and Node 22.17.0 / 24.2.0 and later (libuv 1.51.0) are
+  not affected, which is why CI was green. Only Windows 11 build 26300 was measured.
+- **What a user saw, with `createOnly` only.**
+  - `download_page_assets`: an image already present with the same bytes under its content-hash
+    name was reported in `skipped` with reason `name-taken` instead of `alreadyPresent`. It was
+    then missing from `urlMap`, so the page kept its remote link.
+  - `pptx_extract_assets`: a re-run into its own output did not recognise its images, wrote a
+    second copy under the content-hash name, and counted files already there against the write
+    caps.
+  - The fallback used when a filesystem refuses hard links refused the file it had just created,
+    and left an empty file under the name.
+- **The repair** (`src/helpers/pinned-output-dir.mjs`). The comparison is not relaxed. The file
+  number is always compared. Only when, on Windows, the read by path gave no volume number (0),
+  the opened file must be on the output directory's volume, and that number is read from the
+  handle the pin already holds on the directory. A file on another volume that carries the same
+  file number is still refused, and a path that names a different, non-zero volume is still a
+  mismatch. No minimum Node version is raised: `>=20.19.0` stands.
+
+### Tests
+
+- 7 new tests in `tests/pinned-output-dir.test.mjs` put the "no volume number" answer in place on
+  every Node version, so CI witnesses the repair although its runtimes are healthy. Without the
+  repair, 6 of them fail on Node 24.13.0.
+- Each rule of the comparison was broken once, on a private copy, on Node 22.14.0 and 24.13.0:
+  repair removed (6 red on 24.13.0, 13 on 22.14.0), "no volume number" accepted without comparing
+  the volume (1 red), any volume mismatch completed from the directory (1 red), file number no
+  longer compared (2 red). Each went red where announced and nowhere else.
+- On Node 22.14.0, 23.11.1 and 24.13.0 alike after the repair: `tests/asset-downloader.test.mjs`
+  84/84, `tests/pptx-assets.test.mjs` 84/85 (1 skipped), `tests/pinned-output-dir.test.mjs` and
+  `tests/pin-provision-target.test.mjs` 61/65 (4 skipped). Before, on the first two versions:
+  83/84, 82/85 and 48/58.
+
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
 ### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)
