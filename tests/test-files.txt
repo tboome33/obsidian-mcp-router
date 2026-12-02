@@ -202,6 +202,8 @@ tests/unregister-vault.test.mjs
 tests/mod-locales.test.mjs
 tests/vault-reach.test.mjs
 tests/list-vaults.test.mjs
+tests/no-implicit-default-vault-e2e.test.mjs
+tests/no-implicit-default-hooks.test.mjs
 tests/vault-activity.test.mjs
 tests/binding-on-file-cas.test.mjs
 tests/vault-identity-probe.test.mjs
