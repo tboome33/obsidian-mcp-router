@@ -626,9 +626,11 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 function uiUrlOf(baseUrl: string | undefined, description: string | undefined) {
   const full = description?.match(/UI\s+(https?:\/\/[^\s,)]+)/)
   if (full?.[1]) {
-    // Parsed, not taken as written: only an http(s) address goes on.
+    // Parsed, not taken as written: only an http(s) address goes on. A range
+    // of ports (`https://10.8.0.1:3001-3007`, one per streamed desktop) names
+    // its first: `new URL` refuses the range whole, and the icon went missing.
     try {
-      const url = new URL(full[1])
+      const url = new URL(full[1].replace(/^(https?:\/\/[^/:]+:\d{1,5})-\d{1,5}(?=\/|$)/i, '$1'))
 
       return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
     } catch {
@@ -687,14 +689,64 @@ async function uiTarget($: EngineInterface, row: VaultRow & { uiUrl: string }) {
   return row.uiUrl
 }
 
+// The person's screen is not this machine's: the app reaches the session over
+// SSH (Claude Desktop on a remote host), the session is hosted, or it runs on
+// a Linux with no display. `open`/`xdg-open` would then look for a browser
+// (or Obsidian) where nobody sees it — on a headless server, none at all.
+// Read at each use: a terminal can attach or leave.
+async function isFarFromScreen($: EngineInterface): Promise<boolean> {
+  // $.env.get takes its name spelled out, so the variables are listed.
+  const set = (value: string | undefined) => !!(value ?? '').trim()
+  const ssh = [
+    await $.env.get('SSH_CONNECTION').catch(() => undefined),
+    await $.env.get('SSH_CLIENT').catch(() => undefined),
+    await $.env.get('SSH_TTY').catch(() => undefined),
+  ]
+  if (ssh.some(set)) {
+    return true
+  }
+  const info = await $.session.info().catch(() => undefined)
+  if (info?.isHosted) {
+    return true
+  }
+  if (set(await $.env.get('APPDATA').catch(() => undefined)) || info?.platform !== 'linux') {
+    return false
+  }
+
+  return (
+    !set(await $.env.get('DISPLAY').catch(() => undefined)) && !set(await $.env.get('WAYLAND_DISPLAY').catch(() => undefined))
+  )
+}
+
+// An address handed to the person where this machine cannot show it: put on
+// the clipboard of the app they look at, and said; written out whole when the
+// app took nothing, so they can copy it. A desktop Link would not do: on a
+// remote surface it opens https only, and the view agent's links are http.
+async function handOver($: EngineInterface, url: string) {
+  const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
+  if (copied.isCopied) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.linkCopied'))
+
+    return
+  }
+  await update($, failure, () => t('error.farLink', { url }))
+}
+
 // Hands an address to the default browser (Chrome): no shell parses it, so
 // the `&` of its query is only text. A desktop Link would do it alone, but
-// opens https addresses only, and the view agent's links are http.
+// opens https addresses only, and the view agent's links are http. Far from
+// the person's screen, the address is handed over instead (handOver).
 async function openInBrowser($: EngineInterface, row: VaultRow) {
   if (!row.uiUrl) {
     return
   }
   const url = await uiTarget($, { ...row, uiUrl: row.uiUrl })
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   const launchers = (await $.env.get('APPDATA'))
     ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
     : [['open', url], ['xdg-open', url]]
@@ -763,6 +815,13 @@ async function openInClaude($: EngineInterface, url: string) {
       lastError = err instanceof Error ? err.message : String(err)
     }
   }
+  // Over SSH the app's browser pane is not the session's (no Claude_Browser
+  // server there): the address is handed over as 🌐 does, not refused.
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   await update(
     $,
     failure,
@@ -816,6 +875,12 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
   if (!row.path) {
     return
   }
+  // Obsidian would start where nobody sees it, if at all: said, not tried.
+  if (await isFarFromScreen($)) {
+    await update($, failure, () => t('error.farObsidian', { name: row.name }))
+
+    return
+  }
   const uri = obsidianUri({ ...row, path: row.path })
   // `start` with its empty title argument, as the router launches a vault:
   // explorer.exe was handed the same address and opened nothing.
@@ -837,6 +902,22 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
     }
   }
   await update($, failure, () => t('error.obsidian', { name: row.name, error: lastError }))
+}
+
+// A backup file, as a hand or a tool leaves one beside a note before editing
+// it: `CLAUDE.md.bak`, `CLAUDE.md.bak-2026-12-02-before`, `note.bak.md`. Read
+// on the file's own name, never on a folder's.
+const isBackup = (path: string) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop() ?? path)
+
+// The last files of each vault without its backups: a write the router did,
+// but no note anyone opens from the panel. The date of the last write stays.
+function withoutBackups(activity: Record<string, VaultActivity>): Record<string, VaultActivity> {
+  return Object.fromEntries(
+    Object.entries(activity).map(([name, a]) => [
+      name,
+      Array.isArray(a?.recent) ? { ...a, recent: a.recent.filter(entry => !isBackup(entry.path)) } : a,
+    ]),
+  )
 }
 
 function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
@@ -904,7 +985,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     // `openVaults` (v0.126.0+): an older one still fell back to "the first
     // vault that answers", which is no host's choice and must not read as one.
     ...(!b && data.openVaults !== undefined ? { unboundDefault: data.defaultVault ?? null } : {}),
-    activity: data.vaultActivity ?? {},
+    activity: withoutBackups(data.vaultActivity ?? {}),
     fetchedAt,
   }
 }
@@ -1577,8 +1658,20 @@ async function openWireguard($: EngineInterface) {
   }
 }
 
-// Hands an https address to the default browser, as the 🌐 button does.
+// Hands an https address to the default browser, as the 🌐 button does. Far
+// from the person's screen, a web address is handed over (handOver) and an
+// obsidian:// one, a local vault's note, is said not to open from here.
 async function openUrl($: EngineInterface, url: string) {
+  if (await isFarFromScreen($)) {
+    if (/^https?:\/\//i.test(url)) {
+      await handOver($, url)
+    } else {
+      const vault = /[?&]vault=([^&]*)/.exec(url)?.[1]
+      await update($, failure, () => t('error.farObsidian', { name: vault ? decodeURIComponent(vault) : url }))
+    }
+
+    return
+  }
   const launchers = (await $.env.get('APPDATA'))
     ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
     : [['open', url], ['xdg-open', url]]

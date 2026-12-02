@@ -4755,6 +4755,148 @@ test('a tile says when its vault was last written through the router and lists i
   await ui.unmount()
 })
 
+// The session runs on another machine than the person's screen (Claude Desktop over SSH, or a Linux with no
+// display): nothing is launched there — xdg-open would look for a browser nobody sees.
+const GO_NOTE = 'http://10.8.0.1:27200/go?v=docs&n=wiki%2Fa.md&s=sig'
+const FAR_LIST = {
+  ...LIST,
+  vaults: [...LIST.vaults.filter(v => v.name !== 'notes'), { name: 'notes', type: 'local', online: true, path: '/srv/vaults/Notes' }],
+  vaultActivity: {
+    docs: { lastWriteAt: '2026-12-02T10:00:00.000Z', recent: [{ path: 'wiki/a.md', at: '2026-12-02T10:00:00.000Z' }] },
+    notes: { lastWriteAt: '2026-12-02T09:00:00.000Z', recent: [{ path: 'x.md', at: '2026-12-02T09:00:00.000Z' }] },
+  },
+}
+function farWire(on: On, env: Record<string, string>, copy: { isCopied: boolean }, launchExit = 3) {
+  const launched: (readonly string[])[] = []
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env, toasts } as Parameters<typeof wire>[1])
+  on('process.run', (_, e) => {
+    launched.push(e.argv)
+
+    const stderr = launchExit === 0 ? '' : '/usr/bin/xdg-open: no method available'
+
+    return { value: { exitCode: launchExit, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.info', () => ({ value: { transcriptPath: '/tmp/far/transcript.jsonl', platform: 'linux' as const, isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: copy.isCopied ? { isCopied: true as const } : { isCopied: false as const, reason: 'no-clipboard' as const } }
+  })
+
+  return { launched, copied, toasts, calls }
+}
+const isLauncher = (argv: readonly string[]) => ['open', 'xdg-open', 'rundll32', 'cmd'].includes(argv[0] ?? '')
+
+test('over SSH, a remote note\'s link goes to the clipboard of the app the person looks at, with a toast — no xdg-open on the server', async ($, on) => {
+  const far = farWire(on, { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22', DISPLAY: ':0' }, { isCopied: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.find(c => c.tool === 'get_view_link')?.args).toEqual({ vault: 'docs', note: 'wiki/a.md' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  expect(await ui.find({ type: 'Text', text: /xdg-open/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('on a Linux with no display, a link the app cannot take is written out whole to copy; a local vault\'s note says Obsidian cannot open from here', async ($, on) => {
+  const far = farWire(on, {}, { isCopied: false })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  const said = await ui.find({ type: 'Text', text: /autre machine que ton écran.*Copie-le dans ton navigateur/ })
+  expect(said).toBeTruthy()
+  expect(textOf(said as never)).toContain(GO_NOTE)
+  await ui.press({ key: 'note-0-notes' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Obsidian ne peut pas être ouvert d'ici \(Notes\)/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a Linux with a display, and no SSH, still hands the link to xdg-open', async ($, on) => {
+  const far = farWire(on, { DISPLAY: ':0' }, { isCopied: true }, 0)
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher).at(-1)).toEqual(['open', GO_NOTE])
+  await ui.unmount()
+})
+
+test('over SSH, ✳ with no app browser in the session hands the address over as 🌐 does, instead of an inner-browser error', async ($, on) => {
+  const calls = wire(on, {
+    list: WITH_EXTRA,
+    answers: { list_files: { files: ['Welcome.md'] }, get_view_link: { url: GO } },
+    refuse: 'preview_start',
+    refuseText: 'server not found',
+    env: { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' },
+  })
+  const launched = launches(on)
+  const copied: string[] = []
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'ui-extra' })
+  expect(calls.some(c => c.tool === 'preview_start')).toBe(true)
+  expect(copied).toEqual([GO])
+  expect(launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Navigateur interne/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a UI described with a range of ports (UI https://host:3001-3007) opens on its first port', async ($, on) => {
+  const list = {
+    ...WITH_EXTRA,
+    vaults: LIST.vaults.map(v => (v.name === 'extra' ? { ...v, description: 'Conteneur (UI https://10.8.0.1:3001-3007), fichiers : x' } : v)),
+  }
+  wire(on, { list, refuse: 'get_view_link', refuseText: 'Unknown tool: get_view_link', env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'web-extra' })
+  expect(launched).toEqual([['rundll32', 'url.dll,FileProtocolHandler', 'https://10.8.0.1:3001/']])
+  await ui.unmount()
+})
+
+test('backup files (.bak, .bak-<date>…) are left out of a tile\'s last files; the date of the last write stays', async ($, on) => {
+  const list = {
+    ...LIST,
+    vaultActivity: {
+      docs: {
+        lastWriteAt: '2026-12-02T10:00:00.000Z',
+        recent: [
+          { path: 'CLAUDE.md.bak-2026-12-02-avant-allegement', at: '2026-12-02T10:00:00.000Z' },
+          { path: 'wiki/a.md', at: '2026-12-02T09:59:00.000Z' },
+          { path: 'notes/old.bak', at: '2026-12-02T09:58:00.000Z' },
+          { path: 'wiki/bakery.md', at: '2026-12-02T09:57:00.000Z' },
+          { path: 'backup.bak.d/keep.md', at: '2026-12-02T09:56:00.000Z' },
+        ],
+      },
+    },
+  }
+  wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  const column = nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'stamp-docs') as never)
+  const labels = column.filter(n => n.type === 'Button' && /^note-/.test(keyOf(n) ?? '')).map(n => n.props?.label)
+  expect(labels).toEqual(['wiki/a.md', 'wiki/bakery.md', 'backup.bak.d/keep.md'])
+  expect(column.some(n => n.type === 'Text' && /^\d{2}\/\d{2}\/2026 {2}\d{2}:\d{2}$/.test(textOf(n)))).toBe(true)
+  await ui.unmount()
+})
+
 test('a path wider than the tile\'s inside is cut to it between graphemes, "…" closing it; one that just fits is whole; a cut one opens the whole path', async ($, on) => {
   // The tile's inside is 65 cells: a path of 78.
   const long = `wiki/${'a'.repeat(70)}.md`
