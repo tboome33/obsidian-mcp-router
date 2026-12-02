@@ -3037,7 +3037,8 @@ export const register: Register = on => {
       <Box key={`${prefix}status`} flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
         <Box flexDirection="column" flexShrink={1}>
           <Box flexDirection="row" gap={1} alignItems="center">
-            {snap && <Text color={toCheck === 0 ? 'success' : 'warning'}>●</Text>}
+            {/* Green only for bound vaults that all answer: nothing bound is not "all is well". */}
+            {snap && <Text color={toCheck === 0 && boundCount > 0 ? 'success' : 'warning'}>●</Text>}
             <Text weight="semibold">{headline}</Text>
           </Box>
           <Box paddingLeft={snap ? 2 : 0}>
@@ -4658,28 +4659,7 @@ export const register: Register = on => {
               ),
             },
           )
-        ) : (
-          <Box key="primary-none" flexDirection="column" gap={1}>
-            <Text color="warning">{t('primary.none')}</Text>
-            {/* The vaults reachable without a binding are listed as what a call
-                may NAME, never as a default; where unnamed calls go is said on
-                its own line, open vaults or not (a host default included). */}
-            {((snap.openReach ?? []).length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)) && (
-              <Box key="open-reach" flexDirection="column">
-                {(snap.openReach ?? []).length > 0 && (
-                  <Text size="caption">{t('primary.openReach', { names: (snap.openReach ?? []).join(', ') })}</Text>
-                )}
-                {/* Under a session lock, unnamed calls go to the LOCKED vault —
-                    said by the lock's own line below — so this one is not shown. */}
-                {snap.unboundDefault !== undefined && !snap.lockedTo && (
-                  <Text size="caption" dimColor>
-                    {snap.unboundDefault ? t('primary.hostDefault', { vault: snap.unboundDefault }) : t('primary.noDefault')}
-                  </Text>
-                )}
-              </Box>
-            )}
-          </Box>
-        )}
+        ) : null}
         {snap.inheritedFrom && snap.primary && (
           <Text size="caption" dimColor>
             {t('primary.inherited', { from: snap.inheritedFrom })}
@@ -4712,6 +4692,44 @@ export const register: Register = on => {
         )}
       </Box>
     )
+
+    // What an unbound workspace is told beside its setup form, under it (the
+    // form comes first: it is what the pane is for there). The vaults
+    // reachable without a binding are listed as what a call may NAME, never as
+    // a default; where unnamed calls go is said on its own line, open vaults
+    // or not (a host default included). Then the locks, as for a bound one.
+    const hasOpenReach = (snap.openReach ?? []).length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)
+    const unboundNotes =
+      !snap.primary && (hasOpenReach || snap.isLocked || snap.lockedTo) ? (
+        <Box key="primary-none" flexDirection="column">
+          {hasOpenReach && (
+            <Box key="open-reach" flexDirection="column">
+              {(snap.openReach ?? []).length > 0 && (
+                <Text size="caption" dimColor>
+                  {t('primary.openReach', { names: (snap.openReach ?? []).join(', ') })}
+                </Text>
+              )}
+              {/* Under a session lock, unnamed calls go to the LOCKED vault —
+                  said by the lock's own line below — so this one is not shown. */}
+              {snap.unboundDefault !== undefined && !snap.lockedTo && (
+                <Text size="caption" dimColor>
+                  {snap.unboundDefault ? t('primary.hostDefault', { vault: snap.unboundDefault }) : t('primary.noDefault')}
+                </Text>
+              )}
+            </Box>
+          )}
+          {snap.isLocked && (
+            <Text size="caption" color="warning">
+              {t('primary.sessionLocked')}
+            </Text>
+          )}
+          {snap.lockedTo && (
+            <Text size="caption" color="warning">
+              {t('primary.routerLocked', { vault: snap.lockedTo })}
+            </Text>
+          )}
+        </Box>
+      ) : null
 
     // Every secondary in the binding's own order, the paused ones in their place.
     const rank = (name: string) => {
@@ -4891,6 +4909,9 @@ export const register: Register = on => {
         )}
       </Box>
     )
+    // Narrower than two columns, the second box stands under the first: the
+    // keys then say ↓ and ↑ with their verb, and the hint with them — "→" for
+    // a box that is below read wrong (review, on a 50-column side panel).
     const arrowsOf = (canRight: boolean, canLeft: boolean, onRight: () => void, onLeft: () => void) => (
       <Box
         key="add-arrows"
@@ -4902,14 +4923,14 @@ export const register: Register = on => {
       >
         <Button
           key="add-move-right"
-          label={t('add.moveRight')}
+          label={isTransferWide ? t('add.moveRight') : t('add.moveDown')}
           variant={canRight ? 'primary' : 'secondary'}
           dimColor={!canRight}
           onPress={onRight}
         />
         <Button
           key="add-move-left"
-          label={t('add.moveLeft')}
+          label={isTransferWide ? t('add.moveLeft') : t('add.moveUp')}
           variant={canLeft ? 'primary' : 'secondary'}
           dimColor={!canLeft}
           onPress={onLeft}
@@ -4921,7 +4942,7 @@ export const register: Register = on => {
         <Box key="add-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
           {section(t('add.title'))}
           <Text size="caption" dimColor>
-            {t('add.transferHint')}
+            {t(isTransferWide ? 'add.transferHint' : 'add.transferHintStacked')}
           </Text>
         </Box>
         <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
@@ -5081,9 +5102,10 @@ export const register: Register = on => {
     const isSecondariesOpen = !isPhone || draft.more || draftAlso.length > 0
     const setup = !snap.primary ? (
       <Box key="setup" flexDirection="column" gap={1}>
-        {section(t('setup.title'))}
+        {/* Under the pane's own headings, "PRINCIPAL :" then "SECONDAIRES" —
+            those of a bound workspace: the form fills what they will show. */}
         <Box key="setup-primary" flexDirection="column">
-          <Text weight="semibold">{t('setup.primaryLabel')}</Text>
+          {section(t('primary.title'))}
           {candidates.length === 0 ? (
             <Text size="caption" dimColor>
               {t('add.none')}
@@ -5141,9 +5163,9 @@ export const register: Register = on => {
         {candidates.length > 0 && isSecondariesOpen && (
           <Box key="setup-secondaries" flexDirection="column" gap={1}>
             <Box key="setup-secondaries-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-              <Text weight="semibold">{t('setup.secondaryLabel')}</Text>
+              {section(t('setup.secondaryLabel'))}
               <Text size="caption" dimColor>
-                {t('setup.secondaryHint')}
+                {t(isTransferWide ? 'setup.secondaryHint' : 'setup.secondaryHintStacked')}
               </Text>
             </Box>
             <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
@@ -5213,6 +5235,7 @@ export const register: Register = on => {
           {statusLine}
           {problems}
           {transfer ?? setup}
+          {unboundNotes}
           {footer}
           {sticky}
         </Box>
@@ -5439,9 +5462,10 @@ export const register: Register = on => {
             </Box>
           </Box>
         )}
-        {primary}
+        {snap.primary && primary}
         {snap.primary && secondaries}
         {setup}
+        {unboundNotes}
         {footer}
         {sticky}
       </Box>

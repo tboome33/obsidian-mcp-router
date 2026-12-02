@@ -926,22 +926,41 @@ test('with no primary yet, the setup form is there without asking: a menu for th
   expect(nodes.some(n => keyOf(n) === 'add-available')).toBe(true)
   expect(nodes.some(n => keyOf(n) === 'add-bound')).toBe(true)
   expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 5$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /^Vaults retenus · 0$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Vaults sélectionnés · 0$/ })).toBeTruthy()
   // No tile to scroll through any more, no tab over them, and nothing of what
   // only a bound workspace has: the secondaries' section, the legend.
   expect(nodes.some(n => /^av-/.test(keyOf(n) ?? ''))).toBe(false)
   expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : / })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /^Droits/ })).toBeFalsy()
+  // The form stands under the pane's own headings, said once each, and says
+  // "principal" in no other line until something is missing.
+  expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES \(facultatif\) :$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault principal/ })).toBeFalsy()
+  // Nothing bound: "0 lié", not "tous ouverts", and no green dot over it.
+  expect(await ui.find({ type: 'Text', text: /^0 lié$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tous ouverts/ })).toBeFalsy()
+  expect(nodes.some(n => n.type === 'Text' && textOf(n) === '●' && n.props?.color === 'success')).toBe(false)
+  // 50 columns: the two boxes are one under the other, and the keys say so.
+  expect((await ui.find({ type: 'Button', key: 'add-move-right' }))?.props?.label).toBe('↓ Ajouter')
+  expect((await ui.find({ type: 'Button', key: 'add-move-left' }))?.props?.label).toBe('↑ Retirer')
+  expect(await ui.find({ type: 'Text', text: /puis ↓ pour les sélectionner ou ↑ pour les retirer\.$/ })).toBeTruthy()
   // The ticks are the form's own: none of "Ajouter un vault"'s keys, whose arrows write.
   expect(nodes.some(n => /^pick-/.test(keyOf(n) ?? ''))).toBe(false)
   // Without a primary the key sends nothing, and says what is missing.
-  expect(await ui.find({ type: 'Text', text: /^Le vault principal est à choisir d’abord\.$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Choisis d’abord le vault principal\.$/ })).toBeTruthy()
   await ui.press({ key: 'setup-bind' })
   expect(setupSent(calls)).toEqual([])
   // Creating one is still a press away.
-  expect(await ui.find({ type: 'Button', key: 'primary-setup' })).toBeTruthy()
+  expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer ou enregistrer un vault')
   await ui.unmount()
+  // Wide enough for two columns side by side: sideways arrows.
+  const wide = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  expect((await wide.find({ type: 'Button', key: 'add-move-right' }))?.props?.label).toBe('→')
+  expect(await wide.find({ type: 'Text', text: /puis → pour les sélectionner ou ← pour les retirer\.$/ })).toBeTruthy()
+  expect(nodesOf(await wide.drawn()).find(n => keyOf(n) === 'add-columns')?.props?.flexDirection).toBe('row')
+  await wide.unmount()
 })
 
 test('the setup form stages the secondaries and binds primary and secondaries in ONE write', async ($, on) => {
@@ -965,7 +984,7 @@ test('the setup form stages the secondaries and binds primary and secondaries in
   expect(await stageRows(ui, 'left')).toEqual(['closed', 'notes'])
   expect(await stageRows(ui, 'right')).toEqual(['docs', 'extra'])
   expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 2$/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /^Vaults retenus · 2$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Vaults sélectionnés · 2$/ })).toBeTruthy()
   expect(setupSent(calls)).toEqual([])
   expect(await ui.find({ type: 'Text', text: /^Principal : main, avec 2 secondaires\.$/ })).toBeTruthy()
 
@@ -1222,10 +1241,147 @@ test('"Ajouter un vault": a refused → keeps its ticks, a done one clears only 
       return { ok: true }
     },
   }
+  // A second tick, hidden by the search: it is not moved, and it stays ticked.
+  await ui.press({ key: 'pick-left-closed' })
+  await ui.input({ key: 'add-search', text: 'ex', kind: 'change' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-right-extra' })) ? true : undefined))).toBe(true)
+  await ui.input({ key: 'add-search', text: '', kind: 'change' })
+  expect((await ui.find({ type: 'Button', key: 'pick-left-closed' }))?.props?.label).toBe('☑ closed')
+  // `extra` taken out again comes back unticked at the left: its tick left
+  // with the write that moved it — and so does the right one's.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = LIST
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'pick-right-extra' })
+  await ui.press({ key: 'add-move-left' })
+  expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-left-extra' })) ? true : undefined))).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☐ extra')
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: ['docs', 'notes', 'extra'] } }
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'pick-left-closed' })
+  await ui.press({ key: 'pick-left-extra' })
   await ui.press({ key: 'add-move-right' })
   expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-right-extra' })) ? true : undefined))).toBe(true)
   expect((await ui.find({ type: 'Button', key: 'pick-right-extra' }))?.props?.label).toBe('☐ extra')
   await ui.unmount()
+})
+
+test('a setup write that went through the stale retry still gives way to the tiles, before the read-back', async ($, on) => {
+  let release: () => void = () => undefined
+  const state: Parameters<typeof wire>[1] = {
+    list: { ...UNBOUND_LIST, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: null, also: [] } },
+    refuseOnce: 'confirm_workspace_binding',
+    refuseText: 'confirm_workspace_binding: this workspace binding entry now differs from the one that diagnostic described',
+  }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-notes' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  // The second write is accepted; the read-back after it is held.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.held = new Promise<void>(resolve => {
+        release = resolve
+      })
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls).length).toBe(2)
+  // No read has said "bound" yet (the list still says unbound, and is held):
+  // the tiles are drawn all the same, the secondaries in the order sent, and
+  // no form is left to press again.
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  const tiles = nodesOf(await ui.drawn())
+    .map(n => keyOf(n) ?? '')
+    .filter(k => /^sec-(docs|notes)$/.test(k))
+  expect(tiles).toEqual(setupSent(calls)[1]!.also === undefined ? [] : (setupSent(calls)[1]!.also as string[]).map(n => `sec-${n}`))
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeFalsy()
+  release()
+  await ui.unmount()
+})
+
+test('a press on "Lier ce workspace" that lands after a new session started leaves that session alone', async ($, on) => {
+  let release: () => void = () => undefined
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND_LIST }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  // The press reads the binding first: that read is held.
+  state.held = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const pressed = ui.press({ key: 'setup-bind' })
+  // A new session starts meanwhile, and composes its own form in the pane
+  // that stayed up.
+  await begin($)
+  const again = ui
+  await again.select({ key: 'setup-primary-select', value: 'v:docs' })
+  await again.press({ key: 'stage-left-extra' })
+  await again.press({ key: 'add-move-right' })
+  release()
+  await pressed.catch(() => undefined)
+  await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))
+  // What the new session composed is still there once the pane has read the
+  // router again (still unbound), and its own press is not held back.
+  expect(await eventually(async () => ((await setupMenu(again))?.props?.value === 'v:docs' ? true : undefined))).toBe(true)
+  expect(await stageRows(again, 'right')).toEqual(['extra'])
+  const before = setupSent(calls).length
+  await again.press({ key: 'setup-bind' })
+  expect(setupSent(calls).length).toBe(before + 1)
+  expect(setupSent(calls).at(-1)).toEqual({ vault: 'docs', also: ['extra'], open: false, fromVaultPanel: true })
+  await ui.unmount()
+})
+
+test('the setup form opens the primary only on the evidence of its 💎: not one never probed, not one Obsidian does not list', async ($, on) => {
+  const cases = [
+    // Never probed.
+    { online: null as boolean | null, known: ['C:\\VAULTS\\Notes'] },
+    // Closed, in a folder Obsidian has never listed.
+    { online: false as boolean | null, known: ['C:\\ELSEWHERE'] },
+  ]
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND_LIST, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  let known: string[] = []
+  on('fs.read', (_, e) => {
+    if (/obsidian[\\/]obsidian\.json$/.test(e.path)) {
+      return { value: JSON.stringify({ vaults: Object.fromEntries(known.map((p, i) => [`id${i}`, { path: p }])) }) }
+    }
+    throw new Error(`no such file: ${e.path}`)
+  })
+  const launched = launches(on)
+  for (const one of cases) {
+    known = one.known
+    state.list = {
+      ...LOCAL_LIST,
+      workspaceBinding: null,
+      vaults: LOCAL_LIST.vaults.map(v => (v.name === 'notes' ? { ...v, online: one.online } : v)),
+    }
+    await begin($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+    await ui.press({ key: 'stage-left-main' })
+    await ui.press({ key: 'add-move-right' })
+    await ui.press({ key: 'setup-bind' })
+    expect(setupSent(calls).at(-1)).toEqual({ vault: 'notes', also: ['main'], open: false, fromVaultPanel: true })
+    expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+    await ui.unmount()
+  }
 })
 
 test('two presses on "Lier ce workspace" before the first one lands send ONE write', async ($, on) => {
@@ -1349,7 +1505,6 @@ test('unbound: "no primary", then the openVaults callable by name, and never a d
   wire(on, { list: { ...LIST, workspaceBinding: null, vaultReach: 'declared', openVaults: ['notes', 'extra', 'gone'] } })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^Aucun vault principal/ })).toBeTruthy()
   // Only the open vaults this session actually loaded; `gone` is not one.
   expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant \(openVaults\) : notes, extra$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeTruthy()

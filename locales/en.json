@@ -93,7 +93,7 @@
   "add.title": "Add a vault",
   "add.count.one": "{count} available",
   "add.count.other": "{count} available",
-  "add.search": "Search a vault to add",
+  "add.search": "Search for a vault",
   "add.filter": "Filter",
   "footer.github": "GitHub ↗",
   "footer.autoUpdate": "Automatic updates",
@@ -147,7 +147,6 @@
 
   "primary.title": "PRIMARY:",
   "primary.definition": "This project's default vault: Claude reads and writes it without asking.",
-  "primary.none": "No primary vault: choose one below.",
   "primary.openReach": "Reachable by name only (openVaults): {names}",
   "primary.noDefault": "No default vault: every call names its vault, or binds this project.",
   "primary.hostDefault": "Default set outside this project (host): {vault}. A call that names no vault goes there.",
@@ -260,7 +259,7 @@
 
   "setup.toast": "No primary vault for this project: type /vault-setup to create or register one.",
 
-  "primary.setup": "Set up a vault",
+  "primary.setup": "Create or register a vault",
 
   "create.title": "Create an Obsidian vault",
   "create.note": "a new vault, with its conventions",
@@ -385,8 +384,6 @@
   "action.removeMany.doing.other": "Taking out {names}",
   "action.removeMany.done.one": "{names} taken out of the secondary vaults",
   "action.removeMany.done.other": "{names} taken out of the secondary vaults",
-  "setup.title": "Bind this workspace to a vault",
-  "setup.primaryLabel": "Primary vault",
   "setup.choose": "— Choose a vault —",
   "setup.unknown": "state unknown",
   "setup.change": "Change",
@@ -396,16 +393,20 @@
   "setup.addSecondaries": "+ Add secondary vaults (optional)",
   "action.bindSetup.done.one": "{name} is the primary, {count} secondary bound",
   "action.bindSetup.done.other": "{name} is the primary, {count} secondaries bound",
+  "add.moveDown": "↓ Add",
+  "add.moveUp": "↑ Take out",
+  "add.transferHintStacked": "Tick vaults, then ↓ to add them or ↑ to take them out.",
+  "setup.secondaryHintStacked": "Tick vaults, then ↓ to select them or ↑ to take them out.",
   "setup.unreachable": "unreachable",
   "setup.closed": "closed",
-  "setup.secondaryLabel": "Secondary vaults (optional)",
-  "setup.secondaryHint": "Tick vaults, then → to keep them or ← to take them out.",
-  "setup.columnChosen": "Chosen vaults · {count}",
-  "setup.noneChosen": "No secondary chosen",
+  "setup.secondaryLabel": "SECONDARIES (optional):",
+  "setup.secondaryHint": "Tick vaults, then → to select them or ← to take them out.",
+  "setup.columnChosen": "Selected vaults · {count}",
+  "setup.noneChosen": "No vault selected",
   "setup.bind": "Bind this workspace",
   "setup.needPrimary": "Choose the primary vault first.",
   "setup.summaryNone": "Primary: {primary}, no secondary.",
   "setup.summary.one": "Primary: {primary}, with {count} secondary.",
   "setup.summary.other": "Primary: {primary}, with {count} secondaries.",
-  "setup.orCreate": "No vault for this project yet?"
+  "setup.orCreate": "No vault for this workspace yet?"
 }

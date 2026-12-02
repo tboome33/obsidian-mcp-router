@@ -14,7 +14,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 
 - **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
   Roland on v0.127.0, where the pane listed 39 tiles with a "Principal" key each, under a legend
-  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form:
+  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form, under
+  its own headings — "PRINCIPAL :" then "SECONDAIRES (facultatif) :", those of a bound workspace:
   - a **menu** for the primary vault: every vault A → Z with its place, and its state when it does
     not answer (closed, unreachable, or not probed yet). Where the surface draws no menu (the
     phone), radios; once one is chosen, it alone with a "Changer" key;
@@ -22,14 +23,18 @@ For per-version detail (architecture decisions, alternatives considered, deferre
     here — nothing is written. The offered list shows its first 8 rows (and the ticked ones), the
     rest behind "Afficher les N autres", so that the arrows and the button stay in sight with
     some forty vaults; the search reaches them all. On the phone the secondaries, optional, wait
-    behind a key;
+    behind a key. In a pane narrower than 72 columns the second box stands under the first, and
+    the keys then read "↓ Ajouter" and "↑ Retirer" (the hint with them) instead of "→" and "←" —
+    in "Ajouter un vault" too;
   - **"Lier ce workspace"**, which binds the primary and the secondaries in ONE
     `confirm_workspace_binding`, still conditional on the workspace being unbound, and drawn at
     once. A second press while the first is under way sends nothing.
 
-  "Configurer un vault" (create or register one) stays, under the form. The legend and the
-  secondaries' section are drawn only once a primary is bound; the "Ajouter un vault" tab shows
-  the same form while there is none.
+  "Créer ou enregistrer un vault" (the key that read "Configurer un vault") stays, under the
+  form; the lines about the vaults callable by name and the default come after it. The warning
+  "Aucun vault principal : choisis-en un ci-dessous." is gone: the form says what is missing,
+  once, beside its button. The legend and the secondaries' section are drawn only once a primary
+  is bound; the "Ajouter un vault" tab shows the same form while there is none.
 - **What the form opens**: with a primary alone, the router opens it if it is closed, as it did
   for a "Principal" key. With secondaries, the write says `open: false` — the router opens every
   bound vault or none, and a form must not launch a window per closed secondary — and the pane
@@ -41,7 +46,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   read of the names the router no longer lists (a read overtaken by a newer one prunes nothing).
   A refused write keeps it, so that the same press sends it again. The search typed in the form
   is cleared by the binding: it does not follow into "Ajouter un vault".
-- **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié".
+- **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié",
+  and its dot is no longer green.
+- Wording: the hints address the reader as the rest of the pane does ("Coche des vaults…"), the
+  right column is "Vaults sélectionnés", the search "Rechercher un vault".
 - The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
   it; the search stays, in the left column.
 
@@ -59,10 +67,11 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   list that pushed the button out of sight, then a read overtaken that pruned a newer draft, a
   press guard that outlived its session, an opening decided on too little, and vault names that
   forged a key or the menu's first value (the menu's values are now `v:<name>`, a row's key
-  `stagerow-…`); all fixed and tested.
-- `locales/`: 13 texts removed, 23 added. `types/index.d.ts`: `setupDraft` added, `addTab` and
-  `addSort` removed with their atoms.
-- `tests/vault-panel.test.tsx` +15 — 210 under `claude plugin test .`.
+  `stagerow-…`), then sideways arrows between two stacked boxes and "principal" said five times
+  before any choice; all fixed and tested. Each guard was removed in turn to check that a test
+  fails without it.
+- `types/index.d.ts`: `setupDraft` added, `addTab` and `addSort` removed with their atoms.
+- `tests/vault-panel.test.tsx` +18 — 213 under `claude plugin test .`.
 
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
