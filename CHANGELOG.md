@@ -142,16 +142,26 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   A second control review, by Fable, of those repairs confirmed two important defects and one
   minor, all fixed: refusing as soon as a page could reach a deep tie made the files ranked
   before it unreachable from every offset, and in a search over several vaults it failed the
-  whole call; `ERR_SEARCH_UNMEASURABLE` was classified `unknown`.
+  whole call; `ERR_SEARCH_UNMEASURABLE` was classified `unknown`. A third control review, by
+  Codex, of the barrier confirmed one blocking defect, two important and two minor, all fixed:
+  an unbudgeted first page (`maxResponseChars: 0`, no offset) never looked for the barrier and
+  sent the deep group, which failed at the wire; links were built before the barrier, so a
+  held-back file whose name cannot be linked failed the page; with files held back, positions
+  were capped before the uncapped page was tried (895 characters fitting a budget of 950 became
+  1 294); a vault cut at its very first file was left out of the cut-vault count the single-vault
+  estimate uses; and `pagingOrder` returned an order stable only up to the barrier.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 172 mutations, every file restored and checked by hash: all 172 behave as declared (one, F9-P1, failed its whole test file without naming a test in the full run and behaved as declared run alone; two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
+  The bench now holds 177 mutations, every file restored and checked by hash: 177/177 behaved as declared. The full run left two
+  unseen (a non-string name coerced, a vault with held-back files shown as finished): the moved
+  order turned the first into that vault's error and the uncapped prefix shielded the second, so
+  two tests were strengthened and both mutations rerun red. Each
   mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 103 budget tests red.
+  whole-text test and 20 of the 105 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -177,7 +187,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   budget, in a single vault or a search over several, and its next page starts at the tie — a
   tied group wholly before the requested `fileOffset` is never ordered, and only a page that
   STARTS at or inside the group is refused, naming the offset just past it (`nextFileOffset`),
-  which reaches the next file. Tests pin each case, through the tool where it is reachable.
+  which reaches the next file. The barrier is found before anything else reads the answer — the
+  links, the budget, an unbudgeted return — so files past it are never linked nor sent. Tests pin each case, through the tool where it is reachable.
 - **A page whose size cannot be measured is refused, not sent with an infinite size.** The
   measurement serialises each page where the search runs; a page nested deeper than the stack
   allows THERE fails and counts as infinitely large — right for a page the search was only

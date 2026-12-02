@@ -232,6 +232,23 @@ const MAX_MEASURES = 150;
  * review 5, asked to state the weaker claim rather than make the code
  * exponential). Every miss a review found is a test.
  */
+/**
+ * The files one vault's page may offer, and how many are held back past a
+ * BARRIER — a tied group too deep to order (`pagingOrderOf`). Decided before
+ * anything else reads the answer — links, the budget, the unbudgeted return —
+ * so files past a barrier are never linked nor sent (Codex, phase-1 control
+ * review 3: an unbudgeted first page sent the deep group and failed at the
+ * wire; a held-back file's link failed the whole page). `skip` undefined: no
+ * offset — without a barrier the vault's own order is kept, as it always was.
+ * A non-list answer is returned as it is.
+ */
+function offeredFiles(all, skip) {
+  if (!Array.isArray(all)) return { matches: all, held: 0 };
+  const { order, barrier } = pagingOrderOf(all, skip ?? 0, skip !== undefined);
+  if (barrier !== undefined) return { matches: order.slice(skip ?? 0, barrier), held: order.length - barrier };
+  return { matches: skip === undefined ? all : order.slice(skip), held: 0 };
+}
+
 function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
   const max = opts.maxResponseChars;
   // `held[i]`: vault i's files past a BARRIER (`pagingOrderOf`) — a tied group
@@ -284,6 +301,9 @@ function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
   const mmpf = opts.maxMatchesPerFile;
   const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
   const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
+  // Every vault a page can cut: one with files to offer, or with files held
+  // back past a barrier even if it offers none (Codex, phase-1 control review 3).
+  const cutIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0 || held[i] > 0);
 
   /** The entries of the page showing `shown[i]` files of each vault (see `entryAt` for one vault). */
   const entriesFor = (shown) => {
@@ -402,6 +422,21 @@ function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
     return sum;
   };
 
+  // 1b — files held back past a barrier skip the whole-answer check above, so
+  // every OFFERED file with every position is measured first: capping
+  // positions could make a page that fits uncapped go over (Codex, phase-1
+  // control review 3: 895 characters uncapped, 1 294 capped, budget 950).
+  if (held.some((h) => h > 0)) {
+    const cut = assemblePage(page, fullCounts, 0, held);
+    const entries = cut.entries.map((e, i) => {
+      if (!isBudgetable(page[i])) return e;
+      const linked = keepLinksFor(e);
+      return held[i] ? { ...linked, truncated: truncatedFor(i, fullCounts[i]) } : linked;
+    });
+    const m = measure(entries, cut.counts, 'not-converged');
+    if (m.len <= max) return m.response;
+  }
+
   // 2 — every file, first positions only: measured whenever it may fit.
   let estimate = 0;
   for (const i of vaultIdx) {
@@ -430,7 +465,7 @@ function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
       filesNotShown: totalFiles,
       matchPositionsOmitted: page.reduce((s, e) => s + (isBudgetable(e)
         ? e.matches.reduce((t, f) => t + (Array.isArray(f?.matches) ? f.matches.length : 0), 0) : 0), 0),
-      cutVaults: page.map((e, i) => i).filter((i) => fullCounts[i] > 0 || held[i] > 0).map((i) => page[i].vault),
+      cutVaults: cutIdx.map((i) => page[i].vault),
     },
     responseChars: max,
     multiVault,
@@ -501,7 +536,7 @@ function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
       return emptyEntry.get(i);
     };
     const stuck = (i) => truncatedFor(i, 0).continueWith === null;
-    const stuckAll = vaultIdx.filter(stuck).length;
+    const stuckAll = cutIdx.filter(stuck).length;
     const omittedIn = (i, n) => {
       let s = 0;
       for (let k = 0; k < n; k += 1) {
@@ -519,7 +554,7 @@ function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
           filesShown: n,
           filesNotShown: totalFiles - n,
           matchPositionsOmitted: omittedIn(i, n),
-          cutVaults: finished ? vaultIdx.filter((j) => j !== i).map((j) => page[j].vault) : vaultIdx.map((j) => page[j].vault),
+          cutVaults: finished ? cutIdx.filter((j) => j !== i).map((j) => page[j].vault) : cutIdx.map((j) => page[j].vault),
         };
         const stuckVaults = stuckAll - (finished && stuck(i) ? 1 : 0);
         const bkey = `${n}:${counts.matchPositionsOmitted}:${counts.cutVaults.length}:${stuckVaults}`;
@@ -698,10 +733,15 @@ async function searchMeasured(registry, args = {}, used = {}) {
     // `fanOut` names each entry after its CANDIDATE (never after the payload)
     // and derives the failures from the settled operation. The links are
     // built here, protected per vault, exactly as before the budget.
+    // A barrier is found BEFORE the links, so only the files a page can offer
+    // are linked (Codex, phase-1 control review 3).
+    const heldBy = new Map();
     const { perVault: raw, failures } = await fanOut(plan.candidates, async (v) => {
-      const matches = await searchSimple(v, query, contextLength);
+      const { matches, held } = offeredFiles(await searchSimple(v, query, contextLength));
+      if (held) heldBy.set(v, held);
       return { matches, ...collectClickToOpenLinks(v, matches) };
     }, plainSearchFailureOf, { report: plan.scope === 'bound' || plan.boundNames.length > 0 });
+    const heldIn = plan.candidates.map((c) => heldBy.get(c) || 0);
 
     // A vault is named in the next call only if that name, as the client
     // receives it, reaches THIS candidate.
@@ -720,7 +760,7 @@ async function searchMeasured(registry, args = {}, used = {}) {
       perVault,
       ...(budget ? { budget } : {}),
       ...scopeReport(plan, perVault, failures),
-    }), continueFor, true);
+    }), continueFor, true, heldIn);
   }
 
   const vault = registry.resolveVault(name);
@@ -756,13 +796,8 @@ async function searchMeasured(registry, args = {}, used = {}) {
   // order, as it always did.
   // A barrier (a tied group too deep to order) stops the page before it: the
   // files after it are held back, and the next page starts at it.
-  let shownFrom = all;
-  let held = 0;
-  if (fileOffset !== undefined) {
-    const { order, barrier } = pagingOrderOf(all, opts.fileOffset);
-    shownFrom = order.slice(opts.fileOffset, barrier);
-    if (barrier !== undefined) held = order.length - barrier;
-  }
+  // Without an offset, an answer with no barrier keeps the vault's own order.
+  const { matches: shownFrom, held } = offeredFiles(all, fileOffset !== undefined ? opts.fileOffset : undefined);
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere

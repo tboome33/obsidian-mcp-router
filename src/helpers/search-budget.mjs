@@ -58,7 +58,12 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * refused) like any other tie.
  */
 export function pagingOrder(matches, skip = 0) {
-  return pagingOrderOf(matches, skip).order;
+  // A complete order or a refusal — never an order that is stable only up to
+  // a barrier (Codex, phase-1 control review 3: past one, a shallow pair came
+  // back in the vault's order). Paging from the barrier refuses, with the
+  // offset past the group.
+  const { order, barrier } = pagingOrderOf(matches, skip);
+  return barrier === undefined ? order : pagingOrderOf(matches, barrier).order;
 }
 
 /**
