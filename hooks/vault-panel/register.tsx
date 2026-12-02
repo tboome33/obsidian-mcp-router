@@ -81,6 +81,18 @@ const menuName = (value: string) => (value.startsWith('v:') ? value.slice(2) : '
 // `busy` after an await, so two presses could both find the pane idle).
 let isBindingSetup = false
 
+// The draft as this module shapes it: one an older module left in the atom
+// (fewer fields) is completed before anything reads its lists.
+function wholeDraft(now: SetupDraft): SetupDraft {
+  const raw = now as Partial<SetupDraft> | null | undefined
+
+  return raw && Array.isArray(raw.also) && Array.isArray(raw.left) && Array.isArray(raw.right) ? now : { ...EMPTY_DRAFT, ...(raw ?? {}) }
+}
+
+function editDraft($: EngineInterface, edit: (now: SetupDraft) => SetupDraft) {
+  return update($, setupDraft, now => edit(wholeDraft(now)))
+}
+
 function pruneDraft(now: SetupDraft, next: Snapshot): SetupDraft {
   const isEmpty =
     !now.primary && now.also.length + now.left.length + now.right.length === 0 && !now.all && !now.allRadios && !now.more
@@ -1120,10 +1132,14 @@ async function readRouter($: EngineInterface): Promise<boolean> {
         lastOnFile = data.workspaceBindingOnFile ?? null
         canKeepEntry = atLeast(data.routerBuild?.version, [0, 102, 2])
       }
+      const wasUnbound = (await read($, snapshot))?.primary === null
       await update($, snapshot, () => next)
+      if (wasUnbound && next.primary && id === lastRefresh) {
+        await update($, addQuery, () => '')
+      }
       // Checked again inside the write: a read overtaken while the snapshot
       // was being written must not prune the draft of the newer one.
-      await update($, setupDraft, now => (id === lastRefresh ? pruneDraft(now, next) : now))
+      await editDraft($, now => (id === lastRefresh ? pruneDraft(now, next) : now))
     }
     if (id === lastRefresh) {
       await update($, error, () => null)
@@ -1163,7 +1179,12 @@ type Action = {
   shows?: (snap: Snapshot) => Snapshot
   /** The router's answer, read before anything is drawn or said. */
   answer?: (text: string) => void
+  /** False once the session the press belongs to is over: nothing more is
+   *  sent, and an answer still on its way draws and says nothing. */
+  isCurrent?: () => boolean
 }
+
+const OVERTAKEN = new Error('overtaken')
 
 // Runs one change against the router. The pane is locked only while the
 // write is under way: it shows `doing`, then a toast says `done`, the change
@@ -1187,16 +1208,28 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
   try {
     let text: string
     let isRetried = false
+    // The arguments take a read: the session may have ended meanwhile.
+    const send = async (fresh: boolean) => {
+      const args = await action.args(fresh)
+      if (action.isCurrent && !action.isCurrent()) {
+        throw OVERTAKEN
+      }
+
+      return call($, action.tool, args)
+    }
     try {
-      text = await call($, action.tool, await action.args(false))
+      text = await send(false)
     } catch (err) {
-      if (!STALE.test(message(err))) {
+      if (err === OVERTAKEN || !STALE.test(message(err))) {
         throw err
       }
-      text = await call($, action.tool, await action.args(true))
+      text = await send(true)
       // Rebuilt from a fresh read: what it did is for the read-back to draw,
       // not for a guess made against the entry it was first computed from.
       isRetried = true
+    }
+    if (action.isCurrent && !action.isCurrent()) {
+      throw OVERTAKEN
     }
     noteWrite(text)
     action.answer?.(text)
@@ -1209,6 +1242,13 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     }
     $.ui.toast(action.done)
   } catch (err) {
+    if (err === OVERTAKEN) {
+      // The new session's pane is not this press's: its hold was dropped by
+      // the start, its entry and its failure line are the new session's.
+      await releasePane($, held)
+
+      return 'failed'
+    }
     lastOnFile = null
     outcome = 'failed'
     await update($, failure, () => plainly(message(err)))
@@ -1334,8 +1374,9 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
   }
 }
 
-async function choosePrimary($: EngineInterface, name: string, also: string[] = []) {
+async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean) {
   return act($, {
+    isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
     done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
     shows: snap => boundView(snap, name, also),
@@ -2476,6 +2517,13 @@ async function showView($: EngineInterface, view: PaneView) {
         .catch(() => ({ deny: 'failed' }))
       if (!moved.deny) {
         return
+      }
+      // No transfer list while nothing is bound: the setup form stands there.
+      if (view === 'add') {
+        const toForm = await $.ui.scroll({ in: PANE, to: { key: 'setup' }, block: 'start' }).catch(() => ({ deny: 'failed' }))
+        if (!toForm.deny) {
+          return
+        }
       }
     }
   } catch {
@@ -4698,15 +4746,16 @@ export const register: Register = on => {
     // reachable without a binding are listed as what a call may NAME, never as
     // a default; where unnamed calls go is said on its own line, open vaults
     // or not (a host default included). Then the locks, as for a bound one.
-    const hasOpenReach = (snap.openReach ?? []).length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)
+    const reachNames = snap.lockedTo ? [] : (snap.openReach ?? [])
+    const hasOpenReach = reachNames.length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)
     const unboundNotes =
       !snap.primary && (hasOpenReach || snap.isLocked || snap.lockedTo) ? (
         <Box key="primary-none" flexDirection="column">
           {hasOpenReach && (
             <Box key="open-reach" flexDirection="column">
-              {(snap.openReach ?? []).length > 0 && (
+              {reachNames.length > 0 && (
                 <Text size="caption" dimColor>
-                  {t('primary.openReach', { names: (snap.openReach ?? []).join(', ') })}
+                  {t('primary.openReach', { names: reachNames.join(', ') })}
                 </Text>
               )}
               {/* Under a session lock, unnamed calls go to the LOCKED vault —
@@ -4869,7 +4918,7 @@ export const register: Register = on => {
       onToggle: (side: 'left' | 'right', name: string) => void = togglePick,
     ) => (
       <Box
-        key={word === 'stage' ? `stagerow-${side}-${v.name}` : `pick-${side}-row-${v.name}`}
+        key={word === 'stage' ? `stagerow-${side}-${v.name}` : `pickrow-${side}-${v.name}`}
         flexDirection="row"
         gap={1}
         alignItems="center"
@@ -5000,7 +5049,7 @@ export const register: Register = on => {
     const offeredRows = draft.all ? offeredMatching : offeredMatching.filter((v, at) => at < SETUP_ROWS || offeredPicked.includes(v.name))
     const offeredHidden = offeredMatching.length - offeredRows.length
     const pickPrimary = (name: string) => {
-      void update($, setupDraft, now => ({
+      void editDraft($, now => ({
         ...now,
         primary: name || null,
         also: now.also.filter(n => n !== name),
@@ -5009,7 +5058,7 @@ export const register: Register = on => {
       }))
     }
     const toggleStage = (side: 'left' | 'right', name: string) =>
-      void update($, setupDraft, now => ({
+      void editDraft($, now => ({
         ...now,
         [side]: now[side].includes(name) ? now[side].filter(n => n !== name) : [...now[side], name],
       }))
@@ -5020,7 +5069,7 @@ export const register: Register = on => {
       if (seen.length > 0) {
         // What was ticked when this was drawn AND still is: a tick taken off
         // meanwhile (another surface) is not moved.
-        void update($, setupDraft, now => {
+        void editDraft($, now => {
           const moved = seen.filter(n => now.left.includes(n))
 
           return {
@@ -5034,7 +5083,7 @@ export const register: Register = on => {
     const stageLeft = () => {
       const seen = stagedPicked
       if (seen.length > 0) {
-        void update($, setupDraft, now => {
+        void editDraft($, now => {
           const moved = seen.filter(n => now.right.includes(n))
 
           return {
@@ -5054,7 +5103,7 @@ export const register: Register = on => {
       // left of it nobody's (the start itself lowered the flag).
       const mine = generation
       try {
-        const outcome = await choosePrimary($, draftRow.name, draftAlso)
+        const outcome = await choosePrimary($, draftRow.name, draftAlso, () => mine === generation)
         if (outcome !== 'done' || mine !== generation) {
           return
         }
@@ -5067,8 +5116,16 @@ export const register: Register = on => {
         await update($, addQuery, () => '')
         // With secondaries the router was told to open nothing: the primary
         // is opened from here, it alone — on the evidence its 💎 asks for: a
-        // local vault that was closed, in a folder Obsidian lists.
-        if (draftAlso.length > 0 && !isRemote(draftRow) && draftRow.online === false && draftRow.path && draftRow.isKnownToObsidian !== false) {
+        // local vault that was closed, in a folder Obsidian lists, and the
+        // reader's own setting ("Ouvrir les vaults locaux dans Obsidian").
+        if (
+          open.obsidian &&
+          draftAlso.length > 0 &&
+          !isRemote(draftRow) &&
+          draftRow.online === false &&
+          draftRow.path &&
+          draftRow.isKnownToObsidian !== false
+        ) {
           await openInObsidian($, draftRow).catch(() => undefined)
         }
       } finally {
@@ -5093,9 +5150,9 @@ export const register: Register = on => {
     // its own flag: unfolding the radios does not unfold the offered rows.
     const moreKey = (key: string, flag: 'all' | 'allRadios', hidden: number, total: number) =>
       hidden > 0 ? (
-        <Button key={key} label={tn('setup.more', hidden)} plain onPress={() => void update($, setupDraft, now => ({ ...now, [flag]: true }))} />
+        <Button key={key} label={tn('setup.more', hidden)} plain onPress={() => void editDraft($, now => ({ ...now, [flag]: true }))} />
       ) : draft[flag] && total > SETUP_ROWS ? (
-        <Button key={key} label={t('setup.less')} plain dimColor onPress={() => void update($, setupDraft, now => ({ ...now, [flag]: false }))} />
+        <Button key={key} label={t('setup.less')} plain dimColor onPress={() => void editDraft($, now => ({ ...now, [flag]: false }))} />
       ) : null
     // The phone has no field to search with and a long way to scroll: the
     // secondaries, optional, wait behind a key there.
@@ -5156,7 +5213,7 @@ export const register: Register = on => {
               key="setup-secondaries-open"
               label={t('setup.addSecondaries')}
               variant="secondary"
-              onPress={() => void update($, setupDraft, now => ({ ...now, more: true }))}
+              onPress={() => void editDraft($, now => ({ ...now, more: true }))}
             />
           </Box>
         )}

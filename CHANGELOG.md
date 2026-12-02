@@ -30,8 +30,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
     `confirm_workspace_binding`, still conditional on the workspace being unbound, and drawn at
     once. A second press while the first is under way sends nothing.
 
-  "Créer ou enregistrer un vault" (the key that read "Configurer un vault") stays, under the
-  form; the lines about the vaults callable by name and the default come after it. The warning
+  "Créer un vault" (the key that read "Configurer un vault": it opens the console on "Créer un
+  vault Obsidian") stays, under the form; the lines about the vaults callable by name and the default come after it. The warning
   "Aucun vault principal : choisis-en un ci-dessous." is gone: the form says what is missing,
   once, beside its button. The legend and the secondaries' section are drawn only once a primary
   is bound; the "Ajouter un vault" tab shows the same form while there is none.
@@ -48,6 +48,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   is cleared by the binding: it does not follow into "Ajouter un vault".
 - **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié",
   and its dot is no longer green.
+- **Unbound under a router lock, the pane no longer lists the other open vaults as "Joignables
+  en les nommant"** just above the line saying they do not answer.
+- "Ajouter un vault", pressed with the pane scrolled down and nothing bound, brings the setup
+  form into view (it asked for the transfer list's head, which is not drawn then).
 - Wording: the hints address the reader as the rest of the pane does ("Coche des vaults…"), the
   right column is "Vaults sélectionnés", the search "Rechercher un vault".
 - The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
@@ -68,10 +72,13 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   press guard that outlived its session, an opening decided on too little, and vault names that
   forged a key or the menu's first value (the menu's values are now `v:<name>`, a row's key
   `stagerow-…`), then sideways arrows between two stacked boxes and "principal" said five times
-  before any choice; all fixed and tested. Each guard was removed in turn to check that a test
-  fails without it.
+  before any choice; all fixed and tested. A fifth review found that a press whose
+  session ended while it read the binding still sent its write into the next one (act() now
+  takes `isCurrent`, checked before each send and before anything is drawn or said), and that
+  the form opened Obsidian with "Ouvrir les vaults locaux dans Obsidian" off. Each guard was
+  removed in turn to check that a test fails without it.
 - `types/index.d.ts`: `setupDraft` added, `addTab` and `addSort` removed with their atoms.
-- `tests/vault-panel.test.tsx` +18 — 213 under `claude plugin test .`.
+- `tests/vault-panel.test.tsx` +20 — 215 under `claude plugin test .`.
 
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 

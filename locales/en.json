@@ -259,7 +259,7 @@
 
   "setup.toast": "No primary vault for this project: type /vault-setup to create or register one.",
 
-  "primary.setup": "Create or register a vault",
+  "primary.setup": "Create a vault",
 
   "create.title": "Create an Obsidian vault",
   "create.note": "a new vault, with its conventions",

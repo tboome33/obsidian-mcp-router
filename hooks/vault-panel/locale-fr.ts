@@ -233,7 +233,7 @@ export const FR: Record<string, string> = {
   "command.setupDescription": "Configurer un vault : créer un vault Obsidian avec ses conventions, ou en enregistrer un",
   "command.setupOpened": "Configuration des vaults ouverte dans le panneau.",
   "setup.toast": "Pas de vault principal pour ce projet : tape /vault-setup pour en créer ou en enregistrer un.",
-  "primary.setup": "Créer ou enregistrer un vault",
+  "primary.setup": "Créer un vault",
   "create.title": "Créer un vault Obsidian",
   "create.note": "un vault neuf, ses conventions",
   "create.name": "Nom",

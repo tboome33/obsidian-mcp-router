@@ -259,7 +259,7 @@
 
   "setup.toast": "Pas de vault principal pour ce projet : tape /vault-setup pour en créer ou en enregistrer un.",
 
-  "primary.setup": "Créer ou enregistrer un vault",
+  "primary.setup": "Créer un vault",
 
   "create.title": "Créer un vault Obsidian",
   "create.note": "un vault neuf, ses conventions",

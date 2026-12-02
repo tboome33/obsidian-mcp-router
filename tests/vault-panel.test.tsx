@@ -953,7 +953,7 @@ test('with no primary yet, the setup form is there without asking: a menu for th
   await ui.press({ key: 'setup-bind' })
   expect(setupSent(calls)).toEqual([])
   // Creating one is still a press away.
-  expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer ou enregistrer un vault')
+  expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer un vault')
   await ui.unmount()
   // Wide enough for two columns side by side: sideways arrows.
   const wide = await $.ui.mount({ ...WIDE, surface: 'desktop' })
@@ -1051,6 +1051,24 @@ test('the setup form launches no secondary, and opens a closed local PRIMARY its
   expect(setupSent(calls)).toEqual([{ vault: 'notes', also: ['lost'], open: false, fromVaultPanel: true }])
   // The primary alone is opened; `lost` (id1) is not.
   expect(launched).toEqual([['cmd', '/c', 'start', '', 'obsidian://open?vault=id0']])
+  await ui.unmount()
+})
+
+test('the setup form launches nothing while the console keeps local vaults out of Obsidian', async ($, on) => {
+  const stored: Record<string, unknown> = { openers: { obsidian: false, browser: true, claude: true } }
+  on('store.get', (_, e) => ({ value: stored[e.key] }))
+  const list = { ...LOCAL_LIST, workspaceBinding: null }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes', 'M:\\Drive\\Lost'])
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  await ui.press({ key: 'stage-left-lost' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', also: ['lost'], open: false, fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
   await ui.unmount()
 })
 
@@ -1326,7 +1344,12 @@ test('a press on "Lier ce workspace" that lands after a new session started leav
   state.held = new Promise<void>(resolve => {
     release = resolve
   })
+  const reads = () => calls.filter(c => c.tool === 'list_vaults').length
+  const readsBefore = reads()
   const pressed = ui.press({ key: 'setup-bind' })
+  // The press's own read is the one held (not a later one of the new start).
+  expect(await eventually(async () => (reads() > readsBefore ? true : undefined))).toBe(true)
+  expect(state.held).toBeUndefined()
   // A new session starts meanwhile, and composes its own form in the pane
   // that stayed up.
   await begin($)
@@ -1336,9 +1359,12 @@ test('a press on "Lier ce workspace" that lands after a new session started leav
   await again.press({ key: 'add-move-right' })
   release()
   await pressed.catch(() => undefined)
-  await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))
-  // What the new session composed is still there once the pane has read the
-  // router again (still unbound), and its own press is not held back.
+  // The old press sent nothing: its session was over when its read came back.
+  // (Given every chance to: the handler outlives the press that started it.)
+  expect(await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))).toBeUndefined()
+  expect(await again.find({ key: 'primary-row' })).toBeFalsy()
+  // What the new session composed is still there, and its own press is not
+  // held back.
   expect(await eventually(async () => ((await setupMenu(again))?.props?.value === 'v:docs' ? true : undefined))).toBe(true)
   expect(await stageRows(again, 'right')).toEqual(['extra'])
   const before = setupSent(calls).length
@@ -1555,6 +1581,19 @@ test('unbound under a session lock: no default line — unnamed calls go to the 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /^Défaut posé hors de ce projet/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('unbound under a router lock: the other open vaults are not said reachable — the lock line says they do not answer', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, vaultReach: 'open', openVaults: ['main', 'extra'], defaultVault: null, lockedTo: 'extra' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
+  await showTab(ui, 'nav-add')
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -2191,7 +2230,7 @@ test('"Ajouter un vault": the vaults to add at the left, the secondaries at the 
   // A name ticked is lit, its box checked; → binds the ticked vaults as secondaries.
   await wide.press({ key: 'pick-left-extra' })
   expect((await wide.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☑ extra')
-  expect((await wide.find({ key: 'pick-left-row-extra' }))?.props?.backgroundColor).toBe('diffAddedDimmed')
+  expect((await wide.find({ key: 'pickrow-left-extra' }))?.props?.backgroundColor).toBe('diffAddedDimmed')
   expect((await wide.find({ type: 'Button', key: 'add-move-right' }))?.props?.variant).toBe('primary')
   await wide.press({ key: 'add-move-right' })
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['docs', 'notes', 'extra'], open: false, fromVaultPanel: true })
@@ -2961,7 +3000,7 @@ test('a vault registered on the loopback is listed as local, with no web UI butt
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await showTab(ui, 'nav-add')
-  const row = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'pick-left-row-loop')
+  const row = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'pickrow-left-loop')
   expect(nodesOf(row as never).filter(n => n.type === 'Text').map(n => textOf(n))).toContain('Local')
   expect(await ui.find({ type: 'Button', key: 'ui-loop' })).toBeFalsy()
   await ui.unmount()
