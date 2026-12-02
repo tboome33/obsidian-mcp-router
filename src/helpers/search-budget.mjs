@@ -132,7 +132,12 @@ export function canonicalText(value) {
   try {
     return walk(value);
   } catch {
-    // Deeper than the stack: one marker for the whole value.
+    // Deeper than the stack (or a getter that throws, from a caller that
+    // does not parse JSON): one marker for the WHOLE value, so two entries
+    // that also differ in a shallow field then keep the vault's order. Not
+    // reachable through the tool: JSON.stringify, which sends the page,
+    // overflows first (Fable, phase-1 review 8: ~4 800 levels against
+    // ~5 500 here).
     return '~deep';
   }
 }

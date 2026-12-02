@@ -21,6 +21,7 @@ import {
   searchBudgetRefusal,
   resolveBudgetOptions,
   fileCost,
+  canonicalText,
   DEFAULT_MAX_RESPONSE_CHARS,
   DEFAULT_MAX_MATCHES_PER_FILE,
   OVER_REASONS,
@@ -682,6 +683,9 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     // them said "in 13 vault(s)" with the test above green — Codex, phase-1
     // review).
     assert.match(r.budget.note, /\(in 1 vault\(s\)\)/);
+    // And the budget it was cut to (the budget plus one passed — Fable,
+    // phase-1 review 8).
+    assert.match(r.budget.note, /^This response was cut to stay under 2000 characters,/);
   });
 
   test('review 5: the refill offers each vault one file before finishing another', async () => {
@@ -1039,6 +1043,79 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
   });
 
+  test('two entries that differ only by a number, a boolean or a key name are told apart', async () => {
+    // Fable, phase-1 review 8: the tie-break was pinned for strings only — a
+    // canonical text writing every number as 0, every boolean alike, or
+    // dropping key names passed, and such a pair paged A twice.
+    const pairs = [
+      ['number', (t) => ({ match: { start: t === 'A' ? 1 : 2 } }), (p) => (p.match.start === 1 ? 'A' : 'B')],
+      ['boolean', (t) => ({ flag: t === 'A' }), (p) => (p.flag ? 'A' : 'B')],
+      ['key name', (t) => (t === 'A' ? { a: 1 } : { b: 1 }), (p) => (Object.hasOwn(p, 'a') ? 'A' : 'B')],
+    ];
+    for (const [label, extra, tagOf] of pairs) {
+      const same = (t) => ({ filename: 'same', score: 1, matches: [{ context: 'x'.repeat(1100), ...extra(t) }] });
+      const { vault, state } = await countingVault('a', (n) => (n === 1 ? [same('A'), same('B')] : [same('B'), same('A')]));
+      const reg = registryOf([vault]);
+      const seen = [];
+      let args = { vault: 'a', query: 'q', maxResponseChars: 2180 };
+      for (let page = 0; page < 5; page += 1) {
+        const r = await search(reg, args);
+        seen.push(...r.matches.map((f) => tagOf(f.matches[0])));
+        if (!r.truncated) break;
+        args = { ...r.truncated.continueWith, query: 'q' };
+      }
+      assert.ok(state.calls >= 2, `${label}: positive control: the vault answered again, in its other order`);
+      assert.deepEqual(seen.slice().sort(), ['A', 'B'], `${label}: pages gave ${seen.join(',')}`);
+    }
+  });
+
+  test('the size a page states is the size sent, across 1 000 and 10 000 characters', async () => {
+    // Fable, phase-1 review 8: settling the stated size in 3 passes instead
+    // of 5 said 1 000 for a 1 002-character page with the suite green. The
+    // vault answers one file whose context is as long as the contextLength
+    // asked, so one server sweeps the page size across each digit boundary.
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        const n = Number(new URL(req.url, 'http://x').searchParams.get('contextLength'));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([{ filename: 'one.md', score: -1, matches: [{ context: 'c'.repeat(n) }] }]));
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
+    const crossed = new Set();
+    for (const [from, to] of [[300, 420], [9_300, 9_420]]) {
+      for (let n = from; n <= to; n += 1) {
+        const r = await search(reg, { vault: 'a', query: 'q', contextLength: n, maxResponseChars: 300 });
+        const sent = (await onWire(r)).length;
+        assert.equal(r.budget.overBudget, true, `${n}: positive control: over`);
+        assert.equal(r.budget.responseChars, sent, `context ${n}`);
+        assert.match(r.budget.note, new RegExp(`^This response is ${sent} characters`), `context ${n}`);
+        crossed.add(String(sent).length);
+      }
+    }
+    assert.ok(crossed.has(3) && crossed.has(4) && crossed.has(5), `positive control: pages of 3, 4 and 5 digits (${[...crossed]})`);
+  });
+
+  test('canonicalText: cycles cut where they close, shared values written in full, never throws', () => {
+    // Fable, phase-1 review 8: the branches of the depth-cap fix had no test.
+    const a = { x: 1 };
+    a.self = a;
+    assert.equal(canonicalText(a), '{"self":~cycle,"x":1}');
+    const shared = { q: 1 };
+    assert.equal(canonicalText({ a: shared, b: shared }), '{"a":{"q":1},"b":{"q":1}}');
+    let deep = 'L';
+    for (let i = 0; i < 100_000; i += 1) deep = { k: deep };
+    assert.equal(canonicalText(deep), '~deep');
+    const getter = Object.defineProperty({}, 'g', { enumerable: true, get() { throw new Error('boom'); } });
+    assert.doesNotThrow(() => canonicalText(getter));
+    assert.notEqual(canonicalText({ n: 1 }), canonicalText({ n: 2 }));
+    assert.notEqual(canonicalText({ b: true }), canonicalText({ b: false }));
+    assert.notEqual(canonicalText({ a: 1 }), canonicalText({ b: 1 }));
+  });
+
   test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {
     const spec = [['v0', [mini('a', 'c'.repeat(95))]], ['v1', [mini('a', 'c'.repeat(109))]],
       ['w0', [mini('a', 'c'.repeat(121))]], ['w1', [mini('a', 'c'.repeat(121))]], ['hh', [mini('z', 'z'.repeat(9999))]]];
@@ -1335,6 +1412,9 @@ describe('search tool — the values a page states, not only its keys (phase-1 r
     assert.equal(second.budget.filesShown, second.matches.length);
     assert.equal(second.budget.filesNotShown, second.truncated.filesNotShown);
     assert.match(second.budget.note, new RegExp(` ${second.truncated.filesNotShown} matching file\\(s\\) were not shown`));
+    // One vault: the note names no vault count (the fan-out wording passed —
+    // Fable, phase-1 review 8).
+    assert.doesNotMatch(second.budget.note, /\(in \d+ vault/);
   });
 
   test('the budget field states the positions left out and the knobs applied', async () => {

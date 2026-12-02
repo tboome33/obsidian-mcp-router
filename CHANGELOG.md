@@ -116,14 +116,24 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   overshoot cause measured on a bare page that still held its links (it blamed the envelope
   for a page whose one file was the cause). Each is now a test, and each test was seen red
   under its mutant.
+  Fable's eighth review confirmed that fix (red on the previous code, green now; no failure on
+  cycles, shared values, very deep values or a throwing getter; a few milliseconds more on
+  20 000 tied files) and found two more gaps of the same kinds: the stated size was not pinned
+  where its digit count changes (settling it in 3 passes instead of 5 said 1 000 for a
+  1 002-character page — a test now sweeps pages across 1 000 and 10 000 characters), and the
+  tie-break was pinned for strings only (numbers, booleans and key names are now tested too).
+  It also asked for tests of the fix's own branches, of the budget stated in a cut note, and of
+  a one-vault note that names no vault count. It measured socket reds outside the 2 000-vault
+  test as well (the 152-vault and 260-vault tests), when runs follow each other within seconds.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 134 mutations, every file restored and checked by hash: all 134 behave as declared. Each
-  mutation names the tests it must turn red; twenty are declared to survive — optimisations,
-  safety nets, time bounds and estimate tuning (reserve per vault, rank slack, measurement cap,
-  an all-files page at exactly the budget) whose pages are
-  measured anyway. Going back to the indented layout turns `wrapResult`'s whole-text test and
-  18 of the 94 budget tests red.
+  The bench now holds 145 mutations, every file restored and checked by hash: all 145 behave as declared. Each
+  mutation names the tests it must turn red; twenty-two are declared to survive —
+  optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
+  measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
+  pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
+  answer sent without its links). Going back to the indented layout turns `wrapResult`'s
+  whole-text test and 19 of the 97 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused
 
@@ -135,8 +145,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   next page repeat one and never show the other (Codex, phase-1 review 7: 70 nested objects,
   `A` then `A`; reproduced on `main`, so the defect predates this branch). The walk now has no
   depth cap: a cycle (possible only from a caller that does not parse JSON) is cut where it
-  closes, and a value deeper than the stack allows gets one marker, so the function still never
-  throws. A test pins the case.
+  closes, and a value deeper than the stack allows gets one marker for the whole value, so the
+  function still never throws (not reachable through the tool: the page itself is written by
+  `JSON.stringify`, which overflows first — Fable). Tests pin the case and each of these
+  branches.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
