@@ -148,7 +148,7 @@
   "primary.title": "PRINCIPAL :",
   "primary.definition": "Le vault par défaut de ce projet : Claude y lit et y écrit sans rien demander.",
   "primary.openReach": "Joignables en les nommant (openVaults) : {names}",
-  "primary.noDefault": "Aucun vault par défaut : chaque appel nomme son vault, ou lie ce projet.",
+  "primary.noDefault": "Aucun vault par défaut : chaque appel nomme son vault, ou lie ce workspace.",
   "primary.hostDefault": "Défaut posé hors de ce projet (hôte) : {vault}. Un appel qui ne nomme aucun vault y va.",
   "primary.unreachable": "Injoignable : WireGuard actif ? conteneur démarré sur le serveur ?",
   "primary.imported": "Liaison importée d'un .env, jamais confirmée.",
@@ -408,5 +408,6 @@
   "setup.summaryNone": "Principal : {primary}, sans secondaire.",
   "setup.summary.one": "Principal : {primary}, avec {count} secondaire.",
   "setup.summary.other": "Principal : {primary}, avec {count} secondaires.",
+  "setup.noVault": "Aucun vault enregistré.",
   "setup.orCreate": "Pas encore de vault pour ce workspace ?"
 }

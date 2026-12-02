@@ -408,5 +408,6 @@
   "setup.summaryNone": "Primary: {primary}, no secondary.",
   "setup.summary.one": "Primary: {primary}, with {count} secondary.",
   "setup.summary.other": "Primary: {primary}, with {count} secondaries.",
+  "setup.noVault": "No vault registered.",
   "setup.orCreate": "No vault for this workspace yet?"
 }

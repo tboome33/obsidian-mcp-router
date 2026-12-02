@@ -1072,6 +1072,50 @@ test('the setup form launches nothing while the console keeps local vaults out o
   await ui.unmount()
 })
 
+test('the setup form, local vaults kept out of Obsidian: a primary alone is bound with open:false too', async ($, on) => {
+  const stored: Record<string, unknown> = { openers: { obsidian: false, browser: true, claude: true } }
+  on('store.get', (_, e) => ({ value: stored[e.key] }))
+  const calls = wire(on, { list: { ...LOCAL_LIST, workspaceBinding: null }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes'])
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', open: false, fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+  await ui.unmount()
+})
+
+test('the secondaries stand in the order they were chosen: the one sent, the one the tiles keep', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-notes' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'right')).toEqual(['notes', 'docs'])
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls).at(-1)?.also).toEqual(['notes', 'docs'])
+  await ui.unmount()
+})
+
+test('a workspace bound by someone else while a search stood in the setup form: "Ajouter un vault" starts unfiltered', async ($, on) => {
+  const state: { list: unknown } = { list: UNBOUND_LIST }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'add-search', text: 'zzz', kind: 'change' })
+  state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: [] } }
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  await showTab(ui, 'nav-add')
+  expect((await ui.find({ key: 'add-search' }))?.props?.value).toBe('')
+  expect(await ui.find({ type: 'Button', key: 'pick-left-extra' })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('the setup form with a primary alone leaves the opening to the router, as a "Principal" key did', async ($, on) => {
   const list = { ...LOCAL_LIST, workspaceBinding: null }
   const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
@@ -1363,6 +1407,8 @@ test('a press on "Lier ce workspace" that lands after a new session started leav
   // (Given every chance to: the handler outlives the press that started it.)
   expect(await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))).toBeUndefined()
   expect(await again.find({ key: 'primary-row' })).toBeFalsy()
+  // Nor does it say anything in the new session's pane.
+  expect(await again.find({ type: 'Text', text: /overtaken|entre-temps/ })).toBeFalsy()
   // What the new session composed is still there, and its own press is not
   // held back.
   expect(await eventually(async () => ((await setupMenu(again))?.props?.value === 'v:docs' ? true : undefined))).toBe(true)

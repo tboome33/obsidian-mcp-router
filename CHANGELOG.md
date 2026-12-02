@@ -75,10 +75,13 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   before any choice; all fixed and tested. A fifth review found that a press whose
   session ended while it read the binding still sent its write into the next one (act() now
   takes `isCurrent`, checked before each send and before anything is drawn or said), and that
-  the form opened Obsidian with "Ouvrir les vaults locaux dans Obsidian" off. Each guard was
+  the form opened Obsidian with "Ouvrir les vaults locaux dans Obsidian" off (with that setting
+  off the write now carries `open: false` for a primary alone too). A sixth: a refusal landing
+  after the session ended wrote its line into the next one; the chosen secondaries were listed
+  A→Z but bound in the order chosen (now listed in that order). Each guard was
   removed in turn to check that a test fails without it.
 - `types/index.d.ts`: `setupDraft` added, `addTab` and `addSort` removed with their atoms.
-- `tests/vault-panel.test.tsx` +20 — 215 under `claude plugin test .`.
+- `tests/vault-panel.test.tsx` +23 — 218 under `claude plugin test .`.
 
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 

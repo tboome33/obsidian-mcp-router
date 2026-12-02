@@ -1242,9 +1242,10 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     }
     $.ui.toast(action.done)
   } catch (err) {
-    if (err === OVERTAKEN) {
+    if (err === OVERTAKEN || (action.isCurrent && !action.isCurrent())) {
       // The new session's pane is not this press's: its hold was dropped by
-      // the start, its entry and its failure line are the new session's.
+      // the start, its entry and its failure line are the new session's —
+      // whatever this press ended on (a refusal, a read that timed out).
       await releasePane($, held)
 
       return 'failed'
@@ -1374,7 +1375,9 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
   }
 }
 
-async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean) {
+// `isQuiet`: the router is told to open nothing even for a primary alone
+// (the reader keeps local vaults out of Obsidian).
+async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
   return act($, {
     isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
@@ -1391,7 +1394,8 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
 
       return {
         vault: name,
-        ...(also.length > 0 ? { also, open: false } : {}),
+        ...(also.length > 0 ? { also } : {}),
+        ...(also.length > 0 || isQuiet ? { open: false } : {}),
         ...now.precondition,
         [FROM_VAULT_PANEL]: true,
       }
@@ -5040,7 +5044,8 @@ export const register: Register = on => {
     const draftRow = candidates.find(v => v.name === draft.primary) ?? null
     const draftPrimary = draftRow?.name ?? null
     const draftAlso = draft.also.filter(name => name !== draftPrimary && candidates.some(v => v.name === name))
-    const stagedRows = candidates.filter(v => draftAlso.includes(v.name))
+    // In the order they were chosen: the one the write sends and the tiles keep.
+    const stagedRows = draftAlso.flatMap(name => candidates.filter(v => v.name === name))
     const offeredAll = candidates.filter(v => v.name !== draftPrimary && !draftAlso.includes(v.name))
     const offeredMatching = offeredAll.filter(v => !searchedAdd || v.name.toLowerCase().includes(searchedAdd))
     // Only the ticks in sight: a name the search hides is not moved by →.
@@ -5103,7 +5108,7 @@ export const register: Register = on => {
       // left of it nobody's (the start itself lowered the flag).
       const mine = generation
       try {
-        const outcome = await choosePrimary($, draftRow.name, draftAlso, () => mine === generation)
+        const outcome = await choosePrimary($, draftRow.name, draftAlso, () => mine === generation, !open.obsidian)
         if (outcome !== 'done' || mine !== generation) {
           return
         }
@@ -5165,7 +5170,7 @@ export const register: Register = on => {
           {section(t('primary.title'))}
           {candidates.length === 0 ? (
             <Text size="caption" dimColor>
-              {t('add.none')}
+              {t('setup.noVault')}
             </Text>
           ) : Select ? (
             <Box key="setup-menu" flexDirection="row">
@@ -5266,7 +5271,7 @@ export const register: Register = on => {
               label={t('setup.bind')}
               variant={draftPrimary ? 'primary' : 'secondary'}
               dimColor={!draftPrimary}
-              onPress={() => void bindDraft()}
+              onPress={() => void bindDraft().catch(() => undefined)}
             />
             <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
               {!draftPrimary
