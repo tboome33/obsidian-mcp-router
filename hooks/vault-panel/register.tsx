@@ -1132,9 +1132,19 @@ async function readRouter($: EngineInterface): Promise<boolean> {
         lastOnFile = data.workspaceBindingOnFile ?? null
         canKeepEntry = atLeast(data.routerBuild?.version, [0, 102, 2])
       }
-      const wasUnbound = (await read($, snapshot))?.primary === null
-      await update($, snapshot, () => next)
-      if (wasUnbound && next.primary && id === lastRefresh) {
+      // One write, which a newer read's cannot be undone by; and it says
+      // whether this read is the one that found the workspace bound — then
+      // the search typed in the setup form is not "Ajouter un vault"'s.
+      let isNewlyBound = false
+      await update($, snapshot, now => {
+        if (id !== lastRefresh) {
+          return now
+        }
+        isNewlyBound = now?.primary === null && !!next.primary
+
+        return next
+      })
+      if (isNewlyBound) {
         await update($, addQuery, () => '')
       }
       // Checked again inside the write: a read overtaken while the snapshot
@@ -1223,6 +1233,10 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
       if (err === OVERTAKEN || !STALE.test(message(err))) {
         throw err
       }
+      // No fresh read for a press whose session is over.
+      if (action.isCurrent && !action.isCurrent()) {
+        throw OVERTAKEN
+      }
       text = await send(true)
       // Rebuilt from a fresh read: what it did is for the read-back to draw,
       // not for a guess made against the entry it was first computed from.
@@ -1238,7 +1252,10 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     lastRefresh += 1
     if (action.shows && !isRetried) {
       const shows = action.shows
-      await update($, snapshot, snap => (snap ? shows(snap) : snap))
+      await update($, snapshot, snap => (snap && (!action.isCurrent || action.isCurrent()) ? shows(snap) : snap))
+    }
+    if (action.isCurrent && !action.isCurrent()) {
+      throw OVERTAKEN
     }
     $.ui.toast(action.done)
   } catch (err) {
@@ -1287,14 +1304,20 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
   if (!fresh && lastOnFile && canKeepEntry) {
     return fromOnFile(lastOnFile)
   }
+  // The entry is kept for the session that asked: a read that comes back to
+  // another one is used by its own press (which then stops), not remembered.
+  const mine = generation
   const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
   if ('workspaceBindingOnFile' in data) {
-    lastOnFile = data.workspaceBindingOnFile ?? null
-    if (!lastOnFile || typeof lastOnFile.digest !== 'string') {
+    const onFile = data.workspaceBindingOnFile ?? null
+    if (mine === generation) {
+      lastOnFile = onFile
+    }
+    if (!onFile || typeof onFile.digest !== 'string') {
       throw new Error(t('error.configUnread'))
     }
 
-    return fromOnFile(lastOnFile)
+    return fromOnFile(onFile)
   }
   const live = data.workspaceBinding
   const precondition: Precondition = {}
@@ -5115,16 +5138,22 @@ export const register: Register = on => {
         // Bound: the tiles at once, even when the write went through act()'s
         // retry (which draws nothing by itself) — never an empty form that a
         // press could send again while the read-back runs.
-        await update($, snapshot, now => (now ? boundView(now, draftRow.name, draftAlso) : now))
-        await update($, setupDraft, () => EMPTY_DRAFT)
+        // Each write asks again whose press this is: a session may start
+        // between two of them.
+        const isMine = () => mine === generation
+        await update($, snapshot, now => (now && isMine() ? boundView(now, draftRow.name, draftAlso) : now))
+        await update($, setupDraft, now => (isMine() ? EMPTY_DRAFT : now))
         // The search typed here is not "Ajouter un vault"'s.
-        await update($, addQuery, () => '')
+        await update($, addQuery, now => (isMine() ? '' : now))
         // With secondaries the router was told to open nothing: the primary
         // is opened from here, it alone — on the evidence its 💎 asks for: a
         // local vault that was closed, in a folder Obsidian lists, and the
         // reader's own setting ("Ouvrir les vaults locaux dans Obsidian").
+        // The setting as it stands now, not as it stood when this was drawn.
         if (
-          open.obsidian &&
+          isMine() &&
+          (await read($, openers)).obsidian &&
+          isMine() &&
           draftAlso.length > 0 &&
           !isRemote(draftRow) &&
           draftRow.online === false &&
