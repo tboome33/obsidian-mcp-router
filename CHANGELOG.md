@@ -10,6 +10,32 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — the vault panel opens nothing on a machine the person does not look at
+
+Reported by Roland on v0.127.0: Claude Desktop reaches the Hermès VM over SSH, and a click on a
+file under « Dernière mise à jour » ran `xdg-open` on the VM — a Linux with no screen — which
+answered `xdg-open: no method available` in the pane's red line. A desktop `Link` would not do
+either: on a remote surface it opens `https:` only, and the view agent's links are `http:`.
+
+- **Far from the person's screen, nothing is launched.** The session is far when it runs over SSH
+  (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`), is hosted (`$.session.info().isHosted`), or runs
+  on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`. A web address (a note's view link, 🌐,
+  GitHub, the guides) then goes to the clipboard of the app the person looks at (`$.ui.copy`),
+  with a toast « Lien copié : colle-le dans ton navigateur ». When the app takes nothing, the pane
+  says why and writes the address out whole to copy. A local vault's 💎 or note says that
+  Obsidian cannot be opened from here instead of trying. Windows, macOS and a Linux desktop are
+  unchanged.
+- **✳ falls back to the same hand-over.** A Claude Desktop session over SSH has no app browser
+  (`Claude_Browser` is not among its servers), so ✳ answered « Navigateur interne : server not
+  found ». Far from the person's screen, when neither browser name answers, the address now goes
+  to the clipboard as 🌐's does; on a local session the error stays as it was.
+- **A UI described with a range of ports opens on the first one.** `UI https://10.8.0.1:3001-3007`
+  (one port per streamed desktop) made `new URL` throw, so the vault had no 🌐 or ✳ at all; the
+  range is now read as its first port (`https://10.8.0.1:3001/`).
+- **Backup files are left out of a tile's last files**: `*.bak`, `*.bak-<anything>`, `*.bak.<ext>`,
+  read on the file's own name (`wiki/bakery.md` and a folder named `x.bak.d` stay). The date of
+  the last write is kept.
+
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
 Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, as main took 0.123.0,

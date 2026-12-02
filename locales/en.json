@@ -45,8 +45,11 @@
   "error.primaryChosen": "A primary was chosen meanwhile ({primary}): nothing was sent, the pane is refreshed.",
   "error.unreachable": "Router unreachable: {error}",
   "error.link": "Link: {error}",
+  "error.farLink": "This session runs on another machine than your screen: the link cannot be opened from here. Copy it into your browser: {url}",
+  "error.farObsidian": "This session runs on another machine than your screen: Obsidian cannot be opened from here ({name}).",
 
   "toast.openingObsidian": "Opening {name} in Obsidian",
+  "toast.linkCopied": "Link copied: paste it into your browser",
 
   "action.choosePrimary.doing": "Choosing {name} as primary",
   "action.choosePrimary.done": "{name} is the primary",
