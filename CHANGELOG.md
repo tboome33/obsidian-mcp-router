@@ -33,28 +33,36 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 - **What the form opens**: with a primary alone, the router opens it if it is closed, as it did
   for a "Principal" key. With secondaries, the write says `open: false` — the router opens every
   bound vault or none, and a form must not launch a window per closed secondary — and the pane
-  then opens the primary alone, if it is local and does not answer.
+  then opens the primary alone, on the evidence its 💎 asks for: a local vault that was closed,
+  in a folder Obsidian lists.
 - **A draft never comes back by itself**: what is composed in the form is its own state (not the
-  ticks of "Ajouter un vault", whose arrows write), emptied as soon as the workspace has a
-  primary — bound from here or by another session — and pruned at every read of the names the
-  router no longer lists. A refused write keeps it, so that the same press sends it again.
+  ticks of "Ajouter un vault", whose arrows write), emptied at every session start and as soon
+  as the workspace has a primary — bound from here or by another session — and pruned at every
+  read of the names the router no longer lists (a read overtaken by a newer one prunes nothing).
+  A refused write keeps it, so that the same press sends it again. The search typed in the form
+  is cleared by the binding: it does not follow into "Ajouter un vault".
+- **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié".
 - The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
   it; the search stays, in the left column.
 
 ### Fixed
 
-- **"Ajouter un vault": → no longer moves a ticked vault the search hides**, and an arrow clears
-  only the ticks it moved (it emptied the whole column's, a tick made meanwhile included). Found
-  by review, on the bound tab as on the new form.
+- **"Ajouter un vault": → no longer moves a ticked vault the search hides**, an arrow clears
+  only the ticks it moved (it emptied the whole column's, a tick made meanwhile included), and
+  only once its write is done: a refused or busy one keeps them. Found by review, on the bound
+  tab as on the new form.
 
 ### Internal
 
-- Two adversarial reviews of the first draft (Codex, Fable 5) found the ticks shared with the
-  bound tab, the draft that survived a binding made elsewhere, the all-or-nothing `open`, the
-  double press and the list that pushed the button out of sight; all fixed and tested.
+- Adversarial reviews in turn (Codex, Fable 5) found the ticks shared with the bound tab, the
+  draft that survived a binding made elsewhere, the all-or-nothing `open`, the double press, the
+  list that pushed the button out of sight, then a read overtaken that pruned a newer draft, a
+  press guard that outlived its session, an opening decided on too little, and vault names that
+  forged a key or the menu's first value (the menu's values are now `v:<name>`, a row's key
+  `stagerow-…`); all fixed and tested.
 - `locales/`: 13 texts removed, 23 added. `types/index.d.ts`: `setupDraft` added, `addTab` and
   `addSort` removed with their atoms.
-- `tests/vault-panel.test.tsx` +10 — 205 under `claude plugin test .`.
+- `tests/vault-panel.test.tsx` +15 — 210 under `claude plugin test .`.
 
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
