@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.128.0] — 2026-12-02 — a workspace with no primary vault gets a setup form: a menu for the primary, two columns for the secondaries, one write
+
 ### Changed
 
 - **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
