@@ -221,6 +221,17 @@ async function fakeVault(name, answer, { links = true, port = 27999 } = {}) {
   return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true, ...(links ? { insecurePort: port } : {}) };
 }
 
+/** A vault answering a raw body — for JSON too deep for JSON.stringify to write. */
+async function rawVault(name, body) {
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(body); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  servers.push(server);
+  return { name, baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true };
+}
+
 async function closedVault(name) {
   const s = http.createServer();
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
@@ -1238,6 +1249,44 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const deepName = { filename: nest(CANONICAL_MAX_DEPTH + 1, 'n'), score: 1 };
     const plain = { filename: 'x.md', score: 1 };
     assert.deepEqual(pagingOrder([deepName, plain]), [plain, deepName]);
+  });
+
+  test('ties too deep to order: the files before them are paged, the ties refused with the offset past them, a fan-out keeps its other vaults (control review 2)', async () => {
+    // Fable, phase-1 control review 2: refusing as soon as a page could reach
+    // the group made top1-top3 unreachable from every offset, and a fan-out
+    // lost the healthy vault. The vault is now cut at the group.
+    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
+    const f = (name, score, extra = '') => `{"filename":"${name}","score":${score},"matches":[{"match":{"start":0,"end":1},"context":"${name}"}]${extra}}`;
+    const body = `[${f('top1.md', 9)},${f('top2.md', 8)},${f('top3.md', 7)},${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)},${f('after.md', 1)}]`;
+    const a = await rawVault('a', body);
+    const reg = registryOf([a]);
+    const names = (r) => r.matches.map((x) => x.filename);
+    const first = await search(reg, { vault: 'a', query: 'q' });
+    assert.deepEqual(names(first), ['top1.md', 'top2.md', 'top3.md']);
+    assert.equal(first.truncated.continueWith.fileOffset, 3);
+    assert.equal(first.truncated.filesNotShown, 3);
+    assert.equal(first.budget.filesNotShown, 3, 'the budget counts the held-back files too');
+    const from1 = await search(reg, { vault: 'a', query: 'q', fileOffset: 1 });
+    assert.deepEqual(names(from1), ['top2.md', 'top3.md']);
+    assert.equal(from1.truncated.continueWith.fileOffset, 3);
+    await assert.rejects(search(reg, { vault: 'a', query: 'q', fileOffset: 3 }), (err) => {
+      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.equal(err.fileOffset, 3);
+      assert.equal(err.nextFileOffset, 5);
+      return true;
+    });
+    assert.deepEqual(names(await search(reg, { vault: 'a', query: 'q', fileOffset: 5 })), ['after.md']);
+    const unbudgeted = await search(reg, { vault: 'a', query: 'q', fileOffset: 0, maxResponseChars: 0 });
+    assert.deepEqual(names(unbudgeted), ['top1.md', 'top2.md', 'top3.md'], 'no budget: the barrier still stops the page');
+    assert.equal(unbudgeted.truncated.continueWith.fileOffset, 3);
+    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
+    const fan = await search(registryOf([p, a], { vault: 'p', also: ['a'] }), { vault: '@bound', query: 'q' });
+    assert.deepEqual(fan.perVault.find((e) => e.vault === 'p').matches.map((x) => x.filename), ['p1.md'], 'the healthy vault is kept');
+    const ea = fan.perVault.find((e) => e.vault === 'a');
+    assert.ok(ea.matches.length <= 3);
+    assert.equal(ea.truncated.continueWith.fileOffset, ea.matches.length);
+    assert.equal(ea.truncated.filesNotShown, 6 - ea.matches.length);
+    assert.equal(fan.budget.filesNotShown, 6 - ea.matches.length);
   });
 
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {

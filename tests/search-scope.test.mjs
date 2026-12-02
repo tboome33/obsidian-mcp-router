@@ -1529,6 +1529,7 @@ describe('E2E: a search refusal keeps its code and offsets through the real rout
       assert.equal(refused.result?.isError, true, JSON.stringify(refused).slice(0, 500));
       const text = textOf(refused);
       assert.match(text, /^Code: ERR_SEARCH_UNMEASURABLE$/m);
+      assert.match(text, /^Category: validation$/m, 'classified, not unknown (control review 2)');
       assert.match(text, /^fileOffset: 0$/m);
       assert.match(text, /^nextFileOffset: 2$/m);
       assert.match(text, /fileOffset 2 to skip them/);

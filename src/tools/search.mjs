@@ -6,7 +6,7 @@ import {
 } from '../helpers/search-scope.mjs';
 import {
   searchBudgetRefusal, resolveBudgetOptions, cutToBudget, describeBudget, isBudgetable, assemblePage, cappedFile,
-  pagingOrder, unmeasurableError,
+  pagingOrderOf, unmeasurableError,
 } from '../helpers/search-budget.mjs';
 
 /** The properties of `search`'s input schema (`additionalProperties: false`). */
@@ -232,19 +232,13 @@ const MAX_MEASURES = 150;
  * review 5, asked to state the weaker claim rather than make the code
  * exponential). Every miss a review found is a test.
  */
-function budgeted(page, opts, build, continueFor, multiVault) {
+function budgeted(page, opts, build, continueFor, multiVault, heldIn = []) {
   const max = opts.maxResponseChars;
-  const whole = build(page, null);
-  if (max === 0 || wireLength(whole) <= max) return whole;
-  // A cut answer is paged in the router's own total order, so that a next
-  // page's `fileOffset` names the same files whatever order the vault returns
-  // its ties in (Codex, review 6). Idempotent on a page already in it.
-  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
-
-  const mmpf = opts.maxMatchesPerFile;
-  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
-  const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
-
+  // `held[i]`: vault i's files past a BARRIER (`pagingOrderOf`) — a tied group
+  // too deep to order. They exist but this page cannot offer them, so the
+  // vault is never "finished": it is cut, and its next page starts at the
+  // barrier (Fable, phase-1 control review).
+  const held = page.map((_, i) => heldIn[i] || 0);
   // Built once per (vault, count): every measured page rebuilds every cut
   // vault's block, and naming a vault checks the registry (review 7: 260
   // vaults took 1.2 s).
@@ -252,7 +246,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   const truncatedFor = (i, shownCount) => {
     const key = `${i}:${shownCount}`;
     if (truncatedCache.has(key)) return truncatedCache.get(key);
-    const total = page[i].matches.length;
+    const total = page[i].matches.length + held[i];
     const { continueWith, problem } = continueFor(i, opts.fileOffset + shownCount);
     const block = {
       filesShown: shownCount,
@@ -266,14 +260,38 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     truncatedCache.set(key, block);
     return block;
   };
+  if (held.some((h) => h > 0)) {
+    // No budget, files held back: everything offered goes out, and the vault
+    // says where its next page starts.
+    if (max === 0) return build(page.map((e, i) => (held[i] ? { ...e, truncated: truncatedFor(i, e.matches.length) } : e)), null);
+  } else {
+    const whole = build(page, null);
+    if (max === 0 || wireLength(whole) <= max) return whole;
+  }
+  // A cut answer is paged in the router's own total order, so that a next
+  // page's `fileOffset` names the same files whatever order the vault returns
+  // its ties in (Codex, review 6). Idempotent on a page already in it. A vault
+  // whose order meets a barrier offers only the files before it.
+  page = page.map((e, i) => {
+    if (!isBudgetable(e)) return e;
+    const { order, barrier } = pagingOrderOf(e.matches, 0, false);
+    if (barrier === undefined) return { ...e, matches: order };
+    held[i] += order.length - barrier;
+    return { ...e, matches: order.slice(0, barrier) };
+  });
+  truncatedCache.clear();
+
+  const mmpf = opts.maxMatchesPerFile;
+  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
+  const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
 
   /** The entries of the page showing `shown[i]` files of each vault (see `entryAt` for one vault). */
   const entriesFor = (shown) => {
-    const cut = assemblePage(page, shown, mmpf);
+    const cut = assemblePage(page, shown, mmpf, held);
     const entries = cut.entries.map((e, i) => {
       if (!isBudgetable(page[i])) return e;
       const linked = keepLinksFor(e);
-      return shown[i] >= page[i].matches.length ? linked : { ...linked, truncated: truncatedFor(i, shown[i]) };
+      return shown[i] >= page[i].matches.length && !held[i] ? linked : { ...linked, truncated: truncatedFor(i, shown[i]) };
     });
     return { entries, counts: cut.counts };
   };
@@ -327,6 +345,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   const refundCache = new Map();
   /** What admitting a vault's LAST file saves: its `,"truncated":{…}` property. */
   const refund = (i) => {
+    if (held[i]) return 0; // a vault with files held back is never finished
     if (!refundCache.has(i)) {
       const block = truncatedFor(i, Math.max(0, fullCounts[i] - 1));
       refundCache.set(i, Math.max(0, partCost(block) + '"truncated":'.length));
@@ -355,7 +374,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   /** Vault i's entry as a page showing `n` of its files carries it. */
   const entryAt = (i, n) => {
     const linked = keepLinksFor(assemblePage([page[i]], [n], mmpf).entries[0]);
-    return n >= fullCounts[i] ? linked : { ...linked, truncated: truncatedFor(i, n) };
+    return n >= fullCounts[i] && !held[i] ? linked : { ...linked, truncated: truncatedFor(i, n) };
   };
   /**
    * How many characters showing ALL of vault i's files adds to a page that
@@ -398,11 +417,11 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   // page, so none in the worst case either (Codex, review 5: twelve empty
   // vaults counted as cut once made a fitting single file look hopeless).
   const worstEntries = page.map((e, i) => {
-    if (!isBudgetable(e) || fullCounts[i] === 0) return e;
+    if (!isBudgetable(e) || (fullCounts[i] === 0 && !held[i])) return e;
     const { clickToOpenLinks, ...rest } = e;
     return { ...rest, matches: [], truncated: truncatedFor(i, 0) };
   });
-  const totalFiles = fullCounts.reduce((s, n) => s + n, 0);
+  const totalFiles = fullCounts.reduce((s, n) => s + n, 0) + held.reduce((s, n) => s + n, 0);
   const worstBudget = describeBudget({
     maxResponseChars: max,
     maxMatchesPerFile: mmpf,
@@ -411,7 +430,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
       filesNotShown: totalFiles,
       matchPositionsOmitted: page.reduce((s, e) => s + (isBudgetable(e)
         ? e.matches.reduce((t, f) => t + (Array.isArray(f?.matches) ? f.matches.length : 0), 0) : 0), 0),
-      cutVaults: vaultIdx.map((i) => page[i].vault),
+      cutVaults: page.map((e, i) => i).filter((i) => fullCounts[i] > 0 || held[i] > 0).map((i) => page[i].vault),
     },
     responseChars: max,
     multiVault,
@@ -495,7 +514,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     const candidates = [];
     for (const i of vaultIdx) {
       for (const n of fullCounts[i] > 1 ? [1, fullCounts[i]] : [1]) {
-        const finished = n === fullCounts[i];
+        const finished = n === fullCounts[i] && !held[i];
         const counts = {
           filesShown: n,
           filesNotShown: totalFiles - n,
@@ -735,7 +754,15 @@ async function searchMeasured(registry, args = {}, used = {}) {
   // out `fileOffset: 0`, and that call must follow the announced order too
   // (Codex, review 7). Only a call without the argument keeps the vault's
   // order, as it always did.
-  const shownFrom = fileOffset !== undefined ? pagingOrder(all, opts.fileOffset).slice(opts.fileOffset) : all;
+  // A barrier (a tied group too deep to order) stops the page before it: the
+  // files after it are held back, and the next page starts at it.
+  let shownFrom = all;
+  let held = 0;
+  if (fileOffset !== undefined) {
+    const { order, barrier } = pagingOrderOf(all, opts.fileOffset);
+    shownFrom = order.slice(opts.fileOffset, barrier);
+    if (barrier !== undefined) held = order.length - barrier;
+  }
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere
@@ -755,5 +782,5 @@ async function searchMeasured(registry, args = {}, used = {}) {
     ...(e.truncated ? { truncated: e.truncated } : {}),
     ...(budget ? { budget } : {}),
     ...(Object.hasOwn(e, 'clickToOpenLinks') ? { clickToOpenLinks: e.clickToOpenLinks } : {}),
-  }), continueFor, false);
+  }), continueFor, false, [held]);
 }

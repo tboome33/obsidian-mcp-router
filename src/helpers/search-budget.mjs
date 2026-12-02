@@ -58,6 +58,23 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * refused) like any other tie.
  */
 export function pagingOrder(matches, skip = 0) {
+  return pagingOrderOf(matches, skip).order;
+}
+
+/**
+ * `pagingOrder` with its BARRIER: the start of the first tied group too deep
+ * to order that a page from `skip` would reach. Files from the barrier on
+ * have no stable order, so a page must stop before it — the vault is cut
+ * there and its next page starts AT the barrier, where the group is refused
+ * with the offset past it (Fable, phase-1 control review: refusing as soon
+ * as a page from `skip` could reach the group made the files ranked before it
+ * unreachable, and a fan-out lost every vault). `order` is then meaningful up
+ * to the barrier only. A group the page STARTS in (or inside) has nothing
+ * before it to show: that is refused, unless `refuseAtStart` is false — a
+ * page without an offset (a fan-out, a first page) then gets barrier 0 and
+ * shows none of the vault's files, with a next page that names it.
+ */
+export function pagingOrderOf(matches, skip = 0, refuseAtStart = true) {
   const n = matches.length;
   const scores = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -101,6 +118,7 @@ export function pagingOrder(matches, skip = 0) {
         group.sort((a, b) => cmp(textOf(a), textOf(b)));
       } catch (err) {
         if (err?.code !== UNMEASURABLE) throw err;
+        if (s > skip || (s === skip && !refuseAtStart)) return { order: idx.map((i) => matches[i]), barrier: s };
         const refusal = unmeasurableError(
           `results ${s} to ${e - 1} of this vault's paging order tie on score and file name and differ only more than ${CANONICAL_MAX_DEPTH} levels deep, so they cannot be ordered for paging`,
           `Search this vault alone with fileOffset ${e} to skip them, or narrow the query.`,
@@ -113,7 +131,7 @@ export function pagingOrder(matches, skip = 0) {
     }
     s = e;
   }
-  return idx.map((i) => matches[i]);
+  return { order: idx.map((i) => matches[i]), barrier: undefined };
 }
 
 /**
@@ -311,7 +329,7 @@ function capPositions(file, max) {
  * @param {number[]} shown
  * @param {number} maxMatchesPerFile
  */
-export function assemblePage(entries, shown, maxMatchesPerFile) {
+export function assemblePage(entries, shown, maxMatchesPerFile, held = []) {
   let filesShown = 0;
   let filesNotShown = 0;
   let matchPositionsOmitted = 0;
@@ -325,8 +343,9 @@ export function assemblePage(entries, shown, maxMatchesPerFile) {
       matchPositionsOmitted += r.omitted;
     }
     filesShown += shown[i];
-    filesNotShown += e.matches.length - shown[i];
-    if (shown[i] < e.matches.length) cutVaults.push(e.vault);
+    // `held[i]`: files past a barrier (`pagingOrderOf`), not offered on this page at all.
+    filesNotShown += e.matches.length - shown[i] + (held[i] || 0);
+    if (shown[i] < e.matches.length || held[i] > 0) cutVaults.push(e.vault);
     return { ...e, matches: kept };
   });
   return { entries: out, shown, counts: { filesShown, filesNotShown, matchPositionsOmitted, cutVaults } };

@@ -139,15 +139,19 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   it, all fixed: a deep tie before the offset still blocked every page, the code did not survive
   the MCP boundary, the advice was wrong for an answer that is not a list, the reported offset
   was read again from the caller's object, and the depth limit's exact boundary was untested.
+  A second control review, by Fable, of those repairs confirmed two important defects and one
+  minor, all fixed: refusing as soon as a page could reach a deep tie made the files ranked
+  before it unreachable from every offset, and in a search over several vaults it failed the
+  whole call; `ERR_SEARCH_UNMEASURABLE` was classified `unknown`.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 165 mutations, every file restored and checked by hash: all 165 behave as declared (six on a second run, after their declarations were corrected to name the test rather than its suite; two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
+  The bench now holds 172 mutations, every file restored and checked by hash: all 172 behave as declared (one, F9-P1, failed its whole test file without naming a test in the full run and behaved as declared run alone; two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
   mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 102 budget tests red.
+  whole-text test and 19 of the 103 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -168,10 +172,12 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
   levels — a hundred times deeper than any page that can be written — and refuses the search
-  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Only the
-  pages that reach such a tie are refused: a tied group wholly before the requested `fileOffset`
-  is never ordered, and the refusal names the offset just past the group (`nextFileOffset`), which
-  reaches the next file. Tests pin each case, through the tool where it is reachable.
+  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Such a tie is
+  a barrier, not a dead end: a page stops before it — the vault is cut there, with or without a
+  budget, in a single vault or a search over several, and its next page starts at the tie — a
+  tied group wholly before the requested `fileOffset` is never ordered, and only a page that
+  STARTS at or inside the group is refused, naming the offset just past it (`nextFileOffset`),
+  which reaches the next file. Tests pin each case, through the tool where it is reachable.
 - **A page whose size cannot be measured is refused, not sent with an infinite size.** The
   measurement serialises each page where the search runs; a page nested deeper than the stack
   allows THERE fails and counts as infinitely large — right for a page the search was only
@@ -194,7 +200,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT`, and saw an offset only in prose (Codex,
   phase-1 control review). An `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`, and
   its integer offsets (`fileOffset`, `nextFileOffset`, `requestedFileOffset`) a line each and a
-  `_meta` field each. Tested through the real router.
+  `_meta` field each; `ERR_SEARCH_UNMEASURABLE` is classified `validation`, not retryable.
+  Tested through the real router.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
