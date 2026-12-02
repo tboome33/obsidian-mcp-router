@@ -10,6 +10,79 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed
+
+- **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
+  Roland on v0.127.0, where the pane listed 39 tiles with a "Principal" key each, under a legend
+  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form, under
+  its own headings — "PRINCIPAL :" then "SECONDAIRES (facultatif) :", those of a bound workspace:
+  - a **menu** for the primary vault: every vault A → Z with its place, and its state when it does
+    not answer (closed, unreachable, or not probed yet). Where the surface draws no menu (the
+    phone), radios; once one is chosen, it alone with a "Changer" key;
+  - the **two columns** of "Ajouter un vault" for the secondaries: ticks and arrows, only staged
+    here — nothing is written. The offered list shows its first 8 rows (and the ticked ones), the
+    rest behind "Afficher les N autres", so that the arrows and the button stay in sight with
+    some forty vaults; the search reaches them all. On the phone the secondaries, optional, wait
+    behind a key. In a pane narrower than 72 columns the second box stands under the first, and
+    the keys then read "↓ Ajouter" and "↑ Retirer" (the hint with them) instead of "→" and "←" —
+    in "Ajouter un vault" too;
+  - **"Lier ce workspace"**, which binds the primary and the secondaries in ONE
+    `confirm_workspace_binding`, still conditional on the workspace being unbound, and drawn at
+    once. A second press while the first is under way sends nothing.
+
+  "Créer un vault" (the key that read "Configurer un vault": it opens the console on "Créer un
+  vault Obsidian") stays, under the form; the lines about the vaults callable by name and the default come after it. The warning
+  "Aucun vault principal : choisis-en un ci-dessous." is gone: the form says what is missing,
+  once, beside its button. The legend and the secondaries' section are drawn only once a primary
+  is bound; the "Ajouter un vault" tab shows the same form while there is none.
+- **What the form opens**: with a primary alone, the router opens it if it is closed, as it did
+  for a "Principal" key. With secondaries, the write says `open: false` — the router opens every
+  bound vault or none, and a form must not launch a window per closed secondary — and the pane
+  then opens the primary alone, on the evidence its 💎 asks for: a local vault that was closed,
+  in a folder Obsidian lists.
+- **A draft never comes back by itself**: what is composed in the form is its own state (not the
+  ticks of "Ajouter un vault", whose arrows write), emptied at every session start and as soon
+  as the workspace has a primary — bound from here or by another session — and pruned at every
+  read of the names the router no longer lists (a read overtaken by a newer one prunes nothing).
+  A refused write keeps it, so that the same press sends it again. The search typed in the form
+  is cleared by the binding: it does not follow into "Ajouter un vault".
+- **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié",
+  and its dot is no longer green.
+- **Unbound under a router lock, the pane no longer lists the other open vaults as "Joignables
+  en les nommant"** just above the line saying they do not answer.
+- "Ajouter un vault", pressed with the pane scrolled down and nothing bound, brings the setup
+  form into view (it asked for the transfer list's head, which is not drawn then).
+- Wording: the hints address the reader as the rest of the pane does ("Coche des vaults…"), the
+  right column is "Vaults sélectionnés", the search "Rechercher un vault".
+- The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
+  it; the search stays, in the left column.
+
+### Fixed
+
+- **"Ajouter un vault": → no longer moves a ticked vault the search hides**, an arrow clears
+  only the ticks it moved (it emptied the whole column's, a tick made meanwhile included), and
+  only once its write is done: a refused or busy one keeps them. Found by review, on the bound
+  tab as on the new form.
+
+### Internal
+
+- Adversarial reviews in turn (Codex, Fable 5) found the ticks shared with the bound tab, the
+  draft that survived a binding made elsewhere, the all-or-nothing `open`, the double press, the
+  list that pushed the button out of sight, then a read overtaken that pruned a newer draft, a
+  press guard that outlived its session, an opening decided on too little, and vault names that
+  forged a key or the menu's first value (the menu's values are now `v:<name>`, a row's key
+  `stagerow-…`), then sideways arrows between two stacked boxes and "principal" said five times
+  before any choice; all fixed and tested. A fifth review found that a press whose
+  session ended while it read the binding still sent its write into the next one (act() now
+  takes `isCurrent`, checked before each send and before anything is drawn or said), and that
+  the form opened Obsidian with "Ouvrir les vaults locaux dans Obsidian" off (with that setting
+  off the write now carries `open: false` for a primary alone too). A sixth: a refusal landing
+  after the session ended wrote its line into the next one; the chosen secondaries were listed
+  A→Z but bound in the order chosen (now listed in that order). Each guard was
+  removed in turn to check that a test fails without it.
+- `types/index.d.ts`: `setupDraft` added, `addTab` and `addSort` removed with their atoms.
+- `tests/vault-panel.test.tsx` +23 — 218 under `claude plugin test .`.
+
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
 Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, as main took 0.123.0,
