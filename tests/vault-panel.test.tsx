@@ -251,14 +251,14 @@ async function eventually<T>(probe: () => Promise<T | undefined>): Promise<T | u
 type Mounted = {
   find(query: { type?: 'Button'; key: string }): Promise<unknown>
   press(target: { key: string }): Promise<unknown>
+  select(target: { key: string; value: string }): Promise<unknown>
 }
 
-// The add list and the closed secondaries are folded by default, and the
-// fold is session state: open each one only if it is not open already.
-async function openAdd(ui: Mounted) {
-  if (!(await ui.find({ type: 'Button', key: 'tab-locaux' }))) {
-    await ui.press({ key: 'toggle-add' })
-  }
+// Binds an unbound workspace the way the pane does: the primary picked in the
+// setup form's menu, then "Lier ce workspace".
+async function bindPrimary(ui: Mounted, name: string) {
+  await ui.select({ key: 'setup-primary-select', value: name })
+  await ui.press({ key: 'setup-bind' })
 }
 
 // A tab of the pane's menu: pressed where the menu shows it, through "☰" where
@@ -372,14 +372,12 @@ test('a config holding the workspace under several spellings gets no write', asy
   await ui.unmount()
 })
 
-test('a Principal pick is sent with the digest of the unbound entry', async ($, on) => {
+test('a primary picked in the setup form is sent with the digest of the unbound entry', async ($, on) => {
   const unbound = { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: null, also: [] } }
   const calls = wire(on, { list: unbound })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await openAdd(ui)
-  await ui.press({ key: 'tab-locaux' })
-  await ui.press({ key: 'primary-notes' })
+  await bindPrimary(ui, 'notes')
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({
     vault: 'notes',
     ifBindingDigest: 'e'.repeat(64), ifNoOtherSpellings: true,
@@ -646,19 +644,18 @@ test('a start superseded while its pane opens leaves no pane running', async ($,
   expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(before)
 })
 
-test('a stale Principal button never replaces a binding made meanwhile', async ($, on) => {
+test('a stale "Lier ce workspace" never replaces a binding made meanwhile', async ($, on) => {
   const unbound = { ...LIST, workspaceBinding: null }
   const state: { list: unknown } = { list: unbound }
   const calls = wire(on, state)
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await openAdd(ui)
-  await ui.press({ key: 'tab-locaux' })
-  expect(await ui.find({ type: 'Button', key: 'primary-notes' })).toBeTruthy()
+  await ui.select({ key: 'setup-primary-select', value: 'notes' })
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeTruthy()
 
   // Another session binds the workspace to `main` after this pane drew.
   state.list = LIST
-  await ui.press({ key: 'primary-notes' })
+  await ui.press({ key: 'setup-bind' })
   expect(calls.some(c => c.tool === 'confirm_workspace_binding')).toBe(false)
   expect(await ui.find({ type: 'Text', text: /Un principal a été choisi entre-temps \(main\)/ })).toBeTruthy()
   await ui.unmount()
@@ -894,11 +891,149 @@ test('the layout: a status line, every secondary as a tile, no vault to add in "
   await ui.unmount()
 })
 
-test('with no primary yet, the add list is open without asking', async ($, on) => {
-  wire(on, { list: { ...LIST, workspaceBinding: null } })
+test('with no primary yet, the setup form is there without asking: a menu for the primary, two columns for the secondaries', async ($, on) => {
+  const calls = wire(on, { list: { ...LIST, workspaceBinding: null } })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeTruthy()
+  const nodes = nodesOf(await ui.drawn())
+  // The menu: nothing chosen at first, then every vault A → Z with its place —
+  // a closed local one said closed.
+  const menu = nodes.find(n => n.type === 'Select' && keyOf(n) === 'setup-primary-select')
+  expect(menu?.props?.value).toBe('')
+  expect(menu?.props?.options).toEqual([
+    { value: '', label: '— Choisir un vault —' },
+    // Registered, not loaded yet: offered all the same, as it always was.
+    { value: 'closed', label: 'closed (local · fermé)' },
+    { value: 'docs', label: 'docs (distant)' },
+    { value: 'extra', label: 'extra (distant)' },
+    { value: 'main', label: 'main (distant)' },
+    { value: 'notes', label: 'notes (local · fermé)' },
+  ])
+  // The two columns of "Ajouter un vault", nothing chosen yet.
+  expect(nodes.some(n => keyOf(n) === 'add-available')).toBe(true)
+  expect(nodes.some(n => keyOf(n) === 'add-bound')).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 5$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Vaults retenus · 0$/ })).toBeTruthy()
+  // No tile to scroll through any more, no tab over them, and nothing of what
+  // only a bound workspace has: the secondaries' section, the legend.
+  expect(nodes.some(n => /^av-/.test(keyOf(n) ?? ''))).toBe(false)
+  expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Droits/ })).toBeFalsy()
+  // Without a primary the key sends nothing, and says what is missing.
+  expect(await ui.find({ type: 'Text', text: /^Choisis d’abord le vault principal\.$/ })).toBeTruthy()
+  await ui.press({ key: 'setup-bind' })
+  expect(calls.some(c => c.tool === 'confirm_workspace_binding')).toBe(false)
+  // Creating one is still a press away.
+  expect(await ui.find({ type: 'Button', key: 'primary-setup' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the setup form stages the secondaries and binds primary and secondaries in ONE write', async ($, on) => {
+  const state: { list: unknown; answers?: Record<string, () => unknown> } = { list: { ...LIST, workspaceBinding: null } }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const sent = () => calls.filter(c => c.tool === 'confirm_workspace_binding')
+  const rows = async (side: 'left' | 'right') =>
+    nodesOf(await ui.drawn())
+      .map(n => keyOf(n) ?? '')
+      .filter(k => k.startsWith(`pick-${side}-row-`))
+      .map(k => k.replace(`pick-${side}-row-`, ''))
+  expect(await rows('left')).toEqual(['closed', 'docs', 'extra', 'main', 'notes'])
+
+  // The primary leaves the left column: a vault is one or the other.
+  await ui.select({ key: 'setup-primary-select', value: 'main' })
+  expect(await rows('left')).toEqual(['closed', 'docs', 'extra', 'notes'])
+  expect(await ui.find({ type: 'Text', text: /^Principal : main, sans secondaire\.$/ })).toBeTruthy()
+
+  // → stages the ticked names: nothing is written.
+  await ui.press({ key: 'pick-left-docs' })
+  await ui.press({ key: 'pick-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await rows('left')).toEqual(['closed', 'notes'])
+  expect(await rows('right')).toEqual(['docs', 'extra'])
+  expect(sent()).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /^Principal : main, avec 2 secondaires\.$/ })).toBeTruthy()
+
+  // ← takes one back.
+  await ui.press({ key: 'pick-right-extra' })
+  await ui.press({ key: 'add-move-left' })
+  expect(await rows('right')).toEqual(['docs'])
+  expect(await rows('left')).toEqual(['closed', 'extra', 'notes'])
+
+  // A staged secondary chosen as primary is no longer a secondary.
+  await ui.select({ key: 'setup-primary-select', value: 'docs' })
+  expect(await rows('right')).toEqual([])
+  expect(await rows('left')).toEqual(['closed', 'extra', 'main', 'notes'])
+  await ui.select({ key: 'setup-primary-select', value: 'main' })
+  await ui.press({ key: 'pick-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(sent()).toEqual([])
+
+  // One write, the open secondaries with it; none of them closed, so the
+  // router is left to open what it binds, as for a primary alone.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: ['docs'] } }
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'setup-bind' })
+  expect(sent().map(c => c.args)).toEqual([{ vault: 'main', also: ['docs'], fromVaultPanel: true }])
+  // Bound: the form gives way to the tiles.
+  expect(await eventually(async () => (await ui.find({ key: 'primary-row' })) || undefined)).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the setup form launches no closed secondary: a closed local one among them is bound with open:false', async ($, on) => {
+  const calls = wire(on, { list: { ...LIST, workspaceBinding: null } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'main' })
+  await ui.press({ key: 'pick-left-notes' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({
+    vault: 'main',
+    also: ['notes'],
+    open: false,
+    fromVaultPanel: true,
+  })
+  await ui.unmount()
+})
+
+test('the setup form on a surface with no menu (the phone): the primary is picked from radios', async ($, on) => {
+  const calls = wire(on, { list: { ...LIST, workspaceBinding: null } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  expect(nodesOf(await ui.drawn()).some(n => n.type === 'Select')).toBe(false)
+  expect((await ui.find({ type: 'Button', key: 'setup-primary-notes' }))?.props?.label).toBe('○ notes')
+  await ui.press({ key: 'setup-primary-notes' })
+  expect((await ui.find({ type: 'Button', key: 'setup-primary-notes' }))?.props?.label).toBe('◉ notes')
+  await ui.press({ key: 'setup-bind' })
+  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'notes', fromVaultPanel: true })
+  await ui.unmount()
+})
+
+test('a refused setup keeps what was composed, so that it can be sent again', async ($, on) => {
+  const state = {
+    list: { ...LIST, workspaceBinding: null } as unknown,
+    refuse: 'confirm_workspace_binding',
+    refuseText: 'confirm_workspace_binding: vault main is not reachable',
+  }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'main' })
+  await ui.press({ key: 'pick-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  const nodes = nodesOf(await ui.drawn())
+  expect(nodes.find(n => n.type === 'Select' && keyOf(n) === 'setup-primary-select')?.props?.value).toBe('main')
+  expect(nodes.some(n => keyOf(n) === 'pick-right-row-docs')).toBe(true)
   await ui.unmount()
 })
 
@@ -911,7 +1046,7 @@ test('unbound: "no primary", then the openVaults callable by name, and never a d
   expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant \(openVaults\) : notes, extra$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeTruthy()
   // Still offered for binding, below.
-  expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -5093,8 +5228,6 @@ test('Claude Desktop, unbound: a primary bound from the pane updates the band; t
   await settle($)
   await $.command.run(VAULTS)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await openAdd(pane)
-  await pane.press({ key: 'tab-locaux' })
   // The router answers with the binding it recorded, as the real one does.
   state.answers = {
     confirm_workspace_binding: () => {
@@ -5103,7 +5236,7 @@ test('Claude Desktop, unbound: a primary bound from the pane updates the band; t
       return { ok: true }
     },
   }
-  await pane.press({ key: 'primary-notes' })
+  await bindPrimary(pane, 'notes')
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toMatchObject({ vault: 'notes' })
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await eventually(async () => ((await bandTexts(band)).includes('notes') || undefined))).toBe(true)

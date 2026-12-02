@@ -180,6 +180,10 @@ declare module 'claude-code' {
       showConfig: boolean
       /** The names picked in each column of "Ajouter un vault". */
       addPick: { left: string[]; right: string[] }
+      /** The binding composed in the setup form of a workspace with no primary:
+       * the primary picked in the menu, the secondaries staged in the right
+       * column. Bound by "Lier ce workspace", in one write; nothing before. */
+      setupDraft: { primary: string | null; also: string[] }
       /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
       primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
       /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */

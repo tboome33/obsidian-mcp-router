@@ -10,6 +10,25 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed
+
+- **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
+  Roland on v0.127.0, where the pane listed 39 tiles with a "Principal" key each, under a legend
+  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form: a
+  **menu** for the primary vault (every vault A → Z with its place, a closed or unreachable one
+  said so; radios on a surface that draws no menu), the **two columns** of "Ajouter un vault" for
+  the secondaries (ticks and arrows, only staged here: nothing is written), and **"Lier ce
+  workspace"**, which binds the primary and the secondaries in ONE `confirm_workspace_binding`,
+  still conditional on the workspace being unbound. A closed local secondary is bound with
+  `open: false`, so the form launches no Obsidian window. A refused write keeps what was
+  composed. "Configurer un vault" (create or register one) stays, under the form. The legend and
+  the secondaries' section are drawn only once a primary is bound; the "Ajouter un vault" tab
+  shows the same form while there is none.
+- The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
+  it (13 texts removed from `locales/`, 15 added); the search stays, in the left column.
+- `tests/vault-panel.test.tsx` +4 (the form, the one write, `open: false`, the phone's radios, a
+  refused write) — 199 under `claude plugin test .`.
+
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 
 Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, as main took 0.123.0,

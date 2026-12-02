@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -42,16 +42,18 @@ const failure = atom({ plugin: 'obsidian-router', key: 'failure' } as const, nul
 const filter = atom({ plugin: 'obsidian-router', key: 'filter' } as const, '')
 // The add list's tab: a key of its own since the redesign, so that a tab kept
 // by an older panel ("locaux") does not hold "all" back.
-const tab = atom({ plugin: 'obsidian-router', key: 'addTab' } as const, 'tous' as Tab)
 // The two folded parts of the pane: the closed secondaries, and adding one.
 const showClosed = atom({ plugin: 'obsidian-router', key: 'showClosed' } as const, false)
 const showAdd = atom({ plugin: 'obsidian-router', key: 'showAdd' } as const, false)
 // The "add a vault" grid's search and its order (A → Z, or Z → A).
 const addQuery = atom({ plugin: 'obsidian-router', key: 'addQuery' } as const, '')
-const addSort = atom({ plugin: 'obsidian-router', key: 'addSort' } as const, 'az' as 'az' | 'za')
 // The names picked in each column of "Ajouter un vault": the vaults to add at
 // the left, the secondaries to take out at the right.
 const addPick = atom({ plugin: 'obsidian-router', key: 'addPick' } as const, { left: [] as string[], right: [] as string[] })
+// A workspace with no primary yet: the binding being composed on screen — the
+// primary picked in the menu, the secondaries moved to the right column — sent
+// in one write by "Lier ce workspace". Nothing here is bound until then.
+const setupDraft = atom({ plugin: 'obsidian-router', key: 'setupDraft' } as const, { primary: null as string | null, also: [] as string[] })
 // Bumped at every open and close of the pane: the band reads it so that it is
 // drawn again; what the toggle says comes from isPanePlaced.
 const paneVersion = atom({ plugin: 'obsidian-router', key: 'paneVersion' } as const, 0)
@@ -1256,8 +1258,15 @@ async function rebind(
 
 // Picks the primary of an unbound workspace, only if it is still unbound: the
 // digest of the absent entry is a precondition like any other.
-async function choosePrimary($: EngineInterface, name: string) {
-  await act($, {
+//
+// `also` are the secondaries composed with it (the setup form's right column),
+// bound by the same write. The router opens every bound vault that does not
+// answer unless told `open: false` (see `rebind`): `keepClosed` says some of
+// those secondaries are closed, so nothing is launched — the primary's own
+// mark opens it from its tile. With no secondary the call is the one it always
+// was.
+async function choosePrimary($: EngineInterface, name: string, also: string[] = [], keepClosed = false) {
+  return act($, {
     doing: t('action.choosePrimary.doing', { name }),
     done: t('action.choosePrimary.done', { name }),
     tool: 'confirm_workspace_binding',
@@ -1269,7 +1278,13 @@ async function choosePrimary($: EngineInterface, name: string) {
         )
       }
 
-      return { vault: name, ...now.precondition, [FROM_VAULT_PANEL]: true }
+      return {
+        vault: name,
+        ...(also.length > 0 ? { also } : {}),
+        ...(also.length > 0 && keepClosed ? { open: false } : {}),
+        ...now.precondition,
+        [FROM_VAULT_PANEL]: true,
+      }
     },
   })
 }
@@ -1907,9 +1922,6 @@ function compareVersions(x: string, y: string) {
 
   return 0
 }
-// A vault's tile, in cells, at the least: a name of about 18 fits. The pane
-// widens it to the tier menu's width, the same for every tile.
-const TILE_WIDTH = 24
 const isNewer = (latest: string, installed: string) => compareVersions(latest, installed) > 0
 
 async function installedVersion($: EngineInterface) {
@@ -2859,10 +2871,7 @@ export const register: Register = on => {
         background($)
       }
     }
-    const storedTab = await read($, tab)
-    const current: Tab = storedTab === 'locaux' || storedTab === 'distants' ? storedTab : 'tous'
     const addTyped = await read($, addQuery)
-    const order = (await read($, addSort)) === 'za' ? 'za' : 'az'
     const typed = await read($, filter)
     // A surface with no field to type in (the phone) ignores the filter: one
     // typed elsewhere would otherwise hide rows it cannot bring back.
@@ -4259,18 +4268,8 @@ export const register: Register = on => {
     // as its head needs, and as many stand on a line as the pane holds — one
     // in the narrow side panel, two on a full window, more on a wider screen;
     // a pane narrower than one tile gets a tile as wide as the pane, the
-    // rights on a line of their own. A tile to add fits up to four per line.
+    // rights on a line of their own.
     const columns = e.props.bodyColumns ?? 60
-    const fit = (most: number, least: number) => {
-      for (let n = most; n > 1; n -= 1) {
-        const width = Math.floor((columns - (n - 1)) / n)
-        if (width >= least) {
-          return width
-        }
-      }
-
-      return Math.max(least, columns)
-    }
     // The rights in a tile's head, cells: their short title, then each radio
     // after a gap — its ring, a gap, its badge counted as two cells (an
     // emoji's, whatever `cells` makes of ✋).
@@ -4286,8 +4285,6 @@ export const register: Register = on => {
     // on their own line under the head.
     const isStacked = columns < tileWidth
     const boundWidth = isStacked ? columns : tileWidth
-    // A tile to add holds less, but not so little that two squeeze in the side panel.
-    const addWidth = fit(4, TILE_WIDTH + 4)
     // A horizontal rule across a tile's inside (its frame and padding taken
     // off), dim: the parting under its head. A row of "─" one line high. The
     // desktop's font draws "─" wider than the cell the width is counted in
@@ -4588,10 +4585,7 @@ export const register: Register = on => {
           )
         ) : (
           <Box key="primary-none" flexDirection="column" gap={1}>
-            <Box key="primary-none-line" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-              <Text color="warning">{t('primary.none')}</Text>
-              <Button key="primary-setup" label={t('primary.setup')} variant="primary" onPress={() => void showAdminSection($, 'create')} />
-            </Box>
+            <Text color="warning">{t('primary.none')}</Text>
             {/* The vaults reachable without a binding are listed as what a call
                 may NAME, never as a default; where unnamed calls go is said on
                 its own line, open vaults or not (a host default included). */}
@@ -4691,145 +4685,9 @@ export const register: Register = on => {
       </Box>
     )
 
-    // Adding: folded away until asked for — unless there is no primary yet,
-    // which is the one thing the pane cannot do without. Then: all, local or
-    // remote ones, a search and an order, as tiles.
     const remotes = snap.available.filter(isRemote)
-    const locals = snap.available.filter(v => !isRemote(v))
     const isTunnelDown =
       [...bound, ...remotes].some(isRemote) && [...bound, ...remotes].filter(isRemote).every(r => r.online === false)
-    const isAddOpen = isAddShown || !snap.primary
-    const searched = Input ? addTyped.trim().toLowerCase() : ''
-    const list = (current === 'locaux' ? locals : current === 'distants' ? remotes : snap.available)
-      .filter(v => !searched || v.name.toLowerCase().includes(searched))
-      .sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }) * (order === 'za' ? -1 : 1))
-    const tabs: { id: Tab; label: string }[] = [
-      { id: 'tous', label: t('add.tabAll', { count: snap.available.length }) },
-      { id: 'locaux', label: t('add.tabLocal', { count: locals.length }) },
-      { id: 'distants', label: t('add.tabRemote', { count: remotes.length }) },
-    ]
-    const placeOf = (v: VaultRow) =>
-      isRemote(v) ? t('link.remoteShort') : v.online === true ? t('add.localOpen') : t('link.localShort')
-    const adding = isAddOpen ? (
-      <Box flexDirection="column" gap={1}>
-        <Box key="add-head" flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
-          <Box flexDirection="row" gap={1} alignItems="center">
-            {section(snap.primary ? t('add.title') : t('add.titlePrimary'))}
-            <Text size="caption" dimColor>
-              {tn('add.count', snap.available.length)}
-            </Text>
-          </Box>
-          {snap.primary && (
-            <Button key="toggle-add" label={t('add.close')} plain dimColor onPress={() => void update($, showAdd, () => false)} />
-          )}
-        </Box>
-        {/* Three real buttons (the open one is the primary one, so which list
-            shows is plain at a glance), then the search and the order: one line
-            in a wide pane, wrapping in the side panel. */}
-        <Box key="add-bar" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-        <Box key="tabs" flexDirection="row" gap={1} flexWrap="wrap">
-          {tabs.map(one => (
-            <Button
-              key={`tab-${one.id}`}
-              label={one.label}
-              variant={current === one.id ? 'primary' : 'secondary'}
-              onPress={() => void update($, tab, () => one.id)}
-            />
-          ))}
-        </Box>
-        {(Input || Select) && (
-          <Box key="add-tools" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap" flexGrow={1} flexShrink={1}>
-            {Input && (
-              <Box key="add-search-box" flexGrow={1} flexShrink={1} minWidth={16}>
-                <Input
-                  key="add-search"
-                  placeholder={t('add.search')}
-                  value={addTyped}
-                  submitLabel={t('add.filter')}
-                  onInput={(value: string) => void update($, addQuery, () => value)}
-                  onSubmit={(value: string) => void update($, addQuery, () => value)}
-                />
-              </Box>
-            )}
-            {Select && (
-              <Box key="add-sort-box" width={10} minWidth={10} flexShrink={0}>
-                <Select
-                  key="add-sort"
-                  options={[
-                    { value: 'az', label: t('add.sortAz') },
-                    { value: 'za', label: t('add.sortZa') },
-                  ]}
-                  value={order}
-                  onSelect={(value: string) => void update($, addSort, () => (value === 'za' ? 'za' : 'az'))}
-                />
-              </Box>
-            )}
-          </Box>
-        )}
-        </Box>
-        {list.length === 0 && (
-          <Text size="caption" dimColor>
-            {t('add.noMatch')}
-          </Text>
-        )}
-        {grid(
-          'av-tiles',
-          list.map(v =>
-            tile(
-              `av-${v.name}`,
-              v,
-              null,
-              [
-                notes(v),
-                // Its files cut to the tile's inside: the frame and padding (4), the line's indent (2).
-                ...(activityOf(v)?.lastWriteAt ? [activityColumn(v, Math.max(1, addWidth - 6))] : []),
-              ],
-              {
-                width: addWidth,
-                // The one action, "+ Ajouter", plain to see at the tile's bottom right.
-                foot: (
-                  snap.primary ? (
-                    <Button
-                      key={`add-${v.name}`}
-                      label={t('add.button')}
-                      variant="secondary"
-                      onPress={() =>
-                        void rebind(
-                          $,
-                          { doing: t('action.add.doing', { name: v.name }), done: t('action.add.done', { name: v.name }) },
-                          shown,
-                          current => (current.includes(v.name) ? current : [...current, v.name]),
-                          {
-                            shows: snap => ({
-                              ...snap,
-                              // Already a secondary (another session added it, the retry
-                              // kept it): the tile on screen, tier and all, stays as is.
-                              secondaries: snap.secondaries.some(r => r.name === v.name)
-                                ? snap.secondaries
-                                : [...snap.secondaries, { ...v, mode: 'soft' }],
-                              available: snap.available.filter(r => r.name !== v.name),
-                            }),
-                          },
-                        )
-                      }
-                    />
-                  ) : (
-                    <Button key={`primary-${v.name}`} label={t('add.primaryButton')} variant="secondary" onPress={() => void choosePrimary($, v.name)} />
-                  )
-                ),
-              },
-            ),
-          ),
-        )}
-      </Box>
-    ) : (
-      <Box key="add-row" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-        <Button key="toggle-add" label={t('add.open')} variant="secondary" onPress={() => void update($, showAdd, () => true)} />
-        <Text size="caption" dimColor>
-          {tn('add.count', snap.available.length)}
-        </Text>
-      </Box>
-    )
 
     // "Ajouter un vault": two columns — the vaults that can be added at the left,
     // this workspace's secondaries at the right — and two arrows between them
@@ -4940,7 +4798,7 @@ export const register: Register = on => {
         )}
       </Box>
     )
-    const arrows = (
+    const arrowsOf = (canRight: boolean, canLeft: boolean, onRight: () => void, onLeft: () => void) => (
       <Box
         key="add-arrows"
         flexDirection={isTransferWide ? 'column' : 'row'}
@@ -4952,16 +4810,16 @@ export const register: Register = on => {
         <Button
           key="add-move-right"
           label={t('add.moveRight')}
-          variant={leftPicked.length > 0 ? 'primary' : 'secondary'}
-          dimColor={leftPicked.length === 0}
-          onPress={moveRight}
+          variant={canRight ? 'primary' : 'secondary'}
+          dimColor={!canRight}
+          onPress={onRight}
         />
         <Button
           key="add-move-left"
           label={t('add.moveLeft')}
-          variant={rightPicked.length > 0 ? 'primary' : 'secondary'}
-          dimColor={rightPicked.length === 0}
-          onPress={moveLeft}
+          variant={canLeft ? 'primary' : 'secondary'}
+          dimColor={!canLeft}
+          onPress={onLeft}
         />
       </Box>
     )
@@ -4992,7 +4850,7 @@ export const register: Register = on => {
               </Box>
             ) : null,
           )}
-          {arrows}
+          {arrowsOf(leftPicked.length > 0, rightPicked.length > 0, moveRight, moveLeft)}
           {transferColumn(
             'add-bound',
             t('add.columnBound', { count: allSecondaries.length }),
@@ -5001,16 +4859,180 @@ export const register: Register = on => {
           )}
         </Box>
       </Box>
-    ) : (
-      adding
+    ) : null
+
+    // No primary yet: the binding is composed here and sent in one write
+    // (Roland, on v0.127.0: the 39 tiles with a "Principal" key each were too
+    // much to read). A menu picks the primary — radios where the surface draws
+    // no menu — and the same two columns as "Ajouter un vault" pick the
+    // secondaries, only staged: the arrows move names between the columns and
+    // write nothing. "Lier ce workspace" binds the lot, and only if the
+    // workspace is still unbound (`choosePrimary`). A draft naming a vault the
+    // router no longer lists is read without it.
+    const draft = await read($, setupDraft)
+    const byNameAz = (x: VaultRow, y: VaultRow) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' })
+    const candidates = [...snap.available].sort(byNameAz)
+    const draftPrimary = draft.primary && candidates.some(v => v.name === draft.primary) ? draft.primary : null
+    const draftAlso = draft.also.filter(name => name !== draftPrimary && candidates.some(v => v.name === name))
+    const stagedRows = candidates.filter(v => draftAlso.includes(v.name))
+    const offeredRows = candidates.filter(
+      v => v.name !== draftPrimary && !draftAlso.includes(v.name) && (!searchedAdd || v.name.toLowerCase().includes(searchedAdd)),
     )
+    const offeredPicked = pick.left.filter(name => name !== draftPrimary && !draftAlso.includes(name) && candidates.some(v => v.name === name))
+    const stagedPicked = pick.right.filter(name => draftAlso.includes(name))
+    const pickPrimary = (name: string) =>
+      void update($, setupDraft, now => ({ primary: name || null, also: now.also.filter(n => n !== name) }))
+    const stageRight = () => {
+      if (offeredPicked.length === 0) {
+        return
+      }
+      void update($, setupDraft, now => ({ ...now, also: [...now.also, ...offeredPicked.filter(n => !now.also.includes(n))] }))
+      void update($, addPick, now => ({ ...now, left: [] }))
+    }
+    const stageLeft = () => {
+      if (stagedPicked.length === 0) {
+        return
+      }
+      void update($, setupDraft, now => ({ ...now, also: now.also.filter(n => !stagedPicked.includes(n)) }))
+      void update($, addPick, now => ({ ...now, right: [] }))
+    }
+    const bindDraft = async () => {
+      if (!draftPrimary) {
+        return
+      }
+      // A closed local secondary would be launched by the router: none is.
+      const keepClosed = stagedRows.some(v => !isRemote(v) && v.online !== true)
+      if ((await choosePrimary($, draftPrimary, draftAlso, keepClosed)) === 'done') {
+        await update($, setupDraft, () => ({ primary: null, also: [] }))
+        await update($, addPick, () => ({ left: [], right: [] }))
+      }
+    }
+    // A menu's line holds no dot: the state is said in words, and only when
+    // the vault does not answer — a local one closed (or not loaded yet), a
+    // remote one out of reach.
+    const stateWord = (v: VaultRow) =>
+      isRemote(v) ? (v.online === false ? t('setup.unreachable') : '') : v.online === true ? '' : t('setup.closed')
+    const placeLong = (v: VaultRow) =>
+      `${v.name} (${isRemote(v) ? t('place.remote') : t('place.local')}${stateWord(v) ? ` · ${stateWord(v)}` : ''})`
+    const draftRow = candidates.find(v => v.name === draftPrimary) ?? null
+    const setup = !snap.primary ? (
+      <Box key="setup" flexDirection="column" gap={1}>
+        <Box key="setup-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+          {section(t('setup.title'))}
+          <Text size="caption" dimColor>
+            {tn('add.count', candidates.length)}
+          </Text>
+        </Box>
+        <Box key="setup-primary" flexDirection="column">
+          <Text weight="semibold">{t('setup.primaryLabel')}</Text>
+          {candidates.length === 0 ? (
+            <Text size="caption" dimColor>
+              {t('add.none')}
+            </Text>
+          ) : Select ? (
+            <Box key="setup-primary-box" flexDirection="row">
+              <Select
+                key="setup-primary-select"
+                options={[{ value: '', label: t('setup.choose') }, ...candidates.map(v => ({ value: v.name, label: placeLong(v) }))]}
+                value={draftPrimary ?? ''}
+                onSelect={(name: string) => pickPrimary(name)}
+              />
+            </Box>
+          ) : (
+            candidates.map(v => (
+              <Box key={`setup-primary-row-${v.name}`} flexDirection="row" gap={1} alignItems="center">
+                {dot(v.online, isRemote(v))}
+                <Button
+                  key={`setup-primary-${v.name}`}
+                  label={`${draftPrimary === v.name ? '◉' : '○'} ${v.name}`}
+                  plain
+                  dimColor={draftPrimary !== v.name}
+                  onPress={() => pickPrimary(v.name)}
+                />
+                <Text size="caption" dimColor>
+                  {placeShort(v)}
+                </Text>
+              </Box>
+            ))
+          )}
+          {/* What the tile said under its head, for the one chosen: a local
+              vault Obsidian has never listed, a remote one that does not answer. */}
+          {draftRow && notes(draftRow).length > 0 && (
+            <Box key="setup-primary-notes" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              {notes(draftRow) as never}
+            </Box>
+          )}
+        </Box>
+        {candidates.length > 0 && (
+          <Box key="setup-secondaries" flexDirection="column" gap={1}>
+            <Box key="setup-secondaries-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              <Text weight="semibold">{t('setup.secondaryLabel')}</Text>
+              <Text size="caption" dimColor>
+                {t('setup.secondaryHint')}
+              </Text>
+            </Box>
+            <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
+              {transferColumn(
+                'add-available',
+                t('add.columnAvailable', { count: candidates.length - draftAlso.length - (draftPrimary ? 1 : 0) }),
+                offeredRows.map(v => pickRow('left', v, offeredPicked.includes(v.name))),
+                searchedAdd ? t('add.noMatch') : t('add.none'),
+                Input ? (
+                  <Box key="add-search-box" flexShrink={1}>
+                    <Input
+                      key="add-search"
+                      placeholder={t('add.search')}
+                      value={addTyped}
+                      submitLabel={t('add.filter')}
+                      onInput={(value: string) => void update($, addQuery, () => value)}
+                      onSubmit={(value: string) => void update($, addQuery, () => value)}
+                    />
+                  </Box>
+                ) : null,
+              )}
+              {arrowsOf(offeredPicked.length > 0, stagedPicked.length > 0, stageRight, stageLeft)}
+              {transferColumn(
+                'add-bound',
+                t('setup.columnChosen', { count: draftAlso.length }),
+                stagedRows.map(v => pickRow('right', v, stagedPicked.includes(v.name))),
+                t('setup.noneChosen'),
+              )}
+            </Box>
+          </Box>
+        )}
+        {candidates.length > 0 && (
+          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Button
+              key="setup-bind"
+              label={t('setup.bind')}
+              variant={draftPrimary ? 'primary' : 'secondary'}
+              dimColor={!draftPrimary}
+              onPress={() => void bindDraft()}
+            />
+            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
+              {!draftPrimary
+                ? t('setup.needPrimary')
+                : draftAlso.length === 0
+                  ? t('setup.summaryNone', { primary: draftPrimary })
+                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
+            </Text>
+          </Box>
+        )}
+        <Box key="setup-create" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+          <Text size="caption" dimColor>
+            {t('setup.orCreate')}
+          </Text>
+          <Button key="primary-setup" label={t('primary.setup')} variant="secondary" onPress={() => void showAdminSection($, 'create')} />
+        </Box>
+      </Box>
+    ) : null
     if (isAddShown && !isConfigShown) {
       return (
         <Box flexDirection="column" gap={1}>
           {navMenu('')}
           {statusLine}
           {problems}
-          {transfer}
+          {transfer ?? setup}
           {footer}
           {sticky}
         </Box>
@@ -5208,7 +5230,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
         {navMenu('')}
-        {legend}
+        {snap.primary && legend}
         {statusLine}
         {problems}
         {isTunnelDown && (
@@ -5238,8 +5260,8 @@ export const register: Register = on => {
           </Box>
         )}
         {primary}
-        {secondaries}
-        {!snap.primary && adding}
+        {snap.primary && secondaries}
+        {setup}
         {footer}
         {sticky}
       </Box>
