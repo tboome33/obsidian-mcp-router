@@ -738,8 +738,13 @@ async function searchMeasured(registry, args = {}, used = {}) {
     const heldBy = new Map();
     const { perVault: raw, failures } = await fanOut(plan.candidates, async (v) => {
       const { matches, held } = offeredFiles(await searchSimple(v, query, contextLength));
+      // Held files are counted only once the links are built: a vault whose
+      // links throw is an error entry, never a cut vault (Fable, phase-1
+      // control review 4: its count made the budget read an entry with no
+      // matches, and the whole call failed).
+      const links = collectClickToOpenLinks(v, matches);
       if (held) heldBy.set(v, held);
-      return { matches, ...collectClickToOpenLinks(v, matches) };
+      return { matches, ...links };
     }, plainSearchFailureOf, { report: plan.scope === 'bound' || plan.boundNames.length > 0 });
     const heldIn = plan.candidates.map((c) => heldBy.get(c) || 0);
 

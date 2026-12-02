@@ -149,19 +149,24 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   held-back file whose name cannot be linked failed the page; with files held back, positions
   were capped before the uncapped page was tried (895 characters fitting a budget of 950 became
   1 294); a vault cut at its very first file was left out of the cut-vault count the single-vault
-  estimate uses; and `pagingOrder` returned an order stable only up to the barrier.
+  estimate uses; and `pagingOrder` returned an order stable only up to the barrier. A fourth
+  control review, by Fable, of those repairs confirmed one important defect and one minor, both
+  fixed: held-back files were counted before the links were built, so a fan-out vault whose links
+  failed became a cut error entry and the whole call failed; and a plain result tied on score and
+  name with two deep ones was swallowed into the refused group and never shown — the barrier is
+  now only the deep members of a tie, and a lone deep member takes the last place.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 177 mutations, every file restored and checked by hash: 177/177 behaved as declared. The full run left two
-  unseen (a non-string name coerced, a vault with held-back files shown as finished): the moved
-  order turned the first into that vault's error and the uncapped prefix shielded the second, so
-  two tests were strengthened and both mutations rerun red. Each
+  The bench now holds 181 mutations, every file restored and checked by hash: 181/181 behaved as declared (one retargeted after the links moved, rerun red). After
+  control review 3 the full run left two unseen (a non-string name coerced, a vault with
+  held-back files shown as finished): the moved order turned the first into that vault's error
+  and the uncapped prefix shielded the second, so two tests were strengthened. Each
   mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 20 of the 105 budget tests red.
+  whole-text test and 20 of the 106 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -182,8 +187,9 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
   levels — a hundred times deeper than any page that can be written — and refuses the search
-  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Such a tie is
-  a barrier, not a dead end: a page stops before it — the vault is cut there, with or without a
+  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Within a tie,
+  the members that can be written are ordered first; two or more too deep to write form a
+  barrier, not a dead end: a page stops before it — the vault is cut there, with or without a
   budget, in a single vault or a search over several, and its next page starts at the tie — a
   tied group wholly before the requested `fileOffset` is never ordered, and only a page that
   STARTS at or inside the group is refused, naming the offset just past it (`nextFileOffset`),

@@ -118,21 +118,34 @@ export function pagingOrderOf(matches, skip = 0, refuseAtStart = true) {
     let e = s + 1;
     while (e < n && byScoreAndName(idx[s], idx[e]) === 0) e += 1;
     if (e - s > 1 && e > skip) {
-      const group = idx.slice(s, e);
-      try {
-        group.sort((a, b) => cmp(textOf(a), textOf(b)));
-      } catch (err) {
-        if (err?.code !== UNMEASURABLE) throw err;
-        if (s > skip || (s === skip && !refuseAtStart)) return { order: idx.map((i) => matches[i]), barrier: s };
+      // The members whose text can be written are ordered by it; those too
+      // deep to write go after them. One alone there is still in a stable
+      // place (last); two or more have no order among themselves, and they
+      // alone form the barrier — a plain member of the same tie stays
+      // reachable (Fable, phase-1 control review 4: it was swallowed into the
+      // group and never shown).
+      const plain = [];
+      const deep = [];
+      for (const i of idx.slice(s, e)) {
+        try { textOf(i); plain.push(i); } catch (err) {
+          if (err?.code !== UNMEASURABLE) throw err;
+          deep.push(i);
+        }
+      }
+      plain.sort((a, b) => cmp(texts[a], texts[b]));
+      const group = plain.concat(deep);
+      for (let k = s; k < e; k += 1) idx[k] = group[k - s];
+      if (deep.length > 1) {
+        const b = s + plain.length;
+        if (b > skip || (b === skip && !refuseAtStart)) return { order: idx.map((i) => matches[i]), barrier: b };
         const refusal = unmeasurableError(
-          `results ${s} to ${e - 1} of this vault's paging order tie on score and file name and differ only more than ${CANONICAL_MAX_DEPTH} levels deep, so they cannot be ordered for paging`,
+          `results ${b} to ${e - 1} of this vault's paging order tie on score and file name and are each nested more than ${CANONICAL_MAX_DEPTH} levels deep, so they cannot be ordered for paging`,
           `Search this vault alone with fileOffset ${e} to skip them, or narrow the query.`,
         );
-        refusal.fileOffset = s;
+        refusal.fileOffset = b;
         refusal.nextFileOffset = e;
         throw refusal;
       }
-      for (let k = s; k < e; k += 1) idx[k] = group[k - s];
     }
     s = e;
   }

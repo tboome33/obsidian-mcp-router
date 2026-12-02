@@ -1371,6 +1371,51 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.ok(seen > 0, 'positive control: some budget shows all of a and cuts b');
   });
 
+  test('a vault whose links fail is an error entry even with files held back; a plain tie stays reachable (control review 4)', async () => {
+    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
+    const f = (name, score, extra = '') => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
+    const names = (r) => r.matches.map((x) => x.filename);
+    // A — Fable: held files were counted before the links were built, so a
+    // vault whose links threw became a "cut" error entry and the call failed.
+    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
+    const b = await rawVault('b', `[${f('top\ud800.md', 5)},${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)},${f('tail.md', 1)}]`, { port: 27999 });
+    const reg = registryOf([p, b], { vault: 'p', also: ['b'] });
+    for (const selector of ['@bound', '*']) {
+      for (const budget of [0, 600, undefined]) {
+        const args = { vault: selector, query: 'q', ...(budget === undefined ? {} : { maxResponseChars: budget }), ...(selector === '*' ? { confirmAllVaults: true } : {}) };
+        const r = await search(reg, args);
+        const label = `${selector} ${budget}`;
+        assert.deepEqual(names(r.perVault.find((e) => e.vault === 'p')), ['p1.md'], label);
+        assert.equal(typeof r.perVault.find((e) => e.vault === 'b').error, 'string', label);
+        assert.equal(r.budget?.filesNotShown ?? 0, 0, `${label}: nothing is said to be cut`);
+      }
+    }
+    // B — Fable: a plain file tied on score and name with two deep ones was
+    // swallowed into the refused group and never shown.
+    const c = await rawVault('c', `[${f('top.md', 5)},${f('a.md', 2, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')},${f('a.md', 2, `,"deep":${deep(2)}`)},${f('tail.md', 1)}]`);
+    const one = registryOf([c]);
+    const first = await search(one, { vault: 'c', query: 'q' });
+    assert.deepEqual(names(first), ['top.md', 'a.md']);
+    assert.equal(first.matches[1].tag, 'plain');
+    assert.equal(first.truncated.continueWith.fileOffset, 2);
+    await assert.rejects(search(one, { vault: 'c', query: 'q', fileOffset: 2 }), (err) => {
+      assert.equal(err.fileOffset, 2);
+      assert.equal(err.nextFileOffset, 4);
+      assert.match(err.message, /results 2 to 3 .* each nested more than 1000000 levels deep/);
+      return true;
+    });
+    assert.deepEqual(names(await search(one, { vault: 'c', query: 'q', fileOffset: 4 })), ['tail.md']);
+    // One deep member alone in its tie has a stable place (last): no barrier,
+    // so it is treated exactly as a deep value with a score of its own.
+    const d = await rawVault('d', `[${f('a.md', 2, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')}]`);
+    const u = await rawVault('d', `[${f('a.md', 1, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')}]`);
+    const outcome = async (v) => search(registryOf([v]), { vault: 'd', query: 'q', maxResponseChars: 0 }).then(
+      (r) => ({ ok: names(r) }), (err) => ({ code: err.code, fileOffset: err.fileOffset, nextFileOffset: err.nextFileOffset }));
+    const tied = await outcome(d);
+    assert.notEqual(tied.nextFileOffset, 2, 'not refused as a tied group');
+    assert.deepEqual(tied, await outcome(u));
+  });
+
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {
     // Fable, phase-1 review 10: the walk's memory grew with depth, and 26
     // million levels of valid JSON aborted the process (heap exhausted, no
