@@ -47,8 +47,17 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * same values with their keys written in another order did too). So only
  * entries equal in every value keep the vault's order — and those are
  * interchangeable. Each key is computed once per entry, and only for ties.
+ *
+ * `skip` is the offset the caller will slice at: a tied group lying wholly
+ * before it is skipped whatever its inner order, so its canonical texts are
+ * never computed. A group too deep to order therefore blocks only the pages
+ * that reach it, and the refusal names the offset just past it (Codex,
+ * phase-1 control review: offset 2 past two deep ties still failed, because
+ * the whole list was ordered before the slice). A name whose canonical text
+ * is too deep ranks after every other name, in one group, ordered (or
+ * refused) like any other tie.
  */
-export function pagingOrder(matches) {
+export function pagingOrder(matches, skip = 0) {
   const n = matches.length;
   const scores = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -60,7 +69,13 @@ export function pagingOrder(matches) {
   const nameOf = (i) => {
     if (names[i] === undefined) {
       const v = matches[i] && typeof matches[i] === 'object' ? matches[i].filename : undefined;
-      names[i] = typeof v === 'string' ? { rank: 0, text: v } : { rank: 1, text: canonicalText(v) };
+      if (typeof v === 'string') names[i] = { rank: 0, text: v };
+      else {
+        try { names[i] = { rank: 1, text: canonicalText(v) }; } catch (e) {
+          if (e?.code !== UNMEASURABLE) throw e;
+          names[i] = { rank: 2, text: '' };
+        }
+      }
     }
     return names[i];
   };
@@ -68,15 +83,36 @@ export function pagingOrder(matches) {
     if (texts[i] === undefined) texts[i] = canonicalText(matches[i]);
     return texts[i];
   };
-  const idx = Array.from({ length: n }, (_, i) => i);
-  idx.sort((a, b) => {
+  const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
     const nb = nameOf(b);
     if (na.rank !== nb.rank) return na.rank - nb.rank;
-    const byName = cmp(na.text, nb.text);
-    return byName !== 0 ? byName : cmp(textOf(a), textOf(b));
-  });
+    return cmp(na.text, nb.text);
+  };
+  const idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort(byScoreAndName);
+  for (let s = 0; s < n;) {
+    let e = s + 1;
+    while (e < n && byScoreAndName(idx[s], idx[e]) === 0) e += 1;
+    if (e - s > 1 && e > skip) {
+      const group = idx.slice(s, e);
+      try {
+        group.sort((a, b) => cmp(textOf(a), textOf(b)));
+      } catch (err) {
+        if (err?.code !== UNMEASURABLE) throw err;
+        const refusal = unmeasurableError(
+          `results ${s} to ${e - 1} of this vault's paging order tie on score and file name and differ only more than ${CANONICAL_MAX_DEPTH} levels deep, so they cannot be ordered for paging`,
+          `Search this vault alone with fileOffset ${e} to skip them, or narrow the query.`,
+        );
+        refusal.fileOffset = s;
+        refusal.nextFileOffset = e;
+        throw refusal;
+      }
+      for (let k = s; k < e; k += 1) idx[k] = group[k - s];
+    }
+    s = e;
+  }
   return idx.map((i) => matches[i]);
 }
 
@@ -162,6 +198,8 @@ export function canonicalText(value) {
     return parts.join('');
   } catch (e) {
     if (e === TOO_DEEP) throw unmeasurableError(`a search result nested more than ${CANONICAL_MAX_DEPTH} levels deep cannot be ordered for paging`);
+    // Anything else — a getter that throws, even one throwing an error coded
+    // like ours — is the caller's value being unreadable, not too deep.
     return '~unreadable';
   }
 }
@@ -178,14 +216,15 @@ export function canonicalText(value) {
  */
 export const CANONICAL_MAX_DEPTH = 1_000_000;
 const TOO_DEEP = Symbol('too deep');
+const UNMEASURABLE = 'ERR_SEARCH_UNMEASURABLE';
 
 /**
  * The refusal for an answer this router cannot measure or order. Coded like
  * the other search refusals, so a caller can tell it from a vault failure.
  */
-export function unmeasurableError(what) {
-  const err = new Error(`search: ${what}. Narrow the query; with one vault, raise fileOffset past the file that holds it; across several vaults, search them one at a time.`);
-  err.code = 'ERR_SEARCH_UNMEASURABLE';
+export function unmeasurableError(what, advice = 'Narrow the query.') {
+  const err = new Error(`search: ${what}. ${advice}`);
+  err.code = UNMEASURABLE;
   return err;
 }
 

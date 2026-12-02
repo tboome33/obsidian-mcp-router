@@ -1501,3 +1501,47 @@ describe('round 12: lock_vault and provision_vault meet "never" before leaving a
     assert.equal(ran, 1, 'no run on an unreadable config');
   });
 });
+
+describe('E2E: a search refusal keeps its code and offsets through the real router (phase-1 control review)', () => {
+  test('two ties too deep to order: coded, with the offset that skips them, and that offset reaches the next file', async () => {
+    // Codex, phase-1 control review: the coded refusal reached an MCP client
+    // as `kind: unknown`, its offset in prose only; and offset 2, past the
+    // two deep ties, still failed — the whole list was ordered before the
+    // slice. Depth 1 000 001: one past CANONICAL_MAX_DEPTH.
+    const deep = (leaf) => `${'['.repeat(1_000_001)}${leaf}${']'.repeat(1_000_001)}`;
+    const tie = (leaf) => `{"filename":"t.md","score":2,"matches":[{"match":{"start":0,"end":1},"context":"t"}],"deep":${deep(leaf)}}`;
+    const body = `[${tie(1)},${tie(2)},{"filename":"after.md","score":1,"matches":[{"match":{"start":0,"end":1},"context":"a"}]}]`;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url.startsWith('/search')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(body); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const { dir, configPath } = writeConfig({ primary: server.address().port }, { bound: false });
+    const rt = startRouter({ configPath, cwd: dir });
+    try {
+      await handshake(rt);
+      const refused = await rt.call(2, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q', fileOffset: 0 } });
+      assert.equal(refused.result?.isError, true, JSON.stringify(refused).slice(0, 500));
+      const text = textOf(refused);
+      assert.match(text, /^Code: ERR_SEARCH_UNMEASURABLE$/m);
+      assert.match(text, /^fileOffset: 0$/m);
+      assert.match(text, /^nextFileOffset: 2$/m);
+      assert.match(text, /fileOffset 2 to skip them/);
+      assert.equal(refused.result._meta.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.equal(refused.result._meta.fileOffset, 0);
+      assert.equal(refused.result._meta.nextFileOffset, 2);
+      const next = await rt.call(3, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q', fileOffset: 2 } });
+      assert.notEqual(next.result?.isError, true, textOf(next).slice(0, 500));
+      const page = JSON.parse(textOf(next));
+      assert.deepEqual(page.matches.map((f) => f.filename), ['after.md']);
+      const bad = await rt.call(4, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q', fileOffset: -1 } });
+      assert.match(textOf(bad), /^Code: ERR_SEARCH_BAD_ARGUMENT$/m, 'the other search refusals keep their code too');
+      assert.equal(bad.result._meta.code, 'ERR_SEARCH_BAD_ARGUMENT');
+    } finally { rt.kill(); }
+  });
+});

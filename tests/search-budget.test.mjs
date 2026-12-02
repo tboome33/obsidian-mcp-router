@@ -23,6 +23,7 @@ import {
   fileCost,
   canonicalText,
   CANONICAL_MAX_DEPTH,
+  pagingOrder,
   DEFAULT_MAX_RESPONSE_CHARS,
   DEFAULT_MAX_MATCHES_PER_FILE,
   OVER_REASONS,
@@ -1174,29 +1175,87 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
     await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000 }), /nested too deeply to be measured/);
     // Fable, phase-1 review 10: the refusal advised maxResponseChars: 0, which
-    // failed at the wire in 16 of 17 sampled depths, and gave no way past the
-    // deep file. It is coded and says where the refused page starts.
+    // failed at the wire in 16 of 17 sampled depths. Codex, phase-1 control
+    // review: this answer is not a list of files, so no offset can split it —
+    // the advice is to narrow the query, and a given offset is reported as the
+    // one REQUESTED, not as where a page starts.
     await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 2 }), (err) => {
       assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
-      assert.equal(err.fileOffset, 2);
-      assert.match(err.message, /starts at fileOffset 2/);
-      assert.match(err.message, /raise fileOffset/);
-      assert.doesNotMatch(err.message, /maxResponseChars: 0/);
+      assert.equal(err.fileOffset, undefined);
+      assert.equal(err.requestedFileOffset, 2);
+      assert.match(err.message, /not a list of files, which no fileOffset can split.*Narrow the query/s);
+      assert.doesNotMatch(err.message, /maxResponseChars: 0|raise fileOffset/i);
       return true;
     });
+  });
+
+  test('a page of files that cannot be measured names its start, and the next offset reaches the file after (control review)', async () => {
+    // Codex, phase-1 control review: the paging advice is tested on a ranked
+    // list, where an offset CAN skip the deep file — and the offset reported
+    // is the one this call validated, not the caller's object read again
+    // after the vault answered (mutating it while pending said 42).
+    const deepValue = `${'{"k":'.repeat(200_000)}1${'}'.repeat(200_000)}`;
+    const body = `[{"filename":"a.md","score":3,"matches":[{"match":{"start":0,"end":1},"context":"a"}]},`
+      + `{"filename":"deep.md","score":2,"matches":[{"match":{"start":0,"end":1},"context":"d"}],"deep":${deepValue}},`
+      + '{"filename":"after.md","score":1,"matches":[{"match":{"start":0,"end":1},"context":"z"}]}]';
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(body); });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
+    const args = { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 1 };
+    const pending = search(reg, args);
+    args.fileOffset = 42;
+    await assert.rejects(pending, (err) => {
+      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.equal(err.fileOffset, 1);
+      assert.match(err.message, /starts at fileOffset 1 of this vault's paging order.*Raise fileOffset past the file/s);
+      return true;
+    });
+    const next = await search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 2 });
+    assert.deepEqual(next.matches.map((f) => f.filename), ['after.md']);
+  });
+
+  test('ties too deep to order block only the pages that reach them, and the refusal names the offset past them', () => {
+    // Codex, phase-1 control review: offset 2, past two deep ties, still
+    // failed because the whole list was ordered before the slice.
+    const nest = (n, leaf) => { let v = leaf; for (let i = 0; i < n; i += 1) v = [v]; return v; };
+    const tie = (leaf) => ({ filename: 't.md', score: 2, deep: nest(CANONICAL_MAX_DEPTH + 1, leaf) });
+    const after = { filename: 'after.md', score: 1 };
+    const list = [tie(1), tie(2), after];
+    assert.deepEqual(pagingOrder(list, 2).slice(2), [after], 'a group wholly before the offset is never ordered');
+    assert.throws(() => pagingOrder(list, 1), (err) => {
+      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.equal(err.fileOffset, 0);
+      assert.equal(err.nextFileOffset, 2);
+      assert.match(err.message, /results 0 to 1 .* fileOffset 2 to skip them/s);
+      return true;
+    });
+    // A file name too deep to write is not a refusal by itself: it ranks after
+    // every other name, and only a tie among such entries needs ordering.
+    const deepName = { filename: nest(CANONICAL_MAX_DEPTH + 1, 'n'), score: 1 };
+    const plain = { filename: 'x.md', score: 1 };
+    assert.deepEqual(pagingOrder([deepName, plain]), [plain, deepName]);
   });
 
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {
     // Fable, phase-1 review 10: the walk's memory grew with depth, and 26
     // million levels of valid JSON aborted the process (heap exhausted, no
     // catch sees it). Past CANONICAL_MAX_DEPTH the walk stops and refuses.
+    // Codex, phase-1 control review: the boundary is pinned exactly — a value
+    // exactly CANONICAL_MAX_DEPTH deep is written in full.
     const nest = (n, leaf) => { let v = leaf; for (let i = 0; i < n; i += 1) v = [v]; return v; };
-    assert.notEqual(canonicalText(nest(CANONICAL_MAX_DEPTH - 1, 1)), canonicalText(nest(CANONICAL_MAX_DEPTH - 1, 2)), 'at the limit, still written in full');
+    assert.equal(canonicalText(nest(CANONICAL_MAX_DEPTH, 1)), `${'['.repeat(CANONICAL_MAX_DEPTH)}1${']'.repeat(CANONICAL_MAX_DEPTH)}`, 'at the limit, written in full');
     assert.throws(() => canonicalText(nest(CANONICAL_MAX_DEPTH + 1, 1)), (err) => {
       assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
       assert.match(err.message, /more than 1000000 levels deep/);
       return true;
     });
+    // A getter throwing an error coded like ours is still only unreadable.
+    const forged = Object.defineProperty({}, 'g', { enumerable: true, get() { const e = new Error('x'); e.code = 'ERR_SEARCH_UNMEASURABLE'; throw e; } });
+    assert.equal(canonicalText(forged), '~unreadable');
   });
 
   test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {

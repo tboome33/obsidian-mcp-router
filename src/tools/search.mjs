@@ -617,22 +617,37 @@ function budgeted(page, opts, build, continueFor, multiVault) {
  * fallback predates this branch). That is refused with a reason instead.
  * The refusal does not suggest `maxResponseChars: 0`: such a page usually
  * fails to serialise at the wire too (Fable, phase-1 review 10: 16 of 17
- * sampled depths). It says where the refused page started, so the files after
- * the deep one stay reachable with a larger `fileOffset`.
+ * sampled depths). Its advice depends on the answer's shape (Codex, phase-1
+ * control review): a page of one vault's files says where it started in the
+ * paging order, so the files after the deep one stay reachable with a larger
+ * `fileOffset`; an answer that is not a list of files cannot be split by any
+ * offset, and a page over several vaults takes no offset at all. The offset
+ * it reports is the one this call VALIDATED and paged with, never the
+ * caller's object read again after the vault answered.
  */
 export async function search(registry, args = {}) {
-  const result = await searchMeasured(registry, args);
+  const used = {};
+  const result = await searchMeasured(registry, args, used);
   const stated = result && typeof result === 'object' && result.budget ? result.budget.responseChars : undefined;
   if (stated !== undefined && !Number.isFinite(stated)) {
-    const from = Number.isInteger(args?.fileOffset) ? args.fileOffset : 0;
-    const err = unmeasurableError(`this answer is nested too deeply to be measured, so its size against maxResponseChars cannot be stated (the refused page starts at fileOffset ${from})`);
-    err.fileOffset = from;
+    const what = 'this answer is nested too deeply to be measured, so its size against maxResponseChars cannot be stated';
+    let err;
+    if (Array.isArray(result.perVault)) {
+      err = unmeasurableError(`${what} (a page over several vaults)`, 'Search the vaults one at a time, or narrow the query.');
+    } else if (!Array.isArray(result.matches)) {
+      err = unmeasurableError(`${what} (the vault answered one value that is not a list of files, which no fileOffset can split)`, 'Narrow the query.');
+      if (used.fileOffset !== undefined) err.requestedFileOffset = used.fileOffset;
+    } else {
+      const from = used.fileOffset ?? 0;
+      err = unmeasurableError(`${what} (the refused page starts at fileOffset ${from} of this vault's paging order)`, 'Raise fileOffset past the file that holds the deep value, or narrow the query.');
+      err.fileOffset = from;
+    }
     throw err;
   }
   return result;
 }
 
-async function searchMeasured(registry, args = {}) {
+async function searchMeasured(registry, args = {}, used = {}) {
   // Checked again here, on the arguments as given, for direct callers; the
   // dispatcher already asked before anything contacted a vault.
   const refusal = searchArgsRefusal(args);
@@ -643,6 +658,7 @@ async function searchMeasured(registry, args = {}) {
     maxResponseChars, maxMatchesPerFile, fileOffset,
   } = args;
   const opts = resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, fileOffset });
+  if (fileOffset !== undefined) used.fileOffset = opts.fileOffset;
 
   // The arguments of the next page, minus `query`: the query is the caller's
   // own, and an echo of it passes through the response sanitiser, which can
@@ -719,7 +735,7 @@ async function searchMeasured(registry, args = {}) {
   // out `fileOffset: 0`, and that call must follow the announced order too
   // (Codex, review 7). Only a call without the argument keeps the vault's
   // order, as it always did.
-  const shownFrom = fileOffset !== undefined ? pagingOrder(all).slice(opts.fileOffset) : all;
+  const shownFrom = fileOffset !== undefined ? pagingOrder(all, opts.fileOffset).slice(opts.fileOffset) : all;
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere
