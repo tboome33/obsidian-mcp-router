@@ -14,20 +14,47 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 
 - **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
   Roland on v0.127.0, where the pane listed 39 tiles with a "Principal" key each, under a legend
-  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form: a
-  **menu** for the primary vault (every vault A → Z with its place, a closed or unreachable one
-  said so; radios on a surface that draws no menu), the **two columns** of "Ajouter un vault" for
-  the secondaries (ticks and arrows, only staged here: nothing is written), and **"Lier ce
-  workspace"**, which binds the primary and the secondaries in ONE `confirm_workspace_binding`,
-  still conditional on the workspace being unbound. A closed local secondary is bound with
-  `open: false`, so the form launches no Obsidian window. A refused write keeps what was
-  composed. "Configurer un vault" (create or register one) stays, under the form. The legend and
-  the secondaries' section are drawn only once a primary is bound; the "Ajouter un vault" tab
-  shows the same form while there is none.
+  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form:
+  - a **menu** for the primary vault: every vault A → Z with its place, and its state when it does
+    not answer (closed, unreachable, or not probed yet). Where the surface draws no menu (the
+    phone), radios; once one is chosen, it alone with a "Changer" key;
+  - the **two columns** of "Ajouter un vault" for the secondaries: ticks and arrows, only staged
+    here — nothing is written. The offered list shows its first 8 rows (and the ticked ones), the
+    rest behind "Afficher les N autres", so that the arrows and the button stay in sight with
+    some forty vaults; the search reaches them all. On the phone the secondaries, optional, wait
+    behind a key;
+  - **"Lier ce workspace"**, which binds the primary and the secondaries in ONE
+    `confirm_workspace_binding`, still conditional on the workspace being unbound, and drawn at
+    once. A second press while the first is under way sends nothing.
+
+  "Configurer un vault" (create or register one) stays, under the form. The legend and the
+  secondaries' section are drawn only once a primary is bound; the "Ajouter un vault" tab shows
+  the same form while there is none.
+- **What the form opens**: with a primary alone, the router opens it if it is closed, as it did
+  for a "Principal" key. With secondaries, the write says `open: false` — the router opens every
+  bound vault or none, and a form must not launch a window per closed secondary — and the pane
+  then opens the primary alone, if it is local and does not answer.
+- **A draft never comes back by itself**: what is composed in the form is its own state (not the
+  ticks of "Ajouter un vault", whose arrows write), emptied as soon as the workspace has a
+  primary — bound from here or by another session — and pruned at every read of the names the
+  router no longer lists. A refused write keeps it, so that the same press sends it again.
 - The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
-  it (13 texts removed from `locales/`, 15 added); the search stays, in the left column.
-- `tests/vault-panel.test.tsx` +4 (the form, the one write, `open: false`, the phone's radios, a
-  refused write) — 199 under `claude plugin test .`.
+  it; the search stays, in the left column.
+
+### Fixed
+
+- **"Ajouter un vault": → no longer moves a ticked vault the search hides**, and an arrow clears
+  only the ticks it moved (it emptied the whole column's, a tick made meanwhile included). Found
+  by review, on the bound tab as on the new form.
+
+### Internal
+
+- Two adversarial reviews of the first draft (Codex, Fable 5) found the ticks shared with the
+  bound tab, the draft that survived a binding made elsewhere, the all-or-nothing `open`, the
+  double press and the list that pushed the button out of sight; all fixed and tested.
+- `locales/`: 13 texts removed, 23 added. `types/index.d.ts`: `setupDraft` added, `addTab` and
+  `addSort` removed with their atoms.
+- `tests/vault-panel.test.tsx` +10 — 205 under `claude plugin test .`.
 
 ## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
 

@@ -40,20 +40,53 @@ const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
 const error = atom({ plugin: 'obsidian-router', key: 'error' } as const, null)
 const failure = atom({ plugin: 'obsidian-router', key: 'failure' } as const, null)
 const filter = atom({ plugin: 'obsidian-router', key: 'filter' } as const, '')
-// The add list's tab: a key of its own since the redesign, so that a tab kept
-// by an older panel ("locaux") does not hold "all" back.
 // The two folded parts of the pane: the closed secondaries, and adding one.
 const showClosed = atom({ plugin: 'obsidian-router', key: 'showClosed' } as const, false)
 const showAdd = atom({ plugin: 'obsidian-router', key: 'showAdd' } as const, false)
-// The "add a vault" grid's search and its order (A → Z, or Z → A).
+// The search of the left column, in "Ajouter un vault" and in the setup form.
 const addQuery = atom({ plugin: 'obsidian-router', key: 'addQuery' } as const, '')
 // The names picked in each column of "Ajouter un vault": the vaults to add at
 // the left, the secondaries to take out at the right.
 const addPick = atom({ plugin: 'obsidian-router', key: 'addPick' } as const, { left: [] as string[], right: [] as string[] })
 // A workspace with no primary yet: the binding being composed on screen — the
-// primary picked in the menu, the secondaries moved to the right column — sent
-// in one write by "Lier ce workspace". Nothing here is bound until then.
-const setupDraft = atom({ plugin: 'obsidian-router', key: 'setupDraft' } as const, { primary: null as string | null, also: [] as string[] })
+// primary picked in the menu, the secondaries moved to the right column
+// (`also`), the names ticked in each column (`left`, `right`: the form's own,
+// never those of "Ajouter un vault", whose arrows write), the offered list
+// unfolded past its first rows (`all`), and, where the secondaries are folded
+// (the phone), their part opened (`more`). Sent in one write by "Lier ce
+// workspace"; nothing here is bound until then. Emptied once the workspace has
+// a primary, and pruned of the names the router no longer lists, at every read
+// (`pruneDraft`): a draft never comes back by itself.
+type SetupDraft = { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; more: boolean }
+const EMPTY_DRAFT: SetupDraft = { primary: null, also: [], left: [], right: [], all: false, more: false }
+const setupDraft = atom({ plugin: 'obsidian-router', key: 'setupDraft' } as const, EMPTY_DRAFT)
+// The offered rows the setup form draws before "Afficher les N autres": with
+// some forty vaults the arrows and "Lier ce workspace" stay in sight.
+const SETUP_ROWS = 8
+// The menu's first line, "no vault chosen": a value no vault can be named.
+const NO_VAULT = '::none::'
+// "Lier ce workspace" is under way: a second press sends nothing (act() reads
+// `busy` after an await, so two presses could both find the pane idle).
+let isBindingSetup = false
+
+function pruneDraft(now: SetupDraft, next: Snapshot): SetupDraft {
+  const isEmpty = !now.primary && now.also.length + now.left.length + now.right.length === 0 && !now.all && !now.more
+  if (next.primary) {
+    return isEmpty ? now : EMPTY_DRAFT
+  }
+  const listed = new Set(next.available.map(v => v.name))
+  const kept: SetupDraft = {
+    ...now,
+    primary: now.primary && listed.has(now.primary) ? now.primary : null,
+    also: now.also.filter(n => listed.has(n)),
+    left: now.left.filter(n => listed.has(n)),
+    right: now.right.filter(n => listed.has(n)),
+  }
+  const isSame =
+    kept.primary === now.primary && kept.also.length === now.also.length && kept.left.length === now.left.length && kept.right.length === now.right.length
+
+  return isSame ? now : kept
+}
 // Bumped at every open and close of the pane: the band reads it so that it is
 // drawn again; what the toggle says comes from isPanePlaced.
 const paneVersion = atom({ plugin: 'obsidian-router', key: 'paneVersion' } as const, 0)
@@ -1075,6 +1108,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
         canKeepEntry = atLeast(data.routerBuild?.version, [0, 102, 2])
       }
       await update($, snapshot, () => next)
+      await update($, setupDraft, now => pruneDraft(now, next))
     }
     if (id === lastRefresh) {
       await update($, error, () => null)
@@ -1261,14 +1295,29 @@ async function rebind(
 //
 // `also` are the secondaries composed with it (the setup form's right column),
 // bound by the same write. The router opens every bound vault that does not
-// answer unless told `open: false` (see `rebind`): `keepClosed` says some of
-// those secondaries are closed, so nothing is launched — the primary's own
-// mark opens it from its tile. With no secondary the call is the one it always
-// was.
-async function choosePrimary($: EngineInterface, name: string, also: string[] = [], keepClosed = false) {
+// answer unless told `open: false` (see `rebind`), all of them or none: with
+// secondaries the write says `open: false`, whatever the pane last saw of them
+// (one closed since would be launched), and the form then opens the primary
+// alone. With no secondary the call is the one it always was, and the router
+// opens the primary. The binding is drawn at once (`shows`): no form left
+// empty while the read-back runs.
+async function choosePrimary($: EngineInterface, name: string, also: string[] = []) {
   return act($, {
     doing: t('action.choosePrimary.doing', { name }),
-    done: t('action.choosePrimary.done', { name }),
+    done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    shows: snap => {
+      const row = snap.available.find(v => v.name === name)
+      if (snap.primary || !row) {
+        return snap
+      }
+
+      return {
+        ...snap,
+        primary: row,
+        secondaries: snap.available.filter(v => also.includes(v.name)).map(v => ({ ...v, mode: 'soft' as const })),
+        available: snap.available.filter(v => v.name !== name && !also.includes(v.name)),
+      }
+    },
     tool: 'confirm_workspace_binding',
     args: async fresh => {
       const now = await bindingNow($, fresh)
@@ -1280,8 +1329,7 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
 
       return {
         vault: name,
-        ...(also.length > 0 ? { also } : {}),
-        ...(also.length > 0 && keepClosed ? { open: false } : {}),
+        ...(also.length > 0 ? { also, open: false } : {}),
         ...now.precondition,
         [FROM_VAULT_PANEL]: true,
       }
@@ -4698,7 +4746,11 @@ export const register: Register = on => {
     // enough, the three side by side; narrower, one under the other.
     const pick = await read($, addPick)
     const boundNames = allSecondaries.map(entry => entry.row.name)
-    const leftPicked = pick.left.filter(name => snap.available.some(v => v.name === name))
+    const searchedAdd = Input ? addTyped.trim().toLowerCase() : ''
+    // Only the ticks in sight: a name the search hides is not moved by →.
+    const leftPicked = pick.left.filter(
+      name => snap.available.some(v => v.name === name) && (!searchedAdd || name.toLowerCase().includes(searchedAdd)),
+    )
     const rightPicked = pick.right.filter(name => boundNames.includes(name))
     const togglePick = (side: 'left' | 'right', name: string) =>
       void update($, addPick, now => ({
@@ -4710,7 +4762,7 @@ export const register: Register = on => {
       if (names.length === 0) {
         return
       }
-      void update($, addPick, now => ({ ...now, left: [] }))
+      void update($, addPick, now => ({ ...now, left: now.left.filter(n => !names.includes(n)) }))
       void rebind(
         $,
         {
@@ -4736,7 +4788,7 @@ export const register: Register = on => {
       if (names.length === 0) {
         return
       }
-      void update($, addPick, now => ({ ...now, right: [] }))
+      void update($, addPick, now => ({ ...now, right: now.right.filter(n => !names.includes(n)) }))
       void rebind(
         $,
         {
@@ -4755,9 +4807,18 @@ export const register: Register = on => {
       )
     }
     const placeShort = (v: VaultRow) => (isRemote(v) ? t('link.remoteShort') : t('link.localShort'))
-    const pickRow = (side: 'left' | 'right', v: VaultRow, isPicked: boolean, isDim = false) => (
+    // `word` is the keys' first word: "pick" in "Ajouter un vault", whose ticks
+    // are `addPick`'s; "stage" in the setup form, whose ticks are its draft's.
+    const pickRow = (
+      side: 'left' | 'right',
+      v: VaultRow,
+      isPicked: boolean,
+      isDim = false,
+      word: 'pick' | 'stage' = 'pick',
+      onToggle: (side: 'left' | 'right', name: string) => void = togglePick,
+    ) => (
       <Box
-        key={`pick-${side}-row-${v.name}`}
+        key={`${word}-${side}-row-${v.name}`}
         flexDirection="row"
         gap={1}
         alignItems="center"
@@ -4766,18 +4827,17 @@ export const register: Register = on => {
       >
         {dot(v.online, isRemote(v))}
         <Button
-          key={`pick-${side}-${v.name}`}
+          key={`${word}-${side}-${v.name}`}
           label={`${isPicked ? '☑' : '☐'} ${v.name}`}
           plain
           dimColor={isDim && !isPicked}
-          onPress={() => togglePick(side, v.name)}
+          onPress={() => onToggle(side, v.name)}
         />
         <Text size="caption" dimColor>
           {placeShort(v)}
         </Text>
       </Box>
     )
-    const searchedAdd = Input ? addTyped.trim().toLowerCase() : ''
     const leftRows = snap.available
       .filter(v => !searchedAdd || v.name.toLowerCase().includes(searchedAdd))
       .sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }))
@@ -4868,61 +4928,102 @@ export const register: Register = on => {
     // secondaries, only staged: the arrows move names between the columns and
     // write nothing. "Lier ce workspace" binds the lot, and only if the
     // workspace is still unbound (`choosePrimary`). A draft naming a vault the
-    // router no longer lists is read without it.
+    // router no longer lists is read without it (and pruned at the next read).
+    // The offered list shows its first rows (and the ticked ones), the rest
+    // behind a key: the arrows and the button stay in sight, stacked or not.
     const draft = await read($, setupDraft)
     const byNameAz = (x: VaultRow, y: VaultRow) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' })
     const candidates = [...snap.available].sort(byNameAz)
-    const draftPrimary = draft.primary && candidates.some(v => v.name === draft.primary) ? draft.primary : null
+    const draftRow = candidates.find(v => v.name === draft.primary) ?? null
+    const draftPrimary = draftRow?.name ?? null
     const draftAlso = draft.also.filter(name => name !== draftPrimary && candidates.some(v => v.name === name))
     const stagedRows = candidates.filter(v => draftAlso.includes(v.name))
-    const offeredRows = candidates.filter(
-      v => v.name !== draftPrimary && !draftAlso.includes(v.name) && (!searchedAdd || v.name.toLowerCase().includes(searchedAdd)),
-    )
-    const offeredPicked = pick.left.filter(name => name !== draftPrimary && !draftAlso.includes(name) && candidates.some(v => v.name === name))
-    const stagedPicked = pick.right.filter(name => draftAlso.includes(name))
-    const pickPrimary = (name: string) =>
-      void update($, setupDraft, now => ({ primary: name || null, also: now.also.filter(n => n !== name) }))
+    const offeredAll = candidates.filter(v => v.name !== draftPrimary && !draftAlso.includes(v.name))
+    const offeredMatching = offeredAll.filter(v => !searchedAdd || v.name.toLowerCase().includes(searchedAdd))
+    // Only the ticks in sight: a name the search hides is not moved by →.
+    const offeredPicked = draft.left.filter(name => offeredMatching.some(v => v.name === name))
+    const stagedPicked = draft.right.filter(name => draftAlso.includes(name))
+    const offeredRows = draft.all ? offeredMatching : offeredMatching.filter((v, at) => at < SETUP_ROWS || offeredPicked.includes(v.name))
+    const offeredHidden = offeredMatching.length - offeredRows.length
+    const pickPrimary = (value: string) => {
+      const name = value === NO_VAULT ? '' : value
+      void update($, setupDraft, now => ({
+        ...now,
+        primary: name || null,
+        also: now.also.filter(n => n !== name),
+        left: now.left.filter(n => n !== name),
+        right: now.right.filter(n => n !== name),
+      }))
+    }
+    const toggleStage = (side: 'left' | 'right', name: string) =>
+      void update($, setupDraft, now => ({
+        ...now,
+        [side]: now[side].includes(name) ? now[side].filter(n => n !== name) : [...now[side], name],
+      }))
+    // One write of the draft per arrow, and only the names it moved leave the
+    // ticks: a tick made meanwhile on another surface is kept.
     const stageRight = () => {
-      if (offeredPicked.length === 0) {
-        return
+      const moved = offeredPicked
+      if (moved.length > 0) {
+        void update($, setupDraft, now => ({
+          ...now,
+          also: [...now.also, ...moved.filter(n => n !== now.primary && !now.also.includes(n))],
+          left: now.left.filter(n => !moved.includes(n)),
+        }))
       }
-      void update($, setupDraft, now => ({ ...now, also: [...now.also, ...offeredPicked.filter(n => !now.also.includes(n))] }))
-      void update($, addPick, now => ({ ...now, left: [] }))
     }
     const stageLeft = () => {
-      if (stagedPicked.length === 0) {
-        return
+      const moved = stagedPicked
+      if (moved.length > 0) {
+        void update($, setupDraft, now => ({
+          ...now,
+          also: now.also.filter(n => !moved.includes(n)),
+          right: now.right.filter(n => !moved.includes(n)),
+        }))
       }
-      void update($, setupDraft, now => ({ ...now, also: now.also.filter(n => !stagedPicked.includes(n)) }))
-      void update($, addPick, now => ({ ...now, right: [] }))
     }
     const bindDraft = async () => {
-      if (!draftPrimary) {
+      if (!draftRow || isBindingSetup) {
         return
       }
-      // A closed local secondary would be launched by the router: none is.
-      const keepClosed = stagedRows.some(v => !isRemote(v) && v.online !== true)
-      if ((await choosePrimary($, draftPrimary, draftAlso, keepClosed)) === 'done') {
-        await update($, setupDraft, () => ({ primary: null, also: [] }))
-        await update($, addPick, () => ({ left: [], right: [] }))
+      isBindingSetup = true
+      try {
+        if ((await choosePrimary($, draftRow.name, draftAlso)) !== 'done') {
+          return
+        }
+        await update($, setupDraft, () => EMPTY_DRAFT)
+        // With secondaries the router was told to open nothing: the primary,
+        // if it does not answer, is opened from here — it alone.
+        if (draftAlso.length > 0 && !isRemote(draftRow) && draftRow.online !== true && draftRow.isKnownToObsidian !== false) {
+          await openInObsidian($, draftRow).catch(() => undefined)
+        }
+      } finally {
+        isBindingSetup = false
       }
     }
     // A menu's line holds no dot: the state is said in words, and only when
-    // the vault does not answer — a local one closed (or not loaded yet), a
-    // remote one out of reach.
+    // the vault does not answer — a local one closed, a remote one out of
+    // reach, either one not probed yet.
     const stateWord = (v: VaultRow) =>
-      isRemote(v) ? (v.online === false ? t('setup.unreachable') : '') : v.online === true ? '' : t('setup.closed')
+      v.online === true ? '' : v.online === null ? t('setup.unknown') : isRemote(v) ? t('setup.unreachable') : t('setup.closed')
     const placeLong = (v: VaultRow) =>
       `${v.name} (${isRemote(v) ? t('place.remote') : t('place.local')}${stateWord(v) ? ` · ${stateWord(v)}` : ''})`
-    const draftRow = candidates.find(v => v.name === draftPrimary) ?? null
+    // Where the surface draws no menu, the radios: the first rows, the rest
+    // behind the same key as the offered list's; once one is chosen, it alone
+    // with a key to change it.
+    const radioRows = draft.all ? candidates : candidates.slice(0, SETUP_ROWS)
+    const moreKey = (key: string, hidden: number) =>
+      hidden > 0 ? (
+        <Button key={key} label={tn('setup.more', hidden)} plain onPress={() => void update($, setupDraft, now => ({ ...now, all: true }))} />
+      ) : draft.all && candidates.length > SETUP_ROWS ? (
+        <Button key={key} label={t('setup.less')} plain dimColor onPress={() => void update($, setupDraft, now => ({ ...now, all: false }))} />
+      ) : null
+    // The phone has no field to search with and a long way to scroll: the
+    // secondaries, optional, wait behind a key there.
+    const isSecondariesOpen = !isPhone || draft.more || draftAlso.length > 0
     const setup = !snap.primary ? (
       <Box key="setup" flexDirection="column" gap={1}>
-        <Box key="setup-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-          {section(t('setup.title'))}
-          <Text size="caption" dimColor>
-            {tn('add.count', candidates.length)}
-          </Text>
-        </Box>
+        {section(t('setup.title'))}
         <Box key="setup-primary" flexDirection="column">
           <Text weight="semibold">{t('setup.primaryLabel')}</Text>
           {candidates.length === 0 ? (
@@ -4930,40 +5031,56 @@ export const register: Register = on => {
               {t('add.none')}
             </Text>
           ) : Select ? (
-            <Box key="setup-primary-box" flexDirection="row">
+            <Box key="setup-menu" flexDirection="row">
               <Select
                 key="setup-primary-select"
-                options={[{ value: '', label: t('setup.choose') }, ...candidates.map(v => ({ value: v.name, label: placeLong(v) }))]}
-                value={draftPrimary ?? ''}
-                onSelect={(name: string) => pickPrimary(name)}
+                options={[{ value: NO_VAULT, label: t('setup.choose') }, ...candidates.map(v => ({ value: v.name, label: placeLong(v) }))]}
+                value={draftPrimary ?? NO_VAULT}
+                onSelect={(value: string) => pickPrimary(value)}
               />
             </Box>
+          ) : draftRow ? (
+            <Box key="setup-chosen" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              {dot(draftRow.online, isRemote(draftRow))}
+              <Text weight="bold">{`◉ ${draftRow.name}`}</Text>
+              <Text size="caption" dimColor>
+                {placeShort(draftRow)}
+              </Text>
+              <Button key="setup-change" label={t('setup.change')} plain onPress={() => pickPrimary('')} />
+            </Box>
           ) : (
-            candidates.map(v => (
-              <Box key={`setup-primary-row-${v.name}`} flexDirection="row" gap={1} alignItems="center">
-                {dot(v.online, isRemote(v))}
-                <Button
-                  key={`setup-primary-${v.name}`}
-                  label={`${draftPrimary === v.name ? '◉' : '○'} ${v.name}`}
-                  plain
-                  dimColor={draftPrimary !== v.name}
-                  onPress={() => pickPrimary(v.name)}
-                />
-                <Text size="caption" dimColor>
-                  {placeShort(v)}
-                </Text>
-              </Box>
-            ))
+            [
+              ...radioRows.map(v => (
+                <Box key={`radiorow-${v.name}`} flexDirection="row" gap={1} alignItems="center">
+                  {dot(v.online, isRemote(v))}
+                  <Button key={`radio-${v.name}`} label={`○ ${v.name}`} plain onPress={() => pickPrimary(v.name)} />
+                  <Text size="caption" dimColor>
+                    {placeShort(v)}
+                  </Text>
+                </Box>
+              )),
+              moreKey('setup-more-radios', candidates.length - radioRows.length),
+            ]
           )}
           {/* What the tile said under its head, for the one chosen: a local
               vault Obsidian has never listed, a remote one that does not answer. */}
           {draftRow && notes(draftRow).length > 0 && (
-            <Box key="setup-primary-notes" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Box key="setup-notes" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
               {notes(draftRow) as never}
             </Box>
           )}
         </Box>
-        {candidates.length > 0 && (
+        {candidates.length > 0 && !isSecondariesOpen && (
+          <Box key="setup-secondaries-fold" flexDirection="row">
+            <Button
+              key="setup-secondaries-open"
+              label={t('setup.addSecondaries')}
+              variant="secondary"
+              onPress={() => void update($, setupDraft, now => ({ ...now, more: true }))}
+            />
+          </Box>
+        )}
+        {candidates.length > 0 && isSecondariesOpen && (
           <Box key="setup-secondaries" flexDirection="column" gap={1}>
             <Box key="setup-secondaries-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
               <Text weight="semibold">{t('setup.secondaryLabel')}</Text>
@@ -4974,8 +5091,13 @@ export const register: Register = on => {
             <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
               {transferColumn(
                 'add-available',
-                t('add.columnAvailable', { count: candidates.length - draftAlso.length - (draftPrimary ? 1 : 0) }),
-                offeredRows.map(v => pickRow('left', v, offeredPicked.includes(v.name))),
+                t('add.columnAvailable', {
+                  count: searchedAdd ? `${offeredMatching.length} / ${offeredAll.length}` : offeredAll.length,
+                }),
+                [
+                  ...offeredRows.map(v => pickRow('left', v, offeredPicked.includes(v.name), false, 'stage', toggleStage)),
+                  ...(offeredRows.length > 0 ? [moreKey('setup-more', offeredHidden)] : []),
+                ],
                 searchedAdd ? t('add.noMatch') : t('add.none'),
                 Input ? (
                   <Box key="add-search-box" flexShrink={1}>
@@ -4994,7 +5116,7 @@ export const register: Register = on => {
               {transferColumn(
                 'add-bound',
                 t('setup.columnChosen', { count: draftAlso.length }),
-                stagedRows.map(v => pickRow('right', v, stagedPicked.includes(v.name))),
+                stagedRows.map(v => pickRow('right', v, stagedPicked.includes(v.name), false, 'stage', toggleStage)),
                 t('setup.noneChosen'),
               )}
             </Box>
