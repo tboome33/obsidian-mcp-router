@@ -1137,6 +1137,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       // the search typed in the setup form is not "Ajouter un vault"'s.
       let isNewlyBound = false
       await update($, snapshot, now => {
+        isNewlyBound = false
         if (id !== lastRefresh) {
           return now
         }
