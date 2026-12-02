@@ -605,7 +605,28 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   return r.response;
 }
 
+/**
+ * The tool. A page whose size could not be measured is never sent with a
+ * size it does not have: `wireLength` reads a page that fails to serialise
+ * (nested deeper than the stack allows HERE) as infinitely large, so it is
+ * never chosen when another fits — but when the page finally kept is such a
+ * page, its `budget` would state `responseChars: null` (Infinity on the
+ * wire) and an overshoot, while the wrapper, serialising from a shallower
+ * stack, may still send it whole (Codex, phase-1 review 9: 29 143
+ * characters under a 100 000 budget, "Infinity characters, OVER"; the
+ * fallback predates this branch). That is refused with a reason instead;
+ * `maxResponseChars: 0` (no budget, nothing measured) still sends the answer.
+ */
 export async function search(registry, args = {}) {
+  const result = await searchMeasured(registry, args);
+  const stated = result && typeof result === 'object' && result.budget ? result.budget.responseChars : undefined;
+  if (stated !== undefined && !Number.isFinite(stated)) {
+    throw new Error('search: this answer is nested too deeply to be measured, so its size against maxResponseChars cannot be stated. Narrow the query, or pass maxResponseChars: 0 to receive it without a budget.');
+  }
+  return result;
+}
+
+async function searchMeasured(registry, args = {}) {
   // Checked again here, on the arguments as given, for direct callers; the
   // dispatcher already asked before anything contacted a vault.
   const refusal = searchArgsRefusal(args);

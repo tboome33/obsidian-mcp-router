@@ -82,63 +82,84 @@ export function pagingOrder(matches) {
 
 /**
  * A text that depends only on a JSON value's VALUES: object keys sorted (by
- * `cmp`), arrays in order, a value JSON cannot write (undefined, a function,
- * a cycle) written as a fixed marker. Never coerces, never throws.
+ * `cmp`), arrays in order, a value JSON cannot write (undefined, a function)
+ * written as a fixed marker. Never coerces, never throws.
  *
- * No depth cap: a cap at 64 levels wrote every deeper value as one marker,
- * so two entries differing only below it got the same text and a vault that
- * swapped them between calls paged one twice and the other never (Codex,
- * phase-1 review 7, reproduced on main). A cycle — only possible from a
- * caller that does not parse JSON — is cut where it closes (the objects on
- * the current path are tracked). A value nested deeper than the stack allows
- * gets one marker for the whole value, so the function still never throws.
+ * No depth limit at all. A cap at 64 levels wrote every deeper value as one
+ * marker, so two entries differing only below it got the same text and a
+ * vault that swapped them between calls paged one twice and the other never
+ * (Codex, phase-1 review 7, reproduced on main). A recursive walk then
+ * overflowed the stack on a very deep value, and its fallback — one marker
+ * for the whole value — confused two entries again, this time reachably: a
+ * position 12 000 levels deep is left out of a page by `maxMatchesPerFile`
+ * but still entered the tie-break (Codex, phase-1 review 9). So the walk is
+ * iterative, on its own stack: any depth the heap holds is written in full.
+ * A cycle — only possible from a caller that does not parse JSON — is cut
+ * where it closes and says how many levels up it points (`~cycle1` for an
+ * object holding itself), so two different cycles get two texts. A getter
+ * that throws (again only from such a caller) makes the whole text
+ * `~unreadable`.
  */
 export function canonicalText(value) {
   // Keys repeat from object to object: each is quoted once.
   const quoted = new Map();
-  const path = new Set();
-  const walk = (v) => {
-    if (v === null) return 'null';
+  const quote = (k) => {
+    let q = quoted.get(k);
+    if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
+    return q;
+  };
+  const parts = [];
+  const stack = []; // frames: { v, keys (null for an array), i }
+  const onPath = new Map(); // object → its index in `stack`
+  const enter = (v) => {
+    if (v === null) { parts.push('null'); return; }
     const t = typeof v;
-    if (t === 'string') return JSON.stringify(v);
-    if (t === 'number') return Number.isFinite(v) ? String(v) : 'null';
-    if (t === 'boolean') return v ? 'true' : 'false';
-    if (t !== 'object') return '~';
-    if (path.has(v)) return '~cycle';
-    path.add(v);
-    let out;
+    if (t === 'string') { parts.push(JSON.stringify(v)); return; }
+    if (t === 'number') { parts.push(Number.isFinite(v) ? String(v) : 'null'); return; }
+    if (t === 'boolean') { parts.push(v ? 'true' : 'false'); return; }
+    if (t !== 'object') { parts.push('~'); return; }
+    const at = onPath.get(v);
+    if (at !== undefined) { parts.push(`~cycle${stack.length - at}`); return; }
+    onPath.set(v, stack.length);
     if (Array.isArray(v)) {
-      out = '[';
-      for (let i = 0; i < v.length; i += 1) out += (i ? ',' : '') + walk(v[i]);
-      out += ']';
+      parts.push('[');
+      stack.push({ v, keys: null, i: 0 });
     } else {
       let keys = Object.keys(v);
       // Already in order (the usual case): no sort.
       for (let i = 1; i < keys.length; i += 1) {
         if (cmp(keys[i - 1], keys[i]) > 0) { keys = keys.slice().sort(cmp); break; }
       }
-      out = '{';
-      for (let i = 0; i < keys.length; i += 1) {
-        const k = keys[i];
-        let q = quoted.get(k);
-        if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
-        out += `${i ? ',' : ''}${q}:${walk(v[k])}`;
-      }
-      out += '}';
+      parts.push('{');
+      stack.push({ v, keys, i: 0 });
     }
-    path.delete(v);
-    return out;
   };
   try {
-    return walk(value);
+    enter(value);
+    while (stack.length) {
+      const f = stack[stack.length - 1];
+      const n = f.keys ? f.keys.length : f.v.length;
+      if (f.i >= n) {
+        parts.push(f.keys ? '}' : ']');
+        stack.pop();
+        onPath.delete(f.v);
+        continue;
+      }
+      if (f.i) parts.push(',');
+      if (f.keys) {
+        const k = f.keys[f.i];
+        f.i += 1;
+        parts.push(`${quote(k)}:`);
+        enter(f.v[k]);
+      } else {
+        const x = f.v[f.i];
+        f.i += 1;
+        enter(x);
+      }
+    }
+    return parts.join('');
   } catch {
-    // Deeper than the stack (or a getter that throws, from a caller that
-    // does not parse JSON): one marker for the WHOLE value, so two entries
-    // that also differ in a shallow field then keep the vault's order. Not
-    // reachable through the tool: JSON.stringify, which sends the page,
-    // overflows first (Fable, phase-1 review 8: ~4 800 levels against
-    // ~5 500 here).
-    return '~deep';
+    return '~unreadable';
   }
 }
 

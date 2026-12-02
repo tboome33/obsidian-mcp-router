@@ -1051,6 +1051,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
       ['number', (t) => ({ match: { start: t === 'A' ? 1 : 2 } }), (p) => (p.match.start === 1 ? 'A' : 'B')],
       ['boolean', (t) => ({ flag: t === 'A' }), (p) => (p.flag ? 'A' : 'B')],
       ['key name', (t) => (t === 'A' ? { a: 1 } : { b: 1 }), (p) => (Object.hasOwn(p, 'a') ? 'A' : 'B')],
+      // Codex, phase-1 review 9: sorting array elements passed.
+      ['array order', (t) => ({ arr: t === 'A' ? [1, 2] : [2, 1] }), (p) => (p.arr[0] === 1 ? 'A' : 'B')],
     ];
     for (const [label, extra, tagOf] of pairs) {
       const same = (t) => ({ filename: 'same', score: 1, matches: [{ context: 'x'.repeat(1100), ...extra(t) }] });
@@ -1099,21 +1101,77 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.ok(crossed.has(3) && crossed.has(4) && crossed.has(5), `positive control: pages of 3, 4 and 5 digits (${[...crossed]})`);
   });
 
-  test('canonicalText: cycles cut where they close, shared values written in full, never throws', () => {
+  test('canonicalText: any depth written in full, cycles told apart, never throws', () => {
     // Fable, phase-1 review 8: the branches of the depth-cap fix had no test.
+    // Codex, phase-1 review 9: its stack-overflow fallback confused two deep
+    // values again; the walk is now iterative.
     const a = { x: 1 };
     a.self = a;
-    assert.equal(canonicalText(a), '{"self":~cycle,"x":1}');
+    assert.equal(canonicalText(a), '{"self":~cycle1,"x":1}');
+    const toSelf = { a: {} };
+    toSelf.a.z = toSelf.a;
+    const toParent = { a: {} };
+    toParent.a.z = toParent;
+    assert.notEqual(canonicalText(toSelf), canonicalText(toParent), 'two different cycles, two texts');
     const shared = { q: 1 };
     assert.equal(canonicalText({ a: shared, b: shared }), '{"a":{"q":1},"b":{"q":1}}');
-    let deep = 'L';
-    for (let i = 0; i < 100_000; i += 1) deep = { k: deep };
-    assert.equal(canonicalText(deep), '~deep');
+    const nest = (leaf) => { let v = leaf; for (let i = 0; i < 100_000; i += 1) v = { k: v }; return v; };
+    assert.notEqual(canonicalText(nest('A')), canonicalText(nest('B')), '100 000 levels, told apart at the leaf');
+    assert.equal(canonicalText({ b: [1, 2, { c: null }], a: 's' }), JSON.stringify({ a: 's', b: [1, 2, { c: null }] }));
     const getter = Object.defineProperty({}, 'g', { enumerable: true, get() { throw new Error('boom'); } });
-    assert.doesNotThrow(() => canonicalText(getter));
+    assert.equal(canonicalText(getter), '~unreadable');
     assert.notEqual(canonicalText({ n: 1 }), canonicalText({ n: 2 }));
     assert.notEqual(canonicalText({ b: true }), canonicalText({ b: false }));
     assert.notEqual(canonicalText({ a: 1 }), canonicalText({ b: 1 }));
+    assert.notEqual(canonicalText([1, 2]), canonicalText([2, 1]));
+  });
+
+  test('a position too deep for the stack, left out of the page, still tells two entries apart', async () => {
+    // Codex, phase-1 review 9: two files of the same name and score, a first
+    // position starting with A or B and a second one 12 000 objects deep;
+    // with maxMatchesPerFile 1 the deep one is left out of the page, but the
+    // recursive canonical text overflowed on it and gave both files one key —
+    // pages A then A (main: A then B).
+    const nest = () => { let v = 1; for (let i = 0; i < 12_000; i += 1) v = { k: v }; return v; };
+    const same = (t) => ({ filename: 'same', score: 1, matches: [{ context: `${t}${'x'.repeat(1100)}` }, { context: 'd', deep: nest() }] });
+    const A = same('A');
+    const B = same('B');
+    // The fake vault cannot JSON.stringify 12 000 levels either: its answer
+    // is written by hand.
+    const text = (files) => `[${files.map((f) => `{"filename":"same","score":1,"matches":[{"context":${JSON.stringify(f.matches[0].context)}},{"context":"d","deep":${'{"k":'.repeat(12_000)}1${'}'.repeat(12_000)}}]}`).join(',')}]`;
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => { calls += 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(text(calls === 1 ? [A, B] : [B, A])); });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
+    const seen = [];
+    let args = { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 2800 };
+    for (let page = 0; page < 5; page += 1) {
+      const r = await search(reg, args);
+      seen.push(...r.matches.map((f) => f.matches[0].context[0]));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.ok(calls >= 2, 'positive control: the vault answered again, in its other order');
+    assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
+  });
+
+  test('a page that cannot be measured is refused with its reason, never sent with an infinite size', async () => {
+    // Codex, phase-1 review 9: a non-list answer that failed to serialise
+    // where it was measured went out as "Infinity characters, OVER" with
+    // responseChars null, while the wrapper sent it whole.
+    const deep = `{"error":${'{"k":'.repeat(200_000)}1${'}'.repeat(200_000)}}`;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(deep); });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
+    await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000 }), /nested too deeply to be measured/);
   });
 
   test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {
@@ -1371,6 +1429,9 @@ describe('search tool — the values a page states, not only its keys (phase-1 r
     assert.ok(r.truncated, 'positive control: the answer is cut');
     assert.equal(r.matches[0].filename, 'ten.md');
     assert.equal(r.matches[0].matches.length, 10);
+    // In their order (reversed positions passed the count — Codex, phase-1
+    // review 9).
+    assert.deepEqual(r.matches[0].matches, ten.matches);
     assert.equal(Object.hasOwn(r.matches[0], 'matchesOmitted'), false);
   });
 
@@ -1447,7 +1508,10 @@ describe('search tool — the values a page states, not only its keys (phase-1 r
       assert.equal(Object.hasOwn(exact, 'budget'), false, 'exactly at the budget: sent as is');
       // As is means every result (dropping one passed the line above —
       // Codex, phase-1 review 7).
-      assert.deepEqual(exact.matches, uncut.matches);
+      // The whole response, links included (dropping the links of an answer
+      // that fits exactly passed a comparison of its results — Codex,
+      // phase-1 review 9).
+      assert.deepEqual(exact, uncut);
       const under = await search(reg, { vault: 'a', query: 'q', maxResponseChars: size - 1 });
       assert.ok(under.budget, 'one character over the budget: the response says what happened');
       const sent = (await onWire(under)).length;

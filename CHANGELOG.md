@@ -125,17 +125,22 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   It also asked for tests of the fix's own branches, of the budget stated in a cut note, and of
   a one-vault note that names no vault count. It measured socket reds outside the 2 000-vault
   test as well (the 152-vault and 260-vault tests), when runs follow each other within seconds.
+  Codex's ninth review found that the round-7 fix had left a way back to the same defect (below,
+  under Fixed: the stack-overflow marker WAS reachable), a size measurement that could fail and
+  be sent as "Infinity characters" (also under Fixed), and three gaps: array order in the
+  tie-break, the links of an answer that fits exactly (the whole response is now compared), and
+  the order of the positions kept with `maxMatchesPerFile: 0` through the tool.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 145 mutations, every file restored and checked by hash: all 145 behave as declared. Each
+  The bench now holds 151 mutations, every file restored and checked by hash: all 151 behave as declared (two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
   mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 97 budget tests red.
+  whole-text test and 19 of the 99 budget tests red.
 
-### Fixed — two search results that differ only deep inside are no longer confused
+### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
 - **Paging no longer shows one result twice and loses the other.** The paging order breaks ties
   between results of the same score and name by a canonical text of each result
@@ -143,12 +148,24 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   and wrote everything deeper as one marker, so two results that differed only below that depth
   got the same text — and a vault that returned them in another order on the next call made the
   next page repeat one and never show the other (Codex, phase-1 review 7: 70 nested objects,
-  `A` then `A`; reproduced on `main`, so the defect predates this branch). The walk now has no
-  depth cap: a cycle (possible only from a caller that does not parse JSON) is cut where it
-  closes, and a value deeper than the stack allows gets one marker for the whole value, so the
-  function still never throws (not reachable through the tool: the page itself is written by
-  `JSON.stringify`, which overflows first — Fable). Tests pin the case and each of these
-  branches.
+  `A` then `A`; reproduced on `main`, so the defect predates this branch). A first repair removed
+  the cap but kept a recursive walk, whose stack-overflow fallback — one marker for the whole
+  value — confused two results again, reachably: a position 12 000 levels deep is left out of
+  the page by `maxMatchesPerFile: 1` but still entered the tie-break (Codex, phase-1 review 9:
+  `A` then `A` where `main` sent `A` then `B`). The walk is now iterative, on its own stack, so
+  any depth the memory holds is written in full; a cycle (possible only from a caller that does
+  not parse JSON) is cut where it closes and says how many levels up it points, so two different
+  cycles get two texts; a getter that throws makes the text `~unreadable`, and the function
+  never throws. Tests pin each case, through the tool where it is reachable.
+- **A page whose size cannot be measured is refused, not sent with an infinite size.** The
+  measurement serialises each page where the search runs; a page nested deeper than the stack
+  allows THERE fails and counts as infinitely large — right for a page the search was only
+  considering, wrong for the page finally kept: its note said "This response is Infinity
+  characters, OVER the budget" with `responseChars: null`, while the wrapper, serialising from a
+  shallower stack, sent it whole (Codex, phase-1 review 9: 29 143 characters under a 100 000
+  budget; the fallback predates this branch). `search` now refuses such a page with the reason
+  and the way out: narrow the query, or pass `maxResponseChars: 0` to receive the answer without
+  a budget.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
