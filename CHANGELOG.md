@@ -130,15 +130,20 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   be sent as "Infinity characters" (also under Fixed), and three gaps: array order in the
   tie-break, the links of an answer that fits exactly (the whole response is now compared), and
   the order of the positions kept with `maxMatchesPerFile: 0` through the tool.
+  Fable's tenth and last review confirmed two minor defects, both reachable only from a vault
+  answering pathological JSON (below, under Fixed: the depth limit and the refusal's advice), and
+  found nothing else: 0 collisions in 6 000 random values with hostile keys, 0 defects in 2 100
+  single-vault and 480 multi-vault fuzzed scenarios (a fuzz that found 19 and 172 defects on two
+  deliberately broken copies).
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 151 mutations, every file restored and checked by hash: all 151 behave as declared (two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
+  The bench now holds 156 mutations, every file restored and checked by hash: all 156 behave as declared (two met a loopback-socket error on all three tries and were judged on the third run as it stood). Each
   mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 99 budget tests red.
+  whole-text test and 19 of the 100 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -155,17 +160,25 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   `A` then `A` where `main` sent `A` then `B`). The walk is now iterative, on its own stack, so
   any depth the memory holds is written in full; a cycle (possible only from a caller that does
   not parse JSON) is cut where it closes and says how many levels up it points, so two different
-  cycles get two texts; a getter that throws makes the text `~unreadable`, and the function
-  never throws. Tests pin each case, through the tool where it is reachable.
+  cycles get two texts; a getter that throws makes the text `~unreadable`. Its memory grows with
+  depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
+  26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
+  levels — a hundred times deeper than any page that can be written — and refuses the search
+  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Tests pin each
+  case, through the tool where it is reachable.
 - **A page whose size cannot be measured is refused, not sent with an infinite size.** The
   measurement serialises each page where the search runs; a page nested deeper than the stack
   allows THERE fails and counts as infinitely large — right for a page the search was only
   considering, wrong for the page finally kept: its note said "This response is Infinity
   characters, OVER the budget" with `responseChars: null`, while the wrapper, serialising from a
   shallower stack, sent it whole (Codex, phase-1 review 9: 29 143 characters under a 100 000
-  budget; the fallback predates this branch). `search` now refuses such a page with the reason
-  and the way out: narrow the query, or pass `maxResponseChars: 0` to receive the answer without
-  a budget.
+  budget; the fallback predates this branch). `search` now refuses such a page with the reason,
+  the code `ERR_SEARCH_UNMEASURABLE` and the `fileOffset` where the refused page starts, so the
+  files after the deep one stay reachable with a larger offset. It does not suggest
+  `maxResponseChars: 0`: Fable's tenth review found that such a page fails at the wire too in 16
+  of 17 sampled depths. Still open, and older than this branch: in a search over several vaults,
+  one vault answering such a page fails the whole call (the healthy vaults' files are lost); the
+  refusal says to search one vault at a time.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 

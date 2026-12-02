@@ -6,7 +6,7 @@ import {
 } from '../helpers/search-scope.mjs';
 import {
   searchBudgetRefusal, resolveBudgetOptions, cutToBudget, describeBudget, isBudgetable, assemblePage, cappedFile,
-  pagingOrder,
+  pagingOrder, unmeasurableError,
 } from '../helpers/search-budget.mjs';
 
 /** The properties of `search`'s input schema (`additionalProperties: false`). */
@@ -614,14 +614,20 @@ function budgeted(page, opts, build, continueFor, multiVault) {
  * wire) and an overshoot, while the wrapper, serialising from a shallower
  * stack, may still send it whole (Codex, phase-1 review 9: 29 143
  * characters under a 100 000 budget, "Infinity characters, OVER"; the
- * fallback predates this branch). That is refused with a reason instead;
- * `maxResponseChars: 0` (no budget, nothing measured) still sends the answer.
+ * fallback predates this branch). That is refused with a reason instead.
+ * The refusal does not suggest `maxResponseChars: 0`: such a page usually
+ * fails to serialise at the wire too (Fable, phase-1 review 10: 16 of 17
+ * sampled depths). It says where the refused page started, so the files after
+ * the deep one stay reachable with a larger `fileOffset`.
  */
 export async function search(registry, args = {}) {
   const result = await searchMeasured(registry, args);
   const stated = result && typeof result === 'object' && result.budget ? result.budget.responseChars : undefined;
   if (stated !== undefined && !Number.isFinite(stated)) {
-    throw new Error('search: this answer is nested too deeply to be measured, so its size against maxResponseChars cannot be stated. Narrow the query, or pass maxResponseChars: 0 to receive it without a budget.');
+    const from = Number.isInteger(args?.fileOffset) ? args.fileOffset : 0;
+    const err = unmeasurableError(`this answer is nested too deeply to be measured, so its size against maxResponseChars cannot be stated (the refused page starts at fileOffset ${from})`);
+    err.fileOffset = from;
+    throw err;
   }
   return result;
 }

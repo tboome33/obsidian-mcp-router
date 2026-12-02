@@ -22,6 +22,7 @@ import {
   resolveBudgetOptions,
   fileCost,
   canonicalText,
+  CANONICAL_MAX_DEPTH,
   DEFAULT_MAX_RESPONSE_CHARS,
   DEFAULT_MAX_MATCHES_PER_FILE,
   OVER_REASONS,
@@ -1172,6 +1173,30 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     servers.push(server);
     const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
     await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000 }), /nested too deeply to be measured/);
+    // Fable, phase-1 review 10: the refusal advised maxResponseChars: 0, which
+    // failed at the wire in 16 of 17 sampled depths, and gave no way past the
+    // deep file. It is coded and says where the refused page starts.
+    await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 2 }), (err) => {
+      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.equal(err.fileOffset, 2);
+      assert.match(err.message, /starts at fileOffset 2/);
+      assert.match(err.message, /raise fileOffset/);
+      assert.doesNotMatch(err.message, /maxResponseChars: 0/);
+      return true;
+    });
+  });
+
+  test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {
+    // Fable, phase-1 review 10: the walk's memory grew with depth, and 26
+    // million levels of valid JSON aborted the process (heap exhausted, no
+    // catch sees it). Past CANONICAL_MAX_DEPTH the walk stops and refuses.
+    const nest = (n, leaf) => { let v = leaf; for (let i = 0; i < n; i += 1) v = [v]; return v; };
+    assert.notEqual(canonicalText(nest(CANONICAL_MAX_DEPTH - 1, 1)), canonicalText(nest(CANONICAL_MAX_DEPTH - 1, 2)), 'at the limit, still written in full');
+    assert.throws(() => canonicalText(nest(CANONICAL_MAX_DEPTH + 1, 1)), (err) => {
+      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
+      assert.match(err.message, /more than 1000000 levels deep/);
+      return true;
+    });
   });
 
   test('review 7: the fallback is compared as sent (one file at 1 582 beats another at 1 599)', async () => {

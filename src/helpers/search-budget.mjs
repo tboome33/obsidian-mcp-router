@@ -83,7 +83,8 @@ export function pagingOrder(matches) {
 /**
  * A text that depends only on a JSON value's VALUES: object keys sorted (by
  * `cmp`), arrays in order, a value JSON cannot write (undefined, a function)
- * written as a fixed marker. Never coerces, never throws.
+ * written as a fixed marker. Never coerces; throws only past
+ * `CANONICAL_MAX_DEPTH` (a coded refusal, see below).
  *
  * No depth limit at all. A cap at 64 levels wrote every deeper value as one
  * marker, so two entries differing only below it got the same text and a
@@ -120,6 +121,7 @@ export function canonicalText(value) {
     if (t !== 'object') { parts.push('~'); return; }
     const at = onPath.get(v);
     if (at !== undefined) { parts.push(`~cycle${stack.length - at}`); return; }
+    if (stack.length >= CANONICAL_MAX_DEPTH) throw TOO_DEEP;
     onPath.set(v, stack.length);
     if (Array.isArray(v)) {
       parts.push('[');
@@ -158,9 +160,33 @@ export function canonicalText(value) {
       }
     }
     return parts.join('');
-  } catch {
+  } catch (e) {
+    if (e === TOO_DEEP) throw unmeasurableError(`a search result nested more than ${CANONICAL_MAX_DEPTH} levels deep cannot be ordered for paging`);
     return '~unreadable';
   }
+}
+
+/**
+ * The deepest value `canonicalText` walks. The iterative walk's memory grows
+ * with depth, and a heap exhaustion is a fatal abort no `catch` sees: a
+ * vault answering ~100 MB of valid JSON nested 26 million levels deep killed
+ * the router in the tie-break (Fable, phase-1 review 10). A million levels is
+ * a hundred times deeper than any page that can be written (serialising
+ * gives up near ten thousand) and far past the 12 000-level position of
+ * review 9; past it the search is refused with a reason — never a shared
+ * marker, which would confuse two entries again.
+ */
+export const CANONICAL_MAX_DEPTH = 1_000_000;
+const TOO_DEEP = Symbol('too deep');
+
+/**
+ * The refusal for an answer this router cannot measure or order. Coded like
+ * the other search refusals, so a caller can tell it from a vault failure.
+ */
+export function unmeasurableError(what) {
+  const err = new Error(`search: ${what}. Narrow the query; with one vault, raise fileOffset past the file that holds it; across several vaults, search them one at a time.`);
+  err.code = 'ERR_SEARCH_UNMEASURABLE';
+  return err;
 }
 
 /**
