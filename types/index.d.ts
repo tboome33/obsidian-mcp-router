@@ -1,5 +1,7 @@
 /** Write tier of a secondary, as the router's set_secondary_vault_mode names it. */
 export type SecondaryMode = 'locked' | 'soft' | 'writable'
+/** The workspace's search scope (router v0.124.0+): may an agent search vaults outside the binding? */
+export type SearchScope = 'auto' | 'ask' | 'never'
 
 /** The panel tabs. */
 export type Tab = 'tous' | 'locaux' | 'distants'
@@ -90,6 +92,8 @@ export type Snapshot = {
   primary: VaultRow | null
   /** The primary's own write tier, when the router keeps one (v0.117.0+). */
   primaryMode?: SecondaryMode
+  /** May an agent search vaults outside the binding? (router v0.124.0+, set_search_scope_mode) */
+  searchScope?: SearchScope
   /** The binding restricts the session to the primary. */
   isLocked: boolean
   /** The wiki's auto-enrichment mode in force (list_vaults.autoEnrichMode). */
@@ -103,7 +107,7 @@ export type Snapshot = {
   secondaries: Secondary[]
   available: VaultRow[]
   /** Unbound only: the vaults this session reaches WITHOUT a binding
-   * (list_vaults.openVaults, router v0.124.0+), callable by name only, never a
+   * (list_vaults.openVaults, router v0.126.0+), callable by name only, never a
    * default. Empty when bound, or from an older router. */
   openReach?: string[]
   /** Unbound only: the default the HOST named (list_vaults.defaultVault with no

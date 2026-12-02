@@ -42,6 +42,7 @@ import {
   bindingIncoherences,
   describeBindingRepair,
   BINDING_REPAIR_REQUIRED_CODE,
+  NEVER_MEMBERSHIP_CODE,
   registryIncoherences,
   registryFactsFor,
   unresolvedSecondaryFacts,
@@ -230,7 +231,8 @@ export async function lockVault(registry, args = {}) {
     try {
       bindingRecorded = recordLockInBinding(registry, cwd, vault);
     } catch (err) {
-      if (err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE) throw err;
+      if (err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
+        && err?.code !== NEVER_MEMBERSHIP_CODE) throw err;
       // The preflight promised "no half-state", and the stale path keeps that
       // promise by hand: the in-memory lock applied above is taken back, so a
       // refused persist:true does not degrade into a volatile lock the user
@@ -812,7 +814,10 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
     // take — is `null`, "the config could not be written, fix it and retry";
     // sending the user to fix permissions on a file that refused on purpose
     // would be the wrong sentence. The code on the error is the difference.
-    if (err?.code === PROMOTION_REFUSED_CODE || err?.code === BINDING_REPAIR_REQUIRED_CODE) throw err;
+    // A "never" search scope refusing a new primary is refused on purpose
+    // too: same path, the rollback above runs (Codex, review round 12).
+    if (err?.code === PROMOTION_REFUSED_CODE || err?.code === BINDING_REPAIR_REQUIRED_CODE
+      || err?.code === NEVER_MEMBERSHIP_CODE) throw err;
     return null;
   }
 }

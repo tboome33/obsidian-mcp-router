@@ -45,6 +45,8 @@
  * est servi hors loopback et hors maille WireGuard.
  */
 
+import { isReservedSearchSelector } from './search-scope.mjs';
+
 /** Marque-place émis à la place d'une clé. Jamais une vraie valeur. */
 export const API_KEY_PLACEHOLDER = '<apiKey>';
 
@@ -125,6 +127,9 @@ export function envKeyForVault(name) {
 export function buildRemoteVaultEntry(v) {
   const name = String(v?.name ?? '').trim();
   if (!name) throw new Error('buildRemoteVaultEntry: `name` requis');
+  if (isReservedSearchSelector(name)) {
+    throw new Error(`buildRemoteVaultEntry: le nom "${name}" est réservé (sélecteur multi-vault de search et search_smart)`);
+  }
   if (!Number.isInteger(v?.port) || v.port < 1 || v.port > 65535) {
     throw new Error(`buildRemoteVaultEntry: port invalide pour "${name}"`);
   }
@@ -255,11 +260,11 @@ export function buildRemoteConfig({ vaults, host, defaultVault } = {}) {
     if (!seen.has(defaultVault)) {
       throw new Error(`buildRemoteConfig: defaultVault "${defaultVault}" n'est pas dans la sélection.`);
     }
-    // PAS dans le fichier : depuis la v0.124.0, la clé `defaultVault` de
+    // PAS dans le fichier : depuis la v0.126.0, la clé `defaultVault` de
     // config.json ne choisit plus rien (le routeur la signale comme obsolète).
     // Le défaut d'un routeur sans workspace se nomme côté HÔTE.
     warnings.push(
-      `defaultVault "${defaultVault}" n'est pas écrit dans la config : depuis la v0.124.0 le routeur ne lit plus `
+      `defaultVault "${defaultVault}" n'est pas écrit dans la config : depuis la v0.126.0 le routeur ne lit plus `
       + `cette clé. Pour un défaut, déclarez OBSIDIAN_ROUTER_DEFAULT_VAULT=${defaultVault} dans l'environnement `
       + 'du serveur (déclaration MCP, MCPHub, systemd, conteneur).',
     );

@@ -100,6 +100,20 @@ function walk(node, pathSet, depth) {
 }
 
 /**
+ * The vault paths `collectClickToOpenLinks` would link in `payload`, without
+ * building any URL — so a caller that already holds a link map can keep only
+ * the entries of what it still shows (search's size budget).
+ *
+ * @param {*} payload
+ * @returns {Set<string>}
+ */
+export function vaultPathsIn(payload) {
+  const pathSet = new Set();
+  walk(payload, pathSet, 0);
+  return pathSet;
+}
+
+/**
  * Collect every vault path in the given response payload and produce the
  * `{ clickToOpenLinks }` spread-ready object.
  *

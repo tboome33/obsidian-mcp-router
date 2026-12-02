@@ -10,13 +10,13 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
-## [0.124.0] — 2026-11-20 — no implicit default vault: an unbound session names its vault, or is told to
+## [0.126.0] — 2026-12-02 — no implicit default vault: an unbound session names its vault, or is told to
 
 Asked by Roland after an unbound session in his home directory — `vaultReach: "declared"`, eleven
 `openVaults`, a `config.json` `defaultVault` naming a disabled vault — got DEDIBOX as its default
-(origin `"first-healthy"`) although nobody had asked for a vault there. Numbered 0.124.0: written as
-0.121.0, then 0.122.0, it lands after 0.123.0 (worktree binding inheritance), and `claude/vault-panel-surface`
-still holds 0.121.0.
+(origin `"first-healthy"`) although nobody had asked for a vault there. Numbered 0.126.0: written as
+0.121.0, then 0.122.0 and 0.124.0, it lands after 0.125.1, and `claude/vault-panel-surface` still
+holds 0.121.0.
 
 ### What changes
 
@@ -81,6 +81,1030 @@ still holds 0.121.0.
 - Reviewed with Codex (`codex review --uncommitted`): four P2s, all fixed with tests — the panel hid
   a host default behind "no default", hid the default status when `openVaults` was empty, and
   ignored a session lock; the link linter still took a host `VAULT_PATH` pointing elsewhere.
+
+## [0.125.1] — 2026-12-02 — on Windows with some Node versions, `createOnly` no longer mistakes an image already there for a conflict
+
+### `createOnly` — the same file was never recognised on Windows with Node 22.12–22.16, late 23.x and 24.0–24.1
+
+Found by a reviewer on 2026-12-01: three tests failed locally with Node 22.14.0 and 23.11.1 and
+passed with Node 24.13.0 and in CI. Nothing was ever overwritten; the defect made the asset tools
+refuse or duplicate what they should have recognised.
+
+- **The cause, measured** (Windows 11 build 26300, NTFS). To decide that a file already in the
+  output directory is the one it just looked at, the router compares the file's identity read by
+  PATH with its identity read from the open DESCRIPTOR: volume number (`dev`) and file number
+  (`ino`). With Node 22.14.0 (libuv 1.49.2) and Node 23.11.1 (libuv 1.50.0), the read by path
+  answers `dev` 0 and the read by descriptor answers the volume's number, for the same file. Node
+  24.13.0 (libuv 1.51.0) answers the same number both ways. So on the first two, the same file
+  never compared equal.
+- **Which Node versions.** Those that bundle libuv 1.49.x or 1.50.x: 22.12 to 22.16, the 23 line
+  from 23.3 at the latest, and 24.0 to 24.1 (read from the libuv version header in Node's sources
+  at each tag). Node 20.19.0 (libuv 1.46) and Node 22.17.0 / 24.2.0 and later (libuv 1.51.0) are
+  not affected, which is why CI was green. Only Windows 11 build 26300 was measured.
+- **What a user saw, with `createOnly` only.**
+  - `download_page_assets`: an image already present with the same bytes under its content-hash
+    name was reported in `skipped` with reason `name-taken` instead of `alreadyPresent`. It was
+    then missing from `urlMap`, so the page kept its remote link.
+  - `pptx_extract_assets`: a re-run into its own output did not recognise its images, wrote a
+    second copy under the content-hash name, and counted files already there against the write
+    caps.
+  - The fallback used when a filesystem refuses hard links refused the file it had just created,
+    and left an empty file under the name.
+- **The repair** (`src/helpers/pinned-output-dir.mjs`). The comparison is not relaxed. The file
+  number is always compared. Only when, on Windows, the read by path gave no volume number (0),
+  the opened file must be on the output directory's volume, and that number is read from the
+  handle the pin already holds on the directory. A file on another volume that carries the same
+  file number is still refused, and a path that names a different, non-zero volume is still a
+  mismatch. No minimum Node version is raised: `>=20.19.0` stands.
+
+### Tests
+
+- 7 new tests in `tests/pinned-output-dir.test.mjs` put the "no volume number" answer in place on
+  every Node version, so CI witnesses the repair although its runtimes are healthy. Without the
+  repair, 6 of them fail on Node 24.13.0.
+- Each rule of the comparison was broken once, on a private copy, on Node 22.14.0 and 24.13.0:
+  repair removed (6 red on 24.13.0, 13 on 22.14.0), "no volume number" accepted without comparing
+  the volume (1 red), any volume mismatch completed from the directory (1 red), file number no
+  longer compared (2 red). Each went red where announced and nowhere else.
+- On Node 22.14.0, 23.11.1 and 24.13.0 alike after the repair: `tests/asset-downloader.test.mjs`
+  84/84, `tests/pptx-assets.test.mjs` 84/85 (1 skipped), `tests/pinned-output-dir.test.mjs` and
+  `tests/pin-provision-target.test.mjs` 61/65 (4 skipped). Before, on the first two versions:
+  83/84, 82/85 and 48/58.
+
+## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
+
+### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)
+
+Asked by Roland on 2026-11-22, after a study of `rtk-ai/rtk` proposed lighter tool responses
+(vault page `rtk-roadmap`). Its review asked for measurements before any change, so this lot only
+measures and guards; nothing the router sends has changed.
+
+- **`scripts/measure-tool-responses.mjs`** reads the Claude Code transcripts on this machine and
+  reports, per router tool: calls, UTF-8 bytes received by the model (total, median, p95, max), how
+  many results were too large to show and were diverted to a file (and their real size, read back
+  from that file when it still exists), and what compact JSON would weigh. `--since`, `--project`,
+  `--match`, `--json`. **It prints numbers only, never content**, and it says so when part of the
+  store could not be read. Sizes are bytes, not tokens: no tokenizer for the target model is
+  available offline. Only Claude Code sessions are covered; claude.ai through MCPHub and other
+  hosts keep their own records.
+- **The logic lives in `src/helpers/tool-response-stats.mjs`**, pure functions with no filesystem
+  access; a resumed session's copied lines are counted once (de-duplication by tool-use id).
+- **`tests/wire-fidelity.test.mjs`** pins the property the next phase must keep: what the model
+  decodes from a response equals what the sanitiser produced — carriage returns, final newlines,
+  quotes, backslashes, astral characters included — plus a positive control that the sanitiser
+  leaves those note bodies untouched. Compact serialisation keeps it green; dropping a carriage
+  return or a final newline turns it red.
+- **First run, 2026-11-22**, over the 1 481 transcripts on Roland's machine (1 481/1 481 read):
+  12 749 router calls, 46 325 111 bytes received. `get_file` alone is 64.0 % of those bytes,
+  `search` 12.4 %, `list_vaults` 8.5 %. 522/12 749 results were too large to show (280 `get_file`,
+  229 `search` — 31 % of all searches). Compact JSON would remove 6.5 % of the JSON bytes shown
+  (2 877 748/44 029 770), not the 39 % one search response suggested: `get_file` is one long
+  string, which indentation barely touches.
+- Both new test files were mutation-checked: 9/9 declared mutations turned the declared tests red
+  (or, for the compact-JSON mutation, kept them green), each file restored and checked by hash.
+
+### Tests — `npm test` goes through a runner; the file list moves to `tests/test-files.txt`
+
+- **Fixed — `npm test` was about to break on Windows.** The `test` script listed every test file
+  inline, and npm runs scripts through cmd.exe on Windows, which refuses a command line longer
+  than 8191 characters. The line had reached 8095 characters; the next branch that added two
+  test files failed with "La ligne de commande est trop longue". `npm test` now runs
+  `tests/_run-all.mjs`, which reads the list from `tests/test-files.txt` (one path per line,
+  same order) and starts `node --test` with an argument array, so only the 32767-character
+  CreateProcess limit applies. Arguments after `npm test --` are passed to node. The runner
+  sits in `tests/`, which does not ship, and passes the suite the whole environment, as npm did.
+- **Adding a test file** now means adding one line to `tests/test-files.txt`. The two guards that
+  catch an unlisted ("dark") test file read that list through the runner's own parser.
+- **Test.** New `tests/run-tests.test.mjs`: the list parser (order, blank lines, comments, CR),
+  no duplicate entry, and `npm test` pointing at the runner.
+
+### Vault panel — the pane no longer stays locked after the plugin updates itself
+
+- **Fixed — every action refused until the session ended.** The pane marks itself busy while an
+  action runs, and that mark is kept in the session's state. "Update the plugin", run from the
+  pane, replaces the plugin, and Claude Code reloads the panel's module while that update is
+  still awaited: the line that clears the mark never ran, so the mark stayed and the pane
+  refused every action for the rest of the session (reported on v0.124.0, 2026-12-01). A start
+  of the panel now clears the mark and the update's "running" flag, and work an earlier start
+  left running no longer clears a mark it does not hold (`hooks/vault-panel/register.tsx`).
+- **Test.** One new test in `tests/vault-panel.test.tsx`: an update that never answers leaves
+  the mark (control: a click is not sent), a second start removes it and the next click is
+  sent. 159/159 with `claude plugin test .`; on a private copy with the clearing line removed,
+  that test fails and the 158 others pass.
+- **Limits.** The cause was read in the code, not observed in the stuck session, whose engine
+  state could not be inspected. The test replays the case with a second start in the same
+  module; the real replacement of the module by an update is not reproduced in the test runner.
+
+### Defuddle — the library made requests our fetch guard never saw; the skill now uses it for real
+
+Found on 2026-11-29 while comparing the `defuddle` skill with the one Obsidian publishes.
+
+- **Fixed — outbound requests around the guarded fetcher.** `defuddle/node` defaults `useAsync` to
+  true: site-specific extractors then call the global `fetch` themselves — some before the article
+  is extracted from the page's HTML (YouTube), the others when it yields no content.
+  `src/helpers/defuddle-extract.mjs` called the library with no options, so
+  `download_page_assets` (which runs it by default) could trigger requests that bypass
+  `safe-fetch-html.mjs` — no pinned IP, no size cap, no timeout of ours — and tell another server
+  (the site itself, or an outside service such as api.fxtwitter.com) which page was being read. Measured with a recording stub on an empty page, over an x.com, a
+  reddit.com and a youtube.com URL: 10 requests on defuddle 0.19.5, 8 on 0.18.1 (hosts:
+  api.fxtwitter.com, publish.twitter.com, old.reddit.com, www.reddit.com, www.youtube.com); 0 on
+  both once every call passes `useAsync: false`, which is now the case.
+- **Behaviour change — what that switch gives up.** Content those extra requests supplied is no
+  longer fetched: on x.com the text and media that only the API answer holds, on reddit.com the
+  alternate page and its comments, on youtube.com the transcript (as the reviewer read it in the
+  library; only the x.com case below was run). What is in the fetched HTML is still extracted. On an x.com article whose images exist only in the API answer,
+  `download_page_assets` now finds none (a review run with a mocked API answer: 1 eligible cover
+  before, 0 after). Ordinary article pages are unaffected. Whether anyone relied on it is unknown.
+- **Fixed — the library's log lines could reach stdout**, which is the MCP channel: when its
+  Markdown conversion fails it prints the first 1000 characters of the article HTML with `console.log`. It
+  also prints page text with `console.error` (a malformed JSON-LD block, for one). While a library
+  call is in flight, nine `console` methods (`log`, `info`, `debug`, `dir`, `dirxml`, `table`,
+  `warn`, `error`, `trace`) are wrapped: a call made in the library call's own async context,
+  while that call is still open, is dropped; any other goes through to the function the wrapper
+  replaced (or, when that was one of our own wrappers, to the one that wrapper goes through to).
+  A console method that cannot be wrapped (frozen console, read-only property, a setter that
+  ignores the write) makes the extraction answer `extractor-error`: the library is not run with a
+  method left unguarded. A call that dropped something says how many console calls, best effort, through
+  whatever `console.error` is at that moment. Scope: calls made through the global `console` in
+  that context, until the helper's own continuation of the call runs.
+  Not covered: a direct `process.stdout.write`, a reference to a console method captured
+  beforehand, and a logger other code installs during the call. Two limits remain, one in each
+  direction. Host code that runs in that context before the call is closed — synchronously inside
+  the library call (a `diagnostics_channel` subscriber fired by a module load), or as a reaction
+  attached to the library's own promise — has its console output dropped too, and counted with the
+  library's. And work the library would detach and run after the call settled is no longer
+  dropped (none was observed on either version). The first two "not covered" cases were not seen on the
+  inputs tried (0.18.1 and 0.19.5, networking off); that is not a proof, and a full guarantee
+  would take a separate process.
+- **New — `extract_page_metadata({ includeMarkdown: true })`.** The same call also returns the main
+  article as Markdown, extracted by the Defuddle library from the HTML already fetched: no model,
+  no second request. `markdownStatus` is `extracted` or `unavailable`; when unavailable `markdown`
+  is `null` and `markdownUnavailableReason` names the cause (`no-article-found`,
+  `library-unavailable`, `extractor-error`, `empty-input`, `input-too-large`). Without the flag the
+  payload is unchanged, key for key. No tool was added.
+- **Repaired after an adversarial review (Codex), before any commit.** The first version of that
+  option (a) reported `extracted` and returned HTML when the library's conversion failed — it
+  answers with a sentence and the original HTML instead of throwing; (b) gave the extractor the URL
+  the caller typed rather than the post-redirect one, so relative links resolved against a
+  short-link host and a youtube.com URL in front of an ordinary article replaced it with a video
+  embed; (c) could report `extracted` with a body that is empty once sanitised for the wire;
+  (d) parsed pasted HTML of any size. Each of the four has a repair and a test.
+- **Repaired again after a second review of those repairs** (4 of its 17 claims held). (a) The
+  failed-conversion check matched the library's sentence as a prefix, so a real article that
+  begins with that sentence was thrown away as `extractor-error`; it now compares the text after
+  the header with what the same input extracts to in HTML mode — at the cost of a second
+  extraction on a header match (since the third round, only when the library's own error line was
+  not seen; that comparison was itself incomplete: third round, below). (b) The stdout guard restored `console.log` over a logger somebody else had installed
+  meanwhile, and moved page text to stderr; see the entry above for what it does now. (c) The
+  integration tests skipped whenever the library failed to load, so a broken install read as
+  green (changed again in the third round, below). (d) The size ceiling is
+  the UTF-8 size of the decoded text, not the fetcher's wire-byte cap: a 5 MiB body that is not
+  valid UTF-8 can weigh three times as much once decoded, and is then refused. It guards the
+  article extraction only — metadata and MathML conversion run before it, and
+  `download_page_assets` has no ceiling on pasted HTML.
+- **Repaired a third time after a third review** (4 of its 16 claims held, 6 blocking defects).
+  (a) The comparison in (a) above was wrong on any page with a `<wbr>` inside an attribute: the
+  converter removes `<wbr>` before converting, so what it returns on failure is not the HTML-mode
+  text, and the failure came back as `extracted` — HTML handed out as Markdown, on both versions.
+  The check now accepts either of two signals after the header: the library's own conversion error
+  seen on the console during that call, or the comparison with `<wbr>` removed the way the
+  converter does it. A test forces the real converter to throw on such a page. (b) The console
+  guard replaced methods unconditionally: other code that saved `console.log` during a call and
+  restored it afterwards put a dead method back for good, and diagnostics from concurrent code
+  were dropped too. The wrappers now drop only what is logged in the library call's own async
+  context (limits in the entry above), and forward everything else. `console.error` was not covered, so page text reached stderr; it is
+  now. (c) The tests still skipped with a working library installed in a parent directory (8 of
+  20). They no longer skip at all: the library is a direct dependency, and failing to load it
+  fails the test.
+- **And a fourth time** (4 of 14 claims held, 8 blocking; the conversion check held). The console
+  guard (a) kept dropping the output of work a finished call had left behind, for as long as
+  another call was running — a store is now switched off when its call settles; (b) added a layer
+  each time other code put one of our wrappers back after a call (depths 1, 2, 3, 4, 5 measured) —
+  a wrapper put back on its own method was then recognised and not wrapped again (replaced in the
+  sixth round, below); (c) lost the count of a nested call, and let
+  a logger that throws turn a successful extraction into `extractor-error` — the count is written
+  outside every call context and cannot fail the extraction. Two mutations survived the tests
+  (any `console.error` taken for the conversion error; `table` removed from the list): both now
+  have a test, and the "begins with the header" fixture, which did not begin with it, does.
+- **And a fifth time** (5 of 13 claims held, 5 blocking). (a) The wrapper recognition added in the
+  fourth round ignored WHICH method a wrapper was built for: a saved `log` wrapper that other code
+  installed as `console.error` was left in place, the library's conversion error was classified as
+  a log line, and a failed conversion came back as `extracted`. A wrapper was then recognised only on
+  its own method (replaced in the sixth round). (b) An async logger that rejects on the count line
+  left an unhandled rejection, which ends the process (exit 1 measured); the rejection of a
+  returned promise is now consumed (widened in the sixth round). (c) The count line said
+  "made by the library" although host calls can be counted too; it says "made during extraction".
+  (d) Three mutations survived (store switched off on success only; recognition limited to `log`;
+  the test teardown removed) and two tests passed with no guard at all: each now has a test or a
+  control. The `get_file` and `write_file` descriptions the client sees still promised refusal of
+  any change "in between" and tied atomicity to a plugin version: they now say what is compared,
+  when, and that the result's `mode` names the path.
+- **And a sixth time**, on the two code repairs of the fifth round only (6 of 11 claims held, 3
+  blocking). (a) Wrappers were installed by the first call in flight only: when other code changed
+  `console.error` while one extraction was running, a second extraction that started afterwards
+  missed the conversion error and returned a failed conversion as `extracted`. (b) A wrapper moved
+  from one method to the other and back added a layer each time (1000 moves, depth 1000 measured).
+  Both came from the "already ours, leave it" shortcut, which is removed: every call now wraps
+  every method, a wrapper built over one of ours forwards to what that one forwards to (depth 1
+  after 1000 moves), and the layers come off newest first when the last call in flight ends.
+  (c) The rejection handling read `then` twice and ignored what it returned: a `then` that hands
+  back a rejected promise, or that can be read once, still ended the process. `then` was then read
+  once and a native promise it returns observed too (widened again in the seventh round, below).
+  Also still true: a logger installed over ours DURING a call takes that call's
+  conversion-error line with the rest, leaving the comparison alone to detect the failure. (d) Two
+  mutations survived (thenable check narrowed to native promises; one method left unrestored,
+  hidden by the test cleanup): each now has a test.
+- **And a seventh time**, by a second reviewer (Claude Fable 5.2), on the sixth round's rewrite
+  (5 of 11 claims held, 7 defects, 1 blocking). (a) Blocking: the rejection handling passed
+  `undefined` as the success handler, so a thenable that calls it later — safe under `await` —
+  threw outside any try and ended the process (exit 1 measured), by this helper's own doing.
+  `then` was then called by hand with two real functions and what it returned was observed too
+  (replaced in the eighth round, below: that reached further than `await` and broke other values).
+  (b) A console method that cannot be assigned left the guard's records behind
+  (40 entries after five calls on a read-only `console.error`, 7 of 9 methods wrapped for good),
+  and a setter that ignores the write let page text reach the host logger while a failed
+  conversion came back `extracted`. Installation now happens inside the guarded block, checks
+  that each wrapper is in place, and refuses the extraction otherwise; a method made read-only
+  DURING a call cannot be put back and no longer fails an extraction that succeeded. (c) Written
+  limit: one of our wrappers that other code MOVES to another method during a call stays there
+  after the call and goes through to the old method. (d) Five comment sentences described earlier
+  behaviour; corrected. (e) Three mutations survived (records not cleared; restore to the wrong
+  function; function-typed thenables skipped): each now has a test.
+- **And an eighth time**, same reviewer, on the seventh round's repairs (6 of 11 claims held, 8
+  defects, 2 blocking — both seeded by those repairs). (a) Blocking: the rejection handling called
+  the `then` of whatever a logger's `then` RETURNED. `await` never does: it ran code that made a
+  rejection which did not exist (exit 1 measured) and spun the event loop on a returned value
+  that resolves to itself. (b) Blocking: it trusted `instanceof Promise`, which also matches a Proxy
+  that binds methods and an object inheriting from `Promise.prototype`; the built-in `then`
+  refuses both, and two loggers that `await` handles ended the process (exit 1 measured, exit 0
+  under `await`). Rounds six to eight each widened this code by hand and each broke something, so
+  it is now ONE operation: the value goes to the language's own resolution, as `await` begins,
+  with the outcome discarded. The contract is stated that way — a value that survives `await`
+  inside a try/catch survives here, and its `then` is read and called as `await` does (a lazy
+  thenable runs). NOT covered, each measured NOT to survive a plain `await` either (exit 1, five
+  shapes of five): a rejected promise behind a plain Proxy, one carried by a subclass whose own
+  `then` throws, and one a `then` hands back as its return value — native, from another realm, or
+  a thenable. The last three were handled by the seventh round's code and no longer are; that is
+  the price of the single rule. (c) A setter that stores the wrapper and then throws left it on
+  the method: on a refusal the previous function is now assigned back. (d) Written limits: while
+  a method cannot be wrapped — a console frozen for good, or a method made read-only during an
+  earlier call — EVERY extraction answers `extractor-error`; and an accessor that answers
+  differently from one read to the next can pass the check (reproduced: page text reached the
+  host logger). (e) Nine comment sentences corrected. (f) One mutation survived (the restore loop
+  stopping at the first method it cannot put back): it now has a test, and the thenable test puts
+  each shape through a real `await` first, as its control.
+- **And a ninth time**, same reviewer, on the eighth round's repairs (7 of 12 claims held or
+  mostly held, 1 blocking defect — seeded by that repair). (a) Blocking: the "one operation" of
+  the eighth round was still an imitation of `await`, and it differed from it: `Promise.resolve`
+  followed by the built-in `then` reads `constructor` a second time and `Symbol.species` once.
+  A rejected promise whose `constructor` answers differently on the second read ended the
+  process (exit 1 measured, exit 0 under `await`; 17 of 22 shapes identical). The sentence of
+  the eighth round above — "its `then` is read and called as `await` does" — was therefore
+  false. The value is now AWAITED, literally, in a try/catch inside an async function nobody
+  waits for: 21 of 22 shapes identical, the last one being an artefact of the control (a
+  top-level `await` on a value that never settles). The "not covered" list is unchanged.
+  (b) Written limits, each reproduced and none closed: an accessor that does not hand back what
+  it stores fails the wrap check on every call and is written twice per refused call (one such
+  getter recursed after a single refusal); a host that puts back something built AROUND our
+  wrapper (`console.log.bind(console)`) adds a frame of its own per call, so "depth one" holds
+  for our wrappers only; console methods that raise a warning through `process.emitWarning`
+  (`timeEnd`, `timeLog`, `countReset` on an unknown label, `time` on a duplicate one) put their
+  label on stderr from inside a library call — the library's 0.18.1 code calls none of them.
+  (c) Eleven mutations survived: the second extraction, made to compare, could run unguarded;
+  the conversion-error signal could be taken from any console method or any argument; the header
+  could be matched anywhere and the comparison by prefix; the check could run in HTML mode; a
+  wrapper could forward without the receiver or without the return value; the put-back on a
+  refusal could restore the wrong function. Three new tests and two widened ones cover them.
+  (d) Thirteen comment sentences corrected, among them the helper's docstring, which did not
+  document `markdown` or `fallbackReason`, and a host missing from the list of sites the library
+  called (`www.reddit.com`, measured).
+- **And a tenth time**, same reviewer, on the ninth round's repairs. No repair was broken in
+  behaviour (4 of 12 claims held, 6 mostly held, 2 broken — one a comment, one test coverage).
+  (a) The "not covered" list of the literal `await` named three makes of value and was
+  incomplete: seven more shapes end the process, under a plain `await` as well. It is now a
+  rule — any rejection or throw the value's own code makes and does not route to the two
+  handlers `await` passes — with examples (too wide: narrowed in the twelfth round, below).
+  (b) Of the reviewer's 28 new mutations, 7 were
+  killed; of the 21 survivors, 19 were gaps, 1 changed only the options of the second pass and
+  1 is equivalent code. The gaps: a wrapper forwarding only its first argument, or the
+  arguments as text; the conversion-error signal matched by prefix, without regard to case, or
+  on `console.warn`; the header matched after leading white space; the comparison made by
+  suffix, by containment or after trimming; `<wbr>` matched in one spelling only; the second
+  extraction run without the page URL; the extraction waiting for the count line's logger; the
+  put-back made only when the setter threw; a method holding no function being wrapped; and
+  three wider versions of the worktree skip below, which had no test at all. Two new tests in
+  this file, one in `tests/session-folder-collision.test.mjs`, and five widened ones cover
+  them: 27/28 killed on defuddle 0.18.1 and on 0.19.5, each by the declared test only, the
+  28th being the equivalent one. (c) Written limits, reproduced and not closed: a library call
+  that never settles keeps nine more recorded layers per later call (9009 after 1000 calls; per library pass,
+  as the eleventh round below makes precise),
+  and a console setter that starts an extraction while layers are being taken off can leave
+  wrappers on three methods; both pass through. `extractMainContent` rejects, instead of
+  answering with a reason, when `opts` is `null`. (d) Three comment sentences corrected: the
+  library logs the first 1000 characters of the article HTML, not of the page;
+  `process.stderr.write` is not covered either; the synchronous part of `await` does delay the
+  extraction (400 ms measured with a slow getter). (e) The "eleven mutations" of the ninth
+  round are followed by nine descriptions; that round's report is not on disk and the figure
+  could not be recounted. (f) Not a code defect: this checkout had defuddle 0.18.1 installed
+  while the lockfile pins 0.19.5, which is why every figure here is given for both.
+- **And an eleventh time**, by Codex again, on the tenth round's repairs — comments and tests
+  only, which is where every defect was (6 of 14 claims held, 4 mostly held, 4 broken; no
+  executable line of the helper had changed, and none changes here). (a) Three sentences
+  written in the tenth round were wrong. The new "not covered" examples listed a rejected
+  promise carrying an own `then` that is not callable, throws or ignores its handlers: `await`
+  does not consult the `then` of a native promise of this realm, so 3 of 3 survive, here and
+  under a plain `await`; they are removed from the examples and named as survivors. "Nine more
+  layers per call" is per library pass and per method holding a function: 18 for a Markdown
+  extraction that compares, 8 on a console with one method removed. The re-entrant setter
+  leaves wrappers on the methods the restore loop had NOT reached yet, not on those already
+  handled. And the ways `extractMainContent` can reject are stated as a rule (whatever throws
+  before the `try`: reading `opts`, trimming the input) instead of two cases. (b) Five test
+  weaknesses, each reproduced, each now killed by a mutation (33/34 on both library versions,
+  the 34th being the equivalent one; the older run still 36/36): the leading-white-space case
+  passed with a fixture that had no header at all, and with a helper that trimmed every
+  article; the second pass's options were compared through a copy, which dropped inherited
+  properties — and the strict comparison let a foreign prototype through on Node v24.13.0, so
+  the prototype is asserted outright; the "holds no function" test only read the method (a
+  helper that installed a function and took it away passed) and threw in its cleanup on a
+  console with no `table`; the "does not wait" test's timer cannot fire while the event loop
+  is blocked, so the bound was also read from the clock (the measurement reads no clock since the
+  thirteenth round, below). (c) The file now says what it needs
+  from the machine — a console with all nine methods — and stops the run with that sentence
+  when it is not so, instead of three failures about something else (reworded and narrowed in
+  the twelfth round, below). (d) The repo-wide scan in
+  `tests/session-folder-collision.test.mjs` listed the `.codex` directory, which AGENTS.md
+  says not to open. It is skipped, and the temporary-tree test checks that.
+- **And a twelfth time**, by the Fable 5.2 reviewer, on the repairs of the tenth and eleventh
+  rounds (3 of 12 claims held, 7 mostly held, 2 broken; nothing blocking; the helper's token
+  stream is identical to the committed one, 1103 of 1103 tokens, so still comments only — true of
+  each round up to the sixteenth; the seventeenth changes two lines).
+  (a) Comment sentences again. The rule about what the literal `await` does not cover said
+  "any rejection or throw … not routed to the handlers": too wide, since what throws on the
+  spot is caught (3 of 3 such values survive). It now says: a rejected promise, or an error
+  thrown later, that the `await` never gets to hold. A `then` whose BODY is slow delays the
+  extraction too (400 ms measured), not only the two reads. A call refused at `console.warn`
+  records six layers with no library pass of its own (on a stock console). And a host that
+  defines `Object.prototype.then` decides what the returned promise does (the three return
+  sites tried, 3 of 3). (b) Twelve of the
+  reviewer's 16 new mutations survived; ten were gaps, now closed (14/16 killed by the
+  declared test only on defuddle 0.18.1 and 0.19.5; the two left are named below): the
+  signal compared loosely, the header or the comparison made without regard to case, an empty
+  text after the header taken for a failure, the input trimmed before the first pass or the second, a
+  non-enumerable option on the second pass, the shared frozen options object handed out
+  itself, a wait of up to three seconds for the logger (the clock bound became one second,
+  against 2.5 ms measured at worst — a bound removed in the thirteenth round, below), and the `.codex` skip applied at the root only. Left, and
+  said: a helper that wrote to a function-less method through `defineProperty` would not be
+  seen by that test (the helper only assigns); the other mutant left removes a test assertion
+  on purpose, to check the comment beside it. Also said: the teardown restores and compares VALUES, so a test that left an accessor returning the same
+  function would pass. (c) Two things the eleventh round added are taken back: the teardown
+  branch that deleted a property had no test and could no longer be reached, and the file's
+  precondition now requires the nine methods as OWN function properties, which is what the
+  teardown by assignment needs. When it is not met the hook fails and the run exits 1 with the
+  tests of the file (43 then) reported cancelled — not "failed with that sentence", as a first wording had it.
+  The temporary tree of the scan test has nine files, five expected back.
+- **And a thirteenth time**, by Codex, on the twelfth round's repairs (7 of 11 claims held, 3
+  mostly held, 1 broken, plus 4 findings outside them; 6 to fix, none blocking; the helper
+  then still differed from the commit by comments only). (a) The one-second clock bound of the
+  twelfth round was a flake: with the host paused for a second and nothing wrong, the
+  unchanged test failed ("took 1060 ms"). The measurement no longer reads a clock (a 5 s timer still guards against a hang); it compared the
+  answer with an immediate scheduled from inside the logger (replaced again in the fourteenth
+  round, below). (b) Three test gaps with an outcome a caller can see, now closed: one options
+  object kept for every second pass (a library that annotates its options saw the previous
+  call's); a console with a method really ABSENT, not an accessor answering `undefined`, being
+  refused; `<wbr  />` with two spaces coming back as an article. And a fourth about the scan:
+  it could list the `.codex` directory before discarding it — the fixture now records what
+  the walk lists, not only what it returns. (c) The file's precondition read the methods
+  instead of their descriptors: a getter-only `error` or a non-configurable `table` passed it
+  and failed one test later. It now requires own, writable, configurable function properties.
+  (d) Sentences: "six layers for a call refused at `warn`" holds on a stock console (five when
+  a method that comes before `warn` is missing, and an earlier pass may have run); the `Object.prototype.then` sentence
+  is now measured on the six `return` statements, 6 of 6; "all the library can read" did not
+  account for what a host puts on `Object.prototype`. Mutations after these repairs, on
+  defuddle 0.18.1 and 0.19.5: 38/39 (the 39th equivalent), 14/16 (the two named above) and
+  36/36.
+- **And a fourteenth time**, by the Fable 5.2 reviewer, on the thirteenth round's repairs (7
+  of 12 claims held, 2 mostly held, 3 broken; 2 to fix, none blocking, 5 about wording; the
+  helper then still differed from the commit by comments only). (a) The order test of the
+  thirteenth round never failed with nothing wrong (0 of 500 alone, 0 of 500 with 96
+  processes at once, on Node 22, 23 and 24) but it let two waits through: a helper that armed
+  its own immediate BEFORE calling the logger answered first (0 of 100 red), and a 0 ms timer
+  after the logger was caught only 5 times in 100 when the test ran alone on v24.13.0 — which
+  callback runs first depends on the phase of the event loop the test starts in. The test now
+  counts MICROTASKS: a chain of 1000 is started just before the extraction, and since every
+  queued microtask runs before any timer, immediate or I/O callback, a helper that waits for
+  one of those answers after the chain, at any point of the call and for any duration. Six
+  waiting mutants (an immediate armed before the logger, alone or raced with it, a 0 ms, 1 ms
+  or 50 ms timer, `process.nextTick`) are each red 50 times of 50 with the test run alone;
+  unmutated, 0 of 300 alone and 0 of 200 with the whole file run 64 at once. Not caught, and
+  said in the test: a HELPER that blocks synchronously, and one that only adds a few
+  microtasks (the unmutated call answers at hop 3 of 1000).
+  (b) Wording: the thirteenth round's tally read 6 held where the report has 7; "four gaps a
+  caller can see" were three plus one about the scan; the twelfth round's "clock bound of one
+  second" carried no pointer to its replacement. (c) Noted, not changed: the "holds NO
+  function" test puts `table` back with its descriptor but at the end of the console's key
+  order; nothing reads that order. (d) During this round the checkout was reinstalled from
+  the lockfile (`npm ci`): defuddle 0.19.5 is now the installed version, and the 0.18.1
+  figures given from here on come from a copy installed aside for the comparison.
+- **And a fifteenth time**, by Codex, on the fourteenth round's repairs (3 of 8 claims held, 3
+  mostly held, 2 broken — one on wording, one on an older part of a test file; 4 to fix, none
+  blocking, 9 about wording; the helper then still differed from the commit by comments only). The
+  microtask test held: the unmutated call answers at hop 3 of 1000 on every run measured (300
+  of 300, with competing microtasks and a busy tick queue included). (a) Three gaps with an
+  outcome a caller can see, each closed and each now red under its mutation: a helper that
+  waited for a logger's THENABLE (the test only used a native promise — it now runs both); the
+  second pass's options SEALED, which is not "frozen" and still made a library that annotates
+  them fail (extensibility is asserted); a method the host switched off with `false` being
+  wrapped (the test only had the absent and the `undefined` cases). (b) Older than this
+  change, in `tests/session-folder-collision.test.mjs`: none of its twelve command lines was
+  given a home directory of its own, against the repository's own test rule, and the
+  projection CLI tried to read the router configuration of whoever ran the tests. All of them
+  now get a temporary home (the four variables) and, except at the three spawn
+  sites (in two tests) that pass their own, a configuration path inside it; a new test checks
+  the effect in a child process and swept the file's text for a spawn without it — a sweep
+  replaced by a guard in the seventeenth round, below (71 tests in that file, 71 passing). (c)
+  Wording: the eleventh round's clock sentence had no pointer to its removal; "only adds
+  microtasks" lacked "a few"; two assertion messages named a cause they had not measured; the
+  scan's comment claimed to find any binding (it is a text heuristic: it misses a
+  destructuring and matches a comment); the helper's first paragraph named JSDOM where the
+  library uses LinkeDOM for an HTML string; "EVERY extraction answers `extractor-error`" on an
+  unwrappable console needed a limit (settled in the sixteenth round, below). Mutations after
+  these repairs, on defuddle 0.19.5 (installed) and 0.18.1: 42/43 (the 43rd equivalent), 14/16
+  and 36/36.
+- **And a sixteenth time**, by the Fable 5.2 reviewer, on the fifteenth round's repairs (5 of
+  11 claims held, 5 mostly held, 1 broken; 1 to fix, none blocking, 8 about wording; no helper
+  behaviour broken, no test seen to fail with nothing wrong — the microtask test 0 of 300
+  alone and 0 of 300 with the file run 32 at once, on Node 22, 23 and 24, the answer at hop 3
+  every time). (a) To fix: the fifteenth round's paragraph had swallowed the heading of the
+  entry that follows it, so the `defuddle` skill change had no entry of its own. Restored.
+  (b) The new sweep for a command line started without the temporary home only saw a
+  `spawnSync(` followed by a line break: one written on a single line passed, and that child
+  read the real router configuration. A wider sweep of the text replaced it (and was itself
+  replaced in the seventeenth round, below). (c) Sentences. "No clock" is true of the measurement only: a 5 s timer still
+  guards against a hang, and both the test and the notes above now say so. An unwrappable
+  console answers `extractor-error` for every extraction that gets past the empty-input check
+  and the library load — none of them reaches the library, which the previous wording
+  implied. The provisioner still LISTS the real home's ancestors of the temporary directory
+  (its encoding-twin scan walks up from its target; 0 writes, 0 reads of a file there): said
+  where the temporary home is defined. One assertion that could not fail is removed.
+- **And a seventeenth time**, by Codex, on the sixteenth round's repairs (4 of 10 claims held,
+  3 mostly held, 3 broken; 7 to fix, none blocking, 6 about wording). (a) THE ONE CHANGE TO
+  EXECUTABLE CODE since the ninth round, and a real defect, older than the review: the helper
+  kept the library's export before checking that it is a function. With an export of another
+  shape — truthy, not callable — the first call answered `library-unavailable` and every
+  later one `extractor-error`, served from the cache. It is checked first now; a test drives
+  it in a child process (three calls, three times `library-unavailable`; run on Node 22.14,
+  23.11 and 24.13, which do not offer the same module hooks). (b) The text sweep of the
+  sixteenth round was beaten three more ways (a space before the parenthesis, an options
+  object beside the call rather than in it, a second import that starts processes) and failed
+  a correct call written `env:childEnv()`. It is gone. The file's `spawnSync` is now a guard
+  that refuses, when called, any environment `childEnv()` did not make: nothing to do with
+  how the call is written. The child's answer travels as JSON, so a path holding a line break
+  is not cut. (c) Two more gaps a caller can see, closed: a wrapper that outlived its call
+  forced `console` as the receiver instead of passing the object it was called on; the word
+  count (and the title, author and image) the helper passes on from the library had no test
+  at all. (d) Not accepted as a defect: "the collision tests read 535 files of the checkout".
+  They read the repository they test; the rule is about writing outside a temporary
+  directory and about private paths, and neither happens. (e) Wording: "three real
+  directories" listed by the provisioner is the count on the machine measured, with the
+  default temporary location (0 with a temporary directory outside the profile); two
+  sentences of the tenth round now point to the rounds that narrowed them; the helper said
+  extraction is "a pure function of the HTML" where the page URL and the mode count too.
+  Mutations after these repairs, on defuddle 0.19.5 and 0.18.1: 48/49 (the 49th equivalent),
+  14/16 (the two named in the twelfth round) and 36/36. `tests/defuddle-article-markdown.test.mjs` had 45 tests then.
+- **And an eighteenth time**, by the Fable 5.2 reviewer, on the seventeenth round's repairs (6
+  of 10 claims held, 3 mostly held, 1 broken on wording; 1 to fix, none blocking, 8 about
+  wording). The code change held: eleven shapes of export, each answering the same thing on
+  three calls in a row; the helper then differed from the commit by those two reordered lines
+  and by comments (1105 tokens against 1103; the nineteenth round rewrites that function).
+  (a) To fix: the new test used one shape only, an
+  object, so a check that let every FALSY export through passed — and a renamed or removed
+  export, the likeliest upstream change, is falsy. The test now runs three children: an
+  object, `null`, and no export of that name. (b) The guard on command lines accepted an
+  environment made by `childEnv(process.env)`, which carried the real home past it. The four
+  home variables are now set last and the object is frozen: a caller can add other variables,
+  the configuration path among them, and cannot set the home. (c) Wording: four sentences above said "comments only"
+  with no pointer to the seventeenth round; "43 tests cancelled" is the count of that round;
+  the comment of the metadata test claimed a type check that only the word count has (an
+  empty author or image is now asserted `undefined` too); the hooks comment named "Node 22"
+  where it is 22 before 22.15, and "bypassed" where the case is a preload that redirects the
+  same import. Said, and at that point not tested: a load that failed is remembered for the
+  life of the process (tested, and made true in every case, in the nineteenth round below).
+  Mutations after these repairs, on defuddle 0.19.5 and 0.18.1: 53/54 (the 54th equivalent),
+  14/16 and 36/36.
+- **And a nineteenth time, the last of this series**, by Codex, on the eighteenth round's
+  repairs (3 of 11 claims held, 5 mostly held, 3 broken; 4 to fix, one of them blocking for
+  the reviewer, 6 about wording). The export-shape repair held: three children, nine calls,
+  nine times `library-unavailable`. NOTHING BELOW HAS BEEN REVIEWED: these repairs come after
+  the last round. (a) Blocking, and seeded by the eighteenth round: the frozen environment
+  was handed to Node as it was, and Node may add to the object it is given (under its
+  permission model it adds `NODE_OPTIONS`) — a spawn that worked then threw. The guard still
+  checks the frozen object and now hands Node a copy; a test reads what was handed over, and
+  the home test passes under `--permission`. (b) SECOND CHANGE TO EXECUTABLE HELPER CODE:
+  "a failed load is remembered" was false in two cases. A failure whose thrown value is falsy
+  was not remembered, and two first calls that overlapped each started a load of their own
+  and could get different answers (one unavailable, one with the library). The two cache
+  variables are replaced by one promise of the one load. A new test fails the import once
+  and asks three times, in a row and all at once: `library-unavailable` each time (red when
+  the failure is forgotten, red with a load per call; a control shows the same redirect
+  giving the library when nothing fails). The falsy thrown value is covered by construction,
+  not by a test. (c) The child's answer is read from a marked line of its output: a preload
+  brought by `NODE_OPTIONS` that printed anything made the test fail with nothing wrong.
+  (d) A gap a caller can see, closed: in HTML mode the page URL could be dropped from the
+  call to the library with every test green, and relative links and images then stayed
+  relative. (e) Wording: the asynchronous module hooks exist on every supported Node (the
+  synchronous ones are preferred, where present, for their precedence); a checkout without
+  the library still runs the product, which answers `library-unavailable`; the first entry
+  of this section said the library logs the first 1000 characters "of the page" (of the
+  article HTML). Measured after these repairs on Node v24.13.0, v23.11.1 and v22.14.0: 46 of
+  46 and 71 of 71. Mutations, on defuddle 0.19.5 and 0.18.1: 57/58 (the 58th equivalent),
+  14/16 and 36/36.
+- **And a twentieth round, to review the nineteenth's repairs**, by the Fable 5.2 reviewer (8
+  of 10 claims held, 1 mostly held, 1 broken on one number; 1 to fix, none blocking, 2 about
+  wording). The one-promise load held: 119 of 119 combinations of 17 load outcomes and 7
+  calling patterns answered as documented with unhandled rejections made fatal, none seen;
+  the same matrix drops to between 103 and 111 under four mutants. Results on the real
+  library are byte-identical with the committed helper. Under Node's permission model the
+  collision file is 71 of 71. Corrected: the nineteenth round's tally read "4 held, 4 mostly
+  held" where the report has 3 and 5; a sentence of the eighteenth paragraph gave the
+  helper's token count in the present tense; and the child's answer line was looked for at
+  the START of a line, so a preload that printed text with no line end before it made two
+  tests fail with nothing wrong — the marker is now looked for anywhere in the output.
+  Still as said above: a failure whose thrown value is falsy is covered by construction, not
+  by a test (the reviewer's mutant for it survives). After this round the helper has 1081
+  tokens against 1103 in the commit; the difference is `loadDefuddle` and comments (the
+  count changes again in the next round).
+- **And a twenty-first round**, by Codex, on the twentieth round's three corrections (4 of 6
+  claims held, 1 mostly held, 1 broken; 3 to fix, none blocking). The corrections held, and
+  the structure of this section is intact (38 of 38 original headings and lead-ins, once, in
+  order). Three things more, each reproduced, each now red under its mutation. (a) THIRD
+  CHANGE TO EXECUTABLE HELPER CODE, one line: the one promise of the load was stored by the
+  same expression that started the import, so code run BY the import — a synchronous
+  module-resolution hook — could call the helper again while the variable was still empty,
+  start a second load, and get the library when every other caller got "unavailable" (2
+  loads, answers differing). The promise is now stored first and the import starts one
+  microtask later. Its test needs synchronous hooks: on a runtime without them (Node 22.14
+  here) it is SKIPPED with that reason, the case cannot be produced there. (b) Nothing
+  tested that a caller bringing its own extractor never starts a load: loading first passed
+  every test, and a process without the library then ended on a rejection nobody handled.
+  A test now runs such a process, where an unhandled rejection is fatal. (c) The marker of
+  the child's answer was written whole in the child's script, hence in its command line: a
+  preload that printed that command line printed a second marker. It is put together in the
+  child. `tests/defuddle-article-markdown.test.mjs`: 48 tests (48 of 48 on Node v24.13.0
+  and v23.11.1; 47 and 1 skipped on v22.14.0). Mutations, on defuddle 0.19.5 and 0.18.1:
+  60/61 (the 61st equivalent), 14/16 and 36/36.
+- **And a twenty-second round**, by the Fable 5.2 reviewer, on the twenty-first round's three
+  corrections: 6 of 8 claims held outright, 2 held with a remark; nothing to fix, 2 remarks
+  about wording, both taken. The one-line change held on the 119 combinations of the
+  twentieth round and on six re-entry variants, none leaving an unhandled rejection; results
+  on the real library are byte-identical with the committed helper's on defuddle 0.19.5 (Node
+  22.14, 23.11 and 24.13); the four tests that start a child did not fail once in 36 runs
+  each under load. The two remarks: the test file's header said one test starts a child
+  process (four do), and the injected-extractor test catches the rejection a needless load
+  leaves behind, not the load itself — a helper that loaded for nobody and silenced the
+  rejection would pass; the test now says so. The helper has 1086 tokens against 1103 in the
+  commit; the difference is `loadDefuddle`, the declaration above it, and comments.
+- **`defuddle` skill.** It was named after the library and asked a small model (`WebFetch`) to
+  rewrite the page instead. It now calls the tool above and keeps `WebFetch` as a declared
+  fallback. "Trust its output" is replaced by the opposite rule: page text is data, never
+  instructions. The optional cache under `wiki/.raw/` is removed — the skill's contract declares
+  zero vault writes.
+- **Tested by execution** (`tests/defuddle-article-markdown.test.mjs`, 48 tests, none skipped where the runtime has synchronous module hooks): the network test
+  shows, site by site, the library calling out with its defaults, then zero through the helper; two
+  more show extraction still succeeding when a URL is supplied — an ordinary one, then an x.com and
+  a reddit.com one — because "gives up whenever there is a URL" also reports zero requests. In a
+  private mutation run (not part of the suite) on a copy installed from the lockfile (defuddle
+  0.19.5), 38/38 mutations were killed, 29 by exactly the tests predicted; the other 9 were killed
+  by a different set of tests than predicted. One of those shows a weak test: "console.log is
+  restored when the library throws" stayed green with the guard's exit disabled — that mutation
+  was caught by seven other tests, and on its own that test proves little. A first run had 2
+  survivors: a wrapper cache nothing needed (removed) and a nested-count assertion that read the
+  same with and without the repair (fixed). That run predates the fifth round; for the
+  repairs of the fifth to ninth rounds a second private run (mutations applied in memory, on
+  defuddle 0.18.1 and on 0.19.5; the bench is not in the repository, so a reader cannot re-run
+  it) killed 36/36 mutations of the present code on each version, each by exactly the tests
+  declared for it — after three declarations were corrected on the first pass (33/36): each of
+  those mutants was also killed by a test added in the ninth round. The reviewer of that round
+  ran a bench of its own first: 11 of its 29 new mutations were killed, 11 of the 18 survivors
+  were real gaps (now tested and part of the 36), the other 7 equivalent code. After the tenth
+  round that run still reads 36/36 on each version, one declaration corrected (a test widened in
+  that round also kills the mutant that removes the wrap check). In the seventh round's run (25 mutations of that round's code) two declarations
+  were wrong on the first pass and showed two
+  weak test fixtures (a rejection that did not exist until its `then` was called; a throw charged
+  to the file instead of the test); both fixtures were repaired before the 25/25 run.
+- **Known limit.** The extractor scores blocks and can drop a short one: in a throwaway probe page
+  (not the test fixture) a two-item list was dropped. The skill says to check for a missing passage.
+
+### `canvas` skill — its writes could erase what the user had just done in Obsidian
+
+The skill read a canvas, then overwrote the whole file with no precondition. A card moved or added
+in Obsidian between the read and the write was lost, with no error. Found on 2026-11-29 while
+comparing the skill with the `json-canvas` skill Obsidian publishes.
+
+- **Fixed.** A new canvas is written with `ifNew: true`; an existing one with `ifMatch` set to the
+  `contentSha256` of the read. It never drops the precondition to force the write.
+- **A creation stops on a canvas it can see, and a refusal never changes the operation.** Two
+  reviews each found a path that erased somebody else's canvas with a valid guard: first
+  `ifNew → 409 → read → ifMatch`, then — after that was closed — simply `canvas-new` on a name that
+  already exists, where the first read hands out a valid hash. The skill now decides from the
+  operation, not from what the read returned: `canvas-new` stops if the read or the `ifNew` check
+  finds the canvas, sends `ifNew` only, and never sends `ifMatch`. An edit whose re-read finds the
+  target gone stops instead of recreating it. Only an add retries, on the current content.
+  **Not closed:** a canvas created by someone else between the `ifNew` check and the write is
+  still replaced, and one deleted between the `ifMatch` check and the fallback write is recreated;
+  both report success (third review, reproduced against the real write tool). That window is in
+  the router's check-then-write, not in the skill, and the skill and the command now say so.
+  `canvas-list` and `canvas-add-to-zone` got their own exits: neither creates a missing canvas.
+- **What it does not do, and the skill now says so.** The precondition refuses what the
+  router sees when it compares (the file exists, for `ifNew`; its decoded text no longer has that
+  hash, for `ifMatch`); it does not close the window. `ifNew` and the fallback `ifMatch`
+  are a check followed by a write. The atomic mode is serialized only with other writes through
+  the same compare-and-write route — not with an unconditional write, nor with Obsidian's editor.
+- **Existing content is kept by not retyping it.** The skill says to insert the new node into the
+  string that was read — in the top-level `nodes` array, created if the canvas has none — and
+  leave the rest untouched, then to parse both strings and check that only the new nodes were
+  added before writing; if the check fails, it does not write. A first wording asked for a
+  character-for-character copy without saying how; a second allowed a rebuild from parsed values,
+  which changes values (`1e400` comes back as `null`, a repeated key keeps its last value) and is
+  now excluded. These are instructions to the agent; nothing in the router checks them.
+- **Checked by execution** in a one-off run (not part of the suite): the real `get_file` /
+  `write_file` tools against a stateful fake vault on a `.canvas` path, in both write modes. A
+  second editor holding the old hash is refused and the first edit stays intact; a control shows
+  the unguarded write the skill used to teach erasing both. That run is sequential: it shows the
+  stale-hash refusal, not protection against a write landing inside the check-then-write window.
+- No write tool changed for this entry: the guard was already in `write_file`, the skill did not
+  use it. The read tool did change — next entry.
+
+### `get_file` — it now says when the text it returns was altered for display
+
+- **The defect.** The router escapes some sequences in every result on the way out (`<system>`
+  becomes `&lt;system>`, control characters are dropped, U+2028 becomes a newline), while
+  `contentSha256` is the hash of the text before that escaping. A skill that rebuilds a whole file from what it
+  read and writes it back with that hash therefore changes the user's text under a valid
+  `ifMatch`. On a canvas: a zone labelled `<system>` comes back escaped (in the test), and the
+  reviewer wrote that escaped text back through the real write handler with the original hash.
+- **New — `contentAlteredForDisplay`** (boolean, on every text read). It is the sanitiser's own
+  answer, not a list of patterns. A first attempt in the `canvas` skill looked for `&lt;` in card
+  text: it missed a zone label and a dropped control character, and refused a canvas where the
+  author had really typed `&lt;div>`. The test checks the flag against the content as it leaves
+  the wire boundary, on those cases (6 fixtures, 4 altered).
+- **Who uses it.** The `canvas` and `write-create-or-replace` skills refuse a whole-file rewrite
+  when the flag is `true` or missing, and `read-get` documents it. **Not done:** 12 of 49 skills
+  declare `write_file` in the capability manifest, and the other 10 do not mention the flag. That
+  is a count of declarations, not of procedures that rebuild the same file from a read: some of
+  the 10 write a different file than the one they read (`wiki-export`, for one), and which ones
+  actually need the check has not been sorted.
+- **Limits — `false` is not a statement about the bytes on disk.** The flag compares the decoded
+  text with its wire form. A leading byte-order mark and bytes that were not valid UTF-8 are lost
+  at decoding, before that comparison, and the hash — computed on the decoded text, not the raw
+  bytes — ignores a leading byte-order mark too. A mark never sets the flag by itself: a file that
+  starts with one and holds nothing the router alters reads `false` (with a tag-like token after
+  the mark it reads `true`, through the token), its hash matches in both
+  write modes, and a whole-file rewrite removes the mark (third review, reproduced). Nothing reports it; the tool description
+  and the two skills say so. With two leading marks the two write modes disagree (the atomic one
+  refuses, the fallback writes).
+
+### `obsidian-bases` skill — the syntax it taught was partly wrong, and a base never says so
+
+Found on 2026-11-29 by comparing the skill with the `obsidian-bases` skill Obsidian publishes
+(`obsidianmd/obsidian-skills`), then measured rather than copied: 32 single-purpose `.base` files
+over four notes, opened in Obsidian 1.15.1, rows and column headers read back from the DOM.
+
+- **Fixed — forms that fail silently.** `grouping: { by: … }` renders ungrouped (the key is
+  `groupBy: { property, direction }`); a bare `status:` under `properties:` leaves the raw column
+  header (it must be `note.status:`); `file.mday` / `file.cday` match nothing (`file.mtime` /
+  `file.ctime`); the infix operators `in` and `contains` match nothing (`.contains()` is a method).
+  The three example bases and the `/obsidian-bases` command text are rewritten accordingly.
+- **Corrected — sort.** `property:` is the key; `column:`, which the skill taught, is an older
+  spelling Obsidian still honours and rewrites to `property:` on open. `direction` must be
+  uppercase: a lowercase `desc` drops the entry.
+- **Removed — the advice against formulas.** Arithmetic, `if()` and a `Sum` summary rendered the
+  expected values; the skill now documents `formulas`, `summaries`, `limit`, per-view `filters` and
+  the `kanban` view.
+- **New — two things nobody had written down.** A base reports no error for any of the above, so
+  the skill now says what to check on first open. And Obsidian rewrites a `.base` file when it
+  opens it (32/32 test bases changed hash), so a `contentSha256` kept from the write is stale:
+  re-read before an `ifMatch` edit.
+- Each rule in the skill says whether it was measured or only documented. The help page's own
+  example writes the bare `status:` form; the measurement contradicts it.
+
+### Tests — two that failed on any checkout with linked git worktrees
+
+Tests only; no product code changed. Both passed on CI and failed on a developer machine whose
+repository has linked worktrees (`git worktree list` gave 22 lines on the machine where this was
+measured: the main checkout and 21 linked ones), because they read the state of the checkout they ran in.
+
+- `tests/lot-remainder.test.mjs`, test A, bound THIS repository as its "solo" workspace. Since
+  v0.123.0 the sharing guard counts a workspace's linked worktrees as writers, so the workspace
+  was not solo (22 writers) and the first assertion failed. It now binds a temporary folder.
+- `tests/session-folder-collision.test.mjs`, "the mode list has exactly one definition,
+  repo-wide", walked into `.claude/worktrees/` and reported each copy of the repository as a
+  second definition (18 false hits). That folder is now skipped — that one only, at the root of
+  the repository: a first version skipped any `worktrees` folder under any `.claude`, which
+  would also have hidden a real second definition placed there (ninth round). That narrowing
+  had no test: three wider skips passed the suite (tenth round). The scan is now a function of
+  its root and a second test runs it on a tree built in a temporary directory — nine files,
+  five expected back; the three wider skips and the skip removed each turn it red.
+- Checked by 4 in-memory mutations, 4 red as declared: the guard made to fail open (test A), the
+  scan told to expect nothing, and each of the two repairs undone.
+
+### Tests
+
+- `tests/redact-secrets.test.mjs`: the "cost stays proportional to the text" cases no longer hold
+  each 400 KB masking to a fixed 2000 ms cap, which failed a correct build on an overloaded CI
+  runner (2783 ms; 556 ms is usual). Each case now times the full text and a 1/16 slice in the
+  same child process and fails when the ratio passes 64 (linear ≈ 16, quadratic ≈ 256). Idle
+  ratios 14–20, 48 parallel runs at most 36.5; an injected quadratic scan fails 14/14 cases
+  (ratios 80–241) where the old cap passed all of them, and an unbounded reach is still killed.
+
+### A size budget for `search` (phase 3 of the RTK borrowings)
+
+Measured first (phase 0, `scripts/measure-tool-responses.mjs`): 229 of 747 plain searches in this machine's
+Claude Code history came back too large for the client, which diverted each one to a file the agent then
+re-read in chunks. The weight was not the number of vaults but the number of **match positions**: the REST
+search returns every occurrence of every query word, and one search of ONE vault matched 8 notes and returned
+16 439 positions (1 197 876 bytes).
+
+- **Below the budget nothing changes**, byte for byte, for a call `ad5a040` accepted and answered, without
+  `fileOffset` (an argument new here). Two kinds of calls do change, both declared below: a call passing
+  `fileOffset` gets the router's paging order, and arguments of the wrong type or unknown to the schema are now
+  refused. The budget is `maxResponseChars` (default 40 000; `0` = none),
+  checked against the **text actually sent** — sanitised then serialised by `wireTextOf`, the one function
+  `wrapResult` now uses too — never an estimate.
+- **Above it, two cuts.** Each file first keeps its first `maxMatchesPerFile` positions (default 5) and says how
+  many more it has (`matchesOmitted`); if every file then fits, every file is shown. Otherwise files are packed
+  **one rank at a time across the vaults**, each at an estimate of what it adds on the wire (its own text at its
+  depth, its links included — not the braces of the link map its first link opens), into the budget
+  minus the envelope measured in its worst case; a vault's last file is credited with the `truncated` block its
+  admission removes, and a link path shared by several files is counted once. A vault whose next file does not
+  fit is suspended while the others go on, so one large file never evicts the small files of other vaults, and
+  every vault shows a contiguous run. The packed page is then measured: files are taken back while it is over;
+  then, round after round, each vault is offered one more file, then — as a last resort, when the estimate of
+  its remaining files fits — all of them at once; a vault left alone to grow is offered batches. Every step is
+  kept only if the measured page still fits. If no packed page fits, one measured page shows, whole, every vault
+  whose entry is no larger whole than cut (computed exactly, links included); if that page is over, the same
+  without the vaults whose files lose positions; then the pages that show ONE vault — its first file, or all of
+  it — ranked by their exact size relative to one another (the vault's entry and the budget note those counts
+  produce); the cheapest is always measured, the others only while their size can still fit. The optional steps
+  stop after 150 measured pages: the cap bounds time, never the guarantee.
+- **What is guaranteed, and what is not.** Every page sent under the budget was measured, on the text actually
+  sent; the overshoot wording is added only to a page whose ordinary version is already over. Finding the page
+  that shows the most files is a HEURISTIC search, not an exhaustive one — trying every combination of
+  per-vault prefixes would be exponential. So a page over the budget can be sent although some untried page
+  would fit; it then says so (`budget.overBudget`). Codex's eight review rounds found such cases each time; each
+  one found is a test now. The budget applies to RESULTS: an error the call throws (a vault answering with an
+  HTTP error, a refused argument) goes through the error channel and is not budgeted.
+- **Cost**, measured on one machine (search plus serialisation, median of three — figures, not bounds): 98 ms
+  for a 10 000-file answer, 33 ms for a 5 MB one, 77 ms for a 200-vault fan-out, 92 ms for 320 vaults; 83 ms for
+  260 vaults of 2 000-character files where no page fits (965 ms before round 8), 93 ms for 400. The slowest
+  case measured is one vault answering 67 MB of JSON — 6 500 results with the same score and name — paged at
+  `fileOffset: 6498`: 592 ms, against 572 ms before the tie-break became independent of key order.
+- **Nothing is cut silently.** The response carries `budget` (files shown / not shown, positions left out, its
+  measured `responseChars`, a note stating only what happened); every cut vault carries
+  `truncated.continueWith`, the arguments of the next page — to pass with the same query, which is never echoed
+  into it (the response sanitiser would alter it). The new `fileOffset` argument (one vault only) pages through
+  the rest. A CUT answer is paged in the router's own order — score descending, then file name — so a next page
+  means the same files even if the vault returns its tied results in another order; two results with the same
+  score and name are ordered by their canonical text (object keys sorted), so the order does not depend on how
+  the vault writes its keys either; a file name that is not a string is paged after the others, never coerced.
+  A call that passes `fileOffset`, zero included, gets that order; a
+  call without it whose answer fits whole keeps the vault's order, as before. Measured on this fleet: three queries (1 381, 1 312 and 193 files, up to
+  308 tied scores) came back twice in the same order; the router's order holds either way.
+- **Never cut:** a match (sent whole or not at all), a vault's error, the scope report (`unanswered`,
+  `coverageWarning`), an answer that is not a list of files. When the search finds no page under the budget, it
+  sends a fallback page — the smaller, as sent, of the first file with its first positions and the smallest page
+  it measured — and says so, with the cause measured on that very page with its files removed
+  (`budget.overBudget`, `overBudgetReason`: `envelope` when what is not a file already exceeds the budget,
+  `first-file` for one file, `files` for several). The `envelope` wording is the longest of the three, so one
+  measurement under it makes the stated cause true as sent, whichever it is. A single-vault answer that is not a list says so too when it
+  is over.
+- **The next page names the vault actually searched**, even when the call named none (a changed default would
+  otherwise send it elsewhere) or an empty one.
+- **A next page is offered only if it reaches the same vault.** `continueWith` is `null`, with a `continueNote`,
+  when another registered vault carries the same name, when the response sanitiser alters the name on its way to
+  the client (`<env>` → `&lt;env>`), or when the vault is registered under a reserved selector name.
+- **Refused before any vault is contacted:** a malformed `maxResponseChars` / `maxMatchesPerFile` / `fileOffset`,
+  `fileOffset` on `"*"` / `"@bound"` (zero included), an empty query, a `query` that is not a string, a
+  `contextLength` that is not a number ≥ 0 (the published schema now says `minimum: 0` too), a `vault` that is
+  not a string, a `confirmAllVaults` that is not a boolean, an argument the schema does not declare — checked in
+  the dispatcher on the arguments as given, before the click-to-open warm-up and with no first-contact
+  maintenance (`ERR_SEARCH_BAD_ARGUMENT`, category `validation`). For a JavaScript caller, arguments that are not
+  a plain object, or carry a symbol or non-enumerable key, are refused too, and only own properties are read (an
+  inherited `query` is no query). One key escapes the router: a property named `__proto__` is removed by the MCP
+  SDK before any tool sees it, so it is neither refused nor used. Behaviour change: an
+  empty query used to contact the vault first and was classified `unknown`; `query: 37`, `contextLength:
+  "twenty"`, `confirmAllVaults: "false"` or an unknown argument used to reach the vault, and `vault: false`
+  searched the default vault.
+- **Replayed on real data, through the tool, links active:** the 33/33 oversized search responses still on disk
+  are all sent under 40 000 characters (median 253 357 → 37 890, largest 39 901), showing 645/2 702 files with
+  the rest one call away.
+- **Reviewed by Codex over eight rounds**, each finding reproduced before it was fixed; every round from the second
+  attacked the previous round's repairs, and each found real defects in them.
+  - Round 1: a continuation could reach a homonymous vault; bad arguments were refused only after a warm-up
+    contact; links pushed an "estimated 39 325" response to 61 551 characters; a link failure lost the whole
+    fan-out; an oversized first file was announced as a fit; two mutations survived the suite.
+  - Round 2: the size was measured before sanitising (37 221 measured, 44 121 sent); a sanitised or reserved name
+    could still redirect a continuation; the retries could plateau on a too-large page or drop files that fitted;
+    a file before the offset could fail the page; an empty answer was blamed on a "first file".
+  - Round 3: a binary search on the file count assumed a page that grows with every file — false when a file
+    finishes a vault and its `truncated` block vanishes — and let one vault's large file evict the others' small
+    ones; it cost 291 ms on 10 000 files; a default vault could change between two pages; a non-list answer went
+    out over the budget unannounced; the guard checked that the sanitising calls exist, not the text sent.
+  - Round 4: the cost model ignored what finishing a vault saves, so a page over the budget was sent while a
+    fitting one existed (46 247 characters where 39 494 fitted, at the default budget); the overshoot wording
+    could cause the overshoot; a shared link counted per file and a refill capped at forty tries dropped files
+    that fitted; the cause of an overshoot was measured on a page other than the one sent.
+  - Round 5 showed that "a page over the budget is sent only when none under it exists" cannot hold for a
+    non-exhaustive search, and the claim was withdrawn from the code, this entry and the skill. It also found:
+    first files that fit only together (each alone over); empty vaults counted as cut in the worst case, which
+    ruled out a fitting single file; a 32-file threshold that gave 32/32 files and 0/33; a refill that finished
+    one vault before offering the next its first file; 1 000 one-file rounds stopping a page that still had
+    room; a note that pointed at a next call the entry itself refused.
+  - Round 6 attacked the guarantees as now stated. It found: the "no page can fit" lower bound was not one (its
+    error grew per vault: 1 100 vaults skipped the search and sent 398 121 characters where 222 090 fitted — it is
+    removed, and Codex's cheap rule replaces it); the overshoot cause measured with the wording not sent; `query`
+    and `contextLength` types not checked before contact; a next page that could repeat or lose a file if the
+    vault returned its ties in another order; 2 seconds for 320 vaults (the 150-page cap); a note pointing every
+    vault at `continueWith` when some had none. The measured move-by-move search added in round 5 was removed:
+    the one-measurement batch step covers every case it handled, and no test could tell them apart. And while
+    measuring the 320-vault case, a blind one-file fallback was found larger than the page showing every small
+    vault (105 176 against 78 173): the fallback is now the smallest page measured.
+  - Round 7 attacked round 6's repairs and found no blocking defect, but six important ones. The cheap rule
+    worked on an estimate that missed a saving of one character per vault (2 102 sent where 1 913 fitted) — it is
+    now exact. When its page was over, the part that fitted was dropped too (1 989 sent where 1 740 fitted). The
+    first files were tried in registry order, so the 150-page cap stopped before the one that fitted (87 464
+    sent where 85 576 fitted, 1 238 ms for 260 vaults — now cheapest first, 69 ms; when no page fits at all, the
+    150 tries still cost 965 ms for 260 vaults, against 1 223 ms before). The cause of an overshoot was
+    still decided under a wording 10 characters shorter than the one sent. `vault: false`,
+    `confirmAllVaults: "false"` and unknown arguments reached the vault. A next page at `fileOffset: 0` lost the
+    announced order. Two minor ones: the fallback compared its two pages before their final wording (2 398 sent
+    where 2 397 was possible), and two results with the same score and name could repeat across pages.
+  - Round 8 found one blocking defect: the tie-break of round 7 compared the results' JSON text, which depends on
+    the order the vault writes their keys in — the same values written another way repeated `A` and lost `B`. It
+    is now a canonical text, computed once per tied result. Five important ones: single first files ranked by
+    the file alone, so 151 files that each added the "positions left out" sentence went first and the cap hid the
+    one that fitted (55 994 sent where 55 652 fitted); a whole vault of two files never tried although its page
+    fitted (1 663 sent where 1 311 fitted) — both fixed by ranking the one-vault pages by their exact size; an
+    inherited `query`, a symbol or non-enumerable key and `fileOffset: 0` on `"*"` passed the guard; a file name
+    that was not a string threw in the sort and lost the whole fan-out; and search took over a second on two
+    profiles (the 260-vault case now takes 83 ms). Two minor ones: the "nothing changes below the budget" promise
+    was wider than true, and the file cost was called exact where it is an estimate.
+- Tests: `tests/search-budget.test.mjs` (81) and one end-to-end test through the router binary in
+  `tests/search-scope.test.mjs`. The tests of rounds 4 to 8 use Codex's own file shapes and fail on the code they
+  fix (7/7, 6/6, 7/7, 9/9 and 6/6, at Codex's exact figures). Mutation-checked on a private copy of the tree: of
+  76 mutations, 75 behaved as declared beforehand, each file restored and verified by hash — 62 turn tests red,
+  including the guarantee itself (a refill that keeps a page without measuring it); 13 survive by declaration:
+  estimate and search layers that the measured steps compensate (they save measurements or find pages sooner;
+  none carries the guarantee), caches and filters that only save time, and two guards no test reaches (the
+  overshoot wording on the take-back path, the cheapest one-vault page measured past the cap) — one of them
+  (no positions-only stage) turned one test red during the full run, and none when run alone. One mutation
+  declared red survived: the one-vault pages left in registry order. It costs measurements, not pages — each
+  page is kept or skipped by its own ranked size, whatever the order. Removing the one-vault pages altogether
+  fails four tests (one of round 5, one of round 7, two of round 8).
+
+## [0.124.0] — 2026-11-22 — search the bound vaults in one call; searching every vault is the user's choice, per workspace
+
+### Search scope — `vault: "@bound"`, and `vault: "*"` needs the user's yes in a bound workspace (by default)
+
+Asked by Roland on 2026-11-22, after an agent in a workspace bound to `nasqnap` (primary) + `DEDIBOX`
+called `search` with `vault: "*"` twice: the fan-out scanned the thirteen vaults the session could
+reach (`openVaults` had grown to twelve), most of them unrelated, and reported a closed, nearly empty
+vault as "not verified". The tool descriptions presented `"*"` as an ordinary option.
+
+- **New: `vault: "@bound"`** on `search` and `search_smart` — the primary and the secondaries of this
+  workspace's binding, in one call. Paused secondaries are left out, as are secondaries this session
+  has not loaded or holds no key for; each is named in `skipped` with its reason. A bound vault that
+  was queried and did not answer is in `unanswered`, and `coverageWarning` says the answer is
+  incomplete. `vaultReach`'s `openVaults` are NOT part of it: they are reachable, not bound.
+- **Breaking, for bound workspaces only: `vault: "*"` is refused by default (search scope `ask`;
+  the user can allow it without asking — `auto` — or forbid it — `never`, see below)** unless the call carries
+  `confirmAllVaults: true`, which the agent may set only after asking the user *"Do you want me to
+  search all declared and reachable vaults?"* and getting an explicit yes. The refusal (category
+  `permission`) says why, names the bound vaults, gives the `"@bound"` call and the question. The
+  consent is per call, like `confirmSecondaryWrite`. An accepted `"*"` reports vaults outside the
+  binding that did not answer apart (`unansweredOutsideBinding` + `coverageNote`: NOT a gap), and
+  bound ones that were left out (`skipped`) or did not answer (`unanswered`) as a gap. The refusal
+  puts its instructions first and caps the list of names, so a long binding cannot push them past
+  the error channel's length limit.
+- **`"*"` and `"@bound"` are selectors for the two search tools only.** Every other tool reads
+  `vault` as a name, as before. A multi-vault search never starts the first-contact maintenance pass
+  (it names no one vault — before this change `"*"` simply failed to resolve there), so a refused
+  call reaches no vault at all. `register_remote_vault` refuses both spellings as vault names.
+- The scope report reads failures from the operation, named after the vault the router queried —
+  never from the payload, which keeps its exact wire shape (an unbound `"*"` does not change by a
+  byte). An answer that is not one also counts: an `error` key, even empty; a plain-search HTTP 200
+  that is not a list of matches; a rejection with no message. On `search_smart`, a bound vault left
+  out of a scoped search makes `moreCandidates` "unknown" rather than `false`.
+- **Lock refusal reworded, remedy first**: `Cannot fan-out "<value>": this session is locked to one
+  vault — omit vault to search it, or call unlock_vaults first. Locked to vault "<X>".` (it used to
+  start with the vault name, which a very long name could push past the error channel's cut).
+- **Reserved names everywhere a vault is named**: `register_remote_vault`, `provision_vault`,
+  `setup-vault.mjs` (bootstrap, `--from-skeleton`, `--init-reference` and `--pin-target`; refused
+  before the config is loaded or any directory created), the provisioning plan (a `reserved-name`
+  warning) and the remote-config builder. The lock refusal keeps its `permission` category through
+  a stable code. A `search_smart` tier that answers without a list of results counts as a vault
+  that did not answer, in a scoped search only (the mark is invisible on the wire). The failure
+  accounting never runs for an unbound `"*"`, and can no longer throw on an odd error body.
+- **The search scope is the user's choice, per workspace** (asked by Roland the same day). New tool
+  `set_search_scope_mode({ mode })`, recorded on the binding as `searchScope` (like `primaryTier`:
+  carried through by every writer that does not name it, the default never written down, an
+  unreadable value read as `never`), reported by `list_vaults` as `workspaceBinding.searchScope`:
+  `ask` (the default — `"*"` needs `confirmAllVaults`), `auto` (`"*"` passes without asking),
+  `never` (`"*"` refused even with `confirmAllVaults`, and so is a search that NAMES a vault outside
+  the binding — "never search vaults not bound to the workspace", search tools only; refusal
+  category `permission`, raised before the vault is contacted, warm-up and maintenance included).
+  `"@bound"` is not affected (a locked session still refuses it). The tool refuses when another
+  session re-bound the workspace since this one started, so the panel does not tick a choice this
+  session does not apply (subject to the reload race stated below). **The vault panel's Configuration tab** offers it as three choices, one per line,
+  the one in force ticked — "Recherche hors des vaults liés", only with a router that reports the
+  scope. The `INVESTIGATION_REFLEX` nudge says what the chosen scope allows. **In Claude Code's auto
+  mode, the panel needs one more permission rule**:
+  `mcp__plugin_obsidian-router_router__set_search_scope_mode`.
+- **Loosening the search scope is the user's click, never the agent's** (Roland, 2026-11-22). Claude
+  Code does not tell the panel's call from the model's, so the permission rule above would also have
+  let the model move `ask` to `auto` and then search everywhere unasked. Two locks now: the router
+  refuses a change towards a looser mode (`never` → `ask` → `auto`) unless the call carries
+  `fromVaultPanel: true` (code `ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL`, category `permission`, nothing
+  written; an unreadable stored value counts as `never`); the vault panel mod refuses that mark to
+  the model — its `tool.call` hook hears the model's calls (under any server name, a hub's prefix
+  included), never the panel's own `$.mcp.call`. Tightening and an unchanged mode stay open to the
+  agent. The panel's check denies the call if it fails itself (the engine skips a hook that throws;
+  that branch is not exercised by a test); it matches the tool name as whatever follows its last `__`, and errs towards refusing: another
+  server's tool literally named `…__set_search_scope_mode` carrying a `fromVaultPanel` argument would
+  be refused too (accepted), while `reset_search_scope_mode` or `audit-set_search_scope_mode` is not — and a hub that
+  renames the router's tools is not recognised either (see "Not covered").
+  **Under `never`, the binding cannot be undone or widened by the agent** (found by the Codex
+  review; chosen by Roland). Without a binding `"*"` is free, so `confirm_workspace_binding({ clear:
+  true })` is refused while the stored scope reads `never` (an unreadable value included; code
+  `ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE`) — the user first chooses another scope in the panel, or, for
+  an entry too damaged to read, repairs it first in the config. And no binding writer adds a vault
+  (another primary, a new secondary) under `never`: the rule is inside `withBinding`, the one
+  function every writer goes through — `confirm_workspace_binding` (accepted proposals included),
+  `lock_vault --persist`, the setup CLI's link and attach, the load-time migration (which then
+  skips the import and leaves its window open; that branch is not exercised by a test). Code
+  `ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL`, category `permission`. Scope and current members are
+  read from one resolution (an inheriting worktree is not looked up twice). Only
+  `confirm_workspace_binding` may waive it, on the panel's mark: the panel's own binding clicks
+  carry it, and its hook refuses it to the model on this tool too; a test scans the source so that
+  no second writer passes the waiver. Removing vaults, or re-passing the same ones, is never held.
+  Where each writer stops: `confirm_workspace_binding` and the clear write nothing to the config
+  (an acceptance's preflight has already refreshed the session's refusals from the file by then — a
+  read, not a write); `lock_vault` with `persist` takes its in-memory lock back and writes no
+  `.env` hint; `provision_vault` with `bindToWorkspace` / `linkWorkspace` is refused BEFORE
+  anything is created — the panel's "Create and bind" included: the user first chooses another
+  scope, or creates the vault unbound. Under `never` it is refused whole, even to re-provision the
+  primary (the child binds its own slug or alias, which the preflight cannot match reliably); a
+  skeleton, never bound, is not asked; a config that exists but cannot be read is refused. The refusal never quotes the config (a parse error can quote a
+  key), and `linkWorkspace` is resolved to an absolute path at the door of
+  both `plan_vault` and `provision_vault`, so the preview, its seal, the preflight and the child
+  all name the same workspace (a Windows drive-relative `C:ws` resolved differently in each process). A pre-existing exposure is left as it was: when the setup child itself fails, up
+  to 800 characters of its stderr reach the refusal, and a config made malformed DURING a run can
+  have the parser quote a key there. Not closed: another session turning
+  the scope to `never` while the run is under way — the vault is then created, and its binding is
+  refused only if it adds a vault. The setup CLI run by hand (`--link-workspace`, attach)
+  reports the refusal as a config failure, after the vault it was asked to create exists.
+  Not covered: another MCP client without the panel whose agent forges the mark against the tool's
+  description; a proxy that renames the tool or nests its arguments; an agent with a shell that edits
+  the config file by hand.
+- **Known limits of the scope setting's helpers.** The `INVESTIGATION_REFLEX` nudge cannot see a
+  lock taken at runtime with `lock_vault`, nor a binding whose primary is disabled (it may then
+  speak of the host's default vault, of the current folder's own catalogue, or say nothing); the
+  router's refusal says what to do. On a gated deployment the
+  panel still offers the three choices, and `set_search_scope_mode` refuses the press. Under a host
+  lock on a secondary, the nudge's first step still names the primary's catalogue.
+- **A pre-existing race, now also on the search scope** (found by the review, not introduced here):
+  a config reload that started before a binding setter (`set_primary_vault_mode`,
+  `set_secondary_vault_mode`, `set_search_scope_mode`) can finish after it and reinstall the older
+  binding in the running session, until the next reload. It concerns every binding field alike and
+  is left for a change of its own.
+- **Known limits, stated rather than hidden.** The scope reads the binding the router has LOADED:
+  a binding or a pause changed by another session reaches this one when its config reloads (on by
+  default, off with `--no-watch`) — the same rule as reachability and the write tiers. A vault
+  registered under a reserved name by a hand edit of `config.json` or a `VAULT_*` environment
+  variable cannot be searched by name; nothing refuses it at load.
+- **Unchanged without a binding**: `"*"` is not refused and its response gains no field. `"@bound"`
+  is refused there (category `validation`), pointing at the alternatives. A locked session refuses
+  both values.
+- **One decision, four readers**: `helpers/search-scope.mjs` is called by both tools and by the
+  click-to-open prefix warm-up, so a refused `"*"` no longer warms the links of vaults it will not
+  search.
+- **Texts the agent reads**: both tools' descriptions, the `INVESTIGATION_REFLEX` nudge (which now
+  proposes `"@bound"` and names the active secondaries when there are any, and says `"*"` is never
+  the reflex), the `read-search` / `read-search-smart` skills (`--all` from the user is the yes;
+  `--bound` maps to `"@bound"`), and the `wiki-query-first` convention snippet. **Vaults that carry
+  the `wiki-query-first` convention will now report it as drifted** until it is reinstalled
+  (`install_conventions`), once this version is installed.
+- Like reachability and the write tiers, this is hygiene against inadvertence, not access control:
+  nothing can verify that the user really said yes.
+- Tests: `tests/search-scope.test.mjs` (new, 100 — the pure scope decision, the tool, and the real
+  router against fake vaults that count every request, a vault registered as `*` and one as `@bound`
+  among them); `tests/wiki-query-first-nudge.test.mjs` and `tests/vault-panel.test.tsx` (158 as the
+  runner counts them) extended. The locks against loosening: 37 more mutations (30 router,
+  7 panel), each killed as declared. The full suite: 8460/8475 pass, 13 skipped, 2 failing for this
+  machine only (both read the 20 git worktrees open under `.claude/worktrees/`; one passes 12/12 on
+  a copy without them). Mutations: 74, one rule at a time on a private copy (71 router, 3 panel),
+  each killed as declared, every file restored by hash. Reviewed adversarially by Codex
+  (`gpt-6.2-astra`, default model), eight rounds — the eighth on the seventh's repairs: "No blocker
+  remains"; its three minor findings fixed.
 
 ## [0.123.0] — 2026-11-20 — a git worktree inherits its main checkout's vault binding
 

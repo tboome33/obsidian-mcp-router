@@ -2,6 +2,7 @@ import { getFileContent } from '../rest-client.mjs';
 import { canonicalVaultPath } from '../helpers/vault-path-guard.mjs';
 import { buildClickToOpenUrl } from '../helpers/click-to-open.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
+import { isSanitizerClean } from '../helpers/sanitize.mjs';
 
 export async function getFile(registry, { vault: name, path: filePath } = {}) {
   if (!filePath) {
@@ -31,10 +32,12 @@ export async function getFile(registry, { vault: name, path: filePath } = {}) {
   // representation). Only sanitize strings — let the structured form pass
   // through untouched so frontmatter types are preserved.
   //
-  // contentSha256 (C1) is computed on the RAW content BEFORE sanitize, so it
-  // matches the bytes on disk (what the bridge's atomic CAS read compares
-  // against). Hashing the sanitized copy instead would make every replayed
-  // `ifMatch` a guaranteed mismatch. Only strings get a hash — the structured
+  // contentSha256 (C1) is computed on the DECODED content BEFORE sanitize (one
+  // leading BOM ignored), which is what the bridge's atomic CAS read compares
+  // against (the two agree for a file with at most one leading BOM). It is not
+  // a hash of the raw bytes: see the scope note below. Hashing the sanitized
+  // copy instead would make a replayed `ifMatch` a guaranteed mismatch for
+  // every file the sanitiser alters. Only strings get a hash — the structured
   // note+json form has no single canonical byte content to pin.
   // RAW — normalized once by `wrapResult` at the wire boundary.
   //
@@ -48,9 +51,34 @@ export async function getFile(registry, { vault: name, path: filePath } = {}) {
     vault: vault.name,
     path: safePath,
     content,
-    // Hashed on the RAW bytes, before any sanitisation, and NOT re-walked:
-    // it is hex, and an `ifMatch` replay compares it against what is on disk.
+    // Hashed on the decoded text, before any sanitisation, and NOT re-walked:
+    // it is hex, and an `ifMatch` replay compares it against the same hash of
+    // the file's text at that moment.
     ...(typeof content === 'string' && { contentSha256: contentSha256(content) }),
+    // THE TEXT THE CLIENT RECEIVES IS NOT ALWAYS THE TEXT ON DISK, and the hash
+    // above is always the hash of the text on disk. `wrapResult` rewrites some
+    // sequences on the way out (a tag-like token loses its `<`, control
+    // characters are dropped, U+2028 becomes a newline). A caller that rebuilds
+    // a whole file from what it read and writes it back with this hash as
+    // `ifMatch` then changes the user's text under a perfectly valid
+    // precondition. It could not know: the altered text looks ordinary.
+    //
+    // So the read says so. A PREDICATE asked of the sanitiser itself — the same
+    // one the wire boundary applies — not a list of patterns kept by hand, and
+    // nothing here is rewritten (tool modules return raw).
+    //
+    // Scope, stated: this compares the DECODED string with its wire form, and
+    // "the text on disk" above means that decoded string. A leading BOM and
+    // bytes that were not valid UTF-8 are already gone when the string reaches
+    // this function (`readBodyBounded` decodes; `contentSha256` ignores one
+    // leading BOM as well). So `false` is not a statement about the bytes: a
+    // BOM never sets the flag by itself (BOM + a tag-like token does, through
+    // the token), a file with ONE leading BOM hashes the same in both write
+    // modes (with two, the atomic route refuses and the fallback keeps one),
+    // and the whole-file rewrite removes the BOM (third and fifth Codex
+    // rounds, reproduced). An
+    // absent flag (non-string content) means "unknown", never "clean".
+    ...(typeof content === 'string' && { contentAlteredForDisplay: !isSanitizerClean(content) }),
     ...(clickToOpenUrl && { clickToOpenUrl }),
   };
 }

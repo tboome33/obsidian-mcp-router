@@ -12,6 +12,7 @@
 
 import { runDryRunPlan as defaultRunDryRunPlan, provisionPlanCore, provisionExecOptions } from '../helpers/vault-wizard-engine.mjs';
 import { computePlanSeal } from '../helpers/plan-seal.mjs';
+import path from 'node:path';
 import { WIKI_MODES } from '../../scripts/vault-plan.mjs';
 function buildQuestions(plan) {
   const ctx = plan.context || {};
@@ -68,7 +69,16 @@ export async function planVaultTool(registry, args = {}, _deps = {}) {
       throw new Error(`plan_vault: \`${field}\` must be a string.`);
     }
   }
-  const input = { ...args, path: args.path || args.vaultPath };
+  // `linkWorkspace` RESOLVED ONCE, AT THE DOOR, here and in provision_vault
+  // alike: the preview, its seal and the real run then all name the same
+  // absolute workspace — a Windows drive-relative `C:ws` resolves against each
+  // process's own per-drive directory, so a raw spelling let the preview
+  // describe one folder and the run bind another (Codex, review rounds 16-17).
+  const input = {
+    ...args,
+    path: args.path || args.vaultPath,
+    ...(typeof args.linkWorkspace === 'string' && args.linkWorkspace ? { linkWorkspace: path.resolve(args.linkWorkspace) } : {}),
+  };
   if (!input.path && !input.name) {
     throw new Error('plan_vault requires `path` (the intended vault location, e.g. "C:\\\\VAULTS\\\\MyProject") or `name` (composes a path under the configured vaultsRoot). The frontend proposes a default; pass one of them here.');
   }

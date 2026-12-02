@@ -28,8 +28,14 @@ function temporary(t) {
   return dir;
 }
 
-test('A: a successful solo read cannot authorize a write after a failed current read', () => {
-  let bytes = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(ROOT)]: { vault: 'ref' } } });
+test('A: a successful solo read cannot authorize a write after a failed current read', (t) => {
+  // A TEMPORARY folder as the workspace, not this repository. The guard counts
+  // the linked git worktrees of a workspace as writers (they inherit its
+  // binding), so on a checkout that HAS worktrees the "solo" premise below was
+  // false and the test failed on its first assertion — 22 writers measured on
+  // a developer machine, none on CI. A folder that is no git repository has
+  // none anywhere.
+  let bytes = JSON.stringify({ workspaceBindings: { [canonicalWorkspaceKey(temporary(t))]: { vault: 'ref' } } });
   const reader = createBindingsReader({ configPath: 'injected', readFile: () => {
     if (bytes === 'FAIL') throw new Error('EBUSY');
     return bytes;
@@ -94,7 +100,7 @@ test('D: drift binding, default and disabled selection preserve exact slug case'
   const cfg = { portRegistry: { [a]: 27124, [b]: 27125 }, vaultNames: { [a]: 'notes', [b]: 'NOTES' } };
   const bound = { ...cfg, workspaceBindings: { [canonicalWorkspaceKey(cwd)]: { vault: 'NOTES' } } };
   assert.equal(orderedVaultCandidates(cwd, bound)[0], b);
-  // config.json's defaultVault is obsolete (v0.124.0): it reorders nothing.
+  // config.json's defaultVault is obsolete (v0.126.0): it reorders nothing.
   assert.deepEqual(orderedVaultCandidates(cwd, { ...cfg, defaultVault: 'NOTES' }), orderedVaultCandidates(cwd, cfg));
   assert.deepEqual(orderedVaultCandidates(path.join(cwd, 'unrelated'), { ...cfg, disabledVaults: ['notes'] }), [b]);
 });
@@ -141,7 +147,7 @@ test('G: clear and no-binding briefing describe declared reachability, including
 test('H: every default tier filters unreachable vaults; nothing picks a vault on its own', () => {
   const vaults = [{ name: 'private', type: 'local' }, { name: 'public', type: 'remote' }];
   const resolve = registry.resolveDefaultVaultWithSource;
-  // No tier left to choose: openVaults is reach, never a default (v0.124.0).
+  // No tier left to choose: openVaults is reach, never a default (v0.126.0).
   assert.equal(resolve({ vaults, reach: { vaultReach: 'declared' } }).name, null);
   assert.equal(resolve({ vaults, reach: { vaultReach: 'declared', openVaults: ['public'] } }).name, null);
   assert.equal(resolve({ vaults }).name, null);

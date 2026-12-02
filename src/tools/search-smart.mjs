@@ -8,9 +8,11 @@
  * "Smart Connections plugin is not available" as a clear error if the vault
  * has the bridge but no smart-connections.
  *
- * Cross-vault: pass `vault: "*"` to fan-out across every configured vault
- * in parallel. Vaults that don't support semantic search are silently
- * skipped (their entries appear as `{ vault, error }` in the response).
+ * Cross-vault: pass `vault: "@bound"` to search this workspace's bound vaults
+ * in one call, or `vault: "*"` to fan-out across every reachable vault — the
+ * latter refused in a bound workspace without `confirmAllVaults: true` (see
+ * helpers/search-scope.mjs). Vaults that don't support semantic search keep
+ * their entry as `{ vault, error }` in the response.
  *
  * Hardening (v0.8.8): every string in the response is run through
  * `sanitizeLabel` to strip ANSI escapes / control chars from breadcrumbs,
@@ -40,7 +42,9 @@ import { applyValidityFilter, normalizeValidityStates } from '../helpers/validit
 import { mergeFanoutValidity } from '../helpers/validity-fanout.mjs';
 import { candidatesFor, hitPagePath } from '../helpers/hit-page-path.mjs';
 import { collectClickToOpenLinks } from '../helpers/click-to-open-walker.mjs';
-import { isVaultReachable } from '../helpers/vault-reach.mjs';
+import {
+  resolveSearchScope, scopeReport, fanOut, entriesForValidityMerge, defaultFailureOf,
+} from '../helpers/search-scope.mjs';
 import { filterArchiveResults } from '../helpers/archive-filter.mjs';
 import {
   searchLocalIndex,
@@ -59,6 +63,9 @@ import {
 
 /** Requested tier. `auto` = semantic, degrading to local when it cannot serve. */
 const TIER_MODES = new Set(['auto', 'semantic', 'local']);
+
+/** Marks a tier answer that carried no list of results (see withValidity). */
+const NO_RESULT_LIST = Symbol('no-result-list');
 
 /** The one collection this tool annotates, and the quota it debits. */
 const COLLECTION_HITS = 'hits';
@@ -86,6 +93,7 @@ export async function searchSmartTool(registry, args = {}, _deps = {}) {
     tier: requestedTier = 'auto',
     asOf,
     validityStates,
+    confirmAllVaults = false,
   } = args;
 
   if (!query) {
@@ -345,7 +353,7 @@ export async function searchSmartTool(registry, args = {}, _deps = {}) {
 
     const summary = ctx.finalize(returned);
 
-    return {
+    const out = {
       ...payload,
       results: returned,
       validitySummary: summary,
@@ -360,6 +368,13 @@ export async function searchSmartTool(registry, args = {}, _deps = {}) {
         }
         : {}),
     };
+    // A tier that answered WITHOUT a list of results (an HTTP 200 carrying
+    // `{ "status": "warming" }`) is normalised to `results: []` above — which a
+    // scoped search would otherwise read as "searched, nothing found" (Codex,
+    // review round 3). The mark is a Symbol: invisible on the wire, so a single
+    // vault's response and an unbound "*" do not change.
+    if (!Array.isArray(payload.results)) Object.defineProperty(out, NO_RESULT_LIST, { value: true });
+    return out;
   };
 
   /**
@@ -398,29 +413,18 @@ export async function searchSmartTool(registry, args = {}, _deps = {}) {
     return withValidity(vault, semantic);
   };
 
-  // Cross-vault fan-out
-  if (name === '*') {
-    // Lock guard: cross-vault fan-out is incompatible with single-vault
-    // isolation. Refuse explicitly rather than silently restrict.
-    if (registry.lockedVault) {
-      throw new Error(
-        `Cannot fan-out: router is locked to vault "${registry.lockedVault}". ` +
-          `Use unlock_vaults first or specify "${registry.lockedVault}" instead of "*".`,
-      );
-    }
-    // Reachability applies to fan-out exactly like it applies to naming a
-    // vault directly — see the identical comment in tools/search.mjs, whose
-    // lockedVault check just above this shares this same call site.
-    const candidates = registry.vaults.filter((v) => !v.missingApiKey && isVaultReachable(v.name, registry));
-    const settled = await Promise.allSettled(
-      candidates.map(async (v) => ({ vault: v.name, ...(await searchOne(v)) })),
-    );
-
-    const perVault = settled.map((r, i) =>
-      r.status === 'fulfilled'
-        ? r.value
-        : { vault: candidates[i]?.name ?? '?', error: r.reason.message },
-    );
+  // Multi-vault: "*" (every reachable vault — refused in a bound workspace
+  // without the user's yes) or "@bound" (this workspace's bound vaults). The
+  // scope, the lock guard, reachability and the refusal all live in
+  // helpers/search-scope.mjs, shared with tools/search.mjs and warmOpenPrefix.
+  const plan = resolveSearchScope(name, registry, { confirmAllVaults, toolName: 'search_smart' });
+  if (plan) {
+    // `fanOut` keeps the wire entries exactly as they always were and derives
+    // the scope report's failures apart — named after the CANDIDATE, from the
+    // settled operation, with a text even when the error carried none.
+    const { perVault, failures, failedIndexes } = await fanOut(plan.candidates, (v) => searchOne(v), (value) => (
+      value && value[NO_RESULT_LIST] ? 'answered without a list of results' : defaultFailureOf(value)
+    ), { report: plan.scope === 'bound' || plan.boundNames.length > 0 });
 
     return ({
       query,
@@ -431,11 +435,15 @@ export async function searchSmartTool(registry, args = {}, _deps = {}) {
       // answered. `asOf` is the one day resolved at the head of this call, so
       // two vaults are never classified on different days even if the call
       // straddles midnight.
-      ...mergeFanoutValidity(perVault, {
+      // A bound vault left out of a scoped search is a corpus nobody examined:
+      // it reaches the merge as an error entry, so `moreCandidates` cannot
+      // read `false` over it. Nothing is added for an unbound "*".
+      ...mergeFanoutValidity(entriesForValidityMerge(plan, perVault, failedIndexes), {
         asOf: asOfDay,
         filterRequested,
         states: keepStates ? [...keepStates] : [],
       }),
+      ...scopeReport(plan, perVault, failures),
     });
   }
 

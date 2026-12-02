@@ -4,6 +4,8 @@ description: Semantic search via Smart Connections embeddings — ranked chunks 
 
 Invoke the `read-search-smart` skill.
 
-Required: `query`. Optional: `vault` (default or `*` for fan-out), `folders`, `excludeFolders`, `limit` (default 10).
+Required: `query`. Optional: `vault` (default; `@bound` for the vaults this workspace is bound to, in one call; `*` for every reachable vault), `folders`, `excludeFolders`, `limit` (default 10).
+
+In a workspace with a vault binding, `*` is refused by default (search scope `ask`) unless the user has explicitly agreed to search all vaults (the call then carries `confirmAllVaults: true`); the user can allow it without asking (`auto`) or forbid it (`never`): prefer `@bound`.
 
 Requires the `obsidian-mcp-router-bridge` and `smart-connections` plugins on the target vault.

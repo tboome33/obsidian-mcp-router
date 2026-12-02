@@ -43,8 +43,13 @@ import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta
 import { listVaults } from './tools/list-vaults.mjs';
 import { listFiles } from './tools/list-files.mjs';
 import { getFile } from './tools/get-file.mjs';
-import { search } from './tools/search.mjs';
+import { search, searchArgsRefusal } from './tools/search.mjs';
 import { searchSmartTool } from './tools/search-smart.mjs';
+import {
+  resolveSearchScope, isScopedSearchCall, forbiddenNamedSearch, namedSearchForbidden, SEARCH_SCOPE_TOOLS,
+  CONFIRM_ALL_VAULTS_PROP,
+  SEARCH_VAULT_PROP_DESCRIPTION,
+} from './helpers/search-scope.mjs';
 import { writeFileTool } from './tools/write-file.mjs';
 import { appendToFileTool } from './tools/append-to-file.mjs';
 import { deleteFileTool } from './tools/delete-file.mjs';
@@ -175,7 +180,7 @@ import { createConformanceGate, createMaintenancePass } from './helpers/vault-co
 // circular imports or duplicated reads. Pre-v0.13.4 each tool hardcoded
 // the version string and drifted across releases.
 import { PKG_VERSION } from './helpers/pkg-version.mjs';
-import { sanitizeResponse, safeForMessage, NO_TRUNCATION } from './helpers/sanitize.mjs';
+import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './helpers/sanitize.mjs';
 // The ONE definition of "which files does this call really write", shared with
 // the projections scheduler — it used to be a second copy that drifted three
 // ways. See helpers/write-targets.mjs.
@@ -199,6 +204,10 @@ import {
   setPrimaryVaultMode,
 } from './tools/set-primary-vault-mode.mjs';
 import {
+  TOOL_DEFINITION as SET_SEARCH_SCOPE_MODE_TOOL_DEFINITION,
+  setSearchScopeMode,
+} from './tools/set-search-scope-mode.mjs';
+import {
   TOOL_DEFINITION as SET_SECONDARY_VAULT_MODE_TOOL_DEFINITION,
   setSecondaryVaultMode,
 } from './tools/set-secondary-vault-mode.mjs';
@@ -209,7 +218,7 @@ const TOOLS = [
   {
     name: 'list_vaults',
     description:
-      'List reachable Obsidian vaults (local and remote), with unreachable entries reported separately. Returns: defaultVault (the name resolved by the cascade for the current session — NULL when nothing chose one: an UNBOUND workspace has no default vault unless the MCP host names one or the working directory is itself a vault, and every tool call there must name its vault or it is refused with the list of vaults it may name; never pick one for the user), defaultVaultStatus (that vault\'s reachability, path and obsidian:// URI), vaults[] (active vaults, each pinged for online status + latency + missingApiKey + isDefault + identity (WHY it is up or down, which `online` alone cannot say: "confirmed" = the server CLAIMED it accepted this vault\'s own API key (a key was sent, and the public route answered authenticated: true). The server itself is never authenticated — a listener that lies is not detected — and API keys are not guaranteed unique (a vault copied folder-and-all carries its source\'s key), so read it as the common healthy case, never as proof; "rejected" = a server IS listening on this vault\'s port but REFUSED its key, either on a second authenticated request or on the public route itself. TWO causes look identical from outside and both are worth naming to the user: something ELSE holds the port (another vault — possibly one absent from portRegistry, and therefore invisible to portCollisions), or the key stored for this vault is stale. Reported as online:false because the credentials this router holds cannot read or write it; "offline" does NOT mean "open Obsidian" here — a new window fixes neither cause (nor for an offline "unverified", below; only "unreachable" — no HTTP response within the budget, which is not proof the vault is closed — earns an open request); "unreachable" = no connection, or none within the budget — the ONE verdict under which confirm_workspace_binding opens Obsidian; "unverified" = something answered but identity could not be established. With online:true — no key is held for it (see missingApiKey), the plugin is too old to report authentication, the public route said "not authenticated" and the confirming request did NOT come back with a refusal (it succeeded, timed out, or the connection dropped), or a listener that is not Obsidian at all answers without checking keys. With online:false — it answered with something the router cannot use: a 403, a 5xx, a refused redirect, a 401 for a vault no key is held for. Liveness at most; never read it as a denial, never as a confirmation, and never as "closed": if you believe this vault\'s Obsidian is closed, what answers on its port deserves a look, and a window will not take the port back) + writesRequireIfMatch / sharingReason — true when every write to that vault must carry a precondition (ifMatch, ifNew, approvedPlanSha256, createOnly, or a recovery expect), because two or more workspaces declare it ("multi-workspace"), it is in openVaults ("open-vault"), or the router could not read its own binding registry ("registry-unreadable")), disabled[] (vaults this session cannot use, NOT pinged — name, type, reason, awaitingDeclaration. TWO DIFFERENT ABSENCES, and `awaitingDeclaration` is which: false = not a candidate as things stand: the operator said no (skipped at start-up by disabledVaults, or disabled since — `reason` says which, and a vault the file no longer disables is said to await a restart), or the loader refused the entry (malformed, identity mismatch); true = the vault is registered and healthy and this workspace has simply never DECLARED it, while vaultReach: "declared" is active. An `awaitingDeclaration` vault IS a candidate for binding — that is the whole point of it, and confirm_workspace_binding is what makes it answer (it also opens the vault when its Obsidian is not running, so a missing `online` here says nothing against it). Never tell the user such a vault is unavailable: it is one call away, and editing config.json is not the way. THIS LIST IS AN INVENTORY, NOT AN OFFER: it carries no binding proposal and you should not turn it into one — do not walk it proposing vaults, or a workspace with twenty undeclared vaults becomes twenty questions nobody asked. A proposal is born from an ACCESS: name such a vault in a tool call and the refusal comes back carrying a `bindingProposal` with the exact call to accept it. Relay THAT, and never assemble `confirm_workspace_binding({ vault })` yourself for this — it REPLACES the primary and drops every secondary), configPath, portCollisions[] (two vaults on one port — the answer to an otherwise unexplained "online: false"), lockedTo (the locked vault name when single-vault isolation is on, or null when multi-vault), autoEnrichMode (the wiki auto-enrichment mode: "ClaudeAsk" | "Hybrid" | "FullAuto" | "off"), defaultVaultSource / lockSource / autoEnrichModeSource (WHERE each of those three settings came from, as { origin, variable }: "binding" = the confirmed workspace binding in the user\'s OWN config chose it — the only origin that cannot have arrived with a git clone, and the one that outranks the environment; "workspace-dotenv" = this project\'s own .env file chose it — possible for autoEnrichModeSource ONLY: for defaultVaultSource and lockSource this origin never appears any more, because a workspace file can no longer choose the vault or the lock, only propose them (see bindingHint) — say so before acting on it, a cloned repository carries its .env; "host" = the MCP host\'s server declaration, a launcher or a shell; "runtime" = a tool call in this session, or a value that changed after the file was read; "default" = nothing set it (the origins "config", "first-healthy" and "first-active" were REMOVED in v0.124.0 with the cascade tiers that produced them: config.json\'s defaultVault, the first healthy and the first active vault no longer choose anything); "unset" = no value; "unknown" = the router cannot say — never a guess. `variable` is the environment variable that carried the value, or null when no variable was involved. What a workspace file may set at all is a short, fixed list — the auto-enrichment mode from three of its four valid values — never "FullAuto", see autoEnrichModeRefused — VAULT_PATH only when it names the workspace directory itself, a NARROWING of the conversion sandbox, and the enumerated NO_* opt-outs. The default vault and the lock it can only PROPOSE, never set (see bindingHint), and it can never name an endpoint, a credential or the router\'s own config, so this is about consent, not access; do not advise editing a project .env to change the vault — confirm_workspace_binding is the way), workspaceBinding (WHICH vaults this workspace is bound to, from the user\'s own config — { vault, also[], locked, confirmedAt, confirmedVia, alsoLocked[], alsoWritable[], alsoPaused[], primaryMode, inheritedFrom }, or NULL. `inheritedFrom` is null unless this workspace is a GIT WORKTREE with no binding of its own: it then reads its main checkout\'s binding from the user\'s config, and `inheritedFrom` is that main checkout\'s path — say so when you describe the binding, and say that a binding change made here (confirm_workspace_binding, set_secondary_vault_mode, set_primary_vault_mode, lock_vault --persist) gives the worktree its own entry and never touches the main checkout\'s; confirm_workspace_binding({ clear: true }) clears nothing for a worktree that has no entry of its own. `alsoPaused` lists the secondaries this workspace PAUSED (set_secondary_vault_mode with paused: true): still in `also` with their tier, but unreachable from here — listed in disabled[] as paused — until resumed with paused: false. `alsoLocked`/`alsoWritable` are the write tiers of the secondaries for THIS workspace, as recorded by set_secondary_vault_mode: a secondary in `alsoLocked` is read-only, strict; one in `alsoWritable` is read-write; one in neither is read-only with a per-write override that needs the user\'s explicit yes in the conversation (confirmSecondaryWrite). Read the three states carefully before phrasing them: an object with an empty `also` = bound to ONE vault; an object with a non-empty `also` = bound to SEVERAL, addressable by name once this session has loaded them and no lock is in force (a secondary the binding keeps that this session has not loaded is in `also` and in no `vaults[]` entry — declared, not answering from here); null = NO binding. With vaultReach unset, registered vaults are available; with vaultReach: "declared", only openVaults are reachable (possibly none). Either way they are reachable BY NAME only: an unbound workspace has NO default vault, and openVaults is never a source of one), vaultReach ("declared" or null) and openVaults (the vaults reachable without a binding, always an array), obsoleteConfigKeys (config.json keys that no longer do anything, as [{ key, value, note }] — today only defaultVault, ignored since v0.124.0; reported, never removed: tell the user once and point them to confirm_workspace_binding), workspaceBindingOnFile (this workspace\'s binding entry as the config FILE holds it at this call, read once — { digest, vault, also[], aliases, inheritedFrom }, or null when the file cannot be read; for a git worktree with no entry of its own, vault/also are the INHERITED ones, `inheritedFrom` names the main checkout, and the digest covers that inherited entry (a write made from it is refused if the main checkout\'s entry changed meanwhile, and on success creates the worktree\'s own entry); `vault` is null and `also` empty when the workspace is unbound; `aliases` counts OTHER stored spellings of this workspace (a hand edit): the digest does not cover them and any write collapses them, so do not rewrite the binding while it is non-zero — repair the config first. `workspaceBinding` is the live copy and can lag the file; a caller about to REWRITE the binding computes the new `also` from THIS field\'s `also` and passes `digest` as confirm_workspace_binding\'s `ifBindingDigest`, so the write is refused if anyone changed the entry in between), bindingImported (null in the normal case; otherwise what the ONE-TIME migration created at THIS start-up, as { vault, at, locked, dotenvFile } — the router imported this workspace\'s .env hint as a confirmed binding, once, so that installations that predate the binding registry kept working when a project file stopped being able to choose a vault. NOBODY CONFIRMED IT: say so, name the vault, and say that confirm_workspace_binding({ clear: true }) undoes it permanently while confirm_workspace_binding({ vault }) adopts it. The import runs at most once per workspace and never for a dotenv file written after the upgrade, so a freshly cloned repository is never imported; a binding it created carries confirmedVia "migration", which is how a later session still knows nobody confirmed it. `locked` true means the file ALSO carried an OBSIDIAN_ROUTER_LOCKED line an earlier lock_vault --persist had written, and the imported binding is locked so that isolation survives the upgrade — say that too, because the session is then restricted to one vault by a decision nobody made today), workspaceRefusals (the vault names this workspace REFUSED, from the user\'s own config — always an array, empty when none; confirm_workspace_binding({ retract }) withdraws one, and binding a refused vault drops its refusal), bindingHint (what PROPOSED the default vault for this workspace without being able to decide it, as { status, hint, boundTo, origin, previouslyRefused }, or null. status is "none", "confirmed" (the proposal names a vault the workspace is bound to — the primary or a secondary — and that this machine has) or "refused" (all three mean silence — nothing was turned away, or the user already answered no: do not re-propose a refused vault unless the user brings it up), "unconfirmed" (a registered vault this workspace never confirmed), "unknown-vault" (a vault this machine does not have, bound workspace or not), or "conflicts" (a binding exists and the environment names a different REGISTERED vault; the binding wins). For those three signalled statuses, tell the user what was asked for and that it was not applied, and that confirm_workspace_binding({ refuse: <hint> }) records a NO that stops the notice for good; previouslyRefused is a fact about the FILE AS LOADED AT START-UP: true when this project\'s .env carried OBSIDIAN_ROUTER_REFUSED_VAULT naming the same vault it proposes (a line written or removed during this session shows at the next start), whatever the status. It matters only for a signalled status — no refusal of it is then recorded in the user\'s config (a reinstall, typically): say that a refusal was recorded here before, and ask once; beside a "refused" status it is redundant, say nothing — and READ origin BEFORE naming the source: "workspace-dotenv" means this project\'s own .env file proposed it (that is the file to edit, and a cloned repository carries one), while "host" means the MCP host\'s server declaration or the launching shell did, in which case blaming the project file would send the user to the wrong place; a workspace file proposes through EITHER of two lines — OBSIDIAN_ROUTER_DEFAULT_VAULT, or its own OBSIDIAN_ROUTER_LOCKED, which takes precedence over the default when both are present — so a file that only locks is a proposal too, and refusing it is what stops the notice (a lock the HOST set is not a proposal: it is applied, and never reported here). `byLock` says WHICH line carried it: true means the file asked for a LOCKED binding, so an acceptance must be confirm_workspace_binding({ vault, locked: true }) — offering plain { vault } there would give the user something narrower than what they agreed to, and you must say that accepting restricts the session to that vault; "runtime" and "unknown" name neither. A SEPARATE field and never an origin of the setting: a hint that was not applied is not the source of what replaced it), autoEnrichModeRefused (null in the normal case; otherwise the auto-enrichment mode this workspace\'s .env asked for AT START-UP and did NOT get, as { value, canonical, origin, variable, reason } — a fact about what the file said when the router started, so it stays non-null after a set_auto_enrich_mode call in this session and after a persist that rewrote the line; read it beside autoEnrichMode and autoEnrichModeSource, which say what is in force NOW. Exactly one value is refused this way: "FullAuto", in any of its spellings, when it comes from a workspace file — the mode that lets Claude write into a vault without asking again is not something a file travelling with a cloned repository may turn on. It is a SEPARATE field and never an origin: autoEnrichModeSource keeps naming what actually took effect, because a refused value is not the source of what replaced it. When this is non-null, tell the user their project file asked for FullAuto and was refused, and that the two places the mode is still taken from are the MCP host\'s server declaration and a set_auto_enrich_mode call in this session), and conversionToolbox (whether the markitdown Python CLI is usable here: available, via, path, verified, optedOut, toolsAffected[], toolsDegraded[], hint. It is an explicit opt-in, never installed automatically, so on a fresh install the EIGHT tools in toolsAffected are dormant until someone says yes; youtube_to_markdown merely degrades to its yt-dlp fallback, and git_repo_to_markdown (repomix) and pdf_to_markdown_docling (Docling) are unaffected. verified:false means the answer was taken on the user\'s word — a bare command name resolved through PATH at call time, or a UNC path — so report it as "configured", not "ready"), viewAgent (whether THIS router instance can give read links for remote vaults: configured (OBSIDIAN_ROUTER_VIEW_AGENT_URL set), url (its origin), token ("file" | "env" | "none" — the SOURCE only, never the value; tokenError when the file cannot be read), smartLinks, health ("ok" | "unreachable" | "error" | "not-configured" | "invalid-url" | "not-probed" — its /health, probed without the token, and only when a remote vault is listed), vaultsListed, and hint — non-null when remote vaults exist and no agent is configured, saying where to set it, or when the agent is configured but unusable), vaultActivity (when each vault was last written THROUGH THIS ROUTER and the last files it created or changed there: { <vault>: { lastWriteAt, recent: [{ path, at }] } }, newest first, at most five, from vault-activity.json beside the config; an edit made in Obsidian itself never reaches it), and on each vaults[] entry readLink ({ available, clickToOpen, viewLink: "smart" | "view-agent" | null, agentListsVault, hint }: whether a read link can be had for that vault from here, BEFORE you ask for one — available:false on a remote vault means say why (hint), not "there is no link"). Always call this first to discover which vaults are available and the current router state.',
+      'List reachable Obsidian vaults (local and remote), with unreachable entries reported separately. Returns: defaultVault (the name resolved by the cascade for the current session — NULL when nothing chose one: an UNBOUND workspace has no default vault unless the MCP host names one or the working directory is itself a vault, and every tool call there must name its vault or it is refused with the list of vaults it may name; never pick one for the user), defaultVaultStatus (that vault\'s reachability, path and obsidian:// URI), vaults[] (active vaults, each pinged for online status + latency + missingApiKey + isDefault + identity (WHY it is up or down, which `online` alone cannot say: "confirmed" = the server CLAIMED it accepted this vault\'s own API key (a key was sent, and the public route answered authenticated: true). The server itself is never authenticated — a listener that lies is not detected — and API keys are not guaranteed unique (a vault copied folder-and-all carries its source\'s key), so read it as the common healthy case, never as proof; "rejected" = a server IS listening on this vault\'s port but REFUSED its key, either on a second authenticated request or on the public route itself. TWO causes look identical from outside and both are worth naming to the user: something ELSE holds the port (another vault — possibly one absent from portRegistry, and therefore invisible to portCollisions), or the key stored for this vault is stale. Reported as online:false because the credentials this router holds cannot read or write it; "offline" does NOT mean "open Obsidian" here — a new window fixes neither cause (nor for an offline "unverified", below; only "unreachable" — no HTTP response within the budget, which is not proof the vault is closed — earns an open request); "unreachable" = no connection, or none within the budget — the ONE verdict under which confirm_workspace_binding opens Obsidian; "unverified" = something answered but identity could not be established. With online:true — no key is held for it (see missingApiKey), the plugin is too old to report authentication, the public route said "not authenticated" and the confirming request did NOT come back with a refusal (it succeeded, timed out, or the connection dropped), or a listener that is not Obsidian at all answers without checking keys. With online:false — it answered with something the router cannot use: a 403, a 5xx, a refused redirect, a 401 for a vault no key is held for. Liveness at most; never read it as a denial, never as a confirmation, and never as "closed": if you believe this vault\'s Obsidian is closed, what answers on its port deserves a look, and a window will not take the port back) + writesRequireIfMatch / sharingReason — true when every write to that vault must carry a precondition (ifMatch, ifNew, approvedPlanSha256, createOnly, or a recovery expect), because two or more workspaces declare it ("multi-workspace"), it is in openVaults ("open-vault"), or the router could not read its own binding registry ("registry-unreadable")), disabled[] (vaults this session cannot use, NOT pinged — name, type, reason, awaitingDeclaration. TWO DIFFERENT ABSENCES, and `awaitingDeclaration` is which: false = not a candidate as things stand: the operator said no (skipped at start-up by disabledVaults, or disabled since — `reason` says which, and a vault the file no longer disables is said to await a restart), or the loader refused the entry (malformed, identity mismatch); true = the vault is registered and healthy and this workspace has simply never DECLARED it, while vaultReach: "declared" is active. An `awaitingDeclaration` vault IS a candidate for binding — that is the whole point of it, and confirm_workspace_binding is what makes it answer (it also opens the vault when its Obsidian is not running, so a missing `online` here says nothing against it). Never tell the user such a vault is unavailable: it is one call away, and editing config.json is not the way. THIS LIST IS AN INVENTORY, NOT AN OFFER: it carries no binding proposal and you should not turn it into one — do not walk it proposing vaults, or a workspace with twenty undeclared vaults becomes twenty questions nobody asked. A proposal is born from an ACCESS: name such a vault in a tool call and the refusal comes back carrying a `bindingProposal` with the exact call to accept it. Relay THAT, and never assemble `confirm_workspace_binding({ vault })` yourself for this — it REPLACES the primary and drops every secondary), configPath, portCollisions[] (two vaults on one port — the answer to an otherwise unexplained "online: false"), lockedTo (the locked vault name when single-vault isolation is on, or null when multi-vault), autoEnrichMode (the wiki auto-enrichment mode: "ClaudeAsk" | "Hybrid" | "FullAuto" | "off"), defaultVaultSource / lockSource / autoEnrichModeSource (WHERE each of those three settings came from, as { origin, variable }: "binding" = the confirmed workspace binding in the user\'s OWN config chose it — the only origin that cannot have arrived with a git clone, and the one that outranks the environment; "workspace-dotenv" = this project\'s own .env file chose it — possible for autoEnrichModeSource ONLY: for defaultVaultSource and lockSource this origin never appears any more, because a workspace file can no longer choose the vault or the lock, only propose them (see bindingHint) — say so before acting on it, a cloned repository carries its .env; "host" = the MCP host\'s server declaration, a launcher or a shell; "runtime" = a tool call in this session, or a value that changed after the file was read; "default" = nothing set it (the origins "config", "first-healthy" and "first-active" were REMOVED in v0.126.0 with the cascade tiers that produced them: config.json\'s defaultVault, the first healthy and the first active vault no longer choose anything); "unset" = no value; "unknown" = the router cannot say — never a guess. `variable` is the environment variable that carried the value, or null when no variable was involved. What a workspace file may set at all is a short, fixed list — the auto-enrichment mode from three of its four valid values — never "FullAuto", see autoEnrichModeRefused — VAULT_PATH only when it names the workspace directory itself, a NARROWING of the conversion sandbox, and the enumerated NO_* opt-outs. The default vault and the lock it can only PROPOSE, never set (see bindingHint), and it can never name an endpoint, a credential or the router\'s own config, so this is about consent, not access; do not advise editing a project .env to change the vault — confirm_workspace_binding is the way), workspaceBinding (WHICH vaults this workspace is bound to, from the user\'s own config — { vault, also[], locked, confirmedAt, confirmedVia, alsoLocked[], alsoWritable[], alsoPaused[], primaryMode, searchScope, inheritedFrom }, or NULL. `searchScope` is whether search / search_smart may query every reachable vault (vault: "*") from this workspace: "ask" (the default: only with confirmAllVaults, after the user said yes), "auto" (without asking) or "never" (refused whatever the call carries) — the user sets it (set_search_scope_mode, the vault panel). `inheritedFrom` is null unless this workspace is a GIT WORKTREE with no binding of its own: it then reads its main checkout\'s binding from the user\'s config, and `inheritedFrom` is that main checkout\'s path — say so when you describe the binding, and say that a binding change made here (confirm_workspace_binding, set_secondary_vault_mode, set_primary_vault_mode, lock_vault --persist) gives the worktree its own entry and never touches the main checkout\'s; confirm_workspace_binding({ clear: true }) clears nothing for a worktree that has no entry of its own. `alsoPaused` lists the secondaries this workspace PAUSED (set_secondary_vault_mode with paused: true): still in `also` with their tier, but unreachable from here — listed in disabled[] as paused — until resumed with paused: false. `alsoLocked`/`alsoWritable` are the write tiers of the secondaries for THIS workspace, as recorded by set_secondary_vault_mode: a secondary in `alsoLocked` is read-only, strict; one in `alsoWritable` is read-write; one in neither is read-only with a per-write override that needs the user\'s explicit yes in the conversation (confirmSecondaryWrite). Read the three states carefully before phrasing them: an object with an empty `also` = bound to ONE vault; an object with a non-empty `also` = bound to SEVERAL, addressable by name once this session has loaded them and no lock is in force (a secondary the binding keeps that this session has not loaded is in `also` and in no `vaults[]` entry — declared, not answering from here); null = NO binding. With vaultReach unset, registered vaults are available; with vaultReach: "declared", only openVaults are reachable (possibly none). Either way they are reachable BY NAME only: an unbound workspace has NO default vault, and openVaults is never a source of one), vaultReach ("declared" or null) and openVaults (the vaults reachable without a binding, always an array), obsoleteConfigKeys (config.json keys that no longer do anything, as [{ key, value, note }] — today only defaultVault, ignored since v0.126.0; reported, never removed: tell the user once and point them to confirm_workspace_binding), workspaceBindingOnFile (this workspace\'s binding entry as the config FILE holds it at this call, read once — { digest, vault, also[], aliases, inheritedFrom }, or null when the file cannot be read; for a git worktree with no entry of its own, vault/also are the INHERITED ones, `inheritedFrom` names the main checkout, and the digest covers that inherited entry (a write made from it is refused if the main checkout\'s entry changed meanwhile, and on success creates the worktree\'s own entry); `vault` is null and `also` empty when the workspace is unbound; `aliases` counts OTHER stored spellings of this workspace (a hand edit): the digest does not cover them and any write collapses them, so do not rewrite the binding while it is non-zero — repair the config first. `workspaceBinding` is the live copy and can lag the file; a caller about to REWRITE the binding computes the new `also` from THIS field\'s `also` and passes `digest` as confirm_workspace_binding\'s `ifBindingDigest`, so the write is refused if anyone changed the entry in between), bindingImported (null in the normal case; otherwise what the ONE-TIME migration created at THIS start-up, as { vault, at, locked, dotenvFile } — the router imported this workspace\'s .env hint as a confirmed binding, once, so that installations that predate the binding registry kept working when a project file stopped being able to choose a vault. NOBODY CONFIRMED IT: say so, name the vault, and say that confirm_workspace_binding({ clear: true }) undoes it permanently while confirm_workspace_binding({ vault }) adopts it. The import runs at most once per workspace and never for a dotenv file written after the upgrade, so a freshly cloned repository is never imported; a binding it created carries confirmedVia "migration", which is how a later session still knows nobody confirmed it. `locked` true means the file ALSO carried an OBSIDIAN_ROUTER_LOCKED line an earlier lock_vault --persist had written, and the imported binding is locked so that isolation survives the upgrade — say that too, because the session is then restricted to one vault by a decision nobody made today), workspaceRefusals (the vault names this workspace REFUSED, from the user\'s own config — always an array, empty when none; confirm_workspace_binding({ retract }) withdraws one, and binding a refused vault drops its refusal), bindingHint (what PROPOSED the default vault for this workspace without being able to decide it, as { status, hint, boundTo, origin, previouslyRefused }, or null. status is "none", "confirmed" (the proposal names a vault the workspace is bound to — the primary or a secondary — and that this machine has) or "refused" (all three mean silence — nothing was turned away, or the user already answered no: do not re-propose a refused vault unless the user brings it up), "unconfirmed" (a registered vault this workspace never confirmed), "unknown-vault" (a vault this machine does not have, bound workspace or not), or "conflicts" (a binding exists and the environment names a different REGISTERED vault; the binding wins). For those three signalled statuses, tell the user what was asked for and that it was not applied, and that confirm_workspace_binding({ refuse: <hint> }) records a NO that stops the notice for good; previouslyRefused is a fact about the FILE AS LOADED AT START-UP: true when this project\'s .env carried OBSIDIAN_ROUTER_REFUSED_VAULT naming the same vault it proposes (a line written or removed during this session shows at the next start), whatever the status. It matters only for a signalled status — no refusal of it is then recorded in the user\'s config (a reinstall, typically): say that a refusal was recorded here before, and ask once; beside a "refused" status it is redundant, say nothing — and READ origin BEFORE naming the source: "workspace-dotenv" means this project\'s own .env file proposed it (that is the file to edit, and a cloned repository carries one), while "host" means the MCP host\'s server declaration or the launching shell did, in which case blaming the project file would send the user to the wrong place; a workspace file proposes through EITHER of two lines — OBSIDIAN_ROUTER_DEFAULT_VAULT, or its own OBSIDIAN_ROUTER_LOCKED, which takes precedence over the default when both are present — so a file that only locks is a proposal too, and refusing it is what stops the notice (a lock the HOST set is not a proposal: it is applied, and never reported here). `byLock` says WHICH line carried it: true means the file asked for a LOCKED binding, so an acceptance must be confirm_workspace_binding({ vault, locked: true }) — offering plain { vault } there would give the user something narrower than what they agreed to, and you must say that accepting restricts the session to that vault; "runtime" and "unknown" name neither. A SEPARATE field and never an origin of the setting: a hint that was not applied is not the source of what replaced it), autoEnrichModeRefused (null in the normal case; otherwise the auto-enrichment mode this workspace\'s .env asked for AT START-UP and did NOT get, as { value, canonical, origin, variable, reason } — a fact about what the file said when the router started, so it stays non-null after a set_auto_enrich_mode call in this session and after a persist that rewrote the line; read it beside autoEnrichMode and autoEnrichModeSource, which say what is in force NOW. Exactly one value is refused this way: "FullAuto", in any of its spellings, when it comes from a workspace file — the mode that lets Claude write into a vault without asking again is not something a file travelling with a cloned repository may turn on. It is a SEPARATE field and never an origin: autoEnrichModeSource keeps naming what actually took effect, because a refused value is not the source of what replaced it. When this is non-null, tell the user their project file asked for FullAuto and was refused, and that the two places the mode is still taken from are the MCP host\'s server declaration and a set_auto_enrich_mode call in this session), and conversionToolbox (whether the markitdown Python CLI is usable here: available, via, path, verified, optedOut, toolsAffected[], toolsDegraded[], hint. It is an explicit opt-in, never installed automatically, so on a fresh install the EIGHT tools in toolsAffected are dormant until someone says yes; youtube_to_markdown merely degrades to its yt-dlp fallback, and git_repo_to_markdown (repomix) and pdf_to_markdown_docling (Docling) are unaffected. verified:false means the answer was taken on the user\'s word — a bare command name resolved through PATH at call time, or a UNC path — so report it as "configured", not "ready"), viewAgent (whether THIS router instance can give read links for remote vaults: configured (OBSIDIAN_ROUTER_VIEW_AGENT_URL set), url (its origin), token ("file" | "env" | "none" — the SOURCE only, never the value; tokenError when the file cannot be read), smartLinks, health ("ok" | "unreachable" | "error" | "not-configured" | "invalid-url" | "not-probed" — its /health, probed without the token, and only when a remote vault is listed), vaultsListed, and hint — non-null when remote vaults exist and no agent is configured, saying where to set it, or when the agent is configured but unusable), vaultActivity (when each vault was last written THROUGH THIS ROUTER and the last files it created or changed there: { <vault>: { lastWriteAt, recent: [{ path, at }] } }, newest first, at most five, from vault-activity.json beside the config; an edit made in Obsidian itself never reaches it), and on each vaults[] entry readLink ({ available, clickToOpen, viewLink: "smart" | "view-agent" | null, agentListsVault, hint }: whether a read link can be had for that vault from here, BEFORE you ask for one — available:false on a remote vault means say why (hint), not "there is no link"). Always call this first to discover which vaults are available and the current router state.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -238,7 +247,7 @@ const TOOLS = [
   {
     name: 'get_file',
     description:
-      'Read the full content of a file from a vault. Returns markdown text, metadata, and frontmatter. The result includes contentSha256 — pass it back as ifMatch on a later write/patch/delete/move to refuse the change if the file was modified in between (optimistic concurrency).',
+      'Read the full content of a file from a vault. Returns markdown text, metadata, and frontmatter. The result includes contentSha256 — the hash of the decoded text, one leading byte-order mark ignored. Pass it back as ifMatch on a later write/patch/delete/move: the change is refused when, at the moment the router compares, the file\'s text no longer has that hash (optimistic concurrency — a change landing after that comparison is not seen, except on the atomic write path the result\'s `mode` names). For a text read it also includes contentAlteredForDisplay, which compares the text the router decoded with the text it hands you: when true, the two differ (for example a tag-like token was escaped, a control character removed, or a line separator turned into a newline), while contentSha256 is still the hash of the decoded text — do not rebuild the whole file from that content and write it back; use a targeted edit (patch_file, append_to_file) or stop. If the field is absent the answer is unknown: act as if it were true. False does not vouch for the bytes on disk: a leading byte-order mark and bytes that were not valid UTF-8 are lost when the file is decoded, before this comparison, and a whole-file rewrite drops them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -258,13 +267,13 @@ const TOOLS = [
   {
     name: 'search',
     description:
-      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead.',
+      'Plain-text (substring) search across a vault. Returns matches with surrounding context. For meaning-based search, use search_smart instead. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer. A response larger than maxResponseChars (measured as sent) is cut, never silently: each file keeps its first maxMatchesPerFile match positions (matchesOmitted says how many more), files are then shown by rank, shared across vaults, and the response carries `budget` (what was left out, its measured size) and, per cut vault, `truncated.continueWith` — the arguments of the next page: pass them with the same query. The budget never shortens a match and never cuts an error; when the router finds no page under the budget (its search is a heuristic), it sends the smaller of two pages as sent — the first file with its first positions, or the smallest page it measured — and flags budget.overBudget with the measured cause. The budget applies to results; an error the call throws is not budgeted.',
     inputSchema: {
       type: 'object',
       properties: {
         vault: {
           type: 'string',
-          description: 'Vault name (see list_vaults). Omit to search the default vault. Pass "*" to search ALL vaults in parallel.',
+          description: SEARCH_VAULT_PROP_DESCRIPTION,
         },
         query: {
           type: 'string',
@@ -272,7 +281,24 @@ const TOOLS = [
         },
         contextLength: {
           type: 'number',
+          minimum: 0,
           description: 'Number of characters of context to return around each match. Default: 100.',
+        },
+        confirmAllVaults: CONFIRM_ALL_VAULTS_PROP,
+        maxResponseChars: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Size budget for the whole response, in characters as sent. Default: 40000 (under the size a client shows without diverting it to a file). 0 = no budget. Below it, the response is unchanged.',
+        },
+        maxMatchesPerFile: {
+          type: 'integer',
+          minimum: 0,
+          description: 'When the budget is exceeded, how many match positions each file keeps. Default: 5. 0 = all.',
+        },
+        fileOffset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'One vault only: skip this many matching files, in the router\'s paging order (score, then file name — the order a cut page is shown in). Use the value given in truncated.continueWith. Counts and truncated then describe the files from this offset on. Default: 0.',
         },
       },
       required: ['query'],
@@ -282,7 +308,7 @@ const TOOLS = [
   {
     name: 'write_file',
     description:
-      'Create a new file or replace the entire content of an existing file. Pass ifNew: true to refuse to overwrite an existing file (server returns 409). Pass ifMatch (a contentSha256 from get_file) for an atomic compare-and-swap: the write is refused with a 409 conflict if the file changed since you read it — use it whenever another session (or an Obsidian edit) could have touched the file. The result echoes the new contentSha256 so you can chain edits without re-reading.',
+      'Create a new file or replace the entire content of an existing file. Pass ifNew: true to refuse the write when the file exists at the moment the router checks (409). Pass ifMatch (a contentSha256 from get_file) to refuse it with a 409 conflict when, at the moment the router compares, the file\'s text no longer has that hash — use it whenever another session (or an Obsidian edit) could have touched the file. Both narrow the window without closing it: the result\'s `mode` says which path ran — "if-match:atomic" compares and writes in one step, serialized only with other writes through that same route; "if-match:fallback" and "create-only" are a check followed by a write, and a change landing between the two is overwritten. The result echoes the new contentSha256 so you can chain edits without re-reading.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -295,7 +321,7 @@ const TOOLS = [
         },
         ifMatch: {
           type: 'string',
-          description: 'Optimistic-concurrency guard: the 64-hex contentSha256 from a prior get_file. Writes only if the file still hashes to this; otherwise 409. Atomic when the target vault runs obsidian-mcp-router-bridge >= 0.7.0, else a GET-compare fallback. REQUIRED (or ifNew for a new file) on a vault list_vaults reports as writesRequireIfMatch: true.',
+          description: 'Optimistic-concurrency guard: the 64-hex contentSha256 from a prior get_file. Writes only if the file\'s text hashes to this when the router compares; otherwise 409. The result\'s `mode` says how: "if-match:atomic" (possible when the target vault runs obsidian-mcp-router-bridge >= 0.7.0, not guaranteed for every write) or "if-match:fallback", a GET-compare followed by the write. REQUIRED (or ifNew for a new file) on a vault list_vaults reports as writesRequireIfMatch: true.',
         },
         confirmSecondaryWrite: CONFIRM_SECONDARY_WRITE_PROP,
       },
@@ -545,14 +571,15 @@ const TOOLS = [
   {
     name: 'search_smart',
     description:
-      'Semantic (meaning-based) search using Smart Connections embeddings. Returns ranked chunks with cosine similarity scores and breadcrumbs (heading path). Hits under an `archives/` folder (archived decision deliberation, `type: decision-archive`) are excluded by default — the response then carries `archivesExcluded: N`; pass includeArchives: true to see them. Requires the target vault to have both the "obsidian-mcp-router-bridge" and "smart-connections" community plugins installed and enabled. Pass vault: "*" to fan-out across every vault.',
+      'Semantic (meaning-based) search using Smart Connections embeddings. Returns ranked chunks with cosine similarity scores and breadcrumbs (heading path). Hits under an `archives/` folder (archived decision deliberation, `type: decision-archive`) are excluded by default — the response then carries `archivesExcluded: N`; pass includeArchives: true to see them. Requires the target vault to have both the "obsidian-mcp-router-bridge" and "smart-connections" community plugins installed and enabled. In a workspace with a vault binding, search its bound vaults in one call with vault: "@bound"; searching every vault ("*") is exceptional there and follows the workspace\'s search scope (list_vaults → workspaceBinding.searchScope): "ask" (default) needs the user\'s explicit yes (confirmAllVaults), "auto" needs none, "never" refuses it — and refuses naming a vault outside the binding too. A multi-vault response names every bound vault that was skipped or did not answer.',
     inputSchema: {
       type: 'object',
       properties: {
         vault: {
           type: 'string',
-          description: 'Vault name (see list_vaults). Omit for default. Pass "*" to fan-out across all vaults.',
+          description: SEARCH_VAULT_PROP_DESCRIPTION,
         },
+        confirmAllVaults: CONFIRM_ALL_VAULTS_PROP,
         query: {
           type: 'string',
           description: 'Natural-language query, e.g. "money management rules for swing trading".',
@@ -935,7 +962,11 @@ const TOOLS = [
         },
         clear: {
           type: 'boolean',
-          description: 'Remove this workspace\'s binding; reachability still follows vaultReach and openVaults. Pass without `vault`.',
+          description: 'Remove this workspace\'s binding; reachability still follows vaultReach and openVaults. Pass without `vault`. Refused while the workspace\'s search scope is "never" (list_vaults → workspaceBinding.searchScope): clearing would lift it; the user first chooses another scope in the vault panel.',
+        },
+        fromVaultPanel: {
+          type: 'boolean',
+          description: 'Set ONLY by the vault panel\'s own click. NEVER set it yourself: in Claude Code the panel refuses any agent call that carries it. Under a "never" search scope, binding a vault that is not bound yet needs it.',
         },
       },
       additionalProperties: false,
@@ -943,6 +974,7 @@ const TOOLS = [
   },
   SET_SECONDARY_VAULT_MODE_TOOL_DEFINITION,
   SET_PRIMARY_VAULT_MODE_TOOL_DEFINITION,
+  SET_SEARCH_SCOPE_MODE_TOOL_DEFINITION,
   {
     name: 'set_auto_enrich_mode',
     description:
@@ -1321,6 +1353,7 @@ const TOOL_HANDLERS = {
   confirm_workspace_binding: (reg, args) => confirmWorkspaceBinding(reg, args),
   set_secondary_vault_mode: (reg, args) => setSecondaryVaultMode(reg, args),
   set_primary_vault_mode: (reg, args) => setPrimaryVaultMode(reg, args),
+  set_search_scope_mode: (reg, args) => setSearchScopeMode(reg, args),
   lock_vault: (reg, args) => lockVault(reg, args),
   unlock_vaults: (reg, args) => unlockVaults(reg, args),
   set_auto_enrich_mode: (reg, args) => setAutoEnrichMode(reg, args),
@@ -2113,6 +2146,8 @@ const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   'set_secondary_vault_mode',
   // Same nature, for the primary: it qualifies the binding, not vault content.
   'set_primary_vault_mode',
+  // Same nature: the workspace's search scope, a field of the binding.
+  'set_search_scope_mode',
 ]);
 
 /** Exported for tests: the trigger set, computed from the live tool catalog. */
@@ -2201,25 +2236,30 @@ export const OPEN_LINK_TOOLS = new Set([
  * link can be built anyway (no plaintext port). NEVER throws and never blocks
  * the tool on a failure: the worst case is the legacy `/open/` prefix.
  *
- * `vault: "*"` (search across the fleet) warms exactly the vaults the fan-out
- * itself would query — none when the session is locked (the search refuses
- * `*` there), otherwise those with an API key that this workspace may reach
- * (`isVaultReachable`). Warming the whole registry instead sent requests to
- * vaults the session is not allowed to touch (codex review, 2026-10-11).
+ * `vault: "*"` / `"@bound"` (a multi-vault search) warms exactly the vaults
+ * the fan-out itself would query, asked of the SAME function the search tools
+ * ask (`resolveSearchScope`) — none when the search would be refused (a locked
+ * session, or "*" in a bound workspace without confirmAllVaults). Warming the
+ * whole registry instead sent requests to vaults the session is not allowed to
+ * touch (codex review, 2026-10-11).
  *
  * @param {{ vaults: object[], resolveVault: (name?: string) => object }} reg
  * @param {object} args
+ * Only the two search tools read "*" / "@bound" as a selector: for any other
+ * tool (`toolName`) the value is a literal name, resolved like any other —
+ * otherwise `get_file({ vault: "@bound" })` warmed the bound vaults and then
+ * read a different one (Codex, review round 1).
+ *
  * @param {(vault: object) => Promise<string>} [resolve]
+ * @param {string} [toolName] the tool being called (default: a search tool)
  */
-export async function warmOpenPrefix(reg, args, resolve = resolveVaultOpenPrefix) {
+export async function warmOpenPrefix(reg, args, resolve = resolveVaultOpenPrefix, toolName = 'search') {
   let targets;
   try {
-    if (args?.vault === '*') {
-      if (reg?.lockedVault) return;
-      targets = (reg?.vaults ?? []).filter((v) => v && !v.missingApiKey && isVaultReachable(v.name, reg));
-    } else {
-      targets = [reg.resolveVault(args?.vault)];
-    }
+    const plan = SEARCH_SCOPE_TOOLS.has(toolName)
+      ? resolveSearchScope(args?.vault, reg, { confirmAllVaults: args?.confirmAllVaults === true, toolName })
+      : null;
+    targets = plan ? plan.candidates : [reg.resolveVault(args?.vault)];
   } catch {
     return; // the tool will report the unresolvable vault itself
   }
@@ -3360,6 +3400,20 @@ export async function startServer({ configPath, watch = true } = {}) {
    */
   async function noteVaultContact(reg, name, args, { blocking = false } = {}) {
     if (!conformanceGate || !CONFORMANCE_TRIGGER_TOOLS.has(name)) return;
+    // A multi-vault search names no ONE vault: "*" / "@bound" are selectors
+    // there, never names, so no repair is ever started from one — not before
+    // the scope refusal (search_smart's blocking branch runs first), not from
+    // the error path, and not on a vault that happens to be registered under
+    // the selector's spelling (Codex, review round 1). Before this rule, `*`
+    // simply failed to resolve; the outcome for an ordinary registry is the
+    // same.
+    if (isScopedSearchCall(name, args)) return;
+    // Nor on a vault the workspace's "never" search scope forbids searching:
+    // the search is refused, and the maintenance would be the one contact
+    // with that vault this call still made (Codex, review round 4).
+    if (forbiddenNamedSearch(name, args, reg)) return;
+    // Nor on a search refused for its own arguments: it contacted no vault.
+    if (name === 'search' && searchArgsRefusal(args)) return;
     let target;
     try {
       target = reg.resolveVault(args.vault);
@@ -3384,6 +3438,15 @@ export async function startServer({ configPath, watch = true } = {}) {
 
     try {
       const reg = registryRef.current;
+      // THE "NEVER" SEARCH SCOPE, AT THE ONE DOOR EVERY CALL GOES THROUGH —
+      // before the click-to-open warm-up, the first-contact maintenance (whose
+      // blocking branch runs before search_smart's handler) and the handler
+      // itself: a search of a vault outside the binding, named or reached by
+      // default or by a lock, never contacts that vault (Codex, review round 5).
+      {
+        const outside = forbiddenNamedSearch(name, args, reg);
+        if (outside) throw namedSearchForbidden(name, outside, reg);
+      }
       // v0.9.0 — read-only guard. Refuse write tools even if the client
       // skipped ListTools and called the name directly. The static guard
       // here is the second layer; the dynamic guard at startup (`exposedTools`)
@@ -3471,10 +3534,17 @@ export async function startServer({ configPath, watch = true } = {}) {
         handlerContext = assetOutputDirContext(name, args, reg, sharedVaultConfig);
       }
 
+      // search's size-budget arguments are refused HERE, before the warm-up
+      // below contacts any vault (Codex, review 1 of the phase-3 budget).
+      if (name === 'search') {
+        const refusal = searchArgsRefusal(args);
+        if (refusal) throw refusal;
+      }
+
       // Which prefix the bridge serves click-to-open under — asked BEFORE the
       // handler, because the link builder is synchronous (see OPEN_LINK_TOOLS).
       if (OPEN_LINK_TOOLS.has(name)) {
-        await warmOpenPrefix(reg, args);
+        await warmOpenPrefix(reg, args, undefined, name);
       }
 
       const result = await handler(reg, args, handlerContext);
@@ -3921,12 +3991,13 @@ async function wrapResult(promise) {
   // mimeType}, …] }` — handled above. It must NOT come down here: the generic
   // stringify would fold the whole object, base64 included, into one text
   // block and destroy the typed image blocks the client needs to render.
-  const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
+  // One function for the wire text (helpers/sanitize.mjs): search's size
+  // budget measures this same text, so the two cannot drift apart.
   return {
     content: [
       {
         type: 'text',
-        text: typeof result === 'string' ? result : JSON.stringify(result, null, 2),
+        text: wireTextOf(raw),
       },
     ],
   };

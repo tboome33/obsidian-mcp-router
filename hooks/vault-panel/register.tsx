@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -18,7 +18,22 @@ const TRUTHY = new Set(['true', '1', 'yes', 'on'])
 // The router as /mcp lists it: shipped as a plugin, or declared by hand.
 const SERVERS = ['plugin:obsidian-router:router', 'obsidian-router']
 const ROUTER_TOOL =
-  /^mcp__(plugin_obsidian-router_router|obsidian-router)__(confirm_workspace_binding|set_secondary_vault_mode|set_primary_vault_mode|lock_vault|unlock_vaults|set_auto_enrich_mode)$/
+  /^mcp__(plugin_obsidian-router_router|obsidian-router)__(confirm_workspace_binding|set_secondary_vault_mode|set_primary_vault_mode|set_search_scope_mode|lock_vault|unlock_vaults|set_auto_enrich_mode)$/
+
+// The two router tools that take the pane's mark, under ANY server name — the
+// plugin's, or one declared by hand (a trailing `_` in its name included) —
+// as whatever follows the LAST `__` of the tool name. A GUARD ERRS TOWARDS
+// REFUSING: another server's tool literally named `…__set_search_scope_mode`
+// that carried a `fromVaultPanel` argument would be refused too, and that is
+// accepted; `reset_search_scope_mode` or `audit-set_search_scope_mode` is not
+// one (Codex, rounds 10 to 14). A hub that renames the router's tools
+// (`<prefix>-<tool>`) cannot be told by its name, and is a documented limit.
+// The router asks the mark of a looser search scope (set_search_scope_mode)
+// and, under "never", of a binding that gains a vault
+// (confirm_workspace_binding); the pane sets it on its own clicks and refuses
+// it to the model (the `tool.call` guard).
+const MARKED_TOOL = /(?:^|__)(?:set_search_scope_mode|confirm_workspace_binding)$/
+const FROM_VAULT_PANEL = 'fromVaultPanel'
 
 const snapshot = atom({ plugin: 'obsidian-router', key: 'snapshot' } as const, null)
 const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
@@ -198,6 +213,11 @@ const MODES: { mode: SecondaryMode; icon: string }[] = [
   { mode: 'writable', icon: '✏️' },
 ]
 const iconOf = (mode: SecondaryMode) => MODES.find(m => m.mode === mode)?.icon ?? '🔒'
+
+// The workspace's search scope (router v0.124.0+, set_search_scope_mode): may
+// an agent search every reachable vault, unbound ones included? One choice,
+// in this order — the most open first, as Roland listed them.
+const SEARCH_SCOPES: SearchScope[] = ['auto', 'ask', 'never']
 // The ground a legend item takes under the pointer, and the tiles' marks or
 // radios of its kind with it (the desktop's hover groups, lit from the
 // legend alone).
@@ -319,6 +339,8 @@ type Binding = {
   alsoPaused?: string[]
   /** The primary's own write tier (router v0.117.0+): absent from an older router. */
   primaryMode?: SecondaryMode
+  /** May an agent search vaults outside the binding? (router v0.124.0+): absent from an older router. */
+  searchScope?: SearchScope
   /** A git worktree with no binding of its own reads its main checkout's (router v0.123.0+). */
   inheritedFrom?: string | null
 }
@@ -352,9 +374,9 @@ type ListVaults = {
   workspaceBindingOnFile?: OnFile | null
   /** When each vault was last written through the router, and its last files (router v0.115.0+). */
   vaultActivity?: Record<string, VaultActivity>
-  /** The vaults reachable without a binding, by name only (router v0.124.0+). */
+  /** The vaults reachable without a binding, by name only (router v0.126.0+). */
   openVaults?: string[]
-  /** The session's default vault: null when nothing chose one (router v0.124.0+). */
+  /** The session's default vault: null when nothing chose one (router v0.126.0+). */
   defaultVault?: string | null
 }
 
@@ -382,6 +404,27 @@ let paneEpoch = 0
 let generation = 0
 // Bumped by every refresh: a slower, older answer never overwrites a newer one.
 let lastRefresh = 0
+// Who holds the pane (`busy`). The mark lives in the session's state, which
+// outlives the code that set it: the plugin's own update reloads this module
+// while its update is still awaited, and the line that cleared the mark never
+// ran — the pane then refused every click for the rest of the session
+// (Roland, v0.124.0). So a start clears the mark, and work an earlier start
+// left running finds the number moved and leaves the mark alone.
+let busyHold = 0
+
+async function holdPane($: EngineInterface, doing: string) {
+  busyHold += 1
+  const mine = busyHold
+  await update($, busy, () => doing)
+
+  return mine
+}
+
+async function releasePane($: EngineInterface, mine: number) {
+  if (mine === busyHold) {
+    await update($, busy, () => null)
+  }
+}
 // The binding entry the router last reported, by a read or a write, with its
 // digest: what the next click is computed from. null: read it afresh.
 let lastOnFile: OnFile | null = null
@@ -420,6 +463,7 @@ const WRITE_TOOLS = [
   'confirm_workspace_binding',
   'set_secondary_vault_mode',
   'set_primary_vault_mode',
+  'set_search_scope_mode',
   'set_auto_enrich_mode',
   'lock_vault',
   'unlock_vaults',
@@ -748,6 +792,9 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     // Only a router that knows the primary's tier reports one: an older one
     // leaves it out, and the panel then tells the rights without offering to set them.
     ...(b?.primaryMode ? { primaryMode: b.primaryMode } : {}),
+    // Same rule for the search scope: an older router leaves it out, and the
+    // panel then does not offer to set it.
+    ...(b && SEARCH_SCOPES.includes(b.searchScope as SearchScope) ? { searchScope: b.searchScope as SearchScope } : {}),
     isLocked: b?.locked ?? false,
     lockedTo: data.lockedTo ?? null,
     autoEnrichMode: data.autoEnrichMode ?? null,
@@ -766,11 +813,11 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     routerVersion: data.routerBuild?.version ?? null,
     order: (b?.also ?? []).filter(name => name !== b?.vault),
     // Unbound: what a call may NAME without a binding. No default among them:
-    // since router v0.124.0 an unbound session has none.
+    // since router v0.126.0 an unbound session has none.
     openReach: b ? [] : (data.openVaults ?? []).filter(name => byName.has(name)),
     // An unbound session can still have a default the HOST named: it is said,
     // never hidden behind "no default". Only from a router that reports
-    // `openVaults` (v0.124.0+): an older one still fell back to "the first
+    // `openVaults` (v0.126.0+): an older one still fell back to "the first
     // vault that answers", which is no host's choice and must not read as one.
     ...(!b && data.openVaults !== undefined ? { unboundDefault: data.defaultVault ?? null } : {}),
     activity: data.vaultActivity ?? {},
@@ -1048,7 +1095,7 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     return 'busy'
   }
   let outcome: 'done' | 'failed' = 'done'
-  await update($, busy, () => action.doing)
+  const held = await holdPane($, action.doing)
   await update($, failure, () => null)
   try {
     let text: string
@@ -1079,7 +1126,7 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     outcome = 'failed'
     await update($, failure, () => plainly(message(err)))
   }
-  await update($, busy, () => null)
+  await releasePane($, held)
   background($)
 
   return outcome
@@ -1166,7 +1213,7 @@ async function rebind(
         )
       }
 
-      return { vault: now.vault, also: change(now.also), ...now.precondition, ...(options.isOpening ? {} : { open: false }) }
+      return { vault: now.vault, also: change(now.also), ...now.precondition, ...(options.isOpening ? {} : { open: false }), [FROM_VAULT_PANEL]: true }
     },
   })
 }
@@ -1186,7 +1233,7 @@ async function choosePrimary($: EngineInterface, name: string) {
         )
       }
 
-      return { vault: name, ...now.precondition }
+      return { vault: name, ...now.precondition, [FROM_VAULT_PANEL]: true }
     },
   })
 }
@@ -1934,7 +1981,7 @@ async function updatePlugin($: EngineInterface) {
     return
   }
   await update($, updateState, s => (s ? { ...s, isRunning: true, log: null } : s))
-  await update($, busy, () => t('update.doing'))
+  const held = await holdPane($, t('update.doing'))
   const market = marketplaceOf($)
   const plugin = `obsidian-router@${market}`
   try {
@@ -1977,7 +2024,7 @@ async function updatePlugin($: EngineInterface) {
   } catch (err) {
     await update($, updateState, s => (s ? { ...s, isRunning: false, log: t('update.failed', { error: message(err) }) } : s))
   }
-  await update($, busy, () => null)
+  await releasePane($, held)
 }
 
 // ---- Creating a vault --------------------------------------------------------------
@@ -2285,6 +2332,11 @@ export const register: Register = on => {
     connectTries = 0
     lastOnFile = null
     canKeepEntry = false
+    // A mark an earlier start (or the module an update replaced) left on the
+    // pane: nothing of this start holds it yet.
+    busyHold += 1
+    await update($, busy, () => null)
+    await update($, updateState, s => (s?.isRunning ? { ...s, isRunning: false } : s))
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
     const optOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_PANEL')
@@ -2416,11 +2468,42 @@ export const register: Register = on => {
     }
   })
 
-  // The model may change the binding too: redraw after its router calls.
-  // An observer, not a guard: no .catch, so a failure here fails open and the
-  // tool's own result stands. Only while the pane is open or the band is drawn:
-  // nobody reads the snapshot otherwise.
+  // LOOSENING THE SEARCH SCOPE IS THE PERSON'S CLICK, NOT THE MODEL'S. The
+  // router refuses a looser mode — and, under "never", a binding that gains a
+  // vault — unless the call carries `fromVaultPanel`; this hook refuses that
+  // mark to the model. It hears the model's tool calls
+  // (and its subagents'), never the pane's own `$.mcp.call`, which the engine
+  // dispatches as a separate `mcp.call` event — so a permission rule that lets
+  // the pane's click through in auto mode no longer lets the model loosen it.
+  // A guard: it decides before `next`, synchronously, and lets nothing past on
+  // a doubt — the engine SKIPS a hook that throws, so a throw here would let
+  // the marked call through. The tool is named first, outside the doubt, so
+  // the fail-closed branch can only ever deny one of the two marked tools,
+  // never an unrelated one (Codex, rounds 9 and 10).
   on('tool.call', async ($, e, next) => {
+    const marked = typeof e.tool === 'string' && MARKED_TOOL.test(e.tool)
+    let forged = false
+    if (marked) {
+      try {
+        forged = Object.prototype.hasOwnProperty.call(e, FROM_VAULT_PANEL)
+      } catch {
+        forged = true
+      }
+    }
+    if (forged) {
+      return {
+        deny:
+          `obsidian-router: \`${FROM_VAULT_PANEL}\` is the vault panel's own mark — an agent never sets it. `
+          + 'Loosening the search scope, or binding a new vault while it is "never", is the user\'s click in '
+          + 'the vault panel; tell the user to do it there. Tightening, or removing a vault, needs no mark.',
+      }
+    }
+
+    // The model may change the binding too: redraw after its router calls.
+    // An observer, not a guard: no .catch, so a failure here fails open and the
+    // tool's own result stands. Only while the pane is open or the band is drawn:
+    // nobody reads the snapshot otherwise. (One hook: the engine takes a single
+    // unmatched tool.call hook per module.)
     const ran = await next(e)
     if ((isPaneOpen || isBandOn()) && ROUTER_TOOL.test(e.tool)) {
       background($)
@@ -4699,6 +4782,44 @@ export const register: Register = on => {
                 </Text>
               </Box>,
             ),
+            // Searching vaults outside the binding (router v0.124.0+): one
+            // choice among three, drawn as a list of radios, one per line — the
+            // labels are sentences. Offered only by a router that reports the
+            // scope; the router itself refuses "*" according to it.
+            ...(snap.searchScope
+              ? [
+                  configSection(
+                    'config-search',
+                    t('config.search.title'),
+                    null,
+                    <Box key="config-search-body" flexDirection="column" gap={0}>
+                      {SEARCH_SCOPES.map(scope => (
+                        <Box key={`config-search-${scope}`} flexDirection="row" gap={1} alignItems="flex-start">
+                          <Button
+                            key={`config-search-btn-${scope}`}
+                            label={`${snap.searchScope === scope ? '◉' : '○'} ${t(`config.search.label.${scope}`)}`}
+                            plain
+                            dimColor={snap.searchScope !== scope}
+                            onPress={() =>
+                              scope !== snap.searchScope &&
+                              void act($, {
+                                doing: t('action.search.doing', { mode: t(`config.search.short.${scope}`) }),
+                                done: t('action.search.done', { mode: t(`config.search.short.${scope}`) }),
+                                tool: 'set_search_scope_mode',
+                                args: () => ({ mode: scope, [FROM_VAULT_PANEL]: true }),
+                                shows: now => ({ ...now, searchScope: scope }),
+                              })
+                            }
+                          />
+                        </Box>
+                      ))}
+                      <Text size="caption" dimColor>
+                        {t('config.search.hint')}
+                      </Text>
+                    </Box>,
+                  ),
+                ]
+              : []),
           ]
         : []
       // The primary vault's conventions: installed ones ticked, the others with
