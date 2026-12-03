@@ -44,6 +44,7 @@ export const FR: Record<string, string> = {
   "error.farLink": "Cette session tourne sur une autre machine que ton écran : le lien ne peut pas s'ouvrir d'ici. Copie-le dans ton navigateur : {url}",
   "error.farObsidian": "Cette session tourne sur une autre machine que ton écran : Obsidian ne peut pas être ouvert d'ici ({name}).",
   "toast.openingObsidian": "Ouverture de {name} dans Obsidian",
+  "toast.openedInBrowse": "Ouvert dans Chrome (nouvel onglet en arrière-plan)",
   "toast.linkCopied": "Lien copié : colle-le dans ton navigateur",
   "action.choosePrimary.doing": "Choix de {name} comme principal",
   "action.choosePrimary.done": "{name} principal",

@@ -159,7 +159,7 @@ const notConnected = (server: string, tool: string) => ({
 // Answers every engine call the panel makes; `list` is read at each list_vaults.
 // `hold`, when set, holds the next list_vaults answer until the test calls
 // the function it returns: the way to make two reads overlap.
-function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; registered?: string[]; closeHeld?: Promise<void>; unplaced?: boolean; clock?: ReturnType<typeof mock.clock> }) {
+function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; registered?: string[]; closeHeld?: Promise<void>; unplaced?: boolean; clock?: ReturnType<typeof mock.clock>; browse?: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown } }) {
   const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   on('env.get', (_, e) => ({ value: state.env?.[e.name] }))
   on('mcp.call', async (_, e) => {
@@ -172,6 +172,18 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
       state.held = undefined
     }
     await held
+    // browse (OpenCode Browser): absent unless the test gives it, under the
+    // server name it answers to; an Error answer is a refusal (isError).
+    if (e.server === 'browse' || e.server === state.browse?.server) {
+      if (!state.browse || e.server !== state.browse.server) {
+        throw new Error(`${e.server}: server not found`)
+      }
+      const said = state.browse.answer(e.tool, e.args)
+
+      return said instanceof Error
+        ? { value: { content: [{ type: 'text', text: said.message }], isError: true } }
+        : { value: { content: [{ type: 'text', text: JSON.stringify(said) }], isError: false } }
+    }
     // A server the session does not run: the call itself rejects.
     if (e.tool === state.unreachable) {
       throw new Error(`${e.server}: server not found`)
@@ -4816,6 +4828,65 @@ test('on a Linux with no display, a link the app cannot take is written out whol
   await ui.press({ key: 'note-0-notes' })
   expect(far.launched.filter(isLauncher)).toEqual([])
   expect(await ui.find({ type: 'Text', text: /Obsidian ne peut pas être ouvert d'ici \(Notes\)/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+const SSH = { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' }
+function browseWire(on: On, browse: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown }, connect?: string) {
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env: SSH, toasts, browse })
+  const launched = launches(on)
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  on('mcp.connect', (_, e) => ({
+    value: e.server === 'browse' && connect ? { isConnected: true, server: connect } : { isConnected: false, reason: 'unknown', message: 'no such server' },
+  }))
+
+  return { calls, copied, toasts, launched }
+}
+
+test('over SSH with browse, a remote note opens in a new tab of the person\'s Chrome, kept open and brought to the front; nothing copied, nothing launched', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: tool => (tool === 'tabs' ? { tab: 41, url: GO_NOTE } : { ok: true }) })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  const toBrowse = far.calls.filter(c => c.server === 'browse')
+  expect(toBrowse.map(c => [c.tool, c.args])).toEqual([
+    ['tabs', { action: 'new', url: GO_NOTE, keepOpen: true }],
+    ['execute', { tab: 41, code: 'await page.bringToFront()' }],
+  ])
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.toasts).toContain('Ouvert dans Chrome (nouvel onglet en arrière-plan)')
+  await ui.unmount()
+})
+
+test('over SSH, a tab browse refuses to open falls back to the clipboard', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: () => new Error('no browser connected') })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'browse').map(c => c.tool)).toEqual(['tabs'])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  await ui.unmount()
+})
+
+test('over SSH, browse not started in the session is connected first and called under the name it is given', async ($, on) => {
+  const far = browseWire(on, { server: 'plugin:x:browse', answer: tool => (tool === 'tabs' ? { tab: 'n1' } : { ok: true }) }, 'plugin:x:browse')
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'plugin:x:browse').map(c => [c.tool, c.args.tab])).toEqual([['tabs', undefined], ['execute', 'n1']])
+  expect(far.copied).toEqual([])
   await ui.unmount()
 })
 

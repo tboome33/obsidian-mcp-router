@@ -718,11 +718,71 @@ async function isFarFromScreen($: EngineInterface): Promise<boolean> {
   )
 }
 
-// An address handed to the person where this machine cannot show it: put on
-// the clipboard of the app they look at, and said; written out whole when the
-// app took nothing, so they can copy it. A desktop Link would not do: on a
-// remote surface it opens https only, and the view agent's links are http.
+// browse (OpenCode Browser): an extension that drives the person's own Chrome
+// for an agent, through a relay this session reaches. Over SSH its relay runs
+// here and the browser on their machine: the one way this panel has to open a
+// page on their screen.
+const BROWSE = 'browse'
+// browse waits for the page to load: past this, the address is copied instead.
+const BROWSE_TIMEOUT_MS = 10_000
+
+// The tab id a browse answer names: `"tab": 123` or `"tab": "work-mail"`.
+const browseTab = (text: string): number | string | null => {
+  try {
+    const tab = (JSON.parse(text) as { tab?: unknown }).tab
+
+    return typeof tab === 'number' || (typeof tab === 'string' && tab) ? tab : null
+  } catch {
+    return null
+  }
+}
+
+// Opens an address in a new tab of the person's Chrome through browse; true
+// when browse says it did. A server the session has not started yet (one
+// added after it began, or held) is connected first, under the name /mcp
+// gives it. browse opens its tabs in the background and keeps the window
+// down unless its relay runs with OPENCODE_BROWSER_ALLOW_FOREGROUND=1: the
+// tab is then brought to the front (`page.bringToFront()`), and where that is
+// refused it stays open behind. It stays until closed (`keepOpen`), rather
+// than going as an idle tab.
+async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
+  const open = async (server: string) => {
+    const result = await $.mcp.call(server, 'tabs', { action: 'new', url, keepOpen: true })
+    if (result.isError) {
+      return false
+    }
+    const tab = browseTab(result.content.map(block => block.text ?? '').join(''))
+    if (tab !== null) {
+      await $.mcp.call(server, 'execute', { tab, code: 'await page.bringToFront()' }).catch(() => undefined)
+    }
+
+    return true
+  }
+  const attempt = async () => {
+    try {
+      return await open(BROWSE)
+    } catch {
+      const joined = await $.mcp.connect(BROWSE).catch(() => null)
+
+      return joined?.isConnected ? await open(joined.server).catch(() => false) : false
+    }
+  }
+
+  return await Promise.race([attempt(), $.clock.sleep(BROWSE_TIMEOUT_MS).then(() => false)])
+}
+
+// An address handed to the person where this machine cannot show it: opened
+// in their Chrome through browse when it answers, else put on the clipboard
+// of the app they look at, and said; written out whole when the app took
+// nothing, so they can copy it. A desktop Link would not do: on a remote
+// surface it opens https only, and the view agent's links are http.
 async function handOver($: EngineInterface, url: string) {
+  if (/^https?:\/\//i.test(url) && (await openInBrowse($, url))) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.openedInBrowse'))
+
+    return
+  }
   const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
   if (copied.isCopied) {
     await update($, failure, () => null)

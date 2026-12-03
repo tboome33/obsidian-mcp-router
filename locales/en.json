@@ -49,6 +49,7 @@
   "error.farObsidian": "This session runs on another machine than your screen: Obsidian cannot be opened from here ({name}).",
 
   "toast.openingObsidian": "Opening {name} in Obsidian",
+  "toast.openedInBrowse": "Opened in Chrome (new tab in the background)",
   "toast.linkCopied": "Link copied: paste it into your browser",
 
   "action.choosePrimary.doing": "Choosing {name} as primary",
