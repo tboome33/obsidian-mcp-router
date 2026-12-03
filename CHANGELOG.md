@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.128.1] — 2026-12-02 — the vault panel's links reach the person's screen when the session runs over SSH
+
 ### Fixed — the vault panel opens nothing on a machine the person does not look at
 
 Reported by Roland on v0.127.0: Claude Desktop reaches the Hermès VM over SSH, and a click on a
