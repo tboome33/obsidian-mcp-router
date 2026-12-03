@@ -952,6 +952,13 @@ test('with no primary yet, the setup form is there without asking: a menu for th
   expect(await ui.find({ type: 'Text', text: /^Choisis d’abord le vault principal\.$/ })).toBeTruthy()
   await ui.press({ key: 'setup-bind' })
   expect(setupSent(calls)).toEqual([])
+  // The key sits right under the primary's menu, above the optional
+  // secondaries: binding to one vault alone needs no scrolling past them.
+  const setupOrder = ['setup-primary', 'setup-actions', 'setup-secondaries', 'setup-create'].map(key =>
+    nodes.findIndex(n => keyOf(n) === key),
+  )
+  expect(setupOrder.every(index => index >= 0)).toBe(true)
+  expect(setupOrder).toEqual([...setupOrder].sort((x, y) => x - y))
   // Creating one is still a press away.
   expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer un vault')
   await ui.unmount()

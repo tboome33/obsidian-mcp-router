@@ -5242,6 +5242,27 @@ export const register: Register = on => {
             </Box>
           )}
         </Box>
+        {/* The key that binds sits right under the primary's menu, above the
+            secondaries: a workspace bound to one vault alone is done there,
+            without scrolling past a list that is optional. */}
+        {candidates.length > 0 && (
+          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Button
+              key="setup-bind"
+              label={t('setup.bind')}
+              variant={draftPrimary ? 'primary' : 'secondary'}
+              dimColor={!draftPrimary}
+              onPress={() => void bindDraft().catch(() => undefined)}
+            />
+            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
+              {!draftPrimary
+                ? t('setup.needPrimary')
+                : draftAlso.length === 0
+                  ? t('setup.summaryNone', { primary: draftPrimary })
+                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
+            </Text>
+          </Box>
+        )}
         {candidates.length > 0 && !isSecondariesOpen && (
           <Box key="setup-secondaries-fold" flexDirection="row">
             <Button
@@ -5292,24 +5313,6 @@ export const register: Register = on => {
                 t('setup.noneChosen'),
               )}
             </Box>
-          </Box>
-        )}
-        {candidates.length > 0 && (
-          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-            <Button
-              key="setup-bind"
-              label={t('setup.bind')}
-              variant={draftPrimary ? 'primary' : 'secondary'}
-              dimColor={!draftPrimary}
-              onPress={() => void bindDraft().catch(() => undefined)}
-            />
-            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
-              {!draftPrimary
-                ? t('setup.needPrimary')
-                : draftAlso.length === 0
-                  ? t('setup.summaryNone', { primary: draftPrimary })
-                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
-            </Text>
           </Box>
         )}
         <Box key="setup-create" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
