@@ -726,37 +726,18 @@ const BROWSE = 'browse'
 // browse waits for the page to load: past this, the address is copied instead.
 const BROWSE_TIMEOUT_MS = 10_000
 
-// The tab id a browse answer names: `"tab": 123` or `"tab": "work-mail"`.
-const browseTab = (text: string): number | string | null => {
-  try {
-    const tab = (JSON.parse(text) as { tab?: unknown }).tab
-
-    return typeof tab === 'number' || (typeof tab === 'string' && tab) ? tab : null
-  } catch {
-    return null
-  }
-}
-
 // Opens an address in a new tab of the person's Chrome through browse; true
 // when browse says it did. A server the session has not started yet (one
 // added after it began, or held) is connected first, under the name /mcp
-// gives it. browse opens its tabs in the background and keeps the window
-// down unless its relay runs with OPENCODE_BROWSER_ALLOW_FOREGROUND=1: the
-// tab is then brought to the front (`page.bringToFront()`), and where that is
-// refused it stays open behind. It stays until closed (`keepOpen`), rather
-// than going as an idle tab.
+// gives it. The tab opens in the background: browse 0.1.5 never gives its
+// tabs the focus (its `page.bringToFront()` is a no-op, OPENCODE_BROWSER_
+// ALLOW_FOREGROUND on the relay included; tried 2026-12-03). It stays until
+// closed (`keepOpen`), rather than going as an idle tab.
 async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
   const open = async (server: string) => {
     const result = await $.mcp.call(server, 'tabs', { action: 'new', url, keepOpen: true })
-    if (result.isError) {
-      return false
-    }
-    const tab = browseTab(result.content.map(block => block.text ?? '').join(''))
-    if (tab !== null) {
-      await $.mcp.call(server, 'execute', { tab, code: 'await page.bringToFront()' }).catch(() => undefined)
-    }
 
-    return true
+    return !result.isError
   }
   const attempt = async () => {
     try {

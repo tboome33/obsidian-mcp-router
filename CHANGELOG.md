@@ -21,9 +21,9 @@ Chrome, can.
   `action: "new"` and `keepOpen: true`, so the tab is not closed as idle. A session that has
   not started browse (declared after it began) connects it (`$.mcp.connect`) and calls it under
   the name it is given. A toast says « Ouvert dans Chrome (nouvel onglet en arrière-plan) ».
-- **The tab is brought to the front when browse allows it**: `page.bringToFront()` through its
-  `execute` tool. browse refuses that unless its relay runs with
-  `OPENCODE_BROWSER_ALLOW_FOREGROUND=1`; refused, the tab stays open behind the window.
+- **The tab opens in the background.** browse 0.1.5 never gives its tabs the focus: its
+  `page.bringToFront()` is a no-op, and setting `OPENCODE_BROWSER_ALLOW_FOREGROUND=1` on its relay
+  did not change that (tried on 2026-12-03). The person switches to Chrome to see the note.
 - **No browse, or one that refuses or takes more than 10 s: the clipboard as before.** Notes,
   🌐 and ✳ all go this way; a local vault's Obsidian still says it cannot open from here.
 

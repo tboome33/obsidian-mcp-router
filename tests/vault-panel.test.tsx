@@ -4850,7 +4850,7 @@ function browseWire(on: On, browse: { server: string; answer: (tool: string, arg
   return { calls, copied, toasts, launched }
 }
 
-test('over SSH with browse, a remote note opens in a new tab of the person\'s Chrome, kept open and brought to the front; nothing copied, nothing launched', async ($, on) => {
+test('over SSH with browse, a remote note opens in a new tab of the person\'s Chrome, kept open; nothing copied, nothing launched', async ($, on) => {
   const far = browseWire(on, { server: 'browse', answer: tool => (tool === 'tabs' ? { tab: 41, url: GO_NOTE } : { ok: true }) })
   await begin($)
   const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
@@ -4859,7 +4859,6 @@ test('over SSH with browse, a remote note opens in a new tab of the person\'s Ch
   const toBrowse = far.calls.filter(c => c.server === 'browse')
   expect(toBrowse.map(c => [c.tool, c.args])).toEqual([
     ['tabs', { action: 'new', url: GO_NOTE, keepOpen: true }],
-    ['execute', { tab: 41, code: 'await page.bringToFront()' }],
   ])
   expect(far.copied).toEqual([])
   expect(far.launched.filter(isLauncher)).toEqual([])
@@ -4885,7 +4884,7 @@ test('over SSH, browse not started in the session is connected first and called 
   const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
   await openClosed(ui)
   await ui.press({ key: 'note-0-docs' })
-  expect(far.calls.filter(c => c.server === 'plugin:x:browse').map(c => [c.tool, c.args.tab])).toEqual([['tabs', undefined], ['execute', 'n1']])
+  expect(far.calls.filter(c => c.server === 'plugin:x:browse').map(c => [c.tool, c.args.url])).toEqual([['tabs', GO_NOTE]])
   expect(far.copied).toEqual([])
   await ui.unmount()
 })
