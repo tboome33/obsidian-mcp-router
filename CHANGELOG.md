@@ -10,6 +10,23 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
+
+v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
+own to open a page on the person's screen. Asked by Roland: the `browse` MCP server (OpenCode
+Browser), whose relay runs beside the session and whose extension drives the person's own
+Chrome, can.
+
+- **Far from the person's screen, a web address opens through browse first**: `tabs` with
+  `action: "new"` and `keepOpen: true`, so the tab is not closed as idle. A session that has
+  not started browse (declared after it began) connects it (`$.mcp.connect`) and calls it under
+  the name it is given. A toast says « Ouvert dans Chrome (nouvel onglet en arrière-plan) ».
+- **The tab opens in the background.** browse 0.1.5 never gives its tabs the focus: its
+  `page.bringToFront()` is a no-op, and setting `OPENCODE_BROWSER_ALLOW_FOREGROUND=1` on its relay
+  did not change that (tried on 2026-12-03). The person switches to Chrome to see the note.
+- **No browse, or one that refuses or takes more than 10 s: the clipboard as before.** Notes,
+  🌐 and ✳ all go this way; a local vault's Obsidian still says it cannot open from here.
+
 ## [0.128.1] — 2026-12-02 — the vault panel's links reach the person's screen when the session runs over SSH
 
 ### Fixed — the vault panel opens nothing on a machine the person does not look at
