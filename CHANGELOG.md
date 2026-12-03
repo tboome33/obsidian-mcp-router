@@ -139,34 +139,32 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   it, all fixed: a deep tie before the offset still blocked every page, the code did not survive
   the MCP boundary, the advice was wrong for an answer that is not a list, the reported offset
   was read again from the caller's object, and the depth limit's exact boundary was untested.
-  A second control review, by Fable, of those repairs confirmed two important defects and one
-  minor, all fixed: refusing as soon as a page could reach a deep tie made the files ranked
-  before it unreachable from every offset, and in a search over several vaults it failed the
-  whole call; `ERR_SEARCH_UNMEASURABLE` was classified `unknown`. A third control review, by
-  Codex, of the barrier confirmed one blocking defect, two important and two minor, all fixed:
-  an unbudgeted first page (`maxResponseChars: 0`, no offset) never looked for the barrier and
-  sent the deep group, which failed at the wire; links were built before the barrier, so a
-  held-back file whose name cannot be linked failed the page; with files held back, positions
-  were capped before the uncapped page was tried (895 characters fitting a budget of 950 became
-  1 294); a vault cut at its very first file was left out of the cut-vault count the single-vault
-  estimate uses; and `pagingOrder` returned an order stable only up to the barrier. A fourth
-  control review, by Fable, of those repairs confirmed one important defect and one minor, both
-  fixed: held-back files were counted before the links were built, so a fan-out vault whose links
-  failed became a cut error entry and the whole call failed; and a plain result tied on score and
-  name with two deep ones was swallowed into the refused group and never shown — the barrier is
-  now only the deep members of a tie, and a lone deep member takes the last place.
+  Four more control reviews, alternating Fable and Codex, each confirmed defects in the
+  previous repairs, all of them in one mechanism: a "barrier" that let a search page around
+  results too deep to order, stopping before them and refusing only the page that reached them.
+  Fable's second found that refusing as soon as a page could reach them made the files before
+  them unreachable and failed a whole search over several vaults; Codex's third, that an
+  unbudgeted page skipped the barrier and failed at the wire; Fable's fourth, that a vault whose
+  links failed broke the whole call and that a plain result tied with deep ones was never shown;
+  Codex's fifth (five findings) that a value 12 000 levels deep — shallow enough to order, too deep
+  to send — failed an unbudgeted page and, with an empty healthy vault, a whole search over
+  several vaults. Each repair opened a new case, so on 2026-12-03 Roland chose to drop the
+  barrier: a vault answer nested more than 512 levels deep (`MAX_RESULT_DEPTH`) is now refused
+  whole, before anything else reads it (below, under Fixed). The same fifth review found that two
+  results equal before sanitising but not after (the keys `ab` and `a\u0000b` become `ab` and
+  `ab~2` in the order they were written) were ordered by the vault, so one was sent twice: ties
+  are now broken on the text as sent. Its two other findings — a fitting page the budget search
+  missed, over several vaults and over one — are inside what the tool already documents: the
+  search for a page under the budget is a heuristic, and a page it sends over the budget says so.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 181 mutations, every file restored and checked by hash: 181/181 behaved as declared (one retargeted after the links moved, rerun red). After
-  control review 3 the full run left two unseen (a non-string name coerced, a vault with
-  held-back files shown as finished): the moved order turned the first into that vault's error
-  and the uncapped prefix shielded the second, so two tests were strengthened. Each
-  mutation names the tests it must turn red; twenty-two are declared to survive —
+  The bench now holds 162 mutations, every file restored and checked by hash: 162/162 behaved as declared (three declarations updated after the old deep-value tests were removed, M13 rerun red).
+  Each mutation names the tests it must turn red; twenty-two are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 20 of the 106 budget tests red.
+  whole-text test and 19 of the 101 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -186,39 +184,26 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   cycles get two texts; a getter that throws makes the text `~unreadable`. Its memory grows with
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
-  levels — a hundred times deeper than any page that can be written — and refuses the search
-  with the code `ERR_SEARCH_UNMEASURABLE` rather than fall back to a shared marker. Within a tie,
-  the members that can be written are ordered first; two or more too deep to write form a
-  barrier, not a dead end: a page stops before it — the vault is cut there, with or without a
-  budget, in a single vault or a search over several, and its next page starts at the tie — a
-  tied group wholly before the requested `fileOffset` is never ordered, and only a page that
-  STARTS at or inside the group is refused, naming the offset just past it (`nextFileOffset`),
-  which reaches the next file. The barrier is found before anything else reads the answer — the
-  links, the budget, an unbudgeted return — so files past it are never linked nor sent. Tests pin each case, through the tool where it is reachable.
-- **A page whose size cannot be measured is refused, not sent with an infinite size.** The
-  measurement serialises each page where the search runs; a page nested deeper than the stack
-  allows THERE fails and counts as infinitely large — right for a page the search was only
-  considering, wrong for the page finally kept: its note said "This response is Infinity
-  characters, OVER the budget" with `responseChars: null`, while the wrapper, serialising from a
-  shallower stack, sent it whole (Codex, phase-1 review 9: 29 143 characters under a 100 000
-  budget; the fallback predates this branch). `search` now refuses such a page with the reason
-  and the code `ERR_SEARCH_UNMEASURABLE`. Its advice follows the answer's shape: a page of one
-  vault's files gives the `fileOffset` where it starts, so the files after the deep one stay
-  reachable with a larger offset; an answer that is not a list of files can only be narrowed
-  (a requested offset is reported as `requestedFileOffset`); a page over several vaults is
-  searched one vault at a time. The offset reported is the one the call validated, never the
-  caller's object read again after the vault answered. It does not suggest
-  `maxResponseChars: 0`: Fable's tenth review found that such a page fails at the wire too in 16
-  of 17 sampled depths. Still open, and older than this branch: in a search over several vaults,
-  one vault answering such a page fails the whole call (the healthy vaults' files are lost); the
-  refusal says to search one vault at a time.
+  levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
+  see the next item. Ties are compared on each result AS SENT — sanitised first — so two results
+  the client receives differently are never left in the vault's order (Codex, phase-1 control
+  review 5). Tests pin each case, through the tool where it is reachable.
+- **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
+  page serialises it, and a page nested deeper than the stack allows failed and counted as
+  infinitely large: its note said "This response is Infinity characters, OVER the budget" while
+  the wrapper sent it whole (Codex, phase-1 review 9; the fallback predates this branch), and
+  without a budget such a page failed at the wire (Fable, phase-1 review 10; Codex, phase-1
+  control review 5: 12 000 levels). A vault answer — a list of files or any other value — nested
+  more than 512 levels deep (`MAX_RESULT_DEPTH`, far beyond any search result and far below
+  where serialising gives up) is now refused with the code `ERR_SEARCH_UNMEASURABLE`, before
+  anything reads it: links, paging, budget. In a search over several vaults the refusal is that
+  vault's error and the other vaults keep their files. The check is iterative and stops at the
+  limit, so it cannot overflow itself; a cycle is refused the same way.
 - **Search refusals keep their code through the MCP boundary.** The dispatcher turned a thrown
   error into text and `_meta` with `kind: unknown`, so a client never saw
-  `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT`, and saw an offset only in prose (Codex,
-  phase-1 control review). An `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`, and
-  its integer offsets (`fileOffset`, `nextFileOffset`, `requestedFileOffset`) a line each and a
-  `_meta` field each; `ERR_SEARCH_UNMEASURABLE` is classified `validation`, not retryable.
-  Tested through the real router.
+  `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT` (Codex, phase-1 control review). An
+  `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`; `ERR_SEARCH_UNMEASURABLE` is
+  classified `validation`, not retryable. Tested through the real router.
 
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 

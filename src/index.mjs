@@ -3820,19 +3820,11 @@ export async function startServer({ configPath, watch = true } = {}) {
       // transient WireGuard drop.
       lines.push(`Category: ${errorCategory}`);
       lines.push(`Retryable: ${isRetryable}`);
-      // A search refusal's code and offsets are what a caller acts on — skip
-      // the file, page on — and they were lost here: an MCP client saw
-      // `kind: unknown` and the offset only in prose (Codex, phase-1 control
-      // review). Only the router's own `ERR_SEARCH_*` vocabulary passes, and
-      // only integer offsets.
+      // A search refusal's code is what a caller acts on, and it was lost
+      // here: an MCP client saw `kind: unknown` (Codex, phase-1 control
+      // review). Only the router's own `ERR_SEARCH_*` vocabulary passes.
       const searchCode = typeof err.code === 'string' && /^ERR_SEARCH_[A-Z_]{1,40}$/.test(err.code) ? err.code : null;
-      const offsets = {};
-      if (searchCode) {
-        lines.push(`Code: ${searchCode}`);
-        for (const key of ['fileOffset', 'nextFileOffset', 'requestedFileOffset']) {
-          if (Number.isSafeInteger(err[key]) && err[key] >= 0) { offsets[key] = err[key]; lines.push(`${key}: ${err[key]}`); }
-        }
-      }
+      if (searchCode) lines.push(`Code: ${searchCode}`);
       // THE BINDING PROPOSAL, RENDERED HERE AND NOWHERE ELSE.
       //
       // Decision `proposition-de-liaison-a-l-acces` §2, Phase 2 of its
@@ -3867,7 +3859,7 @@ export async function startServer({ configPath, watch = true } = {}) {
           errorCategory,
           isRetryable,
           ...(proposal ? { bindingProposal: proposal } : {}),
-          ...(searchCode ? { code: searchCode, ...offsets } : {}),
+          ...(searchCode ? { code: searchCode } : {}),
           // Normalized like the readable `Kind:` line above. Every `kind` in
           // the tree is fixed vocabulary today — and "today" is a fact about
           // the current call sites, not a property of the channel.

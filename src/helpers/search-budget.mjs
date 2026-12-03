@@ -28,6 +28,7 @@
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
 import { cmp } from './total-order.mjs';
+import { sanitizeResponse, NO_TRUNCATION } from './sanitize.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
@@ -42,44 +43,20 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * sorts after every string, by its canonical text — never coerced (Codex,
  * review 8: `filename: {toString: "nom"}` threw, and the whole fan-out was
  * lost). Two entries with the same score and the same name are ordered by
- * their CANONICAL text — object keys sorted, arrays kept in order (review 7:
- * two `same` entries swapped between calls showed `A` twice; review 8: the
- * same values with their keys written in another order did too). So only
- * entries equal in every value keep the vault's order — and those are
+ * the canonical text of the entry AS SENT — sanitised first, then object keys
+ * sorted, arrays kept in order (review 7: two `same` entries swapped between
+ * calls showed `A` twice; review 8: the same values with their keys written
+ * in another order did too; Codex, phase-1 control review 5: the keys `ab`
+ * and `a\u0000b` are one key once sanitised, and which one becomes `ab~2`
+ * depends on the order they were written in, so two entries equal before
+ * sanitising differed on the wire and were paged one twice). So only entries
+ * the client receives identically keep the vault's order — and those are
  * interchangeable. Each key is computed once per entry, and only for ties.
  *
- * `skip` is the offset the caller will slice at: a tied group lying wholly
- * before it is skipped whatever its inner order, so its canonical texts are
- * never computed. A group too deep to order therefore blocks only the pages
- * that reach it, and the refusal names the offset just past it (Codex,
- * phase-1 control review: offset 2 past two deep ties still failed, because
- * the whole list was ordered before the slice). A name whose canonical text
- * is too deep ranks after every other name, in one group, ordered (or
- * refused) like any other tie.
+ * The answer has passed `refuseTooDeep`, so every text here can be written. A
+ * value deeper than `CANONICAL_MAX_DEPTH` (a direct caller's) throws.
  */
-export function pagingOrder(matches, skip = 0) {
-  // A complete order or a refusal — never an order that is stable only up to
-  // a barrier (Codex, phase-1 control review 3: past one, a shallow pair came
-  // back in the vault's order). Paging from the barrier refuses, with the
-  // offset past the group.
-  const { order, barrier } = pagingOrderOf(matches, skip);
-  return barrier === undefined ? order : pagingOrderOf(matches, barrier).order;
-}
-
-/**
- * `pagingOrder` with its BARRIER: the start of the first tied group too deep
- * to order that a page from `skip` would reach. Files from the barrier on
- * have no stable order, so a page must stop before it — the vault is cut
- * there and its next page starts AT the barrier, where the group is refused
- * with the offset past it (Fable, phase-1 control review: refusing as soon
- * as a page from `skip` could reach the group made the files ranked before it
- * unreachable, and a fan-out lost every vault). `order` is then meaningful up
- * to the barrier only. A group the page STARTS in (or inside) has nothing
- * before it to show: that is refused, unless `refuseAtStart` is false — a
- * page without an offset (a fan-out, a first page) then gets barrier 0 and
- * shows none of the vault's files, with a next page that names it.
- */
-export function pagingOrderOf(matches, skip = 0, refuseAtStart = true) {
+export function pagingOrder(matches) {
   const n = matches.length;
   const scores = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -91,18 +68,12 @@ export function pagingOrderOf(matches, skip = 0, refuseAtStart = true) {
   const nameOf = (i) => {
     if (names[i] === undefined) {
       const v = matches[i] && typeof matches[i] === 'object' ? matches[i].filename : undefined;
-      if (typeof v === 'string') names[i] = { rank: 0, text: v };
-      else {
-        try { names[i] = { rank: 1, text: canonicalText(v) }; } catch (e) {
-          if (e?.code !== UNMEASURABLE) throw e;
-          names[i] = { rank: 2, text: '' };
-        }
-      }
+      names[i] = typeof v === 'string' ? { rank: 0, text: v } : { rank: 1, text: canonicalText(v) };
     }
     return names[i];
   };
   const textOf = (i) => {
-    if (texts[i] === undefined) texts[i] = canonicalText(matches[i]);
+    if (texts[i] === undefined) texts[i] = canonicalText(sanitizeResponse(matches[i], { maxLen: NO_TRUNCATION }));
     return texts[i];
   };
   const byScoreAndName = (a, b) => {
@@ -117,39 +88,42 @@ export function pagingOrderOf(matches, skip = 0, refuseAtStart = true) {
   for (let s = 0; s < n;) {
     let e = s + 1;
     while (e < n && byScoreAndName(idx[s], idx[e]) === 0) e += 1;
-    if (e - s > 1 && e > skip) {
-      // The members whose text can be written are ordered by it; those too
-      // deep to write go after them. One alone there is still in a stable
-      // place (last); two or more have no order among themselves, and they
-      // alone form the barrier — a plain member of the same tie stays
-      // reachable (Fable, phase-1 control review 4: it was swallowed into the
-      // group and never shown).
-      const plain = [];
-      const deep = [];
-      for (const i of idx.slice(s, e)) {
-        try { textOf(i); plain.push(i); } catch (err) {
-          if (err?.code !== UNMEASURABLE) throw err;
-          deep.push(i);
-        }
-      }
-      plain.sort((a, b) => cmp(texts[a], texts[b]));
-      const group = plain.concat(deep);
+    if (e - s > 1) {
+      const group = idx.slice(s, e).sort((a, b) => cmp(textOf(a), textOf(b)));
       for (let k = s; k < e; k += 1) idx[k] = group[k - s];
-      if (deep.length > 1) {
-        const b = s + plain.length;
-        if (b > skip || (b === skip && !refuseAtStart)) return { order: idx.map((i) => matches[i]), barrier: b };
-        const refusal = unmeasurableError(
-          `results ${b} to ${e - 1} of this vault's paging order tie on score and file name and are each nested more than ${CANONICAL_MAX_DEPTH} levels deep, so they cannot be ordered for paging`,
-          `Search this vault alone with fileOffset ${e} to skip them, or narrow the query.`,
-        );
-        refusal.fileOffset = b;
-        refusal.nextFileOffset = e;
-        throw refusal;
-      }
     }
     s = e;
   }
-  return { order: idx.map((i) => matches[i]), barrier: undefined };
+  return idx.map((i) => matches[i]);
+}
+
+/**
+ * The deepest vault answer the search pages or sends, in levels of nested
+ * arrays and objects. A search result is a handful of levels deep; this
+ * leaves a wide margin and stays far below where serialising gives up (a
+ * value 12 000 levels deep overflowed the stack at the wire — Codex, phase-1
+ * control review 5). One limit, checked once, before anything else reads the
+ * answer, instead of the measurements and the "barrier" that each found
+ * their own depth to fail at.
+ */
+export const MAX_RESULT_DEPTH = 512;
+
+/**
+ * Refuse a vault answer nested deeper than `MAX_RESULT_DEPTH`, with the code
+ * `ERR_SEARCH_UNMEASURABLE`. Iterative, and it stops at the limit, so the
+ * check itself never overflows; a cycle (never from parsed JSON) is deeper
+ * than any limit and is refused the same way.
+ */
+export function refuseTooDeep(answer) {
+  const stack = [[answer, 0]];
+  while (stack.length) {
+    const [v, depth] = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    if (depth >= MAX_RESULT_DEPTH) {
+      throw unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
+    }
+    for (const k of Object.keys(v)) stack.push([v[k], depth + 1]);
+  }
 }
 
 /**
@@ -347,7 +321,7 @@ function capPositions(file, max) {
  * @param {number[]} shown
  * @param {number} maxMatchesPerFile
  */
-export function assemblePage(entries, shown, maxMatchesPerFile, held = []) {
+export function assemblePage(entries, shown, maxMatchesPerFile) {
   let filesShown = 0;
   let filesNotShown = 0;
   let matchPositionsOmitted = 0;
@@ -361,9 +335,8 @@ export function assemblePage(entries, shown, maxMatchesPerFile, held = []) {
       matchPositionsOmitted += r.omitted;
     }
     filesShown += shown[i];
-    // `held[i]`: files past a barrier (`pagingOrderOf`), not offered on this page at all.
-    filesNotShown += e.matches.length - shown[i] + (held[i] || 0);
-    if (shown[i] < e.matches.length || held[i] > 0) cutVaults.push(e.vault);
+    filesNotShown += e.matches.length - shown[i];
+    if (shown[i] < e.matches.length) cutVaults.push(e.vault);
     return { ...e, matches: kept };
   });
   return { entries: out, shown, counts: { filesShown, filesNotShown, matchPositionsOmitted, cutVaults } };

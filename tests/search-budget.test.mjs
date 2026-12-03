@@ -23,6 +23,8 @@ import {
   fileCost,
   canonicalText,
   CANONICAL_MAX_DEPTH,
+  MAX_RESULT_DEPTH,
+  refuseTooDeep,
   pagingOrder,
   DEFAULT_MAX_RESPONSE_CHARS,
   DEFAULT_MAX_MATCHES_PER_FILE,
@@ -1140,280 +1142,95 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.notEqual(canonicalText([1, 2]), canonicalText([2, 1]));
   });
 
-  test('a position too deep for the stack, left out of the page, still tells two entries apart', async () => {
-    // Codex, phase-1 review 9: two files of the same name and score, a first
-    // position starting with A or B and a second one 12 000 objects deep;
-    // with maxMatchesPerFile 1 the deep one is left out of the page, but the
-    // recursive canonical text overflowed on it and gave both files one key —
-    // pages A then A (main: A then B).
-    const nest = () => { let v = 1; for (let i = 0; i < 12_000; i += 1) v = { k: v }; return v; };
-    const same = (t) => ({ filename: 'same', score: 1, matches: [{ context: `${t}${'x'.repeat(1100)}` }, { context: 'd', deep: nest() }] });
-    const A = same('A');
-    const B = same('B');
-    // The fake vault cannot JSON.stringify 12 000 levels either: its answer
-    // is written by hand.
-    const text = (files) => `[${files.map((f) => `{"filename":"same","score":1,"matches":[{"context":${JSON.stringify(f.matches[0].context)}},{"context":"d","deep":${'{"k":'.repeat(12_000)}1${'}'.repeat(12_000)}}]}`).join(',')}]`;
-    let calls = 0;
-    const server = http.createServer((req, res) => {
-      req.resume();
-      req.on('end', () => { calls += 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(text(calls === 1 ? [A, B] : [B, A])); });
-    });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    servers.push(server);
-    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
+  // 2026-12-03 — the "barrier" that paged around values too deep to order or
+  // to send was dropped after phase-1 control reviews 2 to 5 kept finding edge
+  // cases in it. A vault answer nested past MAX_RESULT_DEPTH is now refused
+  // whole, before anything else reads it; the tests below pin that refusal
+  // and the tie-break on the text as sent.
+  const nestedJson = (k, leaf = 1) => `${'['.repeat(k)}${leaf}${']'.repeat(k)}`;
+  const rawFile = (name, score, extra = '') => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
+  // In a vault answer the list is level 0, a file level 1, and `k` nested
+  // arrays under a file reach level k + 1: refused from k = MAX_RESULT_DEPTH - 1.
+  const atLimit = MAX_RESULT_DEPTH - 2;
+  const pastLimit = MAX_RESULT_DEPTH - 1;
+
+  test('a vault answer nested past MAX_RESULT_DEPTH is refused whole with a code; one level less is paged and sent', async () => {
+    const names = (r) => r.matches.map((x) => x.filename);
+    const deepAnswer = `[${rawFile('top.md', 5)},${rawFile('deep.md', 2, `,"deep":${nestedJson(pastLimit)}`)},${rawFile('tail.md', 1)}]`;
+    const reg = registryOf([await rawVault('a', deepAnswer)]);
+    for (const extra of [{}, { maxResponseChars: 0 }, { maxResponseChars: 300 }, { fileOffset: 0 }, { fileOffset: 2 }, { fileOffset: 2, maxResponseChars: 0 }]) {
+      await assert.rejects(search(reg, { vault: 'a', query: 'q', ...extra }), (err) => {
+        assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE', JSON.stringify(extra));
+        assert.match(err.message, new RegExp(`nested more than ${MAX_RESULT_DEPTH} levels deep`));
+        return true;
+      });
+    }
+    // A value that is not a list of files is checked the same way.
+    const odd = registryOf([await rawVault('o', `{"deep":${nestedJson(MAX_RESULT_DEPTH)}}`)]);
+    await assert.rejects(search(odd, { vault: 'o', query: 'q' }), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE');
+    // One level less: paged in the router's order and sent, with or without a budget.
+    const okAnswer = `[${rawFile('top.md', 5)},${rawFile('deep.md', 2, `,"deep":${nestedJson(atLimit)}`)},${rawFile('tail.md', 1)}]`;
+    const ok = registryOf([await rawVault('b', okAnswer)]);
+    const whole = await search(ok, { vault: 'b', query: 'q', maxResponseChars: 0 });
+    assert.deepEqual(names(whole), ['top.md', 'deep.md', 'tail.md']);
+    assert.doesNotThrow(() => wireTextOf(whole));
     const seen = [];
-    let args = { vault: 'a', query: 'q', maxMatchesPerFile: 1, maxResponseChars: 2800 };
-    for (let page = 0; page < 5; page += 1) {
-      const r = await search(reg, args);
-      seen.push(...r.matches.map((f) => f.matches[0].context[0]));
+    let args = { vault: 'b', query: 'q', fileOffset: 0, maxResponseChars: 1400 };
+    for (let page = 0; page < 6; page += 1) {
+      const r = await search(ok, args);
+      assert.equal(wireTextOf(r).length, r.budget ? r.budget.responseChars : wireTextOf(r).length);
+      seen.push(...names(r));
       if (!r.truncated) break;
       args = { ...r.truncated.continueWith, query: 'q' };
     }
-    assert.ok(calls >= 2, 'positive control: the vault answered again, in its other order');
-    assert.deepEqual(seen.slice().sort(), ['A', 'B'], `pages gave ${seen.join(',')}`);
+    assert.deepEqual(seen, ['top.md', 'deep.md', 'tail.md'], 'each file once, in order');
+    // The check itself: exact boundary on a bare value (k arrays reach level
+    // k - 1), and a cycle is refused.
+    assert.doesNotThrow(() => refuseTooDeep(JSON.parse(nestedJson(MAX_RESULT_DEPTH))));
+    assert.throws(() => refuseTooDeep(JSON.parse(nestedJson(MAX_RESULT_DEPTH + 1))), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE');
+    const cycle = {};
+    cycle.self = cycle;
+    assert.throws(() => refuseTooDeep([cycle]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE');
   });
 
-  test('a page that cannot be measured is refused with its reason, never sent with an infinite size', async () => {
-    // Codex, phase-1 review 9: a non-list answer that failed to serialise
-    // where it was measured went out as "Infinity characters, OVER" with
-    // responseChars null, while the wrapper sent it whole.
-    const deep = `{"error":${'{"k":'.repeat(200_000)}1${'}'.repeat(200_000)}}`;
-    const server = http.createServer((req, res) => {
-      req.resume();
-      req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(deep); });
-    });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    servers.push(server);
-    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
-    await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000 }), /nested too deeply to be measured/);
-    // Fable, phase-1 review 10: the refusal advised maxResponseChars: 0, which
-    // failed at the wire in 16 of 17 sampled depths. Codex, phase-1 control
-    // review: this answer is not a list of files, so no offset can split it —
-    // the advice is to narrow the query, and a given offset is reported as the
-    // one REQUESTED, not as where a page starts.
-    await assert.rejects(() => search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 2 }), (err) => {
-      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
-      assert.equal(err.fileOffset, undefined);
-      assert.equal(err.requestedFileOffset, 2);
-      assert.match(err.message, /not a list of files, which no fileOffset can split.*Narrow the query/s);
-      assert.doesNotMatch(err.message, /maxResponseChars: 0|raise fileOffset/i);
-      return true;
-    });
-  });
-
-  test('a page of files that cannot be measured names its start, and the next offset reaches the file after (control review)', async () => {
-    // Codex, phase-1 control review: the paging advice is tested on a ranked
-    // list, where an offset CAN skip the deep file — and the offset reported
-    // is the one this call validated, not the caller's object read again
-    // after the vault answered (mutating it while pending said 42).
-    const deepValue = `${'{"k":'.repeat(200_000)}1${'}'.repeat(200_000)}`;
-    const body = `[{"filename":"a.md","score":3,"matches":[{"match":{"start":0,"end":1},"context":"a"}]},`
-      + `{"filename":"deep.md","score":2,"matches":[{"match":{"start":0,"end":1},"context":"d"}],"deep":${deepValue}},`
-      + '{"filename":"after.md","score":1,"matches":[{"match":{"start":0,"end":1},"context":"z"}]}]';
-    const server = http.createServer((req, res) => {
-      req.resume();
-      req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(body); });
-    });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    servers.push(server);
-    const reg = registryOf([{ name: 'a', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', timeoutMs: 3000, remote: true }]);
-    const args = { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 1 };
-    const pending = search(reg, args);
-    args.fileOffset = 42;
-    await assert.rejects(pending, (err) => {
-      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
-      assert.equal(err.fileOffset, 1);
-      assert.match(err.message, /starts at fileOffset 1 of this vault's paging order.*Raise fileOffset past the file/s);
-      return true;
-    });
-    const next = await search(reg, { vault: 'a', query: 'q', maxResponseChars: 100_000, fileOffset: 2 });
-    assert.deepEqual(next.matches.map((f) => f.filename), ['after.md']);
-  });
-
-  test('ties too deep to order block only the pages that reach them, and the refusal names the offset past them', () => {
-    // Codex, phase-1 control review: offset 2, past two deep ties, still
-    // failed because the whole list was ordered before the slice.
-    const nest = (n, leaf) => { let v = leaf; for (let i = 0; i < n; i += 1) v = [v]; return v; };
-    const tie = (leaf) => ({ filename: 't.md', score: 2, deep: nest(CANONICAL_MAX_DEPTH + 1, leaf) });
-    const after = { filename: 'after.md', score: 1 };
-    const list = [tie(1), tie(2), after];
-    assert.deepEqual(pagingOrder(list, 2).slice(2), [after], 'a group wholly before the offset is never ordered');
-    assert.throws(() => pagingOrder(list, 1), (err) => {
-      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
-      assert.equal(err.fileOffset, 0);
-      assert.equal(err.nextFileOffset, 2);
-      assert.match(err.message, /results 0 to 1 .* fileOffset 2 to skip them/s);
-      return true;
-    });
-    // A file name too deep to write is not a refusal by itself: it ranks after
-    // every other name, and only a tie among such entries needs ordering.
-    const deepName = { filename: nest(CANONICAL_MAX_DEPTH + 1, 'n'), score: 1 };
-    const plain = { filename: 'x.md', score: 1 };
-    assert.deepEqual(pagingOrder([deepName, plain]), [plain, deepName]);
-  });
-
-  test('ties too deep to order: the files before them are paged, the ties refused with the offset past them, a fan-out keeps its other vaults (control review 2)', async () => {
-    // Fable, phase-1 control review 2: refusing as soon as a page could reach
-    // the group made top1-top3 unreachable from every offset, and a fan-out
-    // lost the healthy vault. The vault is now cut at the group.
-    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
-    const f = (name, score, extra = '') => `{"filename":"${name}","score":${score},"matches":[{"match":{"start":0,"end":1},"context":"${name}"}]${extra}}`;
-    const body = `[${f('top1.md', 9)},${f('top2.md', 8)},${f('top3.md', 7)},${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)},${f('after.md', 1)}]`;
-    const a = await rawVault('a', body);
-    const reg = registryOf([a]);
-    const names = (r) => r.matches.map((x) => x.filename);
-    const first = await search(reg, { vault: 'a', query: 'q' });
-    assert.deepEqual(names(first), ['top1.md', 'top2.md', 'top3.md']);
-    assert.equal(first.truncated.continueWith.fileOffset, 3);
-    assert.equal(first.truncated.filesNotShown, 3);
-    assert.equal(first.budget.filesNotShown, 3, 'the budget counts the held-back files too');
-    const from1 = await search(reg, { vault: 'a', query: 'q', fileOffset: 1 });
-    assert.deepEqual(names(from1), ['top2.md', 'top3.md']);
-    assert.equal(from1.truncated.continueWith.fileOffset, 3);
-    await assert.rejects(search(reg, { vault: 'a', query: 'q', fileOffset: 3 }), (err) => {
-      assert.equal(err.code, 'ERR_SEARCH_UNMEASURABLE');
-      assert.equal(err.fileOffset, 3);
-      assert.equal(err.nextFileOffset, 5);
-      return true;
-    });
-    assert.deepEqual(names(await search(reg, { vault: 'a', query: 'q', fileOffset: 5 })), ['after.md']);
-    const unbudgeted = await search(reg, { vault: 'a', query: 'q', fileOffset: 0, maxResponseChars: 0 });
-    assert.deepEqual(names(unbudgeted), ['top1.md', 'top2.md', 'top3.md'], 'no budget: the barrier still stops the page');
-    assert.equal(unbudgeted.truncated.continueWith.fileOffset, 3);
-    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
-    const fan = await search(registryOf([p, a], { vault: 'p', also: ['a'] }), { vault: '@bound', query: 'q' });
-    assert.deepEqual(fan.perVault.find((e) => e.vault === 'p').matches.map((x) => x.filename), ['p1.md'], 'the healthy vault is kept');
-    const ea = fan.perVault.find((e) => e.vault === 'a');
-    assert.ok(ea.matches.length <= 3);
-    assert.equal(ea.truncated.continueWith.fileOffset, ea.matches.length);
-    assert.equal(ea.truncated.filesNotShown, 6 - ea.matches.length);
-    assert.equal(fan.budget.filesNotShown, 6 - ea.matches.length);
-  });
-
-  test('a barrier is found before anything reads the answer: no budget, links, a full prefix, a complete order (control review 3)', async () => {
-    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
-    const f = (name, score, extra = '', positions = 1) => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[${Array.from({ length: positions }, (_, k) => `{"match":{"start":${k},"end":${k + 1}},"context":"c${k}"}`).join(',')}]${extra}}`;
-    const ties = `${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)}`;
-    const names = (r) => r.matches.map((x) => x.filename);
-    // A — Codex: an unbudgeted first page sent the deep group and failed at the wire.
-    const a = await rawVault('a', `[${f('top.md', 5)},${ties},${f('tail.md', 1)}]`);
-    const nob = await search(registryOf([a]), { vault: 'a', query: 'q', maxResponseChars: 0 });
-    assert.deepEqual(names(nob), ['top.md']);
-    assert.equal(nob.truncated.continueWith.fileOffset, 1);
-    assert.doesNotThrow(() => wireTextOf(nob), 'it can be sent');
-    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
-    for (const selector of ['@bound', '*']) {
-      const fan = await search(registryOf([p, a], { vault: 'p', also: ['a'] }), { vault: selector, query: 'q', maxResponseChars: 0, ...(selector === '*' ? { confirmAllVaults: true } : {}) });
-      const ea = fan.perVault.find((e) => e.vault === 'a');
-      assert.deepEqual(names(ea), ['top.md'], selector);
-      assert.equal(ea.truncated.continueWith.fileOffset, 1, selector);
-      assert.deepEqual(names(fan.perVault.find((e) => e.vault === 'p')), ['p1.md'], selector);
-      assert.doesNotThrow(() => wireTextOf(fan), selector);
-    }
-    // B — Codex: a held-back file whose name cannot be linked failed the whole first page.
-    const b = await rawVault('b', `[${f('top.md', 5)},${ties},${f('tail\ud800.md', 1)}]`, { port: 27999 });
-    const linked = await search(registryOf([b]), { vault: 'b', query: 'q' });
-    assert.deepEqual(names(linked), ['top.md']);
-    assert.deepEqual(Object.keys(linked.clickToOpenLinks), ['top.md'], 'only offered files are linked');
-    // C — Codex: with files held back, capping positions made a page that fits uncapped go over.
-    const c = await rawVault('c', `[${f('top.md', 5, '', 6)},${ties},${f('tail.md', 1)}]`);
-    let budget = 100_000;
-    let r;
-    for (let k = 0; k < 4; k += 1) {
-      r = await search(registryOf([c]), { vault: 'c', query: 'q', fileOffset: 0, maxResponseChars: budget });
-      if (r.budget.responseChars === budget) break;
-      budget = r.budget.responseChars;
-    }
-    assert.equal(r.matches[0].matches.length, 6, 'every position kept: the uncapped page fits');
-    assert.ok(r.budget.responseChars <= budget);
-    assert.equal(wireTextOf(r).length, r.budget.responseChars);
-    // D — Codex: a vault cut at barrier 0 (no file offered) was left out of the
-    // cut-vault count of the single-vault candidates, whose estimate then
-    // discarded the page that fits — in one registry order of two.
-    const x = await rawVault('@bound', `[${ties}]`);
-    const y = await rawVault('*', `[{"filename":"j","score":1,"memo":"${'x'.repeat(450)}"}]`);
-    const z = await rawVault('i', `[{"filename":"i","score":1,"memo":"${'x'.repeat(325)}"}]`);
-    for (const order of [[x, y, z], [x, z, y]]) {
-      const fan = await search(registryOf(order), { vault: '*', query: 'q', maxResponseChars: 1575 });
-      assert.ok(fan.budget.responseChars <= 1575, `${order.map((v) => v.name)}: ${fan.budget.responseChars}`);
-      assert.equal(wireTextOf(fan).length, fan.budget.responseChars);
-    }
-    // E — Codex: pagingOrder returned an order stable only up to a barrier.
-    const one = (tag) => ({ filename: 's.md', score: 1, tag });
-    const nest = (n, leaf) => { let v = leaf; for (let i = 0; i < n; i += 1) v = [v]; return v; };
-    const deepTie = (leaf) => ({ filename: 't.md', score: 2, deep: nest(CANONICAL_MAX_DEPTH + 1, leaf) });
-    assert.throws(() => pagingOrder([{ filename: 'top.md', score: 5 }, deepTie(1), deepTie(2), one('B'), one('A')]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE' && err.nextFileOffset === 3);
-  });
-
-  test('a vault with files held back is never shown as finished, even when another vault is the one cut (control review 3)', async () => {
-    // Bench, after control review 3: step 1b (the uncapped prefix) shielded
-    // the cut path, and dropping `!held[i]` from the finished test there
-    // went unseen. Here the prefix does not fit, so the cut path runs, shows
-    // every file vault a offers, and cuts vault b.
-    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
-    const f = (name, score, extra = '') => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
-    const a = await rawVault('a', `[${f('top.md', 5)},${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)},${f('tail.md', 1)}]`);
-    const b = await fakeVault('b', [file('b1.md', 2), file('b2.md', 2), file('b3.md', 2), file('b4.md', 2)], { links: false });
-    const reg = registryOf([a, b]);
-    const whole = await search(reg, { vault: '*', query: 'q', maxResponseChars: 0 });
-    const full = wireTextOf(whole).length;
-    let seen = 0;
-    for (let budget = full - 1; budget > 300; budget -= 40) {
-      const r = await search(reg, { vault: '*', query: 'q', maxResponseChars: budget });
-      const ea = r.perVault.find((e) => e.vault === 'a');
-      const eb = r.perVault.find((e) => e.vault === 'b');
-      if (ea.matches.length !== 1 || !eb.truncated) continue;
-      seen += 1;
-      assert.ok(ea.truncated, `budget ${budget}: vault a still holds files back`);
-      assert.equal(ea.truncated.continueWith.fileOffset, 1, `budget ${budget}`);
-      assert.equal(ea.truncated.filesNotShown, 3, `budget ${budget}`);
-    }
-    assert.ok(seen > 0, 'positive control: some budget shows all of a and cuts b');
-  });
-
-  test('a vault whose links fail is an error entry even with files held back; a plain tie stays reachable (control review 4)', async () => {
-    const deep = (leaf) => `${'['.repeat(CANONICAL_MAX_DEPTH + 1)}${leaf}${']'.repeat(CANONICAL_MAX_DEPTH + 1)}`;
-    const f = (name, score, extra = '') => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
-    const names = (r) => r.matches.map((x) => x.filename);
-    // A — Fable: held files were counted before the links were built, so a
-    // vault whose links threw became a "cut" error entry and the call failed.
-    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
-    const b = await rawVault('b', `[${f('top\ud800.md', 5)},${f('t.md', 2, `,"deep":${deep(1)}`)},${f('t.md', 2, `,"deep":${deep(2)}`)},${f('tail.md', 1)}]`, { port: 27999 });
-    const reg = registryOf([p, b], { vault: 'p', also: ['b'] });
-    for (const selector of ['@bound', '*']) {
-      for (const budget of [0, 600, undefined]) {
-        const args = { vault: selector, query: 'q', ...(budget === undefined ? {} : { maxResponseChars: budget }), ...(selector === '*' ? { confirmAllVaults: true } : {}) };
-        const r = await search(reg, args);
-        const label = `${selector} ${budget}`;
-        assert.deepEqual(names(r.perVault.find((e) => e.vault === 'p')), ['p1.md'], label);
-        assert.equal(typeof r.perVault.find((e) => e.vault === 'b').error, 'string', label);
-        assert.equal(r.budget?.filesNotShown ?? 0, 0, `${label}: nothing is said to be cut`);
+  test('in a search over several vaults, a vault answer too deep is that vault\'s error; the others keep their files, even empty (control review 5)', async () => {
+    const deepAnswer = `[${rawFile('top.md', 5)},${rawFile('t.md', 2, `,"deep":${nestedJson(12_000)}`)},${rawFile('t.md', 2, `,"deep":${nestedJson(pastLimit)}`)},${rawFile('tail.md', 1)}]`;
+    for (const healthyFiles of [[file('p1.md', 2)], []]) {
+      const p = await fakeVault('p', healthyFiles, { links: false });
+      const a = await rawVault('a', deepAnswer);
+      const reg = registryOf([p, a], { vault: 'p', also: ['a'] });
+      for (const selector of ['@bound', '*']) {
+        for (const budget of [0, 600, undefined]) {
+          const label = `${healthyFiles.length} healthy file(s), ${selector}, budget ${budget}`;
+          const r = await search(reg, { vault: selector, query: 'q', ...(budget === undefined ? {} : { maxResponseChars: budget }), ...(selector === '*' ? { confirmAllVaults: true } : {}) });
+          const ea = r.perVault.find((e) => e.vault === 'a');
+          assert.match(ea.error, /nested more than/, label);
+          assert.deepEqual(r.perVault.find((e) => e.vault === 'p').matches.map((x) => x.filename), healthyFiles.map((f) => f.filename), label);
+          assert.doesNotThrow(() => wireTextOf(r), label);
+          if (r.budget) assert.equal(wireTextOf(r).length, r.budget.responseChars, label);
+        }
       }
     }
-    // B — Fable: a plain file tied on score and name with two deep ones was
-    // swallowed into the refused group and never shown.
-    const c = await rawVault('c', `[${f('top.md', 5)},${f('a.md', 2, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')},${f('a.md', 2, `,"deep":${deep(2)}`)},${f('tail.md', 1)}]`);
-    const one = registryOf([c]);
-    const first = await search(one, { vault: 'c', query: 'q' });
-    assert.deepEqual(names(first), ['top.md', 'a.md']);
-    assert.equal(first.matches[1].tag, 'plain');
-    assert.equal(first.truncated.continueWith.fileOffset, 2);
-    await assert.rejects(search(one, { vault: 'c', query: 'q', fileOffset: 2 }), (err) => {
-      assert.equal(err.fileOffset, 2);
-      assert.equal(err.nextFileOffset, 4);
-      assert.match(err.message, /results 2 to 3 .* each nested more than 1000000 levels deep/);
-      return true;
-    });
-    assert.deepEqual(names(await search(one, { vault: 'c', query: 'q', fileOffset: 4 })), ['tail.md']);
-    // One deep member alone in its tie has a stable place (last): no barrier,
-    // so it is treated exactly as a deep value with a score of its own.
-    const d = await rawVault('d', `[${f('a.md', 2, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')}]`);
-    const u = await rawVault('d', `[${f('a.md', 1, `,"deep":${deep(1)}`)},${f('a.md', 2, ',"tag":"plain"')}]`);
-    const outcome = async (v) => search(registryOf([v]), { vault: 'd', query: 'q', maxResponseChars: 0 }).then(
-      (r) => ({ ok: names(r) }), (err) => ({ code: err.code, fileOffset: err.fileOffset, nextFileOffset: err.nextFileOffset }));
-    const tied = await outcome(d);
-    assert.notEqual(tied.nextFileOffset, 2, 'not refused as a tied group');
-    assert.deepEqual(tied, await outcome(u));
+  });
+
+  test('ties are ordered by the text AS SENT: two entries equal before sanitising but not after are paged once each (control review 5)', async () => {
+    // Codex: the keys `ab` and `a\u0000b` are one key once sanitised, and which
+    // one becomes `ab~2` depends on the order they were written in. Equal
+    // canonical texts before sanitising let the vault's order decide, and a
+    // vault that swapped them between calls sent one twice.
+    const memo = `,"memo":"${'m'.repeat(850)}"`;
+    const first = `{"filename":"x","score":1,"ab":1,"a\\u0000b":2${memo}}`;
+    const second = `{"filename":"x","score":1,"a\\u0000b":2,"ab":1${memo}}`;
+    const A = JSON.parse(first);
+    const B = JSON.parse(second);
+    assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
+    const forward = registryOf([await rawVault('v', `[${first},${second}]`)]);
+    const backward = registryOf([await rawVault('v', `[${second},${first}]`)]);
+    const sent = (r) => JSON.parse(wireTextOf(r)).matches.map((f) => `${f.ab}/${f['ab~2']}`);
+    const p0 = await search(forward, { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 1650 });
+    assert.equal(p0.matches.length, 1, 'one file per page at this budget');
+    const p1 = await search(backward, { vault: 'v', query: 'q', fileOffset: 1, maxResponseChars: 1650 });
+    assert.deepEqual([...sent(p0), ...sent(p1)].sort(), ['1/2', '2/1'], 'each wire form once');
   });
 
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {
