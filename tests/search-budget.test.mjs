@@ -1210,6 +1210,11 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
           const r = await search(reg, { vault: selector, query: 'q', ...(budget === undefined ? {} : { maxResponseChars: budget }), ...(selector === '*' ? { confirmAllVaults: true } : {}) });
           const ea = r.perVault.find((e) => e.vault === 'a');
           assert.match(ea.error, /nested more than/, label);
+          // The refusal's code is on that vault's entry, as sent (Codex,
+          // phase-1 control review 7), and on no other entry.
+          const sentEntries = JSON.parse(wireTextOf(r)).perVault;
+          assert.equal(sentEntries.find((e) => e.vault === 'a').code, 'ERR_SEARCH_UNMEASURABLE', label);
+          assert.equal(Object.hasOwn(sentEntries.find((e) => e.vault === 'p'), 'code'), false, label);
           assert.deepEqual(r.perVault.find((e) => e.vault === 'p').matches.map((x) => x.filename), healthyFiles.map((f) => f.filename), label);
           assert.doesNotThrow(() => wireTextOf(r), label);
           if (r.budget) assert.equal(wireTextOf(r).length, r.budget.responseChars, label);
@@ -1280,6 +1285,93 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const A = JSON.parse(JSON.stringify({ filename: 'x.md', score: 1, matches: positions }));
     const B = JSON.parse(JSON.stringify({ filename: 'x.md', score: 1, [`matches${String.fromCharCode(0)}`]: positions }));
     assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
+  });
+
+  test('ties equal raw and as sent are told apart as written: twins that differ once capped are paged once each (control review 7)', async () => {
+    // Codex: `matches` and `matches\u0000` written in the two orders have one
+    // canonical text raw and one as sent. The positions kept are read from
+    // the raw `matches` key, so once capped the two differ on the wire — and
+    // a vault that swapped them between two pages sent one twice.
+    const memo = `"memo":"${'m'.repeat(2200)}"`;
+    const first = `{"filename":"x",${memo},"matches":[1,2],"matches\\u0000":[1,2]}`;
+    const second = `{"filename":"x",${memo},"matches\\u0000":[1,2],"matches":[1,2]}`;
+    const last = `{"filename":"z","memo":"${'t'.repeat(2200)}"}`;
+    const A = JSON.parse(first);
+    const B = JSON.parse(second);
+    assert.equal(canonicalText(A), canonicalText(B), 'positive control: equal raw');
+    assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
+    const forward = registryOf([await rawVault('v', `[${first},${second},${last}]`)]);
+    const backward = registryOf([await rawVault('v', `[${second},${first},${last}]`)]);
+    const seen = [];
+    let args = { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 4000, maxMatchesPerFile: 1 };
+    for (let page = 0; page < 6; page += 1) {
+      const r = await search(page === 0 ? forward : backward, args);
+      if (r.budget) assert.equal(wireTextOf(r).length, r.budget.responseChars, `page ${page}`);
+      seen.push(...JSON.parse(wireTextOf(r)).matches.map((f) => JSON.stringify(f)));
+      if (!r.truncated) break;
+      args = { ...r.truncated.continueWith, query: 'q' };
+    }
+    assert.equal(seen.length, 3, 'three pages of one file');
+    assert.equal(new Set(seen).size, 3, 'each wire form once');
+    assert.equal(seen.filter((t) => t.includes('"matchesOmitted":1')).length, 2, 'positive control: both twins were capped');
+  });
+
+  test('pagingOrder on a value too deep for its texts refuses with the code, never an uncoded RangeError (control review 7)', () => {
+    // Codex: two equal entries reach the text as sent, whose sanitiser
+    // recurses; 100 000 levels overflow any stack.
+    // In a child: overflowing the stack of the process that runs every other
+    // test of this file is not something to do on purpose.
+    const moduleUrl = new URL('../src/helpers/search-budget.mjs', import.meta.url).href;
+    const script = `const { pagingOrder } = await import(${JSON.stringify(moduleUrl)});
+      let value = 0;
+      for (let k = 0; k < 100_000; k += 1) value = [value];
+      const f = { filename: 'x', value };
+      try { pagingOrder([f, { ...f }]); process.stdout.write('returned'); } catch (err) { process.stdout.write(String(err.code) + ' ' + err.name); }`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.stdout, 'ERR_SEARCH_UNMEASURABLE Error', `exit ${run.status} ${run.signal ?? ''} ${(run.stderr || '').slice(-300)}`);
+  });
+
+  test('the depth limit counts arrays and objects: a scalar under a level-511 parent is sent, an object there is refused (control review 7)', () => {
+    const under510 = (leaf) => { let x = leaf; for (let k = 0; k < MAX_RESULT_DEPTH - 2; k += 1) x = { k: x }; return [{ filename: 'x', deep: x }]; };
+    for (const leaf of [0, null, 'x', true]) {
+      const answer = under510(leaf);
+      assert.doesNotThrow(() => refuseTooDeep(answer), `${leaf}`);
+      assert.doesNotThrow(() => wireTextOf({ matches: answer }), `${leaf} is written`);
+    }
+    for (const leaf of [{}, []]) {
+      assert.throws(() => refuseTooDeep(under510(leaf)), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE');
+    }
+  });
+
+  test('the depth check walks a shared value once, wherever it is met again (control review 7)', () => {
+    // Codex: a tail of n objects met at n growing depths was read n times
+    // over (1 024, 4 096, 16 384 reads for n = 32, 64, 128). Its height is
+    // now remembered: n reads.
+    for (const n of [32, 128]) {
+      let reads = 0;
+      let tail = {};
+      for (let k = 0; k < n; k += 1) {
+        const next = tail;
+        tail = Object.defineProperty({}, 'next', { enumerable: true, get() { reads += 1; return next; } });
+      }
+      let v = tail;
+      for (let k = 0; k < n; k += 1) v = { direct: tail, next: v };
+      assert.doesNotThrow(() => refuseTooDeep([v]));
+      assert.equal(reads, n, `n = ${n}`);
+    }
+    // And the remembered height still refuses a shared value met too deep.
+    const tall = { a: { b: { c: [] } } };
+    let chain = tall;
+    for (let k = 0; k < MAX_RESULT_DEPTH - 4; k += 1) chain = { d: chain };
+    assert.throws(() => refuseTooDeep([tall, chain]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE', 'walked shallow, met again 3 levels too deep');
+    let okChain = tall;
+    for (let k = 0; k < MAX_RESULT_DEPTH - 5; k += 1) okChain = { d: okChain };
+    assert.doesNotThrow(() => refuseTooDeep([tall, okChain]), 'one level less passes');
+    // A parent whose only child was already walked takes its height from it.
+    const wrap = { w: tall };
+    const under = (k) => { let c = wrap; for (let j = 0; j < k; j += 1) c = { d: c }; return c; };
+    assert.throws(() => refuseTooDeep([tall, wrap, under(MAX_RESULT_DEPTH - 5)]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE', 'a remembered parent of a remembered value');
+    assert.doesNotThrow(() => refuseTooDeep([tall, wrap, under(MAX_RESULT_DEPTH - 6)]), 'one level less passes');
   });
 
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {

@@ -646,11 +646,17 @@ export async function search(registry, args = {}) {
     // built here, protected per vault, exactly as before the budget.
     // An answer too deep to send is refused here, inside the vault's own call:
     // that vault becomes an error entry and the others keep their files.
-    const { perVault: raw, failures } = await fanOut(plan.candidates, async (v) => {
+    // `fanOut` keeps a rejection's message only, so the code of that refusal
+    // is noted here and put back on the vault's entry: a client reads WHY
+    // this vault has no files the same way as on a one-vault call (Codex,
+    // phase-1 control review 7).
+    const refusedWith = new Map();
+    const { perVault: settled, failures } = await fanOut(plan.candidates, async (v) => {
       const matches = await searchSimple(v, query, contextLength);
-      refuseTooDeep(matches);
+      try { refuseTooDeep(matches); } catch (e) { refusedWith.set(v, e.code); throw e; }
       return { matches, ...collectClickToOpenLinks(v, matches) };
     }, plainSearchFailureOf, { report: plan.scope === 'bound' || plan.boundNames.length > 0 });
+    const raw = settled.map((e, i) => (refusedWith.has(plan.candidates[i]) ? { ...e, code: refusedWith.get(plan.candidates[i]) } : e));
 
     // A vault is named in the next call only if that name, as the client
     // receives it, reaches THIS candidate.

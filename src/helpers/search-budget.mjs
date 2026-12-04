@@ -28,7 +28,6 @@
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
 import { cmp } from './total-order.mjs';
-import { sanitizeResponse, NO_TRUNCATION } from './sanitize.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
@@ -46,16 +45,24 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * their canonical text — object keys sorted, arrays kept in order (review 7:
  * two `same` entries swapped between calls showed `A` twice; review 8: the
  * same values with their keys written in another order did too) — and, when
- * that is equal, by the canonical text of the entry AS SENT, sanitised first
- * (Codex, phase-1 control review 5: the keys `ab` and `a\u0000b` are one key
- * once sanitised, and which one becomes `ab~2` depends on the order they were
- * written in, so two entries equal before sanitising differed on the wire and
- * were paged one twice). So only entries equal both raw and as sent keep the
- * vault's order — and those are interchangeable. Each text is computed once
- * per entry, and only for ties.
+ * that is equal, by the entry's JSON text AS THE VAULT WROTE IT, keys in
+ * their own order. Two entries with one canonical text can still differ on
+ * the wire, because the sanitiser and the cap on positions both read the keys
+ * in the order written: `ab` and `a\u0000b` are one key once sanitised, and
+ * which becomes `ab~2` depends on that order (Codex, phase-1 control review
+ * 5); `matches` and `matches\u0000` in the two orders are even equal once
+ * sanitised, yet the positions kept come from the raw `matches` key, so the
+ * two differ once capped (Codex, control review 7). Between reviews 5 and 7
+ * the second text was the canonical text of the entry as sent; the written
+ * text tells apart everything that one did (two entries written alike are
+ * sent alike) and the capped twins it missed. So only entries with the same
+ * values under the same keys in the same order keep the vault's order — and
+ * those are sent the same, byte for byte. Each text is computed once per
+ * entry, and only for ties.
  *
  * The answer has passed `refuseTooDeep`, so every text here can be written. A
- * value deeper than `CANONICAL_MAX_DEPTH` (a direct caller's) throws.
+ * direct caller's value too deep for one of them is refused with the same
+ * code (`ERR_SEARCH_UNMEASURABLE`), never an uncoded `RangeError`.
  */
 export function pagingOrder(matches) {
   const n = matches.length;
@@ -73,22 +80,29 @@ export function pagingOrder(matches) {
     }
     return names[i];
   };
-  // Raw text first, then the text as sent: the positions kept and the links
-  // are read from the RAW entry, so two entries equal once sanitised but not
-  // before must still be told apart (Fable, phase-1 control review 6: the key
-  // `matches\u0000` beside `matches`); and two equal before sanitising may
-  // differ once sanitised (Codex, control review 5). Entries equal in both
-  // are the same raw values — capped, linked and sent the same.
+  // Canonical text first — the same whatever order the vault writes an
+  // entry's keys in from one call to the next (review 8) — then the text as
+  // written, which tells apart two entries of one answer that only differ by
+  // that order (see above).
   const rawOf = (i) => {
-    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), sent: undefined };
+    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), written: undefined };
     return texts[i].raw;
   };
-  const sentOf = (i) => {
+  // JSON.stringify recurses: on a value too deep for it (a direct caller's —
+  // a vault answer was checked first) the stack overflows, and that is the
+  // same refusal as a value too deep to order. Anything else it cannot
+  // write (a BigInt, a getter that throws) is one fixed text.
+  const writtenOf = (i) => {
     rawOf(i);
-    if (texts[i].sent === undefined) texts[i].sent = canonicalText(sanitizeResponse(matches[i], { maxLen: NO_TRUNCATION }));
-    return texts[i].sent;
+    if (texts[i].written === undefined) {
+      try { texts[i].written = JSON.stringify(matches[i]) ?? '~'; } catch (e) {
+        if (e instanceof RangeError) throw unmeasurableError('a search result is nested too deep to be ordered for paging');
+        texts[i].written = '~unwritable';
+      }
+    }
+    return texts[i].written;
   };
-  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a), sentOf(b));
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(writtenOf(a), writtenOf(b));
   const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
@@ -127,35 +141,61 @@ export const MAX_RESULT_DEPTH = 512;
  * check itself never overflows; a cycle (never from parsed JSON) is deeper
  * than any limit and is refused the same way.
  *
+ * What is counted is the nesting of ARRAYS AND OBJECTS: the answer is level
+ * 0, and an array or object at level `MAX_RESULT_DEPTH` is refused. A number,
+ * a string, a boolean or null adds no level — it is written inside its
+ * parent without another step down — so one held by a level-511 parent is
+ * accepted (Codex, phase-1 control review 7, asked which it was).
+ *
  * Its memory is one frame per container on the CURRENT path (at most
  * `MAX_RESULT_DEPTH`), never one entry per child: a first version pushed every
  * child, primitives included, and a valid 76 MiB answer of 40 million numbers
  * two levels deep exhausted the heap and aborted the router, which serialised
  * the same answer fine (Fable, phase-1 control review 6). Arrays are walked by
- * index, so no key string is made for them. A value shared by several parents
- * (never from parsed JSON) is walked again only when reached deeper than
- * before, so a chain of shared objects stays linear instead of exponential.
+ * index, so no key string is made for them; an object's keys are listed once
+ * while it is on the path, which costs what the object's own keys already
+ * cost.
+ *
+ * Each array or object is walked ONCE: when its walk ends, its height (how
+ * many levels of arrays and objects it holds below itself) is remembered, and
+ * meeting it again — a value shared by several parents, never from parsed
+ * JSON — only adds that height to the level it is met at. So shared values
+ * cost their size, not their number of paths (2^40 for a chain of 40 —
+ * Fable, control review 6), and not one more walk per deeper place either
+ * (Codex, control review 7: a tail met at n depths was read n times over).
  */
 export function refuseTooDeep(answer) {
   if (answer === null || typeof answer !== 'object') return;
-  const deepestSeen = new Map();
-  const stack = [{ v: answer, keys: Array.isArray(answer) ? null : Object.keys(answer), i: 0, depth: 0 }];
-  deepestSeen.set(answer, 0);
+  const tooDeep = () => unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
+  const heights = new Map(); // array or object, once walked → levels below it
+  const frameOf = (v) => ({ v, keys: Array.isArray(v) ? null : Object.keys(v), i: 0, below: 0 });
+  const stack = [frameOf(answer)];
   while (stack.length) {
     const f = stack[stack.length - 1];
     const n = f.keys ? f.keys.length : f.v.length;
-    if (f.i >= n) { stack.pop(); continue; }
+    if (f.i >= n) {
+      stack.pop();
+      heights.set(f.v, f.below);
+      if (stack.length) {
+        const parent = stack[stack.length - 1];
+        if (f.below + 1 > parent.below) parent.below = f.below + 1;
+      }
+      continue;
+    }
     const child = f.keys ? f.v[f.keys[f.i]] : f.v[f.i];
     f.i += 1;
     if (child === null || typeof child !== 'object') continue;
-    const depth = f.depth + 1;
-    if (depth >= MAX_RESULT_DEPTH) {
-      throw unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
+    // The child's level: the answer is level 0 and sits alone on the stack
+    // while its own children are read.
+    const level = stack.length;
+    const known = heights.get(child);
+    if (known !== undefined) {
+      if (level + known >= MAX_RESULT_DEPTH) throw tooDeep();
+      if (known + 1 > f.below) f.below = known + 1;
+      continue;
     }
-    const seen = deepestSeen.get(child);
-    if (seen !== undefined && seen >= depth) continue;
-    deepestSeen.set(child, depth);
-    stack.push({ v: child, keys: Array.isArray(child) ? null : Object.keys(child), i: 0, depth });
+    if (level >= MAX_RESULT_DEPTH) throw tooDeep();
+    stack.push(frameOf(child));
   }
 }
 
@@ -264,8 +304,9 @@ const UNMEASURABLE = 'ERR_SEARCH_UNMEASURABLE';
 /**
  * The refusal for an answer this router cannot measure or order. Coded like
  * the other search refusals, so a caller can tell it from a vault failure.
+ * Private to this module: its one outside caller went with the simplification.
  */
-export function unmeasurableError(what) {
+function unmeasurableError(what) {
   const err = new Error(`search: ${what}. Narrow the query.`);
   err.code = UNMEASURABLE;
   return err;
