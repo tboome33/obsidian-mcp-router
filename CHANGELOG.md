@@ -156,15 +156,32 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   are now broken on the text as sent. Its two other findings — a fitting page the budget search
   missed, over several vaults and over one — are inside what the tool already documents: the
   search for a page under the budget is a heuristic, and a page it sends over the budget says so.
+  A sixth control review, by Fable, of the simplification confirmed one blocking defect and two
+  minor, all fixed: the depth check pushed one entry per value, so a valid 76 MiB answer of 40
+  million numbers two levels deep exhausted the heap and aborted the router (it now holds one
+  frame per level, and walks a value shared by several parents again only when it meets it
+  deeper, which keeps shared values linear); ties were told apart as sent only, while the
+  positions kept and the links are read from the raw entry, so two entries equal once sanitised
+  (`matches` and `matches\u0000`) could be paged one twice (ties now compare the raw text
+  first, then the text as sent); and an unused parameter and an unused export were removed.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 162 mutations, every file restored and checked by hash: 162/162 behaved as declared (three declarations updated after the old deep-value tests were removed, M13 rerun red).
-  Each mutation names the tests it must turn red; twenty-two are declared to survive —
+  The bench now holds 166 mutations, every file restored and checked by hash. A pass over the
+  tree with these fixes measured 164 of them: 163 behaved as declared and one did not. That one
+  (reversing the positions kept when `maxMatchesPerFile` is 0) and one of the two not yet run (a
+  depth check that walks a shared value on every path) each showed a test that failed too
+  slowly to be read: the first compared large arrays with `deepEqual`, which spent a minute
+  writing its diff, and the second ran the endless walk in the test's own process, so the whole
+  file hung instead of the test failing by name. Both tests now fail fast (a comparison of the
+  JSON text; a child process with a deadline). The seven mutations that name these two tests or
+  had not run were then run again, and all seven behaved as declared, so each of the 166 has
+  been measured as declared, 159 of them before the two tests changed.
+  Each mutation names the tests it must turn red; twenty-one are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 101 budget tests red.
+  whole-text test and 19 of the 103 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -185,9 +202,9 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
   levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
-  see the next item. Ties are compared on each result AS SENT — sanitised first — so two results
-  the client receives differently are never left in the vault's order (Codex, phase-1 control
-  review 5). Tests pin each case, through the tool where it is reachable.
+  see the next item. Ties are compared on each result's raw text, then on its text AS SENT —
+  sanitised first — so two results the client receives differently are never left in the
+  vault's order (Codex and Fable, phase-1 control reviews 5 and 6). Tests pin each case, through the tool where it is reachable.
 - **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
   page serialises it, and a page nested deeper than the stack allows failed and counted as
   infinitely large: its note said "This response is Infinity characters, OVER the budget" while
@@ -198,7 +215,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   where serialising gives up) is now refused with the code `ERR_SEARCH_UNMEASURABLE`, before
   anything reads it: links, paging, budget. In a search over several vaults the refusal is that
   vault's error and the other vaults keep their files. The check is iterative and stops at the
-  limit, so it cannot overflow itself; a cycle is refused the same way.
+  limit, so it cannot overflow itself; its memory is one frame per level, whatever the answer's
+  width; a cycle is refused the same way.
 - **Search refusals keep their code through the MCP boundary.** The dispatcher turned a thrown
   error into text and `_meta` with `kind: unknown`, so a client never saw
   `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT` (Codex, phase-1 control review). An

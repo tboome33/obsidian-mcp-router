@@ -14,6 +14,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
 
 import {
   cutToBudget,
@@ -103,8 +104,12 @@ describe('cutToBudget — the incident shape', () => {
     for (const f of r.entries[0].matches) assert.equal(Object.hasOwn(f, 'matchesOmitted'), false);
     // Every position of every shown file, not merely no `matchesOmitted`
     // (dropping the last one passed the line above — Codex, phase-1 review).
-    r.entries[0].matches.forEach((f, i) => assert.deepEqual(f.matches, before[i].matches, f.filename));
-    assert.deepEqual(big, before, 'the input is not changed (positions, score, every field)');
+    // Compared as JSON text through assert.ok: on arrays this size a failing
+    // deepEqual spent a minute writing its diff, and the mutation bench then
+    // read the run unreliably (the failure must be quick and small).
+    const sameJson = (a, b, what) => assert.ok(JSON.stringify(a) === JSON.stringify(b), what);
+    r.entries[0].matches.forEach((f, i) => sameJson(f.matches, before[i].matches, f.filename));
+    sameJson(big, before, 'the input is not changed (positions, score, every field)');
   });
 });
 
@@ -1231,6 +1236,50 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(p0.matches.length, 1, 'one file per page at this budget');
     const p1 = await search(backward, { vault: 'v', query: 'q', fileOffset: 1, maxResponseChars: 1650 });
     assert.deepEqual([...sent(p0), ...sent(p1)].sort(), ['1/2', '2/1'], 'each wire form once');
+  });
+
+  test('the depth check holds a frame per level, not an entry per value; shared values stay linear (control review 6)', () => {
+    // Fable: pushing every child, primitives included, aborted the router on a
+    // valid 76 MiB answer of 40 million numbers two levels deep. Here 8 million
+    // numbers (64 MB of array) under a 200 MB heap: the old walk needed several
+    // hundred MB and aborted; one frame per level needs nothing more.
+    const moduleUrl = new URL('../src/helpers/search-budget.mjs', import.meta.url).href;
+    const script = `const { refuseTooDeep } = await import(${JSON.stringify(moduleUrl)});
+      const answer = [{ filename: 'a.md', score: 1, matches: new Array(8_000_000).fill(0) }];
+      refuseTooDeep(answer);
+      process.stdout.write('checked');`;
+    const run = spawnSync(process.execPath, ['--max-old-space-size=200', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.stdout, 'checked', `exit ${run.status} ${run.signal ?? ''} ${(run.stderr || '').slice(-300)}`);
+    // A chain of shared objects (never from parsed JSON): 2^40 paths, 41 objects.
+    // In a child with a deadline: a walk that follows every path never ends,
+    // and in this process it would hang the whole file instead of failing
+    // this test by name.
+    const dagScript = `const { refuseTooDeep } = await import(${JSON.stringify(moduleUrl)});
+      let x = {};
+      for (let k = 0; k < 40; k += 1) x = { a: x, b: x };
+      refuseTooDeep([x]);
+      process.stdout.write('linear');`;
+    const dag = spawnSync(process.execPath, ['--input-type=module', '-e', dagScript], { encoding: 'utf8', timeout: 20_000 });
+    assert.equal(dag.stdout, 'linear', `exit ${dag.status} ${dag.signal ?? ''} ${(dag.stderr || '').slice(-300)}`);
+    // A shared value reached shallow first, then deep, is measured at the deep
+    // place: in the list it is at level 1 (its array at 2); under MAX - 2
+    // wrappers it is at MAX - 1, its array at MAX.
+    const shared = { x: [] };
+    let chain = shared;
+    for (let k = 0; k < MAX_RESULT_DEPTH - 2; k += 1) chain = { d: chain };
+    assert.throws(() => refuseTooDeep([shared, chain]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE', 'reached shallow first, then deep: still refused');
+    let okChain = shared;
+    for (let k = 0; k < MAX_RESULT_DEPTH - 3; k += 1) okChain = { d: okChain };
+    assert.doesNotThrow(() => refuseTooDeep([shared, okChain]), 'one level less passes');
+  });
+
+  test('ties are told apart raw first: two entries equal once sanitised are paged once each (control review 6)', () => {
+    // Fable: the key `matches\u0000` beside `matches` — equal once sanitised,
+    // but the positions kept and the links are read from the raw entry.
+    const positions = Array.from({ length: 10 }, (_, k) => ({ match: { start: k, end: k + 1 }, context: 'c' }));
+    const A = JSON.parse(JSON.stringify({ filename: 'x.md', score: 1, matches: positions }));
+    const B = JSON.parse(JSON.stringify({ filename: 'x.md', score: 1, [`matches${String.fromCharCode(0)}`]: positions }));
+    assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
   });
 
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {

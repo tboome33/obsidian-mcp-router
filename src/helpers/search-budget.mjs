@@ -43,15 +43,16 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * sorts after every string, by its canonical text — never coerced (Codex,
  * review 8: `filename: {toString: "nom"}` threw, and the whole fan-out was
  * lost). Two entries with the same score and the same name are ordered by
- * the canonical text of the entry AS SENT — sanitised first, then object keys
- * sorted, arrays kept in order (review 7: two `same` entries swapped between
- * calls showed `A` twice; review 8: the same values with their keys written
- * in another order did too; Codex, phase-1 control review 5: the keys `ab`
- * and `a\u0000b` are one key once sanitised, and which one becomes `ab~2`
- * depends on the order they were written in, so two entries equal before
- * sanitising differed on the wire and were paged one twice). So only entries
- * the client receives identically keep the vault's order — and those are
- * interchangeable. Each key is computed once per entry, and only for ties.
+ * their canonical text — object keys sorted, arrays kept in order (review 7:
+ * two `same` entries swapped between calls showed `A` twice; review 8: the
+ * same values with their keys written in another order did too) — and, when
+ * that is equal, by the canonical text of the entry AS SENT, sanitised first
+ * (Codex, phase-1 control review 5: the keys `ab` and `a\u0000b` are one key
+ * once sanitised, and which one becomes `ab~2` depends on the order they were
+ * written in, so two entries equal before sanitising differed on the wire and
+ * were paged one twice). So only entries equal both raw and as sent keep the
+ * vault's order — and those are interchangeable. Each text is computed once
+ * per entry, and only for ties.
  *
  * The answer has passed `refuseTooDeep`, so every text here can be written. A
  * value deeper than `CANONICAL_MAX_DEPTH` (a direct caller's) throws.
@@ -72,10 +73,22 @@ export function pagingOrder(matches) {
     }
     return names[i];
   };
-  const textOf = (i) => {
-    if (texts[i] === undefined) texts[i] = canonicalText(sanitizeResponse(matches[i], { maxLen: NO_TRUNCATION }));
-    return texts[i];
+  // Raw text first, then the text as sent: the positions kept and the links
+  // are read from the RAW entry, so two entries equal once sanitised but not
+  // before must still be told apart (Fable, phase-1 control review 6: the key
+  // `matches\u0000` beside `matches`); and two equal before sanitising may
+  // differ once sanitised (Codex, control review 5). Entries equal in both
+  // are the same raw values — capped, linked and sent the same.
+  const rawOf = (i) => {
+    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), sent: undefined };
+    return texts[i].raw;
   };
+  const sentOf = (i) => {
+    rawOf(i);
+    if (texts[i].sent === undefined) texts[i].sent = canonicalText(sanitizeResponse(matches[i], { maxLen: NO_TRUNCATION }));
+    return texts[i].sent;
+  };
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a), sentOf(b));
   const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
@@ -89,7 +102,7 @@ export function pagingOrder(matches) {
     let e = s + 1;
     while (e < n && byScoreAndName(idx[s], idx[e]) === 0) e += 1;
     if (e - s > 1) {
-      const group = idx.slice(s, e).sort((a, b) => cmp(textOf(a), textOf(b)));
+      const group = idx.slice(s, e).sort(byText);
       for (let k = s; k < e; k += 1) idx[k] = group[k - s];
     }
     s = e;
@@ -113,16 +126,36 @@ export const MAX_RESULT_DEPTH = 512;
  * `ERR_SEARCH_UNMEASURABLE`. Iterative, and it stops at the limit, so the
  * check itself never overflows; a cycle (never from parsed JSON) is deeper
  * than any limit and is refused the same way.
+ *
+ * Its memory is one frame per container on the CURRENT path (at most
+ * `MAX_RESULT_DEPTH`), never one entry per child: a first version pushed every
+ * child, primitives included, and a valid 76 MiB answer of 40 million numbers
+ * two levels deep exhausted the heap and aborted the router, which serialised
+ * the same answer fine (Fable, phase-1 control review 6). Arrays are walked by
+ * index, so no key string is made for them. A value shared by several parents
+ * (never from parsed JSON) is walked again only when reached deeper than
+ * before, so a chain of shared objects stays linear instead of exponential.
  */
 export function refuseTooDeep(answer) {
-  const stack = [[answer, 0]];
+  if (answer === null || typeof answer !== 'object') return;
+  const deepestSeen = new Map();
+  const stack = [{ v: answer, keys: Array.isArray(answer) ? null : Object.keys(answer), i: 0, depth: 0 }];
+  deepestSeen.set(answer, 0);
   while (stack.length) {
-    const [v, depth] = stack.pop();
-    if (v === null || typeof v !== 'object') continue;
+    const f = stack[stack.length - 1];
+    const n = f.keys ? f.keys.length : f.v.length;
+    if (f.i >= n) { stack.pop(); continue; }
+    const child = f.keys ? f.v[f.keys[f.i]] : f.v[f.i];
+    f.i += 1;
+    if (child === null || typeof child !== 'object') continue;
+    const depth = f.depth + 1;
     if (depth >= MAX_RESULT_DEPTH) {
       throw unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
     }
-    for (const k of Object.keys(v)) stack.push([v[k], depth + 1]);
+    const seen = deepestSeen.get(child);
+    if (seen !== undefined && seen >= depth) continue;
+    deepestSeen.set(child, depth);
+    stack.push({ v: child, keys: Array.isArray(child) ? null : Object.keys(child), i: 0, depth });
   }
 }
 
@@ -232,8 +265,8 @@ const UNMEASURABLE = 'ERR_SEARCH_UNMEASURABLE';
  * The refusal for an answer this router cannot measure or order. Coded like
  * the other search refusals, so a caller can tell it from a vault failure.
  */
-export function unmeasurableError(what, advice = 'Narrow the query.') {
-  const err = new Error(`search: ${what}. ${advice}`);
+export function unmeasurableError(what) {
+  const err = new Error(`search: ${what}. Narrow the query.`);
   err.code = UNMEASURABLE;
   return err;
 }
@@ -297,12 +330,6 @@ export function resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, file
     maxMatchesPerFile: maxMatchesPerFile ?? DEFAULT_MAX_MATCHES_PER_FILE,
     fileOffset: fileOffset ?? 0,
   };
-}
-
-/** Each budgetable entry's files from `fileOffset` on (the page asked for). */
-export function sliceFromOffset(entries, fileOffset) {
-  if (!fileOffset) return entries;
-  return entries.map((e) => (isBudgetable(e) ? { ...e, matches: e.matches.slice(fileOffset) } : e));
 }
 
 function capPositions(file, max) {
