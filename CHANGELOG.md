@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.129.0] — 2026-12-03 — over SSH, the vault panel opens its links in the person's Chrome through browse
+
 ### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
 
 v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
