@@ -1374,6 +1374,111 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.doesNotThrow(() => refuseTooDeep([tall, wrap, under(MAX_RESULT_DEPTH - 6)]), 'one level less passes');
   });
 
+  test('a remembered height is that of the TALLEST child, wherever it sits among the others (control review 8)', () => {
+    // Fable: taking the height from the last child read passed every test,
+    // because the tallest child was always the only or the last one. Here it
+    // is first, then in the middle, with a flat child after it.
+    const tallOf = () => ({ a: { b: { c: [] } } }); // 3 levels below itself
+    const under = (v, k) => { let c = v; for (let j = 0; j < k; j += 1) c = { d: c }; return c; };
+    // Children walked for the first time under the parent: the parent holds 4
+    // levels below itself; met again at level 1 + k it reaches level 5 + k.
+    for (const make of [() => ({ first: tallOf(), last: {} }), () => ({ first: [], middle: tallOf(), last: {} })]) {
+      const parent = make();
+      assert.throws(() => refuseTooDeep([parent, under(parent, MAX_RESULT_DEPTH - 5)]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE', `walked children: ${Object.keys(parent)}`);
+      const other = make();
+      assert.doesNotThrow(() => refuseTooDeep([other, under(other, MAX_RESULT_DEPTH - 6)]), 'one level less passes');
+    }
+    // Children already walked when the parent reads them.
+    for (const keys of [['first', 'last'], ['flat', 'first', 'last']]) {
+      const tall = tallOf();
+      const small = {};
+      const parent = Object.fromEntries(keys.map((k) => [k, k === 'first' ? tall : small]));
+      assert.throws(() => refuseTooDeep([tall, small, parent, under(parent, MAX_RESULT_DEPTH - 5)]), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE', `remembered children: ${keys}`);
+      assert.doesNotThrow(() => refuseTooDeep([tall, small, parent, under(parent, MAX_RESULT_DEPTH - 6)]), 'one level less passes');
+    }
+  });
+
+  test('the remembered heights span several maps: more arrays than one Map can hold are still checked, and found again (control review 8)', () => {
+    // Fable: one Map stops near 2^24 entries with an uncoded RangeError, so a
+    // shallow answer of 17 million empty arrays was refused. A child process
+    // gives Map that limit at 64 entries: with chunks of 64 the check passes,
+    // and — positive control — with one chunk of 1 000 the limit is hit.
+    const moduleUrl = new URL('../src/helpers/search-budget.mjs', import.meta.url).href;
+    const script = `const { refuseTooDeep } = await import(${JSON.stringify(moduleUrl)});
+      const answer = [{ filename: 'a.md', score: 1, matches: Array.from({ length: 1000 }, () => []) }];
+      const realSet = Map.prototype.set;
+      Map.prototype.set = function set(k, v) { if (this.size >= 64 && !this.has(k)) throw new RangeError('Map maximum size exceeded'); return realSet.call(this, k, v); };
+      const out = [];
+      for (const memoChunk of [64, 1000]) {
+        try { refuseTooDeep(answer, { memoChunk }); out.push('checked'); } catch (err) { out.push(err.name + ' ' + String(err.code)); }
+      }
+      Map.prototype.set = realSet;
+      process.stdout.write(out.join('; '));`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.stdout, 'checked; RangeError undefined', `exit ${run.status} ${run.signal ?? ''} ${(run.stderr || '').slice(-300)}`);
+    // A height remembered in an earlier map is still found: one read per
+    // object, and the refusal of a shared value met too deep, with one entry
+    // per map. `next` is read before `direct`, so the tail's height is no
+    // longer the latest one remembered when `direct` meets it again.
+    const n = 32;
+    let reads = 0;
+    let tail = {};
+    for (let k = 0; k < n; k += 1) {
+      const next = tail;
+      tail = Object.defineProperty({}, 'next', { enumerable: true, get() { reads += 1; return next; } });
+    }
+    let v = tail;
+    for (let k = 0; k < n; k += 1) v = { next: v, direct: tail };
+    assert.doesNotThrow(() => refuseTooDeep([v], { memoChunk: 1 }));
+    assert.equal(reads, n, 'each object read once across maps');
+    const tall = { a: { b: { c: [] } } };
+    const under = (k) => { let c = tall; for (let j = 0; j < k; j += 1) c = { d: c }; return c; };
+    assert.throws(() => refuseTooDeep([tall, [], {}, under(MAX_RESULT_DEPTH - 4)], { memoChunk: 1 }), (err) => err.code === 'ERR_SEARCH_UNMEASURABLE');
+    assert.doesNotThrow(() => refuseTooDeep([tall, [], {}, under(MAX_RESULT_DEPTH - 5)], { memoChunk: 1 }), 'one level less passes');
+  });
+
+  test('in a search over several vaults, the code is on the refused vault only: not on a vault that is down, not on a namesake (control review 8)', async () => {
+    // Fable: putting the code on every failed entry, or keying it by vault
+    // name, passed every test — no fixture had a vault down or two vaults
+    // under one name.
+    const deepAnswer = `[${rawFile('top.md', 5)},${rawFile('t.md', 2, `,"deep":${nestedJson(pastLimit)}`)}]`;
+    const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
+    const a = await rawVault('a', deepAnswer);
+    const down = await closedVault('c');
+    const twinDeep = await rawVault('d', deepAnswer);
+    const twinHealthy = await fakeVault('d', [file('d1.md', 2)], { links: false });
+    const runs = [
+      { vaults: [p, a, down], binding: { vault: 'p', also: ['a', 'c'] }, selectors: ['@bound', '*'] },
+      { vaults: [p, twinDeep, twinHealthy, down], binding: null, selectors: ['*'] },
+      { vaults: [twinHealthy, down, twinDeep, p], binding: null, selectors: ['*'] },
+    ];
+    const refused = new Set([a, twinDeep]);
+    for (const run of runs) {
+      const reg = registryOf(run.vaults, run.binding);
+      for (const selector of run.selectors) {
+        // 4000: a budget stated, yet wide enough that no healthy file is cut.
+        for (const budget of [0, 4000, undefined]) {
+          const label = `${run.vaults.map((v) => v.name)}, ${selector}, budget ${budget}`;
+          const r = await search(reg, { vault: selector, query: 'q', ...(budget === undefined ? {} : { maxResponseChars: budget }), ...(selector === '*' ? { confirmAllVaults: true } : {}) });
+          const sent = JSON.parse(wireTextOf(r)).perVault;
+          assert.equal(sent.length, run.vaults.length, label);
+          run.vaults.forEach((v, i) => {
+            const e = sent[i];
+            assert.equal(e.vault, v.name, `${label}, entry ${i}`);
+            if (refused.has(v)) {
+              assert.equal(e.code, 'ERR_SEARCH_UNMEASURABLE', `${label}, entry ${i}`);
+              assert.match(e.error, /nested more than/, `${label}, entry ${i}`);
+            } else {
+              assert.equal(Object.hasOwn(e, 'code'), false, `${label}, entry ${i} (${v.name}) carries no code`);
+              if (v === down) assert.equal(typeof e.error, 'string', `${label}: positive control, the vault down is an error entry`);
+              else assert.equal(e.matches.length, 1, `${label}, entry ${i} keeps its file`);
+            }
+          });
+        }
+      }
+    }
+  });
+
   test('a value deeper than the tie-break walks is refused with a code, never a shared marker', () => {
     // Fable, phase-1 review 10: the walk's memory grew with depth, and 26
     // million levels of valid JSON aborted the process (heap exhausted, no

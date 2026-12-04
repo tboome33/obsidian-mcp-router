@@ -180,9 +180,27 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   or null under a level-511 parent is sent (it adds no nesting) while an array or object there
   is refused; and the check lists an object's keys while that object is on the path, which is
   memory in proportion to the object's own keys, not flat.
+  An eighth control review, by Fable, of those fixes confirmed three minor findings and no
+  blocking one. The depth check remembered every height in one `Map`, and a `Map` stops near
+  2^24 entries: a shallow answer of 17 million empty arrays, which the router writes fine, was
+  refused with an uncoded `RangeError` (the version before the seventh review's fixes did the
+  same on the same answer). The heights are now kept in several maps. The two other findings
+  were tests that let a defect through: no fixture had a vault down or two vaults under one
+  name, so putting the refusal's `code` on every failed entry, or keying it by vault name,
+  passed; and the tallest child of a shared value was always its only or its last one, so
+  taking a height from the last child read passed too. Three tests were added; the code those
+  two findings pointed at was correct and is unchanged. Measured on the repaired tree: the
+  17 million arrays are accepted by the check, alone and through the tool, over one vault and
+  over several.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 171 mutations, every file restored and checked by hash. Before the
+  The bench now holds 178 mutations, every file restored and checked by hash: the eighth
+  review added seven, among them the four it had seen survive. After its fixes the 23 that
+  touch the depth check, the tie-break and the per-vault code were run, not the whole bench:
+  22 behaved as declared and one survived — a height looked up in the latest map only passed,
+  because the fixture always met the shared value right after remembering it. The fixture was
+  reordered and that mutation, run again with four of its neighbours, went red as declared.
+  The figures that follow are those of the pass over 171, before that review. Before the
   seventh review's fixes it held 166, and two of them showed a test that failed too slowly to
   be read: one compared large arrays with `deepEqual`, which spent a minute writing its diff,
   and the other ran an endless walk in the test's own process, so the whole file hung instead
@@ -202,7 +220,7 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 107 budget tests red.
+  whole-text test and 19 of the 110 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 

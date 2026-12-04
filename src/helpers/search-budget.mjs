@@ -163,11 +163,33 @@ export const MAX_RESULT_DEPTH = 512;
  * cost their size, not their number of paths (2^40 for a chain of 40 —
  * Fable, control review 6), and not one more walk per deeper place either
  * (Codex, control review 7: a tail met at n depths was read n times over).
+ *
+ * The heights are kept in SEVERAL Maps of at most `memoChunk` entries each: a
+ * single Map stops near 2^24 entries with an uncoded `RangeError`, and a
+ * shallow answer of 17 million empty arrays, which the router writes fine,
+ * was refused that way (Fable, control review 8). `memoChunk` is a parameter
+ * only so that a test can cross a chunk boundary with a small answer.
  */
-export function refuseTooDeep(answer) {
+const HEIGHT_MEMO_CHUNK = 1 << 23;
+
+export function refuseTooDeep(answer, { memoChunk = HEIGHT_MEMO_CHUNK } = {}) {
   if (answer === null || typeof answer !== 'object') return;
   const tooDeep = () => unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
-  const heights = new Map(); // array or object, once walked → levels below it
+  // Array or object, once walked → levels below it.
+  const memos = [new Map()];
+  const heights = {
+    get(v) {
+      for (const m of memos) {
+        const h = m.get(v);
+        if (h !== undefined) return h;
+      }
+      return undefined;
+    },
+    set(v, h) {
+      if (memos[memos.length - 1].size >= memoChunk) memos.push(new Map());
+      memos[memos.length - 1].set(v, h);
+    },
+  };
   const frameOf = (v) => ({ v, keys: Array.isArray(v) ? null : Object.keys(v), i: 0, below: 0 });
   const stack = [frameOf(answer)];
   while (stack.length) {
