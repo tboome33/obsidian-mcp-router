@@ -192,10 +192,35 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   two findings pointed at was correct and is unchanged. Measured on the repaired tree: the
   17 million arrays are accepted by the check, alone and through the tool, over one vault and
   over several.
+  A ninth control review, by Codex, of those fixes confirmed nine findings, one blocking.
+  Blocking: the tie-break on the JSON text as the vault wrote it told apart too much. A vault
+  that wrote one result's keys in another order on the next call, without changing a byte of
+  what is sent for it, moved it past its twin, and following `continueWith` sent one file twice
+  and skipped the other (the fixture needs keys holding a NUL character, which the Obsidian
+  REST API does not write). The tie-break had been the sanitised text (review 5), the raw then
+  the sanitised text (review 6), the raw then the written text (review 7); each had a
+  counter-example at the next review. It is now the raw canonical text, then the text the
+  result is SENT as — capped to its first positions, sanitised, written. Two results that text
+  tells apart differ for the client; two it leaves equal are the same bytes for the client, so
+  which one a page holds makes no difference. That order depends on `maxMatchesPerFile`, which
+  `continueWith` repeats. Important, in the eighth review's own repair: a height was looked up
+  in every map, which with maps of one entry — a test's setting — is quadratic. The chunk size
+  is now brought back between 1 and its default (2^23), where the lookup costs one probe per
+  2^23 values already walked. Three findings were tests that let a mutation through (a height
+  of zero read as absent; a vault's own `code` leaking onto its entry; a default chunk above a
+  Map's limit): two tests were extended, and the third is declared as surviving, since only an
+  answer of 2^24 values proves it — measured by hand in the eighth review. A chunk size above
+  a Map's limit, passed by a direct caller, is covered by the same clamp. Three findings
+  concern values no parsed JSON holds or a registry no code builds, and are written as known
+  limits where they sit, without a change: the same vault descriptor object listed twice, a
+  `score` or `filename` getter that throws, and two results holding a BigInt.
+  Roland decided on 2026-12-05 that the control review after this one is the last, whatever
+  its verdict.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
-  The bench now holds 178 mutations, every file restored and checked by hash: the eighth
-  review added seven, among them the four it had seen survive. After its fixes the 23 that
+  The bench now holds 186 mutations, every file restored and checked by hash: the eighth
+  review added seven, among them the four it had seen survive, and the ninth eight, two of
+  them declared to survive (above). After the eighth review's fixes the 23 that
   touch the depth check, the tie-break and the per-vault code were run, not the whole bench:
   22 behaved as declared and one survived — a height looked up in the latest map only passed,
   because the fixture always met the shared value right after remembering it. The fixture was
@@ -215,12 +240,12 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   file as a whole once in six baselines, without naming a test, and passed the five others; the
   cause was not found. As a precaution the one test that overflows the stack on purpose now
   does so in a child process, and its mutation was run again as declared.
-  Each mutation names the tests it must turn red; twenty-one are declared to survive —
+  Each mutation names the tests it must turn red; twenty-three are declared to survive —
   optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
   measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
   pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
   answer sent without its links). Going back to the indented layout turns `wrapResult`'s
-  whole-text test and 19 of the 110 budget tests red.
+  whole-text test and 19 of the 111 budget tests red.
 
 ### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
 
@@ -241,10 +266,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
   levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
-  see the next item. Ties are compared on each result's canonical text, then on its JSON text
-  as the vault wrote it, keys in their own order — so two results the client receives
-  differently, sanitised or capped, are never left in the vault's order (Codex and Fable,
-  phase-1 control reviews 5, 6 and 7). Tests pin each case, through the tool where it is reachable.
+  see the next item. Ties are compared on each result's canonical text, then on the text it is
+  sent as, capped and sanitised — so two results the client receives differently are never
+  left in the vault's order, and two it receives alike never trade places because the vault
+  wrote their keys in another order (Codex and Fable, phase-1 control reviews 5, 6, 7 and 9). Tests pin each case, through the tool where it is reachable.
 - **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
   page serialises it, and a page nested deeper than the stack allows failed and counted as
   infinitely large: its note said "This response is Infinity characters, OVER the budget" while

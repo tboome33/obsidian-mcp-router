@@ -260,9 +260,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   // A cut answer is paged in the router's own total order, so that a next
   // page's `fileOffset` names the same files whatever order the vault returns
   // its ties in (Codex, review 6). Idempotent on a page already in it.
-  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
-
   const mmpf = opts.maxMatchesPerFile;
+  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches, mmpf) } : e));
+
   const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
   const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
 
@@ -649,7 +649,10 @@ export async function search(registry, args = {}) {
     // `fanOut` keeps a rejection's message only, so the code of that refusal
     // is noted here and put back on the vault's entry: a client reads WHY
     // this vault has no files the same way as on a one-vault call (Codex,
-    // phase-1 control review 7).
+    // phase-1 control review 7). Keyed by the candidate itself, never by its
+    // name: two vaults may share a name. (The same descriptor OBJECT listed
+    // twice would share the code — no registry builds that; Codex, control
+    // review 9.)
     const refusedWith = new Map();
     const { perVault: settled, failures } = await fanOut(plan.candidates, async (v) => {
       const matches = await searchSimple(v, query, contextLength);
@@ -710,7 +713,7 @@ export async function search(registry, args = {}) {
   // out `fileOffset: 0`, and that call must follow the announced order too
   // (Codex, review 7). Only a call without the argument keeps the vault's
   // order, as it always did.
-  const shownFrom = fileOffset !== undefined ? pagingOrder(all).slice(opts.fileOffset) : all;
+  const shownFrom = fileOffset !== undefined ? pagingOrder(all, opts.maxMatchesPerFile).slice(opts.fileOffset) : all;
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere

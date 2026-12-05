@@ -28,6 +28,7 @@
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
 import { cmp } from './total-order.mjs';
+import { wireTextOf } from './sanitize.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
@@ -45,26 +46,37 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * their canonical text — object keys sorted, arrays kept in order (review 7:
  * two `same` entries swapped between calls showed `A` twice; review 8: the
  * same values with their keys written in another order did too) — and, when
- * that is equal, by the entry's JSON text AS THE VAULT WROTE IT, keys in
- * their own order. Two entries with one canonical text can still differ on
+ * that is equal, by the text the entry is SENT as: capped to its first
+ * `maxMatchesPerFile` positions, sanitised, written — the bytes the client
+ * receives for it. Two entries with one canonical text can still differ on
  * the wire, because the sanitiser and the cap on positions both read the keys
  * in the order written: `ab` and `a\u0000b` are one key once sanitised, and
  * which becomes `ab~2` depends on that order (Codex, phase-1 control review
  * 5); `matches` and `matches\u0000` in the two orders are even equal once
  * sanitised, yet the positions kept come from the raw `matches` key, so the
- * two differ once capped (Codex, control review 7). Between reviews 5 and 7
- * the second text was the canonical text of the entry as sent; the written
- * text tells apart everything that one did (two entries written alike are
- * sent alike) and the capped twins it missed. So only entries with the same
- * values under the same keys in the same order keep the vault's order — and
- * those are sent the same, byte for byte. Each text is computed once per
- * entry, and only for ties.
+ * two differ once capped (Codex, control review 7). The second text was the
+ * sanitised entry without the cap (reviews 5 and 6), which missed those
+ * twins; then the JSON text as the vault wrote it (review 7), which told
+ * apart too much: a vault that wrote one entry's keys in another order on
+ * the next call, without changing a byte of what is sent for it, moved it
+ * past its twin, and one file was sent twice (Codex, control review 9). The
+ * text as sent is the one that cannot be wrong either way: two entries it
+ * tells apart differ for the client, and two it leaves equal — which keep
+ * the vault's order — are the same bytes for the client, so which one a page
+ * holds makes no difference. It depends on `maxMatchesPerFile`, so the order
+ * is one order for one value of it, which `continueWith` repeats. Each text
+ * is computed once per entry, and only for ties.
  *
  * The answer has passed `refuseTooDeep`, so every text here can be written. A
  * direct caller's value too deep for one of them is refused with the same
  * code (`ERR_SEARCH_UNMEASURABLE`), never an uncoded `RangeError`.
+ *
+ * KNOWN LIMITS, for values no parsed JSON holds (Codex, control review 9): a
+ * `score` or `filename` getter that throws is not caught here, and two
+ * entries holding a value JSON cannot write (a BigInt) share one fixed text,
+ * so they keep the caller's order.
  */
-export function pagingOrder(matches) {
+export function pagingOrder(matches, maxMatchesPerFile = 0) {
   const n = matches.length;
   const scores = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -82,27 +94,27 @@ export function pagingOrder(matches) {
   };
   // Canonical text first — the same whatever order the vault writes an
   // entry's keys in from one call to the next (review 8) — then the text as
-  // written, which tells apart two entries of one answer that only differ by
-  // that order (see above).
+  // sent, which tells apart exactly the entries the client can tell apart
+  // (see above).
   const rawOf = (i) => {
-    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), written: undefined };
+    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), sent: undefined };
     return texts[i].raw;
   };
-  // JSON.stringify recurses: on a value too deep for it (a direct caller's —
-  // a vault answer was checked first) the stack overflows, and that is the
-  // same refusal as a value too deep to order. Anything else it cannot
-  // write (a BigInt, a getter that throws) is one fixed text.
-  const writtenOf = (i) => {
+  // The sanitiser and JSON.stringify recurse: on a value too deep for them (a
+  // direct caller's — a vault answer was checked first) the stack overflows,
+  // and that is the same refusal as a value too deep to order. Anything else
+  // they cannot write (a BigInt, a getter that throws) is one fixed text.
+  const sentOf = (i) => {
     rawOf(i);
-    if (texts[i].written === undefined) {
-      try { texts[i].written = JSON.stringify(matches[i]) ?? '~'; } catch (e) {
+    if (texts[i].sent === undefined) {
+      try { texts[i].sent = wireTextOf(capPositions(matches[i], maxMatchesPerFile).file) ?? '~'; } catch (e) {
         if (e instanceof RangeError) throw unmeasurableError('a search result is nested too deep to be ordered for paging');
-        texts[i].written = '~unwritable';
+        texts[i].sent = '~unwritable';
       }
     }
-    return texts[i].written;
+    return texts[i].sent;
   };
-  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(writtenOf(a), writtenOf(b));
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a), sentOf(b));
   const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
@@ -168,13 +180,19 @@ export const MAX_RESULT_DEPTH = 512;
  * single Map stops near 2^24 entries with an uncoded `RangeError`, and a
  * shallow answer of 17 million empty arrays, which the router writes fine,
  * was refused that way (Fable, control review 8). `memoChunk` is a parameter
- * only so that a test can cross a chunk boundary with a small answer.
+ * only so that a test can cross a chunk boundary with a small answer; it is
+ * brought back between 1 and the default, so no value of it can reach a
+ * Map's limit, and nothing in the router passes it. A height is looked up in
+ * every map, so the check costs one probe per 2^23 arrays or objects already
+ * walked — two probes for the 17 million above; with a chunk of 1, a test's
+ * setting, that is one probe per value walked (Codex, control review 9).
  */
 const HEIGHT_MEMO_CHUNK = 1 << 23;
 
 export function refuseTooDeep(answer, { memoChunk = HEIGHT_MEMO_CHUNK } = {}) {
   if (answer === null || typeof answer !== 'object') return;
   const tooDeep = () => unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
+  const chunk = Number.isInteger(memoChunk) && memoChunk >= 1 && memoChunk < HEIGHT_MEMO_CHUNK ? memoChunk : HEIGHT_MEMO_CHUNK;
   // Array or object, once walked → levels below it.
   const memos = [new Map()];
   const heights = {
@@ -186,7 +204,7 @@ export function refuseTooDeep(answer, { memoChunk = HEIGHT_MEMO_CHUNK } = {}) {
       return undefined;
     },
     set(v, h) {
-      if (memos[memos.length - 1].size >= memoChunk) memos.push(new Map());
+      if (memos[memos.length - 1].size >= chunk) memos.push(new Map());
       memos[memos.length - 1].set(v, h);
     },
   };
