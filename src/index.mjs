@@ -40,7 +40,7 @@ import {
 import { resolveInsecurePort } from './helpers/click-to-open.mjs';
 import { strictReservedCasEnabled } from './helpers/reserved-path-write.mjs';
 import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta-scaffolds.mjs';
-import { listVaults } from './tools/list-vaults.mjs';
+import { listVaults, listVaultsDetail } from './tools/list-vaults.mjs';
 import { listFiles } from './tools/list-files.mjs';
 import { getFile } from './tools/get-file.mjs';
 import { search, searchArgsRefusal } from './tools/search.mjs';
@@ -1319,9 +1319,9 @@ const TOOLS = [
  * so any drift between TOOLS schemas and TOOL_HANDLERS keys is a static
  * boot-time error instead of a runtime surprise.
  *
- * Handler signature is uniform: (reg, args) => Promise<result>. `list_vaults`
- * ignores args; every other tool reads from it. The uniformity lets the
- * dispatcher be a one-liner. The asset writers (ASSET_OUTPUT_DIR_FIELDS) also
+ * Handler signature is uniform: (reg, args) => Promise<result>, and every
+ * tool reads its arguments from `args` (`list_vaults` too, since it has
+ * `detail`). The uniformity lets the dispatcher be a one-liner. The asset writers (ASSET_OUTPUT_DIR_FIELDS) also
  * take a third argument the DISPATCHER builds — never the caller.
  */
 
@@ -1342,7 +1342,11 @@ const TOOL_HANDLERS = {
   // The second argument is the config AS IT IS ON DISK — `list_vaults` reports
   // which vaults require a write precondition, and that count lives in other
   // workspaces' bindings, which only the file holds (Phase 4).
-  list_vaults: (reg, args) => listVaults(reg, sharedVaultConfig(), args),
+  // The arguments are checked FIRST: a refused call must not read that file either.
+  list_vaults: async (reg, args) => {
+    listVaultsDetail(args);
+    return listVaults(reg, sharedVaultConfig(), args);
+  },
   list_files: (reg, args) => listFiles(reg, args),
   get_file: (reg, args) => getFile(reg, args),
   search: (reg, args) => search(reg, args),

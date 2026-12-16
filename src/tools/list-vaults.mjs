@@ -234,8 +234,11 @@ export const AWAITING_DECLARATION_REASON = 'not reachable from this workspace (v
  */
 export function listVaultsDetail(args) {
   if (args === undefined || args === null) return 'summary';
-  if (typeof args !== 'object' || Array.isArray(args)) {
-    throw new Error('list_vaults: arguments must be an object, e.g. {} or { "detail": "full" }');
+  // A plain object only: a Map, a Date or an object that INHERITS `detail` would
+  // otherwise read as {} and quietly get the summary (review of 616d02c).
+  const proto = typeof args === 'object' && !Array.isArray(args) ? Object.getPrototypeOf(args) : undefined;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error('list_vaults: arguments must be a plain object, e.g. {} or { "detail": "full" }');
   }
   const extra = Reflect.ownKeys(args).filter((k) => k !== 'detail');
   if (extra.length > 0) {
@@ -244,14 +247,17 @@ export function listVaultsDetail(args) {
       + 'the only argument is "detail" ("summary" or "full")',
     );
   }
-  if (!Object.prototype.hasOwnProperty.call(args, 'detail') || args.detail === undefined) return 'summary';
-  if (!LIST_VAULTS_DETAILS.includes(args.detail)) {
+  if (!Object.prototype.hasOwnProperty.call(args, 'detail')) return 'summary';
+  // Read once: a getter could answer differently on a second read. An explicit
+  // `detail: undefined` is refused like any other value outside the two.
+  const value = args.detail;
+  if (!LIST_VAULTS_DETAILS.includes(value)) {
     throw new Error(
       `list_vaults: \`detail\` must be one of ${LIST_VAULTS_DETAILS.map((m) => `"${m}"`).join(', ')} `
-      + `(got ${JSON.stringify(args.detail) ?? String(args.detail)})`,
+      + `(got ${JSON.stringify(value) ?? String(value)})`,
     );
   }
-  return args.detail;
+  return value;
 }
 
 /**
@@ -317,11 +323,14 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
   // probeViewAgentHealth.
   // Only when a remote vault is pinged: a router with local vaults alone has nothing to ask
   // the agent about, and a black-holed agent would cost every session start its 2 s (review).
-  const agent = viewAgentStatus(process.env);
-  // The summary carries neither readLink nor viewAgent, so it never waits on the probe.
-  const healthPromise = full && reachable.some((v) => v.type === 'remote')
-    ? probeViewAgentHealth({ env: process.env })
-    : Promise.resolve({ status: agent.configured ? 'not-probed' : 'not-configured', vaults: null });
+  // The summary carries neither readLink nor viewAgent, so it neither reads the agent's
+  // configuration (its token file included) nor waits on the probe.
+  const agent = full ? viewAgentStatus(process.env) : null;
+  const healthPromise = !full
+    ? Promise.resolve(null)
+    : reachable.some((v) => v.type === 'remote')
+      ? probeViewAgentHealth({ env: process.env })
+      : Promise.resolve({ status: agent.configured ? 'not-probed' : 'not-configured', vaults: null });
 
   const pinged = await Promise.all(
     reachable.map(async (v) => {

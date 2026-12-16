@@ -167,9 +167,11 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
     // The panel reads fields only the FULL answer carries (vaultActivity,
     // descriptions, routerBuild): a list_vaults call without detail: "full"
     // gets the summary from a real router, so here it is refused outright and
-    // every panel test that reads the router goes red (RTK item 2.5).
-    if (e.tool === 'list_vaults' && e.args?.detail !== 'full') {
-      throw new Error('list_vaults called without detail: "full" — the summary view lacks what the panel reads')
+    // every panel test that reads the router goes red (RTK item 2.5). The
+    // arguments must be EXACTLY { detail: 'full' }: the router refuses any
+    // other key, so an extra one would break a real refresh.
+    if (e.tool === 'list_vaults' && JSON.stringify(e.args) !== '{"detail":"full"}') {
+      throw new Error(`list_vaults called with ${JSON.stringify(e.args)}, not exactly {"detail":"full"} — the summary lacks what the panel reads, and the router refuses any other argument`)
     }
     // What this answer says is read now; when it lands is the hold's call.
     const list = JSON.stringify(state.list)
