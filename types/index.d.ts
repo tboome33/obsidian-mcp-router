@@ -85,6 +85,31 @@ export type CreateForm = {
   bind: boolean
 }
 
+/** A vault the console just created, from its creation until the person moves on.
+ * A new vault is in no Obsidian yet: the person opens its folder there once and
+ * trusts its plugins, which is the next step and no failure. */
+export type CreatedVault = {
+  /** The name the router registered it under (its slug): where the conventions go. */
+  vault: string
+  /** The name as typed, for the texts. */
+  name: string
+  /** Its folder, whole; null when the router gave none. */
+  path: string | null
+  /** Its Local REST API on the loopback, asked until it answers; null: unknown. */
+  url: string | null
+  /** The conventions chosen, installed once it answers; none: nothing to install. */
+  ids: string[]
+  languages: string[]
+  /** `waiting`: asked every few seconds; `installing`; `ready`: all done;
+   * `timedOut`: it never answered in the time given; `failed`: it answered and
+   * the conventions were refused. */
+  phase: 'waiting' | 'installing' | 'ready' | 'timedOut' | 'failed'
+  /** The router's own words for the last failure: shown folded, and only once
+   * the wait is over (`timedOut`, `failed`). */
+  detail: string | null
+  showDetail: boolean
+}
+
 /** A vault's writes through the router: when, and its last files, newest first. */
 export type VaultActivity = { lastWriteAt?: string; recent?: { path: string; at: string }[] }
 
@@ -167,8 +192,10 @@ declare module 'claude-code' {
       createForm: CreateForm
       /** The secondary picked in the band's menu, whose controls stand on the line; null: the first one. */
       bandPick: string | null
-      /** Conventions a new vault still waits for: its REST API was not up yet. */
-      pendingConventions: { vault: string; ids: string[]; languages: string[] } | null
+      /** The vault just created and where its first opening stands; null: the form. */
+      createdVault: CreatedVault | null
+      /** The creation form's field that stops it, and why: said beside that field. */
+      createProblem: { field: 'name' | 'languages'; text: string } | null
       /** WireGuard as last detected; null before the first read. */
       wireguard: WireguardState | null
       /** This workspace's hooks as last read; null before the first read. */

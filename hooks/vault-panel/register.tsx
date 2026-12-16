@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -145,7 +145,11 @@ const createForm = atom({ plugin: 'obsidian-router', key: 'createForm' } as cons
 // all, and a pick names one here); null, or a name no longer bound, is the
 // first in the binding's order.
 const bandPick = atom({ plugin: 'obsidian-router', key: 'bandPick' } as const, null)
-const pendingConventions = atom({ plugin: 'obsidian-router', key: 'pendingConventions' } as const, null)
+// The vault just created, until the person moves on: while it is set the
+// console shows what is left to do in Obsidian, not the form.
+const createdVault = atom({ plugin: 'obsidian-router', key: 'createdVault' } as const, null)
+// The form's field that stops the creation: said beside it, not at the pane's top.
+const createProblem = atom({ plugin: 'obsidian-router', key: 'createProblem' } as const, null)
 const wireguard = atom({ plugin: 'obsidian-router', key: 'wireguard' } as const, null)
 // This workspace's hooks, read when the console is opened.
 const workspaceHooks = atom({ plugin: 'obsidian-router', key: 'workspaceHooks' } as const, null)
@@ -1467,6 +1471,9 @@ type Action = {
   /** False once the session the press belongs to is over: nothing more is
    *  sent, and an answer still on its way draws and says nothing. */
   isCurrent?: () => boolean
+  /** Takes the reason of a failure in place of the pane's red line: for an
+   *  action whose failure is an expected state the caller words itself. */
+  failed?: (why: string) => void
 }
 
 const OVERTAKEN = new Error('overtaken')
@@ -1544,7 +1551,11 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     }
     lastOnFile = null
     outcome = 'failed'
-    await update($, failure, () => plainly(message(err)))
+    if (action.failed) {
+      action.failed(plainly(message(err)))
+    } else {
+      await update($, failure, () => plainly(message(err)))
+    }
   }
   await releasePane($, held)
   background($)
@@ -1865,22 +1876,32 @@ async function openUrl($: EngineInterface, url: string) {
 
     return
   }
+  const lastError = await launch($, url)
+  if (lastError !== null) {
+    await update($, failure, () => t('error.link', { error: lastError }))
+  }
+}
+
+// Hands an address, or a folder, to the system's own opener: no shell parses
+// it. Null when one took it; else why the last one did not.
+async function launch($: EngineInterface, target: string): Promise<string | null> {
   const launchers = (await $.env.get('APPDATA'))
-    ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
-    : [['open', url], ['xdg-open', url]]
+    ? [['rundll32', 'url.dll,FileProtocolHandler', target]]
+    : [['open', target], ['xdg-open', target]]
   let lastError = t('error.noLauncher')
   for (const argv of launchers) {
     try {
       const ran = await $.process.run(argv, { timeoutMs: 10_000 })
       if (ran.exitCode === 0) {
-        return
+        return null
       }
       lastError = ran.stderr.trim() || t('error.launcherExit', { program: argv[0] ?? '', code: ran.exitCode })
     } catch (err) {
       lastError = message(err)
     }
   }
-  await update($, failure, () => t('error.link', { error: lastError }))
+
+  return lastError
 }
 
 // ---- Registering and removing a vault ------------------------------------------
@@ -2582,51 +2603,238 @@ const languagesOf = (text: string) => {
   return codes.length > 0 && isEach && new Set(codes).size === codes.length ? codes : null
 }
 
-async function installConventions($: EngineInterface, vault: string, ids: string[], languages: string[]) {
+// ---- After the creation: the vault's first opening ------------------------------
+// A vault just created is in no Obsidian yet. Obsidian lists a vault once the
+// person has opened its folder ("Open folder as vault"), and runs its plugins
+// (Local REST API among them) once they have trusted its author. Until then
+// the vault does not answer, and that is the next step, not a failure: the
+// console says what to do, asks the vault's port every few seconds, and
+// installs the conventions by itself when it answers.
+const CREATE_POLL_MS = 3_000
+// Long enough to find the folder in Obsidian's picker and read its trust
+// question; after it the console stops asking and says so.
+const CREATE_WAIT_MS = 10 * 60_000
+let createWatch: Timer | null = null
+// Bumped at every stop: a tick of a watch that was stopped writes nothing.
+let createWatchId = 0
+
+function stopCreateWatch() {
+  createWatch?.cancel()
+  createWatch = null
+  createWatchId += 1
+}
+
+// Is the folder missing from Obsidian's own list? True only when the list was
+// read and does not name it: an unreadable list is no evidence (the same rule
+// as the 💎, markObsidianKnown).
+async function isAbsentFromObsidian($: EngineInterface, path: string) {
+  for (const registry of await obsidianRegistries($)) {
+    try {
+      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
+      const known = Object.values(parsed.vaults ?? {}).some(v => typeof v?.path === 'string' && samePath(v.path) === samePath(path))
+
+      return !known
+    } catch {
+      // Not here: the next place, if any.
+    }
+  }
+
+  return false
+}
+
+type Settled = 'ready' | 'waiting' | 'failed' | 'busy'
+
+// One look at the vault just created, and what follows from it. `first` is the
+// look right after the creation, `tick` the watch's, `manual` the person's
+// press. A vault that does not answer yet is left `waiting`, in silence but
+// for a press, which is told so. One that answers gets its conventions; a
+// refusal then is a real failure (`failed`), kept for the folded details.
+async function settleCreated($: EngineInterface, mode: 'first' | 'tick' | 'manual'): Promise<Settled> {
+  const now = await read($, createdVault)
+  if (!now || now.phase === 'installing') {
+    return 'busy'
+  }
+  if (now.phase === 'ready') {
+    return 'ready'
+  }
+  const before = now.phase
+  const put = (edit: (v: CreatedVault) => CreatedVault) =>
+    update($, createdVault, v => (v && v.vault === now.vault ? edit(v) : v))
+  // null: no port to ask, so nothing is known of it.
+  const answered = now.url ? await probe($, now.url) : null
+  if (answered === false || (answered === null && (mode === 'tick' || now.ids.length === 0))) {
+    if (mode === 'manual') {
+      $.ui.toast(t('create.notYet', { name: now.name }))
+    }
+
+    return before === 'waiting' ? 'waiting' : 'failed'
+  }
+  if (now.ids.length === 0) {
+    await put(v => ({ ...v, phase: 'ready', detail: null, showDetail: false }))
+
+    return 'ready'
+  }
+  const said: { why: string | null } = { why: null }
+  await put(v => ({ ...v, phase: 'installing' }))
   const outcome = await act($, {
-    doing: t('create.conventionsDoing', { name: vault }),
-    done: t('create.conventionsDone', { name: vault }),
+    doing: t('create.conventionsDoing', { name: now.name }),
+    done: t('create.conventionsDone', { name: now.name }),
     tool: 'install_conventions',
-    args: () => ({ vault, ids, ...(ids.includes('languages') ? { languages } : {}) }),
+    args: () => ({ vault: now.vault, ids: now.ids, ...(now.ids.includes('languages') ? { languages: now.languages } : {}) }),
+    failed: why => {
+      said.why = why
+    },
   })
   if (outcome === 'done') {
-    await update($, pendingConventions, () => null)
-  } else if (outcome === 'failed') {
-    const why = (await read($, failure)) ?? ''
-    await update($, pendingConventions, () => ({ vault, ids, languages }))
-    await update($, failure, () => t('create.conventionsPending', { name: vault, error: why }))
+    await put(v => ({ ...v, phase: 'ready', detail: null, showDetail: false }))
+
+    return 'ready'
+  }
+  if (outcome === 'busy') {
+    await put(v => ({ ...v, phase: before }))
+
+    return 'busy'
+  }
+  // Refused by a vault that answers, or once the wait is over: a failure.
+  // Refused while nothing says the vault is open yet: still the wait.
+  const isStillWaiting = before === 'waiting' && answered !== true
+  await put(v => ({ ...v, phase: isStillWaiting ? 'waiting' : 'failed', detail: said.why }))
+  if (isStillWaiting && mode === 'manual') {
+    $.ui.toast(t('create.notYet', { name: now.name }))
+  }
+
+  return isStillWaiting ? 'waiting' : 'failed'
+}
+
+// Asks the created vault's port every few seconds, for a bounded time.
+function watchCreated($: EngineInterface) {
+  stopCreateWatch()
+  const mine = createWatchId
+  let waited = 0
+  let isLooking = false
+  const tick = async () => {
+    if (mine !== createWatchId) {
+      return
+    }
+    // Time passes at every period, looked at or not: a look still under way
+    // (a slow answer) skips this one, not its three seconds.
+    waited += CREATE_POLL_MS
+    if (isLooking) {
+      return
+    }
+    isLooking = true
+    try {
+      const settled = await settleCreated($, 'tick')
+      if (mine !== createWatchId) {
+        return
+      }
+      if (settled === 'ready' || settled === 'failed') {
+        stopCreateWatch()
+      } else if (waited >= CREATE_WAIT_MS && settled === 'waiting') {
+        stopCreateWatch()
+        await update($, createdVault, v => (v && v.phase === 'waiting' ? { ...v, phase: 'timedOut' as const } : v))
+      }
+    } finally {
+      isLooking = false
+    }
+  }
+  createWatch = $.clock.every(CREATE_POLL_MS, () => void tick().catch(() => undefined))
+}
+
+// A wait the last session (or the module an update replaced) left under way
+// has no timer any more: it starts again, for its whole time.
+async function resumeCreated($: EngineInterface) {
+  stopCreateWatch()
+  const now = await read($, createdVault)
+  if (now && (now.phase === 'waiting' || now.phase === 'installing')) {
+    await update($, createdVault, v => (v ? { ...v, phase: 'waiting' as const } : v))
+    watchCreated($)
+  }
+}
+
+// The person's own look ("Vérifier maintenant", "Réessayer").
+async function retryCreated($: EngineInterface) {
+  const settled = await settleCreated($, 'manual')
+  if (settled === 'ready' || settled === 'failed') {
+    stopCreateWatch()
+  }
+}
+
+// The person moves on: the form is back. Conventions still waited for are
+// dropped with it, which is why this is their press and never the console's.
+async function dismissCreated($: EngineInterface) {
+  stopCreateWatch()
+  await update($, createdVault, () => null)
+}
+
+async function copyVaultPath($: EngineInterface, path: string) {
+  const copied = await $.ui.copy({ text: path }).catch(() => ({ isCopied: false as const }))
+  $.ui.toast(copied.isCopied ? t('create.pathCopied') : t('create.pathNotCopied'))
+}
+
+// Shows the vault's folder in the system's file manager: only a folder that
+// exists, and only where the person's screen is this machine's.
+async function openVaultFolder($: EngineInterface, path: string) {
+  if (await isFarFromScreen($)) {
+    await update($, failure, () => t('create.farFolder'))
+
+    return
+  }
+  const kind = await $.fs.stat(path).then(
+    s => s.kind,
+    () => null,
+  )
+  if (kind !== 'dir') {
+    await update($, failure, () => t('create.noFolder', { path }))
+
+    return
+  }
+  const lastError = await launch($, path)
+  if (lastError !== null) {
+    await update($, failure, () => t('error.link', { error: lastError }))
   }
 }
 
 // A new local vault: the router's sealed preview (plan_vault), then the
-// creation with that seal (provision_vault, opened in Obsidian and probed),
-// then the conventions chosen (install_conventions), which need its REST API
-// up — kept for a retry when it is not yet.
+// creation with that seal (provision_vault), then its first opening, which is
+// the person's (see above), then the conventions chosen (install_conventions),
+// by themselves once the vault answers.
 async function createVault($: EngineInterface, defaultRoot: string | null | undefined) {
   if (await read($, busy)) {
+    return
+  }
+  // One vault at a time: the one just created is not created again.
+  if (await read($, createdVault)) {
     return
   }
   const form = await read($, createForm)
   const name = form.name.trim()
   if (!name) {
-    await update($, failure, () => t('create.invalidName'))
+    await update($, createProblem, () => ({ field: 'name' as const, text: t('create.invalidName') }))
 
     return
   }
   const codes = form.conventions.includes('languages') ? languagesOf(form.languages) : []
   if (!codes) {
-    await update($, failure, () => t('create.invalidLanguages'))
+    await update($, createProblem, () => ({ field: 'languages' as const, text: t('create.invalidLanguages') }))
 
     return
   }
+  await update($, createProblem, () => null)
   const sep = defaultRoot?.includes('\\') ? '\\' : '/'
   const path = form.path.trim() || (defaultRoot ? `${defaultRoot}${sep}${name}` : '')
+  // obsidian://open?vault=… only opens a vault Obsidian lists; for any other
+  // Obsidian pops "vault not found" up. A folder its list does not name is
+  // therefore not opened by the router, nor waited for by it: the console
+  // waits, below. (The router refuses that launch too, after v0.129.1; this
+  // keeps an older router from making it.)
+  const isUnknown = path ? await isAbsentFromObsidian($, path) : false
   const base = {
     name,
     ...(path ? { path } : {}),
     wikiMode: { mode: form.mode },
-    open: true,
-    probe: true,
+    open: !isUnknown,
+    probe: !isUnknown,
     bindToWorkspace: form.bind,
   }
   let seal: string | null = null
@@ -2644,8 +2852,9 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
     return
   }
   const sealed = seal
-  // The router names the vault it registers (its slug): the conventions go to that name.
-  let created = name
+  // The router names the vault it registers (its slug): the conventions go to
+  // that name. Its folder and its plain loopback port come with it.
+  const made: { slug: string; path: string | null; url: string | null } = { slug: name, path: path || null, url: null }
   const outcome = await act($, {
     doing: t('create.doing', { name }),
     done: t('create.done', { name }),
@@ -2653,21 +2862,36 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
     args: () => ({ ...base, approvedPlanSha256: sealed }),
     answer: text => {
       try {
-        const slug = (JSON.parse(text) as { slug?: unknown }).slug
-        created = typeof slug === 'string' && slug !== '' ? slug : name
+        const said = JSON.parse(text) as { slug?: unknown; path?: unknown; insecurePort?: unknown }
+        made.slug = typeof said.slug === 'string' && said.slug !== '' ? said.slug : name
+        made.path = typeof said.path === 'string' && said.path !== '' ? said.path : made.path
+        // A port is a whole number in range, or nothing: the look stays on 127.0.0.1.
+        const port = said.insecurePort
+        made.url = Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536 ? `http://127.0.0.1:${port as number}/` : null
       } catch {
-        created = name
+        made.slug = name
       }
     },
   })
   if (outcome !== 'done') {
     return
   }
-  // The conventions stay chosen, for a retry to correct.
   await update($, createForm, now => ({ ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode }))
+  await update($, createdVault, () => ({
+    vault: made.slug,
+    name,
+    path: made.path,
+    url: made.url,
+    ids: form.conventions,
+    languages: codes,
+    phase: 'waiting' as const,
+    detail: null,
+    showDetail: false,
+  }))
   readSoon($)
-  if (form.conventions.length > 0) {
-    await installConventions($, created, form.conventions, codes)
+  const settled = await settleCreated($, 'first')
+  if (settled === 'waiting' || settled === 'busy') {
+    watchCreated($)
   }
 }
 
@@ -3034,6 +3258,8 @@ export const register: Register = on => {
     // Nor does a setup form composed in the last session, or its press.
     isBindingSetup = false
     await update($, setupDraft, () => EMPTY_DRAFT)
+    // A field marked in the last session's creation form says nothing now.
+    await update($, createProblem, () => null)
     await update($, updateState, s => (s?.isRunning ? { ...s, isRunning: false } : s))
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
@@ -3050,9 +3276,12 @@ export const register: Register = on => {
       // is closed: the earlier start's own check ran before this answer.
       // Closing a pane that is not open does nothing.
       await $.ui.close({ id: PANE }).catch(() => undefined)
+      stopCreateWatch()
 
       return next(e)
     }
+    // A created vault still waited for is asked again.
+    await resumeCreated($).catch(() => undefined)
     const detected = await detectHost($, e.surface)
     // A later start owns the host now: this one publishes nothing.
     if (start !== generation) {
@@ -3332,7 +3561,112 @@ export const register: Register = on => {
     const upd = await read($, updateState)
     const isAutoUpdate = await read($, autoUpdate)
     const creating = await read($, createForm)
-    const pending = await read($, pendingConventions)
+    const created = await read($, createdVault)
+    const problem = await read($, createProblem)
+    // The vault's languages start as the pane's own: written INTO the field
+    // when the `languages` convention is ticked, a value the person sees and
+    // may change. It was a dimmed example in an empty field, which read as
+    // typed text while the creation refused the empty field (Roland, v0.129.1).
+    const ownLanguage = languagesOf(languageCode) ? languageCode : ''
+    const choosing = (now: CreateForm, ids: string[]): CreateForm => ({
+      ...now,
+      conventions: ids,
+      languages: ids.includes('languages') && !now.languages.trim() ? ownLanguage : now.languages,
+    })
+    // A field that stops the creation: its label in the error's colour, the
+    // reason under it.
+    const fieldLabel = (field: 'name' | 'languages', text: string) => (
+      <Text size="caption" dimColor={problem?.field !== field} color={problem?.field === field ? 'error' : undefined}>
+        {problem?.field === field ? `⚠ ${text}` : text}
+      </Text>
+    )
+    const fieldProblem = (field: 'name' | 'languages') =>
+      problem?.field === field ? (
+        <Text key={`create-${field}-problem`} size="caption" color="error">
+          {problem.text}
+        </Text>
+      ) : null
+    const unsetProblem = (field: 'name' | 'languages') =>
+      update($, createProblem, now => (now?.field === field ? null : now))
+    // The vault just created, in place of the form: what was done, the steps
+    // left in Obsidian (numbered, in the pane's plain colours: they are the
+    // next step, not a failure), where the wait stands, and the person's own
+    // look. The router's words for a failure stay folded, and are offered only
+    // once the wait is over. "Créer le vault" is not drawn here: the form
+    // comes back on "Créer un autre vault".
+    const createdView = (made: CreatedVault) => {
+      const isOver = made.phase === 'timedOut' || made.phase === 'failed'
+      const hasConventions = made.ids.length > 0
+
+      return (
+        <Box key="admin-created" flexDirection="column" gap={1}>
+          <Box key="created-head" flexDirection="row" gap={1} alignItems="center">
+            <Text color="success">✓</Text>
+            <Text key="created-title">{t(made.phase === 'ready' ? 'create.ready' : 'create.created', { name: made.name })}</Text>
+          </Box>
+          {made.phase === 'ready' ? (
+            <Text key="created-ready-note" size="caption" dimColor>
+              {t(hasConventions ? 'create.readyConventions' : 'create.readyPlain')}
+            </Text>
+          ) : (
+            <Box key="created-steps" flexDirection="column" gap={1}>
+              <Text key="created-next">{t('create.next')}</Text>
+              <Box key="created-step-1" flexDirection="column">
+                <Text key="created-step-1-text">{`1. ${t('create.step.open')}`}</Text>
+                {made.path ? (
+                  <Box key="created-path" flexDirection="column" paddingLeft={3}>
+                    <Text key="created-path-text">{made.path}</Text>
+                    <Box key="created-path-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+                      <Button key="created-copy-path" label={t('create.copyPath')} onPress={() => void copyVaultPath($, made.path ?? '')} />
+                      <Button key="created-open-folder" label={t('create.openFolder')} onPress={() => void openVaultFolder($, made.path ?? '')} />
+                    </Box>
+                  </Box>
+                ) : null}
+              </Box>
+              <Text key="created-step-2">{`2. ${t('create.step.trust')}`}</Text>
+              <Text key="created-step-3">{`3. ${t(hasConventions ? 'create.step.conventions' : 'create.step.ready')}`}</Text>
+              <Text key="created-status" size="caption" color={isOver ? 'warning' : undefined} dimColor={!isOver}>
+                {t(`create.status.${made.phase}`, { name: made.name, minutes: Math.round(CREATE_WAIT_MS / 60_000) })}
+              </Text>
+            </Box>
+          )}
+          <Box key="created-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+            {made.phase !== 'ready' && made.phase !== 'installing' && (
+              <Button
+                key="create-conventions-retry"
+                label={t(isOver && hasConventions ? 'create.conventionsRetry' : 'create.checkNow')}
+                variant={isOver ? 'primary' : 'secondary'}
+                onPress={() => void retryCreated($)}
+              />
+            )}
+            <Button
+              key="create-another"
+              label={t('create.another')}
+              variant={made.phase === 'ready' ? 'primary' : undefined}
+              plain={made.phase === 'ready' ? undefined : true}
+              dimColor={made.phase !== 'ready'}
+              onPress={() => void dismissCreated($)}
+            />
+          </Box>
+          {isOver && made.detail ? (
+            <Box key="created-details" flexDirection="column">
+              <Button
+                key="created-details-toggle"
+                label={`${made.showDetail ? '▾' : '▸'} ${t('create.details')}`}
+                plain
+                dimColor
+                onPress={() => void update($, createdVault, v => (v ? { ...v, showDetail: !v.showDetail } : v))}
+              />
+              {made.showDetail ? (
+                <Text key="created-details-text" size="caption" dimColor>
+                  {made.detail}
+                </Text>
+              ) : null}
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
     const conventions = isAdminShown ? await conventionIds($) : []
     // A glyph per state, the colour on top: a closed local vault is no fault
     // (opening it is one click), an unreachable remote one is. A surface that
@@ -4225,23 +4559,27 @@ export const register: Register = on => {
           card(
             'admin-create',
             t('create.title'),
-            !Input ? (
+            created ? (
+              createdView(created)
+            ) : !Input ? (
                 <Text size="caption" dimColor>
                   {t('register.phone')}
                 </Text>
               ) : (
                 <Box key="admin-create-form" flexDirection="column" gap={1}>
                   <Box key="create-name" flexDirection="column">
-                    <Text size="caption" dimColor>
-                      {t('create.name')}
-                    </Text>
+                    {fieldLabel('name', t('create.name'))}
                     <Input
                       key="create-name-field"
                       value={creating.name}
                       submitLabel={t('register.enter')}
-                      onInput={(value: string) => void update($, createForm, now => ({ ...now, name: value }))}
+                      onInput={(value: string) => {
+                        void update($, createForm, now => ({ ...now, name: value }))
+                        void unsetProblem('name')
+                      }}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
                     />
+                    {fieldProblem('name')}
                   </Box>
                   <Box key="create-path" flexDirection="column">
                     <Text size="caption" dimColor>
@@ -4284,7 +4622,7 @@ export const register: Register = on => {
                       label={t('create.conventionsAll')}
                       plain
                       dimColor
-                      onPress={() => void update($, createForm, now => ({ ...now, conventions: [...conventions] }))}
+                      onPress={() => void update($, createForm, now => choosing(now, [...conventions]))}
                     />
                     <Button
                       key="conventions-none"
@@ -4294,37 +4632,51 @@ export const register: Register = on => {
                       onPress={() => void update($, createForm, now => ({ ...now, conventions: [] }))}
                     />
                   </Box>
-                  <Box key="create-conventions" flexDirection="row" flexWrap="wrap" columnGap={2}>
-                    {conventions.map(id => (
-                      <Button
-                        key={`convention-${id}`}
-                        label={`${creating.conventions.includes(id) ? '✓' : '·'} ${id}`}
-                        plain
-                        dimColor={!creating.conventions.includes(id)}
-                        onPress={() =>
-                          void update($, createForm, now => ({
-                            ...now,
-                            conventions: now.conventions.includes(id)
-                              ? now.conventions.filter(c => c !== id)
-                              : [...now.conventions, id],
-                          }))
-                        }
-                      />
-                    ))}
+                  {/* One convention per line: its box, its name, then what it is
+                      for. They were names side by side behind a tick, which
+                      said nothing of what each one does (Roland, v0.129.1). A
+                      convention the texts do not describe yet shows its name alone. */}
+                  <Box key="create-conventions" flexDirection="column">
+                    {conventions.map(id => {
+                      const what = t(`convention.${id}.what`)
+
+                      return (
+                        <Box key={`convention-row-${id}`} flexDirection="column">
+                          <Button
+                            key={`convention-${id}`}
+                            label={`${creating.conventions.includes(id) ? '☑' : '☐'} ${id}`}
+                            plain
+                            onPress={() =>
+                              void update($, createForm, now =>
+                                choosing(now, now.conventions.includes(id) ? now.conventions.filter(c => c !== id) : [...now.conventions, id]),
+                              )
+                            }
+                          />
+                          {what !== `convention.${id}.what` && (
+                            <Box key={`convention-what-${id}`} paddingLeft={3}>
+                              <Text size="caption" dimColor>
+                                {what}
+                              </Text>
+                            </Box>
+                          )}
+                        </Box>
+                      )
+                    })}
                   </Box>
                   {creating.conventions.includes('languages') && (
                     <Box key="create-languages" flexDirection="column">
-                      <Text size="caption" dimColor>
-                        {t('create.languages')}
-                      </Text>
+                      {fieldLabel('languages', t('create.languages'))}
                       <Input
                         key="create-languages-field"
                         value={creating.languages}
-                        placeholder={languageCode}
                         submitLabel={t('register.enter')}
-                        onInput={(value: string) => void update($, createForm, now => ({ ...now, languages: value }))}
+                        onInput={(value: string) => {
+                          void update($, createForm, now => ({ ...now, languages: value }))
+                          void unsetProblem('languages')
+                        }}
                         onSubmit={() => void createVault($, snap?.defaultRoot)}
                       />
+                      {fieldProblem('languages')}
                     </Box>
                   )}
                   <Button
@@ -4335,22 +4687,6 @@ export const register: Register = on => {
                   />
                   <Box key="create-actions" flexDirection="row" flexWrap="wrap" gap={1}>
                     <Button key="create-submit" label={t('create.submit')} variant="primary" onPress={() => void createVault($, snap?.defaultRoot)} />
-                    {pending && (
-                      <Button
-                        key="create-conventions-retry"
-                        label={t('create.conventionsRetry')}
-                        onPress={() => {
-                          // What the field says now, so a wrong code can be corrected.
-                          const codes = pending.ids.includes('languages') ? languagesOf(creating.languages) : []
-                          if (!codes) {
-                            void update($, failure, () => t('create.invalidLanguages'))
-
-                            return
-                          }
-                          void installConventions($, pending.vault, pending.ids, codes)
-                        }}
-                      />
-                    )}
                   </Box>
                 </Box>
               ),

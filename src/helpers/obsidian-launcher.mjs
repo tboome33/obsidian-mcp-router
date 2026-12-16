@@ -79,31 +79,38 @@ export function obsidianVaultRegistryPath({ platform = process.platform, env = p
  *
  * @param {string} vaultPath absolute path of the vault folder.
  * @param {{ platform?: string, env?: object, registryPath?: string }} [opts]
- * @returns {{ known: boolean, registryPath: string|null, reason: string|null }}
+ * @returns {{ known: boolean, state: 'known'|'absent'|'unreadable', registryPath: string|null, reason: string|null }}
  *   `known: false` with a `reason` when the registry could not be read at all —
  *   an unreadable registry is not evidence that the vault is absent, and the
- *   caller is told which of the two it is looking at.
+ *   caller is told which of the two it is looking at. `state` says it in one
+ *   word: `absent` is ESTABLISHED (the registry was read and does not list the
+ *   folder, or — on Windows and macOS, where the registry has one location —
+ *   it does not exist, so Obsidian has never run); `unreadable` is everything
+ *   that proves nothing (no rule for the platform, a registry that is not
+ *   JSON, and a missing one on Linux, where a Flatpak or Snap Obsidian keeps
+ *   its registry somewhere this module does not look).
  */
 export function isVaultKnownToObsidian(vaultPath, opts = {}) {
   const registryPath = opts.registryPath || obsidianVaultRegistryPath(opts);
-  if (!registryPath) return { known: false, registryPath: null, reason: 'no known registry location for this platform' };
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
-  } catch (err) {
-    const why = err && err.code === 'ENOENT' ? 'Obsidian has never run on this machine' : String(err && err.message);
-    return { known: false, registryPath, reason: why };
-  }
-  const vaults = parsed && typeof parsed === 'object' ? parsed.vaults : null;
-  if (!vaults || typeof vaults !== 'object') {
-    return { known: false, registryPath, reason: 'the registry has no `vaults` map' };
-  }
-  const wanted = path.resolve(vaultPath);
+  if (!registryPath) return { known: false, state: 'unreadable', registryPath: null, reason: 'no known registry location for this platform' };
   // The CALLER's platform, not this process's. `opts.platform` is a test seam
   // everywhere else in this module, and reading `process.platform` here made
   // the comparison ignore it — so a test could not exercise the POSIX rule at
   // all, and the seam quietly described something the code did not do.
   const platform = opts.platform || process.platform;
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  } catch (err) {
+    const isMissing = !!err && err.code === 'ENOENT';
+    const why = isMissing ? 'Obsidian has never run on this machine' : String(err && err.message);
+    return { known: false, state: isMissing && platform !== 'linux' ? 'absent' : 'unreadable', registryPath, reason: why };
+  }
+  const vaults = parsed && typeof parsed === 'object' ? parsed.vaults : null;
+  if (!vaults || typeof vaults !== 'object') {
+    return { known: false, state: 'unreadable', registryPath, reason: 'the registry has no `vaults` map' };
+  }
+  const wanted = path.resolve(vaultPath);
   for (const entry of Object.values(vaults)) {
     if (!entry || typeof entry.path !== 'string') continue;
     // Windows is case-insensitive. Linux is not. macOS is usually not either,
@@ -115,9 +122,9 @@ export function isVaultKnownToObsidian(vaultPath, opts = {}) {
     const same = platform === 'linux'
       ? known === wanted
       : known.toLowerCase() === wanted.toLowerCase();
-    if (same) return { known: true, registryPath, reason: null };
+    if (same) return { known: true, state: 'known', registryPath, reason: null };
   }
-  return { known: false, registryPath, reason: 'this vault has never been opened in Obsidian' };
+  return { known: false, state: 'absent', registryPath, reason: 'this vault has never been opened in Obsidian' };
 }
 
 /**
@@ -245,4 +252,43 @@ export function launchObsidianVault(obsidianName, { platform = process.platform,
   } catch (e) {
     return { launched: false, uri, command, reason: String(e?.message || e) };
   }
+}
+
+/**
+ * Open a vault in Obsidian ONLY IF the URI can resolve.
+ *
+ * A vault Obsidian does not list cannot be opened by `obsidian://open?vault=`:
+ * the protocol handler answers with a modal error box ("Vault not found" /
+ * « Coffre introuvable ») and opens nothing. A freshly provisioned vault is
+ * always in that case — nothing but the user's own "Open folder as vault"
+ * writes it into Obsidian's registry — so dispatching the URI there showed an
+ * error box at the end of every successful creation (Roland, v0.129.1). The
+ * registry is therefore asked FIRST, and an `absent` vault is not dispatched
+ * at all: `skipped: true`, and the caller tells the user the one gesture left.
+ *
+ * `unreadable` still dispatches: it is not evidence either way, and refusing
+ * there would stop opening vaults Obsidian knows perfectly well on a machine
+ * whose registry this module cannot find.
+ *
+ * `launch` is a seam on the LAUNCHER, not on `spawn`: the three literal
+ * `spawnSync` calls above stay where the guard in tests/subprocess-env.test.mjs
+ * sees them.
+ *
+ * @param {string} obsidianName
+ * @param {string|null|undefined} vaultPath absolute path of the vault folder.
+ * @param {{ platform?: string, env?: object, registryPath?: string, launch?: Function }} [opts] test seams
+ * @returns {{ launched: boolean, skipped: boolean, uri: string, command: string|null, reason: string|null,
+ *   registry: { known: boolean, state: string, registryPath: string|null, reason: string|null } }}
+ */
+export function openVaultIfKnown(obsidianName, vaultPath, opts = {}) {
+  const { launch = launchObsidianVault, ...where } = opts;
+  const registry = vaultPath
+    ? isVaultKnownToObsidian(vaultPath, where)
+    : { known: false, state: 'unreadable', registryPath: null, reason: 'no vault path given' };
+  if (registry.state === 'absent') {
+    const plan = launchPlan(obsidianName, where);
+    return { launched: false, skipped: true, uri: plan ? plan.uri : '', command: null, reason: registry.reason, registry };
+  }
+  const r = launch(obsidianName, { platform: where.platform, env: where.env });
+  return { ...r, skipped: false, registry };
 }

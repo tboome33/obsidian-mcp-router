@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import os from 'node:os';
-import { obsidianOpenUri, launcherEnv, launchPlan, launchObsidianVault, obsidianVaultRegistryPath, isVaultKnownToObsidian } from '../src/helpers/obsidian-launcher.mjs';
+import { obsidianOpenUri, launcherEnv, launchPlan, launchObsidianVault, obsidianVaultRegistryPath, isVaultKnownToObsidian, openVaultIfKnown } from '../src/helpers/obsidian-launcher.mjs';
 
 describe('obsidianOpenUri — the vault label, encoded', () => {
   test('spaces and accents survive as percent-encoding, not as breakage', () => {
@@ -305,5 +305,120 @@ describe('obsidianVaultRegistryPath — where each platform keeps that list', ()
 
   test('win32 with neither variable set returns null rather than a bogus path', () => {
     assert.equal(obsidianVaultRegistryPath({ platform: 'win32', env: {} }), null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// After v0.129.1 — the URI is not dispatched for a vault Obsidian does not list
+// ---------------------------------------------------------------------------
+// `obsidian://open?vault=NAME` for a vault absent from Obsidian's registry
+// opens nothing and pops a modal error box ("Vault not found"). The provisioner
+// dispatched it anyway and only then read the registry, to word its report: a
+// freshly created vault — never listed, by construction — ended every creation
+// on that box. The registry is now asked FIRST.
+//
+// No process is created here: `launch` is the helper's seam on the launcher,
+// and it records. A real dispatch on a developer's machine would open, or
+// fail to open, their own Obsidian.
+describe('openVaultIfKnown — no obsidian:// dispatch for a vault Obsidian does not list', () => {
+  function registryWith(content) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'obsidian-open-if-known-'));
+    const registryPath = path.join(dir, 'obsidian.json');
+    if (content !== undefined) fs.writeFileSync(registryPath, JSON.stringify(content));
+    return { dir, registryPath };
+  }
+  function recorder() {
+    const calls = [];
+    const launch = (name) => {
+      calls.push(name);
+      return { launched: true, uri: obsidianOpenUri(name), command: 'recorded', reason: null };
+    };
+    return { calls, launch };
+  }
+
+  test('a vault ABSENT from the registry is not launched: skipped, with the URI for the record', () => {
+    const { dir, registryPath } = registryWith({ vaults: { a1: { path: path.join(os.tmpdir(), 'some-other-vault') } } });
+    const { calls, launch } = recorder();
+    try {
+      const r = openVaultIfKnown('brand-new', path.join(os.tmpdir(), 'brand-new'), { registryPath, launch });
+      assert.deepEqual(calls, [], 'the launcher was not called');
+      assert.equal(r.launched, false);
+      assert.equal(r.skipped, true);
+      assert.equal(r.registry.state, 'absent');
+      assert.equal(r.uri, 'obsidian://open?vault=brand-new');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a vault the registry lists IS launched, once, by its name', () => {
+    const vault = path.join(os.tmpdir(), 'listed-vault');
+    const { dir, registryPath } = registryWith({ vaults: { a1: { path: vault } } });
+    const { calls, launch } = recorder();
+    try {
+      const r = openVaultIfKnown('listed-vault', vault, { registryPath, launch });
+      assert.deepEqual(calls, ['listed-vault']);
+      assert.equal(r.launched, true);
+      assert.equal(r.skipped, false);
+      assert.equal(r.registry.state, 'known');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an UNREADABLE registry proves nothing: the launch still goes out', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'obsidian-open-if-known-'));
+    const registryPath = path.join(dir, 'obsidian.json');
+    fs.writeFileSync(registryPath, '{ not json');
+    const { calls, launch } = recorder();
+    try {
+      const r = openVaultIfKnown('v', path.join(os.tmpdir(), 'v'), { registryPath, launch });
+      assert.deepEqual(calls, ['v']);
+      assert.equal(r.skipped, false);
+      assert.equal(r.registry.state, 'unreadable');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a MISSING registry: absent on Windows and macOS (Obsidian never ran), unreadable on Linux (Flatpak, Snap)', () => {
+    const { dir, registryPath } = registryWith(undefined);
+    try {
+      for (const [platform, state, launches] of [['win32', 'absent', 0], ['darwin', 'absent', 0], ['linux', 'unreadable', 1]]) {
+        const { calls, launch } = recorder();
+        const r = openVaultIfKnown('v', path.join(os.tmpdir(), 'v'), { registryPath, platform, env: {}, launch });
+        assert.equal(r.registry.state, state, platform);
+        assert.equal(calls.length, launches, platform);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the provisioner\'s --open goes through it: a new vault gets the manual step, and no launch', async () => {
+    const { openObsidianVault } = await import('../scripts/setup-vault.mjs');
+    const vault = path.join(os.tmpdir(), 'just-provisioned');
+    const { dir, registryPath } = registryWith({ vaults: { a1: { path: path.join(os.tmpdir(), 'some-other-vault') } } });
+    const { calls, launch } = recorder();
+    try {
+      const report = openObsidianVault('just-provisioned', vault, { registryPath, launch });
+      assert.deepEqual(calls, [], 'no obsidian:// dispatch for a vault Obsidian does not list');
+      assert.equal(report.launched, false);
+      assert.equal(report.skipped, true);
+      assert.equal(report.opened, false);
+      assert.equal(report.knownToObsidian, false);
+      assert.match(report.instruction, /Open folder as vault/);
+      assert.match(report.instruction, /Trust author and enable plugins/);
+      assert.ok(report.instruction.includes(vault), 'the folder is named whole');
+      // And the same call on a listed vault launches it.
+      fs.writeFileSync(registryPath, JSON.stringify({ vaults: { a1: { path: vault } } }));
+      const again = openObsidianVault('just-provisioned', vault, { registryPath, launch });
+      assert.deepEqual(calls, ['just-provisioned']);
+      assert.equal(again.opened, true);
+      assert.equal(again.skipped, false);
+      assert.equal(again.instruction, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
