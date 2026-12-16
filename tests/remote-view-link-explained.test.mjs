@@ -297,7 +297,7 @@ describe('list_vaults says in advance whether a read link exists', () => {
   const reg = () => ({ vaults: [pingable], skipped: [], configPath: path.join(tmp, 'config.json') });
 
   test('remote vault, no agent: viewAgent.hint says where to set it; readLink.available is false', async () => {
-    const out = await listVaults(reg());
+    const out = await listVaults(reg(), null, { detail: 'full' });
     assert.equal(out.viewAgent.configured, false);
     assert.equal(out.viewAgent.health, 'not-configured');
     assert.match(out.viewAgent.hint, /1 remote vault\(s\) here, and no view agent/);
@@ -311,7 +311,7 @@ describe('list_vaults says in advance whether a read link exists', () => {
   test('agent configured and healthy: available, listed, token by source only', async () => {
     process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = `${agentUrl}/`;
     process.env.OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE = tokenFile('never-shown');
-    const out = await listVaults(reg());
+    const out = await listVaults(reg(), null, { detail: 'full' });
     assert.equal(out.viewAgent.configured, true);
     assert.equal(out.viewAgent.url, agentUrl);
     assert.equal(out.viewAgent.token, 'file');
@@ -330,7 +330,7 @@ describe('list_vaults says in advance whether a read link exists', () => {
   test('an agent that does not list the vault is not a refusal — only a hint', async () => {
     process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = agentUrl;
     healthVaults = ['other'];
-    const out = await listVaults(reg());
+    const out = await listVaults(reg(), null, { detail: 'full' });
     const rl = out.vaults[0].readLink;
     assert.equal(rl.available, true);
     assert.equal(rl.agentListsVault, false);
@@ -339,7 +339,7 @@ describe('list_vaults says in advance whether a read link exists', () => {
 
   test('agent configured but not answering: unavailable, and said why', async () => {
     process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = 'http://127.0.0.1:1';
-    const out = await listVaults(reg());
+    const out = await listVaults(reg(), null, { detail: 'full' });
     assert.equal(out.viewAgent.health, 'unreachable');
     assert.match(out.viewAgent.hint, /did not answer \/health/);
     assert.equal(out.vaults[0].readLink.available, false);
@@ -363,7 +363,7 @@ describe('list_vaults says in advance whether a read link exists', () => {
   test('no remote vault: /health is not probed at all', async () => {
     process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = agentUrl;
     const local = { name: 'l', type: 'local', path: tmp, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', timeoutMs: 500 };
-    const out = await listVaults({ vaults: [local], skipped: [], configPath: path.join(tmp, 'config.json') });
+    const out = await listVaults({ vaults: [local], skipped: [], configPath: path.join(tmp, 'config.json') }, null, { detail: 'full' });
     assert.equal(out.viewAgent.health, 'not-probed');
     assert.equal(seen.filter((x) => x.url.startsWith('/health')).length, 0);
   });
@@ -478,7 +478,7 @@ describe('E2E: read and write results of a remote vault carry linkHint', () => {
         assert.ok('clickToOpenUrl' in out, `${tool}: the null link must be stated, not omitted`);
         assert.equal(out.clickToOpenUrl, null, tool);
         assert.match(out.linkHint || '', /No local click-to-open link for remote vault "probe", and this router has no view agent/, tool);
-        assert.match(out.linkHint, /list_vaults \(viewAgent\.hint\)/, tool);
+        assert.match(out.linkHint, /list_vaults with detail: "full" \(viewAgent\.hint\)/, tool);
       }
     });
   });

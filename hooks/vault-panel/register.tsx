@@ -1268,7 +1268,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
   const id = ++lastRefresh
   reading += 1
   try {
-    const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
+    const data = JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults
     const next = toSnapshot(data, await $.clock.now())
     next.defaultRoot = data.configPath ? await defaultVaultRoot($, data.configPath) : null
     await keepPausedOpeners($, next, data.configPath)
@@ -1596,7 +1596,7 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
   // The entry is kept for the session that asked: a read that comes back to
   // another one is used by its own press (which then stops), not remembered.
   const mine = generation
-  const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
+  const data = JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults
   if ('workspaceBindingOnFile' in data) {
     const onFile = data.workspaceBindingOnFile ?? null
     if (mine === generation) {

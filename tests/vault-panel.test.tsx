@@ -170,6 +170,21 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
   on('env.get', (_, e) => ({ value: state.env?.[e.name] }))
   on('mcp.call', async (_, e) => {
     calls.push(e)
+    // The panel reads fields only the FULL answer carries (vaultActivity,
+    // descriptions, routerBuild): a list_vaults call without detail: "full"
+    // gets the summary from a real router, so here it is refused outright and
+    // every panel test that reads the router goes red (RTK item 2.5). The
+    // arguments must be EXACTLY { detail: 'full' }: the router refuses any
+    // other key, so an extra one would break a real refresh.
+    // Same predicate as the router's (every own key, symbols and
+    // non-enumerable ones included), not the JSON text, which drops some.
+    const lvArgs = e.args
+    const lvKeys = lvArgs !== null && typeof lvArgs === 'object' ? Reflect.ownKeys(lvArgs) : null
+    if (e.tool === 'list_vaults'
+      && !(lvKeys && lvKeys.length === 1 && lvKeys[0] === 'detail' && lvArgs.detail === 'full'
+        && Object.getPrototypeOf(lvArgs) === Object.prototype)) {
+      throw new Error(`list_vaults called with ${JSON.stringify(e.args)}, not exactly {"detail":"full"} — the summary lacks what the panel reads, and the router refuses any other argument`)
+    }
     // What this answer says is read now; when it lands is the hold's call.
     const list = JSON.stringify(state.list)
     // The hold is list_vaults' alone: another call (Claude in Chrome's probe) leaves it.

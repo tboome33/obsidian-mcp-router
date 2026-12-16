@@ -210,7 +210,7 @@ export function remoteLinkHint({ vault, note, env = process.env, brief = false, 
     return `${why}. For a browser link to the note, call build_open_link or open_in_obsidian: this router emits smart links.`;
   }
   return brief
-    ? `${why}, and this router has no view agent (OBSIDIAN_ROUTER_VIEW_AGENT_URL unset). build_open_link and list_vaults (viewAgent.hint) say how to configure one.`
+    ? `${why}, and this router has no view agent (OBSIDIAN_ROUTER_VIEW_AGENT_URL unset). build_open_link and list_vaults with detail: "full" (viewAgent.hint) say how to configure one.`
     : `${why}. And this router instance has no view agent: OBSIDIAN_ROUTER_VIEW_AGENT_URL is unset, so get_view_link is hidden and no viewLink is attached to writes. ${VIEW_AGENT_SETUP}`;
 }
 

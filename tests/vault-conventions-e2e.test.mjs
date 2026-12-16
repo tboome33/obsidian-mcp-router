@@ -165,7 +165,7 @@ describe('E2E: the first write into a vault carries its conventions', () => {
       assert.deepEqual(audit.missingRecommended.sort(), ['auto-enrichment', 'heading-hierarchy', 'languages', 'source-type']);
       assert.equal(audit.reference.status, 'not-configured');
 
-      const lv = await rt.tool('list_vaults', {});
+      const lv = await rt.tool('list_vaults', { detail: 'full' });
       assert.match(lv.routerBuild?.fingerprint ?? '', /^[0-9a-f]{16}$/, JSON.stringify(lv.routerBuild));
       assert.equal(lv.routerBuild.hooksManifest, true, 'this checkout has hooks/hooks.json');
       assert.ok(['not-yet-observed', 'not-observed'].includes(lv.sessionHooks?.status), `no hook ran in this test: ${JSON.stringify(lv.sessionHooks)}`);
