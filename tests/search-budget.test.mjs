@@ -1151,7 +1151,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
   // to send was dropped after phase-1 control reviews 2 to 5 kept finding edge
   // cases in it. A vault answer nested past MAX_RESULT_DEPTH is now refused
   // whole, before anything else reads it; the tests below pin that refusal
-  // and the tie-break on the text as sent.
+  // and the tie-break, which since control review 11 is the canonical text
+  // alone (the sanitiser names keys from the keys present).
   const nestedJson = (k, leaf = 1) => `${'['.repeat(k)}${leaf}${']'.repeat(k)}`;
   const rawFile = (name, score, extra = '') => `{"filename":${JSON.stringify(name)},"score":${score},"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
   // In a vault answer the list is level 0, a file level 1, and `k` nested
@@ -1223,24 +1224,92 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     }
   });
 
-  test('ties are ordered by the text AS SENT: two entries equal before sanitising but not after are paged once each (control review 5)', async () => {
-    // Codex: the keys `ab` and `a\u0000b` are one key once sanitised, and which
-    // one becomes `ab~2` depends on the order they were written in. Equal
-    // canonical texts before sanitising let the vault's order decide, and a
-    // vault that swapped them between calls sent one twice.
+  test('two entries equal raw are sent as ONE value, whatever order their keys are written in (control reviews 5 and 11)', async () => {
+    // Codex, review 5: the keys `ab` and `a\u0000b` are one key once
+    // sanitised, and which one became `ab~2` depended on the order they were
+    // written in, so a vault that swapped them between calls sent one twice.
+    // Since review 11 the sanitiser names them from the keys present: the two
+    // entries ARE one value for the client, and two pages of them show it twice.
     const memo = `,"memo":"${'m'.repeat(850)}"`;
     const first = `{"filename":"x","score":1,"ab":1,"a\\u0000b":2${memo}}`;
     const second = `{"filename":"x","score":1,"a\\u0000b":2,"ab":1${memo}}`;
     const A = JSON.parse(first);
     const B = JSON.parse(second);
-    assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
+    assert.notEqual(JSON.stringify(A), JSON.stringify(B), 'positive control: written in two orders');
+    assert.deepEqual(JSON.parse(wireTextOf(A)), JSON.parse(wireTextOf(B)), 'one value as sent');
     const forward = registryOf([await rawVault('v', `[${first},${second}]`)]);
     const backward = registryOf([await rawVault('v', `[${second},${first}]`)]);
     const sent = (r) => JSON.parse(wireTextOf(r)).matches.map((f) => `${f.ab}/${f['ab~2']}`);
     const p0 = await search(forward, { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 1650 });
     assert.equal(p0.matches.length, 1, 'one file per page at this budget');
     const p1 = await search(backward, { vault: 'v', query: 'q', fileOffset: 1, maxResponseChars: 1650 });
-    assert.deepEqual([...sent(p0), ...sent(p1)].sort(), ['1/2', '2/1'], 'each wire form once');
+    assert.deepEqual([...sent(p0), ...sent(p1)], ['1/2', '1/2'], 'the unchanged key keeps its name on both pages');
+  });
+
+  test('a vault that rewrites colliding keys between two pages: each entry once (Codex, control review 11)', async () => {
+    // Codex's reproduction: A, B and C hold one value with `a`, `a\u0000` and
+    // `a\u0001` written in three orders. The vault answered [C, B], then
+    // [A, B]: C became A by its keys alone. The sanitiser named the keys by
+    // the order written, so B was sent twice and the other entry never.
+    const nul = String.fromCharCode(0);
+    const soh = String.fromCharCode(1);
+    const memo = 'x'.repeat(2500);
+    const A = { filename: 'x', memo, a: 1, [`a${nul}`]: 2, [`a${soh}`]: 3 };
+    const B = { filename: 'x', memo, [`a${nul}`]: 2, a: 1, [`a${soh}`]: 3 };
+    const C = { filename: 'x', memo, [`a${soh}`]: 3, a: 1, [`a${nul}`]: 2 };
+    assert.equal(canonicalText(A), canonicalText(B), 'positive control: equal raw');
+    assert.equal(canonicalText(A), canonicalText(C), 'positive control: equal raw');
+    const valueOf = (f) => JSON.stringify(Object.entries(JSON.parse(wireTextOf(f))).sort());
+    assert.equal(new Set([A, B, C].map(valueOf)).size, 1, 'one value as sent, whatever the key order');
+    for (const [one, two] of [[[C, B], [A, B]], [[A, B], [C, B]], [[B, C], [B, A]], [[C, B], [B, A]]]) {
+      const firstReg = registryOf([await rawVault('v', JSON.stringify(one))]);
+      const nextReg = registryOf([await rawVault('v', JSON.stringify(two))]);
+      const p0 = await search(firstReg, { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 4000, maxMatchesPerFile: 1 });
+      assert.equal(p0.matches.length, 1, 'positive control: one file per page');
+      const p1 = await search(nextReg, { ...p0.truncated.continueWith, query: 'q' });
+      assert.equal(p1.truncated, undefined, 'the second page ends the vault');
+      const pages = [p0, p1].flatMap((r) => JSON.parse(wireTextOf(r)).matches);
+      assert.equal(pages.length, 2, 'two entries, two files sent');
+      assert.equal(new Set(pages.map((f) => JSON.stringify(Object.entries(f).sort()))).size, 1, 'both sent as the one value they hold');
+      assert.deepEqual(Object.keys(pages[0]).filter((k) => k.startsWith('a')).sort(), ['a', 'a~2', 'a~3']);
+      assert.equal(pages[0].a, 1, 'the key the sanitiser leaves unchanged keeps its name and its value');
+    }
+  });
+
+  test('an uncapped last page holds entries equal raw in one order, whatever the vault order (Codex, control review 11)', async () => {
+    // Codex: X and Y differ only below the cap (their second position's keys
+    // written in two orders). Capped, they tied; on a last page that fits whole
+    // and is sent uncapped they were two different values, left in the vault's
+    // order. They are one value now.
+    const nul = String.fromCharCode(0);
+    const memo = 'x'.repeat(2500);
+    const X = { filename: 'x', memo, matches: [0, { a: 1, [`a${nul}`]: 2 }] };
+    const Y = { filename: 'x', memo, matches: [0, { [`a${nul}`]: 2, a: 1 }] };
+    const P = { filename: 'a', memo: 'p'.repeat(4800) };
+    const lastPage = async (order) => {
+      const first = registryOf([await rawVault('v', JSON.stringify([P, X, Y]))]);
+      const next = registryOf([await rawVault('v', JSON.stringify(order))]);
+      const p0 = await search(first, { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 6000, maxMatchesPerFile: 1 });
+      assert.deepEqual(p0.matches.map((f) => f.filename), ['a'], 'positive control: P alone on the first page');
+      const p1 = await search(next, { ...p0.truncated.continueWith, query: 'q' });
+      assert.equal(p1.truncated, undefined, 'positive control: the last page fits whole');
+      return JSON.parse(wireTextOf(p1)).matches.map((f) => JSON.stringify(Object.entries(f.matches[1]).sort()));
+    };
+    const one = await lastPage([P, X, Y]);
+    const two = await lastPage([P, Y, X]);
+    assert.equal(one.length, 2, 'positive control: both entries on the last page, uncapped');
+    assert.deepEqual(one, two, 'one last page, whatever the vault order');
+    assert.equal(new Set(one).size, 1, 'X and Y are one value for the client');
+  });
+
+  test('two BigInts are told apart, so their order is not the caller\'s (Codex, control review 11)', () => {
+    // Never from parsed JSON: a direct caller's values. One marker for every
+    // BigInt left two different ones in the caller's order.
+    const b = (n) => ({ filename: 'x', bad: BigInt(n) });
+    assert.notEqual(canonicalText(b(1)), canonicalText(b(2)));
+    const one = pagingOrder([b(2), b(1)]).map((f) => f.bad);
+    const two = pagingOrder([b(1), b(2)]).map((f) => f.bad);
+    assert.deepEqual(one, two, 'one order, whatever the caller order');
   });
 
   test('the depth check holds a frame per level, not an entry per value; shared values stay linear (control review 6)', () => {
@@ -1287,11 +1356,14 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(pagingOrder([A, B])[0], pagingOrder([B, A])[0], 'the same entry first, whatever the vault order');
   });
 
-  test('ties equal raw and equal once sanitised are told apart once capped: twins are paged once each (control review 7)', async () => {
-    // Codex: `matches` and `matches\u0000` written in the two orders have one
-    // canonical text raw and one as sent. The positions kept are read from
-    // the raw `matches` key, so once capped the two differ on the wire — and
-    // a vault that swapped them between two pages sent one twice.
+  test('ties equal raw are one value once capped too: twins are paged as the one value they hold (control reviews 7 and 11)', async () => {
+    // Codex, review 7: `matches` and `matches\u0000` written in the two orders
+    // have one canonical text raw. The positions kept are read from the raw
+    // `matches` key, and the sanitiser named the other `matches~2` or took
+    // `matches` for it by the order written, so once capped the two differed
+    // on the wire and a vault that swapped them between two pages sent one
+    // twice. Since review 11 the names come from the keys present: capped or
+    // not, the twins are one value, and the pages show it twice, z once.
     const memo = `"memo":"${'m'.repeat(2200)}"`;
     const first = `{"filename":"x",${memo},"matches":[1,2],"matches\\u0000":[1,2]}`;
     const second = `{"filename":"x",${memo},"matches\\u0000":[1,2],"matches":[1,2]}`;
@@ -1299,11 +1371,8 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const A = JSON.parse(first);
     const B = JSON.parse(second);
     assert.equal(canonicalText(A), canonicalText(B), 'positive control: equal raw');
-    // Capped to one position, the two are sent differently: one order. With
-    // no cap they are sent alike, byte for byte, and keep the vault's order
-    // (since control review 9 the tie-break is the text as sent).
-    assert.equal(pagingOrder([A, B], 1)[0], pagingOrder([B, A], 1)[0], 'the same entry first, whatever the vault order');
-    assert.equal(wireTextOf(A), wireTextOf(B), 'uncapped: sent alike');
+    const valueOf = (t) => JSON.stringify(Object.entries(JSON.parse(t)).sort());
+    assert.equal(valueOf(wireTextOf(A)), valueOf(wireTextOf(B)), 'uncapped: one value');
     const forward = registryOf([await rawVault('v', `[${first},${second},${last}]`)]);
     const backward = registryOf([await rawVault('v', `[${second},${first},${last}]`)]);
     // No offset on the first call: the cut itself must order with the cap,
@@ -1322,17 +1391,19 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
         args = { ...r.truncated.continueWith, query: 'q' };
       }
       assert.equal(seen.length, 3, `${label}: three pages of one file`);
-      assert.equal(new Set(seen).size, 3, `${label}: each wire form once`);
+      assert.deepEqual(seen.map((t) => JSON.parse(t).filename), ['x', 'x', 'z'], `${label}: the twins, then z, once`);
+      assert.equal(valueOf(seen[0]), valueOf(seen[1]), `${label}: the twins are sent as one value once capped`);
       assert.equal(seen.filter((t) => t.includes('"matchesOmitted":1')).length, 2, `${label}: positive control, both twins were capped`);
     }
   });
 
-  test('ties are told apart as SENT, not as written: an entry whose keys the vault reorders between two pages keeps its place (control review 9)', async () => {
-    // Codex: A and B differ on the wire (`ab` / `ab~2` swap). A2 is A with one
-    // key moved: the sanitiser turns NUL + "0" into the key "0", which JSON
-    // writes first wherever it stood, so A2 is sent byte for byte as A — yet
-    // its text as written differs, and the tie-break on that text put it
-    // after B on the second call: B was sent twice, A never.
+  test('an entry whose keys the vault reorders between two pages is sent as the same value (control reviews 9, 10 and 11)', async () => {
+    // Codex, review 9: A2 is A with a key moved — the sanitiser turns NUL + "0"
+    // into the key "0", which JSON writes first wherever it stood. Fable,
+    // review 10: A3 is A with `memo` written first. B is A with `ab` and
+    // `a\u0000b` swapped. All four hold one value; each review's tie-break
+    // told some of them apart and a vault that rewrote keys between calls sent
+    // one file twice. Since review 11 they are one value for the client.
     const nul = String.fromCharCode(0);
     const alias = `a${nul}b`;
     const numeric = `${nul}0`;
@@ -1340,50 +1411,37 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const A = { filename: 'x', ab: 1, [alias]: 2, [numeric]: 0, memo };
     const B = { filename: 'x', [alias]: 2, ab: 1, [numeric]: 0, memo };
     const A2 = { [numeric]: 0, filename: 'x', ab: 1, [alias]: 2, memo };
-    assert.equal(wireTextOf(A), wireTextOf(A2), 'positive control: A and A2 are sent alike');
-    assert.notEqual(JSON.stringify(A), JSON.stringify(A2), 'positive control: written differently');
-    assert.notEqual(wireTextOf(A), wireTextOf(B), 'positive control: A and B are sent differently');
-    assert.equal(canonicalText(A), canonicalText(B), 'positive control: equal raw');
-    assert.deepEqual(pagingOrder([A, B]).map(wireTextOf), pagingOrder([B, A2]).map(wireTextOf), 'one order as sent, whatever is written');
-    const first = registryOf([await rawVault('v', JSON.stringify([A, B]))]);
-    const second = registryOf([await rawVault('v', JSON.stringify([B, A2]))]);
+    const A3 = { memo, filename: 'x', ab: 1, [alias]: 2, [numeric]: 0 };
+    for (const other of [B, A2, A3]) assert.equal(canonicalText(A), canonicalText(other), 'positive control: equal raw');
+    assert.notEqual(wireTextOf(A), wireTextOf(A3), 'positive control: A3 is sent with other bytes than A');
+    const valueOf = (f) => JSON.stringify(Object.entries(JSON.parse(wireTextOf(f))).sort());
+    assert.equal(new Set([A, B, A2, A3].map(valueOf)).size, 1, 'one value as sent');
     const sent = (r) => JSON.parse(wireTextOf(r)).matches.map((f) => `${f.ab}/${f['ab~2']}`);
+    const first = registryOf([await rawVault('v', JSON.stringify([A, B]))]);
     const p0 = await search(first, { vault: 'v', query: 'q', fileOffset: 0, maxResponseChars: 1800 });
     assert.equal(p0.matches.length, 1, 'one file per page at this budget');
-    const p1 = await search(second, { ...p0.truncated.continueWith, query: 'q' });
-    assert.deepEqual([...sent(p0), ...sent(p1)].sort(), ['1/2', '2/1'], 'each wire form once');
-    assert.equal(p1.truncated, undefined, 'the second page ends the vault');
-    // Fable, control review 10: the BYTES sent were the tie-break, and a moved
-    // key that changes them (here `memo` written first) did the same again.
-    // The tie-break is the value sent, whatever order its keys are in.
-    const A3 = { memo, filename: 'x', ab: 1, [alias]: 2, [numeric]: 0 };
-    assert.notEqual(wireTextOf(A), wireTextOf(A3), 'positive control: A3 is sent with other bytes than A');
-    assert.deepEqual(JSON.parse(wireTextOf(A)), JSON.parse(wireTextOf(A3)), 'positive control: and as the same value');
-    const formOf = (f) => { const v = JSON.parse(wireTextOf(f)); return `${v.ab}/${v['ab~2']}`; };
-    for (const mmpf of [0, 1, 5]) {
-      assert.deepEqual(pagingOrder([A, B], mmpf).map(formOf), pagingOrder([A3, B], mmpf).map(formOf), `one order of values, cap ${mmpf}`);
-      assert.deepEqual(pagingOrder([A, B], mmpf).map(formOf), pagingOrder([B, A3], mmpf).map(formOf), `one order of values, cap ${mmpf}`);
-    }
-    for (const body of [[A3, B], [B, A3]]) {
-      const third = registryOf([await rawVault('v', JSON.stringify(body))]);
-      const next = await search(third, { ...p0.truncated.continueWith, query: 'q' });
-      assert.deepEqual([...sent(p0), ...sent(next)].sort(), ['1/2', '2/1'], 'each wire form once, keys moved');
+    for (const body of [[B, A2], [A3, B], [B, A3], [A2, A3]]) {
+      const next = await search(registryOf([await rawVault('v', JSON.stringify(body))]), { ...p0.truncated.continueWith, query: 'q' });
+      assert.equal(next.truncated, undefined, 'the second page ends the vault');
+      assert.deepEqual([...sent(p0), ...sent(next)], ['1/2', '1/2'], 'two entries, each sent as the value it holds');
     }
   });
 
-  test('pagingOrder on a value too deep for its texts refuses with the code, never an uncoded RangeError (control review 7)', () => {
-    // Codex: two equal entries reach the text as sent, whose sanitiser
-    // recurses; 100 000 levels overflow any stack.
-    // In a child: overflowing the stack of the process that runs every other
-    // test of this file is not something to do on purpose.
+  test('pagingOrder on two equal values 100 000 levels deep orders them, never an uncoded RangeError (control reviews 7 and 11)', () => {
+    // Codex, review 7: two equal entries reached the text as sent, whose
+    // sanitiser recurses, and 100 000 levels overflowed the stack. Since
+    // review 11 ties are told apart on the canonical text alone, which is
+    // written on its own stack: the deep pair is ordered, not refused.
+    // In a child: a regression would overflow the stack of the process that
+    // runs every other test of this file.
     const moduleUrl = new URL('../src/helpers/search-budget.mjs', import.meta.url).href;
     const script = `const { pagingOrder } = await import(${JSON.stringify(moduleUrl)});
       let value = 0;
       for (let k = 0; k < 100_000; k += 1) value = [value];
       const f = { filename: 'x', value };
-      try { pagingOrder([f, { ...f }]); process.stdout.write('returned'); } catch (err) { process.stdout.write(String(err.code) + ' ' + err.name); }`;
+      try { process.stdout.write('returned ' + pagingOrder([f, { ...f }]).length); } catch (err) { process.stdout.write(String(err.code) + ' ' + err.name); }`;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
-    assert.equal(run.stdout, 'ERR_SEARCH_UNMEASURABLE Error', `exit ${run.status} ${run.signal ?? ''} ${(run.stderr || '').slice(-300)}`);
+    assert.equal(run.stdout, 'returned 2', `exit ${run.status} ${run.signal ?? ''} ${(run.stderr || '').slice(-300)}`);
   });
 
   test('the depth limit counts arrays and objects: a scalar under a level-511 parent is sent, an object there is refused (control review 7)', () => {

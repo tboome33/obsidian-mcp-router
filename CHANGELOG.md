@@ -233,6 +233,21 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   order leaves equal can differ below the cap (33 such pages in those 1 000 runs; each is the
   page a vault that never reordered would have sent); and a call with an offset orders its
   answer twice, so the value sent is computed at most twice per result, for tied results only.
+  The loop resumed on 2026-12-16 under the standing goal (a review without findings). An
+  eleventh control review, by Codex on that repair, confirmed four findings, one blocking, and
+  they had one cause: the sanitiser named two keys that become one (`a` and `a\u0000`) by the
+  order they were written in, so one value with its keys in two orders was sent as two. A vault
+  that rewrote `a`, `a\u0000` and `a\u0001` between two pages had one file sent twice and the
+  other never; two results differing only below the cap were left in the vault's order on an
+  uncapped last page; and the tie-break on the value sent, the fifth such second tie-break,
+  could itself throw an uncoded error. The fix is in the sanitiser, for every tool: a key it
+  leaves unchanged keeps its name, and the keys it changes are named in the order of their raw
+  text, so what a key becomes depends only on the keys present. Two results with one canonical
+  text are then one value for the client, capped or not, and the tie-break is that text alone
+  — the second tie-break and its error handling are gone. A BigInt is written with its digits
+  in the canonical text. Five mutations on private copies behaved as declared (the old
+  sanitiser restored turns seven tests red); the 186-mutation bench was not run again, and many
+  of its targets (the second tie-break) no longer exist.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
   The bench now holds 186 mutations, every file restored and checked by hash: the eighth

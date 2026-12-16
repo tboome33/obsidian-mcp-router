@@ -28,7 +28,6 @@
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
 import { cmp } from './total-order.mjs';
-import { sanitizeResponse, NO_TRUNCATION } from './sanitize.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
@@ -46,43 +45,33 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * their canonical text — object keys sorted, arrays kept in order (review 7:
  * two `same` entries swapped between calls showed `A` twice; review 8: the
  * same values with their keys written in another order did too) — and, when
- * that is equal, by the VALUE the entry is sent as: capped to its first
- * `maxMatchesPerFile` positions, sanitised, then written as a canonical text
- * (keys sorted) — what the client receives for it, whatever order its keys
- * are written in. Two entries with one canonical text can still differ on
- * the wire, because the sanitiser and the cap on positions both read the keys
- * in the order written: `ab` and `a\u0000b` are one key once sanitised, and
- * which becomes `ab~2` depends on that order (Codex, phase-1 control review
- * 5); `matches` and `matches\u0000` in the two orders are even equal once
- * sanitised, yet the positions kept come from the raw `matches` key, so the
- * two differ once capped (Codex, control review 7). The second text was the
- * sanitised entry without the cap (reviews 5 and 6), which missed those
- * twins; then the JSON text as the vault wrote it (review 7), which told
- * apart too much: a vault that wrote one entry's keys in another order on
- * the next call, without changing a byte of what is sent for it, moved it
- * past its twin, and one file was sent twice (Codex, control review 9); then
- * the BYTES sent, which a moved key changes too (`memo` written first: same
- * value, other bytes, same defect — Fable, control review 10). The value
- * sent cannot be wrong either way: two entries it tells apart differ for the
- * client, and two it leaves equal — which keep the vault's order — are the
- * same JSON value for the client on a capped page, so which one a page holds
- * makes no difference. (On a last page that fits whole and is sent without
- * the cap, two such entries can still differ below the cap; the page is then
- * the one a vault that never reordered would have sent — review 10, no harm
- * found.) It depends on `maxMatchesPerFile`, so the order
- * is one order for one value of it, which `continueWith` repeats. Each text
- * is computed once per entry, and only for ties.
+ * that is equal, they are sent as ONE value, capped or not: the sanitiser
+ * names colliding keys from the keys present, never from the order they are
+ * written in, and the cap keeps the first positions of the raw `matches`
+ * array, which the canonical text holds in order. So two entries it leaves
+ * equal — which keep the vault's order — are the same for the client, and
+ * which one a page holds makes no difference.
  *
- * The answer has passed `refuseTooDeep`, so every text here can be written. A
- * direct caller's value too deep for one of them is refused with the same
- * code (`ERR_SEARCH_UNMEASURABLE`), never an uncoded `RangeError`.
+ * That needed the sanitiser fixed, not a second tie-break. Five reviews
+ * (phase-1 control reviews 5, 6, 7, 9 and 10) added one: the text as sent,
+ * then capped, then its bytes, then its value. Each told apart a little
+ * more or a little less than the client sees, because the sanitiser named
+ * `ab` and `a\u0000b` by the order written: one value, keys written in two
+ * orders, was sent as two — a file sent twice when the vault rewrote the
+ * order between calls (Codex, control review 11, through `a`, `a\u0000`,
+ * `a\u0001`), and two results on an uncapped last page left in the vault's
+ * order. Each text is computed once per entry, and only for ties.
  *
- * KNOWN LIMITS, for values no parsed JSON holds (Codex, control review 9): a
- * `score` or `filename` getter that throws is not caught here, and two
- * entries holding a value JSON cannot write (a BigInt) share one fixed text,
- * so they keep the caller's order.
+ * The canonical text is written iteratively, so any depth the heap holds is
+ * ordered; past `CANONICAL_MAX_DEPTH` it is refused with the code
+ * `ERR_SEARCH_UNMEASURABLE`, never an uncoded `RangeError`.
+ *
+ * KNOWN LIMIT, for values no parsed JSON holds (Codex, control reviews 9 and
+ * 11): a `score` or `filename` getter that throws is not caught here, and two
+ * entries whose getters throw share one text, so they keep the caller's
+ * order. A BigInt is written with its digits, so two BigInts are told apart.
  */
-export function pagingOrder(matches, maxMatchesPerFile = 0) {
+export function pagingOrder(matches) {
   const n = matches.length;
   const scores = new Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -98,36 +87,14 @@ export function pagingOrder(matches, maxMatchesPerFile = 0) {
     }
     return names[i];
   };
-  // Canonical text first — the same whatever order the vault writes an
-  // entry's keys in from one call to the next (review 8) — then the text as
-  // sent, which tells apart exactly the entries the client can tell apart
-  // (see above).
+  // The canonical text: the same whatever order the vault writes an entry's
+  // keys in from one call to the next (review 8), and enough on its own (see
+  // above) — two entries it leaves equal are sent as one value.
   const rawOf = (i) => {
-    if (texts[i] === undefined) texts[i] = { raw: canonicalText(matches[i]), sent: undefined };
-    return texts[i].raw;
+    if (texts[i] === undefined) texts[i] = canonicalText(matches[i]);
+    return texts[i];
   };
-  // The sanitiser and JSON.stringify recurse: on a value too deep for them (a
-  // direct caller's — a vault answer was checked first) the stack overflows,
-  // and that is the same refusal as a value too deep to order. Anything else
-  // they cannot write (a BigInt, a getter that throws) is one fixed text.
-  // The value sent decides; its bytes come last and only settle two entries
-  // sent as one value with their keys in two orders — swapping those two
-  // shows the client nothing.
-  const sentOf = (i) => {
-    rawOf(i);
-    if (texts[i].sent === undefined) {
-      try {
-        const sent = sanitizeResponse(capPositions(matches[i], maxMatchesPerFile).file, { maxLen: NO_TRUNCATION });
-        texts[i].sent = { value: canonicalText(sent), bytes: (typeof sent === 'string' ? sent : JSON.stringify(sent)) ?? '~' };
-      } catch (e) {
-        if (e instanceof RangeError) throw unmeasurableError('a search result is nested too deep to be ordered for paging');
-        if (e && e.code === UNMEASURABLE) throw e;
-        texts[i].sent = { value: '~unwritable', bytes: '~unwritable' };
-      }
-    }
-    return texts[i].sent;
-  };
-  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a).value, sentOf(b).value) || cmp(sentOf(a).bytes, sentOf(b).bytes);
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b));
   const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
@@ -290,6 +257,10 @@ export function canonicalText(value) {
     if (t === 'string') { parts.push(JSON.stringify(v)); return; }
     if (t === 'number') { parts.push(Number.isFinite(v) ? String(v) : 'null'); return; }
     if (t === 'boolean') { parts.push(v ? 'true' : 'false'); return; }
+    // A BigInt (never from parsed JSON) keeps its digits: one marker for all
+    // of them left two different BigInts in the caller's order (Codex,
+    // phase-1 control review 11).
+    if (t === 'bigint') { parts.push(`~${v}n`); return; }
     if (t !== 'object') { parts.push('~'); return; }
     const at = onPath.get(v);
     if (at !== undefined) { parts.push(`~cycle${stack.length - at}`); return; }

@@ -261,7 +261,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   // page's `fileOffset` names the same files whatever order the vault returns
   // its ties in (Codex, review 6). Idempotent on a page already in it.
   const mmpf = opts.maxMatchesPerFile;
-  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches, mmpf) } : e));
+  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
 
   const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
   const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
@@ -713,7 +713,7 @@ export async function search(registry, args = {}) {
   // out `fileOffset: 0`, and that call must follow the announced order too
   // (Codex, review 7). Only a call without the argument keeps the vault's
   // order, as it always did.
-  const shownFrom = fileOffset !== undefined ? pagingOrder(all, opts.maxMatchesPerFile).slice(opts.fileOffset) : all;
+  const shownFrom = fileOffset !== undefined ? pagingOrder(all).slice(opts.fileOffset) : all;
   const page = [{ vault: vault.name, matches: shownFrom, ...collectClickToOpenLinks(vault, shownFrom) }];
   // The next page names the vault this call ACTUALLY searched — never an
   // omitted or empty argument, which a changed default would send elsewhere
