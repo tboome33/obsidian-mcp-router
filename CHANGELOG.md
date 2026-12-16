@@ -10,6 +10,28 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — « ↻ Rafraîchir » brings back a router whose server failed to start
+
+On 2026-12-15 the desktop app started three sessions while the WireGuard tunnel was down: the
+router's start timed out (30 s) in each, and Claude Code then leaves a failed server alone for
+15 minutes. The panel showed « Router injoignable : … no connected MCP tool "list_vaults" … »
+and ↻ changed nothing — it read a server that was no longer there. Asked by Roland: ↻ must
+bring the server back, or it is of no use.
+
+- **A press on ↻ reads first; when the read finds the server not connected, the panel asks the
+  desktop app to dial it again** (`reconnect_session_connector` on the app's `ccd_connectors`
+  server — what /mcp's Reconnect button does), then reads again after 2, 4, 8, 16 and 30 s until
+  the router answers. `$.mcp.connect` cannot do this: it answers a failed server as it stands.
+- **Only a press redials** — never the periodic read nor the startup tries — and only the
+  plugin's own server (`plugin:obsidian-router:router`), never a router declared by hand. A read
+  Claude Code's permissions refused is not a failed server: nothing is dialed.
+- **Where the app's tool is absent (the terminal) or refused, the panel says so** and points to
+  /mcp → Reconnect. When the redial brings nothing back within its reads, it says that too; the
+  app holds a reconnect until a running turn ends, and the periodic read then fills the pane.
+- Not yet seen in a live session: the tests drive the engine's test kit, where the app's tool is
+  a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
+  a session whose router really failed to start.
+
 ### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
 
 v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
