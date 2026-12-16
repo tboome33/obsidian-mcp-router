@@ -71,6 +71,12 @@ test('the panel lists the binding and changes it through the router', async ($, 
     expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : 2$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeTruthy()
+    // It is drawn as a button, the same as the refresh beside it: a plain one
+    // read as a line of text (Roland, 16/12).
+    const openClosedProps = (await ui.find({ type: 'Button', key: 'open-closed' }))?.props
+    expect(openClosedProps?.variant).toBe('secondary')
+    expect(openClosedProps?.plain).toBeUndefined()
+    expect((await ui.find({ type: 'Button', key: 'refresh' }))?.props?.variant).toBe('secondary')
     // The add tab's left column holds the unbound vaults only; the
     // operator-disabled vault is left out; the right one, the secondaries.
     await showTab(ui, 'nav-add')
@@ -871,6 +877,21 @@ test('a pane the app drew on its own gets the redraws after the model binding ca
   expect(await eventually(() => ui.find({ type: 'Text', text: /^SECONDAIRES : 1$/ }))).toBeTruthy()
   expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(before + 1)
   await ui.unmount()
+})
+
+test('the open-all for several closed local vaults is a button like the refresh, never a plain line', async ($, on) => {
+  // docs made local and closed: two bound local vaults do not answer, the plural label.
+  const vaults = LIST.vaults.map(v => (v.name === 'docs' ? { name: 'docs', type: 'local', online: false } : v))
+  wire(on, { list: { ...LIST, vaults } })
+  await begin($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const button = await ui.find({ type: 'Button', key: 'open-closed' })
+    expect(button?.props?.label).toBe('Ouvrir les 2 vaults locaux fermés')
+    expect(button?.props?.variant).toBe('secondary')
+    expect(button?.props?.plain).toBeUndefined()
+    await ui.unmount()
+  }
 })
 
 test('the layout: a status line, every secondary as a tile, no vault to add in "Vaults en cours", a filter over secondaries', async ($, on) => {

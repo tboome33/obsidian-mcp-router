@@ -10,6 +10,18 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button
+
+- The open-all in the status bar was a plain button: on the desktop it read as a line of text
+  beside "↻ Rafraîchir" (reported 2026-12-16). It now has the same `secondary` variant as the
+  refresh (`hooks/vault-panel/register.tsx`).
+- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces,
+  and one new test does it for several closed vaults (the plural label). 232/232 with
+  `claude plugin test .` once merged with the redial fix below. On a private copy, measured
+  before that merge: the button made plain again fails the first test (226/227 before the new
+  test was added); plain only when several are closed fails the new one (227/228). Not looked at on screen: the installed plugin serves from its cache until the next
+  release.
+
 ### Fixed — « ↻ Rafraîchir » brings back a router whose server failed to start
 
 On 2026-12-15 the desktop app started three sessions while the WireGuard tunnel was down: the
