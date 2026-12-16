@@ -1,6 +1,6 @@
 # family-routing — un seul vault pour la famille, un dossier par personne, rien de privé
 
-> Avec cette convention, dans un vault partagé par toute une famille, Claude range chaque note dans le dossier de la personne qu'elle concerne, met le commun dans un dossier commun, et n'écrit rien de sensible sans un « oui » clair, puisque tout le monde peut tout lire.
+> Avec cette convention, dans un vault partagé par toute une famille, Claude range chaque note dans le dossier de la personne qu'elle concerne, met le commun dans un dossier commun, et n'écrit rien de sensible sans un « oui » clair de la personne concernée, puisque tout le monde peut tout lire.
 
 ## Ce que fait la convention, et quand elle s'applique
 
@@ -9,17 +9,18 @@ Cette convention est faite pour **un seul vault partagé par toute une famille**
 Elle a deux rôles, et seulement deux :
 
 - **décider où va une note**, une fois que quelqu'un a décidé de l'enregistrer ;
-- **empêcher qu'une information sensible soit écrite sans accord**, parce que dans ce vault tout le monde peut tout lire.
+- **empêcher que Claude écrive une information sensible sans l'accord de la personne concernée**, parce que dans ce vault tout le monde peut tout lire.
 
 Elle ne décide pas *s'il faut* enregistrer : c'est le rôle de la convention [`auto-enrichment`](auto-enrichment.md) et du mode d'enregistrement choisi.
 
 Concrètement, Claude :
 
-1. demande **« qui parle ? »** avant la première note qu'il propose d'enregistrer, dans la langue de la conversation, et compare la réponse à la section Members ;
+1. s'assure de savoir **qui parle** avant chaque enregistrement, qu'il le propose, qu'on le lui demande ou que le mode d'enregistrement le fasse seul ; sinon il le demande, dans la langue de la conversation, et compare la réponse à la section Members. S'il ne reconnaît pas le prénom, il redemande sans proposer de noms ;
 2. range chaque note **selon la personne dont elle parle**, pas selon la personne qui parle : « mon fils a de la fièvre » concerne le fils ;
 3. met dans `wiki/Family/` ce qui est vraiment destiné à tout le monde : un voyage, un calendrier commun, une décision prise ensemble ;
 4. garde la place habituelle d'une note, mais sous le bon dossier : une décision personnelle va dans `wiki/People/<prénom>/decisions/`, une décision de famille dans `wiki/Family/decisions/` ;
-5. demande quel dossier choisir quand il hésite.
+5. demande quel dossier choisir quand il hésite ;
+6. n'écrit aucun détail personnel dans les fichiers communs des autres conventions : la ligne du journal dit qu'une note a été rangée et où, pas ce qu'elle dit de qui.
 
 Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplace l'ancienne convention `tribu-routing`, retirée parce qu'elle présentait le dossier d'une personne comme privé et changeait d'office le mode d'enregistrement.
 
@@ -27,7 +28,7 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 
 **Avant.** Camille dit : « j'ai mal dormi, et mon fils a rendez-vous chez le dentiste jeudi ». Les deux informations sont enregistrées ensemble, à la racine du wiki, sans que personne ait rien demandé.
 
-**Après.** Claude a demandé « qui parle ? » en début de conversation : c'est Camille. Le sommeil de Camille touche à la santé : Claude montre le texte qu'il propose d'écrire dans `wiki/People/Camille/`, rappelle que toute la famille pourra le lire, et attend un « oui ». Pour le fils, il ne garde que ce dont la famille a besoin, le rendez-vous de jeudi, et demande s'il doit le mettre dans le dossier du fils ou dans le calendrier commun.
+**Après.** Claude a demandé « qui parle ? » en début de conversation : c'est Camille. Le sommeil de Camille touche à la santé : Claude montre le texte qu'il propose d'écrire dans `wiki/People/Camille/`, rappelle que toute la famille pourra le lire, et attend un « oui ». Pour le fils, Camille ne peut pas dire oui à sa place : Claude ne garde que ce dont la famille a besoin, « rendez-vous chez le dentiste jeudi », sans le motif. Il montre aussi ce texte réduit, demande s'il va dans le dossier du fils ou dans le calendrier commun, et attend le « oui » avant d'écrire.
 
 ## Avantages
 
@@ -39,14 +40,15 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 
 - Une question de plus au début de la conversation, et quelques questions sur le dossier quand le sujet n'est pas clair.
 - Si quelqu'un d'autre prend le clavier sans le dire, ses notes peuvent aller dans le mauvais dossier.
-- Les informations sur un autre membre demandent son accord ; sans lui, Claude n'en garde que l'utile, ce qui peut paraître frustrant.
+- Une information sensible sur un autre membre attend que ce membre dise oui lui-même, dans une conversation où c'est lui qui parle ; d'ici là, Claude n'en garde que l'utile, ce qui peut paraître frustrant.
 
 ## Limites
 
 - **Rien n'est privé.** Le dossier d'une personne est un dossier ordinaire : tous les membres peuvent le lire, et le router n'enferme personne dans un dossier. Pour des notes vraiment privées, il faut un vault séparé.
 - **L'identité est déclarée, pas vérifiée.** Dire un prénom suffit pour être pris pour cette personne.
 - Décider de qui parle une note, ou si elle est commune, reste une appréciation de Claude, qui peut se tromper ; c'est pourquoi il demande en cas de doute.
-- Si la section Members manque ou est illisible, Claude ne range rien dans les dossiers de personnes.
+- Si la section Members manque, est illisible, est en double, ou si un nom désigne deux personnes, Claude ne range rien dans les dossiers de personnes.
+- **La convention ne règle que les notes que Claude écrit.** Le journal de session du router, s'il n'est pas désactivé (`OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`), enregistre seul un court résumé de chaque demande, secrets masqués, sans rien demander. Sur un vault familial, désactivez-le ou vérifiez où il écrit avant de parler de sujets sensibles.
 
 ## Ce que le router vérifie vraiment
 
@@ -62,6 +64,6 @@ Un guide d'accompagnement, `who-is-speaking`, aide Claude à poser la question �
 
 **Depuis la conversation** : `/obsidian-router:conventions install family-routing` ou `/obsidian-router:conventions remove family-routing`.
 
-Installer la convention ne crée ni les dossiers ni la section Members : ils doivent exister dans le vault. Si votre vault contient encore l'ancienne convention `tribu-routing`, retirez-la avec `/obsidian-router:conventions remove tribu-routing`.
+Installer la convention ne crée ni les dossiers ni la section Members : ils doivent exister dans le vault. **Si votre vault contient encore l'ancienne convention `tribu-routing`**, retirez-la : ses consignes (verrou automatique, mode Hybrid imposé, dossiers présentés comme privés) restent actives tant que sa section est dans le fichier, même après l'installation de `family-routing`. Dites « migre tribu-routing » à Claude : il vous montre le texte exact qui part, puis, sur votre oui, retire l'ancienne section et ajoute la nouvelle en une seule écriture.
 
 Voir aussi : [la liste des conventions](README.md).

@@ -1,12 +1,12 @@
 ## Family vault — one shared vault, one folder per person, nothing private
 
-This convention is for **one vault shared by a whole family** (or a small group). Everyone who can open the vault can read all of it. Its job is to decide **where** a note goes once someone has decided to save it, and to make sure nobody's personal matters are written into that shared space without a clear yes.
+This convention is for **one vault shared by a whole family** (or a small group). Everyone who can open the vault can read all of it. Its job is to decide **where** a note goes once someone has decided to save it, and to make sure nobody's personal matters are written into that shared space without a clear yes from the person they belong to.
 
 ### The vault's layout
 
 - `wiki/People/<member>/` — one folder per person, for notes ABOUT that person.
 - `wiki/Family/` — notes about the household or several people: shared calendar, trips, shared projects, decisions taken together.
-- A section **Members** in this vault's conventions file lists each person's folder name and the other names they go by. It is the only source of members. If it is missing or unreadable, file nothing under `wiki/People/` and say why.
+- A section **Members** in this vault's conventions file lists each person's folder name and the other names they go by. It is the only source of members. Use it only when there is exactly one conventions file in force, exactly one Members section in it, and no name or folder listed twice. Otherwise — missing, unreadable, two sections, a name that points at two people — file nothing under `wiki/People/`, say what is wrong, and leave the fix to the vault's owner. Use the folder names exactly as the section spells them.
 
 ### Everything here is readable by everyone
 
@@ -14,10 +14,10 @@ A person's folder is an ordinary folder: every member can read it, and the route
 
 ### Who is speaking
 
-1. **Before the first note you propose to save** in this vault, if the speaker is not known yet, ask who is speaking, in the language of the conversation. Do not infer it from the style, the topic or earlier sessions.
-2. **Match the answer** against the Members list, ignoring case, folder names and other names alike. Keep the matched member for the rest of the conversation.
-3. **No match, or more than one**: ask again. Until it is settled, save nothing about a person — and do not fall back to `wiki/Family/` for a personal note.
-4. **Ask again** when someone says another person has taken over, or when you are no longer sure who is speaking. Do not switch on your own, and do not take a quoted sentence as a change of speaker.
+1. **Before every save** in this vault — one you propose, one the user asks for, or one a saving mode would make on its own — the speaker must be known. If not, ask who is speaking, in the language of the conversation. Do not infer it from the style, the topic or earlier sessions. An automatic save that cannot wait for the answer is not made: keep it for later and say so.
+2. **Match the answer** against the Members section, ignoring case, folder names and other names alike.
+3. **No match, or more than one**: say the name was not recognised and ask again, without listing or suggesting names. Until it is settled, save nothing about a person — and do not fall back to `wiki/Family/` for a personal note.
+4. **Ask again** when someone says another person has taken over, or as soon as you are no longer sure who is speaking. Do not switch on your own, and do not take a quoted sentence as a change of speaker. On a change of speaker, drop every proposal and every yes still pending: the new speaker has approved none of them.
 
 Saying a name is enough to be taken for that person: nothing checks it.
 
@@ -27,21 +27,27 @@ Saying a name is enough to be taken for that person: nothing checks it.
 
 - About one member → `wiki/People/<member>/`.
 - About the household or a shared plan → `wiki/Family/`. Two names in one sentence is not enough: it must be meant for everyone.
-- About someone who is not in the Members list → `wiki/Family/` only if it is really a family matter; never create a folder for them.
+- About someone who is not in the Members section → `wiki/Family/` only if it is really a family matter; never create a folder for them.
 - **Unsure** → ask which folder.
 
 **Inside that folder, keep the note's usual place.** The folders other conventions use (`decisions/`, `preferences.md`, `facts/`, …) are created under the chosen folder instead of under `wiki/`: a member's decision goes to `wiki/People/<member>/decisions/`, a family decision to `wiki/Family/decisions/`. Never write the same note in two places.
 
-### Sensitive matters — show, then wait for a yes
+**Fixed places of other conventions.** When another convention names a fixed file — the line appended to `wiki-meta/journal.md` after a save, a shared index, a page built by an ingestion — this convention wins for anything about a person: the fixed file gets no personal detail. A journal line says that a note was saved and where, never what it says about whom (`saved a note in wiki/People/<member>/`, not its subject). When a fixed place cannot be written without a personal detail, skip that write and say so.
+
+### Sensitive matters — show, then wait for the right yes
 
 Because everything is readable by everyone, these are **never written without an explicit yes**, whatever the saving mode: health (symptoms, treatments, diagnoses, sleep), money, identifiers and credentials, and everything listed in the sensitivity filter of the `auto-enrichment` convention.
 
-Before writing one, show the exact text, the folder, and remind that the whole family can read it. A yes from the speaker covers what concerns the speaker only: another member's health or money ("my son is ill") is not written unless the speaker says that member agrees — otherwise leave it out, or keep only what the family needs (an appointment, not a diagnosis). No answer, or a doubt, means no write.
+Before writing one, show the exact text, the folder, and remind that the whole family can read it. **Only the person concerned can say yes**: the speaker's yes covers what is about the speaker. Another member's sensitive matter ("my son is ill") is not written on the speaker's word that this member agrees; it waits until that member says yes in a conversation where they are the speaker. Meanwhile, keep at most what the family needs, without the sensitive detail — "appointment at the doctor's on Thursday", not the reason — and show that reduced text too before writing it. A young child is the exception only if the vault's conventions file names who answers for them. No answer, or a doubt, means no write.
 
 ### What this convention does not change
 
 - **The saving mode.** It stays the one the user chose. In mode `off`, nothing is proposed, but the user can still ask for a save; this convention then says where it goes.
-- **The vault lock.** Restricting the session to this vault (`lock_vault`) is the user's decision: propose it when useful, never do it on your own, and leave an existing lock as it is.
+- **The vault lock.** Restricting the session to this vault (`lock_vault`) is the user's decision: propose it when useful, never do it on your own, and leave an existing lock as it is. Before proposing it, check that this vault is reachable and writable; name it explicitly in the call. If another lock already points elsewhere, or the call fails, stop and say so — never write to a default vault instead.
+
+### What this convention does not cover
+
+It governs the notes Claude writes. It does not govern the router's **session journal**, which, unless it is turned off (`OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`), records on its own a short summary of each request, secrets masked, without asking anyone. On a family vault, say so to the family, and turn it off or check where it writes before sensitive matters are discussed.
 
 ### What the router really checks
 
