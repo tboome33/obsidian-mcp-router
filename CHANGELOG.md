@@ -10,6 +10,7 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+
 ### `list_vaults` answers a summary by default (RTK borrowings, item 2.5)
 
 - **Changed — the default answer is a summary; `detail: "full"` returns the whole one.**
@@ -59,6 +60,87 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   call whose arguments are not exactly `{ detail: "full" }`: removing them from either of the
   panel's two reads turns 177 and 28 of its 227 tests red. Reviewed by Codex and Fable, in two
   rounds, before the push.
+
+## [0.129.1] — 2026-12-16 — the vault panel's ↻ brings back a router whose server failed to start; the open-all is a button
+
+### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button
+
+- The open-all in the status bar was a plain button: on the desktop it read as a line of text
+  beside "↻ Rafraîchir" (reported 2026-12-16). It now has the same `secondary` variant as the
+  refresh (`hooks/vault-panel/register.tsx`).
+- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces,
+  and one new test does it for several closed vaults (the plural label). 232/232 with
+  `claude plugin test .` once merged with the redial fix below. On a private copy, measured
+  before that merge: the button made plain again fails the first test (226/227 before the new
+  test was added); plain only when several are closed fails the new one (227/228). Not looked at on screen: the installed plugin serves from its cache until the next
+  release.
+
+### Fixed — « ↻ Rafraîchir » brings back a router whose server failed to start
+
+On 2026-12-15 the desktop app started three sessions while the WireGuard tunnel was down: the
+router's start timed out (30 s) in each, and Claude Code then leaves a failed server alone for
+15 minutes. The panel showed « Router injoignable : … no connected MCP tool "list_vaults" … »
+and ↻ changed nothing — it read a server that was no longer there. Asked by Roland: ↻ must
+bring the server back, or it is of no use.
+
+- **A press on ↻ reads first; when the read finds the server not connected, the panel asks the
+  desktop app to dial it again** (`reconnect_session_connector` on the app's `ccd_connectors`
+  server — what /mcp's Reconnect button does), then reads again after 2, 4, 8, 16 and 30 s until
+  the router answers. `$.mcp.connect` cannot do this: it answers a failed server as it stands.
+- **Only a press redials** — never the periodic read nor the startup tries — and only the
+  plugin's own server (`plugin:obsidian-router:router`), never a router declared by hand. A read
+  Claude Code's permissions refused is not a failed server: nothing is dialed.
+- **Where the app's tool is absent (an older app) or refused, the panel says so** and points to
+  /mcp → Reconnect. When the redial brings nothing back within its reads, it says that too; the
+  app holds a reconnect until a running turn ends, and the periodic read then fills the pane.
+- **Review before release (Fable, 12 claims given as input): 8 findings, none blocking, all
+  repaired but two listed below.**
+  - The reason the redial could not be asked is now said. When Claude Code's permissions refuse
+    the panel's call — auto mode does, without a rule — the text names the rule to allow,
+    `mcp__ccd_connectors__reconnect_session_connector`; otherwise it quotes the app's own reason.
+    The call is given up after 15 s like a read, so an app that never answers cannot hold ↻.
+  - A redial that brought the server back to a router failing otherwise (a refusal, a router
+    error) said "still does not answer" for up to two minutes. The redial now stops at the first
+    read that fails otherwise and leaves that failure on screen.
+  - What a redial had to say (under way, refused, nothing came back) was replaced by the engine's
+    raw words at the next periodic read. It now stands for as long as the server stays not
+    connected, and a new press decides on the read's own failure, not on the text shown.
+  - A redial is tied to the session it started in: it writes nothing into a session started
+    meanwhile, and that session's own press is not held by it.
+  - Never dialed: a router declared by hand that stopped (dialing the plugin's server would not
+    bring it back), and a plugin server that failed otherwise than "not connected" — the second
+    name tried, declared nowhere, no longer hides that failure behind "not connected".
+  - The lookup reset inside the redial (`server`, `connectTries`) did nothing a read does not
+    already do; removed.
+- **Control review of those repairs (Fable): 3 confirmed findings, none blocking, repaired.**
+  - A read the panel gives up on after 15 s ended the redial as if the server were back, and the
+    pane then waited for the periodic read. A server being dialed holds the call: the redial now
+    goes on, and ends only on a failure the router or the permissions produced.
+  - A press whose read a newer one overtook could redial on that other read's failure. It now
+    decides nothing.
+  - What a redial said could come back after a failure of another kind, or stay after the
+    redial's own read answered. A failure of another kind and any read that answers now drop it.
+- **Second control review (Fable), on that last round only: nothing blocking.** One repair: a
+  read given up on while a redial is under way no longer replaces what the redial says. Known
+  and kept: once a redial has ended on reads that got no answer, a new press redials only if
+  its own read says "not connected" — the text shown points to /mcp → Reconnect. The loop of
+  reviews stops here: this last repair was not reviewed in turn. Its first version kept the
+  note in memory but not on screen; the test written for it caught that.
+- **Tests: 15 for the redial (4 before the reviews), `claude plugin test` 242/242.** Mutation
+  bench on a private copy: 27 mutations, one rule each, plus an unmutated control. 25 are
+  killed, each by the tests declared for it. 2 survive alone, as declared: the two "has the
+  session changed?" checks in the wait loop cover each other, and the mutation removing both
+  is killed. The declarations were corrected once after a first run: for 5 mutations more
+  tests went red than first declared (the declaration was too narrow), and those two checks
+  had been declared killed one by one.
+- Left as is: with a list already on screen, these texts are drawn without the « Router
+  injoignable : » lead, like every other read error there. Not covered by a test: a session
+  start landing while the reconnect call itself is pending, and the note dropped when the
+  redial's own read answers while a newer read fails.
+- Not yet seen in a live session: the tests drive the engine's test kit, where the app's tool is
+  a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
+  a session whose router really failed to start.
+
 
 ## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
 

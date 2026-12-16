@@ -543,6 +543,11 @@ let reading = 0
 // `$.mcp.call: no connected MCP tool …`, is a server not (yet) connected, which
 // the next server name or the next startup try may well reach.
 const REFUSED = /\$\.mcp\.call\([^()]*\) refused: (.*)$/s
+// The engine's words for a server the session does not run. At a session's
+// start this is a router still starting; later, one whose start failed: the
+// engine then leaves it alone for 15 minutes, and no read of the panel's can
+// bring it back.
+const NOT_CONNECTED = /no connected MCP tool/
 const WRITE_TOOLS = [
   'confirm_workspace_binding',
   'set_secondary_vault_mode',
@@ -597,6 +602,9 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
   }
   const names = server ? [server] : SERVERS
   let lastError = t('error.routerMissing')
+  // A name that failed otherwise than "not connected" keeps its error: the
+  // next name, declared nowhere, would only say it is not connected.
+  let isKept = false
   for (const name of names) {
     try {
       const result = await $.mcp.call(name, tool, args)
@@ -608,8 +616,12 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 
       return text
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err)
-      const refused = REFUSED.exec(lastError)
+      const said = err instanceof Error ? err.message : String(err)
+      if (!isKept) {
+        lastError = said
+        isKept = !NOT_CONNECTED.test(said)
+      }
+      const refused = REFUSED.exec(said)
       if (refused) {
         throw new Refused(name, tool, refused[1]!)
       }
@@ -1231,6 +1243,12 @@ function withTimeout<T>($: EngineInterface, work: Promise<T>): Promise<T> {
 // answer was dropped for it waits for, rather than reading again (which would
 // drop that one in turn — a /vaults awaiting it would draw an empty pane).
 let latestRead: Promise<boolean> = Promise.resolve(false)
+// The newest read's failure in the engine's own words, null once it answered:
+// what a press on ↻ decides a redial on, whatever the pane is showing.
+let lastFailure: string | null = null
+// What the last redial had to say (under way, refused, nothing came back):
+// shown for as long as the server stays not connected.
+let redialNote: string | null = null
 
 function refresh($: EngineInterface): Promise<boolean> {
   const work = readRouter($)
@@ -1275,13 +1293,28 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       await editDraft($, now => (id === lastRefresh ? pruneDraft(now, next) : now))
     }
     if (id === lastRefresh) {
+      lastFailure = null
+      redialNote = null
       await update($, error, () => null)
     }
 
     return true
   } catch (err) {
     if (id === lastRefresh) {
-      await update($, error, () => message(err))
+      const said = message(err)
+      lastFailure = said
+      // What a redial had to say stands for as long as the server stays not
+      // connected: the periodic read does not put the engine's raw words back.
+      // A failure of another kind ends it: the note is not shown again later.
+      // Not while a redial is under way: a read given up on meanwhile (the
+      // server is being dialed) leaves the redial its say.
+      const note = redialNote
+      const isUnderWay = redialingFor === generation
+      const isStillDown = NOT_CONNECTED.test(said) || (isUnderWay && said === t('error.timeout'))
+      if (!isStillDown && !isUnderWay) {
+        redialNote = null
+      }
+      await update($, error, () => (note && isStillDown ? note : said))
     }
 
     return false
@@ -1294,6 +1327,125 @@ async function readRouter($: EngineInterface): Promise<boolean> {
 // meanwhile) is dropped, never left as an unhandled rejection.
 function background($: EngineInterface) {
   void refresh($).catch(() => undefined)
+}
+
+// The desktop app's own server for a session's connectors, and its tool that
+// dials a failed one again: what /mcp's Reconnect button does. `$.mcp.connect`
+// cannot: it answers a failed server as it stands and never dials it.
+const CONNECTORS = 'ccd_connectors'
+const REDIAL_TOOL = 'reconnect_session_connector'
+// How long after a redial each new read waits: a router is ready within a
+// second or two, and the app may hold the dial until a running turn ends.
+const REDIAL_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
+// The session (its generation) a redial is under way for: a second press
+// there starts no other, and a press in a later session is not held by it.
+let redialingFor: number | null = null
+// What Claude Code's permissions would have to allow for ↻ to redial.
+const REDIAL_RULE = `mcp__${CONNECTORS}__${REDIAL_TOOL}`
+// The app's or the engine's reason, short enough for one line of the pane.
+const brief = (text: string) => {
+  const line = text.trim().split('\n')[0] ?? ''
+
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line
+}
+
+// The person's own press on ↻. A read first; when it finds the router's server
+// not connected, the app is asked to dial it again, and the read is tried
+// again until it answers. Never from the ticker or the startup tries: only a
+// press redials. (22:12 on 2026-12-15: three sessions started with the VPN
+// down, the router's start timed out in each, and ↻ kept reading a server
+// that was no longer there.)
+async function refreshOrRedial($: EngineInterface) {
+  const start = generation
+  const work = refresh($)
+  const mine = lastRefresh
+  if (await work) {
+    return
+  }
+  // A press whose read a newer one overtook wrote nothing, and decides
+  // nothing: the failure on record is that other read's, not its own.
+  if (mine !== lastRefresh) {
+    return
+  }
+  // This press's own failure, in the engine's words: the pane may be showing
+  // what an earlier redial had to say instead.
+  const said = lastFailure
+  if (start !== generation || redialingFor === start || !said || !NOT_CONNECTED.test(said)) {
+    return
+  }
+  // The plugin's own server only: one declared by hand is the person's, and
+  // dialing the plugin's would not bring it back.
+  if (server && server !== SERVERS[0]) {
+    return
+  }
+  const say = async (text: string) => {
+    redialNote = text
+    await update($, error, () => text)
+  }
+  redialingFor = start
+  try {
+    // Bounded like a read: an app that never answers must not hold ↻ for good.
+    const late = $.clock.sleep(READ_TIMEOUT_MS).then(() => t('error.redialTimeout'))
+    const asked = await Promise.race([
+      $.mcp.call(CONNECTORS, REDIAL_TOOL, { server: SERVERS[0]! }).then(
+        result => (result.isError ? result.content.map(block => block.text ?? '').join(' ') || REDIAL_TOOL : null),
+        err => (err instanceof Error ? err.message : String(err)),
+      ),
+      late,
+    ])
+    if (start !== generation) {
+      return
+    }
+    if (asked !== null) {
+      // Claude Code's permissions refused the panel's call (auto mode does,
+      // without a rule): the rule is named. Otherwise no such tool here (an
+      // older app) or the app's own refusal: its reason is said.
+      const refused = REFUSED.exec(asked)
+      await say(
+        refused
+          ? t('error.redialRefused', {
+              error: said,
+              by: /auto mode/i.test(refused[1]!) ? t('refused.byAuto') : t('refused.byPermissions'),
+              rule: REDIAL_RULE,
+              server: SERVERS[0]!,
+            })
+          : t('error.redialUnavailable', { error: said, reason: brief(asked), server: SERVERS[0]! }),
+      )
+
+      return
+    }
+    for (const waitMs of REDIAL_WAITS_MS) {
+      await say(t('error.redialing'))
+      await $.clock.sleep(waitMs)
+      if (start !== generation) {
+        return
+      }
+      if (await refresh($)) {
+        // Its own read answered; were a newer one to fail, the redial is
+        // over all the same and has nothing left to say.
+        redialNote = null
+
+        return
+      }
+      if (start !== generation) {
+        return
+      }
+      // The server is back and the read failed otherwise (a refusal, a router
+      // error): that error is the one to show, and dialing again changes
+      // nothing. A read the panel itself gave up on is not that: a server
+      // being dialed holds the call, so the redial goes on.
+      if (!lastFailure || (lastFailure !== t('error.timeout') && !NOT_CONNECTED.test(lastFailure))) {
+        redialNote = null
+
+        return
+      }
+    }
+    await say(t('error.redialFailed', { server: SERVERS[0]! }))
+  } finally {
+    if (redialingFor === start) {
+      redialingFor = null
+    }
+  }
 }
 
 // The digest, and the ask that the router also refuse when a hand edit added
@@ -2871,6 +3023,8 @@ export const register: Register = on => {
     await update($, snapshot, () => null)
     server = null
     connectTries = 0
+    lastFailure = null
+    redialNote = null
     lastOnFile = null
     canKeepEntry = false
     // A mark an earlier start (or the module an update replaced) left on the
@@ -3273,7 +3427,7 @@ export const register: Register = on => {
             <Button
               key={`${prefix}open-closed`}
               label={closedLocal > 1 ? t('secondaries.openAll', { count: closedLocal }) : t('secondaries.openOne')}
-              plain
+              variant="secondary"
               onPress={() =>
                 void rebind(
                   $,
@@ -3285,7 +3439,7 @@ export const register: Register = on => {
               }
             />
           )}
-          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => background($)} />
+          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => void refreshOrRedial($).catch(() => undefined)} />
         </Box>
       </Box>
     )
