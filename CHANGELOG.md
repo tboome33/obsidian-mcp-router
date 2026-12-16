@@ -32,6 +32,8 @@ bring the server back, or it is of no use.
   a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
   a session whose router really failed to start.
 
+## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
+
 ### Responses go out as compact JSON (phase 1 of the RTK borrowings)
 
 - **Changed — no more indentation in tool responses.** Every JSON response the router sends was
