@@ -4025,6 +4025,28 @@ export const register: Register = on => {
     // bold text in the router's purple. (v0.116.1 covered the frame's bottom
     // row with absolute Boxes: the desktop laid them under the frame, over
     // the rule and the legend.)
+    // The key in sight, told by its text alone: a bold text in the router's
+    // purple, no pill. The desktop draws a Button's label in its own colour
+    // (a Text's colour inside one is ignored, seen on v0.116.4), so there the
+    // purple text stands on its own and a blank Button is laid over it, the
+    // one the click lands on, as `iconKey` lays one over a mark — wider than
+    // the text and clipped to it, its blanks non-breaking ones, as iconKey's:
+    // the desktop collapses a run of plain spaces to nothing (Codex). The
+    // terminal keeps the text inside the key. Shared by the tabs, the bar and
+    // the folded list, each with its own `text` ("  Vaults  ", "> Vaults…").
+    const openKey = (prefix: string, id: PaneView, text: string) =>
+      Mark ? (
+        <Box key={`${prefix}navopen-${id}`} flexDirection="row" flexShrink={0}>
+          <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
+          <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
+            <Button key={`${prefix}nav-${id}`} label={' '.repeat(cells(text) * 3)} plain onPress={() => void showView($, id)} />
+          </Box>
+        </Box>
+      ) : (
+        <Button key={`${prefix}nav-${id}`} plain onPress={() => void showView($, id)}>
+          <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
+        </Button>
+      )
     const menuTab = (prefix: string, id: PaneView, label: string) => {
       const isOpen = id === view
       return (
@@ -4032,38 +4054,42 @@ export const register: Register = on => {
         // keeps its own height (five rows at least) and the cut is a cut.
         <Box key={`${prefix}navtab-${id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
           {/* The frame in the tiles' own colour, as plain to see as theirs. The
-              open tab's key a bold text in the router's purple, as wide as the
-              tab (two blanks each side) — no pill of its own; the closed ones
-              dim keys. The desktop draws a Button's label in its own colour
-              (a Text's colour inside one is ignored, seen on v0.116.4), so
-              there the purple text stands on its own and a blank Button is
-              laid over it, the one the click lands on, as `iconKey` lays one
-              over a mark — wider than the text and clipped to it, its blanks
-              non-breaking ones, as iconKey's: the desktop collapses a run of
-              plain spaces to nothing (Codex). The terminal keeps the text
-              inside the key. */}
+              open tab's key the purple text of `openKey`, as wide as the tab
+              (two blanks each side); the closed ones dim keys. */}
           <Box borderStyle="round" borderColor="inactive" flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
-            {isOpen ? (
-              Mark ? (
-                <Box key={`${prefix}navopen-${id}`} flexDirection="row" flexShrink={0}>
-                  <Text weight="bold" color={ROUTER_PURPLE}>{`  ${label}  `}</Text>
-                  <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
-                    <Button key={`${prefix}nav-${id}`} label={' '.repeat((cells(label) + 4) * 3)} plain onPress={() => void showView($, id)} />
-                  </Box>
-                </Box>
-              ) : (
-                <Button key={`${prefix}nav-${id}`} plain onPress={() => void showView($, id)}>
-                  <Text weight="bold" color={ROUTER_PURPLE}>{`  ${label}  `}</Text>
-                </Button>
-              )
-            ) : (
-              menuItem(prefix, id, label)
-            )}
+            {isOpen ? openKey(prefix, id, `  ${label}  `) : menuItem(prefix, id, label)}
             <Text>{' '.repeat(cells(label) + 4)}</Text>
           </Box>
         </Box>
       )
     }
+    // A key of the bar (the menu too narrow for frames): the tab's key with
+    // no frame, as wide as the tab's inside — two cells each side of the
+    // label, the open one's blanks in its text, a closed one's a padding.
+    const menuBarKey = (prefix: string, id: PaneView, label: string) =>
+      id === view ? (
+        <Box key={`${prefix}navbar-${id}`} flexShrink={0}>
+          {openKey(prefix, id, `  ${label}  `)}
+        </Box>
+      ) : (
+        <Box key={`${prefix}navbar-${id}`} flexShrink={0} paddingX={2}>
+          {menuItem(prefix, id, label)}
+        </Box>
+      )
+    // A row of the unfolded list: the long name, after a two-cell lead — "> "
+    // and the purple bold text for the view in sight, two blanks (a padding)
+    // and a plain key for the others. No pill, no frame per row; in the
+    // console, no row is marked.
+    const menuRow = (prefix: string, id: PaneView, label: string) =>
+      id === view ? (
+        <Box key={`${prefix}navrow-${id}`} flexDirection="row" flexShrink={0}>
+          {openKey(prefix, id, `> ${label}`)}
+        </Box>
+      ) : (
+        <Box key={`${prefix}navrow-${id}`} flexDirection="row" flexShrink={0} paddingLeft={2}>
+          <Button key={`${prefix}nav-${id}`} label={label} plain onPress={() => void showView($, id)} />
+        </Box>
+      )
     // A mark that is a control: a Button holds text only and a mark is no
     // button, so the mark is drawn and a blank Button laid over it, the one
     // the click lands on; a surface with no SVG has a glyph key instead.
@@ -4129,17 +4155,41 @@ export const register: Register = on => {
     // (v0.116.11); the console in sight opens no tab.
     // Three tabs (Roland, from a sketch): the vaults in use, adding one, and
     // this workspace's configuration. Nothing to add before the router is read.
-    const menuLabels: [PaneView, string][] = [
-      ['vaults', t('nav.vaults')],
-      ...(snap ? [['add', t('nav.add')] as [PaneView, string]] : []),
-      ['config', t('nav.config')],
+    // Each with its long name and its short one ("Vaults", "Ajouter",
+    // "Réglages"), for the narrower forms below.
+    const menuLabels: [PaneView, string, string][] = [
+      ['vaults', t('nav.vaults'), t('nav.vaultsShort')],
+      ...(snap ? [['add', t('nav.add'), t('nav.addShort')] as [PaneView, string, string]] : []),
+      ['config', t('nav.config'), t('nav.configShort')],
     ]
     const foldLabels = [t('nav.vaults'), t('nav.add'), t('nav.config')]
+    const shortLabels = [t('nav.vaultsShort'), t('nav.addShort'), t('nav.configShort')]
     const menuColumns = e.props.bodyColumns ?? 60
     const version = upd?.installed ? `v${upd.installed}` : ''
     // The gear.
     const endCells = Mark ? 3 : 2
-    const isBurger = foldLabels.reduce((sum, label) => sum + cells(label) + 4 + 2 + 2, 0) + (Mark ? 6 : 0) + endCells > menuColumns
+    // Four forms, chosen by the pane's width alone — never by the view in
+    // sight, never by whether the router has answered: the three labels of
+    // the language are counted either way, for the reason above.
+    // - `wide`: the long names in framed tabs, the gear and the mark at the
+    //   right (the count above);
+    // - `compact`: the short names, still framed tabs, a gap of one between
+    //   them; the gear up at the right end of the workspace's line, no mark —
+    //   the short labels, each with "[ ]" (4) and its frame (2), and two gaps;
+    // - `bar`: the short names with no frame, a rule under them in the flow —
+    //   each label and its four blanks, and two gaps;
+    // - `folded`: "☰" and the view in sight, a press unfolding the long
+    //   names one under the other.
+    const shortCells = shortLabels.reduce((sum, label) => sum + cells(label), 0)
+    const menuForm: 'wide' | 'compact' | 'bar' | 'folded' =
+      foldLabels.reduce((sum, label) => sum + cells(label) + 4 + 2 + 2, 0) + (Mark ? 6 : 0) + endCells <= menuColumns
+        ? 'wide'
+        : shortCells + 3 * (4 + 2) + 2 * 1 <= menuColumns
+          ? 'compact'
+          : shortCells + 3 * 4 + 2 * 1 <= menuColumns
+            ? 'bar'
+            : 'folded'
+    const isBurger = menuForm === 'folded'
     const rule = (
       <Text dimColor wrap="truncate-end">
         {'─'.repeat(Math.max(1, menuColumns))}
@@ -4170,8 +4220,49 @@ export const register: Register = on => {
         {console_(prefix)}
       </Box>
     )
+    // The workspace's line of the compact forms: the gear at its right end,
+    // never shrunk; the workspace's name shrinks and is cut at its end.
+    const workspaceGearLine = (prefix: string) => (
+      <Box key={`${prefix}nav-workspace`} flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} height={1}>
+        <Box flexDirection="row" gap={1} alignItems="center" flexShrink={1}>
+          <Text size="caption" dimColor>
+            {t('nav.workspace')}
+          </Text>
+          <Text size="caption" weight="semibold" wrap="truncate-end">
+            {workspaceName()}
+          </Text>
+        </Box>
+        <Box key={`${prefix}nav-end`} flexDirection="row" alignItems="center" flexShrink={0}>
+          {console_(prefix)}
+        </Box>
+      </Box>
+    )
     const navMenu = (prefix: string) =>
-      isBurger ? (
+      menuForm === 'compact' ? (
+        // The wide menu's shelf, its rule on the same row, with the short
+        // names, gaps of one and no mark; the gear on the workspace's line.
+        <Box key={`${prefix}nav`} flexDirection="column">
+          <Box key={`${prefix}nav-rule`} position="absolute" top={3} left={0} right={0} height={1} overflow="hidden">
+            <Box position="absolute" top={0} left={-1} right={-1} height={2} borderStyle="single" borderColor="inactive" />
+          </Box>
+          <Box flexDirection="column" flexShrink={1}>
+            {workspaceGearLine(prefix)}
+            <Box key={`${prefix}nav-tabs`} flexDirection="row" gap={1} alignItems="flex-start">
+              {menuLabels.map(([id, , short]) => menuTab(prefix, id, short))}
+            </Box>
+          </Box>
+        </Box>
+      ) : menuForm === 'bar' ? (
+        // No frame: the three keys on a row, the one in sight in purple, the
+        // rule under them a line of the flow.
+        <Box key={`${prefix}nav`} flexDirection="column">
+          {workspaceGearLine(prefix)}
+          <Box key={`${prefix}nav-bar`} flexDirection="row" gap={1} alignItems="center">
+            {menuLabels.map(([id, , short]) => menuBarKey(prefix, id, short))}
+          </Box>
+          {rule}
+        </Box>
+      ) : isBurger ? (
         <Box key={`${prefix}nav`} flexDirection="column">
           {workspaceLine(prefix)}
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
@@ -4188,7 +4279,7 @@ export const register: Register = on => {
           </Box>
           {isNavOpen && (
             <Box key={`${prefix}nav-list`} flexDirection="column" paddingLeft={2}>
-              {menuLabels.map(([id, label]) => menuItem(prefix, id, label))}
+              {menuLabels.map(([id, label]) => menuRow(prefix, id, label))}
             </Box>
           )}
           {rule}

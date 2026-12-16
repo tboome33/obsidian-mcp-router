@@ -10,6 +10,43 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed — vault panel: the menu keeps its keys in a side panel instead of folding into "☰"
+
+The three framed tabs (« Vaults en cours / Ajouter un vault / Configuration ») folded into
+« ☰ » below 70 columns on the terminal and 77 on the desktop (French): the usual side panel,
+about 60 wide, nearly always showed the folded menu, whose open item was a black pill. The menu
+now takes one of four forms, chosen by the pane's width alone — never by the view in sight,
+never by whether the router has answered (the three labels of the language are counted either
+way, as before):
+
+- **Wide** — unchanged: the long names in framed tabs, the gear and the router's mark at the
+  right. From 70 terminal / 77 desktop in French, 64 / 71 in English.
+- **Compact** — the short names (« Vaults | Ajouter | Réglages », "Vaults | Add | Settings",
+  new locale keys `nav.vaultsShort`, `nav.addShort`, `nav.configShort`) in the same framed
+  tabs, a gap of one between them; the gear moves up to the right end of the « Workspace : »
+  line (the workspace name shrinks and is cut, the gear never); no mark. From 41 (French) /
+  37 (English), both surfaces.
+- **Bar** — the short names with no frame, the one in sight in bold purple on no ground, a rule
+  under them in the flow; the gear on the workspace line. From 35 / 31.
+- **Folded** — below that, « ☰ » and the view in sight as before; unfolded, the three long names
+  in one column, each after a two-cell lead: « > » and bold purple for the view in sight, blanks
+  and a plain key for the others. No pill, no `primary`. In the console, « ☰ Administration »,
+  the gear held down, no row marked.
+
+Design: Dot's variant C (2026-12-16). `hooks/vault-panel/register.tsx` (the menu only),
+`locales/fr.json`, `locales/en.json`, `hooks/vault-panel/locale-fr.ts` (regenerated).
+
+- **Tests.** `tests/vault-panel.test.tsx`: of the eight menu tests, four adapted (the folded
+  cases move from 40 to 34 columns, the 65-column terminal pane is now compact) and four pass
+  unchanged; five added — every boundary (first width and one under) of the four
+  forms, French and English, terminal and desktop, the same before and after the router answers;
+  the compact form, the bar and the folded list, each switching the view (the pinned copy's keys
+  too). 248/248 with `claude plugin test .`. On a private copy, one rule mutated at a time, each
+  killed as declared: the compact budget one cell too high (3 tests red), the marker always on
+  the first row (1), the pill back in the list (2), the gear left at the tabs' right in the
+  compact form (4). Not looked at on screen: the installed plugin serves from its cache until
+  the next release.
+
 ### Changed — `family-routing` replaces `tribu-routing`, which is retired
 
 - **Why.** An independent review found three defects in `tribu-routing`: it called a member's folder a private space although every member can read the whole vault, it switched the session's saving mode to Hybrid on its own, and it told the agent to check its installation with `list_vaults`, which does not report it. Nobody used it.
