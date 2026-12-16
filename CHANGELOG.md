@@ -32,6 +32,319 @@ bring the server back, or it is of no use.
   a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
   a session whose router really failed to start.
 
+### Responses go out as compact JSON (phase 1 of the RTK borrowings)
+
+- **Changed — no more indentation in tool responses.** Every JSON response the router sends was
+  indented with two spaces per level (`JSON.stringify(result, null, 2)` in `wireTextOf`,
+  `src/helpers/sanitize.mjs`, the one function that writes the wire text). It is now compact
+  JSON: the same values, in the same order, without the line breaks and spaces between them.
+  Nothing a response says changes: parsed, the compact text gives the same value as the indented
+  one. A note's text is one JSON string, whose escapes are the same in both layouts; what reaches
+  the client is the SANITISED text, as before (the sanitiser's own changes — a neutralised tag,
+  U+2028 turned into a line feed — apply in both layouts). A client that matched the indented
+  text (`"locked": true`) no longer matches — the one test in the repository that did now parses
+  the response. Transcript statistics (`scripts/measure-tool-responses.mjs`) count a compact
+  response as not indented, which tells the two eras apart — except an empty `[]` or `{}`,
+  spelled the same in both and counted as indented.
+- **Measured gain.** On the Claude Code transcripts of this machine (1 555 transcripts, 13 257
+  router calls), compact JSON removes 3 047 284 of the 46 067 864 bytes of JSON responses
+  (6.6 %): 24.0 % of `search`, 24.2 % of `list_vaults`, 0.2 % of `get_file`, whose weight is the
+  note's text. These are bytes, not tokens: indentation costs fewer tokens than characters, and
+  no tokenizer for the target model is available offline (item 0.3 of the roadmap stays open).
+- **The search budget measures the new wire.** `maxResponseChars` (40 000 by default) still
+  counts the characters actually sent, so the same budget usually holds more results — how many
+  more depends on their shape, since compaction removes structure, not text. Not always: the
+  packer's choices shift with the costs, and Codex found a page that shows fewer (two vaults,
+  one 3 000-character file then twenty 40-character ones, at 4 200: 16 files before, 5 now —
+  the large first result is now admitted). In Codex's measurements,
+  a 4 000-character page of tiny files goes from 7 to 20 of 20, a 40 000-character page of files
+  with 2 000-character contexts from 18 to 19 of 100. The budget's cost model (`partCost`,
+  `linkCost`, the `truncated` refund in `src/tools/search.mjs`, `fileCost` in
+  `src/helpers/search-budget.mjs`) counted each part's indentation and line breaks; it now counts
+  its compact text and one comma. It stays an estimate where Codex found it off: the first link
+  of a vault (the link map's own property and braces are not counted — as before), two link
+  paths that sanitise to the same spelling (the response adds a `~2` suffix the estimate does not
+  count), and a file whose text the sanitiser lengthens (`fileCost`, the default for callers that
+  do not measure). A string part — a vault answering a bare string among its files reaches it —
+  was undercounted by its quotes and is now measured as JSON (Codex: 4 characters, the true
+  growth); no test pins that line, nor `linkCost` (removing its charge leaves the suite green,
+  as before this change: the measured refill and take-back make up for it — Fable). `fileCost`
+  is now checked as what one more entry adds to a compact list. Under a positive budget every page sent is measured, as in
+  phase 3 (`maxResponseChars: 0` turns the budget off: the answer goes out uncut and unmeasured).
+  Codex's three rounds compared the measured text with the text sent on 64, then 510, then 720
+  searches (single vault, fan-out, continuations, non-list answers, sanitised strings, colliding
+  link keys); every reported length matched, and every page over a positive budget said so.
+- **Tests — the search-budget suite re-calibrated, and re-proven by mutation.** Its tests are
+  Codex's shapes from reviews 3 to 8, each tuned to the character on indented pages. Six failed
+  outright. Worse, others kept passing while no longer testing anything: the phase-3 mutation
+  bench, re-run on the compact wire, went from 75/76 mutations behaving as declared to 66/76 —
+  nine defects the suite used to catch passed unseen (a budget of 4 000 now holds all twenty
+  small files of the eviction test, for one). Every affected test was re-calibrated against the
+  mutant it exists to catch: budgets swept on the real code and on a private mutant copy side
+  by side, and where no budget separated them, the shape searched (at random when needed) until
+  one did. Shapes changed for the refill order, the `fileOffset: 0` continuation, the fallback
+  compared as sent and the whole-vault candidate; two checks were added (a saving of exactly
+  zero is batched; the 260-vault case at its first fitting budget). Codex's next two reviews of
+  this lot found seven more tests that passed without exercising what they name — the bench
+  only sees the mutations it holds. Two "fit only together" fixtures let one file fit alone
+  (budgets now at the first fitting page, 884 and 1 131). Three refill tests passed with the
+  refill removed, because the packer already showed everything (1 228 then — 1 755 since the
+  third review, below — 11 727 with
+  150-character files, and a first file whose context repeats a letter 39 015 times — at 39 000 it still fitted alone).
+  Lone-vault batches could be removed with the whole suite green (Codex's shape is now in the
+  test: 321 files of 1 200 with them, 149 without), and the 32-file cap on finishing a vault was
+  only caught by accident (200 files at 16 145). The default-budget "together" fixture let one
+  file fit alone (error now 39 050). The all-files stage is an optimisation the refill can
+  replace (declared so). A first-fit figure was off by one. His third review found three more:
+  a link path shared by many files could be charged once per file with the suite green (the
+  path now repeats a letter 500 times, and 23 of 24 files are shown when it is), the "finishes a
+  vault in one step" test reached its page through a lone-vault batch, never through the step
+  it names (a second growing vault now keeps the batches out: 1 755), and the overshoot-wording
+  test had room for both wordings (875 now). A fourth review, by Fable, found a fourth refill
+  test passing with the refill removed (the packer admitted both files at 1 400; now 860, the
+  first budget showing both), and a default-budget fixture the packer and the one-vault pages
+  both found (its second file's context now 39 150 characters, so only the one-vault pages find it).
+  Codex's fifth review found five more defects the suite let through, each now pinned. Trying
+  one-vault pages in registry order instead of cheapest first CAN cost a page (phase 3 had
+  judged it a cost in measurements only): with the other 259 files at 301 characters instead of
+  2 000, that order hits the measurement cap before the small last file and sends 49 818
+  characters over a 49 641 budget. The "no false hopeless" test no longer reached the scale where
+  the old lower bound fired (compact errors are smaller): 2 000 vaults now, not 1 100. Three
+  checks read a key instead of its value: `maxMatchesPerFile: 0` now compares every position
+  kept, the bound fan-out compares its link maps, and the empty-vault test reads the note's
+  count of cut vaults (it said 13 with the old check green).
+  Fable's sixth review found the same class wider: 27 value mutations passed the suite — the
+  `budget` field's numbers (`maxResponseChars`, `maxMatchesPerFile`, `matchPositionsOmitted`,
+  `filesNotShown`), the note's counts, the `truncated` block (`firstFileShown`, the two counts
+  swapped), the echoed `fileOffset`, the paging order by score and by name type, an uncut
+  answer sorted although it should keep the vault's own order, and a budget met exactly or
+  missed by one character.
+  Seven tests, drafted by Fable, now compare those values; the bound fan-out's two vaults get
+  two link ports (in these fixtures a link depends on its vault only through the port — and,
+  Codex adds, its cached open prefix — so links built with the wrong vault passed); `maxMatchesPerFile: 0` compares with a copy taken before the cut; a
+  non-list answer states that it shows no file. Fable also measured why some reds came and
+  went: the 2 000-vault test leaves ~3 200 loopback ports in TIME_WAIT for about two minutes,
+  and runs back to back then fail with `EADDRINUSE` or "the harness itself failed" — a red
+  that says nothing about the code (the likely cause of the intermittent red under "no
+  all-files stage" in earlier bench runs). The bench now treats such a red as inconclusive,
+  waits 130 s and runs again.
+  Codex's seventh review found a real defect (below, under Fixed) and more of the same class:
+  the fan-out's own continuation block (its offset, its options, its counts), a name-type
+  fixture whose object name sorted last without the rule (now the number 0, whose text sorts
+  first), an uncut `@bound` answer or an answer exactly at the budget that lost a result, an
+  echo of the query and context length the vault was never asked for, a refusal that a closed
+  vault could not show had contacted nothing, `maxMatchesPerFile: 0` read as unset by the tool,
+  a non-list answer claiming an omitted position, a note stating the size plus one, and the
+  overshoot cause measured on a bare page that still held its links (it blamed the envelope
+  for a page whose one file was the cause). Each is now a test, and each test was seen red
+  under its mutant.
+  Fable's eighth review confirmed that fix (red on the previous code, green now; no failure on
+  cycles, shared values, very deep values or a throwing getter; a few milliseconds more on
+  20 000 tied files) and found two more gaps of the same kinds: the stated size was not pinned
+  where its digit count changes (settling it in 3 passes instead of 5 said 1 000 for a
+  1 002-character page — a test now sweeps pages across 1 000 and 10 000 characters), and the
+  tie-break was pinned for strings only (numbers, booleans and key names are now tested too).
+  It also asked for tests of the fix's own branches, of the budget stated in a cut note, and of
+  a one-vault note that names no vault count. It measured socket reds outside the 2 000-vault
+  test as well (the 152-vault and 260-vault tests), when runs follow each other within seconds.
+  Codex's ninth review found that the round-7 fix had left a way back to the same defect (below,
+  under Fixed: the stack-overflow marker WAS reachable), a size measurement that could fail and
+  be sent as "Infinity characters" (also under Fixed), and three gaps: array order in the
+  tie-break, the links of an answer that fits exactly (the whole response is now compared), and
+  the order of the positions kept with `maxMatchesPerFile: 0` through the tool.
+  Fable's tenth review confirmed two minor defects, both reachable only from a vault
+  answering pathological JSON (below, under Fixed: the depth limit and the refusal's advice), and
+  found nothing else: 0 collisions in 6 000 random values with hostile keys, 0 defects in 2 100
+  single-vault and 480 multi-vault fuzzed scenarios (a fuzz that found 19 and 172 defects on two
+  deliberately broken copies). A control review by Codex of that fix (past the ten rounds, so
+  that a review would read the last repair) confirmed two important and three minor defects in
+  it, all fixed: a deep tie before the offset still blocked every page, the code did not survive
+  the MCP boundary, the advice was wrong for an answer that is not a list, the reported offset
+  was read again from the caller's object, and the depth limit's exact boundary was untested.
+  Four more control reviews, alternating Fable and Codex, each confirmed defects in the
+  previous repairs, all of them in one mechanism: a "barrier" that let a search page around
+  results too deep to order, stopping before them and refusing only the page that reached them.
+  Fable's second found that refusing as soon as a page could reach them made the files before
+  them unreachable and failed a whole search over several vaults; Codex's third, that an
+  unbudgeted page skipped the barrier and failed at the wire; Fable's fourth, that a vault whose
+  links failed broke the whole call and that a plain result tied with deep ones was never shown;
+  Codex's fifth (five findings) that a value 12 000 levels deep — shallow enough to order, too deep
+  to send — failed an unbudgeted page and, with an empty healthy vault, a whole search over
+  several vaults. Each repair opened a new case, so on 2026-12-03 Roland chose to drop the
+  barrier: a vault answer nested more than 512 levels deep (`MAX_RESULT_DEPTH`) is now refused
+  whole, before anything else reads it (below, under Fixed). The same fifth review found that two
+  results equal before sanitising but not after (the keys `ab` and `a\u0000b` become `ab` and
+  `ab~2` in the order they were written) were ordered by the vault, so one was sent twice: ties
+  are now broken on the text as sent. Its two other findings — a fitting page the budget search
+  missed, over several vaults and over one — are inside what the tool already documents: the
+  search for a page under the budget is a heuristic, and a page it sends over the budget says so.
+  A sixth control review, by Fable, of the simplification confirmed one blocking defect and two
+  minor, all fixed: the depth check pushed one entry per value, so a valid 76 MiB answer of 40
+  million numbers two levels deep exhausted the heap and aborted the router (it now holds one
+  frame per level, and walks a value shared by several parents again only when it meets it
+  deeper, which keeps shared values linear); ties were told apart as sent only, while the
+  positions kept and the links are read from the raw entry, so two entries equal once sanitised
+  (`matches` and `matches\u0000`) could be paged one twice (ties now compare the raw text
+  first, then the text as sent); and an unused parameter and an unused export were removed.
+  A seventh control review, by Codex, of those fixes confirmed seven findings, one blocking.
+  Blocking: two results written with the keys `matches` and `matches\u0000` in opposite orders
+  are equal raw and equal once sanitised, but the positions kept under `maxMatchesPerFile` are
+  read from the raw `matches` key, so the two differ once capped — and a vault that swapped
+  them between two pages sent one twice. Ties are now broken on the canonical text, then on the
+  result's JSON text as the vault wrote it, which separates every pair the text as sent did and
+  this one; the comparison as sent is gone. The depth check walked a value shared by several
+  parents once more each time it met it deeper (quadratic); it now remembers each value's height
+  and walks it once. A direct call of `pagingOrder` on a value too deep to write threw an
+  uncoded `RangeError`; it now refuses with `ERR_SEARCH_UNMEASURABLE`. In a search over several
+  vaults, the refused vault's entry carried the message without the code; it now carries
+  `code`. The error factory is no longer exported. Two findings changed no behaviour and are
+  now stated instead: the depth limit counts arrays and objects, so a number, string, boolean
+  or null under a level-511 parent is sent (it adds no nesting) while an array or object there
+  is refused; and the check lists an object's keys while that object is on the path, which is
+  memory in proportion to the object's own keys, not flat.
+  An eighth control review, by Fable, of those fixes confirmed three minor findings and no
+  blocking one. The depth check remembered every height in one `Map`, and a `Map` stops near
+  2^24 entries: a shallow answer of 17 million empty arrays, which the router writes fine, was
+  refused with an uncoded `RangeError` (the version before the seventh review's fixes did the
+  same on the same answer). The heights are now kept in several maps. The two other findings
+  were tests that let a defect through: no fixture had a vault down or two vaults under one
+  name, so putting the refusal's `code` on every failed entry, or keying it by vault name,
+  passed; and the tallest child of a shared value was always its only or its last one, so
+  taking a height from the last child read passed too. Three tests were added; the code those
+  two findings pointed at was correct and is unchanged. Measured on the repaired tree: the
+  17 million arrays are accepted by the check, alone and through the tool, over one vault and
+  over several.
+  A ninth control review, by Codex, of those fixes confirmed nine findings, one blocking.
+  Blocking: the tie-break on the JSON text as the vault wrote it told apart too much. A vault
+  that wrote one result's keys in another order on the next call, without changing a byte of
+  what is sent for it, moved it past its twin, and following `continueWith` sent one file twice
+  and skipped the other (the fixture needs keys holding a NUL character, which the Obsidian
+  REST API does not write). The tie-break had been the sanitised text (review 5), the raw then
+  the sanitised text (review 6), the raw then the written text (review 7); each had a
+  counter-example at the next review. It is now the raw canonical text, then the text the
+  result is SENT as — capped to its first positions, sanitised, written. Two results that text
+  tells apart differ for the client; two it leaves equal are the same bytes for the client, so
+  which one a page holds makes no difference. That order depends on `maxMatchesPerFile`, which
+  `continueWith` repeats. Important, in the eighth review's own repair: a height was looked up
+  in every map, which with maps of one entry — a test's setting — is quadratic. The chunk size
+  is now brought back between 1 and its default (2^23), where the lookup costs one probe per
+  2^23 values already walked. Three findings were tests that let a mutation through (a height
+  of zero read as absent; a vault's own `code` leaking onto its entry; a default chunk above a
+  Map's limit): two tests were extended, and the third is declared as surviving, since only an
+  answer of 2^24 values proves it — measured by hand in the eighth review. A chunk size above
+  a Map's limit, passed by a direct caller, is covered by the same clamp. Three findings
+  concern values no parsed JSON holds or a registry no code builds, and are written as known
+  limits where they sit, without a change: the same vault descriptor object listed twice, a
+  `score` or `filename` getter that throws, and two results holding a BigInt.
+  Roland decided on 2026-12-05 that the control review after this one is the last, whatever
+  its verdict.
+  That tenth and last control review, by Fable, confirmed four findings, one blocking — in the
+  ninth review's repair. The text a result is sent as was compared as BYTES, and a key the
+  vault moves changes them without changing the value (`memo` written first): the same file
+  sent twice, with a more likely trigger than the one just closed. Ties are now told apart on
+  the VALUE sent — the capped, sanitised result as a canonical text, keys sorted — and its
+  bytes only settle two results sent as one value. The reviewer had probed that order on a
+  private copy; on this tree his own generators measured 0 change of order over 37 775
+  rewrites that keep the values and over the reshuffles of 12 000 lists (3 000 seeds), and through
+  the tool 0 file out of place over 1 000 runs, 3 759 pages and 16 916 files, the vault
+  reordering files, rewriting keys, or both between calls. This last repair was NOT reviewed
+  in turn: the loop stops here by decision. Its second finding was a test: the capped twins
+  were paged forward then backward only, where an offset call that ordered without the cap
+  passed by luck; the test now runs the four polarities. Two findings are stated, without a
+  change: on a last page that fits whole and is sent without the cap, two results the capped
+  order leaves equal can differ below the cap (33 such pages in those 1 000 runs; each is the
+  page a vault that never reordered would have sent); and a call with an offset orders its
+  answer twice, so the value sent is computed at most twice per result, for tied results only.
+  The loop resumed on 2026-12-16 under the standing goal (a review without findings). An
+  eleventh control review, by Codex on that repair, confirmed four findings, one blocking, and
+  they had one cause: the sanitiser named two keys that become one (`a` and `a\u0000`) by the
+  order they were written in, so one value with its keys in two orders was sent as two. A vault
+  that rewrote `a`, `a\u0000` and `a\u0001` between two pages had one file sent twice and the
+  other never; two results differing only below the cap were left in the vault's order on an
+  uncapped last page; and the tie-break on the value sent, the fifth such second tie-break,
+  could itself throw an uncoded error. The fix is in the sanitiser, for every tool: a key it
+  leaves unchanged keeps its name, and the keys it changes are named in the order of their raw
+  text, so what a key becomes depends only on the keys present. Two results with one canonical
+  text are then one value for the client, capped or not, and the tie-break is that text alone
+  — the second tie-break and its error handling are gone. A BigInt is written with its digits
+  in the canonical text. Five mutations on private copies behaved as declared (the old
+  sanitiser restored turns seven tests red); the 186-mutation bench was not run again, and many
+  of its targets (the second tie-break) no longer exist.
+  Figures in test comments were measured on this tree, by this work or by the reviewer named
+  beside a figure that is his.
+  The bench now holds 186 mutations, every file restored and checked by hash: the eighth
+  review added seven, among them the four it had seen survive, and the ninth eight, two of
+  them declared to survive (above). After the eighth review's fixes the 23 that
+  touch the depth check, the tie-break and the per-vault code were run, not the whole bench:
+  22 behaved as declared and one survived — a height looked up in the latest map only passed,
+  because the fixture always met the shared value right after remembering it. The fixture was
+  reordered and that mutation, run again with four of its neighbours, went red as declared.
+  The figures that follow are those of the pass over 171, before that review. Before the
+  seventh review's fixes it held 166, and two of them showed a test that failed too slowly to
+  be read: one compared large arrays with `deepEqual`, which spent a minute writing its diff,
+  and the other ran an endless walk in the test's own process, so the whole file hung instead
+  of the test failing by name. Both tests now fail fast (a comparison of the JSON text; a child
+  process with a deadline). On the tree with the seventh review's fixes, one pass over the 171
+  measured 165 as declared. Four of the other six break the canonical text: the unit test
+  declared for them went red, but the second test declared, a paging test, no longer did,
+  because the tie-break on the text as written now pages those pairs correctly; their
+  declaration names the unit test alone. The last two failed the test file as a whole without
+  naming a test, after bursts of socket errors late in the pass. The six were run again, one at
+  a time: all six behaved as declared. During those reruns the unmutated tree failed the test
+  file as a whole once in six baselines, without naming a test, and passed the five others; the
+  cause was not found. As a precaution the one test that overflows the stack on purpose now
+  does so in a child process, and its mutation was run again as declared.
+  Each mutation names the tests it must turn red; twenty-three are declared to survive —
+  optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
+  measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
+  pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
+  answer sent without its links). Going back to the indented layout turns `wrapResult`'s
+  whole-text test and 19 of the 111 budget tests red.
+
+### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
+
+- **Paging no longer shows one result twice and loses the other.** The paging order breaks ties
+  between results of the same score and name by a canonical text of each result
+  (`canonicalText`, `src/helpers/search-budget.mjs`). That text stopped at 64 levels of nesting
+  and wrote everything deeper as one marker, so two results that differed only below that depth
+  got the same text — and a vault that returned them in another order on the next call made the
+  next page repeat one and never show the other (Codex, phase-1 review 7: 70 nested objects,
+  `A` then `A`; reproduced on `main`, so the defect predates this branch). A first repair removed
+  the cap but kept a recursive walk, whose stack-overflow fallback — one marker for the whole
+  value — confused two results again, reachably: a position 12 000 levels deep is left out of
+  the page by `maxMatchesPerFile: 1` but still entered the tie-break (Codex, phase-1 review 9:
+  `A` then `A` where `main` sent `A` then `B`). The walk is now iterative, on its own stack, so
+  any depth the memory holds is written in full; a cycle (possible only from a caller that does
+  not parse JSON) is cut where it closes and says how many levels up it points, so two different
+  cycles get two texts; a getter that throws makes the text `~unreadable`. Its memory grows with
+  depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
+  26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
+  levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
+  see the next item. Ties are compared on each result's canonical text, then on the value it is
+  sent as, capped and sanitised, keys sorted — so two results the client receives differently are never
+  left in the vault's order, and two it receives alike never trade places because the vault
+  wrote their keys in another order (Codex and Fable, phase-1 control reviews 5, 6, 7, 9 and 10). Tests pin each case, through the tool where it is reachable.
+- **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
+  page serialises it, and a page nested deeper than the stack allows failed and counted as
+  infinitely large: its note said "This response is Infinity characters, OVER the budget" while
+  the wrapper sent it whole (Codex, phase-1 review 9; the fallback predates this branch), and
+  without a budget such a page failed at the wire (Fable, phase-1 review 10; Codex, phase-1
+  control review 5: 12 000 levels). A vault answer — a list of files or any other value — nested
+  more than 512 levels deep (`MAX_RESULT_DEPTH`, far beyond any search result and far below
+  where serialising gives up) is now refused with the code `ERR_SEARCH_UNMEASURABLE`, before
+  anything reads it: links, paging, budget. The limit counts arrays and objects: a number,
+  string, boolean or null adds no level. In a search over several vaults the refusal is that
+  vault's error, with its `code` on that vault's entry, and the other vaults keep their files.
+  The check is iterative and stops at the limit, so it cannot overflow itself; it holds one
+  frame per level and, while an object is on the path, that object's list of keys; it walks
+  each array or object once, remembering its height, so a value shared by several parents
+  costs its size; a cycle is refused the same way.
+- **Search refusals keep their code through the MCP boundary.** The dispatcher turned a thrown
+  error into text and `_meta` with `kind: unknown`, so a client never saw
+  `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT` (Codex, phase-1 control review). An
+  `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`; `ERR_SEARCH_UNMEASURABLE` is
+  classified `validation`, not retryable. Tested through the real router.
+
 ### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
 
 v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
