@@ -221,10 +221,19 @@ URI is dispatched the same way (read in the code; the closed-Obsidian case was n
   `open: true` forced in the panel (1), no automatic look (1), no time limit (1), the form kept
   while waiting, the failure sent to the red line (1), the validation sent to the top (1), no
   value written into the languages field (1) — all killed as declared.
-- **Not done here.** `confirm_workspace_binding` also launches a closed local vault without
-  asking the registry (`src/tools/workspace-binding.mjs`): the same box can appear there for a
-  registered vault Obsidian has never opened. Nothing was looked at on screen: the installed
-  plugin serves from its cache until the next release.
+- **The same guard in `confirm_workspace_binding`.** Binding a workspace opens a bound local
+  vault on whose port nothing answers, and it sent `obsidian://open?vault=…` without asking
+  Obsidian's list either — the same box, for a registered vault Obsidian had never opened. The
+  list is now asked before the launch: an established absence is listed in `opened[]` with
+  reason `not-in-obsidian` and the folder's `path`, the message names the folder and the one
+  gesture left ("Open folder as vault"), and nothing is dispatched. A list that cannot be read,
+  or a reader that throws, proves nothing and still launches. The binding is recorded in every
+  case. The list is only asked for a vault that would otherwise be launched. Five tests in
+  `tests/workspace-binding-tool.test.mjs`, one of them through the tool's own default reader
+  against a list in a temporary home; seven mutations of the rule, all killed.
+- **Not done here.** The proposal's `willOpen` still means "a window can be opened for this
+  kind of vault", not "it will be": it knows neither the ping nor Obsidian's list. Nothing was
+  looked at on screen: the installed plugin serves from its cache until the next release.
 
 ## [0.129.1] — 2026-12-16 — the vault panel's ↻ brings back a router whose server failed to start; the open-all is a button
 
