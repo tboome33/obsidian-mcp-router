@@ -312,7 +312,8 @@ describe('the MCP handler', () => {
 
   test('src/index.mjs builds list_vaults from makeListVaultsHandler', () => {
     const src = fs.readFileSync(path.join(HERE, '..', 'src', 'index.mjs'), 'utf8');
-    assert.match(src, /\n {2}list_vaults: makeListVaultsHandler\(\(\) => sharedVaultConfig\(\)\),\n/);
+    // A Windows checkout may carry CRLF line endings.
+    assert.match(src, /\n {2}list_vaults: makeListVaultsHandler\(\(\) => sharedVaultConfig\(\)\),\r?\n/);
   });
 
   test('a refused call reads neither the shared config nor the registry', async () => {
