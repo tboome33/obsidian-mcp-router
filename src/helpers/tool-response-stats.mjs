@@ -95,8 +95,10 @@ export function resultText(content) {
  * Measures one response text. `compactBytes` is what the same JSON would weigh
  * serialised without indentation — the Phase 1 question — and is null when the
  * text is not a JSON object or array, because then there is nothing to compact.
- * `pretty` says whether the text is exactly the router's 2-space rendering of
- * its own value, which is how the router serialises today.
+ * `pretty` says whether the text is exactly the 2-space rendering of its own
+ * value — how the router serialised until RTK phase 1. Responses sent since
+ * then are compact, so in a transcript the share of `pretty` responses tells
+ * the two eras apart, and `compactBytes` equals `bytes` for the new ones.
  *
  * @param {string} text
  * @returns {{ bytes: number, compactBytes: number | null, pretty: boolean }}

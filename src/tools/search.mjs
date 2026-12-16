@@ -6,7 +6,7 @@ import {
 } from '../helpers/search-scope.mjs';
 import {
   searchBudgetRefusal, resolveBudgetOptions, cutToBudget, describeBudget, isBudgetable, assemblePage, cappedFile,
-  pagingOrder,
+  pagingOrder, refuseTooDeep,
 } from '../helpers/search-budget.mjs';
 
 /** The properties of `search`'s input schema (`additionalProperties: false`). */
@@ -140,32 +140,34 @@ function keepLinksFor(entry) {
   return Object.keys(kept).length ? { ...rest, clickToOpenLinks: kept } : rest;
 }
 
-/** Lines of `text` (1 + its newlines). */
-function lineCount(text) {
-  let n = 1;
-  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) n += 1;
-  return n;
+/**
+ * The EXACT room a value takes on the wire inside the response: its own
+ * sanitised text (sanitising acts string by string, so a part's text is the
+ * whole's), plus the comma that separates it from the next element. An upper
+ * bound by one character (the last element has no comma). The wire is compact
+ * JSON since RTK phase 1, so a part's room no longer depends on its depth.
+ * `wireTextOf` sends a top-level string as is; inside a response a string is
+ * quoted and escaped, so a string part is measured as JSON (Codex, phase-1
+ * review: `partCost("x")` said 2 where `[1]` → `[1,"x"]` grows by 4).
+ */
+function partCost(value) {
+  let text;
+  try { text = wireTextOf(value) ?? ''; } catch { return Infinity; }
+  if (typeof value === 'string') text = JSON.stringify(text);
+  return text.length + 1;
 }
 
 /**
- * The EXACT room a value takes on the wire when pretty-printed `indent`
- * spaces deep inside the response: its own sanitised text (sanitising acts
- * string by string, so a part's text is the whole's), plus the indentation
- * every line gets at that depth, plus the separator. An upper bound by a
- * couple of characters (the last element has no comma).
+ * The room one `"path":"url"` pair of a link map takes. Exact for ordinary
+ * paths; not when two paths sanitise to the same spelling, which the response
+ * tells apart with a suffix (`~2`) this estimate does not count (Codex,
+ * phase-1 review). An estimate either way: every page is measured.
  */
-function partCost(value, indent) {
-  let text;
-  try { text = wireTextOf(value) ?? ''; } catch { return Infinity; }
-  return text.length + lineCount(text) * indent + 2;
-}
-
-/** The room one `"path": "url"` line of a link map takes, `indent` spaces deep. */
-function linkCost(path, url, indent) {
+function linkCost(path, url) {
   let text;
   try { text = wireTextOf(Object.fromEntries([[path, url]])) ?? ''; } catch { return Infinity; }
-  // '{\n  "path": "url"\n}' → the pair line, re-indented, plus ",\n".
-  return text.length - 4 - 2 + indent + 2;
+  // '{"path":"url"}' → the pair without its braces, plus ",".
+  return text.length - 2 + 1;
 }
 
 /** Room left for the files: the cut answer's own lines need a little more. */
@@ -198,7 +200,7 @@ const MAX_MEASURES = 150;
  *   3. Otherwise files are PACKED rank by rank across the vaults, a vault that
  *      meets a file too large for the room left being suspended while the
  *      others go on (Codex, review 3). Each file's cost is an ESTIMATE of what
- *      it adds — its own wire size at its depth, a link shared by several files
+ *      it adds — its own wire size, a link shared by several files
  *      counted once per vault (the link map's own braces, added by the first
  *      link, are not: review 8) —
  *      and the LAST file of a vault is credited with the `truncated` block its
@@ -232,20 +234,6 @@ const MAX_MEASURES = 150;
  */
 function budgeted(page, opts, build, continueFor, multiVault) {
   const max = opts.maxResponseChars;
-  const whole = build(page, null);
-  if (max === 0 || wireLength(whole) <= max) return whole;
-  // A cut answer is paged in the router's own total order, so that a next
-  // page's `fileOffset` names the same files whatever order the vault returns
-  // its ties in (Codex, review 6). Idempotent on a page already in it.
-  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
-
-  const mmpf = opts.maxMatchesPerFile;
-  const fileIndent = multiVault ? 8 : 4;
-  const linkIndent = multiVault ? 8 : 4;
-  const propIndent = multiVault ? 6 : 2;
-  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
-  const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
-
   // Built once per (vault, count): every measured page rebuilds every cut
   // vault's block, and naming a vault checks the registry (review 7: 260
   // vaults took 1.2 s).
@@ -267,6 +255,16 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     truncatedCache.set(key, block);
     return block;
   };
+  const whole = build(page, null);
+  if (max === 0 || wireLength(whole) <= max) return whole;
+  // A cut answer is paged in the router's own total order, so that a next
+  // page's `fileOffset` names the same files whatever order the vault returns
+  // its ties in (Codex, review 6). Idempotent on a page already in it.
+  const mmpf = opts.maxMatchesPerFile;
+  page = page.map((e) => (isBudgetable(e) ? { ...e, matches: pagingOrder(e.matches) } : e));
+
+  const fullCounts = page.map((e) => (isBudgetable(e) ? e.matches.length : 0));
+  const vaultIdx = page.map((e, i) => i).filter((i) => fullCounts[i] > 0);
 
   /** The entries of the page showing `shown[i]` files of each vault (see `entryAt` for one vault). */
   const entriesFor = (shown) => {
@@ -321,16 +319,16 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     return m;
   };
 
-  // Each file's exact cost at its depth, computed once and in rank order per
+  // Each file's exact cost on the wire, computed once and in rank order per
   // vault — which is what lets a shared link path be counted once.
   const costCache = new Map();
   const linkSeen = page.map(() => new Set());
   const refundCache = new Map();
-  /** What admitting a vault's LAST file saves: its `truncated` block (a lower bound). */
+  /** What admitting a vault's LAST file saves: its `,"truncated":{…}` property. */
   const refund = (i) => {
     if (!refundCache.has(i)) {
       const block = truncatedFor(i, Math.max(0, fullCounts[i] - 1));
-      refundCache.set(i, Math.max(0, partCost(block, propIndent) - propIndent + '"truncated": '.length - 2));
+      refundCache.set(i, Math.max(0, partCost(block) + '"truncated":'.length));
     }
     return refundCache.get(i);
   };
@@ -338,13 +336,13 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     const key = `${i}:${k}`;
     let c = costCache.get(key);
     if (c === undefined) {
-      c = partCost(file, fileIndent);
+      c = partCost(file);
       const links = page[i].clickToOpenLinks;
       if (links && typeof links === 'object') {
         for (const p of vaultPathsIn(file)) {
           if (!Object.hasOwn(links, p) || linkSeen[i].has(p)) continue;
           linkSeen[i].add(p);
-          c += linkCost(p, links[p], linkIndent);
+          c += linkCost(p, links[p]);
         }
       }
       if (k === fullCounts[i] - 1) c -= refund(i);
@@ -360,12 +358,11 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   };
   /**
    * How many characters showing ALL of vault i's files adds to a page that
-   * shows none of them — exact for the entry (its text at its depth, links
+   * shows none of them — exact for the entry (its text, links
    * and separators included); negative when finishing the vault saves room.
    */
   const entryGrowth = (i) => {
-    const indent = multiVault ? 4 : 0;
-    return partCost(entryAt(i, fullCounts[i]), indent) - partCost(entryAt(i, 0), indent);
+    return partCost(entryAt(i, fullCounts[i])) - partCost(entryAt(i, 0));
   };
   /**
    * The estimated cost of showing vault i's files from rank `from` to its end,
@@ -470,7 +467,7 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   if (!r) {
     // 5b — pages that show ONE vault: its first file alone, or the whole
     // vault. Ranked by their EXACT size relative to one another: the vault's
-    // entry serialised at its depth (links and separators included), plus
+    // entry serialised (links and separators included), plus
     // the `budget` field those counts produce (review 8: ranked by the file
     // alone, 151 files that each added the "positions left out" sentence
     // went before the one that did not, and the cap stopped the search; and
@@ -478,10 +475,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
     // The cheapest is always measured; the rest are measured cheapest first
     // while their size — the first measurement plus their difference to it —
     // can still fit.
-    const entryIndent = multiVault ? 4 : 0;
     const emptyEntry = new Map();
     const emptyCost = (i) => {
-      if (!emptyEntry.has(i)) emptyEntry.set(i, partCost(entryAt(i, 0), entryIndent));
+      if (!emptyEntry.has(i)) emptyEntry.set(i, partCost(entryAt(i, 0)));
       return emptyEntry.get(i);
     };
     const stuck = (i) => truncatedFor(i, 0).continueWith === null;
@@ -510,9 +506,9 @@ function budgeted(page, opts, build, continueFor, multiVault) {
         if (!budgetCost.has(bkey)) {
           budgetCost.set(bkey, partCost(describeBudget({
             maxResponseChars: max, maxMatchesPerFile: mmpf, counts, responseChars: max, multiVault, stuckVaults,
-          }), 2));
+          })));
         }
-        const key = partCost(entryAt(i, n), entryIndent) - emptyCost(i) + budgetCost.get(bkey);
+        const key = partCost(entryAt(i, n)) - emptyCost(i) + budgetCost.get(bkey);
         candidates.push({ i, n, key });
       }
     }
@@ -608,6 +604,15 @@ function budgeted(page, opts, build, continueFor, multiVault) {
   return r.response;
 }
 
+/**
+ * The tool. Every answer it pages or sends has first passed `refuseTooDeep`:
+ * a vault answer nested deeper than `MAX_RESULT_DEPTH` is refused with the
+ * code `ERR_SEARCH_UNMEASURABLE` (in a search over several vaults, as that
+ * vault's error), so every page it measures serialises — the stated
+ * `responseChars` is always the length sent. This replaced, on 2026-12-03,
+ * a refusal after measuring and a "barrier" that paged around deep values:
+ * phase-1 control reviews 1 to 5 kept finding edge cases in both.
+ */
 export async function search(registry, args = {}) {
   // Checked again here, on the arguments as given, for direct callers; the
   // dispatcher already asked before anything contacted a vault.
@@ -639,10 +644,22 @@ export async function search(registry, args = {}) {
     // `fanOut` names each entry after its CANDIDATE (never after the payload)
     // and derives the failures from the settled operation. The links are
     // built here, protected per vault, exactly as before the budget.
-    const { perVault: raw, failures } = await fanOut(plan.candidates, async (v) => {
+    // An answer too deep to send is refused here, inside the vault's own call:
+    // that vault becomes an error entry and the others keep their files.
+    // `fanOut` keeps a rejection's message only, so the code of that refusal
+    // is noted here and put back on the vault's entry: a client reads WHY
+    // this vault has no files the same way as on a one-vault call (Codex,
+    // phase-1 control review 7). Keyed by the candidate itself, never by its
+    // name: two vaults may share a name. (The same descriptor OBJECT listed
+    // twice would share the code — no registry builds that; Codex, control
+    // review 9.)
+    const refusedWith = new Map();
+    const { perVault: settled, failures } = await fanOut(plan.candidates, async (v) => {
       const matches = await searchSimple(v, query, contextLength);
+      try { refuseTooDeep(matches); } catch (e) { refusedWith.set(v, e.code); throw e; }
       return { matches, ...collectClickToOpenLinks(v, matches) };
     }, plainSearchFailureOf, { report: plan.scope === 'bound' || plan.boundNames.length > 0 });
+    const raw = settled.map((e, i) => (refusedWith.has(plan.candidates[i]) ? { ...e, code: refusedWith.get(plan.candidates[i]) } : e));
 
     // A vault is named in the next call only if that name, as the client
     // receives it, reaches THIS candidate.
@@ -666,6 +683,7 @@ export async function search(registry, args = {}) {
 
   const vault = registry.resolveVault(name);
   const all = await searchSimple(vault, query, contextLength);
+  refuseTooDeep(all);
   if (!Array.isArray(all)) {
     // Not a list of matches: returned as it always was — and, when it is over
     // the budget, it says so rather than going out silently (Codex, review 3).
