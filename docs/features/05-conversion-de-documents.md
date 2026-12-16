@@ -92,8 +92,8 @@ Le résumé des prérequis et des points de réglage de toute la famille :
   l'auto-updater ne relance pas l'installation non plus. C'est une décision
   écrite — le router n'impose une installation Python à personne. L'étape est
   explicite : `npm run install-markitdown` / `npm run install-docling`.
-- Savoir où on en est **sans attendre le premier échec** : la réponse de
-  `list_vaults` porte un champ `conversionToolbox` (`available`, `via`, `path`,
+- Savoir où on en est **sans attendre le premier échec** : la réponse complète de
+  `list_vaults` (`detail: "full"`) porte un champ `conversionToolbox` (`available`, `via`, `path`,
   `verified`, `optedOut`, `toolsAffected`, `toolsDegraded`, `hint`), que la skill
   `meta-status` affiche en une ligne. `verified: false` signale une réponse prise
   **sur parole** et non mesurée — un nom de commande nu que `execFile` résout via le

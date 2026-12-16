@@ -31,7 +31,7 @@ import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.
 import { isVaultReachable, isPausedSecondary } from '../helpers/vault-reach.mjs';
 import { sharingRequirement } from '../helpers/vault-sharing.mjs';
 import { HINT_STATUS, bindingOnFileOf } from '../helpers/workspace-bindings.mjs';
-import { classifyVaultReachability } from '../helpers/vault-reachability.mjs';
+import { classifyVaultReachability, REACHABILITY } from '../helpers/vault-reachability.mjs';
 import { portEntryOf } from '../helpers/port-registry.mjs';
 import { viewAgentStatus, probeViewAgentHealth, VIEW_AGENT_SETUP } from '../helpers/view-link.mjs';
 import { resolveInsecurePort } from '../helpers/click-to-open.mjs';
@@ -197,7 +197,134 @@ function activityInScope(registry, reached) {
   return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name)));
 }
 
-export async function listVaults(registry, sharedConfig = null) {
+// HOW MUCH OF THE ANSWER (RTK borrowings, item 2.5). Measured on the
+// transcripts of this machine (54 calls since 2026-11-16), the full answer had a
+// median of 20,764 bytes, two thirds of them read by the vault panel and the
+// diagnostic skills only: per-vault descriptions and read links, the sidecar
+// activity, the toolbox and view-agent reports, the build and hook heartbeats,
+// a reachability diagnosis repeated for every healthy vault, and one sentence
+// repeated for every vault awaiting declaration. Every session pays for them at
+// its first call. So the default is a SUMMARY that keeps everything a session
+// acts on, and `detail: "full"` returns the answer as it was. Nothing is cut in
+// silence: the summary names what it left out and how to get it (`omitted`).
+export const LIST_VAULTS_DETAILS = Object.freeze(['summary', 'full']);
+
+// Top-level fields only the full answer carries, in the order they appear there.
+export const SUMMARY_OMITTED_FIELDS = Object.freeze([
+  'conversionToolbox', 'viewAgent', 'vaultActivity', 'portDiagnostics', 'routerBuild', 'sessionHooks',
+]);
+
+// Per-vault fields only the full answer carries. `reachability` is the one
+// conditional omission: the summary keeps it for any vault that is NOT healthy,
+// because there it is the explanation of the problem.
+export const SUMMARY_OMITTED_VAULT_FIELDS = Object.freeze(['description', 'readLink']);
+
+// The one sentence every vault awaiting declaration carried, word for word.
+export const AWAITING_DECLARATION_REASON = 'not reachable from this workspace (vaultReach: "declared" — bind this '
+  + 'workspace to it, or add it to `openVaults`)';
+
+/**
+ * Validates `list_vaults`'s arguments: none, or `{ detail }` with one of
+ * LIST_VAULTS_DETAILS. Anything else is refused before any vault is pinged, so
+ * a misspelt argument cannot silently return the summary to a caller that
+ * asked for more.
+ *
+ * @param {unknown} args
+ * @returns {'summary' | 'full'}
+ */
+export function listVaultsDetail(args) {
+  // No argument at all (the dispatcher turns an absent `arguments` into {}).
+  // `null` is a value, not an absence, and is refused below like any non-object.
+  if (args === undefined) return 'summary';
+  // A plain object only: a Map, a Date or an object that INHERITS `detail` would
+  // otherwise read as {} and quietly get the summary (review of 616d02c).
+  const proto = args !== null && typeof args === 'object' && !Array.isArray(args)
+    ? Object.getPrototypeOf(args)
+    : undefined;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error('list_vaults: arguments must be a plain object, e.g. {} or { "detail": "full" }');
+  }
+  const extra = Reflect.ownKeys(args).filter((k) => k !== 'detail');
+  if (extra.length > 0) {
+    throw new Error(
+      `list_vaults: unknown argument ${extra.map((k) => JSON.stringify(String(k))).join(', ')} — `
+      + 'the only argument is "detail" ("summary" or "full")',
+    );
+  }
+  if (!Object.prototype.hasOwnProperty.call(args, 'detail')) return 'summary';
+  // Read once: a getter could answer differently on a second read. An explicit
+  // `detail: undefined` is refused like any other value outside the two.
+  const value = args.detail;
+  if (!LIST_VAULTS_DETAILS.includes(value)) {
+    throw new Error(
+      `list_vaults: \`detail\` must be one of ${LIST_VAULTS_DETAILS.map((m) => `"${m}"`).join(', ')} `
+      + `(got ${JSON.stringify(value) ?? String(value)})`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The summary view of a full `list_vaults` answer. Pure: it reads `full` and
+ * returns a new object, so the full answer stays the one source of every value.
+ *
+ * @param {object} full the object `listVaults(..., { detail: 'full' })` returns
+ * @returns {object}
+ */
+export function summarizeListVaults(full) {
+  const out = {};
+  for (const [key, value] of Object.entries(full)) {
+    if (SUMMARY_OMITTED_FIELDS.includes(key)) continue;
+    out[key] = value;
+  }
+  out.detail = 'summary';
+  out.vaults = (full.vaults || []).map((v) => {
+    const slim = {};
+    for (const [key, value] of Object.entries(v)) {
+      if (SUMMARY_OMITTED_VAULT_FIELDS.includes(key)) continue;
+      if (key === 'reachability' && value?.status === REACHABILITY.HEALTHY) continue;
+      slim[key] = value;
+    }
+    return slim;
+  });
+  let awaiting = 0;
+  out.disabled = (full.disabled || []).map((d) => {
+    if (d.awaitingDeclaration === true && d.reason === AWAITING_DECLARATION_REASON) {
+      awaiting += 1;
+      const { reason, ...rest } = d;
+      return rest;
+    }
+    return d;
+  });
+  out.omitted = {
+    fields: [...SUMMARY_OMITTED_FIELDS],
+    vaultFields: [...SUMMARY_OMITTED_VAULT_FIELDS, 'reachability (only when its status is "healthy")'],
+    // Said once instead of once per vault: every disabled[] entry with
+    // awaitingDeclaration true and no `reason` carries exactly this one.
+    awaitingDeclarationReason: awaiting > 0 ? AWAITING_DECLARATION_REASON : null,
+    howToGetAll: 'call list_vaults({ "detail": "full" })',
+  };
+  return out;
+}
+
+/**
+ * The MCP handler. The arguments are checked FIRST, once: a refused call reads
+ * neither the shared config nor the registry, and what was checked is what is
+ * passed on (`{ detail }`), so an argument object cannot answer differently on
+ * a second read (review rounds 1 and 2 of 616d02c).
+ *
+ * @param {() => object | null} readSharedConfig the config AS IT IS ON DISK
+ */
+export function makeListVaultsHandler(readSharedConfig) {
+  return async (registry, args) => {
+    const detail = listVaultsDetail(args);
+    return listVaults(registry, readSharedConfig(), { detail });
+  };
+}
+
+export async function listVaults(registry, sharedConfig = null, args = undefined) {
+  const detail = listVaultsDetail(args);
+  const full = detail === 'full';
   // Reachability (decision portee-et-mode-ecriture-des-vaults §1, trap 4 of
   // the page: "list_vaults must keep SHOWING what's unreachable, never hide
   // it"). Computed LIVE against `registry.workspaceBinding` for the same
@@ -215,10 +342,14 @@ export async function listVaults(registry, sharedConfig = null) {
   // probeViewAgentHealth.
   // Only when a remote vault is pinged: a router with local vaults alone has nothing to ask
   // the agent about, and a black-holed agent would cost every session start its 2 s (review).
-  const agent = viewAgentStatus(process.env);
-  const healthPromise = reachable.some((v) => v.type === 'remote')
-    ? probeViewAgentHealth({ env: process.env })
-    : Promise.resolve({ status: agent.configured ? 'not-probed' : 'not-configured', vaults: null });
+  // The summary carries neither readLink nor viewAgent, so it neither reads the agent's
+  // configuration (its token file included) nor waits on the probe.
+  const agent = full ? viewAgentStatus(process.env) : null;
+  const healthPromise = !full
+    ? Promise.resolve(null)
+    : reachable.some((v) => v.type === 'remote')
+      ? probeViewAgentHealth({ env: process.env })
+      : Promise.resolve({ status: agent.configured ? 'not-probed' : 'not-configured', vaults: null });
 
   const pinged = await Promise.all(
     reachable.map(async (v) => {
@@ -239,7 +370,8 @@ export async function listVaults(registry, sharedConfig = null) {
         type: v.type,
         baseUrl: v.baseUrl,
         path: v.path,
-        description: v.description,
+        // Full only: the summary leaves it out, so it does not even read it.
+        description: full ? v.description : undefined,
         isDefault: v.name === registry.defaultVault,
         online: ping.online,
         // WHY it is up or down, which `online` alone cannot say. The one that
@@ -292,7 +424,9 @@ export async function listVaults(registry, sharedConfig = null) {
     }),
   );
   const health = await healthPromise;
-  const results = pinged.map((r, i) => ({ ...r, readLink: readLinkFor(reachable[i], agent, health) }));
+  const results = full
+    ? pinged.map((r, i) => ({ ...r, readLink: readLinkFor(reachable[i], agent, health) }))
+    : pinged;
 
   // Disabled vaults from the registry's skipped[] list, PLUS any vault this
   // workspace cannot currently reach (not pinged, same reasoning as a
@@ -377,8 +511,7 @@ export async function listVaults(registry, sharedConfig = null) {
       : {
         name: v.name,
         type: v.type,
-        reason: 'not reachable from this workspace (vaultReach: "declared" — bind this workspace '
-          + 'to it, or add it to `openVaults`)',
+        reason: AWAITING_DECLARATION_REASON,
         awaitingDeclaration: true,
       })),
   ];
@@ -403,10 +536,10 @@ export async function listVaults(registry, sharedConfig = null) {
   // be a real cost paid by everyone to inform the few. `probeConversionToolbox`
   // never throws — a readiness check that could break discovery would be a far
   // worse trade than not knowing.
-  const conversionToolbox = probeConversionToolbox({
-    projectRoot: PROJECT_ROOT,
-    env: process.env,
-  });
+  // Full answer only (item 2.5): the summary does not carry it.
+  const conversionToolbox = full
+    ? probeConversionToolbox({ projectRoot: PROJECT_ROOT, env: process.env })
+    : undefined;
 
   // WHERE each session setting came from (v0.88.0) — the "provenance" lot of
   // the accepted decision `liaison-workspace-vault-hors-depot`. A workspace is
@@ -573,7 +706,9 @@ export async function listVaults(registry, sharedConfig = null) {
     } : null;
   };
 
-  return ({
+  const answer = ({
+    // Which view this is: "full" here, "summary" once summarizeListVaults ran.
+    detail: 'full',
     // NULL, not absent, when nothing chose: an unbound session has no default
     // vault (v0.126.0) and every call there names its vault.
     defaultVault: registry.defaultVault ?? null,
@@ -663,7 +798,7 @@ export async function listVaults(registry, sharedConfig = null) {
     // Whether this router instance can hand out READ LINKS for remote vaults (2026-10-11):
     // the view agent's configuration (url as an origin, token by its SOURCE only), its
     // /health, and a hint saying where to configure it when remote vaults exist without one.
-    viewAgent: viewAgentReport(agent, health, results),
+    viewAgent: full ? viewAgentReport(agent, health, results) : undefined,
     configPath: registry.configPath,
     // When each vault was last written THROUGH THIS ROUTER, and the last
     // files it created or changed there (newest first, at most five), from
@@ -671,7 +806,7 @@ export async function listVaults(registry, sharedConfig = null) {
     // made in Obsidian itself never reaches it. The sidecar is shared by every
     // session of the machine: only the vaults this session reaches, or binds
     // (a paused secondary included), are handed out.
-    vaultActivity: activityInScope(registry, results),
+    vaultActivity: full ? activityInScope(registry, results) : undefined,
     vaults: results,
     disabled,
     // Port collisions + registry drift detected when the config was loaded
@@ -687,7 +822,7 @@ export async function listVaults(registry, sharedConfig = null) {
     // for CLOSED vaults too — which is exactly when they are most useful.
     // Refreshing the router's record is a separate explicit act; nothing here
     // has written anything. Always an array.
-    portDiagnostics: registry.portDiagnostics || [],
+    portDiagnostics: full ? registry.portDiagnostics || [] : undefined,
     // Lock state — null when the router is in normal multi-vault mode,
     // a vault name when the router is restricted to a single vault for
     // the current session. See `lock_vault` / `unlock_vaults` tools.
@@ -709,12 +844,13 @@ export async function listVaults(registry, sharedConfig = null) {
     // WHICH CODE is answering (helpers/build-identity.mjs). "0.95.0" named 64
     // commits on 2026-09-26; the fingerprint names one tree, and
     // scripts/identify-build.mjs turns it into a commit.
-    routerBuild: safeBuild(),
+    routerBuild: full ? safeBuild() : undefined,
     // Whether this session's plugin hooks RAN (helpers/hooks-heartbeat.mjs).
     // A session without them has no hot.md, no decisions recall, no briefing —
     // and before this field, nothing told it so.
-    sessionHooks: safeHooksStatus(registry.configPath),
+    sessionHooks: full ? safeHooksStatus(registry.configPath) : undefined,
   });
+  return full ? answer : summarizeListVaults(answer);
 }
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

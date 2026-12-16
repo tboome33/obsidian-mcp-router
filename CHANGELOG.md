@@ -19,6 +19,56 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 - **Third round (Dot's review of the repairs):** the session journal is described as it is — it copies every request in full (secrets masked) into `wiki-meta/Sessions/`, and turning it off takes effect at the next session only; no exception for children, and the reduced text for another member is a neutral fact in `wiki/Family/` ("busy Thursday 4 pm"), approved as its own proposal; the journal line carries no folder or name; the migration never shows the Members section, previews the exact write with `dryRun`, previews again just before writing and stops on any difference, and no longer touches the lock or the saving mode.
 - **`who-is-speaking` rewritten** for `family-routing`: it reads the vault's Members section, asks rather than guesses, no longer calls `set_auto_enrich_mode`, and offers `lock_vault` only on a yes. Its examples, the command, `README.md` and `docs/features/07` no longer carry real first names: they use invented ones.
 
+### `list_vaults` answers a summary by default (RTK borrowings, item 2.5)
+
+- **Changed — the default answer is a summary; `detail: "full"` returns the whole one.**
+  `list_vaults` takes one argument, `detail`: `"summary"` (the default) or `"full"`. The summary
+  is the full answer minus a declared list: the top-level `conversionToolbox`, `viewAgent`,
+  `vaultActivity`, `portDiagnostics`, `routerBuild` and `sessionHooks`; on each `vaults[]`
+  entry, `description` and `readLink`, and `reachability` when its status is `"healthy"` (an
+  unhealthy vault keeps it, since there it is the explanation). A `disabled[]` entry awaiting a
+  declaration loses its `reason`, a sentence that was identical for all of them; it is given once,
+  as `omitted.awaitingDeclarationReason`. Every other field is the same value in both views. Each
+  answer says which view it is (`detail`), and the summary lists what it left out and how to get
+  it (`omitted`). Anything but no argument, `{}`, or a plain object whose own `detail` is one of the
+  two values is refused — `null`, `{ detail: undefined }`, a `Map`, an object that inherits
+  `detail` — and refused first, before the config file is read or a vault pinged, so a misspelt
+  request for more never quietly returns less. The handler passes on the value it checked, not the
+  arguments object, so what was checked is what is served.
+- **Changed — an unknown argument is now refused; it used to be ignored.** `list_vaults` had no
+  argument and dropped whatever it was given. In the Claude Code transcripts of this machine, 2 of
+  398 calls carried one (`includeDisabled`, `vault`); such a call now gets an error naming the
+  argument and saying that `detail` is the only one.
+- **Why.** Every session pays for `list_vaults` at its first call. On the transcripts of this
+  machine, its median answer had grown to 20 764 bytes over the 54 calls since 2026-11-16, and two
+  thirds of it was read only by the vault panel and the diagnostic skills. Measured on this
+  machine's own fleet (13 vaults answering, 33 in `disabled[]`), through the router itself: 9 708
+  bytes for the summary, 21 860 for the full answer (−55.6 %).
+- **The summary computes less, too.** It does not read the view agent's configuration or probe
+  its `/health` (up to 2 s when remote vaults are pinged), read the activity sidecar, probe the
+  conversion toolbox, or read the build identity and hook heartbeats: the only file it reads is
+  the router's config.
+- **Who asks for the full answer.** The vault panel (both of its reads), `meta-status` (skill and
+  command: build, hooks, toolbox, read links), `meta-setup` (the toolbox). The texts that point an
+  agent at a full-only field now say `detail: "full"`: the `youtube_to_markdown` and
+  `build_open_link` descriptions, the `linkHint` of a remote vault without a view agent, the hot-cache
+  sentence written by `attach-remote`, and the user documentation (README, the two quick
+  references, `docs/remote-vaults.md`, `docs/vault-identity-and-ports.md`, features 05 and 12). `discover-list-vaults` keeps the summary and says where the
+  awaiting-declaration reason went. The server's own reader of the answer
+  (`defaultVaultStatus`, which starts the default vault's conformance repair) is in both views.
+- **Tests.** `tests/list-vaults-detail.test.mjs` (24). The omitted lists, and the full answer's
+  keys in v0.129.0's order, are written out in the test, not imported from the code. Every way of
+  asking for the summary is compared, key order included, with a projection the test computes
+  itself, over every reachability status, online or not, with one stub vault that answers. The
+  handler (`makeListVaultsHandler`) is tested with a recording config reader and a recording proxy
+  registry: a refused call touches neither. Every file each view reads is recorded, through every
+  function of `fs` and `fs.promises`, with one positive control per skipped part and a PATH that
+  is the same on every machine. Twenty-nine mutations of `src/tools/list-vaults.mjs` and of the
+  handler's wiring, run on a private copy, all red. The panel's test wiring now refuses a `list_vaults`
+  call whose arguments are not exactly `{ detail: "full" }`: removing them from either of the
+  panel's two reads turns 177 and 28 of its 227 tests red. Reviewed by Codex and Fable, in two
+  rounds, before the push.
+
 ### Changed — the panel's conventions are boxes with a description and a documentation page, and unticking one removes it
 
 Asked 2026-12-16: the Configuration tab listed each convention as a name followed by
@@ -315,6 +365,7 @@ bring the server back, or it is of no use.
 - Not yet seen in a live session: the tests drive the engine's test kit, where the app's tool is
   a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
   a session whose router really failed to start.
+
 
 ## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
 
