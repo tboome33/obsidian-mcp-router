@@ -174,7 +174,6 @@
         "install_conventions",
         "list_files",
         "list_vaults",
-        "unlock_vaults",
         "write_file"
       ],
       "toolsMentionedNotCalled": [

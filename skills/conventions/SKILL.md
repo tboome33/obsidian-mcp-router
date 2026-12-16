@@ -147,11 +147,13 @@ The vault must be open: the router goes through the REST API, never the disk. A 
 
 `tribu-routing` told the agent that a member's folder was private, to lock the router and to switch the saving mode to Hybrid on its own. Its section keeps doing so until it is cut, even next to `family-routing`.
 
-1. **Measure**: `install_conventions({ vault, ids: [], dryRun: true })`. If the conventions file is ambiguous, STOP for this vault. Note whether `tribu-routing` is installed (`detection`) and whether `family-routing` already is.
-2. **Show the plan**: the EXACT `tribu-routing` text that will be removed, verbatim, and — if `family-routing` is not installed — the section that will be added. Say that a member's personal notes are not touched, and that the Members section `family-routing` needs must already exist (show it if it does; if it does not, say the vault's owner writes it and stop before installing). Wait for the owner's yes for this vault.
-3. **Write once**: `install_conventions({ vault, ids: ["family-routing"], remove: ["tribu-routing"] })` — or `ids: []` with `remove: ["tribu-routing"]` when `family-routing` is already installed. The tool backs the file up, cuts the old section, appends the new one and writes under a precondition; it refuses a removal it cannot do safely (no bridge CAS route, a doubtful section end) — relay that refusal, never work around it.
-4. **Re-read**: `tribu-routing` absent, `family-routing` present once, every other section unchanged. Tell the owner the backup's name.
-5. **Undo what the old convention did**, only with the owner's yes for each: a lock it set (`unlock_vaults`), a saving mode it changed. `family-routing` changes neither.
+1. **Measure**: `install_conventions({ vault, ids: [], dryRun: true })`. STOP for this vault if the conventions file is ambiguous, if `tribu-routing` is not installed (nothing to migrate), or if `family-routing` is installed more than once (a duplicate to repair first). Say only whether the Members section `family-routing` needs is present and unambiguous — **never show its content** here: you do not know yet who is asking.
+2. **Preview the exact write**: the same call as step 4 with `dryRun: true`. Show its `removalPreview` text verbatim — the `tribu-routing` section that will go — and, if `family-routing` is not installed yet, the section that will be added. Say that nobody's notes are touched, and that the lock and saving mode in place are left as they are. Wait for the owner's yes for this vault.
+3. **Just before writing, preview again** (same dry run) and compare the `removalPreview` text with what was approved. If it differs, the file changed: show the new text and ask again. The router does not yet bind a write to an approved preview, so this re-check is the only guard against an edit made in between.
+4. **Write once**: `install_conventions({ vault, ids: ["family-routing"], remove: ["tribu-routing"] })` — `family-routing` named even when it is already installed, so that it is reported. The tool backs the file up, cuts the old section, appends the new one when absent and writes under a precondition; it refuses a removal it cannot do safely (no bridge CAS route, a doubtful section end) — relay that refusal, never work around it.
+5. **Re-read and verify**: `tribu-routing` absent, `family-routing` present exactly once, the Members section still there, every other section unchanged. Tell the owner the backup's name.
+
+Do not touch the lock or the saving mode: nothing proves that the ones in place come from the old convention. If the owner wants to change them, that is the `unlock` or `auto-mode` skill's job, on their own request.
 
 ## Steps
 

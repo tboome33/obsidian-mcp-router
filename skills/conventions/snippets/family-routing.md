@@ -1,6 +1,6 @@
 ## Family vault — one shared vault, one folder per person, nothing private
 
-This convention is for **one vault shared by a whole family** (or a small group). Everyone who can open the vault can read all of it. Its job is to decide **where** a note goes once someone has decided to save it, and to make sure nobody's personal matters are written into that shared space without a clear yes from the person they belong to.
+This convention is for **one vault shared by a whole family** (or a small group). Everyone who can open the vault can read all of it. Its job is to decide **where** a note goes once someone has decided to save it, and to make sure nobody's sensitive matters are written into that shared space without a clear yes from the person they belong to.
 
 ### The vault's layout
 
@@ -32,13 +32,13 @@ Saying a name is enough to be taken for that person: nothing checks it.
 
 **Inside that folder, keep the note's usual place.** The folders other conventions use (`decisions/`, `preferences.md`, `facts/`, …) are created under the chosen folder instead of under `wiki/`: a member's decision goes to `wiki/People/<member>/decisions/`, a family decision to `wiki/Family/decisions/`. Never write the same note in two places.
 
-**Fixed places of other conventions.** When another convention names a fixed file — the line appended to `wiki-meta/journal.md` after a save, a shared index, a page built by an ingestion — this convention wins for anything about a person: the fixed file gets no personal detail. A journal line says that a note was saved and where, never what it says about whom (`saved a note in wiki/People/<member>/`, not its subject). When a fixed place cannot be written without a personal detail, skip that write and say so.
+**Fixed places of other conventions.** When another convention names a fixed file — the line appended to `wiki-meta/journal.md` after a save, a shared index, a page built by an ingestion — this convention wins for anything about a person: the fixed file gets no personal detail. A journal line says only that a note was saved — no folder, no name, no subject (`saved a family note`). When a fixed place cannot be written without a personal detail, skip that write and say so.
 
 ### Sensitive matters — show, then wait for the right yes
 
 Because everything is readable by everyone, these are **never written without an explicit yes**, whatever the saving mode: health (symptoms, treatments, diagnoses, sleep), money, identifiers and credentials, and everything listed in the sensitivity filter of the `auto-enrichment` convention.
 
-Before writing one, show the exact text, the folder, and remind that the whole family can read it. **Only the person concerned can say yes**: the speaker's yes covers what is about the speaker. Another member's sensitive matter ("my son is ill") is not written on the speaker's word that this member agrees; it waits until that member says yes in a conversation where they are the speaker. Meanwhile, keep at most what the family needs, without the sensitive detail — "appointment at the doctor's on Thursday", not the reason — and show that reduced text too before writing it. A young child is the exception only if the vault's conventions file names who answers for them. No answer, or a doubt, means no write.
+Before writing one, show the exact text, the folder, and remind that the whole family can read it. **Only the person concerned can say yes**: the speaker's yes covers what is about the speaker. Another member's sensitive matter ("my son is ill") is not written on the speaker's word that this member agrees; it waits until that member says yes in a conversation where they are the speaker. Meanwhile, keep at most a neutral fact in `wiki/Family/` that reveals nothing about that person's health or money — "busy Thursday 4 pm", not "dentist" — and show that text, its folder and its audience before writing it, as a proposal of its own: saying where it goes is not a yes. There is no exception, for a child either: what nobody concerned can approve is not written. No answer, or a doubt, means no write.
 
 ### What this convention does not change
 
@@ -47,7 +47,7 @@ Before writing one, show the exact text, the folder, and remind that the whole f
 
 ### What this convention does not cover
 
-It governs the notes Claude writes. It does not govern the router's **session journal**, which, unless it is turned off (`OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`), records on its own a short summary of each request, secrets masked, without asking anyone. On a family vault, say so to the family, and turn it off or check where it writes before sensitive matters are discussed.
+It governs the notes Claude writes. It does not govern the router's **session journal**: unless it is turned off, it copies **every request in full** (secrets masked by pattern, nothing else removed) into `wiki-meta/Sessions/` of the vault bound to the workspace, without asking anyone, and adds a two-line summary to `wiki-meta/journal.md` at the end. On a family vault, say so to the family. To turn it off, set `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true` and **start a new session**: changing it during a session does not stop that session's journal, and nothing already written is erased.
 
 ### What the router really checks
 

@@ -20,7 +20,7 @@ Concrètement, Claude :
 3. met dans `wiki/Family/` ce qui est vraiment destiné à tout le monde : un voyage, un calendrier commun, une décision prise ensemble ;
 4. garde la place habituelle d'une note, mais sous le bon dossier : une décision personnelle va dans `wiki/People/<prénom>/decisions/`, une décision de famille dans `wiki/Family/decisions/` ;
 5. demande quel dossier choisir quand il hésite ;
-6. n'écrit aucun détail personnel dans les fichiers communs des autres conventions : la ligne du journal dit qu'une note a été rangée et où, pas ce qu'elle dit de qui.
+6. n'écrit aucun détail personnel dans les fichiers communs des autres conventions : la ligne du journal dit seulement qu'une note a été rangée, sans dossier, sans nom, sans sujet.
 
 Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplace l'ancienne convention `tribu-routing`, retirée parce qu'elle présentait le dossier d'une personne comme privé et changeait d'office le mode d'enregistrement.
 
@@ -28,7 +28,7 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 
 **Avant.** Camille dit : « j'ai mal dormi, et mon fils a rendez-vous chez le dentiste jeudi ». Les deux informations sont enregistrées ensemble, à la racine du wiki, sans que personne ait rien demandé.
 
-**Après.** Claude a demandé « qui parle ? » en début de conversation : c'est Camille. Le sommeil de Camille touche à la santé : Claude montre le texte qu'il propose d'écrire dans `wiki/People/Camille/`, rappelle que toute la famille pourra le lire, et attend un « oui ». Pour le fils, Camille ne peut pas dire oui à sa place : Claude ne garde que ce dont la famille a besoin, « rendez-vous chez le dentiste jeudi », sans le motif. Il montre aussi ce texte réduit, demande s'il va dans le dossier du fils ou dans le calendrier commun, et attend le « oui » avant d'écrire.
+**Après.** Claude a demandé « qui parle ? » en début de conversation : c'est Camille. Le sommeil de Camille touche à la santé : Claude montre le texte qu'il propose d'écrire dans `wiki/People/Camille/`, rappelle que toute la famille pourra le lire, et attend un « oui ». Pour le fils, Camille ne peut pas dire oui à sa place : rien n'est écrit dans le dossier du fils. Claude propose au plus un fait neutre dans le calendrier commun, « occupé jeudi à 16 h », sans le dentiste, montre ce texte, son dossier et qui pourra le lire, et attend un « oui » donné pour ce texte-là.
 
 ## Avantages
 
@@ -40,7 +40,7 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 
 - Une question de plus au début de la conversation, et quelques questions sur le dossier quand le sujet n'est pas clair.
 - Si quelqu'un d'autre prend le clavier sans le dire, ses notes peuvent aller dans le mauvais dossier.
-- Une information sensible sur un autre membre attend que ce membre dise oui lui-même, dans une conversation où c'est lui qui parle ; d'ici là, Claude n'en garde que l'utile, ce qui peut paraître frustrant.
+- Une information sensible sur un autre membre attend que ce membre dise oui lui-même, dans une conversation où c'est lui qui parle ; d'ici là, Claude n'en garde au plus qu'un fait neutre dans le calendrier commun, ce qui peut paraître frustrant. Il n'y a pas d'exception, même pour un enfant.
 
 ## Limites
 
@@ -48,7 +48,7 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 - **L'identité est déclarée, pas vérifiée.** Dire un prénom suffit pour être pris pour cette personne.
 - Décider de qui parle une note, ou si elle est commune, reste une appréciation de Claude, qui peut se tromper ; c'est pourquoi il demande en cas de doute.
 - Si la section Members manque, est illisible, est en double, ou si un nom désigne deux personnes, Claude ne range rien dans les dossiers de personnes.
-- **La convention ne règle que les notes que Claude écrit.** Le journal de session du router, s'il n'est pas désactivé (`OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`), enregistre seul un court résumé de chaque demande, secrets masqués, sans rien demander. Sur un vault familial, désactivez-le ou vérifiez où il écrit avant de parler de sujets sensibles.
+- **La convention ne règle que les notes que Claude écrit.** Le journal de session du router, s'il n'est pas désactivé, recopie **chaque demande en entier** (secrets masqués, rien d'autre retiré) dans `wiki-meta/Sessions/` du vault lié au dossier de travail, sans rien demander, et ajoute un résumé de deux lignes à `wiki-meta/journal.md` en fin de session. Pour le désactiver, réglez `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true` puis **ouvrez une nouvelle session** : le changer en cours de session n'arrête pas le journal de cette session, et ce qui est déjà écrit reste.
 
 ## Ce que le router vérifie vraiment
 
@@ -64,6 +64,6 @@ Un guide d'accompagnement, `who-is-speaking`, aide Claude à poser la question �
 
 **Depuis la conversation** : `/obsidian-router:conventions install family-routing` ou `/obsidian-router:conventions remove family-routing`.
 
-Installer la convention ne crée ni les dossiers ni la section Members : ils doivent exister dans le vault. **Si votre vault contient encore l'ancienne convention `tribu-routing`**, retirez-la : ses consignes (verrou automatique, mode Hybrid imposé, dossiers présentés comme privés) restent actives tant que sa section est dans le fichier, même après l'installation de `family-routing`. Dites « migre tribu-routing » à Claude : il vous montre le texte exact qui part, puis, sur votre oui, retire l'ancienne section et ajoute la nouvelle en une seule écriture.
+Installer la convention ne crée ni les dossiers ni la section Members : ils doivent exister dans le vault. **Si votre vault contient encore l'ancienne convention `tribu-routing`**, retirez-la : ses consignes (verrou automatique, mode Hybrid imposé, dossiers présentés comme privés) restent actives tant que sa section est dans le fichier, même après l'installation de `family-routing`. Dites « migre tribu-routing » à Claude : il vous montre le texte exact qui part et celui qui arrive, puis, sur votre oui, retire l'ancienne section et ajoute la nouvelle en une seule écriture. Il ne touche ni au verrou ni au mode d'enregistrement en place : changez-les vous-même si vous le souhaitez.
 
 Voir aussi : [la liste des conventions](README.md).
