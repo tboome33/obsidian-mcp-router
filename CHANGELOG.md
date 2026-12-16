@@ -25,9 +25,53 @@ bring the server back, or it is of no use.
 - **Only a press redials** — never the periodic read nor the startup tries — and only the
   plugin's own server (`plugin:obsidian-router:router`), never a router declared by hand. A read
   Claude Code's permissions refused is not a failed server: nothing is dialed.
-- **Where the app's tool is absent (the terminal) or refused, the panel says so** and points to
+- **Where the app's tool is absent (an older app) or refused, the panel says so** and points to
   /mcp → Reconnect. When the redial brings nothing back within its reads, it says that too; the
   app holds a reconnect until a running turn ends, and the periodic read then fills the pane.
+- **Review before release (Fable, 12 claims given as input): 8 findings, none blocking, all
+  repaired but two listed below.**
+  - The reason the redial could not be asked is now said. When Claude Code's permissions refuse
+    the panel's call — auto mode does, without a rule — the text names the rule to allow,
+    `mcp__ccd_connectors__reconnect_session_connector`; otherwise it quotes the app's own reason.
+    The call is given up after 15 s like a read, so an app that never answers cannot hold ↻.
+  - A redial that brought the server back to a router failing otherwise (a refusal, a router
+    error) said "still does not answer" for up to two minutes. The redial now stops at the first
+    read that fails otherwise and leaves that failure on screen.
+  - What a redial had to say (under way, refused, nothing came back) was replaced by the engine's
+    raw words at the next periodic read. It now stands for as long as the server stays not
+    connected, and a new press decides on the read's own failure, not on the text shown.
+  - A redial is tied to the session it started in: it writes nothing into a session started
+    meanwhile, and that session's own press is not held by it.
+  - Never dialed: a router declared by hand that stopped (dialing the plugin's server would not
+    bring it back), and a plugin server that failed otherwise than "not connected" — the second
+    name tried, declared nowhere, no longer hides that failure behind "not connected".
+  - The lookup reset inside the redial (`server`, `connectTries`) did nothing a read does not
+    already do; removed.
+- **Control review of those repairs (Fable): 3 confirmed findings, none blocking, repaired.**
+  - A read the panel gives up on after 15 s ended the redial as if the server were back, and the
+    pane then waited for the periodic read. A server being dialed holds the call: the redial now
+    goes on, and ends only on a failure the router or the permissions produced.
+  - A press whose read a newer one overtook could redial on that other read's failure. It now
+    decides nothing.
+  - What a redial said could come back after a failure of another kind, or stay after the
+    redial's own read answered. A failure of another kind and any read that answers now drop it.
+- **Second control review (Fable), on that last round only: nothing blocking.** One repair: a
+  read given up on while a redial is under way no longer replaces what the redial says. Known
+  and kept: once a redial has ended on reads that got no answer, a new press redials only if
+  its own read says "not connected" — the text shown points to /mcp → Reconnect. The loop of
+  reviews stops here: this last repair was not reviewed in turn. Its first version kept the
+  note in memory but not on screen; the test written for it caught that.
+- **Tests: 15 for the redial (4 before the reviews), `claude plugin test` 242/242.** Mutation
+  bench on a private copy: 27 mutations, one rule each, plus an unmutated control. 25 are
+  killed, each by the tests declared for it. 2 survive alone, as declared: the two "has the
+  session changed?" checks in the wait loop cover each other, and the mutation removing both
+  is killed. The declarations were corrected once after a first run: for 5 mutations more
+  tests went red than first declared (the declaration was too narrow), and those two checks
+  had been declared killed one by one.
+- Left as is: with a list already on screen, these texts are drawn without the « Router
+  injoignable : » lead, like every other read error there. Not covered by a test: a session
+  start landing while the reconnect call itself is pending, and the note dropped when the
+  redial's own read answers while a newer read fails.
 - Not yet seen in a live session: the tests drive the engine's test kit, where the app's tool is
   a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
   a session whose router really failed to start.
