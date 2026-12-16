@@ -157,6 +157,9 @@ const workspaceHooks = atom({ plugin: 'obsidian-router', key: 'workspaceHooks' }
 const showConfig = atom({ plugin: 'obsidian-router', key: 'showConfig' } as const, false)
 // The primary vault's conventions, as audit_vault_conventions reports them.
 const primaryConventions = atom({ plugin: 'obsidian-router', key: 'primaryConventions' } as const, null)
+// What the person ticked or unticked among them and has not saved: a draft,
+// sent to the router by "Enregistrer" only.
+const conventionsDraft = atom({ plugin: 'obsidian-router', key: 'conventionsDraft' } as const, null)
 // Why the Configuration tab's last read of the hooks, or of the conventions,
 // failed: said in that section, and cleared by the next read that succeeds.
 // Not `failure`, which only the next action clears and every tab shows: a
@@ -1784,6 +1787,8 @@ const DOCS = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/dep
 const GUIDE_URL = `${DOCS}/README.md`
 // The hooks' help: what each one is for, the three always on, the eight to switch on.
 const HOOKS_HELP_URL = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md'
+// A convention's own page: what it does, an example, its limits (docs/conventions/<id>.md).
+const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`
 const PROMPT_URL = `${DOCS}/PROMPT.md`
 
 async function detectWireguard($: EngineInterface): Promise<WireguardState> {
@@ -2058,15 +2063,40 @@ async function setHook($: EngineInterface, name: string, isOn: boolean) {
 // own, with no request of the model's behind it — even with its allow rule,
 // where list_vaults passed (Roland, on the Hermès VM, v0.119.1). A router
 // older than `library` is still read with the dry run.
-async function readConventions($: EngineInterface) {
+//
+// Two reads can be under way at once (the tab opening, the read after a save):
+// only the LAST one started is drawn, so an older answer landing late cannot
+// put back a state the newer one replaced.
+//
+// Each call to the router is given up after READ_TIMEOUT_MS (withTimeout): a
+// read that never answers then counts as a failed read, instead of leaving the
+// section on "reading…" and a save waiting on it for good.
+let conventionsReads = 0
+// The newest read, under way or done: what a save waits for before it lets go
+// (see saveConventions).
+let latestConventionsRead: Promise<void> = Promise.resolve()
+
+function readConventions($: EngineInterface) {
+  const reading = readConventionsOnce($)
+  latestConventionsRead = reading
+
+  return reading
+}
+
+async function readConventionsOnce($: EngineInterface) {
+  conventionsReads += 1
+  const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
+  if (mine !== conventionsReads) {
+    return
+  }
   if (!vault) {
     await update($, primaryConventions, () => null)
 
     return
   }
   try {
-    const audit = JSON.parse(await call($, 'audit_vault_conventions', { vault })) as {
+    const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
       library?: unknown
       conventionsFile?: string | null
       candidates?: { path?: string; conventions?: string[] }[]
@@ -2081,7 +2111,7 @@ async function readConventions($: EngineInterface) {
         languages: audit.languages ?? null,
       }
     } else {
-      const answer = JSON.parse(await call($, 'install_conventions', { vault, ids: [], dryRun: true })) as {
+      const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
         detection?: { id?: string; installed?: boolean }[]
         catalogue?: { id?: string; retired?: boolean }[]
         vaultLanguages?: { languages?: string[] | null } | null
@@ -2095,12 +2125,186 @@ async function readConventions($: EngineInterface) {
         languages: answer.vaultLanguages?.languages ?? null,
       }
     }
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => state)
     await update($, readFailures, now => ({ ...now, conventions: null }))
+    // The draft keeps only what the file just read does NOT hold yet. A box
+    // whose wish is met — by a save, or by someone else's edit of the file —
+    // leaves the draft here: kept, it would come back as pending the day the
+    // file changed again, and ride along with an unrelated save. A draft made
+    // for another vault is dropped for the same reason.
+    //
+    // A wish for a convention this read does NOT list is something else: it is
+    // not met, the router just no longer offers that id (a library older than
+    // the one that drew the box). It stays in the draft, is said on its own
+    // line, and is never sent while the id is missing (pendingConventions
+    // only names listed ids) — dropping it here made the red line's "still to
+    // be saved" untrue.
+    await update($, conventionsDraft, now => {
+      if (!now || now.vault !== state.vault) {
+        return null
+      }
+      const held = new Map(state.items.map(c => [c.id, c.installed]))
+      const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => !held.has(id) || held.get(id) !== wanted))
+
+      return Object.keys(want).length > 0 ? { vault: now.vault, want } : null
+    })
   } catch (err) {
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => null)
     await update($, readFailures, now => ({ ...now, conventions: t('config.conventions.readFailed', { error: message(err) }) }))
   }
+}
+
+type ConventionsState = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null }
+type ConventionsDraft = { vault: string; want: Record<string, boolean> }
+
+// "languages" carries the vault's own value: it is installed with
+// /obsidian-router:conventions, which asks for it, never from a box here.
+const NEEDS_A_VALUE = 'languages'
+
+// What the draft asks that the file does not hold yet: the conventions to
+// install (ticked, absent) and the ones to remove (unticked, present). A box
+// put back to what the file holds asks nothing; a draft made for another
+// vault is not this one's.
+//
+// `unavailable`: asked in the draft, but for an id the router's list no longer
+// holds. Never sent; shown, with "Annuler" to drop it.
+function pendingConventions(state: ConventionsState, draft: ConventionsDraft | null) {
+  const want = draft && draft.vault === state.vault ? draft.want : {}
+  const listed = new Set(state.items.map(c => c.id))
+
+  return {
+    install: state.items.filter(c => !c.installed && want[c.id] === true && c.id !== NEEDS_A_VALUE).map(c => c.id),
+    remove: state.items.filter(c => c.installed && want[c.id] === false).map(c => c.id),
+    unavailable: Object.keys(want)
+      .filter(id => !listed.has(id))
+      .sort(),
+  }
+}
+
+// The save that holds the conventions, or null: from the press on
+// "Enregistrer" until the conventions have been read again. Set and tested
+// synchronously — before any await — so two presses queued one behind the
+// other cannot both pass, and held through the read that follows the write: a
+// box changed in that interval was not in what was sent, and would be wiped by
+// the read. While one holds, the boxes, "Annuler" and "Enregistrer" do nothing.
+//
+// It is a number, not a flag, for the reason `busyHold` is one: a session.start
+// clears it (nothing of the new session holds it), and a save the previous
+// session left running finds it is no longer its own and leaves it alone.
+let conventionsSaves = 0
+let savingConventions: number | null = null
+
+// A press on a convention's box: the draft alone changes. Nothing is written.
+async function toggleConvention($: EngineInterface, vault: string, id: string, isInstalled: boolean) {
+  if (savingConventions !== null) {
+    return
+  }
+  await update($, conventionsDraft, now => {
+    const want = { ...(now && now.vault === vault ? now.want : {}) }
+    const isTicked = typeof want[id] === 'boolean' ? want[id] : isInstalled
+    if (!isTicked === isInstalled) {
+      delete want[id]
+    } else {
+      want[id] = !isTicked
+    }
+
+    return Object.keys(want).length > 0 ? { vault, want } : null
+  })
+}
+
+// "Annuler": the draft is dropped — unless a save is under way, whose draft
+// is the one being written.
+async function cancelConventions($: EngineInterface) {
+  if (savingConventions !== null) {
+    return
+  }
+  await update($, conventionsDraft, () => null)
+}
+
+// "Enregistrer": the whole draft in ONE call to the router — the ticked ones
+// installed, the unticked ones removed from the conventions file (the router
+// copies that file beside itself first). Then the conventions are read again,
+// and that read drops from the draft what the file now holds (see
+// readConventions) — never the whole draft on the router's word. A refusal,
+// or an answer that does not confirm EVERY id sent (an install in `installed`
+// or `alreadyPresent`, a removal in `removed` or `notPresent`; a router older
+// than `remove` ignores the word, and an id it does not know comes back in
+// `unknown` beside a `verified: true`), is said in the pane's red line; what
+// was not done is still in the draft after the read.
+//
+// The hold ends when the NEWEST read of the conventions has settled, not just
+// the one this save started: reopening the Configuration tab starts another
+// read, which overtakes this one (its answer is then dropped), and letting go
+// at that point left the boxes live on a list not read yet. Every read is
+// bounded (readConventions), so this wait is too.
+async function saveConventions($: EngineInterface) {
+  if (savingConventions !== null) {
+    return
+  }
+  conventionsSaves += 1
+  const mine = conventionsSaves
+  savingConventions = mine
+  try {
+    await sendConventions($)
+    let seen: Promise<void> | null = null
+    while (seen !== latestConventionsRead && savingConventions === mine) {
+      seen = latestConventionsRead
+      await seen
+    }
+  } finally {
+    if (savingConventions === mine) {
+      savingConventions = null
+    }
+  }
+}
+
+async function sendConventions($: EngineInterface) {
+  const state = await read($, primaryConventions)
+  if (!state) {
+    return
+  }
+  const pending = pendingConventions(state, await read($, conventionsDraft))
+  if (pending.install.length + pending.remove.length === 0) {
+    return
+  }
+  const outcome = await act($, {
+    doing: t('action.conventions.doing'),
+    done: t('action.conventions.done'),
+    tool: 'install_conventions',
+    args: () => ({ vault: state.vault, ids: pending.install, ...(pending.remove.length > 0 ? { remove: pending.remove } : {}) }),
+    answer: text => {
+      let said: { installed?: unknown; alreadyPresent?: unknown; removed?: unknown; notPresent?: unknown; verified?: unknown } = {}
+      try {
+        said = JSON.parse(text) as typeof said
+      } catch {
+        // Not JSON: nothing is confirmed.
+      }
+      const list = (value: unknown) => (Array.isArray(value) ? value : [])
+      const gone = new Set([...list(said.removed), ...list(said.notPresent)])
+      const kept = pending.remove.filter(id => !gone.has(id))
+      if (kept.length > 0) {
+        throw new Error(t('config.conventions.notRemoved', { ids: kept.join(', ') }))
+      }
+      const there = new Set([...list(said.installed), ...list(said.alreadyPresent)])
+      const missing = pending.install.filter(id => !there.has(id))
+      if (missing.length > 0) {
+        throw new Error(t('config.conventions.notInstalled', { ids: missing.join(', ') }))
+      }
+      if (said.verified === false) {
+        throw new Error(t('config.conventions.notVerified'))
+      }
+    },
+  })
+  if (outcome === 'busy') {
+    return
+  }
+  await readConventions($)
 }
 
 // Bumped by every registration sent: an older one finishing late leaves the
@@ -3255,6 +3459,10 @@ export const register: Register = on => {
     // pane: nothing of this start holds it yet.
     busyHold += 1
     await update($, busy, () => null)
+    // The same for the conventions: a save the last session left waiting no
+    // longer holds the boxes, and a read it left running draws nothing here.
+    savingConventions = null
+    conventionsReads += 1
     // Nor does a setup form composed in the last session, or its press.
     isBindingSetup = false
     await update($, setupDraft, () => EMPTY_DRAFT)
@@ -4301,6 +4509,44 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+    // A convention as a line: its box (☑ ticked, ☐ not) and its name in one
+    // button, then what it is for, in a sentence (`convention.<id>.what`; a
+    // convention the texts do not describe yet shows its name alone). The one
+    // row of the creation form and of the Configuration tab. `onPress` null:
+    // the box cannot be changed from here, and is drawn as dim text. `beside`
+    // stands on the box's line, `below` under the sentence.
+    const conventionRow = (prefix: string, id: string, isTicked: boolean, onPress: (() => void) | null, beside?: unknown, below?: unknown) => {
+      const what = t(`convention.${id}.what`)
+      const label = `${isTicked ? '☑' : '☐'} ${id}`
+      const box = onPress ? (
+        <Button key={`${prefix}-${id}`} label={label} plain onPress={onPress} />
+      ) : (
+        <Box key={`${prefix}-${id}`}>
+          <Text dimColor>{label}</Text>
+        </Box>
+      )
+
+      return (
+        <Box key={`${prefix}-row-${id}`} flexDirection="column">
+          {beside ? (
+            <Box key={`${prefix}-line-${id}`} flexDirection="row" flexWrap="wrap" gap={2} alignItems="center">
+              {box}
+              {beside as never}
+            </Box>
+          ) : (
+            box
+          )}
+          {what !== `convention.${id}.what` && (
+            <Box key={`${prefix}-what-${id}`} paddingLeft={3}>
+              <Text size="caption" dimColor>
+                {what}
+              </Text>
+            </Box>
+          )}
+          {below as never}
+        </Box>
+      )
+    }
     const settingRows = (key: string, rows: unknown[]) => (
       <Box key={key} flexDirection="column" gap={1}>
         {rows.flatMap((row, i) => (i === 0 ? [row] : [rowRule(`${key}-${i}`), row])) as never}
@@ -4728,31 +4974,13 @@ export const register: Register = on => {
                       said nothing of what each one does (Roland, v0.129.1). A
                       convention the texts do not describe yet shows its name alone. */}
                   <Box key="create-conventions" flexDirection="column">
-                    {conventions.map(id => {
-                      const what = t(`convention.${id}.what`)
-
-                      return (
-                        <Box key={`convention-row-${id}`} flexDirection="column">
-                          <Button
-                            key={`convention-${id}`}
-                            label={`${creating.conventions.includes(id) ? '☑' : '☐'} ${id}`}
-                            plain
-                            onPress={() =>
-                              void update($, createForm, now =>
-                                choosing(now, now.conventions.includes(id) ? now.conventions.filter(c => c !== id) : [...now.conventions, id]),
-                              )
-                            }
-                          />
-                          {what !== `convention.${id}.what` && (
-                            <Box key={`convention-what-${id}`} paddingLeft={3}>
-                              <Text size="caption" dimColor>
-                                {what}
-                              </Text>
-                            </Box>
-                          )}
-                        </Box>
-                      )
-                    })}
+                    {conventions.map(id =>
+                      conventionRow('convention', id, creating.conventions.includes(id), () =>
+                        void update($, createForm, now =>
+                          choosing(now, now.conventions.includes(id) ? now.conventions.filter(c => c !== id) : [...now.conventions, id]),
+                        ),
+                      ),
+                    )}
                   </Box>
                   {creating.conventions.includes('languages') && (
                     <Box key="create-languages" flexDirection="column">
@@ -6178,11 +6406,23 @@ export const register: Register = on => {
               : []),
           ]
         : []
-      // The primary vault's conventions: installed ones ticked, the others with
-      // their own Install key. "languages" carries the vault's own value: it is
-      // set with /obsidian-router:conventions, which asks for it.
+      // The primary vault's conventions, one per line: a box (ticked when the
+      // file holds it), the name, what it is for, and a link to its page. A
+      // press changes a DRAFT only: while it differs from the file, one line
+      // counts what is pending beside "Enregistrer" (one click sends it all,
+      // an unticked one is removed from the file) and "Annuler" (drops it).
+      // They were a name and "✓ installée" or an Install key, which said
+      // nothing of what each one does and could not remove one (Roland, on
+      // v0.129.1). "languages" carries the vault's own value: absent, it is
+      // set with /obsidian-router:conventions, which asks for it, and its box
+      // cannot be ticked here; present, it is unticked like the others.
       const conv = await read($, primaryConventions)
       const convShown = conv && snap.primary && conv.vault === snap.primary.name ? conv : null
+      const convPending = convShown ? pendingConventions(convShown, await read($, conventionsDraft)) : { install: [], remove: [], unavailable: [] }
+      const convSummary = [
+        ...(convPending.install.length > 0 ? [t('config.conventions.toInstall', { count: convPending.install.length })] : []),
+        ...(convPending.remove.length > 0 ? [t('config.conventions.toRemove', { count: convPending.remove.length })] : []),
+      ].join(', ')
       const conventionsSection = snap.primary
         ? configSection(
             'config-conventions',
@@ -6201,38 +6441,45 @@ export const register: Register = on => {
                 </Text>
               )
             ) : (
-              settingRows(
-                'config-conventions-rows',
-                convShown.items.map(c =>
-                  settingRow(
-                    `conv-${c.id}`,
-                    c.id,
-                    c.installed ? (
-                      <Text key={`conv-${c.id}-on`} size="caption" color="success">
-                        {`✓ ${t('config.conventions.installed')}`}
-                      </Text>
-                    ) : c.id === 'languages' ? (
-                      <Text key={`conv-${c.id}-ask`} size="caption" dimColor>
-                        {t('config.conventions.languages')}
-                      </Text>
-                    ) : (
-                      <Button
-                        key={`conv-install-${c.id}`}
-                        label={t('config.conventions.install')}
-                        variant="secondary"
-                        onPress={() =>
-                          void act($, {
-                            doing: t('action.convention.doing', { id: c.id }),
-                            done: t('action.convention.done', { id: c.id }),
-                            tool: 'install_conventions',
-                            args: () => ({ vault: convShown.vault, ids: [c.id] }),
-                          }).then(() => readConventions($))
-                        }
-                      />
-                    ),
-                  ),
-                ),
-              )
+              <Box key="config-conventions-body" flexDirection="column" gap={1}>
+                <Box key="config-conventions-rows" flexDirection="column">
+                  {convShown.items.map(c => {
+                    const isTicked = convPending.install.includes(c.id) || (c.installed && !convPending.remove.includes(c.id))
+                    const canChange = c.installed || c.id !== NEEDS_A_VALUE
+
+                    return conventionRow(
+                      'conv',
+                      c.id,
+                      isTicked,
+                      canChange ? () => void toggleConvention($, convShown.vault, c.id, c.installed) : null,
+                      <Button key={`conv-doc-${c.id}`} label={t('config.conventions.doc')} plain dimColor onPress={() => void openUrl($, conventionDocUrl(c.id))} />,
+                      canChange ? null : (
+                        <Box key={`conv-ask-${c.id}`} paddingLeft={3}>
+                          <Text size="caption" dimColor>
+                            {t('config.conventions.languages')}
+                          </Text>
+                        </Box>
+                      ),
+                    )
+                  })}
+                </Box>
+                {convPending.unavailable.length > 0 && (
+                  <Box key="conv-unavailable">
+                    <Text size="caption" color="error">
+                      {t('config.conventions.unavailable', { ids: convPending.unavailable.join(', ') })}
+                    </Text>
+                  </Box>
+                )}
+                {(convSummary !== '' || convPending.unavailable.length > 0) && (
+                  <Box key="conv-pending" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+                    {convSummary !== '' && <Text>{convSummary}</Text>}
+                    {convSummary !== '' && (
+                      <Button key="conv-save" label={t('config.conventions.save')} variant="primary" onPress={() => void saveConventions($)} />
+                    )}
+                    <Button key="conv-cancel" label={t('config.conventions.cancel')} variant="secondary" onPress={() => void cancelConventions($)} />
+                  </Box>
+                )}
+              </Box>
             ),
           )
         : null

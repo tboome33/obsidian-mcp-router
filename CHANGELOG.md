@@ -47,6 +47,154 @@ Design: Dot's variant C (2026-12-16). `hooks/vault-panel/register.tsx` (the menu
   compact form (4). Not looked at on screen: the installed plugin serves from its cache until
   the next release.
 
+### Changed — the panel's conventions are boxes with a description and a documentation page, and unticking one removes it
+
+Asked 2026-12-16: the Configuration tab listed each convention as a name followed by
+"✓ installée" or an "Installer" button — nothing said what a convention is for, and nothing could
+be removed from the panel.
+
+- **Router: `install_conventions` takes `remove: string[]`.** The same tool, not a new one: one
+  call may install and remove, in ONE conditional write. Each section is found by its heading,
+  the way detection finds it, cut with `removeConvention` and checked with `verifyRemoval`
+  before anything is written. **The whole file is copied first**, beside itself, as
+  `<file>.bak-conventions-<YYYY-MM-DD-HHmmss>-<8 random hex>` — a name drawn per call, written
+  create-only (a name already taken is never overwritten: another is drawn, five at most), read
+  back and compared. A backup that cannot be confirmed aborts the call: the conventions file is
+  not changed, and the error says what is known of the sidecar (`backupState`: `absent`,
+  `unknown`, or `unverified` with its path). The write carries the hash of the bytes read, so a
+  file changed in between is refused, and the refusal names the backup just written. **A call
+  that removes is written only through the bridge's compare-and-swap route** (`casMode:
+  "atomic"`); where that route cannot serve, the removal is refused (`cas_unavailable`), the file
+  is unchanged and the verified backup stays. An install alone keeps `writeFileIfMatch` and its
+  reported `"fallback"`. **A section whose end is in doubt is refused** (`ambiguous-boundary`,
+  the lines named, on `dryRun` too): see the review fixes below. `dryRun` writes nothing (no backup either) and returns `wouldRemove` and
+  `removalPreview` (the exact text). The answer gains `removed`, `notPresent` and
+  `backup: { path, contentSha256 }`; `verified` now also requires the read-back to no longer hold
+  what was removed. A section present twice is refused for the whole call, with the lines of
+  each copy. An unknown id is reported in `unknown`; a retired id (`bilingual`) IS removable.
+  An id named in both `ids` and `remove` is refused before any I/O.
+- **The tool's write floor is now `mutating`** (`TOOL_WRITE_FLOOR`,
+  `src/helpers/skill-capabilities.mjs`): it can delete text. The three skills that call it
+  already declared at least that.
+- **Panel: one line per convention** — a box (☐ / ☑), its name, the sentence
+  `convention.<id>.what`, and a "Documentation" link to
+  `docs/conventions/<id>.md` on GitHub. The row is the one the creation form already draws
+  (one shared `conventionRow`), not a copy.
+- **Panel: the boxes edit a draft.** Nothing is written by a tick. When the draft differs from
+  the file, one line says what is pending ("2 à installer, 1 à retirer") with "Enregistrer" and
+  "Annuler". "Enregistrer" sends the whole draft in one `install_conventions` call, then reads
+  the conventions again; that read drops from the draft what the file now holds. A refusal is
+  said in the pane's red line and the draft is kept. An answer that does not confirm every id
+  sent — a removal (a router older than `remove` ignores the word) or an install (an id the
+  router reports `unknown` beside `verified: true`) — is not believed: said, and what was not
+  done stays in the draft. While a save is under way (the write, then the read after it) the
+  boxes, "Annuler" and a second "Enregistrer" do nothing. No confirmation dialog.
+- **`languages`** needs a value the Configuration tab does not ask for (the creation form
+  does): absent, its box cannot be ticked and
+  the line says how to install it; installed, it is unticked and removed like the others.
+- **Documentation: `docs/conventions/`**, in French, for a reader who is not a developer — one
+  page per shipped snippet (14 of 14) and a `README.md` listing them. Every page has the same
+  seven sections: what it does and when, a before/after example, advantages, drawbacks, limits,
+  what the router really checks, how to install or remove. "What the router really checks" was
+  read in the code for each page; where nothing checks, the page says so. The pages are **not**
+  in `contracts/export-allowlist.json`: they are read on GitHub, as `docs/features/` is.
+- Texts: `config.conventions.installed`, `config.conventions.install`,
+  `action.convention.doing` and `action.convention.done` are removed; `config.conventions.doc`,
+  `.toInstall`, `.toRemove`, `.save`, `.cancel`, `.notRemoved`, `.notInstalled`, `.notVerified`,
+  `action.conventions.doing` and `action.conventions.done` are added, in `fr` and `en`. New
+  state atom `conventionsDraft` (`types/index.d.ts`).
+- The `conventions` skill and command now remove through the tool (dry run first, then the real
+  call); the hand-made flow stays for the duplicated-section case.
+- **Fixes after an independent review of the first version (PR #108, 2026-12-16).**
+  - *A removal could take the owner's next section with it.* The shared heading scanner tracks
+    code fences at column 0 only (a decision, `src/helpers/markdown-headings.mjs`); a block
+    opened at column 0 and closed by an INDENTED fence therefore never closed for it, the
+    section ran to the end of the file, and `verifyRemoval` — which used the same reading —
+    agreed. The scanner is not widened (it serves every other caller, and widening it was
+    reverted twice). Instead `removeConvention` reads the located section a SECOND way
+    (`sectionBoundaryDoubts`: CommonMark's indented fences) and refuses with
+    `ambiguous-boundary` when either reading sees another heading inside; and `verifyRemoval`
+    asks a third question that does not use the locator: the bytes that disappeared, found by
+    comparing `before` and `after`, must start at the convention's own heading and hold no line
+    that reads as another heading. Measured on the library: 0 of the shipped and retired
+    snippets is refused. (This first form was incomplete — see the second round below.)
+  - *The backup name could collide.* Create-only is a read-then-write in the REST client, so
+    two removals in the same second could aim at one name. The name now ends in 8 random hex
+    characters.
+  - *The write could fall back to read-compare-write.* For a removal that window can lose an
+    edit that is in neither the file nor the backup, so a removal now requires the bridge's
+    route and is refused without it. `writeFileIfMatch` is unchanged for its other callers.
+    The route is indivisible between writers that use it, not against the open Obsidian
+    editor or a sync plugin (`src/rest-client.mjs` says so): the window is reduced, not closed.
+    Known gap: a removal that would leave the file empty is refused the same way.
+  - *Failure messages said "nothing changed" when a sidecar had been written.* They now speak
+    of the conventions file and of the sidecar separately, and say "unknown" when a write did
+    not answer.
+  - *Panel.* A box pressed, or "Enregistrer" pressed twice, during a save; a draft entry
+    already met by the file coming back later; an install the router did not perform shown as
+    done; an older read overwriting a newer one — fixed as described above.
+  - *Documentation.* `heading-hierarchy.md` no longer says the wiki lint checks the
+    Context / Decision / Consequences sections (it does not; only the write-time check does).
+    `languages.md` says which writes are checked (not an append), on what text, the ten-page
+    cap, the five-second deadline, that a page's own `language:` narrows what is owed, and
+    that the vault's value is read once per session. Both name the **Configuration** tab,
+    which does not ask for the languages value, apart from the creation form, which does.
+    `README.md` describes the real order of a removal and the sidecar it leaves.
+  - *Tests.* The removal tests no longer take their expected result from the production
+    locator: files are written line by line and the expectation is the same lines without the
+    section — with real fenced `## ` lines, CRLF, an end of file without a newline and the
+    indented closer. The fixture that claimed a fenced H2 it did not have is gone. The
+    Documentation button is pressed for every row drawn; the index test validates every table
+    row; the URL template is compared whole.
+- **Fixes after the second review round (same PR, same day).**
+  - *A setext-headed section still went with the convention.* The second reading of the first
+    fix was written by hand and knew `## ` headings only: an owner's section titled by an
+    underline (`Mine` over `----` or `====`) below a block closed by an indented fence was
+    removed, and `verifyRemoval` agreed. There is no hand-written second reading any more: the
+    shared scanner is run a second time on a view of the document in which fence lines indented
+    by one to three spaces are moved to column 0, so both readings share every heading rule.
+  - *A cut could stop too early.* With a block opened AND closed by indented fences, the
+    column-0 reading took a `## example` inside it for the end of the section, and the second
+    reading, given the slice alone, saw nothing wrong. Both readings now run on the WHOLE
+    document and must agree on three things for the range: a heading on its first line, none
+    of its level or higher inside, a heading on the line after it (or the end of the file).
+    `verifyRemoval` asks the same of the range the bytes show. Still not a parser: a fence
+    inside a list item or a block quote, or indented deeper than three spaces, is read by
+    neither. 0 of the shipped and retired snippets is refused.
+  - A refusal names lines of the file as read, not of a plan from which an earlier section of
+    the same call was already cut. A 409 conflict carries `backupPath` and `fileState` like the
+    other failures. The docs say "reduced collision risk" for the backup name, not "never".
+  - *Panel.* Each read of the conventions is given up after the pane's read time limit (15 s),
+    so a read that never answers no longer leaves a save holding the boxes for good; the hold
+    is cleared by a session start, and a save only releases a hold that is still its own; a
+    save holds until the NEWEST read has settled, not until its own, overtaken one returns. A
+    wish for a convention the router no longer lists is kept apart from a satisfied one: said
+    on its own line (`config.conventions.unavailable`), never sent, dropped by "Annuler".
+    Not changed: a WRITE that never answers still holds the pane until the session restarts,
+    as for every other action of the pane.
+  - *Documentation.* `heading-hierarchy.md`: the lint checks "Alternatives" only on a verdict
+    page (`decision` / `adr`) whose body it was given — a clean lint does not prove the section
+    exists. `languages.md` and `heading-hierarchy.md` say, tool by tool, what text is checked,
+    and that the five seconds are one budget: pages checked in time keep their result, the
+    others are named as unchecked.
+  - *Tests.* The Documentation buttons are pressed for the 14 conventions of the library, a
+    list held to the snippet directory by `tests/conventions-docs.test.mjs`; the index test
+    requires the table to end where its rows end (a GFM row without a leading pipe); the
+    backup-name tests inject their suffixes instead of asserting that two random draws differ.
+- **Tests.** `tests/install-conventions.test.mjs`: 79/79. `tests/vault-panel.test.tsx`: 265/265
+  with `claude plugin test .`. `tests/conventions-docs.test.mjs`: 7/7 — every snippet has its
+  page, no page without a snippet, the one plan on every page, every row of the index, the
+  panel's whole URL template, and the panel test's list of ids. Mutations on a private copy,
+  one rule each, expectations declared before the run, each file restored and checked by hash.
+  First version: 21 of 21 killed; for 20 the red and green tests were as declared, for 1
+  (`languages` made tickable when absent) one more test went red than declared. First review:
+  18 of 18 killed as declared. Second review: 16 of 16 killed as declared.
+- **Not done here.** `docs/quick-reference-{fr,en}.html` do not mention `remove`: they are
+  hash-pinned to rendered PDFs and are re-rendered at a release. The defects a third-party review
+  listed in the snippets themselves are not touched; the pages state as limits the ones that
+  were confirmed in the code. Nothing was looked at on screen: the installed plugin serves from
+  its cache until the next release.
+
 ### Fixed — creating a vault no longer ends on Obsidian's "Vault not found" box, nor on a raw error
 
 Reported 2026-12-16 on v0.129.1 (Windows 11, Obsidian already running on other vaults): a vault

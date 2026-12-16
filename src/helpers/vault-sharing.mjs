@@ -331,7 +331,9 @@ export const IF_MATCH_EXEMPT = new Map([
     'Does its OWN compare-and-swap, exactly like record_source: it reads the conventions file\'s raw '
     + 'bytes itself and writes the appended content with writeFileIfMatch(contentSha256(those bytes)) '
     + '(src/tools/install-conventions.mjs); when no conventions file exists it creates one with '
-    + '`applyIfContentPreexists: false`. A concurrent edit is a 409 and nothing is written. The caller '
+    + '`applyIfContentPreexists: false`. A removal (`remove`) goes through the SAME compare-and-swap on '
+    + 'the bytes read, after copying them to a sidecar backup that is itself create-only — it never '
+    + 'replaces a file. A concurrent edit is a 409 and nothing is written. The caller '
     + 'never holds the content (the texts come from the package), so a caller-supplied ifMatch would '
     + 'only be a second, weaker precondition over bytes the tool re-reads anyway.'],
 ]);
