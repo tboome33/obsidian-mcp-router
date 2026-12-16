@@ -81,8 +81,10 @@ export const FIXED_TARGET_TOOLS = new Set([
   'unregister_vault',
   // install_conventions RESOLVES its target among the three conventions-file
   // candidates (CLAUDE.md, wiki-meta/CLAUDE.md, Documentation/CLAUDE.md); the
-  // caller names ids, never a path. None of the three is wiki content, so the
-  // projections scheduler wants nothing either.
+  // caller names ids, never a path. A removal also writes a backup BESIDE that
+  // file (`<file>.bak-conventions-<stamp>`), a name the tool derives itself.
+  // None of these is wiki content, so the projections scheduler wants nothing
+  // either.
   'install_conventions',
 ]);
 

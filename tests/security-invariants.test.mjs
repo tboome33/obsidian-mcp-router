@@ -633,7 +633,7 @@ describe('GUARD: every write tool runs caller paths through the containment guar
       build_wiki_graph: 'writes only CANONICAL_GRAPH_PATH / UNDERSTAND_ANYTHING_GRAPH_PATH; its caller-supplied pagesDir is guarded separately in the handler',
       build_search_index: 'writes only the fixed SEARCH_INDEX_PATH',
       record_source: 'writes only the fixed source-ledger path',
-      install_conventions: 'writes only the conventions file it resolves among the three fixed CLAUDE_MD_CANDIDATES paths; it declares no path argument, and its ids are refused unless they match a strict snippet-id regex',
+      install_conventions: 'writes only the conventions file it resolves among the three fixed CLAUDE_MD_CANDIDATES paths, plus — on a removal — a create-only backup beside that same file under a name it derives itself (`<file>.bak-conventions-<stamp>`); it declares no path argument, and its ids (`ids` and `remove` alike) are refused unless they match a strict snippet-id regex',
       refresh_okf_projections: 'writes only planner-derived projection paths',
       download_page_assets: 'caller-supplied outputDir, sandboxed by MD_ALLOWED_PATHS — NOTE: assertPathAllowed is a no-op when that env var is unset, tracked separately',
       pptx_extract_assets: 'caller-supplied outdir, sandboxed by MD_ALLOWED_PATHS on the write side as well as the read side (tests/pptx-assets.test.mjs drives both) — same NOTE as download_page_assets: assertPathAllowed is a no-op when that env var is unset. Output FILE names never come from the archive: they are constructed slide<pos>-<i>.<ext>, and each write removes a pre-existing entry before creating exclusively, so a symlink planted in outdir cannot redirect it',
