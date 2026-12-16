@@ -975,7 +975,7 @@ describe('list_vaults carries it — the surface meta-status already reads', () 
     // `youtube` added deliberately: the measured yt-dlp state that
     // `toolsDegraded` is now computed from travels with it, so a reader can see
     // WHY youtube_to_markdown is (or is not) listed there.
-    const out = await listVaults(registry);
+    const out = await listVaults(registry, null, { detail: 'full' });
     assert.deepEqual(Object.keys(out.conversionToolbox).sort(), [
       'available', 'hint', 'optedOut', 'path', 'toolsAffected', 'toolsDegraded', 'verified', 'via', 'youtube',
     ]);
@@ -1010,7 +1010,7 @@ describe('list_vaults carries it — the surface meta-status already reads', () 
     // while its comment claimed to have fixed exactly that. Set equality is the
     // only form that cannot be half-written: a removed field fails, and a new
     // field fails too, which forces the contract to be updated deliberately.
-    const out = await listVaults(registry);
+    const out = await listVaults(registry, null, { detail: 'full' });
     assert.deepEqual(Object.keys(out).sort(), [
       'autoEnrichMode',
       // v0.89.0 — the mode a workspace .env asked for and did NOT get. A
@@ -1033,6 +1033,9 @@ describe('list_vaults carries it — the surface meta-status already reads', () 
       'defaultVault',
       'defaultVaultSource',
       'defaultVaultStatus',
+      // RTK borrowings, item 2.5 — which view this is ("full" here; the
+      // default view is the summary, pinned in tests/list-vaults-detail.test.mjs).
+      'detail',
       'disabled',
       'lockSource',
       'lockedTo',

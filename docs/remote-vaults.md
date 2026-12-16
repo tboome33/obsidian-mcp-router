@@ -168,7 +168,7 @@ The router instance needs to know where the agent is. Without `OBSIDIAN_ROUTER_V
 
 - `build_open_link` on a remote vault returns `linkHint`, which says why the local link is null and, with no agent, where to configure one. With an agent, single mode fetches the view link itself (`viewLink`, `viewLinkKind: "agent"`), `wiki-meta/` pages included; batch mode does not (the agent navigates the vault's single GUI, so N links would all show the last note) and says to call `get_view_link` per note.
 - Read and write results for a remote vault (`get_file`, `get_frontmatter`, `write_file`, `append_to_file`, `patch_file`, `set_frontmatter`, `merge_frontmatter`, `move_file`) carry `clickToOpenUrl: null` and a short `linkHint` when no link came back.
-- `list_vaults` reports `viewAgent` (configured or not, its origin, the token's **source** — never its value —, the agent's `/health`, probed without the token) and, per vault, `readLink` (`available`, `clickToOpen`, `viewLink`, `agentListsVault`, `hint`). The `meta-status` diagnostic flags remote vaults present with no agent configured.
+- `list_vaults` with `detail: "full"` reports `viewAgent` (configured or not, its origin, the token's **source** — never its value —, the agent's `/health`, probed without the token) and, per vault, `readLink` (`available`, `clickToOpen`, `viewLink`, `agentListsVault`, `hint`). The `meta-status` diagnostic flags remote vaults present with no agent configured.
 
 ### Configuration — three variables, all of the MCP host
 
@@ -195,7 +195,7 @@ They belong to the environment the MCP server **starts with**: its server declar
    }
    ```
 
-4. Start a new session (or reload the plugin): the tool list is computed when the server starts, so `get_view_link` only appears in a session whose router started with the variable. `list_vaults` then shows `viewAgent.health: "ok"` and `readLink.available: true` on the remote vaults.
+4. Start a new session (or reload the plugin): the tool list is computed when the server starts, so `get_view_link` only appears in a session whose router started with the variable. `list_vaults({ "detail": "full" })` then shows `viewAgent.health: "ok"` and `readLink.available: true` on the remote vaults.
 
 ## `find_twin_pages` on a remote vault (v0.82.0)
 

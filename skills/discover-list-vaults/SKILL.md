@@ -13,13 +13,13 @@ description: |
 
 # discover-list-vaults
 
-Call the obsidian-router `list_vaults` MCP tool. It takes no arguments.
+Call the obsidian-router `list_vaults` MCP tool with no arguments. That returns the **summary** view (`detail: "summary"`), which carries everything this skill renders; the diagnostic fields it leaves out are named in its `omitted` field. Pass `{ "detail": "full" }` only when the user asks about something there (read links, recent activity, the conversion toolbox, the router build).
 
 The tool pings every ACTIVE vault in parallel and returns:
 - `defaultVault` — vault used when calls omit a `vault` argument (binding, host override, or the cwd being a vault). **`null` in an unbound workspace** (router v0.126.0+): there is no default, every call must name its vault — say so, never pick one. `openVaults` lists what may be named; `obsoleteConfigKeys` flags a `defaultVault` key left in config.json (ignored)
 - `configPath` — where the registry is loaded from
 - `vaults[]` — active vaults, each with `name`, `type` (local|remote), `baseUrl`, `online`, `latencyMs`, `missingApiKey`, `error?`, `isDefault`
-- `disabled[]` — vaults this session cannot use right now. NOT pinged. Each entry: `name`, `type`, `reason`, `awaitingDeclaration` — and that last field is the one that matters, because the array holds two different absences:
+- `disabled[]` — vaults this session cannot use right now. NOT pinged. Each entry: `name`, `type`, `reason`, `awaitingDeclaration` (in the summary view, an entry with `awaitingDeclaration: true` has no `reason`: that sentence is the same for all of them and is given once, as `omitted.awaitingDeclarationReason`) — and that last field is the one that matters, because the array holds two different absences:
   - `awaitingDeclaration: false` — the operator said no: skipped by the `disabledVaults` config, or a malformed entry. Nothing the user does in a session changes it.
   - `awaitingDeclaration: true` — the vault is real, enabled and healthy; this router install has `vaultReach: "declared"` active and this workspace has simply never declared it. This is the case with a fix the user can act on in-session: `confirm_workspace_binding` binds this workspace to it (and opens it if its Obsidian is not running), which is what makes it answer. Never describe such a vault as unavailable — it is one call away, and `config.json` is not the way. `/bind-workspace` offers exactly these as candidates.
 
@@ -37,4 +37,4 @@ The tool pings every ACTIVE vault in parallel and returns:
 
 For unhealthy active vaults, suggest the matching `meta-status` skill or a concrete fix.
 
-Don't pass any arguments — `list_vaults` takes none.
+Don't pass any arguments for a plain listing — the summary view is the right one. `detail` is `list_vaults`'s only argument.

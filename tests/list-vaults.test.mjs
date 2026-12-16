@@ -31,7 +31,7 @@ describe('listVaults — reachability (trap 4)', () => {
       vaults: [vault('a'), vault('b')], skipped: [], configPath: '/c',
       vaultReach: 'declared', openVaults: [], workspaceBinding: null,
     };
-    const out = await listVaults(registry);
+    const out = await listVaults(registry, null, { detail: 'full' });
     assert.deepEqual(out.vaults, [], 'unreachable vaults must not be pinged at all');
     assert.deepEqual(out.disabled.map((d) => d.name).sort(), ['a', 'b']);
     for (const d of out.disabled) {
@@ -225,7 +225,7 @@ describe('listVaults — vault activity in scope', () => {
       },
     }));
     const registry = { vaults: [vault('a')], skipped: [], configPath, workspaceBinding: { vault: 'a', also: ['paused'] } };
-    const out = await listVaults(registry);
+    const out = await listVaults(registry, null, { detail: 'full' });
     assert.deepEqual(Object.keys(out.vaultActivity).sort(), ['a', 'paused']);
   });
 });
