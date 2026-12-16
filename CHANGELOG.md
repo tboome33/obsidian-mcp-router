@@ -10,6 +10,66 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — creating a vault no longer ends on Obsidian's "Vault not found" box, nor on a raw error
+
+Reported 2026-12-16 on v0.129.1 (Windows 11, Obsidian already running on other vaults): a vault
+created from the panel was complete on disk, then Windows showed Obsidian's error box « Coffre
+introuvable » for `obsidian://open/?vault=<name>`, and the panel printed in red the router's raw
+`unreachable … ECONNREFUSED / Kind / Category / Retryable` under "the conventions could not be
+installed", with "Créer le vault" still offered beside it.
+
+**The cause.** A new vault is in no Obsidian yet: Obsidian lists a vault in its own
+`obsidian.json` once the person has opened its folder, and runs its plugins (Local REST API among
+them) once they have trusted its author. The router never writes that file — checked: no write of
+it anywhere in `src/` or `scripts/` — so nothing was overwritten by a running Obsidian either.
+`provision_vault` nevertheless dispatched `obsidian://open?vault=…` first and read the registry
+afterwards, only to word its report. Whether Obsidian runs or not does not change this path: the
+URI is dispatched the same way (read in the code; the closed-Obsidian case was not run).
+
+- **Router: the registry is asked BEFORE the URI is dispatched.** New `openVaultIfKnown`
+  (`src/helpers/obsidian-launcher.mjs`), used by `--open` in `scripts/setup-vault.mjs`: a vault
+  Obsidian does not list is not launched at all. `isVaultKnownToObsidian` now also returns
+  `state`: `known`, `absent` (the registry was read and does not list the folder — or, on
+  Windows and macOS, it does not exist), or `unreadable` (proves nothing, the launch still goes
+  out; a missing registry on Linux is this case, because a Flatpak or Snap Obsidian keeps its
+  own). When the launch is skipped the REST port is not polled either (it cannot answer), so
+  the creation no longer waits out the probe's timeout. `provision_vault` reports it as
+  `openSkipped: true`, with `openInstruction` naming the manual step and the folder.
+- **Panel: the same rule before the call.** For a folder Obsidian's list does not name, the panel
+  asks `plan_vault` / `provision_vault` with `open: false, probe: false`, so an older router
+  does not make the launch either.
+- **Panel: after the creation, the next step instead of an error.** "Vault créé", then three
+  numbered steps in the pane's plain colours — open the folder in Obsidian ("Open folder as
+  vault"; the folder is written whole, with "Copier le chemin" and "Ouvrir le dossier"), accept
+  "Trust author and enable plugins", the conventions follow. The panel asks the vault's loopback
+  port every 3 s for 10 minutes and installs the conventions by itself when it answers.
+  "Vérifier maintenant" is the manual look. While this stands, the form and "Créer le vault" are
+  not drawn; "Créer un autre vault" brings them back. After 10 minutes it stops asking and says
+  so; the router's own words for a failure are shown only then, folded under "Détails". A wait
+  left under way by a previous session starts again at the next session start.
+- **Panel: the form says what is wrong beside the field.** A missing name or invalid languages
+  mark the field's label and say why under it, not in the red line at the top of the pane.
+- **Panel: the languages field holds a real value.** It showed the pane's language as a dimmed
+  example in an empty field, which read as typed text while the creation refused the empty
+  field. Ticking the `languages` convention now writes that code into the field.
+- **Panel: the conventions are listed one per line**, each with a box (☐ / ☑), its name and one
+  sentence saying what it is for (`convention.<id>.what` in `locales/*.json`, 14 of 14 shipped
+  snippets, French and English).
+- `create.conventionsPending` is removed; the state atom `pendingConventions` is replaced by
+  `createdVault` and `createProblem` (`types/index.d.ts`).
+- **Tests.** `tests/vault-panel.test.tsx`: 6 new, 1 replaced — 248/248 with
+  `claude plugin test .`. `tests/obsidian-launcher.test.mjs`: 5 new (the launcher is a recording
+  seam: no process is created). `tests/mod-locales.test.mjs`: 1 new (every shipped convention
+  has its sentence in every language). Eight mutations, one rule each, expectations declared
+  before the run, each file restored and checked by hash: the launch guard removed (3 tests red),
+  `open: true` forced in the panel (1), no automatic look (1), no time limit (1), the form kept
+  while waiting, the failure sent to the red line (1), the validation sent to the top (1), no
+  value written into the languages field (1) — all killed as declared.
+- **Not done here.** `confirm_workspace_binding` also launches a closed local vault without
+  asking the registry (`src/tools/workspace-binding.mjs`): the same box can appear there for a
+  registered vault Obsidian has never opened. Nothing was looked at on screen: the installed
+  plugin serves from its cache until the next release.
+
 ## [0.129.1] — 2026-12-16 — the vault panel's ↻ brings back a router whose server failed to start; the open-all is a button
 
 ### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button

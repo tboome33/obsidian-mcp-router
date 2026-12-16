@@ -30,7 +30,7 @@ import path from 'node:path';
 import https from 'node:https';
 import { assertDotenvScalar } from '../src/helpers/dotenv-scalar.mjs';
 import { upsertDotenvVarSync, removeDotenvVarSync, readDotenvVarSync } from '../src/helpers/dotenv-writer.mjs';
-import { obsidianOpenUri, launchObsidianVault, isVaultKnownToObsidian } from '../src/helpers/obsidian-launcher.mjs';
+import { obsidianOpenUri, openVaultIfKnown } from '../src/helpers/obsidian-launcher.mjs';
 import {
   updateConfigBindings,
   withBinding,
@@ -3908,35 +3908,40 @@ export { obsidianOpenUri };
  * `known` is a necessary condition, not proof a window appeared: nothing here
  * waits for Obsidian to start (see the launcher's own doc-block).
  */
-function openObsidianVault(obsidianName, vaultPath) {
+export function openObsidianVault(obsidianName, vaultPath, opts = {}) {
   // The launcher itself lives in src/helpers/obsidian-launcher.mjs since
   // v0.90.0 — one definition, shared with the MCP server, carrying the
   // Electron-fuse removal and the platform table. This wrapper keeps the
   // script's own reporting: best effort, never aborts a provisioning that
   // already succeeded, and always prints the URI so a human can finish by hand.
-  const r = launchObsidianVault(obsidianName);
-  const registry = vaultPath
-    ? isVaultKnownToObsidian(vaultPath)
-    : { known: false, registryPath: null, reason: 'no vault path given' };
+  //
+  // THE REGISTRY IS ASKED BEFORE THE URI IS DISPATCHED (openVaultIfKnown). It
+  // used to be asked after, only to word the report: a new vault, which
+  // Obsidian cannot know, got its URI dispatched anyway and the user got
+  // Obsidian's "Vault not found" error box at the end of every creation.
+  // `opts` are the helper's test seams (registryPath, platform, env, launch).
+  const r = openVaultIfKnown(obsidianName, vaultPath, opts);
+  const registry = r.registry;
 
   // THE INSTRUCTION MUST MATCH THE FACT. The first version built one sentence —
   // "Obsidian does not know this vault yet" — and printed it whenever `opened`
   // came out false, including when the registry knew the vault perfectly well
-  // and it was the OS dispatch that had failed. Round 2. Three states, three
-  // sentences, and the unreadable-registry case says it does not know rather
+  // and it was the OS dispatch that had failed. Round 2. One sentence per
+  // state, and the unreadable-registry case says it does not know rather
   // than predicting a refusal.
   let instruction = null;
-  if (!r.launched) {
+  if (r.skipped) {
+    // Not a failure: the normal next step of a vault nobody has opened yet.
+    instruction =
+      `Obsidian does not know this vault yet, so it was not asked to open it. ` +
+      `Open it once by hand: Obsidian -> vault switcher -> "Open folder as vault" -> ${vaultPath}, ` +
+      `then accept "Trust author and enable plugins". ${r.uri} works from then on.`;
+    info(`Next step: ${instruction}`);
+  } else if (!r.launched) {
     instruction = `Obsidian could not be launched (${r.reason}). Open the vault yourself: ${r.uri}`;
     warn(`Could not auto-open Obsidian (${r.reason}). Open manually: ${r.uri}`);
   } else if (registry.known) {
     ok(`Opened Obsidian on vault "${obsidianName}"`);
-  } else if (registry.reason && /never been opened/i.test(registry.reason)) {
-    instruction =
-      `Obsidian does not know this vault yet, so ${r.uri} cannot resolve. ` +
-      `Open it once by hand: Obsidian -> File -> "Open folder as vault" -> ${vaultPath}. ` +
-      `The URI works from then on.`;
-    warn(`Asked Obsidian to open "${obsidianName}", but it will refuse: ${instruction}`);
   } else {
     // The registry could not be read. That is not evidence either way, and
     // saying "it will refuse" would be a prediction, not a report.
@@ -3951,6 +3956,8 @@ function openObsidianVault(obsidianName, vaultPath) {
     uri: r.uri,
     launched: r.launched,
     knownToObsidian: registry.known,
+    // The URI was deliberately not dispatched: Obsidian does not list the vault.
+    skipped: r.skipped,
     // NOT a claim that a window appeared — nothing here waits for one. It is
     // the conjunction of the two things that WERE checked: the OS accepted the
     // URI, and Obsidian's own registry lists this vault so the URI can resolve.
@@ -8457,7 +8464,22 @@ if (wizardOpts.probe && provisionResult && !provisionResult.insecurePort) {
   };
   warn(`Probe skipped — ${probeVerdict.reason}.`);
 }
-if (wizardOpts.probe && provisionResult && provisionResult.insecurePort) {
+// A vault Obsidian does not list cannot be open in it, so its REST port cannot
+// answer: polling it would hold the caller for the whole timeout to learn what
+// the registry already said. A result with a reason, like the case above —
+// and the same exit code as any probe that is not green.
+const isOpenSkipped = !!openReport && openReport.skipped === true;
+if (wizardOpts.probe && provisionResult && provisionResult.insecurePort && isOpenSkipped) {
+  probeVerdict = {
+    ok: false,
+    ran: false,
+    attempts: 0,
+    insecurePort: provisionResult.insecurePort,
+    reason: 'Obsidian does not know this vault yet, so it is not open and its REST port was not polled',
+  };
+  info(`Probe skipped — ${probeVerdict.reason}.`);
+}
+if (wizardOpts.probe && provisionResult && provisionResult.insecurePort && !isOpenSkipped) {
   const timeoutMs = wizardOpts.probeTimeout ? wizardOpts.probeTimeout * 1000 : 15000;
   info(`Probing REST health on http://127.0.0.1:${provisionResult.insecurePort}/ (timeout ${Math.round(timeoutMs / 1000)}s)…`);
   probeVerdict = await probeVaultHealth(provisionResult.insecurePort, { timeoutMs });
@@ -8489,6 +8511,9 @@ if (args.includes('--json') && provisionResult) {
     ...(openReport ? {
       launched: openReport.launched,
       knownToObsidian: openReport.knownToObsidian,
+      // True when the URI was NOT dispatched because Obsidian does not list
+      // the vault: the normal state of a vault just created, not a failure.
+      openSkipped: openReport.skipped === true,
       openInstruction: openReport.instruction,
     } : {}),
     probe: probeVerdict,
