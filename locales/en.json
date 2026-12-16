@@ -322,7 +322,7 @@
   "convention.roadmap-discipline.what": "The vault's roadmaps have a fixed shape, and their boxes are ticked as soon as the work ships.",
   "convention.source-type.what": "Every page says where its content comes from: quoted from a source, inferred from it, or written by Claude.",
   "convention.temporal-validity.what": "A page may say from when to when it applies (a rate, a rule, a contract).",
-  "convention.tribu-routing.what": "For a vault shared by a family: notes go to the folder of the person speaking.",
+  "convention.family-routing.what": "For a vault shared by a family: each note goes to the folder of the person it is about, and nothing sensitive is written without a yes.",
   "convention.wiki-query-first.what": "Claude searches the wiki before answering a substantive question.",
   "create.conventionsRetry": "Try installing the conventions again",
   "create.invalidName": "Give the vault a name.",

@@ -96,14 +96,21 @@ Mapping (the library as of this page — 14 snippets; the identity is the WHOLE 
 | `roadmap-discipline.md` | `roadmap-discipline` | `## Roadmap discipline — création + maintenance dans le vault courant` |
 | `source-type.md` | `source-type` | `## Source provenance — \`source_type\` frontmatter (mandatory for substantive pages, since 2026-05-18 v0.8.8)` |
 | `temporal-validity.md` | `temporal-validity` | `## Temporal validity — \`valid_from\` / \`valid_through\` frontmatter (optional, any page type, since 2026-09-11)` |
-| `tribu-routing.md` | `tribu-routing` | `## Family-member auto-routing — identify the speaker, route saves to wiki/People/<member>/` |
+| `family-routing.md` | `family-routing` | `## Family vault — one shared vault, one folder per person, nothing private` |
 | `wiki-query-first.md` | `wiki-query-first` | `## Wiki-query-first reflex — check the vault BEFORE answering` |
 
 (Do not rely on this table for the live list: `install_conventions` with `dryRun: true` and `ids: []` returns the library as the server ships it — `catalogue`, retired conventions flagged `retired: true` — and its detection against the vault's file.)
 
 ### Retired conventions — recognised, never offered
 
-`<plugin-root>/skills/conventions/retired/` holds conventions the library no longer offers. Today: `bilingual.md` (`## Bilingual convention (FR + EN, FR primary)`), replaced by `languages` on 2026-09-26 (decision `convention-languages-remplace-bilingual`). Never `install` a retired convention, never show it in the picker. `install_conventions` enforces the first half: a retired id is reported in `retired` and never written; its `detection` still finds the heading in a file, so a vault to migrate stays visible. Keep using its heading to DETECT it and to REMOVE it: `remove bilingual` reads `retired/bilingual.md` for the heading, exactly like any other remove. The audit reports a vault that still carries it as `bilingual-to-migrate`.
+`<plugin-root>/skills/conventions/retired/` holds conventions the library no longer offers. Today, two — each with its replacement and its own migration:
+
+| Retired | Replaced by | Migration |
+|---|---|---|
+| `bilingual` (`## Bilingual convention (FR + EN, FR primary)`), 2026-09-26, decision `convention-languages-remplace-bilingual` | `languages` | `migrate-bilingual` below; the audit reports it as `bilingual-to-migrate` |
+| `tribu-routing` (`## Family-member auto-routing — identify the speaker, route saves to wiki/People/<member>/`), 2026-12-16 | `family-routing` | `migrate-tribu-routing` below |
+
+Never `install` a retired convention, never show it in the picker. `install_conventions` enforces the first half: a retired id is reported in `retired` and never written; its `detection` still finds the heading in a file, so a vault to migrate stays visible. Keep using its heading to DETECT it and to REMOVE it: `remove <id>` reads `retired/<id>.md` for the heading, exactly like any other remove. Never edit a retired snippet's heading: it is what finds the section in old vaults. A retired section left in a file keeps steering the agent — installing its replacement alone does not neutralise it — so a retired convention found installed is always offered its migration, never left silently.
 
 ### `languages` — the one convention with a value
 
@@ -135,6 +142,18 @@ Each vault is measured, shown and written on its own. The owner may approve seve
 Steps 4 and 5 may be ONE call when both halves apply — `install_conventions({ vault, ids: ["languages"], languages: [...], remove: ["bilingual"] })` backs the file up, cuts `bilingual`, appends the rendered `languages` section and writes once, under the same precondition. When `languages` is already installed, name only `remove: ["bilingual"]` (with `ids: []`).
 
 The vault must be open: the router goes through the REST API, never the disk. A closed vault is postponed, not bypassed. Backups stay in place.
+
+### `migrate-tribu-routing [on <vault>]` — one vault at a time
+
+`tribu-routing` told the agent that a member's folder was private, to lock the router and to switch the saving mode to Hybrid on its own. Its section keeps doing so until it is cut, even next to `family-routing`.
+
+1. **Measure**: `install_conventions({ vault, ids: [], dryRun: true })`. STOP for this vault if the conventions file is ambiguous, if `tribu-routing` is not installed (nothing to migrate), or if `family-routing` is installed more than once (a duplicate to repair first). Say only whether the Members section `family-routing` needs is present and unambiguous — **never show its content** here: you do not know yet who is asking.
+2. **Preview the exact write**: the same call as step 4 with `dryRun: true`. Show its `removalPreview` text verbatim — the `tribu-routing` section that will go — and, if `family-routing` is not installed yet, the section that will be added. Say that nobody's notes are touched, and that the lock and saving mode in place are left as they are. Wait for the owner's yes for this vault.
+3. **Just before writing, preview again** (same dry run) and compare the `removalPreview` text with what was approved. If it differs, the file changed: show the new text and ask again. The router does not yet bind a write to an approved preview, so this re-check is the only guard against an edit made in between.
+4. **Write once**: `install_conventions({ vault, ids: ["family-routing"], remove: ["tribu-routing"] })` — `family-routing` named even when it is already installed, so that it is reported. The tool backs the file up, cuts the old section, appends the new one when absent and writes under a precondition; it refuses a removal it cannot do safely (no bridge CAS route, a doubtful section end) — relay that refusal, never work around it.
+5. **Re-read and verify**: `tribu-routing` absent, `family-routing` present exactly once, the Members section still there, every other section unchanged. Tell the owner the backup's name.
+
+Do not touch the lock or the saving mode: nothing proves that the ones in place come from the old convention. If the owner wants to change them, that is the `unlock` or `auto-mode` skill's job, on their own request.
 
 ## Steps
 
@@ -183,7 +202,7 @@ For multi-vault status, render one row per vault with checkmark columns.
    ```
    With `languages` among the ids, add the value the owner gave for THIS vault: `languages: ["fr"]`. The tool resolves the conventions file itself (the three candidates above; two present → it refuses and names them, so put the question to the user), skips what is already present, appends every missing snippet in ONE compare-and-swap write, then reads the file back.
 3. Read the result — every field is a sentence you owe the user:
-   - `installed` — added by this call. `alreadyPresent` — **"already in place"**, never "installed". `unknown` — ids the library does not ship: say so, and show the library (`dryRun` below). `retired` — ids the library no longer offers (`bilingual`): say it is retired and name what replaced it (`languages`, via `migrate-bilingual`).
+   - `installed` — added by this call. `alreadyPresent` — **"already in place"**, never "installed". `unknown` — ids the library does not ship: say so, and show the library (`dryRun` below). `retired` — ids the library no longer offers (`bilingual`, `tribu-routing`): say it is retired and name what replaced it and its migration, from the retired table above (`languages` via `migrate-bilingual`, `family-routing` via `migrate-tribu-routing`).
    - `verified` — `true` only when every requested convention is present exactly once in what the vault now holds (and, for `languages`, that the value read back is the one written). `false` → show `problems` and say the install is NOT confirmed; do not paper over it.
    - `created: true` — no conventions file existed; say where it was created (`path`).
    - A **conflict** error (409) means the file changed between the read and the write and nothing was written: run the same call again — it re-reads and never overwrites.
@@ -251,7 +270,7 @@ Convenience alias for `install <convention-id> --all`. Same logic, with a cleare
 A picker that has not read the target is a picker that lies. Before showing anything:
 
 1. `install_conventions({ vault, ids: [], dryRun: true })` — it resolves the conventions file, reads it, and returns `catalogue` + `detection` + `vaultLanguages` (the real state; a vault with no file is "nothing installed"). If it refuses because two conventions files exist, stop and ask which one is the user's.
-2. Build the options from the OFFERED entries of `catalogue` — the ones without `retired: true` — one per convention (AskUserQuestion, `multiSelect: true`; when the library is larger than one question can hold, split it over several questions and keep the displayed set as your `catalogue` for step 4). A retired convention `detection` finds installed is not an option: it is a `bilingual-to-migrate` to propose after the picker.
+2. Build the options from the OFFERED entries of `catalogue` — the ones without `retired: true` — one per convention (AskUserQuestion, `multiSelect: true`; when the library is larger than one question can hold, split it over several questions and keep the displayed set as your `catalogue` for step 4). A retired convention `detection` finds installed is not an option: propose its own migration after the picker (`migrate-bilingual` or `migrate-tribu-routing`, from the retired table).
 3. Show every option with the installed ones **already checked** and labelled *"déjà en place"* / *"already in place"*, plus the caller's **recommended** ones checked (the wizards name theirs). That single change removes the whole first defect: the user stops "choosing" things that are already there.
 4. Sort the answer into four buckets from `detection` — the same rule `planConventionPicker({ content, catalogue, selected })` implements, if you can run the helper:
 

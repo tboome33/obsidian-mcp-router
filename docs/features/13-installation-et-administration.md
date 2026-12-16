@@ -200,7 +200,7 @@ obsidian-mcp-router --attach "<nom>" --local-path <dossier-absolu>
 | `path-disambiguation` | Ne jamais mélanger chemin du workspace et chemin du vault. |
 | `default-vault-health-check` | Vérifier que le vault par défaut est joignable en début de session. |
 | `auto-enrichment` | La consigne d'auto-enrichissement ([fiche 7](07-wiki-gestion-de-connaissances.md)). |
-| `tribu-routing` | Routage par membre dans un vault familial. |
+| `family-routing` | Un seul vault familial : chaque note dans le dossier de la personne qu'elle concerne, rien de sensible sans un oui. |
 
 **Comment l'utiliser.**
 

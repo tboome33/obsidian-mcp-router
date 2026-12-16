@@ -295,7 +295,7 @@ export const FR: Record<string, string> = {
   "convention.roadmap-discipline.what": "Les roadmaps du vault ont une forme fixe, et leurs cases sont cochées dès que le travail est livré.",
   "convention.source-type.what": "Chaque page dit d'où vient son contenu : cité d'une source, déduit d'elle, ou rédigé par Claude.",
   "convention.temporal-validity.what": "Une page peut dire de quand à quand elle s'applique (un taux, une règle, un contrat).",
-  "convention.tribu-routing.what": "Pour un vault partagé en famille : les notes vont dans le dossier de la personne qui parle.",
+  "convention.family-routing.what": "Pour un vault partagé en famille : chaque note va dans le dossier de la personne qu'elle concerne, et rien de sensible n'est écrit sans un oui.",
   "convention.wiki-query-first.what": "Claude cherche dans le wiki avant de répondre à une question de fond.",
   "create.conventionsRetry": "Réessayer d'installer les conventions",
   "create.invalidName": "Donne un nom au vault.",
