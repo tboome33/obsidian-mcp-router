@@ -321,6 +321,150 @@ test('holdsSameBytes: a file swapped between lstat and open is not a match, even
   }
 });
 
+/* ------------------------- a stat by path that gives no volume number -- */
+//
+// MEASURED (Windows 11 build 26300, NTFS): Node 22.14.0 (libuv 1.49.2) and
+// Node 23.11.1 (libuv 1.50.0) answer `dev` 0 to a stat by PATH and the
+// volume's number to a stat by DESCRIPTOR of the same file; Node 24.13.0
+// (libuv 1.51.0) gives the same number both ways. On the first two, the same
+// file never compared equal. These tests put that answer in place on EVERY
+// Node version — `fs.lstatSync` is wrapped, the module calls it through the
+// same `fs` object — so the repair is witnessed where the runtime is healthy
+// too, and so is what the repair must NOT accept.
+
+/** Every bigint stat by PATH answers `dev` as `devOf(realDev)` says. */
+function withPathStatDev(devOf, fn) {
+  const saved = fs.lstatSync;
+  let answered = 0;
+  fs.lstatSync = function patched(p, opts) {
+    const st = saved.call(this, p, opts);
+    if (opts && opts.bigint) {
+      st.dev = devOf(st.dev);
+      answered += 1;
+    }
+    return st;
+  };
+  try {
+    return fn();
+  } finally {
+    fs.lstatSync = saved;
+    assert.ok(answered >= 1, 'the wrapped stat by path was the one the module used');
+  }
+}
+const noVolumeNumber = () => 0n;
+const WIN_ONLY = isWin ? false : 'the path-stat-without-volume answer is a Windows one; elsewhere a `dev` mismatch is always a mismatch';
+
+for (const strategy of STRATEGIES) {
+  test(`[${strategy}] win32: a stat by path with NO volume number — the file already there is still recognised as the same file`, { skip: WIN_ONLY }, (t) => {
+    const dir = scratch(t);
+    const out = openPinnedOutputDir(path.join(dir, 'out'), { strategy });
+    const bytes = Buffer.from('identical');
+    try {
+      assert.equal(out.createNoReplace('x.png', bytes), 'created');
+      withPathStatDev(noVolumeNumber, () => {
+        assert.equal(out.holdsSameBytes('x.png', bytes), true, 'same file, same bytes');
+        assert.equal(out.holdsSameBytes('x.png', Buffer.from('different')), false, 'same file, other bytes');
+      });
+    } finally {
+      out.close();
+    }
+  });
+
+  test(`[${strategy}] win32: a stat by path with NO volume number — the no-hard-link fallback still accepts the file it just created`, { skip: WIN_ONLY }, (t) => {
+    const dir = scratch(t);
+    const out = openPinnedOutputDir(path.join(dir, 'out'), { strategy });
+    try {
+      withPathStatDev(noVolumeNumber, () => withoutHardLinks(() => {
+        assert.equal(out.createNoReplace('x.png', Buffer.from('one')), 'created');
+      }));
+    } finally {
+      out.close();
+    }
+    assert.equal(fs.readFileSync(path.join(dir, 'out', 'x.png'), 'utf8'), 'one');
+  });
+}
+
+test('win32: a stat by path with NO volume number — a file swapped between lstat and open is still not a match', { skip: WIN_ONLY }, (t) => {
+  const dir = scratch(t);
+  const out = openPinnedOutputDir(path.join(dir, 'out'), {});
+  const bytes = Buffer.from('identical');
+  fs.writeFileSync(path.join(dir, 'out', 'x.png'), bytes);
+  const twin = path.join(dir, 'out', 'twin.png');
+  fs.writeFileSync(twin, bytes);
+  const saved = fs.openSync;
+  let swapped = 0;
+  fs.openSync = function patched(p, ...rest) {
+    if (!swapped && String(p).endsWith('x.png')) {
+      swapped += 1;
+      fs.renameSync(twin, path.join(dir, 'out', 'x.png'));
+    }
+    return saved.call(this, p, ...rest);
+  };
+  try {
+    withPathStatDev(noVolumeNumber, () => {
+      assert.equal(out.holdsSameBytes('x.png', bytes), false, 'another file object, identical bytes');
+      assert.equal(swapped, 1, 'the swap was injected');
+      // Control: with nothing swapped, the same bytes ARE a match.
+      assert.equal(out.holdsSameBytes('x.png', bytes), true);
+    });
+  } finally {
+    fs.openSync = saved;
+    out.close();
+  }
+});
+
+test('win32: a stat by path with NO volume number — an opened file on ANOTHER volume is not a match, even with the same file number', { skip: WIN_ONLY }, (t) => {
+  const dir = scratch(t);
+  // Pinned BEFORE the descriptor stats are wrapped: the directory's volume
+  // number is the real one.
+  const out = openPinnedOutputDir(path.join(dir, 'out'), {});
+  const bytes = Buffer.from('identical');
+  fs.writeFileSync(path.join(dir, 'out', 'x.png'), bytes);
+  // What a link swapped in after the lstat, leading to another volume, would
+  // give: the same file number can exist there. Two volumes cannot be had in
+  // a test, so the descriptor's answer is moved to another volume number.
+  const saved = fs.fstatSync;
+  let moved = 0;
+  const elsewhere = () => {
+    fs.fstatSync = function patched(fd, opts) {
+      const st = saved.call(this, fd, opts);
+      if (opts && opts.bigint) {
+        st.dev += 1n;
+        moved += 1;
+      }
+      return st;
+    };
+  };
+  try {
+    withPathStatDev(noVolumeNumber, () => {
+      // Control first: the real descriptor answer IS a match.
+      assert.equal(out.holdsSameBytes('x.png', bytes), true);
+      elsewhere();
+      assert.equal(out.holdsSameBytes('x.png', bytes), false, 'same file number, another volume');
+      assert.equal(moved, 1, 'the descriptor answer was the wrapped one');
+    });
+  } finally {
+    fs.fstatSync = saved;
+    out.close();
+  }
+});
+
+test('win32: only "no volume number" is completed from the pinned directory — a path that names ANOTHER volume is a mismatch', { skip: WIN_ONLY }, (t) => {
+  const dir = scratch(t);
+  const out = openPinnedOutputDir(path.join(dir, 'out'), {});
+  const bytes = Buffer.from('identical');
+  fs.writeFileSync(path.join(dir, 'out', 'x.png'), bytes);
+  try {
+    withPathStatDev((dev) => dev + 1n, () => {
+      assert.equal(out.holdsSameBytes('x.png', bytes), false);
+    });
+    // Control: the unwrapped answer is a match.
+    assert.equal(out.holdsSameBytes('x.png', bytes), true);
+  } finally {
+    out.close();
+  }
+});
+
 /**
  * Run `swap` at the instant the pin takes hold of the EXISTING directory at
  * `existingPath`, on this platform's mechanism: on Windows just before the

@@ -137,7 +137,33 @@ export function defaultPinStrategy() {
 // sensitivity enabled, where they are two different directories (Codex,
 // round P3).
 const samePath = (a, b) => a === b;
-const sameObject = (x, y) => x.dev === y.dev && x.ino === y.ino;
+/**
+ * Is `opened` — read from a DESCRIPTOR (fstat) — the object `seen` — read from
+ * a PATH (lstat) — both directly inside the output directory?
+ *
+ * Same file number and same volume number. One Windows case needs the volume
+ * from elsewhere. MEASURED (Windows 11 build 26300, NTFS, Node 22.14.0 with
+ * libuv 1.49.2 and Node 23.11.1 with libuv 1.50.0): a stat by PATH reports
+ * `dev` 0 while a stat by DESCRIPTOR of the same file reports the volume's
+ * number, so the same file never compared equal — an image already there was
+ * answered "name-taken", and the no-hard-link fallback refused its own file.
+ * Node 24.13.0 (libuv 1.51.0) reports the same number both ways.
+ *
+ * The check is NOT relaxed for that case. `seen` is a regular file named
+ * directly in the output directory, and a file's entry lives on its
+ * directory's volume; so when — on Windows only — the path gave no volume
+ * number (0), `opened` must be on `dirVolume`, the volume number read from a
+ * DESCRIPTOR on the output directory when it was pinned. A file on another
+ * volume that happens to carry the same file number is still refused, and a
+ * path that gives a non-zero number is compared as before. With no
+ * `dirVolume` to compare against, the answer is no.
+ */
+const sameObject = (opened, seen, dirVolume = null) => {
+  if (opened.ino !== seen.ino) return false;
+  if (opened.dev === seen.dev) return true;
+  if (process.platform !== 'win32' || seen.dev !== 0n) return false;
+  return dirVolume !== null && opened.dev === dirVolume;
+};
 const closeQuietly = (fd) => { try { fs.closeSync(fd); } catch { /* already failing */ } };
 
 /**
@@ -278,13 +304,16 @@ function probeWindows(dir, native) {
     if (!PINNABLE_FILESYSTEMS.has(fileSystem)) {
       throw new Error(`output directory cannot be pinned: ${dir} is on a ${fileSystem || 'unnamed'} volume, and the pin's guarantees were established on NTFS only. Refusing to write.`);
     }
+    // The volume number, from the held handle too: what `sameObject` compares
+    // against when a stat by path gives none.
+    const volume = fs.fstatSync(dirFd, { bigint: true }).dev;
     const fd = dirFd;
     dirFd = null;
     // Closing deletes the (empty) probe: delete-on-close.
     // The release function carries the probe's path: a caller walking the
     // pinned tree must exempt THIS probe and no other unlistable directory
     // (pin-provision-target.mjs — Codex review of provision_vault).
-    return Object.assign(() => closeQuietly(fd), { probePath: probeDir });
+    return Object.assign(() => closeQuietly(fd), { probePath: probeDir, volume });
   } finally {
     if (dirFd !== null) closeQuietly(dirFd);
   }
@@ -371,6 +400,7 @@ function pinWindows(existing, tail, expected, authorize, nativeHelper) {
       childPath: (name) => path.join(expected, assertChildName(name)),
       release: pinned,
       probePath: pinned.probePath,
+      dirVolume: pinned.volume,
     });
   } finally {
     if (release) release();
@@ -425,15 +455,29 @@ function pinNothing(existing, tail, expected, authorize) {
   if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`output directory refused: ${current} is not a plain directory`);
   const real = fs.realpathSync.native(current);
   if (!samePath(real, expected)) throw new Error(`output directory refused: ${current} resolves to ${real}, expected ${expected}`);
+  // Windows only (a test strategy there): the directory's volume number, by
+  // descriptor — see `sameObject`. Nothing is pinned here, so this is no
+  // stronger than the rest of this strategy. Unavailable = null = "no match".
+  let dirVolume = null;
+  if (process.platform === 'win32') {
+    let fd = null;
+    try {
+      fd = fs.openSync(expected, fs.constants.O_RDONLY);
+      dirVolume = fs.fstatSync(fd, { bigint: true }).dev;
+    } catch { /* stays null */ } finally {
+      if (fd !== null) closeQuietly(fd);
+    }
+  }
   return makePinned({
     realPath: expected,
     strategy: 'unpinned',
     childPath: (name) => path.join(expected, assertChildName(name)),
     release: () => {},
+    dirVolume,
   });
 }
 
-function makePinned({ realPath, strategy, childPath, release, probePath = null }) {
+function makePinned({ realPath, strategy, childPath, release, probePath = null, dirVolume = null }) {
   let closed = false;
   const live = () => { if (closed) throw new Error('output directory already released'); };
   const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW = 0 } = fs.constants;
@@ -481,7 +525,7 @@ function makePinned({ realPath, strategy, childPath, release, probePath = null }
     try {
       const opened = fs.fstatSync(fd, { bigint: true });
       const seen = fs.lstatSync(childPath(name), { bigint: true });
-      if (seen.isSymbolicLink() || !seen.isFile() || !sameObject(opened, seen)) {
+      if (seen.isSymbolicLink() || !seen.isFile() || !sameObject(opened, seen, dirVolume)) {
         throw new Error(`output name refused: ${name} is a link, and the file just created is not at that name — nothing was written, but an EMPTY file may remain where the link points`);
       }
     } catch (err) {
@@ -574,7 +618,7 @@ function makePinned({ realPath, strategy, childPath, release, probePath = null }
       try { fd = fs.openSync(p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } catch { return false; }
       try {
         const opened = fs.fstatSync(fd, { bigint: true });
-        if (!opened.isFile() || !sameObject(opened, seen) || opened.size !== BigInt(bytes.length)) return false;
+        if (!opened.isFile() || !sameObject(opened, seen, dirVolume) || opened.size !== BigInt(bytes.length)) return false;
         const buf = Buffer.alloc(bytes.length);
         let off = 0;
         while (off < buf.length) {

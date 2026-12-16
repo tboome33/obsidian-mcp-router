@@ -159,7 +159,7 @@ const notConnected = (server: string, tool: string) => ({
 // Answers every engine call the panel makes; `list` is read at each list_vaults.
 // `hold`, when set, holds the next list_vaults answer until the test calls
 // the function it returns: the way to make two reads overlap.
-function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; unplaced?: boolean; clock?: ReturnType<typeof mock.clock> }) {
+function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; registered?: string[]; closeHeld?: Promise<void>; unplaced?: boolean; clock?: ReturnType<typeof mock.clock>; browse?: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown } }) {
   const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   on('env.get', (_, e) => ({ value: state.env?.[e.name] }))
   on('mcp.call', async (_, e) => {
@@ -172,6 +172,18 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
       state.held = undefined
     }
     await held
+    // browse (OpenCode Browser): absent unless the test gives it, under the
+    // server name it answers to; an Error answer is a refusal (isError).
+    if (e.server === 'browse' || e.server === state.browse?.server) {
+      if (!state.browse || e.server !== state.browse.server) {
+        throw new Error(`${e.server}: server not found`)
+      }
+      const said = state.browse.answer(e.tool, e.args)
+
+      return said instanceof Error
+        ? { value: { content: [{ type: 'text', text: said.message }], isError: true } }
+        : { value: { content: [{ type: 'text', text: JSON.stringify(said) }], isError: false } }
+    }
     // A server the session does not run: the call itself rejects.
     if (e.tool === state.unreachable) {
       throw new Error(`${e.server}: server not found`)
@@ -200,7 +212,11 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
 
     return { value: { content: [{ type: 'text', text }], isError: false } }
   })
-  on('command.register', () => ({ value: { command: 'vaults' } }))
+  on('command.register', (_, e) => {
+    state.registered?.push(e.name)
+
+    return { value: { command: 'vaults' } }
+  })
   on('ui.open', async () => {
     state.opens = (state.opens ?? 0) + 1
     const held = state.openHeld
@@ -210,8 +226,11 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
     // A narrow terminal answers an unasked open without drawing it.
     return { value: state.unplaced ? { isPlaced: false as const, reason: 'narrow terminal' } : { isPlaced: true as const } }
   })
-  on('ui.close', () => {
+  on('ui.close', async () => {
     state.closes = (state.closes ?? 0) + 1
+    const held = state.closeHeld
+    state.closeHeld = undefined
+    await held
 
     return { value: undefined }
   })
@@ -244,14 +263,14 @@ async function eventually<T>(probe: () => Promise<T | undefined>): Promise<T | u
 type Mounted = {
   find(query: { type?: 'Button'; key: string }): Promise<unknown>
   press(target: { key: string }): Promise<unknown>
+  select(target: { key: string; value: string }): Promise<unknown>
 }
 
-// The add list and the closed secondaries are folded by default, and the
-// fold is session state: open each one only if it is not open already.
-async function openAdd(ui: Mounted) {
-  if (!(await ui.find({ type: 'Button', key: 'tab-locaux' }))) {
-    await ui.press({ key: 'toggle-add' })
-  }
+// Binds an unbound workspace the way the pane does: the primary picked in the
+// setup form's menu, then "Lier ce workspace".
+async function bindPrimary(ui: Mounted, name: string) {
+  await ui.select({ key: 'setup-primary-select', value: `v:${name}` })
+  await ui.press({ key: 'setup-bind' })
 }
 
 // A tab of the pane's menu: pressed where the menu shows it, through "☰" where
@@ -365,14 +384,12 @@ test('a config holding the workspace under several spellings gets no write', asy
   await ui.unmount()
 })
 
-test('a Principal pick is sent with the digest of the unbound entry', async ($, on) => {
+test('a primary picked in the setup form is sent with the digest of the unbound entry', async ($, on) => {
   const unbound = { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: null, also: [] } }
   const calls = wire(on, { list: unbound })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await openAdd(ui)
-  await ui.press({ key: 'tab-locaux' })
-  await ui.press({ key: 'primary-notes' })
+  await bindPrimary(ui, 'notes')
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({
     vault: 'notes',
     ifBindingDigest: 'e'.repeat(64), ifNoOtherSpellings: true,
@@ -639,19 +656,18 @@ test('a start superseded while its pane opens leaves no pane running', async ($,
   expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(before)
 })
 
-test('a stale Principal button never replaces a binding made meanwhile', async ($, on) => {
+test('a stale "Lier ce workspace" never replaces a binding made meanwhile', async ($, on) => {
   const unbound = { ...LIST, workspaceBinding: null }
   const state: { list: unknown } = { list: unbound }
   const calls = wire(on, state)
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await openAdd(ui)
-  await ui.press({ key: 'tab-locaux' })
-  expect(await ui.find({ type: 'Button', key: 'primary-notes' })).toBeTruthy()
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeTruthy()
 
   // Another session binds the workspace to `main` after this pane drew.
   state.list = LIST
-  await ui.press({ key: 'primary-notes' })
+  await ui.press({ key: 'setup-bind' })
   expect(calls.some(c => c.tool === 'confirm_workspace_binding')).toBe(false)
   expect(await ui.find({ type: 'Text', text: /Un principal a été choisi entre-temps \(main\)/ })).toBeTruthy()
   await ui.unmount()
@@ -887,11 +903,770 @@ test('the layout: a status line, every secondary as a tile, no vault to add in "
   await ui.unmount()
 })
 
-test('with no primary yet, the add list is open without asking', async ($, on) => {
-  wire(on, { list: { ...LIST, workspaceBinding: null } })
+// The setup form of a workspace with no primary (v0.128.0): what its tests share.
+const UNBOUND_LIST = { ...LIST, workspaceBinding: null }
+const setupSent = (calls: { tool: string; args: Record<string, unknown> }[]) =>
+  calls.filter(c => c.tool === 'confirm_workspace_binding').map(c => c.args)
+// The names in a column of the form, top to bottom.
+const stageRows = async (ui: { drawn(): Promise<unknown> }, side: 'left' | 'right') =>
+  nodesOf(await ui.drawn())
+    .map(n => keyOf(n) ?? '')
+    .filter(k => k.startsWith(`stagerow-${side}-`))
+    .map(k => k.replace(`stagerow-${side}-`, ''))
+const setupMenu = async (ui: { drawn(): Promise<unknown> }) =>
+  nodesOf(await ui.drawn()).find(n => n.type === 'Select' && keyOf(n) === 'setup-primary-select')
+
+test('with no primary yet, the setup form is there without asking: a menu for the primary, two columns for the secondaries', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeTruthy()
+  const nodes = nodesOf(await ui.drawn())
+  // The menu: nothing chosen at first, then every vault A → Z with its place,
+  // and its state when it does not answer — closed, or not probed yet.
+  const menu = await setupMenu(ui)
+  expect(menu?.props?.value).toBe('-')
+  expect(menu?.props?.options).toEqual([
+    { value: '-', label: '— Choisir un vault —' },
+    // Registered, not loaded yet: offered all the same, as it always was.
+    { value: 'v:closed', label: 'closed (local · état inconnu)' },
+    { value: 'v:docs', label: 'docs (distant)' },
+    { value: 'v:extra', label: 'extra (distant)' },
+    { value: 'v:main', label: 'main (distant)' },
+    { value: 'v:notes', label: 'notes (local · fermé)' },
+  ])
+  // The two columns of "Ajouter un vault", nothing chosen yet.
+  expect(nodes.some(n => keyOf(n) === 'add-available')).toBe(true)
+  expect(nodes.some(n => keyOf(n) === 'add-bound')).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 5$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Vaults sélectionnés · 0$/ })).toBeTruthy()
+  // No tile to scroll through any more, no tab over them, and nothing of what
+  // only a bound workspace has: the secondaries' section, the legend.
+  expect(nodes.some(n => /^av-/.test(keyOf(n) ?? ''))).toBe(false)
+  expect(await ui.find({ type: 'Button', key: 'tab-locaux' })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : / })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Droits/ })).toBeFalsy()
+  // The form stands under the pane's own headings, said once each, and says
+  // "principal" in no other line until something is missing.
+  expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^SECONDAIRES \(facultatif\) :$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault principal/ })).toBeFalsy()
+  // Nothing bound: "0 lié", not "tous ouverts", and no green dot over it.
+  expect(await ui.find({ type: 'Text', text: /^0 lié$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tous ouverts/ })).toBeFalsy()
+  expect(nodes.some(n => n.type === 'Text' && textOf(n) === '●' && n.props?.color === 'success')).toBe(false)
+  // 50 columns: the two boxes are one under the other, and the keys say so.
+  expect((await ui.find({ type: 'Button', key: 'add-move-right' }))?.props?.label).toBe('↓ Ajouter')
+  expect((await ui.find({ type: 'Button', key: 'add-move-left' }))?.props?.label).toBe('↑ Retirer')
+  expect(await ui.find({ type: 'Text', text: /puis ↓ pour les sélectionner ou ↑ pour les retirer\.$/ })).toBeTruthy()
+  // The ticks are the form's own: none of "Ajouter un vault"'s keys, whose arrows write.
+  expect(nodes.some(n => /^pick-/.test(keyOf(n) ?? ''))).toBe(false)
+  // Without a primary the key sends nothing, and says what is missing.
+  expect(await ui.find({ type: 'Text', text: /^Choisis d’abord le vault principal\.$/ })).toBeTruthy()
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([])
+  // The key sits right under the primary's menu, above the optional
+  // secondaries: binding to one vault alone needs no scrolling past them.
+  const setupOrder = ['setup-primary', 'setup-actions', 'setup-secondaries', 'setup-create'].map(key =>
+    nodes.findIndex(n => keyOf(n) === key),
+  )
+  expect(setupOrder.every(index => index >= 0)).toBe(true)
+  expect(setupOrder).toEqual([...setupOrder].sort((x, y) => x - y))
+  // Creating one is still a press away.
+  expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer un vault')
+  await ui.unmount()
+  // Wide enough for two columns side by side: sideways arrows.
+  const wide = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  expect((await wide.find({ type: 'Button', key: 'add-move-right' }))?.props?.label).toBe('→')
+  expect(await wide.find({ type: 'Text', text: /puis → pour les sélectionner ou ← pour les retirer\.$/ })).toBeTruthy()
+  expect(nodesOf(await wide.drawn()).find(n => keyOf(n) === 'add-columns')?.props?.flexDirection).toBe('row')
+  await wide.unmount()
+})
+
+test('the setup form stages the secondaries and binds primary and secondaries in ONE write', async ($, on) => {
+  const state: { list: unknown; answers?: Record<string, () => unknown>; toasts: string[] } = { list: UNBOUND_LIST, toasts: [] }
+  const calls = wire(on, state)
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'docs', 'extra', 'main', 'notes'])
+
+  // The primary leaves the left column: a vault is one or the other.
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'docs', 'extra', 'notes'])
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 4$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Principal : main, sans secondaire\.$/ })).toBeTruthy()
+
+  // → stages the ticked names: nothing is written.
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'stage-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'notes'])
+  expect(await stageRows(ui, 'right')).toEqual(['docs', 'extra'])
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 2$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Vaults sélectionnés · 2$/ })).toBeTruthy()
+  expect(setupSent(calls)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /^Principal : main, avec 2 secondaires\.$/ })).toBeTruthy()
+
+  // ← takes one back.
+  await ui.press({ key: 'stage-right-extra' })
+  await ui.press({ key: 'add-move-left' })
+  expect(await stageRows(ui, 'right')).toEqual(['docs'])
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'extra', 'notes'])
+  expect(await ui.find({ type: 'Text', text: /^Principal : main, avec 1 secondaire\.$/ })).toBeTruthy()
+
+  // A staged secondary chosen as primary is no longer a secondary; "nothing
+  // chosen" puts the primary back among the offered ones.
+  await ui.select({ key: 'setup-primary-select', value: 'v:docs' })
+  expect(await stageRows(ui, 'right')).toEqual([])
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'extra', 'main', 'notes'])
+  await ui.select({ key: 'setup-primary-select', value: '-' })
+  expect((await setupMenu(ui))?.props?.value).toBe('-')
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'docs', 'extra', 'main', 'notes'])
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(setupSent(calls)).toEqual([])
+
+  // One write. With secondaries the router is told to open nothing (it opens
+  // all the bound vaults or none); the primary answers, so nothing is launched.
+  // The router answers with the binding it recorded, as the real one does.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: ['docs'] } }
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([{ vault: 'main', also: ['docs'], open: false, fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+  expect(state.toasts).toContain('main principal, 1 secondaire lié')
+  // The form gives way to the tiles.
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  expect(await ui.find({ key: 'sec-docs' })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the setup form launches no secondary, and opens a closed local PRIMARY itself when the router was told to open nothing', async ($, on) => {
+  const list = { ...LOCAL_LIST, workspaceBinding: null }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes', 'M:\\Drive\\Lost'])
+  const launched: (readonly string[])[] = []
+  on('process.run', (_, e) => {
+    if (e.argv[0] !== 'powershell') {
+      launched.push(e.argv)
+    }
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // A closed local primary, a closed local secondary.
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  await ui.press({ key: 'stage-left-lost' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', also: ['lost'], open: false, fromVaultPanel: true }])
+  // The primary alone is opened; `lost` (id1) is not.
+  expect(launched).toEqual([['cmd', '/c', 'start', '', 'obsidian://open?vault=id0']])
+  await ui.unmount()
+})
+
+test('the setup form launches nothing while the console keeps local vaults out of Obsidian', async ($, on) => {
+  const stored: Record<string, unknown> = { openers: { obsidian: false, browser: true, claude: true } }
+  on('store.get', (_, e) => ({ value: stored[e.key] }))
+  const list = { ...LOCAL_LIST, workspaceBinding: null }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes', 'M:\\Drive\\Lost'])
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  await ui.press({ key: 'stage-left-lost' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', also: ['lost'], open: false, fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+  await ui.unmount()
+})
+
+test('the setup form, local vaults kept out of Obsidian: a primary alone is bound with open:false too', async ($, on) => {
+  const stored: Record<string, unknown> = { openers: { obsidian: false, browser: true, claude: true } }
+  on('store.get', (_, e) => ({ value: stored[e.key] }))
+  const calls = wire(on, { list: { ...LOCAL_LIST, workspaceBinding: null }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes'])
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', open: false, fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+  await ui.unmount()
+})
+
+test('the secondaries stand in the order they were chosen: the one sent, the one the tiles keep', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-notes' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'right')).toEqual(['notes', 'docs'])
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls).at(-1)?.also).toEqual(['notes', 'docs'])
+  await ui.unmount()
+})
+
+test('a workspace bound by someone else while a search stood in the setup form: "Ajouter un vault" starts unfiltered', async ($, on) => {
+  const state: { list: unknown } = { list: UNBOUND_LIST }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'add-search', text: 'zzz', kind: 'change' })
+  state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: [] } }
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  await showTab(ui, 'nav-add')
+  expect((await ui.find({ key: 'add-search' }))?.props?.value).toBe('')
+  expect(await ui.find({ type: 'Button', key: 'pick-left-extra' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the setup form with a primary alone leaves the opening to the router, as a "Principal" key did', async ($, on) => {
+  const list = { ...LOCAL_LIST, workspaceBinding: null }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes'])
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', fromVaultPanel: true }])
+  expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+  await ui.unmount()
+})
+
+test('the setup form on a surface with no menu (the phone): radios for the primary, the secondaries behind a key', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  expect(nodesOf(await ui.drawn()).some(n => n.type === 'Select')).toBe(false)
+  expect((await ui.find({ type: 'Button', key: 'radio-notes' }))?.props?.label).toBe('○ notes')
+  // The secondaries are optional: folded, so that the button is in sight.
+  expect(nodesOf(await ui.drawn()).some(n => keyOf(n) === 'add-columns')).toBe(false)
+  expect(await ui.find({ type: 'Button', key: 'setup-secondaries-open' })).toBeTruthy()
+
+  // Once chosen, the primary alone is shown, with a key to change it.
+  await ui.press({ key: 'radio-notes' })
+  expect(await ui.find({ type: 'Text', text: /^◉ notes$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'radio-docs' })).toBeFalsy()
+  await ui.press({ key: 'setup-change' })
+  expect(await ui.find({ type: 'Button', key: 'radio-docs' })).toBeTruthy()
+  await ui.press({ key: 'radio-notes' })
+
+  // The secondaries, asked for: the same two columns, stacked.
+  await ui.press({ key: 'setup-secondaries-open' })
+  expect(nodesOf(await ui.drawn()).some(n => keyOf(n) === 'add-columns')).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'setup-secondaries-open' })).toBeFalsy()
+
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([{ vault: 'notes', fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('a refused setup says why and keeps what was composed: the same write goes again', async ($, on) => {
+  const state: { list: unknown; refuse?: string; refuseText?: string } = {
+    list: UNBOUND_LIST,
+    refuse: 'confirm_workspace_binding',
+    refuseText: 'confirm_workspace_binding: vault main is not reachable',
+  }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'setup-bind' })
+  // Sent, refused, said.
+  expect(setupSent(calls).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /vault main is not reachable/ })).toBeTruthy()
+  // Still composed.
+  expect((await setupMenu(ui))?.props?.value).toBe('v:main')
+  expect(await stageRows(ui, 'right')).toEqual(['docs'])
+  // The refusal lifted: the same press sends the same write.
+  state.refuse = undefined
+  await ui.press({ key: 'setup-bind' })
+  const sent = setupSent(calls)
+  expect(sent.length).toBe(2)
+  expect(sent[1]).toEqual(sent[0])
+  expect(sent[1]).toEqual({ vault: 'main', also: ['docs'], open: false, fromVaultPanel: true })
+  await ui.unmount()
+})
+
+test('no name of a vault forges a key of the setup form, nor the "nothing chosen" of its menu', async ($, on) => {
+  // Names made of the form's own words: "row-abc" beside "abc", a vault named
+  // as the menu's first value, as a part of the form, as a radio's row.
+  const names = ['abc', 'row-abc', '-', '::none::', 'notes', 'select', 'row-notes', 'left-abc']
+  const list = { workspaceBinding: null, vaults: names.map(name => ({ name, type: 'remote', online: false })), disabled: [] }
+  const calls = wire(on, { list })
+  for (const surface of ['desktop', 'mobile'] as const) {
+    // A session each: the second starts on an empty form.
+    await begin($)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    if (surface === 'mobile') {
+      // An unreachable remote primary draws its note under the radios.
+      await ui.press({ key: 'radio-notes' })
+      await ui.press({ key: 'setup-secondaries-open' })
+    } else {
+      // The menu's values are all different, and "-" the vault is not "nothing chosen".
+      const values = (((await setupMenu(ui))?.props?.options as { value: string }[]) ?? []).map(o => o.value)
+      expect(new Set(values).size).toBe(names.length + 1)
+      await ui.select({ key: 'setup-primary-select', value: 'v:-' })
+      expect((await setupMenu(ui))?.props?.value).toBe('v:-')
+      await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+    }
+    const keys = nodesOf(await ui.drawn())
+      .map(n => keyOf(n))
+      .filter((k): k is string => Boolean(k))
+    const twice = keys.filter((k, at) => keys.indexOf(k) !== at)
+    expect(twice).toEqual([])
+    await ui.press({ key: 'stage-left-row-abc' })
+    await ui.press({ key: 'add-move-right' })
+    await ui.press({ key: 'setup-bind' })
+    expect(setupSent(calls).at(-1)).toEqual({ vault: 'notes', also: ['row-abc'], open: false, fromVaultPanel: true })
+    expect(setupSent(calls).length).toBe(surface === 'desktop' ? 1 : 2)
+    await ui.unmount()
+  }
+})
+
+test('the lists of the setup form unfold apart: the radios unfolded leave the offered rows cut, and "Réduire" is not offered to a short search', async ($, on) => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ name: `v${String(i + 1).padStart(2, '0')}`, type: 'remote', online: true }))
+  wire(on, { list: { workspaceBinding: null, vaults: many, disabled: [] } })
+  await begin($)
+  const phone = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  const radios = async () => nodesOf(await phone.drawn()).filter(n => /^radiorow-/.test(keyOf(n) ?? '')).length
+  expect(await radios()).toBe(8)
+  await phone.press({ key: 'setup-more-radios' })
+  expect(await radios()).toBe(12)
+  // A late primary, then the secondaries: their list is still cut.
+  await phone.press({ key: 'radio-v12' })
+  await phone.press({ key: 'setup-secondaries-open' })
+  expect((await stageRows(phone, 'left')).length).toBe(8)
+  expect((await phone.find({ type: 'Button', key: 'setup-more' }))?.props?.label).toBe('Afficher les 3 autres')
+  await phone.unmount()
+
+  // Unfolded, then searched down to one row: nothing to fold back.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'setup-more' })
+  expect((await ui.find({ type: 'Button', key: 'setup-more' }))?.props?.label).toBe('Réduire la liste')
+  await ui.input({ key: 'add-search', text: 'v03', kind: 'change' })
+  expect(await stageRows(ui, 'left')).toEqual(['v03'])
+  expect(await ui.find({ type: 'Button', key: 'setup-more' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a new session starts on an empty setup form, and a press left over from the last one holds nothing', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.unmount()
+  await begin($)
+  const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await setupMenu(again))?.props?.value).toBe('-')
+  expect(await stageRows(again, 'right')).toEqual([])
+  await bindPrimary(again, 'docs')
+  expect(setupSent(calls)).toEqual([{ vault: 'docs', fromVaultPanel: true }])
+  await again.unmount()
+})
+
+test('the search typed in the setup form does not follow into "Ajouter un vault" once bound', async ($, on) => {
+  const state: { list: unknown; answers?: Record<string, () => unknown> } = { list: UNBOUND_LIST }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'add-search', text: 'zzz', kind: 'change' })
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: [] } }
+
+      return { ok: true }
+    },
+  }
+  await bindPrimary(ui, 'main')
+  await showTab(ui, 'nav-add')
+  expect((await ui.find({ key: 'add-search' }))?.props?.value).toBe('')
+  expect(await ui.find({ type: 'Button', key: 'pick-left-extra' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('"Ajouter un vault": a refused → keeps its ticks, a done one clears only what it moved', async ($, on) => {
+  const state: { list: unknown; refuse?: string; answers?: Record<string, () => unknown> } = { list: LIST, refuse: 'confirm_workspace_binding' }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await showTab(ui, 'nav-add')
+  await ui.press({ key: 'pick-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect((await ui.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☑ extra')
+  state.refuse = undefined
+  // The router answers with the binding it recorded, as the real one does.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: ['docs', 'notes', 'extra'] } }
+
+      return { ok: true }
+    },
+  }
+  // A second tick, hidden by the search: it is not moved, and it stays ticked.
+  await ui.press({ key: 'pick-left-closed' })
+  await ui.input({ key: 'add-search', text: 'ex', kind: 'change' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-right-extra' })) ? true : undefined))).toBe(true)
+  await ui.input({ key: 'add-search', text: '', kind: 'change' })
+  expect((await ui.find({ type: 'Button', key: 'pick-left-closed' }))?.props?.label).toBe('☑ closed')
+  // `extra` taken out again comes back unticked at the left: its tick left
+  // with the write that moved it — and so does the right one's.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = LIST
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'pick-right-extra' })
+  await ui.press({ key: 'add-move-left' })
+  expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-left-extra' })) ? true : undefined))).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☐ extra')
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, also: ['docs', 'notes', 'extra'] } }
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'pick-left-closed' })
+  await ui.press({ key: 'pick-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await eventually(async () => ((await ui.find({ type: 'Button', key: 'pick-right-extra' })) ? true : undefined))).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'pick-right-extra' }))?.props?.label).toBe('☐ extra')
+  await ui.unmount()
+})
+
+test('a setup write that went through the stale retry still gives way to the tiles, before the read-back', async ($, on) => {
+  let release: () => void = () => undefined
+  const state: Parameters<typeof wire>[1] = {
+    list: { ...UNBOUND_LIST, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: null, also: [] } },
+    refuseOnce: 'confirm_workspace_binding',
+    refuseText: 'confirm_workspace_binding: this workspace binding entry now differs from the one that diagnostic described',
+  }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-notes' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  // The second write is accepted; the read-back after it is held.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.held = new Promise<void>(resolve => {
+        release = resolve
+      })
+
+      return { ok: true }
+    },
+  }
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls).length).toBe(2)
+  // No read has said "bound" yet (the list still says unbound, and is held):
+  // the tiles are drawn all the same, the secondaries in the order sent, and
+  // no form is left to press again.
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  const tiles = nodesOf(await ui.drawn())
+    .map(n => keyOf(n) ?? '')
+    .filter(k => /^sec-(docs|notes)$/.test(k))
+  expect(tiles).toEqual(setupSent(calls)[1]!.also === undefined ? [] : (setupSent(calls)[1]!.also as string[]).map(n => `sec-${n}`))
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeFalsy()
+  release()
+  await ui.unmount()
+})
+
+test('a press on "Lier ce workspace" that lands after a new session started leaves that session alone', async ($, on) => {
+  let release: () => void = () => undefined
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND_LIST }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  // The press reads the binding first: that read is held.
+  state.held = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const reads = () => calls.filter(c => c.tool === 'list_vaults').length
+  const readsBefore = reads()
+  const pressed = ui.press({ key: 'setup-bind' })
+  // The press's own read is the one held (not a later one of the new start).
+  expect(await eventually(async () => (reads() > readsBefore ? true : undefined))).toBe(true)
+  expect(state.held).toBeUndefined()
+  // A new session starts meanwhile, and composes its own form in the pane
+  // that stayed up.
+  await begin($)
+  const again = ui
+  await again.select({ key: 'setup-primary-select', value: 'v:docs' })
+  await again.press({ key: 'stage-left-extra' })
+  await again.press({ key: 'add-move-right' })
+  release()
+  await pressed.catch(() => undefined)
+  // The old press sent nothing: its session was over when its read came back.
+  // (Given every chance to: the handler outlives the press that started it.)
+  expect(await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))).toBeUndefined()
+  expect(await again.find({ key: 'primary-row' })).toBeFalsy()
+  // Nor does it say anything in the new session's pane.
+  expect(await again.find({ type: 'Text', text: /overtaken|entre-temps/ })).toBeFalsy()
+  // What the new session composed is still there, and its own press is not
+  // held back.
+  expect(await eventually(async () => ((await setupMenu(again))?.props?.value === 'v:docs' ? true : undefined))).toBe(true)
+  expect(await stageRows(again, 'right')).toEqual(['extra'])
+  const before = setupSent(calls).length
+  await again.press({ key: 'setup-bind' })
+  expect(setupSent(calls).length).toBe(before + 1)
+  expect(setupSent(calls).at(-1)).toEqual({ vault: 'docs', also: ['extra'], open: false, fromVaultPanel: true })
+  await ui.unmount()
+})
+
+test('the setup form opens the primary only on the evidence of its 💎: not one never probed, not one Obsidian does not list', async ($, on) => {
+  const cases = [
+    // Never probed.
+    { online: null as boolean | null, known: ['C:\\VAULTS\\Notes'] },
+    // Closed, in a folder Obsidian has never listed.
+    { online: false as boolean | null, known: ['C:\\ELSEWHERE'] },
+  ]
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND_LIST, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  let known: string[] = []
+  on('fs.read', (_, e) => {
+    if (/obsidian[\\/]obsidian\.json$/.test(e.path)) {
+      return { value: JSON.stringify({ vaults: Object.fromEntries(known.map((p, i) => [`id${i}`, { path: p }])) }) }
+    }
+    throw new Error(`no such file: ${e.path}`)
+  })
+  const launched = launches(on)
+  for (const one of cases) {
+    known = one.known
+    state.list = {
+      ...LOCAL_LIST,
+      workspaceBinding: null,
+      vaults: LOCAL_LIST.vaults.map(v => (v.name === 'notes' ? { ...v, online: one.online } : v)),
+    }
+    await begin($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+    await ui.press({ key: 'stage-left-main' })
+    await ui.press({ key: 'add-move-right' })
+    await ui.press({ key: 'setup-bind' })
+    expect(setupSent(calls).at(-1)).toEqual({ vault: 'notes', also: ['main'], open: false, fromVaultPanel: true })
+    expect(launched.filter(argv => argv.some(part => part.includes('obsidian')))).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('two presses on "Lier ce workspace" before the first one lands send ONE write', async ($, on) => {
+  const calls = wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await Promise.all([ui.press({ key: 'setup-bind' }), ui.press({ key: 'setup-bind' })])
+  expect(await eventually(async () => (setupSent(calls).length > 0 ? true : undefined))).toBe(true)
+  await ui.find({ key: 'primary-row' })
+  expect(setupSent(calls)).toEqual([{ vault: 'main', fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('what was composed in the setup form never leaks: not into "Ajouter un vault" once bound elsewhere, not back after an unbind', async ($, on) => {
+  const state: { list: unknown } = { list: UNBOUND_LIST }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Composed and ticked, not sent.
+  await ui.select({ key: 'setup-primary-select', value: 'v:docs' })
+  await ui.press({ key: 'stage-left-notes' })
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'stage-left-extra' })
+  await ui.press({ key: 'stage-right-notes' })
+
+  // Another session binds the workspace: main, with docs and notes.
+  state.list = LIST
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ key: 'primary-row' })).toBeTruthy()
+  // "Ajouter un vault": nothing ticked on either side — → and ← write there.
+  await showTab(ui, 'nav-add')
+  expect((await ui.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☐ extra')
+  expect((await ui.find({ type: 'Button', key: 'pick-right-notes' }))?.props?.label).toBe('☐ notes')
+  await ui.press({ key: 'add-move-right' })
+  await ui.press({ key: 'add-move-left' })
+  expect(setupSent(calls)).toEqual([])
+
+  // Unbound again, later: an empty form, not the old draft.
+  await showTab(ui, 'nav-vaults')
+  state.list = UNBOUND_LIST
+  await ui.press({ key: 'refresh' })
+  expect((await setupMenu(ui))?.props?.value).toBe('-')
+  expect(await stageRows(ui, 'right')).toEqual([])
+  expect((await ui.find({ type: 'Button', key: 'stage-left-extra' }))?.props?.label).toBe('☐ extra')
+  await ui.unmount()
+})
+
+test('a vault the router drops leaves the setup draft for good: registered again under the same name, it is not chosen by itself', async ($, on) => {
+  const state: { list: unknown } = { list: UNBOUND_LIST }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:main' })
+  await ui.press({ key: 'stage-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'right')).toEqual(['extra'])
+
+  // `extra` and the primary are unregistered, then registered again.
+  state.list = { ...UNBOUND_LIST, vaults: LIST.vaults.filter(v => v.name !== 'extra' && v.name !== 'main') }
+  await ui.press({ key: 'refresh' })
+  expect(await stageRows(ui, 'right')).toEqual([])
+  expect((await setupMenu(ui))?.props?.value).toBe('-')
+  state.list = UNBOUND_LIST
+  await ui.press({ key: 'refresh' })
+  expect(await stageRows(ui, 'right')).toEqual([])
+  expect((await setupMenu(ui))?.props?.value).toBe('-')
+  expect(await stageRows(ui, 'left')).toEqual(['closed', 'docs', 'extra', 'main', 'notes'])
+  await ui.press({ key: 'setup-bind' })
+  expect(setupSent(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('the setup form moves only the ticks in sight: a name the search hides stays where it is', async ($, on) => {
+  wire(on, { list: UNBOUND_LIST })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.input({ key: 'add-search', text: 'ex', kind: 'change' })
+  expect(await stageRows(ui, 'left')).toEqual(['extra'])
+  // What matches, of what is offered.
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 1 \/ 5$/ })).toBeTruthy()
+  // → is not lit, and moves nothing: `docs` is ticked out of sight.
+  expect((await ui.find({ type: 'Button', key: 'add-move-right' }))?.props?.variant).toBe('secondary')
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'right')).toEqual([])
+  await ui.press({ key: 'stage-left-extra' })
+  await ui.press({ key: 'add-move-right' })
+  expect(await stageRows(ui, 'right')).toEqual(['extra'])
+  // The search cleared: `docs` is still ticked, still at the left.
+  await ui.input({ key: 'add-search', text: '', kind: 'change' })
+  expect((await ui.find({ type: 'Button', key: 'stage-left-docs' }))?.props?.label).toBe('☑ docs')
+  await ui.unmount()
+})
+
+test('with many vaults the setup form shows the first rows, the rest behind a key: the button stays in sight', async ($, on) => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ name: `v${String(i + 1).padStart(2, '0')}`, type: 'remote', online: true }))
+  wire(on, { list: { workspaceBinding: null, vaults: many, disabled: [] } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await stageRows(ui, 'left')).length).toBe(8)
+  expect(await ui.find({ type: 'Text', text: /^Vaults disponibles · 12$/ })).toBeTruthy()
+  expect((await ui.find({ type: 'Button', key: 'setup-more' }))?.props?.label).toBe('Afficher les 4 autres')
+  // The menu holds them all, whatever the list shows.
+  expect(((await setupMenu(ui))?.props?.options as unknown[]).length).toBe(13)
+  await ui.press({ key: 'setup-more' })
+  expect((await stageRows(ui, 'left')).length).toBe(12)
+  expect((await ui.find({ type: 'Button', key: 'setup-more' }))?.props?.label).toBe('Réduire la liste')
+  // Folded back, a ticked row past the eighth stays in sight.
+  await ui.press({ key: 'stage-left-v11' })
+  await ui.press({ key: 'setup-more' })
+  expect(await stageRows(ui, 'left')).toEqual(['v01', 'v02', 'v03', 'v04', 'v05', 'v06', 'v07', 'v08', 'v11'])
+  expect((await ui.find({ type: 'Button', key: 'setup-more' }))?.props?.label).toBe('Afficher les 3 autres')
+  // The search reaches the hidden ones.
+  await ui.input({ key: 'add-search', text: 'v12', kind: 'change' })
+  expect(await stageRows(ui, 'left')).toEqual(['v12'])
+  await ui.unmount()
+})
+
+test('unbound: "no primary", then the openVaults callable by name, and never a default (router v0.126.0)', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, vaultReach: 'declared', openVaults: ['notes', 'extra', 'gone'] } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Only the open vaults this session actually loaded; `gone` is not one.
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant \(openVaults\) : notes, extra$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeTruthy()
+  // Still offered for binding, below.
+  expect(await ui.find({ type: 'Button', key: 'setup-bind' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('unbound with a HOST default: the panel names it instead of saying "no default"', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, vaultReach: 'declared', openVaults: ['notes'], defaultVault: 'notes' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Défaut posé hors de ce projet \(hôte\) : notes\./ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('unbound, no openVaults (vaultReach unset): the default status is still said — host default or none', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null, openVaults: [], defaultVault: 'notes' } as unknown }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Défaut posé hors de ce projet \(hôte\) : notes\./ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('unbound, no openVaults, no host default: "Aucun vault par défaut"', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, openVaults: [], defaultVault: null } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('unbound, an older router (no openVaults field): no default status claimed either way', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, defaultVault: 'main' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Défaut posé hors de ce projet/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('unbound under a session lock: no default line — unnamed calls go to the locked vault, which its own line says', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, openVaults: [], defaultVault: null, lockedTo: 'extra' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Aucun vault par défaut/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Défaut posé hors de ce projet/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('unbound under a router lock: the other open vaults are not said reachable — the lock line says they do not answer', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null, vaultReach: 'open', openVaults: ['main', 'extra'], defaultVault: null, lockedTo: 'extra' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
+  await showTab(ui, 'nav-add')
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /verrouillé sur extra/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('bound: no openVaults line, even when the router lists some', async ($, on) => {
+  wire(on, { list: { ...LIST, vaultReach: 'declared', openVaults: ['extra'] } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Joignables en les nommant/ })).toBeFalsy()
   await ui.unmount()
 })
 
@@ -1520,7 +2295,7 @@ test('"Ajouter un vault": the vaults to add at the left, the secondaries at the 
   // A name ticked is lit, its box checked; → binds the ticked vaults as secondaries.
   await wide.press({ key: 'pick-left-extra' })
   expect((await wide.find({ type: 'Button', key: 'pick-left-extra' }))?.props?.label).toBe('☑ extra')
-  expect((await wide.find({ key: 'pick-left-row-extra' }))?.props?.backgroundColor).toBe('diffAddedDimmed')
+  expect((await wide.find({ key: 'pickrow-left-extra' }))?.props?.backgroundColor).toBe('diffAddedDimmed')
   expect((await wide.find({ type: 'Button', key: 'add-move-right' }))?.props?.variant).toBe('primary')
   await wide.press({ key: 'add-move-right' })
   expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toEqual({ vault: 'main', also: ['docs', 'notes', 'extra'], open: false, fromVaultPanel: true })
@@ -2290,7 +3065,7 @@ test('a vault registered on the loopback is listed as local, with no web UI butt
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await showTab(ui, 'nav-add')
-  const row = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'pick-left-row-loop')
+  const row = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'pickrow-left-loop')
   expect(nodesOf(row as never).filter(n => n.type === 'Text').map(n => textOf(n))).toContain('Local')
   expect(await ui.find({ type: 'Button', key: 'ui-loop' })).toBeFalsy()
   await ui.unmount()
@@ -3999,6 +4774,206 @@ test('a tile says when its vault was last written through the router and lists i
   await ui.unmount()
 })
 
+// The session runs on another machine than the person's screen (Claude Desktop over SSH, or a Linux with no
+// display): nothing is launched there — xdg-open would look for a browser nobody sees.
+const GO_NOTE = 'http://10.8.0.1:27200/go?v=docs&n=wiki%2Fa.md&s=sig'
+const FAR_LIST = {
+  ...LIST,
+  vaults: [...LIST.vaults.filter(v => v.name !== 'notes'), { name: 'notes', type: 'local', online: true, path: '/srv/vaults/Notes' }],
+  vaultActivity: {
+    docs: { lastWriteAt: '2026-12-02T10:00:00.000Z', recent: [{ path: 'wiki/a.md', at: '2026-12-02T10:00:00.000Z' }] },
+    notes: { lastWriteAt: '2026-12-02T09:00:00.000Z', recent: [{ path: 'x.md', at: '2026-12-02T09:00:00.000Z' }] },
+  },
+}
+function farWire(on: On, env: Record<string, string>, copy: { isCopied: boolean }, launchExit = 3) {
+  const launched: (readonly string[])[] = []
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env, toasts } as Parameters<typeof wire>[1])
+  on('process.run', (_, e) => {
+    launched.push(e.argv)
+
+    const stderr = launchExit === 0 ? '' : '/usr/bin/xdg-open: no method available'
+
+    return { value: { exitCode: launchExit, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.info', () => ({ value: { transcriptPath: '/tmp/far/transcript.jsonl', platform: 'linux' as const, isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: copy.isCopied ? { isCopied: true as const } : { isCopied: false as const, reason: 'no-clipboard' as const } }
+  })
+
+  return { launched, copied, toasts, calls }
+}
+const isLauncher = (argv: readonly string[]) => ['open', 'xdg-open', 'rundll32', 'cmd'].includes(argv[0] ?? '')
+
+test('over SSH, a remote note\'s link goes to the clipboard of the app the person looks at, with a toast — no xdg-open on the server', async ($, on) => {
+  const far = farWire(on, { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22', DISPLAY: ':0' }, { isCopied: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.find(c => c.tool === 'get_view_link')?.args).toEqual({ vault: 'docs', note: 'wiki/a.md' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  expect(await ui.find({ type: 'Text', text: /xdg-open/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('on a Linux with no display, a link the app cannot take is written out whole to copy; a local vault\'s note says Obsidian cannot open from here', async ($, on) => {
+  const far = farWire(on, {}, { isCopied: false })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  const said = await ui.find({ type: 'Text', text: /autre machine que ton écran.*Copie-le dans ton navigateur/ })
+  expect(said).toBeTruthy()
+  expect(textOf(said as never)).toContain(GO_NOTE)
+  await ui.press({ key: 'note-0-notes' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Obsidian ne peut pas être ouvert d'ici \(Notes\)/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+const SSH = { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' }
+function browseWire(on: On, browse: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown }, connect?: string) {
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env: SSH, toasts, browse })
+  const launched = launches(on)
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  on('mcp.connect', (_, e) => ({
+    value: e.server === 'browse' && connect ? { isConnected: true, server: connect } : { isConnected: false, reason: 'unknown', message: 'no such server' },
+  }))
+
+  return { calls, copied, toasts, launched }
+}
+
+test('over SSH with browse, a remote note opens in a new tab of the person\'s Chrome, kept open; nothing copied, nothing launched', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: tool => (tool === 'tabs' ? { tab: 41, url: GO_NOTE } : { ok: true }) })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  const toBrowse = far.calls.filter(c => c.server === 'browse')
+  expect(toBrowse.map(c => [c.tool, c.args])).toEqual([
+    ['tabs', { action: 'new', url: GO_NOTE, keepOpen: true }],
+  ])
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.toasts).toContain('Ouvert dans Chrome (nouvel onglet en arrière-plan)')
+  await ui.unmount()
+})
+
+test('over SSH, a tab browse refuses to open falls back to the clipboard', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: () => new Error('no browser connected') })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'browse').map(c => c.tool)).toEqual(['tabs'])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  await ui.unmount()
+})
+
+test('over SSH, browse not started in the session is connected first and called under the name it is given', async ($, on) => {
+  const far = browseWire(on, { server: 'plugin:x:browse', answer: tool => (tool === 'tabs' ? { tab: 'n1' } : { ok: true }) }, 'plugin:x:browse')
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'plugin:x:browse').map(c => [c.tool, c.args.url])).toEqual([['tabs', GO_NOTE]])
+  expect(far.copied).toEqual([])
+  await ui.unmount()
+})
+
+test('a Linux with a display, and no SSH, still hands the link to xdg-open', async ($, on) => {
+  const far = farWire(on, { DISPLAY: ':0' }, { isCopied: true }, 0)
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher).at(-1)).toEqual(['open', GO_NOTE])
+  await ui.unmount()
+})
+
+test('over SSH, ✳ with no app browser in the session hands the address over as 🌐 does, instead of an inner-browser error', async ($, on) => {
+  const calls = wire(on, {
+    list: WITH_EXTRA,
+    answers: { list_files: { files: ['Welcome.md'] }, get_view_link: { url: GO } },
+    refuse: 'preview_start',
+    refuseText: 'server not found',
+    env: { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' },
+  })
+  const launched = launches(on)
+  const copied: string[] = []
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'ui-extra' })
+  expect(calls.some(c => c.tool === 'preview_start')).toBe(true)
+  expect(copied).toEqual([GO])
+  expect(launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Navigateur interne/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a UI described with a range of ports (UI https://host:3001-3007) opens on its first port', async ($, on) => {
+  const list = {
+    ...WITH_EXTRA,
+    vaults: LIST.vaults.map(v => (v.name === 'extra' ? { ...v, description: 'Conteneur (UI https://10.8.0.1:3001-3007), fichiers : x' } : v)),
+  }
+  wire(on, { list, refuse: 'get_view_link', refuseText: 'Unknown tool: get_view_link', env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'web-extra' })
+  expect(launched).toEqual([['rundll32', 'url.dll,FileProtocolHandler', 'https://10.8.0.1:3001/']])
+  await ui.unmount()
+})
+
+test('backup files (.bak, .bak-<date>…) are left out of a tile\'s last files; the date of the last write stays', async ($, on) => {
+  const list = {
+    ...LIST,
+    vaultActivity: {
+      docs: {
+        lastWriteAt: '2026-12-02T10:00:00.000Z',
+        recent: [
+          { path: 'CLAUDE.md.bak-2026-12-02-avant-allegement', at: '2026-12-02T10:00:00.000Z' },
+          { path: 'wiki/a.md', at: '2026-12-02T09:59:00.000Z' },
+          { path: 'notes/old.bak', at: '2026-12-02T09:58:00.000Z' },
+          { path: 'wiki/bakery.md', at: '2026-12-02T09:57:00.000Z' },
+          { path: 'backup.bak.d/keep.md', at: '2026-12-02T09:56:00.000Z' },
+        ],
+      },
+    },
+  }
+  wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  const column = nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'stamp-docs') as never)
+  const labels = column.filter(n => n.type === 'Button' && /^note-/.test(keyOf(n) ?? '')).map(n => n.props?.label)
+  expect(labels).toEqual(['wiki/a.md', 'wiki/bakery.md', 'backup.bak.d/keep.md'])
+  expect(column.some(n => n.type === 'Text' && /^\d{2}\/\d{2}\/2026 {2}\d{2}:\d{2}$/.test(textOf(n)))).toBe(true)
+  await ui.unmount()
+})
+
 test('a path wider than the tile\'s inside is cut to it between graphemes, "…" closing it; one that just fits is whole; a cut one opens the whole path', async ($, on) => {
   // The tile's inside is 65 cells: a path of 78.
   const long = `wiki/${'a'.repeat(70)}.md`
@@ -4677,12 +5652,17 @@ test("a failed read of the conventions or the hooks is said in its section, and 
   await ui.unmount()
 })
 
-test('the start says "no vault for this project" only on a list it read: /vaults typed while the start reads makes it drop its answer, and no toast is said', async ($, on) => {
+// Bound to secondaries only: the one binding the start still tells to set a
+// primary up.
+const SECONDARIES_ONLY = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, vault: null } }
+const NO_PRIMARY_TOAST = /Pas de vault principal pour ce projet/
+
+test('the start says "no primary vault" only on a list it read: /vaults typed while the start reads makes it drop its answer, and no toast is said', async ($, on) => {
   let releaseStart = () => {}
   let releaseCommand = () => {}
   const toasts: string[] = []
   const state: Parameters<typeof wire>[1] = {
-    list: LIST,
+    list: SECONDARIES_ONLY,
     toasts,
     // The start's own read of the router is held.
     held: new Promise<void>(resolve => {
@@ -4707,11 +5687,664 @@ test('the start says "no vault for this project" only on a list it read: /vaults
   for (let i = 0; i < 20; i += 1) {
     await tick()
   }
-  expect(toasts.filter(text => /Aucun vault pour ce projet/.test(text))).toEqual([])
+  expect(toasts.filter(text => NO_PRIMARY_TOAST.test(text))).toEqual([])
   releaseCommand()
   await command
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
-  expect(toasts.filter(text => /Aucun vault pour ce projet/.test(text))).toEqual([])
   await ui.unmount()
+})
+
+test('the start says "no primary vault" once, on a list it read, for a binding to secondaries only; never for an unbound workspace', async ($, on) => {
+  const toasts: string[] = []
+  const state: Parameters<typeof wire>[1] = { list: SECONDARIES_ONLY, toasts }
+  wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start(START)
+  expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), toasts.some(text => NO_PRIMARY_TOAST.test(text)) || undefined))).toBe(true)
+  expect(state.opens).toBe(1)
+  expect(toasts.filter(text => NO_PRIMARY_TOAST.test(text))).toHaveLength(1)
+})
+
+// ---- Where the mods show: the surface, and the workspace's binding ----------
+// The CLI in a console shows no mod of the router's; Claude Desktop shows the
+// pane and the band on its own for a bound workspace, and for an unbound one
+// only once /vaults asks for them.
+
+const UNBOUND = { ...LIST, workspaceBinding: null }
+// The CLI under its REPL: session.start says `terminal`.
+const CLI_START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
+// Claude Desktop: an SDK host, whose surface attaches after the start.
+const DESKTOP_START = { cwd: '/', surface: null, isInteractive: false } as const
+const DESKTOP_ENV = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }
+const VAULTS = { command: 'vaults', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+const VAULT_SETUP = { ...VAULTS, command: 'vault-setup' } as const
+
+// What the router's band draws of its own (the engine's band under it aside).
+const bandRows = async (ui: { drawn(): Promise<unknown> }) =>
+  nodesOf(await ui.drawn())
+    .filter(n => /^band-(main-)?row/.test(keyOf(n) ?? ''))
+    .map(n => keyOf(n))
+
+// Round trips for the work the start left running: the router's list read,
+// the open that follows it, a close scheduled after a drawing.
+async function settle($: Parameters<TestBody>[0]) {
+  for (let i = 0; i < 40; i += 1) {
+    await $.tool.call({ tool: 'Read', file_path: 'a.md' })
+  }
+}
+
+const untilOpened = ($: Parameters<TestBody>[0], state: { opens?: number }) =>
+  eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), (state.opens ?? 0) >= 1 || undefined))
+
+for (const [label, start, env] of [
+  ['session.start says terminal', CLI_START, {}],
+  ['CLAUDE_CODE_ENTRYPOINT is cli', { ...CLI_START, surface: null }, { CLAUDE_CODE_ENTRYPOINT: 'cli' }],
+] as const) {
+  for (const [bound, list] of [['bound', LIST], ['unbound', UNBOUND]] as const) {
+    test(`the terminal (${label}), ${bound} workspace: no pane, no band, no /vaults, no router call, no update run`, async ($, on) => {
+      const state: Parameters<typeof wire>[1] = { list, env: { ...env }, registered: [] }
+      const calls = wire(on, state)
+      engineBand(on)
+      const fetched: string[] = []
+      on('http.fetch', (_, e) => {
+        fetched.push(e.url)
+
+        return { value: { status: 404, ok: false, headers: {}, text: '' } }
+      })
+      on('tool.call', () => ({ result: 'ok' }))
+      await $.session.start(start)
+      await settle($)
+      expect(state.opens ?? 0).toBe(0)
+      expect(state.registered).toEqual([])
+      expect(fetched).toEqual([])
+      // A command that reached the CLI anyway answers in a line and opens nothing.
+      for (const command of [VAULTS, VAULT_SETUP]) {
+        const answer = await $.command.run(command)
+        expect(answer.text).toMatch(/Claude Desktop/)
+        expect(answer.text).toMatch(/confirm_workspace_binding/)
+      }
+      expect(state.opens ?? 0).toBe(0)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      expect(await bandRows(band)).toEqual([])
+      expect(await bandTexts(band)).toEqual(['engine band'])
+      await band.unmount()
+      // A pane the app restored from an earlier layout draws nothing of the
+      // router's, and does not start a read of its own.
+      const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(nodesOf(await pane.drawn()).filter(n => n.type === 'Text').map(n => textOf(n))).toEqual(['engine band'])
+      await settle($)
+      await pane.unmount()
+      expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+    })
+  }
+}
+
+test('with neither a start surface nor CLAUDE_CODE_ENTRYPOINT, the roster decides: a terminal in it is the CLI, the desktop alone an app', async ($, on) => {
+  const roster: string[] = ['terminal']
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {}, registered: [] }
+  wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.surfaces', () => ({ value: [...roster] }))
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  expect(state.registered).toEqual([])
+  expect(state.opens ?? 0).toBe(0)
+  roster.splice(0, roster.length, 'desktop')
+  await $.session.start(DESKTOP_START)
+  expect(await untilOpened($, state)).toBe(true)
+  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+})
+
+test('Claude Desktop, bound workspace: the pane opens on its own and the band shows', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: DESKTOP_ENV, registered: [] }
+  wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start(DESKTOP_START)
+  expect(await untilOpened($, state)).toBe(true)
+  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandRows(band)).toEqual(['band-main-row', 'band-row-docs', 'band-row-notes'])
+  await band.unmount()
+})
+
+for (const restored of [false, true]) {
+  test(`Claude Desktop, bound: the start's read overtaken by a router call of the model's decides nothing on no list, then opens${restored ? ' — a restored pane stays meanwhile' : ''}`, async ($, on) => {
+    let releaseStart = () => {}
+    let releaseModel = () => {}
+    const state: Parameters<typeof wire>[1] = {
+      list: LIST,
+      env: DESKTOP_ENV,
+      held: new Promise<void>(resolve => {
+        releaseStart = resolve
+      }),
+    }
+    const calls = wire(on, state)
+    on('tool.call', () => ({ result: 'ok' }))
+    await $.session.start(DESKTOP_START)
+    expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), calls.some(c => c.tool === 'list_vaults') || undefined))).toBe(true)
+    const pane = restored ? await $.ui.mount({ ...PANE, surface: 'desktop' }) : null
+    // The model's own binding call: the read it starts is the latest, and held too.
+    state.held = new Promise<void>(resolve => {
+      releaseModel = resolve
+    })
+    await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__set_secondary_vault_mode' } as never)
+    expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), calls.filter(c => c.tool === 'list_vaults').length >= 2 || undefined))).toBe(true)
+    // The start's answer lands first and is dropped: no list yet, so nothing
+    // is decided — no open, and no close of a restored pane.
+    releaseStart()
+    await settle($)
+    await state.clock?.advance(1)
+    expect(state.opens ?? 0).toBe(0)
+    expect(state.closes ?? 0).toBe(0)
+    // The newer read lands: bound, the pane opens (or the restored one stays).
+    releaseModel()
+    if (restored) {
+      await settle($)
+      expect(state.closes ?? 0).toBe(0)
+      expect(await eventually(() => pane!.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+      await pane!.unmount()
+    } else {
+      expect(await untilOpened($, state)).toBe(true)
+      await settle($)
+      expect(state.opens).toBe(1)
+      expect(state.closes ?? 0).toBe(0)
+    }
+  })
+}
+
+test('a Claude Desktop surface that attaches while the start reads the roster is not lost: the bound workspace gets its pane', async ($, on) => {
+  let releaseRoster = () => {}
+  const roster = new Promise<void>(resolve => {
+    releaseRoster = resolve
+  })
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  // The roster read before the attach: empty, and answered only afterwards.
+  on('session.surfaces', async () => {
+    await roster
+
+    return { value: [] }
+  })
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  const started = $.session.start(DESKTOP_START)
+  await settle($)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  releaseRoster()
+  await started
+  expect(await untilOpened($, state)).toBe(true)
+})
+
+test('an older start still detecting its host publishes nothing over a newer terminal start: /vaults stays the CLI line', async ($, on) => {
+  let releaseRoster = () => {}
+  let isFirst = true
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {}, registered: [] }
+  const calls = wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  // The first start's roster read is held, and would say Claude Desktop.
+  on('session.surfaces', async () => {
+    if (isFirst) {
+      isFirst = false
+      await new Promise<void>(resolve => {
+        releaseRoster = resolve
+      })
+    }
+
+    return { value: ['desktop'] }
+  })
+  const older = $.session.start(DESKTOP_START)
+  await settle($)
+  await $.session.start(CLI_START)
+  releaseRoster()
+  await older
+  await settle($)
+  const answer = await $.command.run(VAULTS)
+  expect(answer.text).toMatch(/Claude Desktop/)
+  expect(state.opens ?? 0).toBe(0)
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+})
+
+test('a session whose surface is not known yet becomes the CLI when a terminal attaches: /vaults then answers in a line and reads nothing', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  const calls = wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.surfaces', () => ({ value: [] }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  const answer = await $.command.run(VAULTS)
+  expect(answer.text).toMatch(/Claude Desktop/)
+  expect(state.opens ?? 0).toBe(0)
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+  // And Claude Desktop attaching afterwards changes nothing: the CLI's session.
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await settle($)
+  expect(state.opens ?? 0).toBe(0)
+})
+
+test('Claude Desktop, unbound workspace: nothing at the start; /vaults opens the pane and the band', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND, env: DESKTOP_ENV, toasts: [], registered: [] }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start(DESKTOP_START)
+  expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), calls.some(c => c.tool === 'list_vaults') || undefined))).toBe(true)
+  await settle($)
+  expect(state.opens ?? 0).toBe(0)
+  expect(state.toasts).toEqual([])
+  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  const before = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandRows(before)).toEqual([])
+  await before.unmount()
+  // /vaults: the pane, and the band with it, for the person to bind a vault.
+  await $.command.run(VAULTS)
+  expect(state.opens).toBe(1)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandTexts(band)).toContain('Principal :')
+  await band.unmount()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await eventually(() => pane.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  await pane.unmount()
+})
+
+for (const when of ['before', 'after'] as const) {
+  test(`Claude Desktop, unbound: a pane the app restores ${when} the start's read is closed, not adopted`, async ($, on) => {
+    let release = () => {}
+    const state: Parameters<typeof wire>[1] = {
+      list: UNBOUND,
+      env: DESKTOP_ENV,
+      held: new Promise<void>(resolve => {
+        release = resolve
+      }),
+    }
+    const calls = wire(on, state)
+    engineBand(on)
+    on('tool.call', () => ({ result: 'ok' }))
+    await $.session.start(DESKTOP_START)
+    expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), calls.some(c => c.tool === 'list_vaults') || undefined))).toBe(true)
+    if (when === 'after') {
+      release()
+      await settle($)
+    }
+    const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    release()
+    // A close scheduled after a drawing: the clock moves it.
+    expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), await state.clock?.advance(1), (state.closes ?? 0) >= 1 || undefined))).toBe(true)
+    await pane.unmount()
+    // Not polled: no list read beyond the start's.
+    const reads = calls.filter(c => c.tool === 'list_vaults').length
+    await state.clock?.advance(10 * 60_000)
+    await settle($)
+    expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(reads)
+    expect(state.opens ?? 0).toBe(0)
+  })
+}
+
+test('Claude Desktop, unbound: a primary bound from the pane updates the band; the pane and the band stay after a clear; the next session shows nothing', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = {
+    list: { ...UNBOUND, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: null, also: [] } },
+    env: DESKTOP_ENV,
+  }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  await $.command.run(VAULTS)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The router answers with the binding it recorded, as the real one does.
+  state.answers = {
+    confirm_workspace_binding: () => {
+      state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, vault: 'notes', also: [] } }
+
+      return { ok: true }
+    },
+  }
+  await bindPrimary(pane, 'notes')
+  expect(calls.filter(c => c.tool === 'confirm_workspace_binding').at(-1)?.args).toMatchObject({ vault: 'notes' })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await eventually(async () => ((await bandTexts(band)).includes('notes') || undefined))).toBe(true)
+  await band.unmount()
+  expect(state.closes ?? 0).toBe(0)
+  // The binding cleared during the session: the pane /vaults opened stays,
+  // and the band with it.
+  state.list = UNBOUND
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__confirm_workspace_binding', clear: true } as never)
+  await settle($)
+  expect(state.closes ?? 0).toBe(0)
+  expect(await pane.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
+  const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandTexts(after)).toContain('Principal :')
+  await after.unmount()
+  await pane.unmount()
+  // The next session: unbound, nothing on its own.
+  const opened = state.opens
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  expect(state.opens).toBe(opened)
+  const next = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandRows(next)).toEqual([])
+  await next.unmount()
+})
+
+test('Claude Desktop, bound at the start, cleared later: the pane the start opened stays, and the band with it', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: DESKTOP_ENV }
+  wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start(DESKTOP_START)
+  expect(await untilOpened($, state)).toBe(true)
+  state.list = UNBOUND
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__confirm_workspace_binding', clear: true } as never)
+  await settle($)
+  expect(state.closes ?? 0).toBe(0)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await bandTexts(band)).toContain('Principal :')
+  await band.unmount()
+})
+
+test('a session whose surface is not known yet opens nothing until Claude Desktop attaches; a phone attaching opens nothing', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.surfaces', () => ({ value: [] }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  expect(state.opens ?? 0).toBe(0)
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+  for (const surface of ['mobile'] as const) {
+    await $.session.attach({ surface, clientId: `${surface}:default` })
+    await settle($)
+  }
+  expect(state.opens ?? 0).toBe(0)
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+  // A pane restored meanwhile is closed, and reads nothing.
+  const pane = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  // A close scheduled after a drawing: the clock moves it.
+  expect(await eventually(async () => (await state.clock?.advance(1), (state.closes ?? 0) >= 1 || undefined))).toBe(true)
+  await pane.unmount()
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  expect(await untilOpened($, state)).toBe(true)
+  // A second attach starts nothing more: one start, one open.
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:second' })
+  await settle($)
+  expect(state.opens).toBe(1)
+})
+
+for (const [label, start, env] of [
+  ['the terminal', CLI_START, {}],
+  ['Claude Desktop', DESKTOP_START, DESKTOP_ENV],
+] as const) {
+  test(`the opt-outs hold in ${label}: NO_VAULT_PANEL shows nothing, NO_VAULT_BAND keeps the band off`, async ($, on) => {
+    const off: Parameters<typeof wire>[1] = { list: LIST, env: { ...env, OBSIDIAN_ROUTER_NO_VAULT_PANEL: '1' }, registered: [] }
+    const offCalls = wire(on, off)
+    engineBand(on)
+    on('tool.call', () => ({ result: 'ok' }))
+    await $.session.start(start)
+    await settle($)
+    expect(off.opens ?? 0).toBe(0)
+    expect(off.registered).toEqual([])
+    expect(offCalls.some(c => c.tool === 'list_vaults')).toBe(false)
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await bandRows(band)).toEqual([])
+    await band.unmount()
+    // The band alone off: Claude Desktop's pane still opens, the band never shows.
+    off.env = { ...env, OBSIDIAN_ROUTER_NO_VAULT_BAND: '1' }
+    await $.session.start(start)
+    await settle($)
+    if (label === 'Claude Desktop') {
+      expect(off.opens ?? 0).toBeGreaterThanOrEqual(1)
+    } else {
+      expect(off.opens ?? 0).toBe(0)
+    }
+    await $.command.run(VAULTS)
+    const again = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await bandRows(again)).toEqual([])
+    await again.unmount()
+  })
+}
+
+// A host not known yet: no surface at the start, no CLAUDE_CODE_ENTRYPOINT,
+// an empty roster.
+function unknownHost(on: On) {
+  on('session.surfaces', () => ({ value: [] }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+}
+
+test('on a host not known yet, the update check waits: none at the start, none after a terminal attaches, one after /vaults elsewhere', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  unknownHost(on)
+  const github: string[] = []
+  on('http.fetch', (_, e) => {
+    if (e.url.startsWith('https://raw.githubusercontent.com/')) {
+      github.push(e.url)
+    }
+
+    return { value: { status: 404, ok: false, headers: {}, text: '' } }
+  })
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  expect(github).toEqual([])
+  // /vaults on that host (a phone, VS Code): the panel shows, its update check runs.
+  await $.command.run(VAULTS)
+  await settle($)
+  expect(github.length).toBe(1)
+  // A new start whose terminal attaches: no check at all.
+  await $.session.start(DESKTOP_START)
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  await settle($)
+  expect(github.length).toBe(1)
+})
+
+test('on a surface other than Claude Desktop, a binding the model makes shows no band until /vaults', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: UNBOUND, env: {} }
+  wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  unknownHost(on)
+  await $.session.start(DESKTOP_START)
+  await $.session.attach({ surface: 'mobile', clientId: 'mobile:default' })
+  await settle($)
+  // The model binds the workspace; its call redraws from a bound list.
+  state.list = LIST
+  await $.tool.call({ tool: 'mcp__plugin_obsidian-router_router__confirm_workspace_binding', vault: 'main' } as never)
+  await settle($)
+  const band = await $.ui.mount({ ...BAND, surface: 'mobile' })
+  expect(await bandRows(band)).toEqual([])
+  await band.unmount()
+  expect(state.opens ?? 0).toBe(0)
+  await $.command.run(VAULTS)
+  const shown = await $.ui.mount({ ...BAND, surface: 'mobile' })
+  expect(await bandRows(shown)).toEqual(['band-main-row', 'band-row-docs', 'band-row-notes'])
+  await shown.unmount()
+})
+
+test('a terminal attaching to a host not known yet takes a drawn band away, pane closed or not, and /vaults opens nothing', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  unknownHost(on)
+  await $.session.start(DESKTOP_START)
+  await $.command.run(VAULTS)
+  // The person closes the pane from the band's toggle; the band stays.
+  const band = await $.ui.mount({ ...BAND, surface: 'mobile' })
+  await band.press({ key: 'toggle-pane' })
+  expect(state.closes ?? 0).toBeGreaterThanOrEqual(1)
+  expect(await bandRows(band)).toEqual(['band-main-row', 'band-row-docs', 'band-row-notes'])
+  const opened = state.opens
+  const reads = calls.filter(c => c.tool === 'list_vaults').length
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  expect(await eventually(async () => ((await bandRows(band)).length === 0 || undefined))).toBe(true)
+  await band.unmount()
+  // The CLI's session now: /vaults opens nothing, reads nothing.
+  const answer = await $.command.run(VAULTS)
+  expect(answer.text).toMatch(/Claude Desktop/)
+  expect(state.opens).toBe(opened)
+  expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(reads)
+})
+
+test('a /vaults still opening when a terminal attaches closes what it opened: no pane adopted, no polling in the CLI', async ($, on) => {
+  let releaseOpen = () => {}
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  const calls = wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  unknownHost(on)
+  await $.session.start(DESKTOP_START)
+  await settle($)
+  state.openHeld = new Promise<void>(resolve => {
+    releaseOpen = resolve
+  })
+  const command = $.command.run(VAULTS)
+  expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), (state.opens ?? 0) >= 1 || undefined))).toBe(true)
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  const closedBefore = state.closes ?? 0
+  const readsBefore = calls.filter(c => c.tool === 'list_vaults').length
+  releaseOpen()
+  // The command goes no further: the CLI's line, and no list read for it.
+  expect((await command).text).toMatch(/Claude Desktop/)
+  await settle($)
+  expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(readsBefore)
+  // What the pending open opened is closed again, and nothing polls.
+  expect(state.closes ?? 0).toBeGreaterThan(closedBefore)
+  const reads = calls.filter(c => c.tool === 'list_vaults').length
+  await state.clock?.advance(10 * 60_000)
+  await settle($)
+  expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(reads)
+})
+
+test('a pane restored while the start reads the roster is closed when the host stays unknown', async ($, on) => {
+  let releaseRoster = () => {}
+  const roster = new Promise<void>(resolve => {
+    releaseRoster = resolve
+  })
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {} }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.surfaces', async () => {
+    await roster
+
+    return { value: [] }
+  })
+  const started = $.session.start(DESKTOP_START)
+  await settle($)
+  // Drawn while detectHost waits: neither adopted nor closed yet.
+  const pane = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  expect(state.closes ?? 0).toBe(0)
+  releaseRoster()
+  await started
+  await settle($)
+  expect(state.closes ?? 0).toBeGreaterThanOrEqual(1)
+  await pane.unmount()
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+})
+
+test('a terminal attaching while the start reads a roster that says desktop makes the session the CLI: no pane, no command', async ($, on) => {
+  let releaseRoster = () => {}
+  const roster = new Promise<void>(resolve => {
+    releaseRoster = resolve
+  })
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: {}, registered: [] }
+  const calls = wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  // The roster read before the attach: it says desktop, and answers afterwards.
+  on('session.surfaces', async () => {
+    await roster
+
+    return { value: ['desktop'] }
+  })
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  const started = $.session.start(DESKTOP_START)
+  await settle($)
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  releaseRoster()
+  await started
+  await settle($)
+  expect(state.opens ?? 0).toBe(0)
+  expect(state.registered).toEqual([])
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(false)
+})
+
+test('CLAUDE_CODE_ENTRYPOINT=claude-desktop is final: a terminal attaching during the detection does not make it the CLI', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST, env: DESKTOP_ENV, registered: [] }
+  wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  // The attach lands while the start is still reading its environment.
+  const started = $.session.start(DESKTOP_START)
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  await started
+  expect(await untilOpened($, state)).toBe(true)
+  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+})
+
+test('Claude Desktop attaching while the start closes a pane for a host not known yet: the pane it opens is not undone', async ($, on) => {
+  let releaseClose = () => {}
+  const state: Parameters<typeof wire>[1] = {
+    list: LIST,
+    env: {},
+    closeHeld: new Promise<void>(resolve => {
+      releaseClose = resolve
+    }),
+  }
+  const calls = wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  unknownHost(on)
+  const started = $.session.start(DESKTOP_START)
+  // The start's own close of a restored pane is held: Claude Desktop attaches meanwhile.
+  expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), (state.closes ?? 0) >= 1 || undefined))).toBe(true)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  // Whatever the attach starts gets as far as it can while the close is held.
+  await settle($)
+  releaseClose()
+  await started
+  expect(await untilOpened($, state)).toBe(true)
+  await settle($)
+  // Adopted: the open was not undone by the start's clean-up — the band's
+  // toggle hides a pane that is there, and no close followed the held one.
+  expect(state.closes).toBe(1)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const toggle = nodesOf(await band.drawn()).find(n => n.type === 'Button' && keyOf(n) === 'toggle-pane')
+  expect(toggle?.props?.label).toBe('◧ Masquer le panneau')
+  await band.unmount()
+  expect(calls.some(c => c.tool === 'list_vaults')).toBe(true)
+})
+
+test("an older terminal start whose close lands after a newer Claude Desktop start opened the pane leaves that pane alone", async ($, on) => {
+  let releaseClose = () => {}
+  const state: Parameters<typeof wire>[1] = {
+    list: LIST,
+    env: {},
+    closeHeld: new Promise<void>(resolve => {
+      releaseClose = resolve
+    }),
+  }
+  wire(on, state)
+  engineBand(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  // The CLI's start: its close of a restored pane is held.
+  const older = $.session.start(CLI_START)
+  expect(await eventually(async () => (await $.tool.call({ tool: 'Read', file_path: 'a.md' }), (state.closes ?? 0) >= 1 || undefined))).toBe(true)
+  // A newer start, Claude Desktop's, opens the bound workspace's pane.
+  await $.session.start(START)
+  expect(await untilOpened($, state)).toBe(true)
+  await settle($)
+  releaseClose()
+  await older
+  await settle($)
+  // The newer pane is still this session's: the band's toggle hides it.
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const toggle = nodesOf(await band.drawn()).find(n => n.type === 'Button' && keyOf(n) === 'toggle-pane')
+  expect(toggle?.props?.label).toBe('◧ Masquer le panneau')
+  await band.unmount()
 })

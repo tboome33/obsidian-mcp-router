@@ -323,6 +323,311 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`; `ERR_SEARCH_UNMEASURABLE` is
   classified `validation`, not retryable. Tested through the real router.
 
+### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
+
+v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
+own to open a page on the person's screen. Asked by Roland: the `browse` MCP server (OpenCode
+Browser), whose relay runs beside the session and whose extension drives the person's own
+Chrome, can.
+
+- **Far from the person's screen, a web address opens through browse first**: `tabs` with
+  `action: "new"` and `keepOpen: true`, so the tab is not closed as idle. A session that has
+  not started browse (declared after it began) connects it (`$.mcp.connect`) and calls it under
+  the name it is given. A toast says « Ouvert dans Chrome (nouvel onglet en arrière-plan) ».
+- **The tab opens in the background.** browse 0.1.5 never gives its tabs the focus: its
+  `page.bringToFront()` is a no-op, and setting `OPENCODE_BROWSER_ALLOW_FOREGROUND=1` on its relay
+  did not change that (tried on 2026-12-03). The person switches to Chrome to see the note.
+- **No browse, or one that refuses or takes more than 10 s: the clipboard as before.** Notes,
+  🌐 and ✳ all go this way; a local vault's Obsidian still says it cannot open from here.
+
+## [0.128.1] — 2026-12-02 — the vault panel's links reach the person's screen when the session runs over SSH
+
+### Fixed — the vault panel opens nothing on a machine the person does not look at
+
+Reported by Roland on v0.127.0: Claude Desktop reaches the Hermès VM over SSH, and a click on a
+file under « Dernière mise à jour » ran `xdg-open` on the VM — a Linux with no screen — which
+answered `xdg-open: no method available` in the pane's red line. A desktop `Link` would not do
+either: on a remote surface it opens `https:` only, and the view agent's links are `http:`.
+
+- **Far from the person's screen, nothing is launched.** The session is far when it runs over SSH
+  (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`), is hosted (`$.session.info().isHosted`), or runs
+  on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`. A web address (a note's view link, 🌐,
+  GitHub, the guides) then goes to the clipboard of the app the person looks at (`$.ui.copy`),
+  with a toast « Lien copié : colle-le dans ton navigateur ». When the app takes nothing, the pane
+  says why and writes the address out whole to copy. A local vault's 💎 or note says that
+  Obsidian cannot be opened from here instead of trying. Windows, macOS and a Linux desktop are
+  unchanged.
+- **✳ falls back to the same hand-over.** A Claude Desktop session over SSH has no app browser
+  (`Claude_Browser` is not among its servers), so ✳ answered « Navigateur interne : server not
+  found ». Far from the person's screen, when neither browser name answers, the address now goes
+  to the clipboard as 🌐's does; on a local session the error stays as it was.
+- **A UI described with a range of ports opens on the first one.** `UI https://10.8.0.1:3001-3007`
+  (one port per streamed desktop) made `new URL` throw, so the vault had no 🌐 or ✳ at all; the
+  range is now read as its first port (`https://10.8.0.1:3001/`).
+- **Backup files are left out of a tile's last files**: `*.bak`, `*.bak-<anything>`, `*.bak.<ext>`,
+  read on the file's own name (`wiki/bakery.md` and a folder named `x.bak.d` stay). The date of
+  the last write is kept.
+
+## [0.128.0] — 2026-12-02 — a workspace with no primary vault gets a setup form: a menu for the primary, two columns for the secondaries, one write
+
+### Changed
+
+- **A workspace with no primary vault gets a setup form instead of a wall of tiles** (asked by
+  Roland on v0.127.0, where the pane listed 39 tiles with a "Principal" key each, under a legend
+  and a "SECONDAIRES : 0" section that meant nothing yet). The pane now shows one form, under
+  its own headings — "PRINCIPAL :" then "SECONDAIRES (facultatif) :", those of a bound workspace:
+  - a **menu** for the primary vault: every vault A → Z with its place, and its state when it does
+    not answer (closed, unreachable, or not probed yet). Where the surface draws no menu (the
+    phone), radios; once one is chosen, it alone with a "Changer" key;
+  - the **two columns** of "Ajouter un vault" for the secondaries: ticks and arrows, only staged
+    here — nothing is written. The offered list shows its first 8 rows (and the ticked ones), the
+    rest behind "Afficher les N autres", so that the arrows and the button stay in sight with
+    some forty vaults; the search reaches them all. On the phone the secondaries, optional, wait
+    behind a key. In a pane narrower than 72 columns the second box stands under the first, and
+    the keys then read "↓ Ajouter" and "↑ Retirer" (the hint with them) instead of "→" and "←" —
+    in "Ajouter un vault" too;
+  - **"Lier ce workspace"**, which binds the primary and the secondaries in ONE
+    `confirm_workspace_binding`, still conditional on the workspace being unbound, and drawn at
+    once. A second press while the first is under way sends nothing.
+
+  "Créer un vault" (the key that read "Configurer un vault": it opens the console on "Créer un
+  vault Obsidian") stays, under the form; the lines about the vaults callable by name and the default come after it. The warning
+  "Aucun vault principal : choisis-en un ci-dessous." is gone: the form says what is missing,
+  once, beside its button. The legend and the secondaries' section are drawn only once a primary
+  is bound; the "Ajouter un vault" tab shows the same form while there is none.
+- **What the form opens**: with a primary alone, the router opens it if it is closed, as it did
+  for a "Principal" key. With secondaries, the write says `open: false` — the router opens every
+  bound vault or none, and a form must not launch a window per closed secondary — and the pane
+  then opens the primary alone, on the evidence its 💎 asks for: a local vault that was closed,
+  in a folder Obsidian lists.
+- **A draft never comes back by itself**: what is composed in the form is its own state (not the
+  ticks of "Ajouter un vault", whose arrows write), emptied at every session start and as soon
+  as the workspace has a primary — bound from here or by another session — and pruned at every
+  read of the names the router no longer lists (a read overtaken by a newer one prunes nothing).
+  A refused write keeps it, so that the same press sends it again. The search typed in the form
+  is cleared by the binding: it does not follow into "Ajouter un vault".
+- **A workspace with nothing bound no longer says "tous ouverts"** in its status line: "0 lié",
+  and its dot is no longer green.
+- **Unbound under a router lock, the pane no longer lists the other open vaults as "Joignables
+  en les nommant"** just above the line saying they do not answer.
+- "Ajouter un vault", pressed with the pane scrolled down and nothing bound, brings the setup
+  form into view (it asked for the transfer list's head, which is not drawn then).
+- Wording: the hints address the reader as the rest of the pane does ("Coche des vaults…"), the
+  right column is "Vaults sélectionnés", the search "Rechercher un vault".
+- The tabs "Tous / Locaux / Distants" and the A → Z / Z → A order of that old list are gone with
+  it; the search stays, in the left column.
+
+### Fixed
+
+- **"Ajouter un vault": → no longer moves a ticked vault the search hides**, an arrow clears
+  only the ticks it moved (it emptied the whole column's, a tick made meanwhile included), and
+  only once its write is done: a refused or busy one keeps them. Found by review, on the bound
+  tab as on the new form.
+
+### Internal
+
+- Adversarial reviews in turn (Codex, Fable 5) found the ticks shared with the bound tab, the
+  draft that survived a binding made elsewhere, the all-or-nothing `open`, the double press, the
+  list that pushed the button out of sight, then a read overtaken that pruned a newer draft, a
+  press guard that outlived its session, an opening decided on too little, and vault names that
+  forged a key or the menu's first value (the menu's values are now `v:<name>`, a row's key
+  `stagerow-…`), then sideways arrows between two stacked boxes and "principal" said five times
+  before any choice; all fixed and tested. A fifth review found that a press whose
+  session ended while it read the binding still sent its write into the next one (act() now
+  takes `isCurrent`, checked before each send and before anything is drawn or said), and that
+  the form opened Obsidian with "Ouvrir les vaults locaux dans Obsidian" off (with that setting
+  off the write now carries `open: false` for a primary alone too). A sixth: a refusal landing
+  after the session ended wrote its line into the next one; the chosen secondaries were listed
+  A→Z but bound in the order chosen (now listed in that order). Each guard was
+  removed in turn to check that a test fails without it.
+- `types/index.d.ts`: `setupDraft` added, `addTab` and `addSort` removed with their atoms.
+- `tests/vault-panel.test.tsx` +23 — 218 under `claude plugin test .`.
+
+## [0.127.0] — 2026-12-02 — the vault panel shows where it belongs: never in the CLI, in Claude Desktop for a bound workspace or on /vaults
+
+Built as 0.121.0 (the number 0.123.0 left for it); renumbered on merge, as main took 0.123.0,
+0.124.0, 0.125.0, 0.125.1 then 0.126.0, so the version never goes back.
+
+Asked by Roland on v0.120.0: the panel and the band showed in the CLI in a console, and in Claude
+Desktop even for a workspace with no vault; the only way out was `OBSIDIAN_ROUTER_NO_VAULT_PANEL`
+in `~/.claude/settings.json`, a file the CLI and Claude Desktop share, so it turned the panel off
+in Claude Desktop too.
+
+### Behaviour change
+
+- **The CLI in a console shows no mod of the router's**: no pane (one the app restored from an
+  earlier layout included), no band, no `/vaults` or `/vault-setup`, and no router call for them.
+  A command that reached the CLI anyway answers in one line — open the project in Claude Desktop,
+  or bind the workspace with `confirm_workspace_binding` — and opens nothing. The MCP tools and
+  the SessionStart hooks are unchanged. The panel's own update check and its automatic update
+  (the footer's switch, with its toast) do not run there either: they belong to a pane the CLI
+  never shows, and the switch cannot be reached from it.
+- **Claude Desktop, bound workspace** (a primary, or at least one secondary): the pane and the
+  band open on their own, as before.
+- **Claude Desktop, unbound workspace**: nothing shows on its own, and no toast. A pane the app
+  restores from an earlier layout is closed, not adopted, whether it is drawn before or after the
+  start's read. `/vaults` opens the pane and the band together, to bind a primary or a
+  secondary; once bound from the pane the session behaves as bound. A binding cleared during the
+  session leaves the pane and the band shown until the pane is closed; the next session shows
+  nothing on its own.
+- **The start's toast** now reads "No primary vault for this project" and is said only for a
+  binding to secondaries only, the one case left where a pane opens without a primary.
+- **How the surface is told**, from facts only: `session.start`'s own `surface` (`terminal` under
+  the CLI's REPL; null under Claude Desktop, an SDK host whose `desktop` surface attaches
+  afterwards through `session.attach`), then `CLAUDE_CODE_ENTRYPOINT` (`cli` in a console,
+  `claude-desktop` under Claude Desktop), then `$.session.surfaces()`. The first two are final;
+  within the roster, and among the surfaces that attach while it is read, a terminal comes first. Only `desktop` opens
+  anything on its own; `vscode`, `mobile` and a surface this build does not know draw what
+  `/vaults` opened, never an automatic open (a phone attached to a CLI session draws nothing,
+  the session being the CLI's). A session that says neither shows nothing until Claude
+  Desktop's surface attaches; a terminal attaching first makes it the CLI's — `/vaults` then
+  answers in a line, an open pane is closed and a drawn band goes away. On a surface other than
+  Claude Desktop's, a binding the model makes shows nothing until `/vaults`.
+- **The panel's update check and automatic update** run only in Claude Desktop, or after a
+  `/vaults` or `/vault-setup` on a host not yet known; never in the CLI, nor before the host is known.
+- `OBSIDIAN_ROUTER_NO_VAULT_PANEL` and `OBSIDIAN_ROUTER_NO_VAULT_BAND` are unchanged and win on
+  every surface.
+
+### Fixed
+
+- **v0.120.0's module failed `claude plugin validate`**: the footer's automatic update switch
+  keeps an `obsidian-router.autoUpdate` value the module's state contract (`types/index.d.ts`)
+  did not declare. Declared.
+- **A start whose read was overtaken** (a router call of the model's, a restored pane's poll)
+  waits for the newer read instead of deciding on no list, so a bound workspace's pane is never
+  kept shut by the race.
+- **The update button and the automatic update switch** left their promise unhandled: an update
+  cut short (the session ending while `claude plugin update` ran) rejected with nobody to catch it.
+  Both are caught now; the mod test file no longer ends on that rejection.
+
+### Migration
+
+- If you set `OBSIDIAN_ROUTER_NO_VAULT_PANEL=1` in `~/.claude/settings.json` only to keep the
+  panel out of the CLI, remove it: the CLI no longer draws it, and the variable also hid the
+  panel in Claude Desktop.
+- A workspace that relied on the pane opening by itself without a binding now needs `/vaults`.
+
+## [0.126.0] — 2026-12-02 — no implicit default vault: an unbound session names its vault, or is told to
+
+Asked by Roland after an unbound session in his home directory — `vaultReach: "declared"`, eleven
+`openVaults`, a `config.json` `defaultVault` naming a disabled vault — got DEDIBOX as its default
+(origin `"first-healthy"`) although nobody had asked for a vault there. Numbered 0.126.0: written as
+0.121.0, then 0.122.0 and 0.124.0, it lands after 0.125.1, and `claude/vault-panel-surface` still
+holds 0.121.0.
+
+### What changes
+
+- **A vault is never chosen on its own any more.** It is the workspace's confirmed binding (its
+  primary), the host's `OBSIDIAN_ROUTER_DEFAULT_VAULT`, the working directory itself when it IS a
+  registered vault (`VAULT_PATH`), or the one a call names. Nothing else: the cascade tiers
+  `config.defaultVault`, *first healthy local vault* and *first active vault* are removed, with
+  their origins `"config"`, `"first-healthy"` and `"first-active"`.
+- **`VAULT_PATH` decides only when the cwd is that vault** — from the host too, now. A host-wide
+  `VAULT_PATH` pointing at a vault while the session sits elsewhere chooses nothing. The rule lives
+  in the one shared helper (`authoritativeVaultPath`), so the cascade and the link linter agree.
+- **An unbound session has no default.** `list_vaults` reports `defaultVault: null` and
+  `defaultVaultSource.origin: "unset"`; no vault is `isDefault`.
+- **A call that omits `vault` with no default is refused, out loud**: "this workspace has no primary
+  vault … Name a vault explicitly with `vault` (reachable vaults: …), or bind this workspace with
+  confirm_workspace_binding." A bound workspace whose primary is not loaded is told that instead —
+  it no longer falls back to some other vault. `merge_frontmatter` raises the same single refusal
+  instead of one failed row per key.
+- **`openVaults` keeps its meaning** — the vaults reachable from an unbound session — and is never a
+  source of default. `list_vaults` now returns `vaultReach` and `openVaults` so a client can say so.
+- **`config.json`'s `defaultVault` is obsolete, reported, never removed**: `list_vaults` returns
+  `obsoleteConfigKeys: [{ key: "defaultVault", value, note }]` while the key is there.
+  `scripts/gen-remote-config.mjs --default-vault` still checks the name but no longer writes the
+  key; it warns to set `OBSIDIAN_ROUTER_DEFAULT_VAULT` on the host instead. The link linter and
+  the doc-drift detector stop preferring that key too.
+- **Hooks** already resolved their vault only from a binding, the cwd being a vault, or a host
+  override — an unbound session injects no `hot.md`, no decisions, no vault content. Now pinned by
+  tests. The hot-cache tool-prefix note no longer speaks of a "config-wide default vault".
+- **Vault panel**: unbound, it shows "Aucun vault principal", then the `openVaults` reachable by
+  name ("Joignables en les nommant (openVaults) : …"), then where a call that names no vault goes —
+  "Aucun vault par défaut", or the default the HOST set ("Défaut posé hors de ce projet (hôte) : …")
+  — said whether or not there are `openVaults` (and not under a session lock, whose own line says
+  where unnamed calls go), then the vaults offered for binding. An older
+  router (no `openVaults` in `list_vaults`) gets no such line, since its default may still be a
+  "first-healthy" pick.
+
+### Migration
+
+- A project you work in with a default vault: **bind it once** (`confirm_workspace_binding`, or
+  `/bind-workspace`). Already-bound workspaces are unchanged.
+- A router with no workspace that needs a default (Claude Desktop's own declaration, MCPHub, a
+  container): put **`OBSIDIAN_ROUTER_DEFAULT_VAULT=<name>`** in its host environment.
+- Opening Claude Code inside a vault folder whose `.env` carries `VAULT_PATH` (what `setup-vault`
+  writes) works as before.
+- The `defaultVault` key in `config.json` can be deleted; until then it is ignored and reported.
+- A client that compared `defaultVaultSource.origin` with `"config"` / `"first-healthy"` /
+  `"first-active"` must expect `"unset"` (and `defaultVault: null`) instead.
+
+### Tests
+
+- `tests/no-implicit-default-vault-e2e.test.mjs` (real binary over MCP stdio): unbound +
+  `openVaults` + `defaultVault` → `defaultVault` null, origin `"unset"`, key reported obsolete;
+  `get_file` without `vault` → the refusal listing the `openVaults`; with an `openVaults` vault →
+  served; with a vault outside them → the existing refusal with its `bindingProposal`; bound →
+  unchanged; a bound primary not loaded → refused, no fallback.
+- `tests/no-implicit-default-hooks.test.mjs`: unbound → `hot-cache-load`, `decisions-recall` and
+  `workspace-briefing` inject no vault content; the same vault bound → they do (positive control).
+- Cascade, provenance, `ALLOWED_VAULTS`, `VAULT_*`, linter, drift-detector, remote-config and
+  binding-tool tests rewritten to the new rule; `tests/vault-panel.test.tsx` +7 (the unbound lines
+  with and without `openVaults`, a host default, an older router, a session lock, none when
+  bound) — 159 under `claude plugin test .`.
+- Reviewed with Codex (`codex review --uncommitted`): four P2s, all fixed with tests — the panel hid
+  a host default behind "no default", hid the default status when `openVaults` was empty, and
+  ignored a session lock; the link linter still took a host `VAULT_PATH` pointing elsewhere.
+
+## [0.125.1] — 2026-12-02 — on Windows with some Node versions, `createOnly` no longer mistakes an image already there for a conflict
+
+### `createOnly` — the same file was never recognised on Windows with Node 22.12–22.16, late 23.x and 24.0–24.1
+
+Found by a reviewer on 2026-12-01: three tests failed locally with Node 22.14.0 and 23.11.1 and
+passed with Node 24.13.0 and in CI. Nothing was ever overwritten; the defect made the asset tools
+refuse or duplicate what they should have recognised.
+
+- **The cause, measured** (Windows 11 build 26300, NTFS). To decide that a file already in the
+  output directory is the one it just looked at, the router compares the file's identity read by
+  PATH with its identity read from the open DESCRIPTOR: volume number (`dev`) and file number
+  (`ino`). With Node 22.14.0 (libuv 1.49.2) and Node 23.11.1 (libuv 1.50.0), the read by path
+  answers `dev` 0 and the read by descriptor answers the volume's number, for the same file. Node
+  24.13.0 (libuv 1.51.0) answers the same number both ways. So on the first two, the same file
+  never compared equal.
+- **Which Node versions.** Those that bundle libuv 1.49.x or 1.50.x: 22.12 to 22.16, the 23 line
+  from 23.3 at the latest, and 24.0 to 24.1 (read from the libuv version header in Node's sources
+  at each tag). Node 20.19.0 (libuv 1.46) and Node 22.17.0 / 24.2.0 and later (libuv 1.51.0) are
+  not affected, which is why CI was green. Only Windows 11 build 26300 was measured.
+- **What a user saw, with `createOnly` only.**
+  - `download_page_assets`: an image already present with the same bytes under its content-hash
+    name was reported in `skipped` with reason `name-taken` instead of `alreadyPresent`. It was
+    then missing from `urlMap`, so the page kept its remote link.
+  - `pptx_extract_assets`: a re-run into its own output did not recognise its images, wrote a
+    second copy under the content-hash name, and counted files already there against the write
+    caps.
+  - The fallback used when a filesystem refuses hard links refused the file it had just created,
+    and left an empty file under the name.
+- **The repair** (`src/helpers/pinned-output-dir.mjs`). The comparison is not relaxed. The file
+  number is always compared. Only when, on Windows, the read by path gave no volume number (0),
+  the opened file must be on the output directory's volume, and that number is read from the
+  handle the pin already holds on the directory. A file on another volume that carries the same
+  file number is still refused, and a path that names a different, non-zero volume is still a
+  mismatch. No minimum Node version is raised: `>=20.19.0` stands.
+
+### Tests
+
+- 7 new tests in `tests/pinned-output-dir.test.mjs` put the "no volume number" answer in place on
+  every Node version, so CI witnesses the repair although its runtimes are healthy. Without the
+  repair, 6 of them fail on Node 24.13.0.
+- Each rule of the comparison was broken once, on a private copy, on Node 22.14.0 and 24.13.0:
+  repair removed (6 red on 24.13.0, 13 on 22.14.0), "no volume number" accepted without comparing
+  the volume (1 red), any volume mismatch completed from the directory (1 red), file number no
+  longer compared (2 red). Each went red where announced and nowhere else.
+- On Node 22.14.0, 23.11.1 and 24.13.0 alike after the repair: `tests/asset-downloader.test.mjs`
+  84/84, `tests/pptx-assets.test.mjs` 84/85 (1 skipped), `tests/pinned-output-dir.test.mjs` and
+  `tests/pin-provision-target.test.mjs` 61/65 (4 skipped). Before, on the first two versions:
+  83/84, 82/85 and 48/58.
+
 ## [0.125.0] — 2026-12-01 — a size budget for search, response sizes measured, and safer defuddle, canvas, get_file and bases
 
 ### Measuring the router's responses, tool by tool (Phase 0 of the RTK borrowings)

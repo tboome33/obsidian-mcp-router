@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, Tab, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -40,18 +40,78 @@ const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
 const error = atom({ plugin: 'obsidian-router', key: 'error' } as const, null)
 const failure = atom({ plugin: 'obsidian-router', key: 'failure' } as const, null)
 const filter = atom({ plugin: 'obsidian-router', key: 'filter' } as const, '')
-// The add list's tab: a key of its own since the redesign, so that a tab kept
-// by an older panel ("locaux") does not hold "all" back.
-const tab = atom({ plugin: 'obsidian-router', key: 'addTab' } as const, 'tous' as Tab)
 // The two folded parts of the pane: the closed secondaries, and adding one.
 const showClosed = atom({ plugin: 'obsidian-router', key: 'showClosed' } as const, false)
 const showAdd = atom({ plugin: 'obsidian-router', key: 'showAdd' } as const, false)
-// The "add a vault" grid's search and its order (A → Z, or Z → A).
+// The search of the left column, in "Ajouter un vault" and in the setup form.
 const addQuery = atom({ plugin: 'obsidian-router', key: 'addQuery' } as const, '')
-const addSort = atom({ plugin: 'obsidian-router', key: 'addSort' } as const, 'az' as 'az' | 'za')
 // The names picked in each column of "Ajouter un vault": the vaults to add at
 // the left, the secondaries to take out at the right.
 const addPick = atom({ plugin: 'obsidian-router', key: 'addPick' } as const, { left: [] as string[], right: [] as string[] })
+// A workspace with no primary yet: the binding being composed on screen — the
+// primary picked in the menu, the secondaries moved to the right column
+// (`also`), the names ticked in each column (`left`, `right`: the form's own,
+// never those of "Ajouter un vault", whose arrows write), the offered list
+// unfolded past its first rows (`all`; `allRadios` for the primary's radios,
+// where there is no menu), and, where the secondaries are folded (the phone),
+// their part opened (`more`). Sent in one write by "Lier ce workspace";
+// nothing here is bound until then. Emptied at every session start and once
+// the workspace has a primary, and pruned of the names the router no longer
+// lists, at every read (`pruneDraft`): a draft never comes back by itself.
+type SetupDraft = {
+  primary: string | null
+  also: string[]
+  left: string[]
+  right: string[]
+  all: boolean
+  allRadios: boolean
+  more: boolean
+}
+const EMPTY_DRAFT: SetupDraft = { primary: null, also: [], left: [], right: [], all: false, allRadios: false, more: false }
+const setupDraft = atom({ plugin: 'obsidian-router', key: 'setupDraft' } as const, EMPTY_DRAFT)
+// The offered rows the setup form draws before "Afficher les N autres": with
+// some forty vaults the arrows and "Lier ce workspace" stay in sight.
+const SETUP_ROWS = 8
+// The menu's values: "no vault chosen", and a vault's name after a prefix —
+// two namespaces, so that no vault's name is the first line's value.
+const NO_VAULT = '-'
+const menuValue = (name: string) => `v:${name}`
+const menuName = (value: string) => (value.startsWith('v:') ? value.slice(2) : '')
+// "Lier ce workspace" is under way: a second press sends nothing (act() reads
+// `busy` after an await, so two presses could both find the pane idle).
+let isBindingSetup = false
+
+// The draft as this module shapes it: one an older module left in the atom
+// (fewer fields) is completed before anything reads its lists.
+function wholeDraft(now: SetupDraft): SetupDraft {
+  const raw = now as Partial<SetupDraft> | null | undefined
+
+  return raw && Array.isArray(raw.also) && Array.isArray(raw.left) && Array.isArray(raw.right) ? now : { ...EMPTY_DRAFT, ...(raw ?? {}) }
+}
+
+function editDraft($: EngineInterface, edit: (now: SetupDraft) => SetupDraft) {
+  return update($, setupDraft, now => edit(wholeDraft(now)))
+}
+
+function pruneDraft(now: SetupDraft, next: Snapshot): SetupDraft {
+  const isEmpty =
+    !now.primary && now.also.length + now.left.length + now.right.length === 0 && !now.all && !now.allRadios && !now.more
+  if (next.primary) {
+    return isEmpty ? now : EMPTY_DRAFT
+  }
+  const listed = new Set(next.available.map(v => v.name))
+  const kept: SetupDraft = {
+    ...now,
+    primary: now.primary && listed.has(now.primary) ? now.primary : null,
+    also: now.also.filter(n => listed.has(n)),
+    left: now.left.filter(n => listed.has(n)),
+    right: now.right.filter(n => listed.has(n)),
+  }
+  const isSame =
+    kept.primary === now.primary && kept.also.length === now.also.length && kept.left.length === now.left.length && kept.right.length === now.right.length
+
+  return isSame ? now : kept
+}
 // Bumped at every open and close of the pane: the band reads it so that it is
 // drawn again; what the toggle says comes from isPanePlaced.
 const paneVersion = atom({ plugin: 'obsidian-router', key: 'paneVersion' } as const, 0)
@@ -374,6 +434,10 @@ type ListVaults = {
   workspaceBindingOnFile?: OnFile | null
   /** When each vault was last written through the router, and its last files (router v0.115.0+). */
   vaultActivity?: Record<string, VaultActivity>
+  /** The vaults reachable without a binding, by name only (router v0.126.0+). */
+  openVaults?: string[]
+  /** The session's default vault: null when nothing chose one (router v0.126.0+). */
+  defaultVault?: string | null
 }
 
 let server: string | null = null
@@ -393,6 +457,30 @@ let isStartupCancelled = false
 let isOptedOut = false
 // This session's opt-out has been read: until then a drawn pane reads nothing.
 let isEnvKnown = false
+// Where this session draws, as known before anything is drawn (see detectHost):
+// 'terminal', the CLI in a console — no pane, no band, no /vaults; 'app',
+// Claude Desktop or another graphical surface; 'unknown', nothing said yet —
+// nothing opens on its own until a graphical surface attaches.
+type Host = 'terminal' | 'app' | 'unknown'
+let host: Host = 'unknown'
+// This session showed the panel: the person asked for it (/vaults,
+// /vault-setup, the band's toggle), or the workspace was bound when the start
+// read it. The pane and the band then stay through a binding cleared in the
+// session; until then an unbound workspace shows neither.
+let hasShown = false
+// /vaults and /vault-setup are registered (once per session, terminal never).
+let areCommandsRegistered = false
+// detectHost has answered for this start. Until then a session.attach is
+// only recorded (earlyAttach): the roster detectHost reads may have been
+// taken before it, and the start folds those surfaces in once it answers.
+let isHostDetected = false
+const earlyAttach = new Set<string>()
+// The start whose app startup ran: it runs once per start, whichever of
+// session.start and session.attach gets there first.
+let appStartedFor = 0
+// The start whose update check ran: once per start, and only where the panel
+// may show — Claude Desktop's start, or a /vaults on a host not yet known.
+let updateCheckedFor = 0
 // Bumped by every open and close of the pane (see openPane).
 let paneEpoch = 0
 // Bumped by every session.start: work a previous start left running reads a
@@ -538,9 +626,11 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 function uiUrlOf(baseUrl: string | undefined, description: string | undefined) {
   const full = description?.match(/UI\s+(https?:\/\/[^\s,)]+)/)
   if (full?.[1]) {
-    // Parsed, not taken as written: only an http(s) address goes on.
+    // Parsed, not taken as written: only an http(s) address goes on. A range
+    // of ports (`https://10.8.0.1:3001-3007`, one per streamed desktop) names
+    // its first: `new URL` refuses the range whole, and the icon went missing.
     try {
-      const url = new URL(full[1])
+      const url = new URL(full[1].replace(/^(https?:\/\/[^/:]+:\d{1,5})-\d{1,5}(?=\/|$)/i, '$1'))
 
       return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
     } catch {
@@ -599,14 +689,105 @@ async function uiTarget($: EngineInterface, row: VaultRow & { uiUrl: string }) {
   return row.uiUrl
 }
 
+// The person's screen is not this machine's: the app reaches the session over
+// SSH (Claude Desktop on a remote host), the session is hosted, or it runs on
+// a Linux with no display. `open`/`xdg-open` would then look for a browser
+// (or Obsidian) where nobody sees it — on a headless server, none at all.
+// Read at each use: a terminal can attach or leave.
+async function isFarFromScreen($: EngineInterface): Promise<boolean> {
+  // $.env.get takes its name spelled out, so the variables are listed.
+  const set = (value: string | undefined) => !!(value ?? '').trim()
+  const ssh = [
+    await $.env.get('SSH_CONNECTION').catch(() => undefined),
+    await $.env.get('SSH_CLIENT').catch(() => undefined),
+    await $.env.get('SSH_TTY').catch(() => undefined),
+  ]
+  if (ssh.some(set)) {
+    return true
+  }
+  const info = await $.session.info().catch(() => undefined)
+  if (info?.isHosted) {
+    return true
+  }
+  if (set(await $.env.get('APPDATA').catch(() => undefined)) || info?.platform !== 'linux') {
+    return false
+  }
+
+  return (
+    !set(await $.env.get('DISPLAY').catch(() => undefined)) && !set(await $.env.get('WAYLAND_DISPLAY').catch(() => undefined))
+  )
+}
+
+// browse (OpenCode Browser): an extension that drives the person's own Chrome
+// for an agent, through a relay this session reaches. Over SSH its relay runs
+// here and the browser on their machine: the one way this panel has to open a
+// page on their screen.
+const BROWSE = 'browse'
+// browse waits for the page to load: past this, the address is copied instead.
+const BROWSE_TIMEOUT_MS = 10_000
+
+// Opens an address in a new tab of the person's Chrome through browse; true
+// when browse says it did. A server the session has not started yet (one
+// added after it began, or held) is connected first, under the name /mcp
+// gives it. The tab opens in the background: browse 0.1.5 never gives its
+// tabs the focus (its `page.bringToFront()` is a no-op, OPENCODE_BROWSER_
+// ALLOW_FOREGROUND on the relay included; tried 2026-12-03). It stays until
+// closed (`keepOpen`), rather than going as an idle tab.
+async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
+  const open = async (server: string) => {
+    const result = await $.mcp.call(server, 'tabs', { action: 'new', url, keepOpen: true })
+
+    return !result.isError
+  }
+  const attempt = async () => {
+    try {
+      return await open(BROWSE)
+    } catch {
+      const joined = await $.mcp.connect(BROWSE).catch(() => null)
+
+      return joined?.isConnected ? await open(joined.server).catch(() => false) : false
+    }
+  }
+
+  return await Promise.race([attempt(), $.clock.sleep(BROWSE_TIMEOUT_MS).then(() => false)])
+}
+
+// An address handed to the person where this machine cannot show it: opened
+// in their Chrome through browse when it answers, else put on the clipboard
+// of the app they look at, and said; written out whole when the app took
+// nothing, so they can copy it. A desktop Link would not do: on a remote
+// surface it opens https only, and the view agent's links are http.
+async function handOver($: EngineInterface, url: string) {
+  if (/^https?:\/\//i.test(url) && (await openInBrowse($, url))) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.openedInBrowse'))
+
+    return
+  }
+  const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
+  if (copied.isCopied) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.linkCopied'))
+
+    return
+  }
+  await update($, failure, () => t('error.farLink', { url }))
+}
+
 // Hands an address to the default browser (Chrome): no shell parses it, so
 // the `&` of its query is only text. A desktop Link would do it alone, but
-// opens https addresses only, and the view agent's links are http.
+// opens https addresses only, and the view agent's links are http. Far from
+// the person's screen, the address is handed over instead (handOver).
 async function openInBrowser($: EngineInterface, row: VaultRow) {
   if (!row.uiUrl) {
     return
   }
   const url = await uiTarget($, { ...row, uiUrl: row.uiUrl })
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   const launchers = (await $.env.get('APPDATA'))
     ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
     : [['open', url], ['xdg-open', url]]
@@ -675,6 +856,13 @@ async function openInClaude($: EngineInterface, url: string) {
       lastError = err instanceof Error ? err.message : String(err)
     }
   }
+  // Over SSH the app's browser pane is not the session's (no Claude_Browser
+  // server there): the address is handed over as 🌐 does, not refused.
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   await update(
     $,
     failure,
@@ -728,6 +916,12 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
   if (!row.path) {
     return
   }
+  // Obsidian would start where nobody sees it, if at all: said, not tried.
+  if (await isFarFromScreen($)) {
+    await update($, failure, () => t('error.farObsidian', { name: row.name }))
+
+    return
+  }
   const uri = obsidianUri({ ...row, path: row.path })
   // `start` with its empty title argument, as the router launches a vault:
   // explorer.exe was handed the same address and opened nothing.
@@ -749,6 +943,22 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
     }
   }
   await update($, failure, () => t('error.obsidian', { name: row.name, error: lastError }))
+}
+
+// A backup file, as a hand or a tool leaves one beside a note before editing
+// it: `CLAUDE.md.bak`, `CLAUDE.md.bak-2026-12-02-before`, `note.bak.md`. Read
+// on the file's own name, never on a folder's.
+const isBackup = (path: string) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop() ?? path)
+
+// The last files of each vault without its backups: a write the router did,
+// but no note anyone opens from the panel. The date of the last write stays.
+function withoutBackups(activity: Record<string, VaultActivity>): Record<string, VaultActivity> {
+  return Object.fromEntries(
+    Object.entries(activity).map(([name, a]) => [
+      name,
+      Array.isArray(a?.recent) ? { ...a, recent: a.recent.filter(entry => !isBackup(entry.path)) } : a,
+    ]),
+  )
 }
 
 function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
@@ -808,7 +1018,15 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     })),
     routerVersion: data.routerBuild?.version ?? null,
     order: (b?.also ?? []).filter(name => name !== b?.vault),
-    activity: data.vaultActivity ?? {},
+    // Unbound: what a call may NAME without a binding. No default among them:
+    // since router v0.126.0 an unbound session has none.
+    openReach: b ? [] : (data.openVaults ?? []).filter(name => byName.has(name)),
+    // An unbound session can still have a default the HOST named: it is said,
+    // never hidden behind "no default". Only from a router that reports
+    // `openVaults` (v0.126.0+): an older one still fell back to "the first
+    // vault that answers", which is no host's choice and must not read as one.
+    ...(!b && data.openVaults !== undefined ? { unboundDefault: data.defaultVault ?? null } : {}),
+    activity: withoutBackups(data.vaultActivity ?? {}),
     fetchedAt,
   }
 }
@@ -1009,7 +1227,19 @@ function withTimeout<T>($: EngineInterface, work: Promise<T>): Promise<T> {
   return Promise.race([work, late])
 }
 
-async function refresh($: EngineInterface): Promise<boolean> {
+// The newest read of the router, under way or done: what a caller whose own
+// answer was dropped for it waits for, rather than reading again (which would
+// drop that one in turn — a /vaults awaiting it would draw an empty pane).
+let latestRead: Promise<boolean> = Promise.resolve(false)
+
+function refresh($: EngineInterface): Promise<boolean> {
+  const work = readRouter($)
+  latestRead = work
+
+  return work
+}
+
+async function readRouter($: EngineInterface): Promise<boolean> {
   const id = ++lastRefresh
   reading += 1
   try {
@@ -1024,7 +1254,25 @@ async function refresh($: EngineInterface): Promise<boolean> {
         lastOnFile = data.workspaceBindingOnFile ?? null
         canKeepEntry = atLeast(data.routerBuild?.version, [0, 102, 2])
       }
-      await update($, snapshot, () => next)
+      // One write, which a newer read's cannot be undone by; and it says
+      // whether this read is the one that found the workspace bound — then
+      // the search typed in the setup form is not "Ajouter un vault"'s.
+      let isNewlyBound = false
+      await update($, snapshot, now => {
+        isNewlyBound = false
+        if (id !== lastRefresh) {
+          return now
+        }
+        isNewlyBound = now?.primary === null && !!next.primary
+
+        return next
+      })
+      if (isNewlyBound) {
+        await update($, addQuery, () => '')
+      }
+      // Checked again inside the write: a read overtaken while the snapshot
+      // was being written must not prune the draft of the newer one.
+      await editDraft($, now => (id === lastRefresh ? pruneDraft(now, next) : now))
     }
     if (id === lastRefresh) {
       await update($, error, () => null)
@@ -1064,7 +1312,12 @@ type Action = {
   shows?: (snap: Snapshot) => Snapshot
   /** The router's answer, read before anything is drawn or said. */
   answer?: (text: string) => void
+  /** False once the session the press belongs to is over: nothing more is
+   *  sent, and an answer still on its way draws and says nothing. */
+  isCurrent?: () => boolean
 }
+
+const OVERTAKEN = new Error('overtaken')
 
 // Runs one change against the router. The pane is locked only while the
 // write is under way: it shows `doing`, then a toast says `done`, the change
@@ -1088,16 +1341,32 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
   try {
     let text: string
     let isRetried = false
+    // The arguments take a read: the session may have ended meanwhile.
+    const send = async (fresh: boolean) => {
+      const args = await action.args(fresh)
+      if (action.isCurrent && !action.isCurrent()) {
+        throw OVERTAKEN
+      }
+
+      return call($, action.tool, args)
+    }
     try {
-      text = await call($, action.tool, await action.args(false))
+      text = await send(false)
     } catch (err) {
-      if (!STALE.test(message(err))) {
+      if (err === OVERTAKEN || !STALE.test(message(err))) {
         throw err
       }
-      text = await call($, action.tool, await action.args(true))
+      // No fresh read for a press whose session is over.
+      if (action.isCurrent && !action.isCurrent()) {
+        throw OVERTAKEN
+      }
+      text = await send(true)
       // Rebuilt from a fresh read: what it did is for the read-back to draw,
       // not for a guess made against the entry it was first computed from.
       isRetried = true
+    }
+    if (action.isCurrent && !action.isCurrent()) {
+      throw OVERTAKEN
     }
     noteWrite(text)
     action.answer?.(text)
@@ -1106,10 +1375,21 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     lastRefresh += 1
     if (action.shows && !isRetried) {
       const shows = action.shows
-      await update($, snapshot, snap => (snap ? shows(snap) : snap))
+      await update($, snapshot, snap => (snap && (!action.isCurrent || action.isCurrent()) ? shows(snap) : snap))
+    }
+    if (action.isCurrent && !action.isCurrent()) {
+      throw OVERTAKEN
     }
     $.ui.toast(action.done)
   } catch (err) {
+    if (err === OVERTAKEN || (action.isCurrent && !action.isCurrent())) {
+      // The new session's pane is not this press's: its hold was dropped by
+      // the start, its entry and its failure line are the new session's —
+      // whatever this press ended on (a refusal, a read that timed out).
+      await releasePane($, held)
+
+      return 'failed'
+    }
     lastOnFile = null
     outcome = 'failed'
     await update($, failure, () => plainly(message(err)))
@@ -1147,14 +1427,20 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
   if (!fresh && lastOnFile && canKeepEntry) {
     return fromOnFile(lastOnFile)
   }
+  // The entry is kept for the session that asked: a read that comes back to
+  // another one is used by its own press (which then stops), not remembered.
+  const mine = generation
   const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
   if ('workspaceBindingOnFile' in data) {
-    lastOnFile = data.workspaceBindingOnFile ?? null
-    if (!lastOnFile || typeof lastOnFile.digest !== 'string') {
+    const onFile = data.workspaceBindingOnFile ?? null
+    if (mine === generation) {
+      lastOnFile = onFile
+    }
+    if (!onFile || typeof onFile.digest !== 'string') {
       throw new Error(t('error.configUnread'))
     }
 
-    return fromOnFile(lastOnFile)
+    return fromOnFile(onFile)
   }
   const live = data.workspaceBinding
   const precondition: Precondition = {}
@@ -1208,10 +1494,41 @@ async function rebind(
 
 // Picks the primary of an unbound workspace, only if it is still unbound: the
 // digest of the absent entry is a precondition like any other.
-async function choosePrimary($: EngineInterface, name: string) {
-  await act($, {
+//
+// `also` are the secondaries composed with it (the setup form's right column),
+// bound by the same write. The router opens every bound vault that does not
+// answer unless told `open: false` (see `rebind`), all of them or none: with
+// secondaries the write says `open: false`, whatever the pane last saw of them
+// (one closed since would be launched), and the form then opens the primary
+// alone. With no secondary the call is the one it always was, and the router
+// opens the primary. The binding is drawn at once (`shows`): no form left
+// empty while the read-back runs.
+function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
+  const row = snap.available.find(v => v.name === name)
+  if (snap.primary || !row) {
+    return snap
+  }
+  // The secondaries in the order they were sent, which is the binding's.
+  const rows = also.flatMap(n => snap.available.filter(v => v.name === n))
+
+  return {
+    ...snap,
+    primary: row,
+    secondaries: rows.map(v => ({ ...v, mode: 'soft' as const })),
+    paused: [],
+    order: rows.map(v => v.name),
+    available: snap.available.filter(v => v.name !== name && !also.includes(v.name)),
+  }
+}
+
+// `isQuiet`: the router is told to open nothing even for a primary alone
+// (the reader keeps local vaults out of Obsidian).
+async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
+  return act($, {
+    isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
-    done: t('action.choosePrimary.done', { name }),
+    done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    shows: snap => boundView(snap, name, also),
     tool: 'confirm_workspace_binding',
     args: async fresh => {
       const now = await bindingNow($, fresh)
@@ -1221,7 +1538,13 @@ async function choosePrimary($: EngineInterface, name: string) {
         )
       }
 
-      return { vault: name, ...now.precondition, [FROM_VAULT_PANEL]: true }
+      return {
+        vault: name,
+        ...(also.length > 0 ? { also } : {}),
+        ...(also.length > 0 || isQuiet ? { open: false } : {}),
+        ...now.precondition,
+        [FROM_VAULT_PANEL]: true,
+      }
     },
   })
 }
@@ -1258,6 +1581,13 @@ async function openPane($: EngineInterface, start?: number) {
   }
   const mine = ++paneEpoch
   const opened = await $.ui.open({ id: PANE, title: t('pane.title') })
+  // The session turned out to be the CLI's while the open was pending (a
+  // terminal attached): what it opened is closed, never adopted or polled.
+  if (host === 'terminal') {
+    await $.ui.close({ id: PANE }).catch(() => undefined)
+
+    return
+  }
   if (mine !== paneEpoch) {
     return
   }
@@ -1369,8 +1699,20 @@ async function openWireguard($: EngineInterface) {
   }
 }
 
-// Hands an https address to the default browser, as the 🌐 button does.
+// Hands an https address to the default browser, as the 🌐 button does. Far
+// from the person's screen, a web address is handed over (handOver) and an
+// obsidian:// one, a local vault's note, is said not to open from here.
 async function openUrl($: EngineInterface, url: string) {
+  if (await isFarFromScreen($)) {
+    if (/^https?:\/\//i.test(url)) {
+      await handOver($, url)
+    } else {
+      const vault = /[?&]vault=([^&]*)/.exec(url)?.[1]
+      await update($, failure, () => t('error.farObsidian', { name: vault ? decodeURIComponent(vault) : url }))
+    }
+
+    return
+  }
   const launchers = (await $.env.get('APPDATA'))
     ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
     : [['open', url], ['xdg-open', url]]
@@ -1852,9 +2194,6 @@ function compareVersions(x: string, y: string) {
 
   return 0
 }
-// A vault's tile, in cells, at the least: a name of about 18 fits. The pane
-// widens it to the tier menu's width, the same for every tile.
-const TILE_WIDTH = 24
 const isNewer = (latest: string, installed: string) => compareVersions(latest, installed) > 0
 
 async function installedVersion($: EngineInterface) {
@@ -1909,6 +2248,9 @@ async function setAutoUpdate($: EngineInterface, isOn: boolean) {
 // The switch on and GitHub announcing a newer version: the pane runs the
 // update its "Mettre à jour" key runs, once the check has answered.
 async function applyIfAuto($: EngineInterface) {
+  if (host === 'terminal') {
+    return
+  }
   const state = await read($, updateState)
   if ((await read($, autoUpdate)) && state?.isAvailable && !state.isRunning) {
     await updatePlugin($)
@@ -2196,6 +2538,11 @@ async function markClosed($: EngineInterface) {
 // own open, before any await: a startup read still under way would otherwise
 // reopen what was just hidden.
 async function togglePane($: EngineInterface) {
+  // The CLI's session draws no band; a toggle drawn before a terminal
+  // attached opens nothing there.
+  if (host === 'terminal') {
+    return
+  }
   if (isPanePlaced) {
     isStartupCancelled = true
     await $.ui.close({ id: PANE }).catch(() => undefined)
@@ -2204,12 +2551,80 @@ async function togglePane($: EngineInterface) {
     return
   }
   isStartupCancelled = false
+  hasShown = true
   await openPane($)
   background($)
 }
 
-// The band is drawn in this session: neither the panel nor the band is off.
-const isBandOn = () => isEnvKnown && !isOptedOut && !isBandOptedOut
+// The band may be drawn in this session: neither the panel nor the band is
+// off, and the session is not the CLI's. Whether it shows also depends on the
+// binding (see isShownFor).
+const isBandOn = () => isEnvKnown && !isOptedOut && !isBandOptedOut && host !== 'terminal'
+
+// The surface that makes a session 'app' before anything is drawn: Claude
+// Desktop's, the one that opens the panel on its own. Any other graphical
+// surface (`vscode`, `mobile`, a name this build does not know) draws what the
+// person opened with /vaults, never an automatic open; `terminal` draws nothing.
+const APP_SURFACES = new Set<string>(['desktop'])
+
+// Where the session draws, from facts only, in this order: session.start's own
+// `surface` ('terminal' under the REPL; null under Claude Desktop, an SDK host
+// whose surface attaches later), CLAUDE_CODE_ENTRYPOINT ('cli' in a console,
+// 'claude-desktop' under Claude Desktop), then the surfaces attached so far.
+// Nothing said is 'unknown': nothing then opens on its own.
+// `from` is the fact that decided: 'start' (session.start's surface), 'entry'
+// (CLAUDE_CODE_ENTRYPOINT), 'roster', or 'none'.
+type Detected = { host: Host; from: 'start' | 'entry' | 'roster' | 'none' }
+async function detectHost($: EngineInterface, surface: string | null): Promise<Detected> {
+  if (surface === 'terminal') {
+    return { host: 'terminal', from: 'start' }
+  }
+  const entry = ((await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)) ?? '').trim()
+  if (entry === 'cli') {
+    return { host: 'terminal', from: 'entry' }
+  }
+  if (surface && APP_SURFACES.has(surface)) {
+    return { host: 'app', from: 'start' }
+  }
+  if (entry === 'claude-desktop') {
+    return { host: 'app', from: 'entry' }
+  }
+  const attached = await $.session.surfaces().catch(() => [] as readonly string[])
+  if (attached.includes('terminal')) {
+    return { host: 'terminal', from: 'roster' }
+  }
+
+  return attached.some(s => APP_SURFACES.has(s)) ? { host: 'app', from: 'roster' } : { host: 'unknown', from: 'none' }
+}
+
+// The host, from what detectHost found and the surfaces that attached while it
+// read the roster (earlyAttach). A start surface or CLAUDE_CODE_ENTRYPOINT is
+// final; below them, terminal first — the roster's own order — then Claude
+// Desktop's surface.
+function settleHost(detected: Detected): Host {
+  if (detected.from === 'start' || detected.from === 'entry') {
+    return detected.host
+  }
+  if (earlyAttach.has('terminal')) {
+    return 'terminal'
+  }
+  if (detected.host !== 'unknown') {
+    return detected.host
+  }
+
+  return [...earlyAttach].some(s => APP_SURFACES.has(s)) ? 'app' : 'unknown'
+}
+
+// Bound: a primary, or at least one secondary (a paused one included).
+function isBoundSnap(snap: Snapshot | null) {
+  return !!snap && (!!snap.primary?.name || snap.secondaries.length > 0 || (snap.paused?.length ?? 0) > 0)
+}
+
+// The pane and the band show once this session showed them (see hasShown),
+// and on their own only for a bound workspace in Claude Desktop: on another
+// surface (a phone alone, VS Code) a binding the model makes shows nothing
+// until /vaults.
+const isShownFor = (snap: Snapshot | null) => hasShown || (host === 'app' && isBoundSnap(snap))
 
 // The pane's menu: three tabs — the vaults in use, adding one, this
 // workspace's configuration — and the ⚙ console at the right, the router's own
@@ -2265,6 +2680,13 @@ async function showView($: EngineInterface, view: PaneView) {
       if (!moved.deny) {
         return
       }
+      // No transfer list while nothing is bound: the setup form stands there.
+      if (view === 'add') {
+        const toForm = await $.ui.scroll({ in: PANE, to: { key: 'setup' }, block: 'start' }).catch(() => ({ deny: 'failed' }))
+        if (!toForm.deny) {
+          return
+        }
+      }
     }
   } catch {
     // Nothing left to scroll.
@@ -2301,6 +2723,130 @@ async function traceScroll($: EngineInterface, entry: Record<string, unknown>) {
   }
 }
 
+// A pane drawn where this session shows nothing (see the Pane's drawing),
+// closed unless something showed it or moved the pane since that drawing. A
+// plugin's own close is not seen by its own hook: marked here.
+async function closeUnshown($: EngineInterface, drawnFor: number) {
+  if (hasShown || drawnFor !== paneEpoch) {
+    return
+  }
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await markClosed($)
+}
+
+// The plugin's version against GitHub's, once per start; applied then when
+// the footer's switch is on. Never in the CLI, nor before the host is known:
+// a terminal may still turn out to be the session's.
+function checkUpdateOnce($: EngineInterface, start: number) {
+  if (updateCheckedFor === start || host === 'terminal') {
+    return
+  }
+  updateCheckedFor = start
+  void checkUpdate($)
+    .then(() => (host === 'terminal' ? undefined : applyIfAuto($)))
+    .catch(() => undefined)
+}
+
+// /vaults and /vault-setup, once per session; never in the CLI.
+async function registerCommands($: EngineInterface) {
+  if (areCommandsRegistered) {
+    return
+  }
+  areCommandsRegistered = true
+  await $.command.register({
+    name: 'vaults',
+    description: t('command.description'),
+  })
+  await $.command.register({
+    name: 'vault-setup',
+    description: t('command.setupDescription'),
+  })
+}
+
+// What an app's session does at its start: WireGuard read once, and the
+// router's list read until it answers. The pane opens on its own only for a
+// bound workspace; an unbound one shows nothing until /vaults, and a pane the
+// app restored from an earlier layout is closed.
+function startApp($: EngineInterface, start: number) {
+  if (appStartedFor === start) {
+    return
+  }
+  appStartedFor = start
+  checkUpdateOnce($, start)
+  // WireGuard, once per session in the background: the pane says whether
+  // the remote vaults can be reached, and asks for the tunnel when not.
+  void checkWireguard($, start).catch(() => undefined)
+  // Opens only where the router answers: the panel follows the MCP's install.
+  // The router may still be starting, so the read is tried again for a
+  // while before the panel gives up. A pane the person closed meanwhile
+  // stays closed, and a later start ends these tries.
+  void (async () => {
+    for (let attempt = 0; attempt < STARTUP_TRIES; attempt += 1) {
+      if (start !== generation || isStartupCancelled) {
+        return
+      }
+      if (await refresh($)) {
+        // No list yet is not "unbound": this read's answer was dropped for a
+        // later one (a router call of the model's, a restored pane's poll,
+        // /vaults). That one decides: it is waited for, not read again.
+        for (;;) {
+          const awaited = latestRead
+          await awaited.catch(() => false)
+          if ((await read($, snapshot)) || reading === 0 || start !== generation || awaited === latestRead) {
+            break
+          }
+        }
+      }
+      if (start !== generation) {
+        return
+      }
+      // This session's list (the start emptied the last one's), whichever
+      // read of this session wrote it.
+      const read_ = await read($, snapshot)
+      if (read_) {
+        if (!isBoundSnap(read_)) {
+          // Unbound: nothing on its own. A /vaults typed meanwhile keeps
+          // what it opened; a pane the app restored is closed — a plugin's
+          // own close is not seen by its own hook, so it is marked here.
+          if (!hasShown && isPaneOpen) {
+            await $.ui.close({ id: PANE }).catch(() => undefined)
+            await markClosed($)
+          }
+
+          return
+        }
+        // Bound: this session shows the panel, and keeps it through a
+        // binding cleared later on.
+        const wasAsked = hasShown
+        hasShown = true
+        // `/vaults` may have opened it meanwhile: it is not opened twice.
+        if (!isStartupCancelled && !isPaneOpen) {
+          await openPane($, start)
+        }
+        // Bound to secondaries only: where to set a primary up. Not when the
+        // person typed /vaults meanwhile: the pane it opened says it — the
+        // toast once said "no vault" over a pane that showed the primary
+        // (Roland, on the Hermès VM, v0.119.1).
+        if (!wasAsked && !read_.primary?.name) {
+          $.ui.toast(t('setup.toast'))
+        }
+
+        return
+      }
+      // Refused by Claude Code's permissions: no retry will change that.
+      // The pane stays shut, but a toast says why and where to look.
+      if (isRefusal(await read($, error))) {
+        if (start === generation && !isStartupCancelled && !isPaneOpen) {
+          await $.ui.toast(t('startup.refusedToast'))
+        }
+
+        return
+      }
+      await $.clock.sleep(STARTUP_RETRY_MS)
+    }
+  })().catch(() => undefined)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const start = ++generation
@@ -2313,9 +2859,16 @@ export const register: Register = on => {
     isPanePlaced = false
     isStartupCancelled = false
     isEnvKnown = false
+    host = 'unknown'
+    hasShown = false
+    areCommandsRegistered = false
+    isHostDetected = false
+    earlyAttach.clear()
     // A read the previous session left running writes nothing into this one,
-    // and the router is looked up afresh.
+    // and the router is looked up afresh: the last session's list is not
+    // this one's binding.
     lastRefresh += 1
+    await update($, snapshot, () => null)
     server = null
     connectTries = 0
     lastOnFile = null
@@ -2324,6 +2877,9 @@ export const register: Register = on => {
     // pane: nothing of this start holds it yet.
     busyHold += 1
     await update($, busy, () => null)
+    // Nor does a setup form composed in the last session, or its press.
+    isBindingSetup = false
+    await update($, setupDraft, () => EMPTY_DRAFT)
     await update($, updateState, s => (s?.isRunning ? { ...s, isRunning: false } : s))
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
@@ -2343,62 +2899,86 @@ export const register: Register = on => {
 
       return next(e)
     }
-    await $.command.register({
-      name: 'vaults',
-      description: t('command.description'),
-    })
-    await $.command.register({
-      name: 'vault-setup',
-      description: t('command.setupDescription'),
-    })
-    // The plugin's version against GitHub's, once per session; applied then
-    // when the footer's switch is on.
-    void checkUpdate($)
-      .then(() => applyIfAuto($))
-      .catch(() => undefined)
-    // WireGuard, once per session in the background: the pane says whether
-    // the remote vaults can be reached, and asks for the tunnel when not.
-    void checkWireguard($, start).catch(() => undefined)
-    // Opens only where the router answers: the panel follows the MCP's install.
-    // The router may still be starting, so the read is tried again for a
-    // while before the panel gives up. A pane the person closed meanwhile
-    // stays closed, and a later start ends these tries.
-    void (async () => {
-      for (let attempt = 0; attempt < STARTUP_TRIES; attempt += 1) {
-        if (start !== generation || isStartupCancelled) {
-          return
-        }
-        if (await refresh($)) {
-          // `/vaults` may have opened it meanwhile: it is not opened twice.
-          if (!isStartupCancelled && !isPaneOpen) {
-            await openPane($, start)
-          }
-          // No vault for this project yet: where to set one up. Only on a list
-          // read: a later read (`/vaults` typed while this one ran) makes this
-          // one drop its answer, and the snapshot it checked was still empty —
-          // the toast said "no vault" over a pane that showed the primary
-          // (Roland, on the Hermès VM, v0.119.1).
-          const read_ = await read($, snapshot)
-          if (start === generation && read_ && !read_.primary) {
-            $.ui.toast(t('setup.toast'))
-          }
-
-          return
-        }
-        // Refused by Claude Code's permissions: no retry will change that.
-        // The pane stays shut, but a toast says why and where to look.
-        if (isRefusal(await read($, error))) {
-          if (start === generation && !isStartupCancelled && !isPaneOpen) {
-            await $.ui.toast(t('startup.refusedToast'))
-          }
-
-          return
-        }
-        await $.clock.sleep(STARTUP_RETRY_MS)
+    const detected = await detectHost($, e.surface)
+    // A later start owns the host now: this one publishes nothing.
+    if (start !== generation) {
+      return next(e)
+    }
+    // Not an app's (the CLI, or not known yet): nothing shows on its own, so a
+    // pane the app restored is closed — adopted or not: one drawn while
+    // detectHost read the roster was left unadopted, and nothing would draw it
+    // again. Closed BEFORE the host is published and before the commands
+    // exist: an attach meanwhile is only recorded (no startApp to undo), and
+    // no /vaults can land in between and lose its pane. Closing a pane that is
+    // not open does nothing.
+    if (settleHost(detected) !== 'app') {
+      await $.ui.close({ id: PANE }).catch(() => undefined)
+      // A newer start may have opened the pane while this close was pending:
+      // its state is not this start's to mark closed.
+      if (start !== generation) {
+        return next(e)
       }
-    })().catch(() => undefined)
+      await markClosed($)
+      if (start !== generation) {
+        return next(e)
+      }
+    }
+    // Surfaces that attached meanwhile are folded in now (settleHost).
+    host = settleHost(detected)
+    isHostDetected = true
+    earlyAttach.clear()
+    if (host === 'terminal') {
+      // The CLI in a console draws no mod of the router's: no command, no
+      // pane, no router call for them, and no update the footer's switch
+      // would run (with its toast) behind a pane the CLI never shows. The
+      // tools and the other hooks are unchanged.
+      return next(e)
+    }
+    await registerCommands($)
+    if (host === 'app') {
+      startApp($, start)
+    }
 
     return next(e)
+  })
+
+  // Claude Desktop attaches its surface after session.start, which saw none:
+  // the session is then an app's, and what the start deferred runs now.
+  // Before detectHost has answered, the start reads this surface in the
+  // roster itself. The start is taken before `next`, so a late attach starts
+  // nothing for a later session.
+  //
+  // A host still 'unknown' is settled by the first surface that says what it
+  // is: Claude Desktop's makes it an app, a terminal the CLI — its commands
+  // then answer in a line, and a pane drawn meanwhile is closed.
+  on('session.attach', async ($, e, next) => {
+    const start = generation
+    const attached = await next(e)
+    if (start !== generation) {
+      return attached
+    }
+    if (!isHostDetected) {
+      earlyAttach.add(e.surface)
+
+      return attached
+    }
+    if (isOptedOut || host !== 'unknown') {
+      return attached
+    }
+    if (e.surface === 'terminal') {
+      host = 'terminal'
+      // Every pane goes, adopted or still opening: markClosed moves the epoch
+      // a pending open checks, stops the polling, and redraws the band — which
+      // reads no module variable reactively — so a drawn one goes away.
+      await $.ui.close({ id: PANE }).catch(() => undefined)
+      await markClosed($)
+    } else if (APP_SURFACES.has(e.surface)) {
+      host = 'app'
+      await registerCommands($).catch(() => undefined)
+      startApp($, start)
+    }
+
+    return attached
   })
 
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -2432,19 +3012,48 @@ export const register: Register = on => {
   // /vault-setup: the pane, with its administration unfolded on creating or
   // registering a vault — not a conversation with the model.
   on('command.run', { command: 'vault-setup' }, async $ => {
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     isStartupCancelled = false
+    hasShown = true
+    checkUpdateOnce($, generation)
     await showAdminSection($, 'create')
     await openPane($)
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     await refresh($)
+    // Or while the router was read: no WireGuard probe, the CLI's line.
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     void checkWireguard($).catch(() => undefined)
 
     return { text: t('command.setupOpened') }
   })
 
+  // /vaults opens the pane and the band, bound workspace or not: it is how an
+  // unbound one gets a primary or a secondary. The CLI registers it not; a
+  // registration that reached it anyway answers in a line and opens nothing.
   on('command.run', { command: 'vaults' }, async $ => {
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     isStartupCancelled = false
+    hasShown = true
+    checkUpdateOnce($, generation)
     await openPane($)
+    // A terminal attached while the pane opened: openPane closed it again,
+    // and nothing is read for a session that is the CLI's now.
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     await refresh($)
+    // Or while the router was read: the attach closed the pane, the CLI's line.
+    if (host === 'terminal') {
+      return { text: t('command.terminal') }
+    }
     const err = await read($, error)
 
     return {
@@ -2500,7 +3109,12 @@ export const register: Register = on => {
     return ran
   })
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    // The CLI's console draws none of the router's mods, a pane restored
+    // from an earlier layout included.
+    if (host === 'terminal') {
+      return next(e)
+    }
     // A close (or a new start) during this drawing's reads bumps the epoch:
     // the drawing then adopts nothing.
     const drawnFor = paneEpoch
@@ -2520,16 +3134,26 @@ export const register: Register = on => {
     // read under way, it starts the read itself; its answer (data or error) is
     // written, so this fires once, not at every redraw. Neither happens before
     // this session's opt-out is known, nor in an opted-out session.
-    if (isEnvKnown && !isOptedOut && drawnFor === paneEpoch) {
+    //
+    // UNLESS NOBODY SHOWED IT. Restored where this session shows nothing on
+    // its own — a host that is not an app's, or a workspace the start found
+    // unbound — it is closed after this drawing (a drawing writes no state),
+    // whenever it is drawn: before the start's read or long after it. Drawn
+    // before the host is known, it is drawn and adopted by nobody yet: the
+    // start then either reads the binding (an app) or closes it.
+    const isUnshown = isEnvKnown && !isOptedOut && !hasShown && drawnFor === paneEpoch
+    if (isUnshown && isHostDetected && (host !== 'app' || (snap && !isBoundSnap(snap)))) {
+      $.clock.after(0, () => void closeUnshown($, drawnFor).catch(() => undefined))
+
+      return next(e)
+    }
+    if (isEnvKnown && !isOptedOut && drawnFor === paneEpoch && (hasShown || isHostDetected)) {
       adoptPane($)
       if (!snap && !err && reading === 0) {
         background($)
       }
     }
-    const storedTab = await read($, tab)
-    const current: Tab = storedTab === 'locaux' || storedTab === 'distants' ? storedTab : 'tous'
     const addTyped = await read($, addQuery)
-    const order = (await read($, addSort)) === 'za' ? 'za' : 'az'
     const typed = await read($, filter)
     // A surface with no field to type in (the phone) ignores the filter: one
     // typed elsewhere would otherwise hide rows it cannot bring back.
@@ -2606,7 +3230,10 @@ export const register: Register = on => {
     const toCheck = bound.filter(r => r.online !== true).length
     const closedLocal = bound.filter(r => r.online === false && r.type !== 'remote').length
     const headline = snap
-      ? `${tn('summary.bound', boundCount)} · ${toCheck === 0 ? t('status.allOpen') : tn('status.toCheck', toCheck)}`
+      ? boundCount === 0
+        ? // Nothing bound: "all open" would be said of no vault.
+          tn('summary.bound', 0)
+        : `${tn('summary.bound', boundCount)} · ${toCheck === 0 ? t('status.allOpen') : tn('status.toCheck', toCheck)}`
       : isRefusal(err)
         ? t('summary.blocked')
         : err
@@ -2620,7 +3247,8 @@ export const register: Register = on => {
       <Box key={`${prefix}status`} flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
         <Box flexDirection="column" flexShrink={1}>
           <Box flexDirection="row" gap={1} alignItems="center">
-            {snap && <Text color={toCheck === 0 ? 'success' : 'warning'}>●</Text>}
+            {/* Green only for bound vaults that all answer: nothing bound is not "all is well". */}
+            {snap && <Text color={toCheck === 0 && boundCount > 0 ? 'success' : 'warning'}>●</Text>}
             <Text weight="semibold">{headline}</Text>
           </Box>
           <Box paddingLeft={snap ? 2 : 0}>
@@ -3217,7 +3845,7 @@ export const register: Register = on => {
                 { value: 'on', label: t('footer.autoUpdateOn') },
               ],
               isAutoUpdate ? 'on' : 'off',
-              value => (value === 'on') !== isAutoUpdate && void setAutoUpdate($, value === 'on'),
+              value => (value === 'on') !== isAutoUpdate && void setAutoUpdate($, value === 'on').catch(() => undefined),
             )}
           </Box>
         </Box>
@@ -3397,7 +4025,7 @@ export const register: Register = on => {
                     </Text>,
                     <Button key="update-check" label={t('update.check')} plain dimColor onPress={() => void checkUpdate($)} />,
                     upd?.isAvailable ? (
-                      <Button key="update-run" label={t('update.button')} variant="primary" onPress={() => void updatePlugin($)} />
+                      <Button key="update-run" label={t('update.button')} variant="primary" onPress={() => void updatePlugin($).catch(() => undefined)} />
                     ) : null,
                   ],
                 )}
@@ -3926,18 +4554,8 @@ export const register: Register = on => {
     // as its head needs, and as many stand on a line as the pane holds — one
     // in the narrow side panel, two on a full window, more on a wider screen;
     // a pane narrower than one tile gets a tile as wide as the pane, the
-    // rights on a line of their own. A tile to add fits up to four per line.
+    // rights on a line of their own.
     const columns = e.props.bodyColumns ?? 60
-    const fit = (most: number, least: number) => {
-      for (let n = most; n > 1; n -= 1) {
-        const width = Math.floor((columns - (n - 1)) / n)
-        if (width >= least) {
-          return width
-        }
-      }
-
-      return Math.max(least, columns)
-    }
     // The rights in a tile's head, cells: their short title, then each radio
     // after a gap — its ring, a gap, its badge counted as two cells (an
     // emoji's, whatever `cells` makes of ✋).
@@ -3953,8 +4571,6 @@ export const register: Register = on => {
     // on their own line under the head.
     const isStacked = columns < tileWidth
     const boundWidth = isStacked ? columns : tileWidth
-    // A tile to add holds less, but not so little that two squeeze in the side panel.
-    const addWidth = fit(4, TILE_WIDTH + 4)
     // A horizontal rule across a tile's inside (its frame and padding taken
     // off), dim: the parting under its head. A row of "─" one line high. The
     // desktop's font draws "─" wider than the cell the width is counted in
@@ -4052,17 +4668,17 @@ export const register: Register = on => {
     // A secondary's tier set from its radios: the router told, the tile drawn
     // with the new tier at once (and drawn back if the router refuses).
     const setMode =(s: Secondary, value: string) => {
-      const next = MODES.find(m => m.mode === value)
-      if (next && next.mode !== s.mode) {
+      const chosen = MODES.find(m => m.mode === value)
+      if (chosen && chosen.mode !== s.mode) {
         void act($, {
-          doing: t('action.mode.doing', { name: s.name, mode: modeLabel(next.mode).toLowerCase() }),
-          done: t('action.mode.done', { name: s.name, mode: modeLabel(next.mode).toLowerCase() }),
+          doing: t('action.mode.doing', { name: s.name, mode: modeLabel(chosen.mode).toLowerCase() }),
+          done: t('action.mode.done', { name: s.name, mode: modeLabel(chosen.mode).toLowerCase() }),
           tool: 'set_secondary_vault_mode',
-          args: () => ({ vault: s.name, mode: next.mode }),
+          args: () => ({ vault: s.name, mode: chosen.mode }),
           shows: snap => ({
             ...snap,
-            secondaries: snap.secondaries.map(r => (r.name === s.name ? { ...r, mode: next.mode } : r)),
-            paused: (snap.paused ?? []).map(r => (r.name === s.name ? { ...r, mode: next.mode } : r)),
+            secondaries: snap.secondaries.map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
+            paused: (snap.paused ?? []).map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
           }),
         })
       }
@@ -4071,14 +4687,14 @@ export const register: Register = on => {
     // the tile drawn with the new tier at once (and drawn back if it refuses).
     // A narrowing is the user's to ask for; the router refuses a stranger.
     const setPrimaryMode = (row: VaultRow, value: string) => {
-      const next = MODES.find(m => m.mode === value)
-      if (next && next.mode !== snap.primaryMode) {
+      const chosen = MODES.find(m => m.mode === value)
+      if (chosen && chosen.mode !== snap.primaryMode) {
         void act($, {
-          doing: t('action.mode.doing', { name: row.name, mode: modeLabel(next.mode).toLowerCase() }),
-          done: t('action.mode.done', { name: row.name, mode: modeLabel(next.mode).toLowerCase() }),
+          doing: t('action.mode.doing', { name: row.name, mode: modeLabel(chosen.mode).toLowerCase() }),
+          done: t('action.mode.done', { name: row.name, mode: modeLabel(chosen.mode).toLowerCase() }),
           tool: 'set_primary_vault_mode',
-          args: () => ({ vault: row.name, mode: next.mode }),
-          shows: snap => ({ ...snap, primaryMode: next.mode }),
+          args: () => ({ vault: row.name, mode: chosen.mode }),
+          shows: snap => ({ ...snap, primaryMode: chosen.mode }),
         })
       }
     }
@@ -4253,12 +4869,7 @@ export const register: Register = on => {
               ),
             },
           )
-        ) : (
-          <Box key="primary-none" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-            <Text color="warning">{t('primary.none')}</Text>
-            <Button key="primary-setup" label={t('primary.setup')} variant="primary" onPress={() => void showAdminSection($, 'create')} />
-          </Box>
-        )}
+        ) : null}
         {snap.inheritedFrom && snap.primary && (
           <Text size="caption" dimColor>
             {t('primary.inherited', { from: snap.inheritedFrom })}
@@ -4291,6 +4902,45 @@ export const register: Register = on => {
         )}
       </Box>
     )
+
+    // What an unbound workspace is told beside its setup form, under it (the
+    // form comes first: it is what the pane is for there). The vaults
+    // reachable without a binding are listed as what a call may NAME, never as
+    // a default; where unnamed calls go is said on its own line, open vaults
+    // or not (a host default included). Then the locks, as for a bound one.
+    const reachNames = snap.lockedTo ? [] : (snap.openReach ?? [])
+    const hasOpenReach = reachNames.length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)
+    const unboundNotes =
+      !snap.primary && (hasOpenReach || snap.isLocked || snap.lockedTo) ? (
+        <Box key="primary-none" flexDirection="column">
+          {hasOpenReach && (
+            <Box key="open-reach" flexDirection="column">
+              {reachNames.length > 0 && (
+                <Text size="caption" dimColor>
+                  {t('primary.openReach', { names: reachNames.join(', ') })}
+                </Text>
+              )}
+              {/* Under a session lock, unnamed calls go to the LOCKED vault —
+                  said by the lock's own line below — so this one is not shown. */}
+              {snap.unboundDefault !== undefined && !snap.lockedTo && (
+                <Text size="caption" dimColor>
+                  {snap.unboundDefault ? t('primary.hostDefault', { vault: snap.unboundDefault }) : t('primary.noDefault')}
+                </Text>
+              )}
+            </Box>
+          )}
+          {snap.isLocked && (
+            <Text size="caption" color="warning">
+              {t('primary.sessionLocked')}
+            </Text>
+          )}
+          {snap.lockedTo && (
+            <Text size="caption" color="warning">
+              {t('primary.routerLocked', { vault: snap.lockedTo })}
+            </Text>
+          )}
+        </Box>
+      ) : null
 
     // Every secondary in the binding's own order, the paused ones in their place.
     const rank = (name: string) => {
@@ -4339,145 +4989,9 @@ export const register: Register = on => {
       </Box>
     )
 
-    // Adding: folded away until asked for — unless there is no primary yet,
-    // which is the one thing the pane cannot do without. Then: all, local or
-    // remote ones, a search and an order, as tiles.
     const remotes = snap.available.filter(isRemote)
-    const locals = snap.available.filter(v => !isRemote(v))
     const isTunnelDown =
       [...bound, ...remotes].some(isRemote) && [...bound, ...remotes].filter(isRemote).every(r => r.online === false)
-    const isAddOpen = isAddShown || !snap.primary
-    const searched = Input ? addTyped.trim().toLowerCase() : ''
-    const list = (current === 'locaux' ? locals : current === 'distants' ? remotes : snap.available)
-      .filter(v => !searched || v.name.toLowerCase().includes(searched))
-      .sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }) * (order === 'za' ? -1 : 1))
-    const tabs: { id: Tab; label: string }[] = [
-      { id: 'tous', label: t('add.tabAll', { count: snap.available.length }) },
-      { id: 'locaux', label: t('add.tabLocal', { count: locals.length }) },
-      { id: 'distants', label: t('add.tabRemote', { count: remotes.length }) },
-    ]
-    const placeOf = (v: VaultRow) =>
-      isRemote(v) ? t('link.remoteShort') : v.online === true ? t('add.localOpen') : t('link.localShort')
-    const adding = isAddOpen ? (
-      <Box flexDirection="column" gap={1}>
-        <Box key="add-head" flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
-          <Box flexDirection="row" gap={1} alignItems="center">
-            {section(snap.primary ? t('add.title') : t('add.titlePrimary'))}
-            <Text size="caption" dimColor>
-              {tn('add.count', snap.available.length)}
-            </Text>
-          </Box>
-          {snap.primary && (
-            <Button key="toggle-add" label={t('add.close')} plain dimColor onPress={() => void update($, showAdd, () => false)} />
-          )}
-        </Box>
-        {/* Three real buttons (the open one is the primary one, so which list
-            shows is plain at a glance), then the search and the order: one line
-            in a wide pane, wrapping in the side panel. */}
-        <Box key="add-bar" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-        <Box key="tabs" flexDirection="row" gap={1} flexWrap="wrap">
-          {tabs.map(one => (
-            <Button
-              key={`tab-${one.id}`}
-              label={one.label}
-              variant={current === one.id ? 'primary' : 'secondary'}
-              onPress={() => void update($, tab, () => one.id)}
-            />
-          ))}
-        </Box>
-        {(Input || Select) && (
-          <Box key="add-tools" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap" flexGrow={1} flexShrink={1}>
-            {Input && (
-              <Box key="add-search-box" flexGrow={1} flexShrink={1} minWidth={16}>
-                <Input
-                  key="add-search"
-                  placeholder={t('add.search')}
-                  value={addTyped}
-                  submitLabel={t('add.filter')}
-                  onInput={(value: string) => void update($, addQuery, () => value)}
-                  onSubmit={(value: string) => void update($, addQuery, () => value)}
-                />
-              </Box>
-            )}
-            {Select && (
-              <Box key="add-sort-box" width={10} minWidth={10} flexShrink={0}>
-                <Select
-                  key="add-sort"
-                  options={[
-                    { value: 'az', label: t('add.sortAz') },
-                    { value: 'za', label: t('add.sortZa') },
-                  ]}
-                  value={order}
-                  onSelect={(value: string) => void update($, addSort, () => (value === 'za' ? 'za' : 'az'))}
-                />
-              </Box>
-            )}
-          </Box>
-        )}
-        </Box>
-        {list.length === 0 && (
-          <Text size="caption" dimColor>
-            {t('add.noMatch')}
-          </Text>
-        )}
-        {grid(
-          'av-tiles',
-          list.map(v =>
-            tile(
-              `av-${v.name}`,
-              v,
-              null,
-              [
-                notes(v),
-                // Its files cut to the tile's inside: the frame and padding (4), the line's indent (2).
-                ...(activityOf(v)?.lastWriteAt ? [activityColumn(v, Math.max(1, addWidth - 6))] : []),
-              ],
-              {
-                width: addWidth,
-                // The one action, "+ Ajouter", plain to see at the tile's bottom right.
-                foot: (
-                  snap.primary ? (
-                    <Button
-                      key={`add-${v.name}`}
-                      label={t('add.button')}
-                      variant="secondary"
-                      onPress={() =>
-                        void rebind(
-                          $,
-                          { doing: t('action.add.doing', { name: v.name }), done: t('action.add.done', { name: v.name }) },
-                          shown,
-                          current => (current.includes(v.name) ? current : [...current, v.name]),
-                          {
-                            shows: snap => ({
-                              ...snap,
-                              // Already a secondary (another session added it, the retry
-                              // kept it): the tile on screen, tier and all, stays as is.
-                              secondaries: snap.secondaries.some(r => r.name === v.name)
-                                ? snap.secondaries
-                                : [...snap.secondaries, { ...v, mode: 'soft' }],
-                              available: snap.available.filter(r => r.name !== v.name),
-                            }),
-                          },
-                        )
-                      }
-                    />
-                  ) : (
-                    <Button key={`primary-${v.name}`} label={t('add.primaryButton')} variant="secondary" onPress={() => void choosePrimary($, v.name)} />
-                  )
-                ),
-              },
-            ),
-          ),
-        )}
-      </Box>
-    ) : (
-      <Box key="add-row" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-        <Button key="toggle-add" label={t('add.open')} variant="secondary" onPress={() => void update($, showAdd, () => true)} />
-        <Text size="caption" dimColor>
-          {tn('add.count', snap.available.length)}
-        </Text>
-      </Box>
-    )
 
     // "Ajouter un vault": two columns — the vaults that can be added at the left,
     // this workspace's secondaries at the right — and two arrows between them
@@ -4488,7 +5002,11 @@ export const register: Register = on => {
     // enough, the three side by side; narrower, one under the other.
     const pick = await read($, addPick)
     const boundNames = allSecondaries.map(entry => entry.row.name)
-    const leftPicked = pick.left.filter(name => snap.available.some(v => v.name === name))
+    const searchedAdd = Input ? addTyped.trim().toLowerCase() : ''
+    // Only the ticks in sight: a name the search hides is not moved by →.
+    const leftPicked = pick.left.filter(
+      name => snap.available.some(v => v.name === name) && (!searchedAdd || name.toLowerCase().includes(searchedAdd)),
+    )
     const rightPicked = pick.right.filter(name => boundNames.includes(name))
     const togglePick = (side: 'left' | 'right', name: string) =>
       void update($, addPick, now => ({
@@ -4500,7 +5018,6 @@ export const register: Register = on => {
       if (names.length === 0) {
         return
       }
-      void update($, addPick, now => ({ ...now, left: [] }))
       void rebind(
         $,
         {
@@ -4520,13 +5037,16 @@ export const register: Register = on => {
           }),
         },
       )
+        // The ticks leave with the write that moved them: a refused or busy
+        // one keeps them, and only the names it moved are cleared.
+        .then(outcome => (outcome === 'done' ? update($, addPick, now => ({ ...now, left: now.left.filter(n => !names.includes(n)) })) : undefined))
+        .catch(() => undefined)
     }
     const moveLeft = () => {
       const names = rightPicked
       if (names.length === 0) {
         return
       }
-      void update($, addPick, now => ({ ...now, right: [] }))
       void rebind(
         $,
         {
@@ -4543,11 +5063,24 @@ export const register: Register = on => {
           }),
         },
       )
+        .then(outcome => (outcome === 'done' ? update($, addPick, now => ({ ...now, right: now.right.filter(n => !names.includes(n)) })) : undefined))
+        .catch(() => undefined)
     }
     const placeShort = (v: VaultRow) => (isRemote(v) ? t('link.remoteShort') : t('link.localShort'))
-    const pickRow = (side: 'left' | 'right', v: VaultRow, isPicked: boolean, isDim = false) => (
+    // `word` is the keys' first word: "pick" in "Ajouter un vault", whose ticks
+    // are `addPick`'s; "stage" in the setup form, whose ticks are its draft's —
+    // and there the row's key has a first word of its own ("stagerow"), so
+    // that no vault's name ("row-x") makes a tick's key a row's.
+    const pickRow = (
+      side: 'left' | 'right',
+      v: VaultRow,
+      isPicked: boolean,
+      isDim = false,
+      word: 'pick' | 'stage' = 'pick',
+      onToggle: (side: 'left' | 'right', name: string) => void = togglePick,
+    ) => (
       <Box
-        key={`pick-${side}-row-${v.name}`}
+        key={word === 'stage' ? `stagerow-${side}-${v.name}` : `pickrow-${side}-${v.name}`}
         flexDirection="row"
         gap={1}
         alignItems="center"
@@ -4556,18 +5089,17 @@ export const register: Register = on => {
       >
         {dot(v.online, isRemote(v))}
         <Button
-          key={`pick-${side}-${v.name}`}
+          key={`${word}-${side}-${v.name}`}
           label={`${isPicked ? '☑' : '☐'} ${v.name}`}
           plain
           dimColor={isDim && !isPicked}
-          onPress={() => togglePick(side, v.name)}
+          onPress={() => onToggle(side, v.name)}
         />
         <Text size="caption" dimColor>
           {placeShort(v)}
         </Text>
       </Box>
     )
-    const searchedAdd = Input ? addTyped.trim().toLowerCase() : ''
     const leftRows = snap.available
       .filter(v => !searchedAdd || v.name.toLowerCase().includes(searchedAdd))
       .sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }))
@@ -4588,7 +5120,10 @@ export const register: Register = on => {
         )}
       </Box>
     )
-    const arrows = (
+    // Narrower than two columns, the second box stands under the first: the
+    // keys then say ↓ and ↑ with their verb, and the hint with them — "→" for
+    // a box that is below read wrong (review, on a 50-column side panel).
+    const arrowsOf = (canRight: boolean, canLeft: boolean, onRight: () => void, onLeft: () => void) => (
       <Box
         key="add-arrows"
         flexDirection={isTransferWide ? 'column' : 'row'}
@@ -4599,17 +5134,17 @@ export const register: Register = on => {
       >
         <Button
           key="add-move-right"
-          label={t('add.moveRight')}
-          variant={leftPicked.length > 0 ? 'primary' : 'secondary'}
-          dimColor={leftPicked.length === 0}
-          onPress={moveRight}
+          label={isTransferWide ? t('add.moveRight') : t('add.moveDown')}
+          variant={canRight ? 'primary' : 'secondary'}
+          dimColor={!canRight}
+          onPress={onRight}
         />
         <Button
           key="add-move-left"
-          label={t('add.moveLeft')}
-          variant={rightPicked.length > 0 ? 'primary' : 'secondary'}
-          dimColor={rightPicked.length === 0}
-          onPress={moveLeft}
+          label={isTransferWide ? t('add.moveLeft') : t('add.moveUp')}
+          variant={canLeft ? 'primary' : 'secondary'}
+          dimColor={!canLeft}
+          onPress={onLeft}
         />
       </Box>
     )
@@ -4618,7 +5153,7 @@ export const register: Register = on => {
         <Box key="add-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
           {section(t('add.title'))}
           <Text size="caption" dimColor>
-            {t('add.transferHint')}
+            {t(isTransferWide ? 'add.transferHint' : 'add.transferHintStacked')}
           </Text>
         </Box>
         <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
@@ -4640,7 +5175,7 @@ export const register: Register = on => {
               </Box>
             ) : null,
           )}
-          {arrows}
+          {arrowsOf(leftPicked.length > 0, rightPicked.length > 0, moveRight, moveLeft)}
           {transferColumn(
             'add-bound',
             t('add.columnBound', { count: allSecondaries.length }),
@@ -4649,16 +5184,287 @@ export const register: Register = on => {
           )}
         </Box>
       </Box>
-    ) : (
-      adding
-    )
+    ) : null
+
+    // No primary yet: the binding is composed here and sent in one write
+    // (Roland, on v0.127.0: the 39 tiles with a "Principal" key each were too
+    // much to read). A menu picks the primary — radios where the surface draws
+    // no menu — and the same two columns as "Ajouter un vault" pick the
+    // secondaries, only staged: the arrows move names between the columns and
+    // write nothing. "Lier ce workspace" binds the lot, and only if the
+    // workspace is still unbound (`choosePrimary`). A draft naming a vault the
+    // router no longer lists is read without it (and pruned at the next read).
+    // The offered list shows its first rows (and the ticked ones), the rest
+    // behind a key: the arrows and the button stay in sight, stacked or not.
+    const draft: SetupDraft = { ...EMPTY_DRAFT, ...(await read($, setupDraft)) }
+    const byNameAz = (x: VaultRow, y: VaultRow) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' })
+    const candidates = [...snap.available].sort(byNameAz)
+    const draftRow = candidates.find(v => v.name === draft.primary) ?? null
+    const draftPrimary = draftRow?.name ?? null
+    const draftAlso = draft.also.filter(name => name !== draftPrimary && candidates.some(v => v.name === name))
+    // In the order they were chosen: the one the write sends and the tiles keep.
+    const stagedRows = draftAlso.flatMap(name => candidates.filter(v => v.name === name))
+    const offeredAll = candidates.filter(v => v.name !== draftPrimary && !draftAlso.includes(v.name))
+    const offeredMatching = offeredAll.filter(v => !searchedAdd || v.name.toLowerCase().includes(searchedAdd))
+    // Only the ticks in sight: a name the search hides is not moved by →.
+    const offeredPicked = draft.left.filter(name => offeredMatching.some(v => v.name === name))
+    const stagedPicked = draft.right.filter(name => draftAlso.includes(name))
+    const offeredRows = draft.all ? offeredMatching : offeredMatching.filter((v, at) => at < SETUP_ROWS || offeredPicked.includes(v.name))
+    const offeredHidden = offeredMatching.length - offeredRows.length
+    const pickPrimary = (name: string) => {
+      void editDraft($, now => ({
+        ...now,
+        primary: name || null,
+        also: now.also.filter(n => n !== name),
+        left: now.left.filter(n => n !== name),
+        right: now.right.filter(n => n !== name),
+      }))
+    }
+    const toggleStage = (side: 'left' | 'right', name: string) =>
+      void editDraft($, now => ({
+        ...now,
+        [side]: now[side].includes(name) ? now[side].filter(n => n !== name) : [...now[side], name],
+      }))
+    // One write of the draft per arrow, and only the names it moved leave the
+    // ticks: a tick made meanwhile on another surface is kept.
+    const stageRight = () => {
+      const seen = offeredPicked
+      if (seen.length > 0) {
+        // What was ticked when this was drawn AND still is: a tick taken off
+        // meanwhile (another surface) is not moved.
+        void editDraft($, now => {
+          const moved = seen.filter(n => now.left.includes(n))
+
+          return {
+            ...now,
+            also: [...now.also, ...moved.filter(n => n !== now.primary && !now.also.includes(n))],
+            left: now.left.filter(n => !moved.includes(n)),
+          }
+        })
+      }
+    }
+    const stageLeft = () => {
+      const seen = stagedPicked
+      if (seen.length > 0) {
+        void editDraft($, now => {
+          const moved = seen.filter(n => now.right.includes(n))
+
+          return {
+            ...now,
+            also: now.also.filter(n => !moved.includes(n)),
+            right: now.right.filter(n => !moved.includes(n)),
+          }
+        })
+      }
+    }
+    const bindDraft = async () => {
+      if (!draftRow || isBindingSetup) {
+        return
+      }
+      isBindingSetup = true
+      // The session this press belongs to: a start meanwhile makes what is
+      // left of it nobody's (the start itself lowered the flag).
+      const mine = generation
+      try {
+        const outcome = await choosePrimary($, draftRow.name, draftAlso, () => mine === generation, !open.obsidian)
+        if (outcome !== 'done' || mine !== generation) {
+          return
+        }
+        // Bound: the tiles at once, even when the write went through act()'s
+        // retry (which draws nothing by itself) — never an empty form that a
+        // press could send again while the read-back runs.
+        // Each write asks again whose press this is: a session may start
+        // between two of them.
+        const isMine = () => mine === generation
+        await update($, snapshot, now => (now && isMine() ? boundView(now, draftRow.name, draftAlso) : now))
+        await update($, setupDraft, now => (isMine() ? EMPTY_DRAFT : now))
+        // The search typed here is not "Ajouter un vault"'s.
+        await update($, addQuery, now => (isMine() ? '' : now))
+        // With secondaries the router was told to open nothing: the primary
+        // is opened from here, it alone — on the evidence its 💎 asks for: a
+        // local vault that was closed, in a folder Obsidian lists, and the
+        // reader's own setting ("Ouvrir les vaults locaux dans Obsidian").
+        // The setting as it stands now, not as it stood when this was drawn.
+        if (
+          isMine() &&
+          (await read($, openers)).obsidian &&
+          isMine() &&
+          draftAlso.length > 0 &&
+          !isRemote(draftRow) &&
+          draftRow.online === false &&
+          draftRow.path &&
+          draftRow.isKnownToObsidian !== false
+        ) {
+          await openInObsidian($, draftRow).catch(() => undefined)
+        }
+      } finally {
+        if (mine === generation) {
+          isBindingSetup = false
+        }
+      }
+    }
+    // A menu's line holds no dot: the state is said in words, and only when
+    // the vault does not answer — a local one closed, a remote one out of
+    // reach, either one not probed yet.
+    const stateWord = (v: VaultRow) =>
+      v.online === true ? '' : v.online === null ? t('setup.unknown') : isRemote(v) ? t('setup.unreachable') : t('setup.closed')
+    const placeLong = (v: VaultRow) =>
+      `${v.name} (${isRemote(v) ? t('place.remote') : t('place.local')}${stateWord(v) ? ` · ${stateWord(v)}` : ''})`
+    // Where the surface draws no menu, the radios: the first rows, the rest
+    // behind the same key as the offered list's; once one is chosen, it alone
+    // with a key to change it.
+    const radioRows = draft.allRadios ? candidates : candidates.slice(0, SETUP_ROWS)
+    // Under a list cut short, the key that shows the rest; under one unfolded
+    // that is longer than the cut, the key that folds it back. Each list has
+    // its own flag: unfolding the radios does not unfold the offered rows.
+    const moreKey = (key: string, flag: 'all' | 'allRadios', hidden: number, total: number) =>
+      hidden > 0 ? (
+        <Button key={key} label={tn('setup.more', hidden)} plain onPress={() => void editDraft($, now => ({ ...now, [flag]: true }))} />
+      ) : draft[flag] && total > SETUP_ROWS ? (
+        <Button key={key} label={t('setup.less')} plain dimColor onPress={() => void editDraft($, now => ({ ...now, [flag]: false }))} />
+      ) : null
+    // The phone has no field to search with and a long way to scroll: the
+    // secondaries, optional, wait behind a key there.
+    const isSecondariesOpen = !isPhone || draft.more || draftAlso.length > 0
+    const setup = !snap.primary ? (
+      <Box key="setup" flexDirection="column" gap={1}>
+        {/* Under the pane's own headings, "PRINCIPAL :" then "SECONDAIRES" —
+            those of a bound workspace: the form fills what they will show. */}
+        <Box key="setup-primary" flexDirection="column">
+          {section(t('primary.title'))}
+          {candidates.length === 0 ? (
+            <Text size="caption" dimColor>
+              {t('setup.noVault')}
+            </Text>
+          ) : Select ? (
+            <Box key="setup-menu" flexDirection="row">
+              <Select
+                key="setup-primary-select"
+                options={[{ value: NO_VAULT, label: t('setup.choose') }, ...candidates.map(v => ({ value: menuValue(v.name), label: placeLong(v) }))]}
+                value={draftPrimary ? menuValue(draftPrimary) : NO_VAULT}
+                onSelect={(value: string) => pickPrimary(menuName(value))}
+              />
+            </Box>
+          ) : draftRow ? (
+            <Box key="setup-chosen" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              {dot(draftRow.online, isRemote(draftRow))}
+              <Text weight="bold">{`◉ ${draftRow.name}`}</Text>
+              <Text size="caption" dimColor>
+                {placeShort(draftRow)}
+              </Text>
+              <Button key="setup-change" label={t('setup.change')} plain onPress={() => pickPrimary('')} />
+            </Box>
+          ) : (
+            [
+              ...radioRows.map(v => (
+                <Box key={`radiorow-${v.name}`} flexDirection="row" gap={1} alignItems="center">
+                  {dot(v.online, isRemote(v))}
+                  <Button key={`radio-${v.name}`} label={`○ ${v.name}`} plain onPress={() => pickPrimary(v.name)} />
+                  <Text size="caption" dimColor>
+                    {placeShort(v)}
+                  </Text>
+                </Box>
+              )),
+              moreKey('setup-more-radios', 'allRadios', candidates.length - radioRows.length, candidates.length),
+            ]
+          )}
+          {/* What the tile said under its head, for the one chosen: a local
+              vault Obsidian has never listed, a remote one that does not answer. */}
+          {draftRow && notes(draftRow).length > 0 && (
+            <Box key="setup-notes" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              {notes(draftRow) as never}
+            </Box>
+          )}
+        </Box>
+        {/* The key that binds sits right under the primary's menu, above the
+            secondaries: a workspace bound to one vault alone is done there,
+            without scrolling past a list that is optional. */}
+        {candidates.length > 0 && (
+          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Button
+              key="setup-bind"
+              label={t('setup.bind')}
+              variant={draftPrimary ? 'primary' : 'secondary'}
+              dimColor={!draftPrimary}
+              onPress={() => void bindDraft().catch(() => undefined)}
+            />
+            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
+              {!draftPrimary
+                ? t('setup.needPrimary')
+                : draftAlso.length === 0
+                  ? t('setup.summaryNone', { primary: draftPrimary })
+                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
+            </Text>
+          </Box>
+        )}
+        {candidates.length > 0 && !isSecondariesOpen && (
+          <Box key="setup-secondaries-fold" flexDirection="row">
+            <Button
+              key="setup-secondaries-open"
+              label={t('setup.addSecondaries')}
+              variant="secondary"
+              onPress={() => void editDraft($, now => ({ ...now, more: true }))}
+            />
+          </Box>
+        )}
+        {candidates.length > 0 && isSecondariesOpen && (
+          <Box key="setup-secondaries" flexDirection="column" gap={1}>
+            <Box key="setup-secondaries-head" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+              {section(t('setup.secondaryLabel'))}
+              <Text size="caption" dimColor>
+                {t(isTransferWide ? 'setup.secondaryHint' : 'setup.secondaryHintStacked')}
+              </Text>
+            </Box>
+            <Box key="add-columns" flexDirection={isTransferWide ? 'row' : 'column'} gap={1} alignItems={isTransferWide ? 'stretch' : undefined}>
+              {transferColumn(
+                'add-available',
+                t('add.columnAvailable', {
+                  count: searchedAdd ? `${offeredMatching.length} / ${offeredAll.length}` : offeredAll.length,
+                }),
+                [
+                  ...offeredRows.map(v => pickRow('left', v, offeredPicked.includes(v.name), false, 'stage', toggleStage)),
+                  ...(offeredRows.length > 0 ? [moreKey('setup-more', 'all', offeredHidden, offeredMatching.length)] : []),
+                ],
+                searchedAdd ? t('add.noMatch') : t('add.none'),
+                Input ? (
+                  <Box key="add-search-box" flexShrink={1}>
+                    <Input
+                      key="add-search"
+                      placeholder={t('add.search')}
+                      value={addTyped}
+                      submitLabel={t('add.filter')}
+                      onInput={(value: string) => void update($, addQuery, () => value)}
+                      onSubmit={(value: string) => void update($, addQuery, () => value)}
+                    />
+                  </Box>
+                ) : null,
+              )}
+              {arrowsOf(offeredPicked.length > 0, stagedPicked.length > 0, stageRight, stageLeft)}
+              {transferColumn(
+                'add-bound',
+                t('setup.columnChosen', { count: draftAlso.length }),
+                stagedRows.map(v => pickRow('right', v, stagedPicked.includes(v.name), false, 'stage', toggleStage)),
+                t('setup.noneChosen'),
+              )}
+            </Box>
+          </Box>
+        )}
+        <Box key="setup-create" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+          <Text size="caption" dimColor>
+            {t('setup.orCreate')}
+          </Text>
+          <Button key="primary-setup" label={t('primary.setup')} variant="secondary" onPress={() => void showAdminSection($, 'create')} />
+        </Box>
+      </Box>
+    ) : null
     if (isAddShown && !isConfigShown) {
       return (
         <Box flexDirection="column" gap={1}>
           {navMenu('')}
           {statusLine}
           {problems}
-          {transfer}
+          {transfer ?? setup}
+          {unboundNotes}
           {footer}
           {sticky}
         </Box>
@@ -4856,7 +5662,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
         {navMenu('')}
-        {legend}
+        {snap.primary && legend}
         {statusLine}
         {problems}
         {isTunnelDown && (
@@ -4885,9 +5691,10 @@ export const register: Register = on => {
             </Box>
           </Box>
         )}
-        {primary}
-        {secondaries}
-        {!snap.primary && adding}
+        {snap.primary && primary}
+        {snap.primary && secondaries}
+        {setup}
+        {unboundNotes}
         {footer}
         {sticky}
       </Box>
@@ -4905,7 +5712,10 @@ export const register: Register = on => {
       return below
     }
     const snap = await read($, snapshot)
-    if (!snap) {
+    // Read before the binding's check: /vaults bumps it, and an unbound
+    // workspace's band then appears; the toggle reads it too.
+    await read($, paneVersion)
+    if (!snap || !isShownFor(snap)) {
       return below
     }
     const bandEls = $.ui.resolve(e)
@@ -4933,9 +5743,8 @@ export const register: Register = on => {
             ? 3
             : 0
     }
-    // Read for its redraws only: the toggle says what the module knows, and
-    // the texts follow the language.
-    await read($, paneVersion)
+    // Read for its redraws only: the texts follow the language (`paneVersion`,
+    // read above, redraws the toggle with what the module knows).
     await read($, language)
     const isShown = isPanePlaced
     const pick = await read($, bandPick)

@@ -106,6 +106,13 @@ export type Snapshot = {
   inheritedFrom?: string | null
   secondaries: Secondary[]
   available: VaultRow[]
+  /** Unbound only: the vaults this session reaches WITHOUT a binding
+   * (list_vaults.openVaults, router v0.126.0+), callable by name only, never a
+   * default. Empty when bound, or from an older router. */
+  openReach?: string[]
+  /** Unbound only: the default the HOST named (list_vaults.defaultVault with no
+   * binding — OBSIDIAN_ROUTER_DEFAULT_VAULT, or the cwd being a vault), or null. */
+  unboundDefault?: string | null
   /** Secondaries paused from the pane: out of the binding, kept here with
    * their write tier until resumed. Absent in a snapshot an older panel kept. */
   paused?: Secondary[]
@@ -132,15 +139,12 @@ declare module 'claude-code' {
       failure: string | null
       filter: string
       tab: Tab
-      /** The add list's tab, since the redesign (`tab` is an older panel's). */
-      addTab: Tab
       /** The closed secondaries are listed (folded by default). */
       showClosed: boolean
       /** The add list is shown (folded by default, unless there is no primary). */
       showAdd: boolean
-      /** The "add a vault" grid's search, and its order. */
+      /** The search of the left column ("Ajouter un vault", the setup form). */
       addQuery: string
-      addSort: 'az' | 'za'
       /** Bumped at every open and close of the Vaults pane: the band reads it
        * to be drawn again. What it shows comes from the module, never from a
        * write made while drawing. */
@@ -173,10 +177,18 @@ declare module 'claude-code' {
       showConfig: boolean
       /** The names picked in each column of "Ajouter un vault". */
       addPick: { left: string[]; right: string[] }
+      /** The binding composed in the setup form of a workspace with no primary:
+       * the primary picked in the menu, the secondaries staged in the right
+       * column (`also`), the names ticked in each column, the offered list
+       * unfolded (`all`; `allRadios` for the primary's radios), the secondaries' part opened where it is folded
+       * (`more`). Bound by "Lier ce workspace", in one write; nothing before. */
+      setupDraft: { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; allRadios: boolean; more: boolean }
       /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
       primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
       /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */
       readFailures: { hooks: string | null; conventions: string | null }
+      /** The footer's automatic update switch, as stored across sessions. */
+      autoUpdate: boolean
     }
   }
 }
