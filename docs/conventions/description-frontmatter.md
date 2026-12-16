@@ -47,7 +47,7 @@ Le lecteur sait, depuis l'index, ce qui a été décidé et pourquoi.
 
 ## Ce que le router vérifie vraiment
 
-- **À l'écriture, pour les pages de décision seulement.** Quand Claude écrit une page de type décision sans description, la réponse du router contient un avertissement. La page est quand même écrite : c'est un signalement, pas un refus. Pour les autres types de page, il n'y a pas d'avertissement à l'écriture.
+- **À l'écriture, pour les pages de décision seulement.** Quand Claude écrit une page de type décision sans description, la réponse du router contient un avertissement. La page est quand même écrite : c'est un signalement, pas un refus. Pour les autres types de page, il n'y a pas d'avertissement à l'écriture. Un simple ajout en fin de page n'est pas contrôlé, et un appel qui écrit plus de dix pages n'est contrôlé que sur les dix premières.
 - **À la demande, pour toutes les pages.** La commande `/obsidian-router:wiki-lint` (une vérification d'ensemble du wiki) liste les pages sans description. C'est une procédure que Claude suit quand vous la lancez. Elle refuse volontairement de remplir la phrase à votre place.
 
 En dehors de ces deux cas, écrire la description repose sur Claude, qui suit la consigne.

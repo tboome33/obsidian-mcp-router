@@ -78,18 +78,42 @@ test('every page follows the one plan, in order', () => {
 
 test('the index page links every convention once, and nothing else in its table', () => {
   const index = fs.readFileSync(path.join(DOCS_DIR, INDEX_PAGE), 'utf8');
-  const rows = [...index.matchAll(/^\| \[`([a-z0-9-]+)`\]\(([a-z0-9-]+)\.md\) \|/gm)];
-  assert.deepEqual(rows.map((m) => m[1]).sort(), snippetIds, 'the table of README.md and the snippets differ');
-  for (const [, label, target] of rows) {
-    assert.equal(target, label, `README.md: the link named ${label} points at ${target}.md`);
+  // EVERY line of the table is read — not only the lines that already have
+  // the right shape. A row of another shape (a plain name, a link elsewhere,
+  // a third cell) is a failure, not a row the test does not see.
+  const lines = index.split(/\r?\n/);
+  const head = lines.indexOf('| Convention | Ce qu\'elle fait, en une ligne |');
+  assert.ok(head >= 0, 'README.md: the table of conventions was not found');
+  assert.equal(lines[head + 1], '|---|---|', 'README.md: the line under the table head is not its separator');
+  assert.equal(lines.filter((l) => l.startsWith('|---')).length, 1, 'README.md holds more than one table');
+  const body = [];
+  for (let i = head + 2; i < lines.length && lines[i].startsWith('|'); i += 1) body.push(lines[i]);
+  const tableLines = lines.filter((l) => l.trimStart().startsWith('|'));
+  assert.equal(tableLines.length, body.length + 2, 'README.md: a table line sits outside the table of conventions');
+  const ROW = /^\| \[`([a-z0-9-]+)`\]\(([a-z0-9-]+)\.md\) \| ([^|]{20,}) \|$/;
+  const ids = [];
+  for (const line of body) {
+    const m = ROW.exec(line);
+    assert.ok(m, `README.md: this table row is not "| [\`id\`](id.md) | one sentence |": ${line}`);
+    assert.equal(m[2], m[1], `README.md: the link named ${m[1]} points at ${m[2]}.md`);
+    ids.push(m[1]);
   }
+  assert.deepEqual(ids, snippetIds, 'the table of README.md and the snippets differ (one row each, in alphabetical order)');
 });
 
 test('the panel link and the pages agree on where a page lives', () => {
   // The panel builds its "Documentation" URL from one template; read it from
   // the source so that a move of the pages, or of the template, shows here.
   const source = fs.readFileSync(path.join(REPO_ROOT, 'hooks', 'vault-panel', 'register.tsx'), 'utf8');
-  const template = /blob\/main\/([A-Za-z0-9/_-]+)\/\$\{id\}\.md/.exec(source);
-  assert.ok(template, 'register.tsx no longer builds a documentation URL from a convention id');
-  assert.equal(template[1], path.relative(REPO_ROOT, DOCS_DIR).split(path.sep).join('/'));
+  // The WHOLE template is compared, from the scheme to the extension, and
+  // there must be exactly one: a second builder, or a template that only
+  // contains the right folder somewhere, does not pass. (What a press on the
+  // button really opens, for every row, is tests/vault-panel.test.tsx's.)
+  const templates = [...source.matchAll(/`(https:\/\/[^`]*\$\{id\}[^`]*)`/g)].map((m) => m[1]);
+  const folder = path.relative(REPO_ROOT, DOCS_DIR).split(path.sep).join('/');
+  assert.deepEqual(
+    templates,
+    [`https://github.com/tboome33/obsidian-mcp-router/blob/main/${folder}/\${id}.md`],
+    'register.tsx does not build the documentation URL from exactly one template of the expected shape',
+  );
 });

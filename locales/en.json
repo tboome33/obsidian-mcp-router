@@ -409,6 +409,7 @@
   "config.conventions.save": "Save",
   "config.conventions.cancel": "Cancel",
   "config.conventions.notRemoved": "The router did not confirm the removal of: {ids}. Nothing is counted as removed; check that the router is up to date, then save again.",
+  "config.conventions.notInstalled": "The router did not confirm the install of: {ids}. These boxes are still to be saved; check that the router is up to date, then save again.",
   "config.conventions.notVerified": "The conventions file was written, but reading it back does not match what was asked. Look at the list below, read again just now.",
   "config.conventions.languages": "install with /obsidian-router:conventions (asks for the language)",
   "config.conventions.readFailed": "Could not read the conventions: {error}",

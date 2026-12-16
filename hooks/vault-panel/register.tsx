@@ -2063,8 +2063,19 @@ async function setHook($: EngineInterface, name: string, isOn: boolean) {
 // own, with no request of the model's behind it — even with its allow rule,
 // where list_vaults passed (Roland, on the Hermès VM, v0.119.1). A router
 // older than `library` is still read with the dry run.
+//
+// Two reads can be under way at once (the tab opening, the read after a save):
+// only the LAST one started is drawn, so an older answer landing late cannot
+// put back a state the newer one replaced.
+let conventionsReads = 0
+
 async function readConventions($: EngineInterface) {
+  conventionsReads += 1
+  const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
+  if (mine !== conventionsReads) {
+    return
+  }
   if (!vault) {
     await update($, primaryConventions, () => null)
 
@@ -2100,9 +2111,29 @@ async function readConventions($: EngineInterface) {
         languages: answer.vaultLanguages?.languages ?? null,
       }
     }
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => state)
     await update($, readFailures, now => ({ ...now, conventions: null }))
+    // The draft keeps only what the file just read does NOT hold yet. A box
+    // whose wish is met — by a save, or by someone else's edit of the file —
+    // leaves the draft here: kept, it would come back as pending the day the
+    // file changed again, and ride along with an unrelated save. A draft made
+    // for another vault is dropped for the same reason.
+    await update($, conventionsDraft, now => {
+      if (!now || now.vault !== state.vault) {
+        return null
+      }
+      const held = new Map(state.items.map(c => [c.id, c.installed]))
+      const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => held.has(id) && held.get(id) !== wanted))
+
+      return Object.keys(want).length > 0 ? { vault: now.vault, want } : null
+    })
   } catch (err) {
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => null)
     await update($, readFailures, now => ({ ...now, conventions: t('config.conventions.readFailed', { error: message(err) }) }))
   }
@@ -2128,8 +2159,19 @@ function pendingConventions(state: ConventionsState, draft: ConventionsDraft | n
   }
 }
 
+// True from the press on "Enregistrer" until the conventions have been read
+// again. Set and tested synchronously — before any await — so two presses
+// queued one behind the other cannot both pass, and held through the read
+// that follows the write: a box changed in that interval was not in what was
+// sent, and would be wiped by the read. While it is true the boxes, "Annuler"
+// and "Enregistrer" do nothing.
+let savingConventions = false
+
 // A press on a convention's box: the draft alone changes. Nothing is written.
 async function toggleConvention($: EngineInterface, vault: string, id: string, isInstalled: boolean) {
+  if (savingConventions) {
+    return
+  }
   await update($, conventionsDraft, now => {
     const want = { ...(now && now.vault === vault ? now.want : {}) }
     const isTicked = typeof want[id] === 'boolean' ? want[id] : isInstalled
@@ -2143,13 +2185,38 @@ async function toggleConvention($: EngineInterface, vault: string, id: string, i
   })
 }
 
+// "Annuler": the draft is dropped — unless a save is under way, whose draft
+// is the one being written.
+async function cancelConventions($: EngineInterface) {
+  if (savingConventions) {
+    return
+  }
+  await update($, conventionsDraft, () => null)
+}
+
 // "Enregistrer": the whole draft in ONE call to the router — the ticked ones
 // installed, the unticked ones removed from the conventions file (the router
-// copies that file beside itself first). Then the conventions are read again
-// and the draft is dropped. A refusal, or an answer that does not confirm
-// every removal (a router older than `remove` ignores the word), is said in
-// the pane's red line and the draft is kept.
+// copies that file beside itself first). Then the conventions are read again,
+// and that read drops from the draft what the file now holds (see
+// readConventions) — never the whole draft on the router's word. A refusal,
+// or an answer that does not confirm EVERY id sent (an install in `installed`
+// or `alreadyPresent`, a removal in `removed` or `notPresent`; a router older
+// than `remove` ignores the word, and an id it does not know comes back in
+// `unknown` beside a `verified: true`), is said in the pane's red line; what
+// was not done is still in the draft after the read.
 async function saveConventions($: EngineInterface) {
+  if (savingConventions) {
+    return
+  }
+  savingConventions = true
+  try {
+    await sendConventions($)
+  } finally {
+    savingConventions = false
+  }
+}
+
+async function sendConventions($: EngineInterface) {
   const state = await read($, primaryConventions)
   if (!state) {
     return
@@ -2164,16 +2231,22 @@ async function saveConventions($: EngineInterface) {
     tool: 'install_conventions',
     args: () => ({ vault: state.vault, ids: pending.install, ...(pending.remove.length > 0 ? { remove: pending.remove } : {}) }),
     answer: text => {
-      let said: { removed?: unknown; notPresent?: unknown; verified?: unknown } = {}
+      let said: { installed?: unknown; alreadyPresent?: unknown; removed?: unknown; notPresent?: unknown; verified?: unknown } = {}
       try {
         said = JSON.parse(text) as typeof said
       } catch {
-        // Not JSON: nothing confirmed, which only a removal needs.
+        // Not JSON: nothing is confirmed.
       }
-      const gone = new Set([...(Array.isArray(said.removed) ? said.removed : []), ...(Array.isArray(said.notPresent) ? said.notPresent : [])])
+      const list = (value: unknown) => (Array.isArray(value) ? value : [])
+      const gone = new Set([...list(said.removed), ...list(said.notPresent)])
       const kept = pending.remove.filter(id => !gone.has(id))
       if (kept.length > 0) {
         throw new Error(t('config.conventions.notRemoved', { ids: kept.join(', ') }))
+      }
+      const there = new Set([...list(said.installed), ...list(said.alreadyPresent)])
+      const missing = pending.install.filter(id => !there.has(id))
+      if (missing.length > 0) {
+        throw new Error(t('config.conventions.notInstalled', { ids: missing.join(', ') }))
       }
       if (said.verified === false) {
         throw new Error(t('config.conventions.notVerified'))
@@ -2184,9 +2257,6 @@ async function saveConventions($: EngineInterface) {
     return
   }
   await readConventions($)
-  if (outcome === 'done') {
-    await update($, conventionsDraft, () => null)
-  }
 }
 
 // Bumped by every registration sent: an older one finishing late leaves the
@@ -6254,7 +6324,7 @@ export const register: Register = on => {
                   <Box key="conv-pending" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                     <Text>{convSummary}</Text>
                     <Button key="conv-save" label={t('config.conventions.save')} variant="primary" onPress={() => void saveConventions($)} />
-                    <Button key="conv-cancel" label={t('config.conventions.cancel')} variant="secondary" onPress={() => void update($, conventionsDraft, () => null)} />
+                    <Button key="conv-cancel" label={t('config.conventions.cancel')} variant="secondary" onPress={() => void cancelConventions($)} />
                   </Box>
                 )}
               </Box>

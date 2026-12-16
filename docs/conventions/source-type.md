@@ -52,7 +52,7 @@ Le lecteur voit ce qui a été dit, et ce qui a été compris.
 
 ## Ce que le router vérifie vraiment
 
-- **À l'écriture, pour les pages de décision seulement.** Quand Claude écrit une page de type décision sans `source_type`, la réponse du router le signale : comme un avertissement si la convention est installée dans le vault, comme une simple information sinon. La page est écrite dans tous les cas.
+- **À l'écriture, pour les pages de décision seulement.** Quand Claude écrit une page de type décision sans `source_type`, la réponse du router le signale : comme un avertissement si la convention est installée dans le vault, comme une simple information sinon. La page est écrite dans tous les cas. Un simple ajout en fin de page n'est pas contrôlé, et un appel qui écrit plus de dix pages n'est contrôlé que sur les dix premières.
 
 Pour tous les autres types de page, **rien n'est contrôlé**. Et nulle part le router ne vérifie que la valeur choisie est la bonne : il ne peut pas savoir si un texte est une citation ou une interprétation.
 

@@ -237,6 +237,108 @@ export function isConventionInstalled(content, heading, options) {
   return findConventionSection(content, heading, options).found === true;
 }
 
+/** CommonMark's fence shapes: up to three leading spaces, on an opener AND on a closer. */
+const INDENTED_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const ATX_SHAPED = /^ {0,3}(#{1,6})(?:[ \t]+.*)?$/;
+
+/**
+ * The lines of a section ABOUT TO BE DELETED that may be somebody else's
+ * heading — read twice, by two fence rules that fail differently.
+ *
+ * WHY A SECOND READING, HERE AND NOWHERE ELSE. The shared scanner tracks a
+ * fence at column 0 only, on purpose (see the header of `markdown-headings`:
+ * every widening made it worse for its other readers). So a block opened at
+ * column 0 and closed by a fence INDENTED by one to three spaces — valid
+ * CommonMark, and what an editor's auto-indent produces — never closes for
+ * the scanner: every heading below it reads as code, the section "runs" to
+ * the end of the file, and a removal takes the owner's own sections with the
+ * convention. Review found it on PR #108 and executed it: the cut removed a
+ * `## Mine` section and `verifyRemoval` answered ok, because it asked the
+ * same locator.
+ *
+ * The scanner is not widened. A DELETION is held to a stricter question than
+ * a detection: would ANY of the two readings show a heading of the section's
+ * level or higher inside what is about to go?
+ *
+ *   1. the shared scanner, run on the section ALONE (a heading it sees there,
+ *      past the first line, is a boundary the range should have stopped at);
+ *   2. a reading that closes a fence the way CommonMark does — opener and
+ *      closer indented by up to three spaces. A heading-shaped line outside a
+ *      fence under THIS reading is one a renderer shows as a heading.
+ *
+ * Either one is a doubt, and a doubt is a refusal: the caller shows the lines
+ * and the owner fixes the fence or removes the section by hand. The second
+ * reading is deliberately not a parser — no list containers, no block quotes —
+ * so it can still miss a boundary; it only ever ADDS refusals to what the
+ * scanner alone would cut, it never allows a cut the scanner would refuse.
+ *
+ * @param {string} section the text of the section, starting at its heading
+ * @param {number} [level] the section's own heading level
+ * @returns {Array<{line: number, text: string}>} 1-based lines WITHIN `section`
+ */
+export function sectionBoundaryDoubts(section, level = CONVENTION_LEVEL) {
+  if (typeof section !== 'string' || section === '') return [];
+  const byLine = new Map();
+  const lines = section.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+
+  for (const h of scanHeadings(section)) {
+    if (h.start > 0 && h.level <= level) byLine.set(h.line, lines[h.line - 1] ?? '');
+  }
+
+  let fenceChar = null;
+  let fenceLen = 0;
+  let inComment = false;
+  lines.forEach((line, i) => {
+    if (fenceChar !== null) {
+      const closer = INDENTED_FENCE.exec(line);
+      if (closer && closer[1][0] === fenceChar && closer[1].length >= fenceLen && /^[ \t]*$/.test(closer[2])) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      return;
+    }
+    if (inComment) {
+      if (line.includes('-->')) inComment = false;
+      return;
+    }
+    const opener = INDENTED_FENCE.exec(line);
+    if (opener && !(opener[1][0] === '`' && opener[2].includes('`'))) {
+      fenceChar = opener[1][0];
+      fenceLen = opener[1].length;
+      return;
+    }
+    if (/^<!--/.test(line)) {
+      if (!line.includes('-->')) inComment = true;
+      return;
+    }
+    if (i === 0) return; // the section's own heading
+    const atx = ATX_SHAPED.exec(line);
+    if (atx && atx[1].length <= level) byLine.set(i + 1, line);
+  });
+
+  return [...byLine.entries()].sort((a, b) => a[0] - b[0]).map(([line, text]) => ({ line, text: text.trim() }));
+}
+
+/**
+ * The byte range `after` lacks from `before`, found by COMPARING the two —
+ * never by asking the locator where the section is. Null when `after` is not
+ * `before` minus one contiguous range. The range is slid left to the start of
+ * a line when the bytes allow it (a cut that ends just before a heading shares
+ * that heading's hashes with its own first line); `aligned: false` when no
+ * placement starts a line.
+ */
+function removedSpan(before, after) {
+  if (after.length >= before.length) return null;
+  let prefix = 0;
+  while (prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
+  const cut = before.length - after.length;
+  if (before.slice(prefix + cut) !== after.slice(prefix)) return null;
+  let start = prefix;
+  while (start > 0 && before[start - 1] !== '\n' && before[start - 1] === before[start + cut - 1]) start -= 1;
+  const aligned = start === 0 || before[start - 1] === '\n';
+  return aligned ? { start, end: start + cut, aligned } : { start: prefix, end: prefix + cut, aligned };
+}
+
 /**
  * Remove a convention's section, byte-exactly — or refuse, and say why.
  *
@@ -259,6 +361,13 @@ export function isConventionInstalled(content, heading, options) {
  * cuts the one the user chose. That is the whole continuation: ask, then pass
  * the answer back. `verifyRemoval` must then be told `expectAbsent: false` — a
  * deliberately kept second copy is not a failed removal.
+ *
+ * `"ambiguous-boundary"` is the third refusal (PR #108 review): the located
+ * section holds a line that reads as a heading of its level or higher under
+ * one of the two fence readings of `sectionBoundaryDoubts` — typically a code
+ * block closed by an INDENTED fence, which the shared scanner never closes.
+ * Cutting would take the sections below with it. The refusal carries `doubts`
+ * (`[{ line, text }]`, lines of the FILE) so the owner can be shown them.
  *
  * No whitespace surgery at the seam: the section carries its own trailing blank
  * lines up to the next heading, so cutting `[start, end)` leaves the separation
@@ -291,6 +400,17 @@ export function removeConvention(content, heading, options = {}) {
       reason: 'no-such-occurrence',
       occurrences: found.occurrences,
       lines: found.lines,
+    };
+  }
+  const doubts = sectionBoundaryDoubts(found.text, found.level);
+  if (doubts.length > 0) {
+    return {
+      content,
+      removed: false,
+      section: found.text,
+      reason: 'ambiguous-boundary',
+      occurrences: found.occurrences,
+      doubts: doubts.map((d) => ({ line: found.line + d.line - 1, text: d.text })),
     };
   }
   return {
@@ -359,6 +479,30 @@ export function verifyRemoval({
   }
   if (after.length >= before.length) {
     problems.push('the cut removed nothing');
+  }
+
+  // THE THIRD QUESTION, asked without the locator (PR #108 review): the two
+  // checks above compare `after` with what `findConventionSection` says the
+  // section is, so a range located too wide passes both. Here the removed
+  // bytes are found by comparing `before` and `after`, and read on their own:
+  // they must be whole lines, begin with the convention's own heading, and
+  // hold no line that reads as another heading of that level or higher.
+  const span = removedSpan(before, after);
+  if (span && !span.aligned) {
+    problems.push('the removed bytes do not start at the beginning of a line');
+  } else if (span) {
+    const removed = before.slice(span.start, span.end);
+    const own = scanAtxHeadings(removed).find((h) => h.start === 0 && h.indent === 0);
+    if (!own || normaliseHeadingText(own.text) !== identityOf(heading)) {
+      problems.push('the removed text does not begin with the convention\'s own heading');
+    }
+    if (span.end < before.length && !removed.endsWith('\n')) {
+      problems.push('the removed bytes end in the middle of a line');
+    }
+    for (const d of sectionBoundaryDoubts(removed, own?.level ?? CONVENTION_LEVEL)) {
+      problems.push(`the removed text holds a line that reads as another heading (line ${d.line} of it: ${d.text}) — `
+        + 'a section that is not the convention\'s would go with it');
+    }
   }
 
   const target = identityOf(heading);

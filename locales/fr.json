@@ -409,6 +409,7 @@
   "config.conventions.save": "Enregistrer",
   "config.conventions.cancel": "Annuler",
   "config.conventions.notRemoved": "Le routeur n'a pas confirmé le retrait de : {ids}. Rien n'est considéré comme retiré ; vérifie que le routeur est à jour, puis enregistre de nouveau.",
+  "config.conventions.notInstalled": "Le routeur n'a pas confirmé l'installation de : {ids}. Ces cases restent à enregistrer ; vérifie que le routeur est à jour, puis enregistre de nouveau.",
   "config.conventions.notVerified": "Le fichier de conventions a été écrit, mais sa relecture ne correspond pas à ce qui était demandé. Regarde la liste ci-dessous, relue à l'instant.",
   "config.conventions.languages": "à installer avec /obsidian-router:conventions (demande la langue)",
   "config.conventions.readFailed": "Conventions illisibles : {error}",

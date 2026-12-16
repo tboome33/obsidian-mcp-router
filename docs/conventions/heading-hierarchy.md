@@ -50,7 +50,13 @@ Avec, dans l'en-tête, `status: proposed` et `scope: application de bureau`. On 
 ## Ce que le router vérifie vraiment
 
 - **À l'écriture, pour les pages de décision seulement.** Le router relit la page que Claude vient d'écrire et signale, dans sa réponse : un statut absent ou hors de la liste, un périmètre absent, une section « Contexte », « Décision » ou « Conséquences » manquante, une section « Alternatives envisagées » manquante. Ce sont des avertissements : la page est écrite quand même, à Claude de la corriger ensuite.
-- **À la demande.** La commande `/obsidian-router:wiki-lint` applique les mêmes règles à toutes les pages de décision du wiki, et vérifie en plus les liens entre décisions.
+- **À la demande.** La commande `/obsidian-router:wiki-lint` contrôle toutes les pages de décision du wiki, mais **sur une partie seulement de ces règles** : le statut, le périmètre, la section « Alternatives envisagées » (absente ou vide) et les liens entre décisions. Elle ne contrôle **pas** la présence des sections « Contexte », « Décision » et « Conséquences » : ces trois-là ne sont vérifiées qu'au moment de l'écriture.
+
+Le contrôle à l'écriture a trois trous qu'il faut connaître :
+
+- un simple **ajout en fin de page** n'est pas relu : il ne peut retirer ni un champ ni une section ;
+- quand un seul appel écrit beaucoup de pages, seules les **dix premières** sont relues, et la réponse dit combien ne l'ont pas été ;
+- si le vault met plus de cinq secondes à répondre, le contrôle est abandonné, et la réponse le dit.
 
 **Pour tout le reste, le router ne vérifie rien** : le H1 unique, les niveaux sautés, la règle des 200 mots et les sections des autres types de page reposent sur Claude, qui suit la consigne.
 

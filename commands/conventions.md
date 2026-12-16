@@ -19,7 +19,8 @@ Convention ids are the file names in `skills/conventions/snippets/<id>.md` (14 a
 
 Mandatory guards enforced by the skill:
 - **Preview before write** — the exact content to remove is shown to you BEFORE any disk write.
-- **Sidecar backup** — a copy of the unmodified conventions file is written beside it (`<file>.bak-conventions-<timestamp>`, by `install_conventions` itself) before the section is cut; if the backup cannot be written, nothing is removed. Backups are NEVER auto-cleaned.
+- **Sidecar backup** — a copy of the unmodified conventions file is written beside it (`<file>.bak-conventions-<timestamp>-<8 random hex>`, by `install_conventions` itself) before the conventions file is written; if the backup cannot be confirmed, the conventions file is not changed (an unverified sidecar may remain — the error names it). Backups are NEVER auto-cleaned.
+- **Bridge required, doubtful sections refused** — a removal is written only through the obsidian-mcp-router-bridge plugin's compare-and-swap route (refused without it, file unchanged), and a section whose end is in doubt (a code block closed by an indented fence) is refused with the lines named.
 - **`confirm:true` required for `--all`** — bulk removals refuse to proceed without an explicit confirmation argument. Single-vault removals can proceed after preview.
 
 ARGUMENTS: $ARGUMENTS
