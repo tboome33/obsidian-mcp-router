@@ -6113,16 +6113,257 @@ test('the Configuration tab sets the enrichment mode, the primary rights, the lo
   expect(calls.find(c => c.tool === 'unlock_vaults')?.args).toEqual({ persist: true })
   // The conventions: read with audit_vault_conventions, a read-only tool (auto mode refused the
   // dry run of install_conventions, a write tool, Roland on v0.119.1) — no dry run is sent;
-  // the retired one left out; "languages" is told, not installed from here; a missing one
-  // installs, and the list is read again.
+  // the retired one left out; "languages", absent, is told and has no box to press; a
+  // missing one is ticked, saved, and the list is read again.
   expect(calls.find(c => c.tool === 'audit_vault_conventions')?.args).toEqual({ vault: 'main' })
   expect(calls.some(c => c.tool === 'install_conventions' && c.args.dryRun)).toBe(false)
-  expect(await ui.find({ key: 'conv-bilingual' })).toBeFalsy()
-  expect(await ui.find({ type: 'Button', key: 'conv-install-languages' })).toBeFalsy()
-  expect(await ui.find({ type: 'Button', key: 'conv-install-source-type' })).toBeFalsy()
-  await ui.press({ key: 'conv-install-heading-hierarchy' })
+  expect(await ui.find({ key: 'conv-row-bilingual' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☑ source-type')
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(calls.some(c => c.tool === 'install_conventions')).toBe(false)
+  await ui.press({ key: 'conv-save' })
   expect(calls.find(c => c.tool === 'install_conventions')?.args).toEqual({ vault: 'main', ids: ['heading-hierarchy'] })
-  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-install-heading-hierarchy' })))
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect((await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label).toBe('☑ heading-hierarchy')
+  await ui.unmount()
+})
+
+// The Configuration tab's conventions, on a vault that holds two of five: what
+// the router's audit answers, and an install_conventions that records what it
+// is asked (ids installed, `remove` removed) the way the router answers it.
+function conventionsVault(on: On, held: string[], more: Partial<Parameters<typeof wire>[1]> = {}) {
+  const installed = new Set(held)
+  const state: Parameters<typeof wire>[1] = {
+    list: LIST,
+    answers: {
+      audit_vault_conventions: () => ({
+        library: ['claim-citations', 'heading-hierarchy', 'languages', 'log-discipline', 'source-type'],
+        conventionsFile: 'CLAUDE.md',
+        candidates: [{ path: 'CLAUDE.md', conventions: [...installed] }],
+        languages: installed.has('languages') ? ['fr'] : null,
+      }),
+      install_conventions: (args: { ids: string[]; remove?: string[] }) => {
+        const removed = (args.remove ?? []).filter(id => installed.has(id))
+        args.ids.forEach(id => installed.add(id))
+        removed.forEach(id => installed.delete(id))
+
+        return { installed: args.ids, removed, notPresent: (args.remove ?? []).filter(id => !removed.includes(id)), verified: true }
+      },
+    },
+    ...more,
+  }
+  const calls = wire(on, state)
+  const launched: (readonly string[])[] = []
+  hooksScript(on, { enabled: [], global: [], runs: [], launched })
+
+  return { calls, state, installed, launched, saves: () => calls.filter(c => c.tool === 'install_conventions') }
+}
+
+// The conventions' boxes as drawn: `☑ source-type`, … in the list's order.
+async function conventionBoxes(ui: { drawn(): Promise<unknown> }) {
+  const rows = nodesOf(await ui.drawn()).filter(n => keyOf(n)?.startsWith('conv-row-'))
+
+  return rows.map(row => {
+    const id = keyOf(row)!.slice('conv-row-'.length)
+    const box = nodesOf(row).find(n => keyOf(n) === `conv-${id}`) as Drawn
+
+    return (box.props?.label as string | undefined) ?? textOf(nodesOf(box).find(n => n.type === 'Text') as Drawn)
+  })
+}
+
+// The line that counts what is pending, or null when nothing is.
+async function pendingLine(ui: { drawn(): Promise<unknown> }) {
+  const box = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'conv-pending')
+
+  return box ? textOf(nodesOf(box).find(n => n.type === 'Text') as Drawn) : null
+}
+
+test('each convention of the primary vault is a line: its box, its name, what it is for, a link to its page', async ($, on) => {
+  conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☐ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  const nodes = nodesOf(await ui.drawn())
+  for (const id of ['claim-citations', 'heading-hierarchy', 'languages', 'log-discipline', 'source-type']) {
+    const row = nodesOf(nodes.find(n => keyOf(n) === `conv-row-${id}`))
+    // The sentence is the creation form's (`convention.<id>.what`), not a second copy.
+    expect(textOf(row.find(n => keyOf(n) === `conv-what-${id}`) as Drawn).length).toBeGreaterThan(20)
+    expect(row.find(n => keyOf(n) === `conv-doc-${id}`)?.props?.label).toBe('Documentation')
+  }
+  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  // The section keeps its title and its count of what the FILE holds.
+  expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
+  // Nothing pending: no summary, no Enregistrer, no Annuler.
+  expect(await pendingLine(ui)).toBeNull()
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('ticking and unticking a convention writes nothing: a draft, counted on one line, that Annuler drops', async ($, on) => {
+  const { calls, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  const sent = calls.length
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-log-discipline' })
+  expect(await conventionBoxes(ui)).toEqual(['☑ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBe('2 à installer, 1 à retirer')
+  expect((await ui.find({ type: 'Button', key: 'conv-save' }))?.props?.label).toBe('Enregistrer')
+  expect((await ui.find({ type: 'Button', key: 'conv-cancel' }))?.props?.label).toBe('Annuler')
+  // A box put back to what the file holds is no longer pending.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer, 1 à retirer')
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  // The count of the file's own state does not move with the draft.
+  expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
+  // Annuler: the boxes are the file's again, and the two buttons are gone.
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-cancel' })
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☐ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBeNull()
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  // All these presses, and not one call about the conventions: no write, no
+  // read either. (The pane's own refresh of the vault list is not theirs.)
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect(saves()).toEqual([])
+  expect(calls.slice(sent).filter(c => c.tool !== 'list_vaults').map(c => c.tool)).toEqual([])
+  await ui.unmount()
+})
+
+test('Enregistrer sends exactly the draft in ONE call — the ticked to install, the unticked to remove — then reads again and drops the draft', async ($, on) => {
+  const { calls, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-log-discipline' })
+  // Ticked then put back: not part of what is sent.
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: ['heading-hierarchy'], remove: ['log-discipline'] }])
+  // Read again, drawn from the file, nothing pending.
+  expect(reads()).toBeGreaterThan(readBefore)
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBeNull()
+  // An install alone carries no `remove` word; a removal alone, no id to install.
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  await ui.press({ key: 'conv-source-type' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().slice(1).map(c => c.args)).toEqual([
+    { vault: 'main', ids: ['claim-citations'] },
+    { vault: 'main', ids: [], remove: ['source-type'] },
+  ])
+  await ui.unmount()
+})
+
+test('a save the router refuses is said in plain words, and the draft is kept', async ($, on) => {
+  const { state, saves } = conventionsVault(on, ['source-type', 'log-discipline'], { refuseText: 'CLAUDE.md changed since it was read, so nothing was written.' })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-log-discipline' })
+  state.refuse = 'install_conventions'
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /changed since it was read, so nothing was written/ }))).toBeTruthy()
+  expect(saves().length).toBe(1)
+  // The draft is still there, box for box, with its two buttons.
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBe('1 à installer, 1 à retirer')
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeTruthy()
+  // The same press, once the router answers, sends the same draft.
+  state.refuse = undefined
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().at(-1)?.args).toEqual({ vault: 'main', ids: ['heading-hierarchy'], remove: ['log-discipline'] })
+  await ui.unmount()
+})
+
+test('a router that does not confirm a removal (older than `remove`) is not believed: said, and the draft kept', async ($, on) => {
+  const { state } = conventionsVault(on, ['source-type', 'log-discipline'])
+  // An older router: it ignores `remove` and answers as for an install.
+  state.answers!.install_conventions = (args: { ids: string[] }) => ({ installed: args.ids, verified: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-source-type' })
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé le retrait de : source-type\./ }))).toBeTruthy()
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☐ source-type')
+  await ui.unmount()
+})
+
+test('"languages" needs a value: absent, its box cannot be ticked here and the line says how; installed, it is unticked like the others', async ($, on) => {
+  const { saves } = conventionsVault(on, ['source-type'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  // Absent: a box drawn as text, no button, and the way to install it.
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  expect((await conventionBoxes(ui))[2]).toBe('☐ languages')
+  const row = nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'conv-row-languages'))
+  expect(textOf(nodesOf(row.find(n => keyOf(n) === 'conv-ask-languages')).find(n => n.type === 'Text') as Drawn)).toMatch(/^à installer avec \/obsidian-router:conventions/)
+  expect(row.find(n => keyOf(n) === 'conv-doc-languages')).toBeTruthy()
+  expect(saves()).toEqual([])
+  await ui.unmount()
+})
+
+test('"languages" installed is unticked and removed like any other convention', async ($, on) => {
+  const { saves } = conventionsVault(on, ['source-type', 'languages'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-languages' }))
+  expect((await ui.find({ type: 'Button', key: 'conv-languages' }))?.props?.label).toBe('☑ languages')
+  expect(await ui.find({ key: 'conv-ask-languages' })).toBeFalsy()
+  await ui.press({ key: 'conv-languages' })
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  // Unticked by mistake: its box still answers, the draft is put back.
+  await ui.press({ key: 'conv-languages' })
+  expect(await pendingLine(ui)).toBeNull()
+  await ui.press({ key: 'conv-languages' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: [], remove: ['languages'] }])
+  // Removed: its box is text again, with the way to install it.
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test("a convention's Documentation link opens its own page on GitHub", async ($, on) => {
+  const { launched } = conventionsVault(on, ['source-type'], { env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  for (const id of ['source-type', 'heading-hierarchy', 'languages']) {
+    await ui.press({ key: `conv-doc-${id}` })
+    expect(await eventually(async () => launched.at(-1)?.at(-1) === `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`)).toBe(true)
+  }
+  // A link opens a page: it is not a change to save.
+  expect(await pendingLine(ui)).toBeNull()
   await ui.unmount()
 })
 
@@ -6267,9 +6508,10 @@ test('a router older than `library` is still read with the dry run of install_co
   await begin($)
   const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
   await ui.press({ key: 'nav-config' })
-  await eventually(() => ui.find({ type: 'Button', key: 'conv-install-heading-hierarchy' }))
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))
   expect(calls.find(c => c.tool === 'install_conventions')?.args).toEqual({ vault: 'main', ids: [], dryRun: true })
-  expect(await ui.find({ type: 'Button', key: 'conv-install-source-type' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label).toBe('☐ heading-hierarchy')
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☑ source-type')
   await ui.unmount()
 })
 

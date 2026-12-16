@@ -35,10 +35,31 @@
  * reports that second check, and it is false whenever the vault does not hold
  * what was written.
  *
- * APPEND-ONLY BY CONSTRUCTION: the new content is the original bytes followed
- * by the missing snippets. Nothing already in the file is rewritten, and an
- * installed convention is never "updated" — drift is a separate, read-only
- * question (`convention-drift.mjs`).
+ * AN INSTALL IS APPEND-ONLY BY CONSTRUCTION: the new content is the original
+ * bytes followed by the missing snippets. Nothing already in the file is
+ * rewritten, and an installed convention is never "updated" — drift is a
+ * separate, read-only question (`convention-drift.mjs`).
+ *
+ * REMOVAL (`remove: [ids]`) is the one path that takes bytes out, and it is
+ * built from the helpers the `conventions` skill already required by hand:
+ *
+ *   1. the section is located by the convention's heading, exactly as
+ *      detection locates it (`findConventionSection` — fence-aware, exact
+ *      identity, exact level);
+ *   2. each cut is computed by `removeConvention` and checked by
+ *      `verifyRemoval` BEFORE anything is written: the result must be the
+ *      previous content minus exactly the located range, and every other
+ *      convention must keep byte-identical text;
+ *   3. a duplicated section is REFUSED for the whole call — which copy is the
+ *      owner's is a question, not something to guess;
+ *   4. the whole current file is copied to a timestamped sidecar beside it
+ *      (create-only, read back and compared) before the conventions file is
+ *      touched. No backup, no removal;
+ *   5. the write is the same compare-and-swap as an install, on the hash of
+ *      the bytes read at the start.
+ *
+ * One call may install some ids and remove others: the removals are cut first,
+ * the installs appended after, and ONE write carries both.
  */
 
 import fs from 'node:fs';
@@ -52,6 +73,9 @@ import {
   CLAUDE_MD_CANDIDATES,
   resolveClaudeMd,
   detectConventions,
+  findConventionSection,
+  removeConvention,
+  verifyRemoval,
 } from '../helpers/claude-md-conventions.mjs';
 import { CONFIRM_SECONDARY_WRITE_PROP } from '../helpers/vault-reach.mjs';
 import { RETIRED_DIR } from '../helpers/convention-catalogue.mjs';
@@ -77,10 +101,25 @@ export const CONVENTION_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Upper bound on ids per call — the library is far smaller; this bounds a hostile array. */
 const MAX_IDS = 64;
 
+/**
+ * The sidecar a removal writes first: `<conventions file>.bak-conventions-<stamp>`,
+ * beside the file. The stamp is local time to the second; a name already taken
+ * (two removals in one second) gets `-2` … `-5` rather than an overwrite.
+ */
+export const BACKUP_INFIX = '.bak-conventions-';
+const BACKUP_NAME_TRIES = 5;
+
+/** `YYYY-MM-DD-HHmmss`, local time — the shape the skill's hand-made backups use. */
+export function backupStamp(date) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}-`
+    + `${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
+}
+
 export const TOOL_DEFINITION = {
   name: TOOL_NAME,
   description:
-    "Install one or more CLAUDE.md conventions from the router's own library into a vault's conventions file, in ONE guarded write. Name the conventions by id (the snippet file name, e.g. `source-type`, `heading-hierarchy`); the texts are read server-side from the package, so never paste them. The conventions file is resolved like the `conventions` skill does (`CLAUDE.md`, `wiki-meta/CLAUDE.md`, `Documentation/CLAUDE.md`): two of them present is refused (name the files to the user), none present creates `CLAUDE.md` at the vault root. Conventions already present are skipped and reported in `alreadyPresent` (never as installed); unknown ids are reported in `unknown`; a RETIRED convention (`skills/conventions/retired/`, e.g. `bilingual`) is never installed and is reported in `retired`. The `languages` convention carries the vault's own value: pass `languages` (ISO 639-1 codes, the primary language first — ask the owner, never assume) or the call is refused; the value is rendered server-side into the section's one value line. The write is a compare-and-swap on the bytes read (409 → re-run; nothing is overwritten), so it works on shared vaults with no `ifMatch` from you. The file is read back and checked: `verified: true` means every requested convention is present exactly once in what the vault now holds; `vaultLanguages` reports the value the file declares. `dryRun: true` returns the plan and the full `detection` of the library (retired conventions included, flagged) against the file, writing nothing — call it with `ids: []` to get the state a conventions picker needs.",
+    "Install one or more CLAUDE.md conventions from the router's own library into a vault's conventions file, in ONE guarded write. Name the conventions by id (the snippet file name, e.g. `source-type`, `heading-hierarchy`); the texts are read server-side from the package, so never paste them. The conventions file is resolved like the `conventions` skill does (`CLAUDE.md`, `wiki-meta/CLAUDE.md`, `Documentation/CLAUDE.md`): two of them present is refused (name the files to the user), none present creates `CLAUDE.md` at the vault root. Conventions already present are skipped and reported in `alreadyPresent` (never as installed); unknown ids are reported in `unknown`; a RETIRED convention (`skills/conventions/retired/`, e.g. `bilingual`) is never installed and is reported in `retired`. The `languages` convention carries the vault's own value: pass `languages` (ISO 639-1 codes, the primary language first — ask the owner, never assume) or the call is refused; the value is rendered server-side into the section's one value line. The write is a compare-and-swap on the bytes read (409 → re-run; nothing is overwritten), so it works on shared vaults with no `ifMatch` from you. The file is read back and checked: `verified: true` means every requested convention is present exactly once in what the vault now holds; `vaultLanguages` reports the value the file declares. `dryRun: true` returns the plan and the full `detection` of the library (retired conventions included, flagged) against the file, writing nothing — call it with `ids: []` to get the state a conventions picker needs. REMOVAL: `remove` names conventions whose section is cut out of the same file, in the same single write (an id may not be in both lists; a retired convention such as `bilingual` is removable). The section is located by the convention's heading exactly as detection does; a section present more than once is refused for the whole call (ask the owner which copy is theirs); an id not in the file is reported in `notPresent`. Before the file is touched, its whole current content is copied to a sidecar beside it (`<file>.bak-conventions-<YYYY-MM-DD-HHmmss>`, never overwriting, read back and compared) — if that backup cannot be written the call fails and nothing changes; its path comes back in `backup.path` and it is never cleaned up. The result is checked before writing (the file minus exactly the removed sections, every other convention byte-identical) and after (`removed` lists what was cut; `verified` is false if a removed convention is still detectable). With `dryRun: true`, `wouldRemove` and `removalPreview` (the exact text of each section) say what would disappear — show it to the user before a real removal they did not spell out.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -88,7 +127,12 @@ export const TOOL_DEFINITION = {
       ids: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Convention ids to install — the snippet file names without `.md` (lowercase letters, digits, hyphens). May be empty only with `dryRun: true`.',
+        description: 'Convention ids to install — the snippet file names without `.md` (lowercase letters, digits, hyphens). May be empty only with `dryRun: true` or when `remove` names at least one id.',
+      },
+      remove: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Convention ids whose section is REMOVED from the conventions file (same id alphabet). The whole file is backed up beside itself first. An id may not also be in `ids`.',
       },
       languages: {
         type: 'array',
@@ -215,10 +259,16 @@ function renderLanguagesSnippet(args, ids, requested, byId, dryRun) {
  * an attempt to name a file outside the library. A WELL-FORMED id the library
  * does not ship is reported in `unknown`, not fatal.
  */
-function validateIds(ids, dryRun) {
+function validateIds(ids, dryRun, removeArg) {
   if (!Array.isArray(ids)) throw validationError('install_conventions: `ids` must be an array of convention ids.');
-  if (ids.length > MAX_IDS) throw validationError(`install_conventions: at most ${MAX_IDS} ids per call.`);
-  const bad = ids.filter((id) => typeof id !== 'string' || !CONVENTION_ID_RE.test(id));
+  if (removeArg !== undefined && !Array.isArray(removeArg)) {
+    throw validationError('install_conventions: `remove` must be an array of convention ids. Nothing was read or written.');
+  }
+  const remove = removeArg ?? [];
+  if (ids.length > MAX_IDS || remove.length > MAX_IDS) {
+    throw validationError(`install_conventions: at most ${MAX_IDS} ids per call.`);
+  }
+  const bad = [...ids, ...remove].filter((id) => typeof id !== 'string' || !CONVENTION_ID_RE.test(id));
   if (bad.length) {
     throw validationError(
       `install_conventions: refused ${bad.length} malformed id(s) ${JSON.stringify(bad.slice(0, 5))} — `
@@ -226,10 +276,19 @@ function validateIds(ids, dryRun) {
       + 'Nothing was read or written.',
     );
   }
-  if (ids.length === 0 && dryRun !== true) {
-    throw validationError('install_conventions: `ids` is empty — name at least one convention, or pass `dryRun: true` for the state only.');
+  // Install AND remove the same convention is not an order, it is two: refuse
+  // rather than pick one.
+  const both = [...new Set(ids.filter((id) => remove.includes(id)))];
+  if (both.length) {
+    throw validationError(
+      `install_conventions: ${JSON.stringify(both)} named in both \`ids\` (install) and \`remove\` — `
+      + 'a convention is installed or removed, not both. Nothing was read or written.',
+    );
   }
-  return [...new Set(ids)];
+  if (ids.length === 0 && remove.length === 0 && dryRun !== true) {
+    throw validationError('install_conventions: `ids` is empty — name at least one convention (or one in `remove`), or pass `dryRun: true` for the state only.');
+  }
+  return { ids: [...new Set(ids)], remove: [...new Set(remove)] };
 }
 
 /**
@@ -287,7 +346,51 @@ function checkInstalled(detection, requested) {
   return problems;
 }
 
-/** MCP tool — install conventions with one compare-and-swap write, then verify. */
+/** Every removed id absent? Returns the problems, empty when fine. */
+function checkRemoved(detection, removed) {
+  return removed
+    .filter((id) => detection.find((x) => x.id === id)?.installed)
+    .map((id) => `${id} is still detectable in the file`);
+}
+
+/**
+ * Copy the conventions file, as read, to a sidecar beside it — BEFORE a
+ * removal touches it. Create-only (a name already taken is never overwritten:
+ * the next suffix is tried), then read back and compared, because a backup
+ * nobody checked is a belief. Any failure throws, and the caller has written
+ * nothing yet: no backup, no removal.
+ */
+async function writeBackup(deps, vault, filePath, original) {
+  const stem = `${filePath}${BACKUP_INFIX}${backupStamp(deps.now())}`;
+  const failed = (why) => {
+    const e = new Error(
+      `install_conventions: the backup of ${filePath} in vault "${vault.name}" could not be written (${why}), `
+      + 'so the removal was not attempted and nothing changed.',
+    );
+    e.kind = 'backup_failed';
+    return e;
+  };
+  for (let n = 1; n <= BACKUP_NAME_TRIES; n += 1) {
+    const backupPath = n === 1 ? stem : `${stem}-${n}`;
+    try {
+      await deps.writeFile(vault, backupPath, original, { applyIfContentPreexists: false });
+    } catch (err) {
+      if (err?.kind === 'conflict' || err?.status === 409) continue; // that name is taken: never overwrite it
+      throw failed(err?.message || String(err));
+    }
+    let readBack;
+    try {
+      readBack = asText(await deps.getFileContent(vault, backupPath));
+    } catch (err) {
+      throw failed(`it could not be read back: ${err?.message || err}`);
+    }
+    if (readBack !== original) throw failed(`${backupPath} read back differs from the file`);
+    return { path: backupPath, contentSha256: contentSha256(original) };
+  }
+  throw failed(`${BACKUP_NAME_TRIES} backup names starting with ${stem} are already taken`);
+}
+
+/** MCP tool — install and/or remove conventions with one compare-and-swap write, then verify. */
 export async function installConventionsTool(registry, args = {}, _deps = {}) {
   const deps = {
     getFileContent: _deps.getFileContent || defaultRestClient.getFileContent,
@@ -296,9 +399,10 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     writeFileIfMatch: _deps.writeFileIfMatch || defaultRestClient.writeFileIfMatch,
     loadCatalogue: _deps.loadCatalogue || (() => loadConventionSnippets()),
     loadRetired: _deps.loadRetired || (() => loadRetiredCatalogue()),
+    now: _deps.now || (() => new Date()),
   };
   const dryRun = args.dryRun === true;
-  const ids = validateIds(args.ids, dryRun);
+  const { ids, remove: removeIds } = validateIds(args.ids, dryRun, args.remove);
 
   // Recognised, never offered: a retired id is reported, not installed, and
   // its heading still counts in `detection` (a vault to migrate is visible).
@@ -309,7 +413,12 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
   const catalogue = deps.loadCatalogue().filter((c) => !retiredById.has(c.id));
   const byId = new Map(catalogue.map((c) => [c.id, c]));
   const identities = [...catalogue, ...retiredCatalogue];
-  const unknown = ids.filter((id) => !byId.has(id) && !retiredById.has(id));
+  const identityById = new Map(identities.map((c) => [c.id, c]));
+  // A removal needs a heading to look for: an id neither folder ships has none.
+  // A RETIRED id has one, and removing it is the migration's second half.
+  const removeUnknown = removeIds.filter((id) => !identityById.has(id));
+  const removeKnown = removeIds.filter((id) => identityById.has(id));
+  const unknown = [...ids.filter((id) => !byId.has(id) && !retiredById.has(id)), ...removeUnknown];
   const retired = ids.filter((id) => retiredById.has(id));
   const requested = ids.filter((id) => byId.has(id));
   const languagesSnippet = renderLanguagesSnippet(args, ids, requested, byId, dryRun);
@@ -346,6 +455,39 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
   const toInstall = requested.filter((id) => !alreadyPresent.includes(id));
   const duplicates = before.filter((d) => d.duplicate && requested.includes(d.id)).map((d) => d.id);
 
+  // ---- the removals, computed and checked before any write -----------------
+  const notPresent = removeKnown.filter((id) => !before.find((d) => d.id === id)?.installed);
+  const toRemove = removeKnown.filter((id) => !notPresent.includes(id));
+  const doubled = toRemove.filter((id) => before.find((d) => d.id === id)?.duplicate);
+  if (doubled.length) {
+    const where = doubled.map((id) => {
+      const lines = findConventionSection(original, identityById.get(id).heading).lines ?? [];
+      return `${id} (lines ${lines.join(', ')})`;
+    });
+    throw validationError(
+      `install_conventions: ${filePath} in vault "${vault.name}" holds more than one copy of ${where.join('; ')}. `
+      + 'Removing one copy would leave the convention installed, and which copy is the owner\'s is theirs to say — '
+      + 'so nothing was written. Show them the occurrences, remove the extra copy by hand, then run again.',
+    );
+  }
+  let afterRemovals = original;
+  const removalPreview = [];
+  for (const id of toRemove) {
+    const { heading } = identityById.get(id);
+    const cut = removeConvention(afterRemovals, heading);
+    const verdict = cut.removed
+      ? verifyRemoval({ before: afterRemovals, after: cut.content, heading, catalogue: identities })
+      : { ok: false, problems: [`the section could not be cut (${cut.reason})`] };
+    if (!verdict.ok) {
+      throw validationError(
+        `install_conventions: removing ${id} from ${filePath} in vault "${vault.name}" did not pass its check `
+        + `(${verdict.problems.join('; ')}). Nothing was written.`,
+      );
+    }
+    removalPreview.push({ id, heading, text: cut.section });
+    afterRemovals = cut.content;
+  }
+
   const base = {
     vault: vault.name,
     path: filePath,
@@ -353,6 +495,7 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     unknown,
     retired,
     alreadyPresent,
+    notPresent,
     duplicates,
     // `verified` speaks of the conventions the library could install; this
     // says whether EVERY id the caller named was one of them. A run that
@@ -369,6 +512,9 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
       written: false,
       wouldInstall: toInstall,
       installed: [],
+      wouldRemove: toRemove,
+      removed: [],
+      ...(removalPreview.length ? { removalPreview } : {}),
       detection: before,
       catalogue: identities.map(({ id, heading, retired: r }) => ({ id, heading, ...(r && { retired: true }) })),
       vaultLanguages: readVaultLanguages(original),
@@ -377,14 +523,18 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     };
   }
 
-  if (toInstall.length === 0) {
+  if (toInstall.length === 0 && toRemove.length === 0) {
     const problems = checkInstalled(before, requested);
     const clickToOpenUrl = existed ? buildClickToOpenUrl(vault, filePath) : null;
     return {
       ...base,
       written: false,
       installed: [],
-      verified: requested.length > 0 && problems.length === 0,
+      removed: [],
+      // Nothing to do is verified when the file already IS what was asked:
+      // every id to install present once, every id to remove absent (that is
+      // what `notPresent` just established).
+      verified: requested.length + removeKnown.length > 0 && problems.length === 0,
       problems,
       detection: before,
       vaultLanguages: readVaultLanguages(original),
@@ -401,7 +551,7 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     throw validationError('install_conventions: the `languages` section was not rendered — nothing was written.');
   }
   const snippets = toInstall.map((id) => (id === LANGUAGES_CONVENTION_ID ? languagesSnippet : byId.get(id)));
-  const next = buildContent(original, snippets);
+  const next = buildContent(afterRemovals, snippets);
 
   // PRE-WRITE CHECK: refuse a content in which a requested convention would not
   // be readable — an unclosed fence above the append point swallows it.
@@ -414,6 +564,21 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
       + 'above the end of the file is never closed. Nothing was written — close the fence, then run again.',
     );
   }
+  const stillThere = checkRemoved(planned, toRemove);
+  if (stillThere.length) {
+    throw validationError(
+      `install_conventions: the planned content of ${filePath} in vault "${vault.name}" still holds what was `
+      + `to be removed (${stillThere.join('; ')}). Nothing was written.`,
+    );
+  }
+
+  // THE BACKUP COMES FIRST, and a removal does not happen without it: the whole
+  // file as read, beside itself, under a name nothing else holds.
+  let backup = null;
+  if (toRemove.length) {
+    backup = await writeBackup(deps, vault, filePath, original);
+  }
+  const backupNote = backup ? ` The backup written just before stays at ${backup.path}.` : '';
 
   let casMode = null;
   try {
@@ -429,7 +594,7 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
         `install_conventions: ${filePath} in vault "${vault.name}" `
         + (existed ? 'changed since it was read' : 'was created by someone else while this install was prepared')
         + ', so nothing was written. Run install_conventions again with the same ids — it re-reads the file, '
-        + 'skips what is already present, and never overwrites.',
+        + `skips what is already present, and never overwrites.${backupNote}`,
       );
     }
     throw err;
@@ -446,6 +611,7 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
   const detection = detectConventions(after ?? '', identities);
   if (after !== null) {
     problems.push(...checkInstalled(detection, requested));
+    problems.push(...checkRemoved(detection, toRemove));
     if (after !== next) problems.push('the file read back differs from what was written');
   }
   const vaultLanguages = readVaultLanguages(after ?? next);
@@ -464,6 +630,8 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     created: !existed,
     ...(casMode ? { casMode } : {}),
     installed: toInstall,
+    removed: toRemove,
+    ...(backup ? { backup } : {}),
     verified: problems.length === 0,
     problems,
     detection,

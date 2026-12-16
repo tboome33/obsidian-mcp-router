@@ -240,6 +240,7 @@ tests/plugin-release-resolver.test.mjs
 tests/plugin-installer.test.mjs
 tests/plugin-inventory.test.mjs
 tests/install-conventions.test.mjs
+tests/conventions-docs.test.mjs
 tests/attach-readiness.test.mjs
 tests/e2e-attach-blank-remote-vault.test.mjs
 tests/run-tests.test.mjs

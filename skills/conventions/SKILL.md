@@ -132,6 +132,8 @@ Each vault is measured, shown and written on its own. The owner may approve seve
 5. **Compute** the new content with the helpers: `removeConvention(content, bilingualHeading)` when `bilingual` is present, checked with `verifyRemoval` (nothing else may move); then append `renderLanguagesSection(...).text` **only when `languages` was not installed** — appending it to a file that already carries it creates a second section and makes the value unreadable (`duplicate-section`). Write with `write_file` and `ifMatch` set to the `contentSha256` read at step 1.
 6. **Re-read and re-audit**: exactly one `languages` section with the right value, `bilingual` absent, every other convention byte-identical.
 
+Steps 4 and 5 may be ONE call when both halves apply — `install_conventions({ vault, ids: ["languages"], languages: [...], remove: ["bilingual"] })` backs the file up, cuts `bilingual`, appends the rendered `languages` section and writes once, under the same precondition. When `languages` is already installed, name only `remove: ["bilingual"]` (with `ids: []`).
+
 The vault must be open: the router goes through the REST API, never the disk. A closed vault is postponed, not bypassed. Backups stay in place.
 
 ## Steps
@@ -195,10 +197,20 @@ For multi-vault status, render one row per vault with checkmark columns.
 
 ### `remove <convention-id> [on <vault>] [--all]` — strip a convention
 
-1. Same snippet resolution as install — falling back to `retired/<convention-id>.md` for a retired convention (`remove bilingual` is the migration's second half). The heading is also what `install_conventions({ ids: [], dryRun: true }).catalogue` reports for that id.
+**One tool call per vault: `install_conventions` with `remove`.** The router locates the section, backs the file up, cuts, checks and writes — the same helpers as below, run server-side, so nothing is re-typed and the write carries its precondition on shared vaults.
+
+1. Same vault resolution as install. The id may be a retired convention (`remove bilingual` is the migration's second half): the router reads its heading from `retired/`.
+2. **Preview first** — `install_conventions({ vault, ids: [], remove: ["<id>"], dryRun: true })` writes nothing and returns `wouldRemove`, `notPresent` and `removalPreview` (`[{ id, heading, text }]`, the EXACT text of each section). Show that text to the user verbatim (guard 1 below). An id in `notPresent` is "not installed": say so and skip it.
+3. **Then the real call** — `install_conventions({ vault, ids: [], remove: ["<id>"] })`. In order, the router: refuses if the section appears more than once (see the duplicate case below); copies the whole current file to `<file>.bak-conventions-<YYYY-MM-DD-HHmmss>` beside it (create-only, read back and compared — if the backup fails the call fails and nothing changed); computes the cut with `removeConvention` and checks it with `verifyRemoval`; writes with a compare-and-swap on the bytes it read (a 409 means the file changed meanwhile: run again); reads the file back.
+4. Read the result: `removed` (cut by this call), `notPresent` (was not there), `unknown` (no such id), `backup.path` (name it to the user), `verified` (`false` → show `problems`, the removal is NOT confirmed). `ids` and `remove` may be combined in one call — one backup, one write — but an id may not be in both.
+5. Report summary, INCLUDING the path of every sidecar backup created (so the user can rollback by hand if needed).
+
+**The duplicate case — and the offline fallback — are still done by hand**, with the helpers, because they need an answer from the user that a tool call cannot carry (which copy is theirs):
+
+1. Same snippet resolution as install — falling back to `retired/<convention-id>.md` for a retired convention. The heading is also what `install_conventions({ ids: [], dryRun: true }).catalogue` reports for that id.
 2. Same vault resolution.
 3. For each target vault:
-   - Resolve its conventions file and read it via `get_file`.
+   - Resolve its conventions file and read it via `get_file` (keep its `contentSha256`).
    - `findConventionSection(content, heading)` — if `found` is false, SKIP and report "not installed".
    - The section it returns IS the boundary: heading line through the line before the next heading of the same level or higher (or EOF). Do NOT re-derive it by scanning for `## ` yourself; that rule is what destroyed a file on 2026-09-11.
    - `removeConvention(content, heading)` — and **read its `reason`**. It refuses rather than guessing: `not-installed`, `duplicate-identity` (the heading appears more than once), `no-such-occurrence`. On a duplicate, show the user every occurrence with its line number (`lines`) and ask which is theirs; cutting the first copy blind would report success on a file where the convention is still installed. Their answer goes straight back in — `removeConvention(content, heading, { occurrence: 2 })` — and the verification below is then told `expectAbsent: false`, because a copy is meant to remain. A refusal you cannot answer would be a dead end.
@@ -208,7 +220,7 @@ For multi-vault status, render one row per vault with checkmark columns.
      const { ok, problems } = verifyRemoval({ before, after, heading, catalogue });
      ```
      Its primary question is strict: is the result exactly `before` with the located byte range removed? Anything else — a trimmed seam, an edited preamble, a swallowed personal section — fails, including damage to text no catalogue knows about. It then asks a second, independent question: is every convention that was installed *before* still installed with byte-identical text? (That one catches a range located wrongly, since a severed fence hides everything below it.) If `ok` is false, ABORT and show `problems`. Do not invent your own check — counting fence lines for parity, the obvious invention, is not a balance test (a four-backtick block may legitimately contain a literal triple-backtick line).
-   - Then `write_file` with the verified content.
+   - Then `write_file` with the verified content, and `ifMatch` set to the `contentSha256` read above.
 4. Report summary, INCLUDING the path of every sidecar backup created (so the user can rollback by hand if needed).
 
 ### Safety guards on `remove` (mandatory, IMP-4)
@@ -217,8 +229,8 @@ For multi-vault status, render one row per vault with checkmark columns.
 
 **MANDATORY for every remove call (single-vault or `--all`):**
 
-1. **Preview before write**: after locating the section to remove, show the user the EXACT content that will be deleted (between code fences) BEFORE calling `write_file`. Do NOT abbreviate; do NOT just say "the source-type convention section". The user must see verbatim what disappears.
-2. **Sidecar backup**: write a copy of the current `CLAUDE.md` to `CLAUDE.md.bak-<convention-id>-<YYYY-MM-DD-HHmmss>` (in the same vault directory) BEFORE the `write_file` that strips the section. Use `write_file` with the original full content; the timestamped name guarantees no clobber. If the backup write fails, ABORT the remove (don't continue to the destructive step).
+1. **Preview before write**: after locating the section to remove (`removalPreview` from the dry run), show the user the EXACT content that will be deleted (between code fences) BEFORE the real call. Do NOT abbreviate; do NOT just say "the source-type convention section". The user must see verbatim what disappears. (The vault panel's Configuration tab is the one caller that skips this: there the person unticks the box and presses "Enregistrer" themselves — the removal is their own explicit act, and the backup is what makes it reversible.)
+2. **Sidecar backup**: `install_conventions` writes it itself, before the cut — `<file>.bak-conventions-<YYYY-MM-DD-HHmmss>` beside the conventions file, never over an existing file — and aborts the removal if it cannot. In the hand-made flow (duplicate case, offline), write a copy of the current `CLAUDE.md` to `CLAUDE.md.bak-<convention-id>-<YYYY-MM-DD-HHmmss>` (in the same vault directory) BEFORE the `write_file` that strips the section, with `ifNew: true`; if that write fails, ABORT the remove (don't continue to the destructive step).
 3. **Explicit `confirm: true` on `--all`**: when the operation targets multiple vaults (`--all` or any multi-vault resolution), require an explicit `confirm: true` argument in the slash command invocation. Without it, refuse and tell the user to add `confirm: true` after they've reviewed the preview. Single-vault `remove` can proceed after preview (one vault, low blast radius).
 4. **Backups are NOT auto-cleaned**. Leave the `.bak-*` files in place — they're the user's safety net. Mention their paths in the final summary so the user can rm them manually after verifying the convention removal is what they wanted.
 
@@ -253,7 +265,7 @@ A picker that has not read the target is a picker that lies. Before showing anyt
 
 > Ces conventions sont **déjà présentes** dans le fichier de conventions du vault (`Documentation/CLAUDE.md`) et tu ne les as pas cochées : `languages`, `auto-enrichment`. Je retire leurs sections de ce fichier ? (elles restent en place si tu dis non)
 
-On a yes, go through `remove` in full — verbatim preview, sidecar backup and `verifyRemoval` included. On a no, say that **their sections stay in this file**. What must never happen again is the third possibility: saying nothing, and leaving a rule the user believes they turned off governing the vault. `auto-enrichment` governs automatic saves.
+On a yes, go through `remove` in full — verbatim preview, then `install_conventions` with `remove` (which does the sidecar backup and `verifyRemoval`). On a no, say that **their sections stay in this file**. What must never happen again is the third possibility: saying nothing, and leaving a rule the user believes they turned off governing the vault. `auto-enrichment` governs automatic saves.
 
 **Say what you are actually doing: removing a section from THIS file.** Several of these conventions also exist in the user's global `~/.claude/CLAUDE.md`; deleting the vault's local copy does not switch the global rule off, and a session already open will not see the change either (conventions are read at session start). Nothing here observes whether a rule is *in force* — only what a file contains. Promising "désactivée" when you delivered "retirée de ce fichier" is the same class of lie as reporting a skip as an install.
 

@@ -10,6 +10,67 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed — the panel's conventions are boxes with a description and a documentation page, and unticking one removes it
+
+Asked 2026-12-16: the Configuration tab listed each convention as a name followed by
+"✓ installée" or an "Installer" button — nothing said what a convention is for, and nothing could
+be removed from the panel.
+
+- **Router: `install_conventions` takes `remove: string[]`.** The same tool, not a new one: one
+  call may install and remove, in ONE conditional write. Each section is found by its heading,
+  the way detection finds it, cut with `removeConvention` and checked with `verifyRemoval`
+  before anything is written. **The whole file is copied first**, beside itself, as
+  `<file>.bak-conventions-<YYYY-MM-DD-HHmmss>` — create-only (a name already taken is never
+  overwritten: `-2` … `-5` are tried), read back and compared. A backup that cannot be written
+  or does not read back identical aborts the call: nothing is removed. The write carries the hash
+  of the bytes read, so a file changed in between is refused, and the refusal names the backup
+  just written. `dryRun` writes nothing (no backup either) and returns `wouldRemove` and
+  `removalPreview` (the exact text). The answer gains `removed`, `notPresent` and
+  `backup: { path, contentSha256 }`; `verified` now also requires the read-back to no longer hold
+  what was removed. A section present twice is refused for the whole call, with the lines of
+  each copy. An unknown id is reported in `unknown`; a retired id (`bilingual`) IS removable.
+  An id named in both `ids` and `remove` is refused before any I/O.
+- **The tool's write floor is now `mutating`** (`TOOL_WRITE_FLOOR`,
+  `src/helpers/skill-capabilities.mjs`): it can delete text. The three skills that call it
+  already declared at least that.
+- **Panel: one line per convention** — a box (☐ / ☑), its name, the sentence
+  `convention.<id>.what`, and a "Documentation" link to
+  `docs/conventions/<id>.md` on GitHub. The row is the one the creation form already draws
+  (one shared `conventionRow`), not a copy.
+- **Panel: the boxes edit a draft.** Nothing is written by a tick. When the draft differs from
+  the file, one line says what is pending ("2 à installer, 1 à retirer") with "Enregistrer" and
+  "Annuler". "Enregistrer" sends the whole draft in one `install_conventions` call, reads the
+  conventions again and drops the draft. A refusal is said in the pane's red line and the draft
+  is kept. An answer that does not confirm a removal (a router older than `remove` ignores the
+  word) is not believed: said, draft kept. No confirmation dialog.
+- **`languages`** needs a value the panel cannot ask for: absent, its box cannot be ticked and
+  the line says how to install it; installed, it is unticked and removed like the others.
+- **Documentation: `docs/conventions/`**, in French, for a reader who is not a developer — one
+  page per shipped snippet (14 of 14) and a `README.md` listing them. Every page has the same
+  seven sections: what it does and when, a before/after example, advantages, drawbacks, limits,
+  what the router really checks, how to install or remove. "What the router really checks" was
+  read in the code for each page; where nothing checks, the page says so. The pages are **not**
+  in `contracts/export-allowlist.json`: they are read on GitHub, as `docs/features/` is.
+- Texts: `config.conventions.installed`, `config.conventions.install`,
+  `action.convention.doing` and `action.convention.done` are removed; `config.conventions.doc`,
+  `.toInstall`, `.toRemove`, `.save`, `.cancel`, `.notRemoved`, `.notVerified`,
+  `action.conventions.doing` and `action.conventions.done` are added, in `fr` and `en`. New
+  state atom `conventionsDraft` (`types/index.d.ts`).
+- The `conventions` skill and command now remove through the tool (dry run first, then the real
+  call); the hand-made flow stays for the duplicated-section case.
+- **Tests.** `tests/install-conventions.test.mjs`: 16 new, 1 changed — 60/60.
+  `tests/vault-panel.test.tsx`: 8 new, 2 adapted — 256/256 with `claude plugin test .`. New
+  `tests/conventions-docs.test.mjs` (6): every snippet has its page, no page without a snippet,
+  the one plan on every page, the index, and the panel's URL template against where the pages
+  are. 21 mutations on a private copy, one rule each, expectations declared before the run, each
+  file restored and checked by hash: 21 of 21 killed; for 20 the red and green tests were as
+  declared, for 1 (`languages` made tickable when absent) one more test went red than declared.
+- **Not done here.** `docs/quick-reference-{fr,en}.html` do not mention `remove`: they are
+  hash-pinned to rendered PDFs and are re-rendered at a release. The defects a third-party review
+  listed in the snippets themselves are not touched; the pages state as limits the ones that
+  were confirmed in the code. Nothing was looked at on screen: the installed plugin serves from
+  its cache until the next release.
+
 ### Fixed — creating a vault no longer ends on Obsidian's "Vault not found" box, nor on a raw error
 
 Reported 2026-12-16 on v0.129.1 (Windows 11, Obsidian already running on other vaults): a vault

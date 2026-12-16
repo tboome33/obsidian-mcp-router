@@ -22,6 +22,7 @@ import {
   SNIPPETS_DIR,
   CONVENTION_ID_RE,
   TOOL_DEFINITION,
+  BACKUP_INFIX,
 } from '../src/tools/install-conventions.mjs';
 import { contentSha256 } from '../src/helpers/content-hash.mjs';
 import { findConventionSection, detectConventions } from '../src/helpers/claude-md-conventions.mjs';
@@ -363,14 +364,259 @@ describe('install_conventions — registration and classification', () => {
     assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: ['bilingual'], dryRun: 'true' }), true);
   });
 
-  test('a skill that calls it must admit append-only writes to vault content', () => {
-    assert.deepEqual(TOOL_WRITE_FLOOR.install_conventions, { mode: 'append-only', atom: 'vault:content' });
+  test('a skill that calls it must admit MUTATING writes to vault content — it can remove a section', () => {
+    assert.deepEqual(TOOL_WRITE_FLOOR.install_conventions, { mode: 'mutating', atom: 'vault:content' });
+  });
+
+  test('`remove` is declared in the schema, and a removal is a write for the tier gate', () => {
+    assert.equal(TOOL_DEFINITION.inputSchema.properties.remove?.type, 'array');
+    assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: [], remove: ['source-type'] }), true);
+    assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: [], remove: ['source-type'], dryRun: true }), false);
   });
 
   test('detectConventions sees the library headings exactly as the tool reports them', () => {
     const cat = loadConventionSnippets();
     const all = cat.map((c) => c.text).join('\n');
     assert.ok(detectConventions(all, cat).every((d) => d.installed && !d.duplicate));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Removal: `remove: [ids]` cuts a convention's section out of the file — after
+// a sidecar backup, checked before and after, under the same compare-and-swap.
+// ---------------------------------------------------------------------------
+
+describe('install_conventions — remove', () => {
+  const PERSONAL = '## Personal rules\n\nMine, not the library\'s.\n';
+  // preamble, three conventions with the owner's own section between two of them.
+  const threeWithPersonal = () => [
+    PREAMBLE,
+    snippet('source-type'),
+    PERSONAL,
+    snippet('path-disambiguation'),
+    snippet('log-discipline'),
+  ].join('\n');
+  const AT = new Date(2026, 0, 2, 3, 4, 5);
+  const BACKUP = `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405`;
+  const run = (v, args, extra = {}) => installConventionsTool(registry, args, { ...v.deps, now: () => AT, ...extra });
+
+  test('removing one convention leaves every other byte of the file unchanged', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    // path-disambiguation DISPLAYS `## ` lines inside a fenced example: the cut
+    // must take the whole section, not stop at the first of them.
+    const section = findConventionSection(original, headingOf('path-disambiguation'));
+    assert.equal(section.found, true);
+    const expected = original.slice(0, section.start) + original.slice(section.end);
+
+    const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+
+    assert.equal(v.store.get('CLAUDE.md'), expected, 'the file is not the original minus exactly the section');
+    assert.deepEqual(res.removed, ['path-disambiguation']);
+    assert.deepEqual(res.notPresent, []);
+    assert.deepEqual(res.installed, []);
+    assert.equal(res.written, true);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+    assert.equal(res.detection.find((d) => d.id === 'path-disambiguation').installed, false);
+    assert.equal(res.detection.find((d) => d.id === 'source-type').installed, true);
+    assert.equal(res.detection.find((d) => d.id === 'log-discipline').installed, true);
+    assert.equal(res.contentSha256, contentSha256(expected));
+    assert.ok(v.store.get('CLAUDE.md').includes(PERSONAL), 'the owner\'s own section was touched');
+  });
+
+  test('the backup is written BEFORE the change, beside the file, identical to the original', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+
+    const writes = v.writes();
+    assert.equal(writes.length, 2, `${writes.length} writes, expected the backup then the file`);
+    assert.equal(writes[0].op, 'put');
+    assert.equal(writes[0].path, BACKUP);
+    assert.equal(writes[0].opts.applyIfContentPreexists, false, 'the backup could overwrite a file');
+    assert.equal(writes[0].content, original, 'the backup is not the file as read');
+    assert.equal(writes[1].op, 'cas');
+    assert.equal(writes[1].path, 'CLAUDE.md');
+    assert.equal(writes[1].expectedSha, contentSha256(original), 'the precondition is not the hash of what was read');
+    assert.equal(v.store.get(BACKUP), original);
+    assert.deepEqual(res.backup, { path: BACKUP, contentSha256: contentSha256(original) });
+  });
+
+  test('a backup name already taken is never overwritten — the next name is used', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original, [BACKUP]: 'an older backup\n' });
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+    assert.equal(v.store.get(BACKUP), 'an older backup\n', 'an existing backup was overwritten');
+    assert.equal(res.backup.path, `${BACKUP}-2`);
+    assert.equal(v.store.get(`${BACKUP}-2`), original);
+  });
+
+  test('when the backup cannot be written, the removal is aborted and nothing changes', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const put = v.deps.writeFile;
+    const failing = async (vault, p, content, opts) => {
+      if (p.includes(BACKUP_INFIX)) throw Object.assign(new Error('disk full'), { status: 507 });
+      return put(vault, p, content, opts);
+    };
+    await assert.rejects(
+      () => run(v, { ids: ['heading-hierarchy'], remove: ['source-type'] }, { writeFile: failing }),
+      (err) => {
+        assert.equal(err.kind, 'backup_failed');
+        assert.match(err.message, /backup .* could not be written \(disk full\)/);
+        assert.match(err.message, /nothing changed/);
+        return true;
+      },
+    );
+    assert.equal(v.store.get('CLAUDE.md'), original, 'the file changed without a backup');
+    assert.equal(v.calls.filter((c) => c.op === 'cas').length, 0, 'the conventions file was written');
+  });
+
+  test('a backup that reads back different is a failed backup — the removal is aborted', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      onGet: (p) => (p.includes(BACKUP_INFIX) ? 'truncated' : undefined),
+    });
+    await assert.rejects(() => run(v, { ids: [], remove: ['source-type'] }), (err) => err.kind === 'backup_failed');
+    assert.equal(v.store.get('CLAUDE.md'), original);
+  });
+
+  test('refused when the file changed since it was read — nothing overwritten, the backup named', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      // The owner saves the file in Obsidian right after the tool read it.
+      onGet: (p, n, store) => {
+        if (p !== 'CLAUDE.md' || n !== 1) return undefined;
+        const read = store.get(p);
+        store.set(p, `${read}\n## Added meanwhile\n\nkeep me\n`);
+        return read;
+      },
+    });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['source-type'] }),
+      (err) => {
+        assert.equal(err.kind, 'conflict');
+        assert.equal(err.status, 409);
+        assert.match(err.message, /changed since it was read/);
+        assert.ok(err.message.includes(BACKUP), 'the conflict does not say where the backup is');
+        return true;
+      },
+    );
+    const now = v.store.get('CLAUDE.md');
+    assert.match(now, /keep me/, 'the concurrent edit was clobbered');
+    assert.equal(findConventionSection(now, headingOf('source-type')).found, true, 'the section was removed despite the conflict');
+  });
+
+  test('dryRun writes nothing — no backup either — and shows exactly what would disappear', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: ['heading-hierarchy'], remove: ['log-discipline', 'claim-citations'], dryRun: true });
+    assert.equal(v.writes().length, 0);
+    assert.deepEqual([...v.store.keys()], ['CLAUDE.md']);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+    assert.equal(res.written, false);
+    assert.deepEqual(res.wouldRemove, ['log-discipline']);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.deepEqual(res.wouldInstall, ['heading-hierarchy']);
+    assert.deepEqual(res.removed, []);
+    assert.equal(res.backup, undefined);
+    assert.equal(res.removalPreview.length, 1);
+    assert.equal(res.removalPreview[0].text, findConventionSection(original, headingOf('log-discipline')).text);
+  });
+
+  test('install and remove in ONE call: one backup, one write, both verified', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: ['heading-hierarchy', 'source-type'], remove: ['log-discipline', 'claim-citations'] });
+
+    assert.equal(v.calls.filter((c) => c.op === 'cas').length, 1, 'more than one write of the conventions file');
+    assert.equal(v.calls.filter((c) => c.op === 'put').length, 1, 'more than one backup');
+    assert.deepEqual(res.installed, ['heading-hierarchy']);
+    assert.deepEqual(res.alreadyPresent, ['source-type']);
+    assert.deepEqual(res.removed, ['log-discipline']);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+
+    const cut = findConventionSection(original, headingOf('log-discipline'));
+    const kept = original.slice(0, cut.start) + original.slice(cut.end);
+    const after = v.store.get('CLAUDE.md');
+    assert.ok(after.startsWith(kept), 'what was kept is not the original minus the removed section');
+    const added = findConventionSection(after, headingOf('heading-hierarchy'));
+    assert.equal(added.text.replace(/\n+$/, ''), snippet('heading-hierarchy').replace(/\n+$/, ''));
+    assert.equal(findConventionSection(after, headingOf('log-discipline')).found, false);
+  });
+
+  test('a section present twice is refused for the whole call — nothing written, no backup', async () => {
+    const original = `${threeWithPersonal()}\n${snippet('source-type')}`;
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      () => run(v, { ids: ['heading-hierarchy'], remove: ['source-type', 'log-discipline'] }),
+      (err) => {
+        assert.equal(err.kind, 'validation');
+        assert.match(err.message, /more than one copy of source-type \(lines \d+, \d+\)/);
+        return true;
+      },
+    );
+    assert.equal(v.writes().length, 0);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+  });
+
+  test('an id in both lists is refused before any I/O', async () => {
+    const v = fakeVault({ 'CLAUDE.md': threeWithPersonal() });
+    await assert.rejects(() => run(v, { ids: ['source-type'], remove: ['source-type'] }), /named in both/);
+    assert.equal(v.calls.length, 0);
+  });
+
+  test('a malformed id in `remove` is refused before any I/O', async () => {
+    const v = fakeVault({ 'CLAUDE.md': threeWithPersonal() });
+    await assert.rejects(() => run(v, { ids: [], remove: ['../CLAUDE'] }), /malformed id/);
+    await assert.rejects(() => run(v, { ids: [], remove: 'source-type' }), /`remove` must be an array/);
+    assert.equal(v.calls.length, 0);
+  });
+
+  test('an unknown id in `remove` is reported, never guessed at; a RETIRED one is removable', async () => {
+    const retired = asLf(fs.readFileSync(path.join(RETIRED_DIR, 'bilingual.md'), 'utf8'));
+    const original = `${threeWithPersonal()}\n${retired}`;
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: [], remove: ['no-such-convention', 'bilingual'] });
+    assert.deepEqual(res.unknown, ['no-such-convention']);
+    assert.equal(res.satisfied, false);
+    assert.deepEqual(res.removed, ['bilingual']);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+    assert.equal(v.store.get('CLAUDE.md'), `${threeWithPersonal()}\n`);
+  });
+
+  test('nothing to remove → no write, no backup, and it says so', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: [], remove: ['claim-citations'] });
+    assert.equal(v.writes().length, 0);
+    assert.equal(res.written, false);
+    assert.deepEqual(res.removed, []);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.equal(res.verified, true);
+  });
+
+  test('a read-back that still holds the removed section → verified: false, with the id named', async () => {
+    const original = threeWithPersonal();
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      // GET 1 reads the file, GET 2 reads the backup back, GET 3 is the
+      // read-back of the file: serve it as if the write had not taken.
+      onGet: (p, n) => (p === 'CLAUDE.md' && n === 3 ? original : undefined),
+    });
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+    assert.equal(res.written, true);
+    assert.equal(res.verified, false);
+    assert.ok(res.problems.some((p) => /source-type is still detectable/.test(p)), JSON.stringify(res.problems));
+  });
+
+  test('a CRLF file loses exactly the section, and nothing else moves', async () => {
+    const original = threeWithPersonal().replace(/\n/g, '\r\n');
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const section = findConventionSection(original, headingOf('source-type'));
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+    assert.equal(v.store.get('CLAUDE.md'), original.slice(0, section.start) + original.slice(section.end));
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
   });
 });
 
