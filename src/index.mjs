@@ -40,7 +40,7 @@ import {
 import { resolveInsecurePort } from './helpers/click-to-open.mjs';
 import { strictReservedCasEnabled } from './helpers/reserved-path-write.mjs';
 import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta-scaffolds.mjs';
-import { listVaults, listVaultsDetail } from './tools/list-vaults.mjs';
+import { makeListVaultsHandler } from './tools/list-vaults.mjs';
 import { listFiles } from './tools/list-files.mjs';
 import { getFile } from './tools/get-file.mjs';
 import { search, searchArgsRefusal } from './tools/search.mjs';
@@ -1343,10 +1343,7 @@ const TOOL_HANDLERS = {
   // which vaults require a write precondition, and that count lives in other
   // workspaces' bindings, which only the file holds (Phase 4).
   // The arguments are checked FIRST: a refused call must not read that file either.
-  list_vaults: async (reg, args) => {
-    listVaultsDetail(args);
-    return listVaults(reg, sharedVaultConfig(), args);
-  },
+  list_vaults: makeListVaultsHandler(() => sharedVaultConfig()),
   list_files: (reg, args) => listFiles(reg, args),
   get_file: (reg, args) => getFile(reg, args),
   search: (reg, args) => search(reg, args),

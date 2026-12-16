@@ -170,7 +170,13 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
     // every panel test that reads the router goes red (RTK item 2.5). The
     // arguments must be EXACTLY { detail: 'full' }: the router refuses any
     // other key, so an extra one would break a real refresh.
-    if (e.tool === 'list_vaults' && JSON.stringify(e.args) !== '{"detail":"full"}') {
+    // Same predicate as the router's (every own key, symbols and
+    // non-enumerable ones included), not the JSON text, which drops some.
+    const lvArgs = e.args
+    const lvKeys = lvArgs !== null && typeof lvArgs === 'object' ? Reflect.ownKeys(lvArgs) : null
+    if (e.tool === 'list_vaults'
+      && !(lvKeys && lvKeys.length === 1 && lvKeys[0] === 'detail' && lvArgs.detail === 'full'
+        && Object.getPrototypeOf(lvArgs) === Object.prototype)) {
       throw new Error(`list_vaults called with ${JSON.stringify(e.args)}, not exactly {"detail":"full"} — the summary lacks what the panel reads, and the router refuses any other argument`)
     }
     // What this answer says is read now; when it lands is the hold's call.

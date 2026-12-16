@@ -22,9 +22,14 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   as `omitted.awaitingDeclarationReason`. Every other field is the same value in both views. Each
   answer says which view it is (`detail`), and the summary lists what it left out and how to get
   it (`omitted`). Anything but no argument, `{}`, or a plain object whose own `detail` is one of the
-  two values is refused — `{ detail: undefined }`, a `Map`, an object that inherits `detail` — and
-  refused first, before the config file is read or a vault pinged, so a misspelt request for more
-  never quietly returns less.
+  two values is refused — `null`, `{ detail: undefined }`, a `Map`, an object that inherits
+  `detail` — and refused first, before the config file is read or a vault pinged, so a misspelt
+  request for more never quietly returns less. The handler passes on the value it checked, not the
+  arguments object, so what was checked is what is served.
+- **Changed — an unknown argument is now refused; it used to be ignored.** `list_vaults` had no
+  argument and dropped whatever it was given. In the Claude Code transcripts of this machine, 2 of
+  398 calls carried one (`includeDisabled`, `vault`); such a call now gets an error naming the
+  argument and saying that `detail` is the only one.
 - **Why.** Every session pays for `list_vaults` at its first call. On the transcripts of this
   machine, its median answer had grown to 20 764 bytes over the 54 calls since 2026-11-16, and two
   thirds of it was read only by the vault panel and the diagnostic skills. Measured on this
@@ -42,15 +47,18 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   references, `docs/remote-vaults.md`, `docs/vault-identity-and-ports.md`, features 05 and 12). `discover-list-vaults` keeps the summary and says where the
   awaiting-declaration reason went. The server's own reader of the answer
   (`defaultVaultStatus`, which starts the default vault's conformance repair) is in both views.
-- **Tests.** `tests/list-vaults-detail.test.mjs` (19). The omitted lists are written out in the
-  test, not imported from the code, and the summary is compared, key order included, with a
-  projection the test computes itself, over every reachability status. A refused call is shown to
-  touch nothing (the registry is a recording proxy); every file each view reads is recorded, with
-  one positive control per skipped part. Seventeen mutations of `src/tools/list-vaults.mjs` and of
-  the handler, run on a private copy, all red. The panel's test wiring now refuses a `list_vaults`
+- **Tests.** `tests/list-vaults-detail.test.mjs` (24). The omitted lists, and the full answer's
+  keys in v0.129.0's order, are written out in the test, not imported from the code. Every way of
+  asking for the summary is compared, key order included, with a projection the test computes
+  itself, over every reachability status, online or not, with one stub vault that answers. The
+  handler (`makeListVaultsHandler`) is tested with a recording config reader and a recording proxy
+  registry: a refused call touches neither. Every file each view reads is recorded, through every
+  function of `fs` and `fs.promises`, with one positive control per skipped part and a PATH that
+  is the same on every machine. Twenty-nine mutations of `src/tools/list-vaults.mjs` and of the
+  handler's wiring, run on a private copy, all red. The panel's test wiring now refuses a `list_vaults`
   call whose arguments are not exactly `{ detail: "full" }`: removing them from either of the
-  panel's two reads turns 177 and 28 of its 227 tests red. Reviewed by Codex and Fable before
-  the push.
+  panel's two reads turns 177 and 28 of its 227 tests red. Reviewed by Codex and Fable, in two
+  rounds, before the push.
 
 ## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
 

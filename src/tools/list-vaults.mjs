@@ -233,10 +233,14 @@ export const AWAITING_DECLARATION_REASON = 'not reachable from this workspace (v
  * @returns {'summary' | 'full'}
  */
 export function listVaultsDetail(args) {
-  if (args === undefined || args === null) return 'summary';
+  // No argument at all (the dispatcher turns an absent `arguments` into {}).
+  // `null` is a value, not an absence, and is refused below like any non-object.
+  if (args === undefined) return 'summary';
   // A plain object only: a Map, a Date or an object that INHERITS `detail` would
   // otherwise read as {} and quietly get the summary (review of 616d02c).
-  const proto = typeof args === 'object' && !Array.isArray(args) ? Object.getPrototypeOf(args) : undefined;
+  const proto = args !== null && typeof args === 'object' && !Array.isArray(args)
+    ? Object.getPrototypeOf(args)
+    : undefined;
   if (proto !== Object.prototype && proto !== null) {
     throw new Error('list_vaults: arguments must be a plain object, e.g. {} or { "detail": "full" }');
   }
@@ -303,6 +307,21 @@ export function summarizeListVaults(full) {
   return out;
 }
 
+/**
+ * The MCP handler. The arguments are checked FIRST, once: a refused call reads
+ * neither the shared config nor the registry, and what was checked is what is
+ * passed on (`{ detail }`), so an argument object cannot answer differently on
+ * a second read (review rounds 1 and 2 of 616d02c).
+ *
+ * @param {() => object | null} readSharedConfig the config AS IT IS ON DISK
+ */
+export function makeListVaultsHandler(readSharedConfig) {
+  return async (registry, args) => {
+    const detail = listVaultsDetail(args);
+    return listVaults(registry, readSharedConfig(), { detail });
+  };
+}
+
 export async function listVaults(registry, sharedConfig = null, args = undefined) {
   const detail = listVaultsDetail(args);
   const full = detail === 'full';
@@ -351,7 +370,8 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
         type: v.type,
         baseUrl: v.baseUrl,
         path: v.path,
-        description: v.description,
+        // Full only: the summary leaves it out, so it does not even read it.
+        description: full ? v.description : undefined,
         isDefault: v.name === registry.defaultVault,
         online: ping.online,
         // WHY it is up or down, which `online` alone cannot say. The one that
@@ -802,7 +822,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // for CLOSED vaults too — which is exactly when they are most useful.
     // Refreshing the router's record is a separate explicit act; nothing here
     // has written anything. Always an array.
-    portDiagnostics: registry.portDiagnostics || [],
+    portDiagnostics: full ? registry.portDiagnostics || [] : undefined,
     // Lock state — null when the router is in normal multi-vault mode,
     // a vault name when the router is restricted to a single vault for
     // the current session. See `lock_vault` / `unlock_vaults` tools.

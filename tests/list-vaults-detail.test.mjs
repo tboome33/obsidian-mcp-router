@@ -7,14 +7,17 @@
 // never quietly returns less. And a fourth, the reason for the summary: it
 // does not do the work of the parts it leaves out.
 //
-// The omitted lists are written out HERE, not imported: a test that reads the
-// list from the code under test would follow any change to it (review of
-// 616d02c — adding defaultVaultStatus to the code's list passed every test).
+// The contract is written out HERE, not imported: a test that reads a list
+// from the code under test follows any change to it (review of 616d02c —
+// adding defaultVaultStatus to the code's list passed every test). The full
+// answer's keys are pinned too (measured equal to v0.129.0's, plus `detail`),
+// so a field that disappears from BOTH views is caught (review round 2).
 //
 // Vaults use a loopback port nothing listens on (connection refused, no
-// timeout wait), as tests/list-vaults.test.mjs does.
+// timeout wait), as tests/list-vaults.test.mjs does, plus one stub vault that
+// answers, so a healthy, online vault is in the answer too.
 
-import { test, describe } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -25,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import {
   listVaults,
   listVaultsDetail,
+  makeListVaultsHandler,
   summarizeListVaults,
   LIST_VAULTS_DETAILS,
   SUMMARY_OMITTED_FIELDS,
@@ -39,17 +43,43 @@ const REFUSED = 'http://127.0.0.1:1';
 // The contract, independently of the code.
 const OMITTED_TOP = ['conversionToolbox', 'viewAgent', 'vaultActivity', 'portDiagnostics', 'routerBuild', 'sessionHooks'];
 const OMITTED_PER_VAULT = ['description', 'readLink'];
-// Fields the server itself reads from the answer, which no summary may drop.
-const NEVER_OMITTED = ['defaultVault', 'defaultVaultStatus', 'vaults', 'disabled', 'configPath', 'workspaceBinding'];
+// The full answer's keys, in order, as v0.129.0 answered (plus `detail` first).
+const FULL_TOP_KEYS = [
+  'detail', 'defaultVault', 'defaultVaultStatus', 'defaultVaultSource', 'lockSource', 'autoEnrichModeSource',
+  'autoEnrichModeRefused', 'workspaceBinding', 'vaultReach', 'openVaults', 'obsoleteConfigKeys',
+  'workspaceBindingOnFile', 'bindingHint', 'workspaceRefusals', 'bindingImported', 'conversionToolbox',
+  'viewAgent', 'configPath', 'vaultActivity', 'vaults', 'disabled', 'portCollisions', 'portDiagnostics',
+  'lockedTo', 'autoEnrichMode', 'routerBuild', 'sessionHooks',
+];
+const FULL_VAULT_KEYS = [
+  'name', 'type', 'baseUrl', 'path', 'description', 'isDefault', 'online', 'identity', 'latencyMs', 'error',
+  'missingApiKey', 'writesRequireIfMatch', 'sharingReason', 'reachability', 'readLink',
+];
+// Every way of asking for the summary.
+const SUMMARY_SPELLINGS = [['no argument', undefined], ['{}', {}], ['null-prototype {}', Object.create(null)], ['{ detail: "summary" }', { detail: 'summary' }]];
 
 function vault(name, extra = {}) {
   return { name, type: 'remote', baseUrl: REFUSED, apiKey: 'k', timeoutMs: 500, ...extra };
 }
 
+// A vault that answers like an Obsidian Local REST API.
+let LIVE = REFUSED;
+let liveServer;
+before(async () => {
+  liveServer = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ status: 'OK', authenticated: true, service: 'Obsidian Local REST API', versions: { self: '4.0.0' } }));
+  });
+  await new Promise((resolve) => liveServer.listen(0, '127.0.0.1', resolve));
+  LIVE = `http://127.0.0.1:${liveServer.address().port}`;
+});
+after(() => new Promise((resolve) => liveServer.close(resolve)));
+
 function registryWithEverything(configPath = '/no-such-config-for-this-test') {
   return {
     vaults: [
       vault('work', { description: 'the work vault' }),
+      vault('live', { baseUrl: LIVE, description: 'answers' }),
       vault('notes', { type: 'local', path: os.tmpdir(), description: 'a local vault with a path' }),
       vault('ref'), vault('far'), vault('farther'),
     ],
@@ -58,7 +88,7 @@ function registryWithEverything(configPath = '/no-such-config-for-this-test') {
     configPath,
     vaultReach: 'declared',
     openVaults: [],
-    workspaceBinding: { vault: 'work', also: ['ref', 'notes'] },
+    workspaceBinding: { vault: 'work', also: ['ref', 'notes', 'live'] },
     defaultVault: 'work',
   };
 }
@@ -90,14 +120,54 @@ function expectedSummary(full) {
   return out;
 }
 
+function setEnv(t, values) {
+  const saved = {};
+  for (const [k, v] of Object.entries(values)) {
+    saved[k] = process.env[k];
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+}
+
+// Records the path argument of EVERY function of `fs` and `fs.promises`.
+function spyOnFiles(t) {
+  const seen = [];
+  // Code the HTTP client loads lazily on its first request (undici's wasm
+  // parser) is not data the answer reads: node_modules is left out.
+  // Both spellings of it: a node_modules that is a link is reached by its target.
+  const linked = path.resolve(HERE, '..', 'node_modules');
+  let real = linked;
+  try { real = fs.realpathSync(linked); } catch { /* absent: nothing to leave out */ }
+  const modules = [...new Set([linked, real])].map((p) => p + path.sep);
+  const record = (arg) => {
+    if (typeof arg === 'string' || arg instanceof URL || Buffer.isBuffer(arg)) {
+      const p = path.resolve(arg instanceof URL ? fileURLToPath(arg) : String(arg));
+      if (!modules.some((m) => p.startsWith(m))) seen.push(p);
+    }
+  };
+  for (const target of [fs, fs.promises]) {
+    for (const name of Object.keys(target)) {
+      const real = target[name];
+      if (typeof real !== 'function' || !/^[a-z]/.test(name)) continue;
+      t.mock.method(target, name, function spy(...args) {
+        record(args[0]);
+        return real.apply(this, args);
+      });
+      if (real.native) target[name].native = real.native;
+    }
+  }
+  return seen;
+}
+
 describe('the summary does not do the work of what it leaves out', () => {
-  // FIRST in the file: runningBuild() caches the build identity for the process,
-  // so only the first full answer reads package.json — run here before any other.
-  // Every file the two views touch, through the fs functions the helpers use.
-  // The summary may read the config file (disabled vaults, binding on file)
-  // and nothing else; the full answer reads more — that is the positive
-  // control that the spy sees the reads at all.
-  test('files: the summary reads the config file only; the full answer reads the rest', async (t) => {
+  // FIRST in the file: runningBuild() caches the build identity for the process
+  // (each test file runs in its own process), so only the first full answer
+  // reads package.json — run here before any other.
+  test('files: every summary spelling reads the config file only; the full answer reads the rest', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lv-detail-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const configPath = path.join(dir, 'config.json');
@@ -105,42 +175,45 @@ describe('the summary does not do the work of what it leaves out', () => {
     fs.writeFileSync(path.join(dir, 'vault-activity.json'), JSON.stringify({ work: { lastWriteAt: '2026-12-01T00:00:00.000Z' } }));
     const tokenFile = path.join(dir, 'agent-token');
     fs.writeFileSync(tokenFile, 'test-token');
-    const saved = { url: process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL, token: process.env.OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE };
-    process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = REFUSED;
-    process.env.OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE = tokenFile;
-    t.after(() => {
-      for (const [k, v] of [['OBSIDIAN_ROUTER_VIEW_AGENT_URL', saved.url], ['OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE', saved.token]]) {
-        if (v === undefined) delete process.env[k]; else process.env[k] = v;
-      }
+    // The toolbox probe looks yt-dlp up on PATH unless an override names it:
+    // a PATH of one known directory and no override make that lookup the same
+    // on every machine.
+    setEnv(t, {
+      OBSIDIAN_ROUTER_VIEW_AGENT_URL: REFUSED,
+      OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE: tokenFile,
+      YTDLP_PATH: undefined,
+      MARKITDOWN_PATH: undefined,
+      PATH: dir,
     });
 
-    const seen = [];
-    for (const name of ['readFileSync', 'existsSync', 'statSync', 'lstatSync', 'readdirSync', 'accessSync', 'openSync']) {
-      const real = fs[name];
-      t.mock.method(fs, name, function spy(...args) {
-        seen.push(path.resolve(String(args[0])));
-        return real.apply(this, args);
-      });
-    }
+    const seen = spyOnFiles(t);
     const resolvedConfig = path.resolve(configPath);
-
-    await listVaults(registryWithEverything(configPath));
-    const summaryReads = [...new Set(seen)];
+    const summaries = [];
+    for (const [label, args] of SUMMARY_SPELLINGS) {
+      seen.length = 0;
+      summaries.push(await listVaults(registryWithEverything(configPath), null, args));
+      const reads = [...new Set(seen)];
+      assert.deepEqual(reads.filter((p) => p !== resolvedConfig), [], `${label}: the summary read files it does not report`);
+      assert.ok(reads.includes(resolvedConfig), `${label}: the summary did not read the config (workspaceBindingOnFile comes from it)`);
+    }
     seen.length = 0;
-    await listVaults(registryWithEverything(configPath), null, { detail: 'full' });
+    const full = await listVaults(registryWithEverything(configPath), null, { detail: 'full' });
     const fullReads = [...new Set(seen)];
 
-    assert.deepEqual(summaryReads.filter((p) => p !== resolvedConfig), [], 'the summary read files it does not report');
+    for (const s of summaries) {
+      assert.equal(s.detail, 'summary');
+      assert.notEqual(s.workspaceBindingOnFile, null, 'the summary lost the binding on file');
+      assert.deepEqual(s.workspaceBindingOnFile, full.workspaceBindingOnFile);
+    }
     // Positive controls, one per skipped part.
     assert.ok(fullReads.includes(path.resolve(tokenFile)), 'control: the full answer reads the view agent token file');
     assert.ok(fullReads.some((p) => p.endsWith('vault-activity.json')), 'control: the full answer reads the activity sidecar');
     assert.ok(fullReads.some((p) => p.endsWith('package.json')), 'control: the full answer reads the build identity');
     assert.ok(fullReads.some((p) => p.includes('hook-heartbeats')), 'control: the full answer reads the hook heartbeats');
-    assert.ok(fullReads.some((p) => /yt-dlp/i.test(p)), 'control: the full answer probes the conversion toolbox');
-    assert.ok(fullReads.length > summaryReads.length + 3, `control: the full answer reads more (${fullReads.length} vs ${summaryReads.length})`);
+    assert.ok(fullReads.some((p) => p.startsWith(path.resolve(dir)) && /yt-dlp/i.test(p)), 'control: the full answer probes the conversion toolbox');
   });
 
-  test('network: the full answer asks the view agent /health, the summary does not', async (t) => {
+  test('network: the full answer asks the view agent /health, no summary spelling does', async (t) => {
     let hits = 0;
     const server = http.createServer((req, res) => {
       hits += 1;
@@ -149,26 +222,32 @@ describe('the summary does not do the work of what it leaves out', () => {
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise((resolve) => server.close(resolve)));
-    const saved = process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL;
-    process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = `http://127.0.0.1:${server.address().port}`;
-    t.after(() => {
-      if (saved === undefined) delete process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL;
-      else process.env.OBSIDIAN_ROUTER_VIEW_AGENT_URL = saved;
-    });
+    setEnv(t, { OBSIDIAN_ROUTER_VIEW_AGENT_URL: `http://127.0.0.1:${server.address().port}` });
     const registry = () => ({ vaults: [vault('r')], skipped: [], configPath: '/no-such-config-for-this-test' });
 
-    await listVaults(registry());
-    assert.equal(hits, 0, 'the summary probed the view agent');
+    for (const [label, args] of SUMMARY_SPELLINGS) {
+      await listVaults(registry(), null, args);
+      assert.equal(hits, 0, `${label}: the summary probed the view agent`);
+    }
     const full = await listVaults(registry(), null, { detail: 'full' });
     assert.ok(hits >= 1, 'the full answer did not probe the view agent — the control failed');
     assert.equal(full.viewAgent.configured, true);
   });
+
+  test('the summary does not even read a full-only property of a vault', async () => {
+    const reg = registryWithEverything();
+    let reads = 0;
+    Object.defineProperty(reg.vaults[0], 'description', { get() { reads += 1; return 'x'; }, enumerable: true });
+    await listVaults(reg);
+    assert.equal(reads, 0, 'the summary read description');
+    await listVaults(reg, null, { detail: 'full' });
+    assert.ok(reads > 0, 'control: the full answer reads description');
+  });
 });
 
 describe('listVaultsDetail — the only argument, validated before anything else', () => {
-  test('no argument or an empty object → "summary"', () => {
+  test('no argument or an empty plain object → "summary"', () => {
     assert.equal(listVaultsDetail(undefined), 'summary');
-    assert.equal(listVaultsDetail(null), 'summary');
     assert.equal(listVaultsDetail({}), 'summary');
     assert.equal(listVaultsDetail(Object.create(null)), 'summary');
   });
@@ -187,8 +266,10 @@ describe('listVaultsDetail — the only argument, validated before anything else
     assert.throws(() => listVaultsDetail({ detail: new String('full') }), /must be one of/);
     assert.throws(() => listVaultsDetail({ details: 'full' }), /unknown argument "details"/);
     assert.throws(() => listVaultsDetail({ detail: 'full', extra: 1 }), /unknown argument "extra"/);
+    assert.throws(() => listVaultsDetail({ detail: 'full', extra: undefined }), /unknown argument "extra"/);
     assert.throws(() => listVaultsDetail(Object.defineProperty({}, 'hidden', { value: 1 })), /unknown argument "hidden"/);
     assert.throws(() => listVaultsDetail({ [Symbol('x')]: 1 }), /unknown argument/);
+    assert.throws(() => listVaultsDetail(null), /arguments must be a plain object/);
     assert.throws(() => listVaultsDetail('full'), /arguments must be a plain object/);
     assert.throws(() => listVaultsDetail(['full']), /arguments must be a plain object/);
   });
@@ -213,23 +294,58 @@ describe('listVaultsDetail — the only argument, validated before anything else
     const registry = new Proxy(registryWithEverything(), {
       get(target, key, receiver) { touched.push(String(key)); return Reflect.get(target, key, receiver); },
     });
-    await assert.rejects(() => listVaults(registry, null, { detail: 'verbose' }), /must be one of/);
+    for (const bad of [{ detail: 'verbose' }, null]) {
+      await assert.rejects(() => listVaults(registry, null, bad), /must be/);
+    }
     assert.deepEqual(touched, [], 'the registry was read before the refusal (vaults, configPath…)');
     // Positive control: an accepted call does read it.
     await listVaults(registry, null, {});
     assert.ok(touched.includes('vaults'), 'the control failed: an accepted call never read the registry');
   });
+});
 
-  test('the MCP handler checks the arguments before it reads the shared config', () => {
-    // src/index.mjs's handler is not exported; its source is the thing to pin.
+describe('the MCP handler', () => {
+  const recording = () => {
+    const calls = [];
+    return { calls, read: () => { calls.push('config'); return null; } };
+  };
+
+  test('src/index.mjs builds list_vaults from makeListVaultsHandler', () => {
     const src = fs.readFileSync(path.join(HERE, '..', 'src', 'index.mjs'), 'utf8');
-    const start = src.indexOf('  list_vaults: ');
-    assert.ok(start > 0, 'the list_vaults handler was not found in src/index.mjs');
-    const body = src.slice(start, src.indexOf('\n  list_files:', start));
-    const check = body.indexOf('listVaultsDetail(args)');
-    const config = body.indexOf('sharedVaultConfig()');
-    assert.ok(check > 0 && config > 0, `handler shape changed:\n${body}`);
-    assert.ok(check < config, 'the handler reads the shared config before it checks the arguments');
+    assert.match(src, /\n {2}list_vaults: makeListVaultsHandler\(\(\) => sharedVaultConfig\(\)\),\n/);
+  });
+
+  test('a refused call reads neither the shared config nor the registry', async () => {
+    const cfg = recording();
+    const touched = [];
+    const registry = new Proxy(registryWithEverything(), {
+      get(target, key, receiver) { touched.push(String(key)); return Reflect.get(target, key, receiver); },
+    });
+    const handler = makeListVaultsHandler(cfg.read);
+    for (const bad of [{ detail: 'FULL' }, { details: 'full' }, { detail: 'full', vault: 'x' }, null, []]) {
+      await assert.rejects(() => handler(registry, bad), /list_vaults:/);
+    }
+    assert.deepEqual(cfg.calls, [], 'the shared config was read before a refusal');
+    assert.deepEqual(touched, []);
+  });
+
+  test('each spelling reaches listVaults as the view it asked for, the config read once', async () => {
+    for (const [label, args] of [...SUMMARY_SPELLINGS, ['{ detail: "full" }', { detail: 'full' }]]) {
+      const cfg = recording();
+      const answer = await makeListVaultsHandler(cfg.read)(registryWithEverything(), args);
+      const want = args?.detail === 'full' ? 'full' : 'summary';
+      assert.equal(answer.detail, want, `${label} → ${answer.detail}`);
+      assert.equal('viewAgent' in answer, want === 'full', `${label}: the answer is not the ${want} view`);
+      assert.deepEqual(cfg.calls, ['config'], `${label}: the shared config is read once`);
+    }
+  });
+
+  test('the arguments are read once: a getter cannot change the view after the check', async () => {
+    let reads = 0;
+    const args = { get detail() { reads += 1; return reads === 1 ? 'full' : 'summary'; } };
+    const answer = await makeListVaultsHandler(() => null)(registryWithEverything(), args);
+    assert.equal(answer.detail, 'full');
+    assert.equal(reads, 1);
   });
 });
 
@@ -237,23 +353,31 @@ describe('listVaults — summary by default, full on request', () => {
   test('the code declares the contract this file writes out', () => {
     assert.deepEqual([...SUMMARY_OMITTED_FIELDS], OMITTED_TOP);
     assert.deepEqual([...SUMMARY_OMITTED_VAULT_FIELDS], OMITTED_PER_VAULT);
-    for (const k of NEVER_OMITTED) assert.equal(OMITTED_TOP.includes(k), false, `${k} must stay in the summary`);
   });
 
-  test('the summary is exactly the full answer minus the declared fields, key order included', async () => {
+  test('the full answer keeps every field v0.129.0 gave, in the same order, with `detail` first', async () => {
+    const full = await listVaults(registryWithEverything(), null, { detail: 'full' });
+    assert.deepEqual(Object.keys(full), FULL_TOP_KEYS);
+    for (const v of full.vaults) assert.deepEqual(Object.keys(v), FULL_VAULT_KEYS, `${v.name}'s keys`);
+    const by = Object.fromEntries(full.vaults.map((v) => [v.name, v]));
+    assert.equal(by.work.description, 'the work vault');
+    assert.equal(by.notes.path, os.tmpdir(), 'the local vault carries its path, the field wiki-ingest reads');
+    for (const v of full.vaults) assert.equal(typeof v.readLink, 'object', `${v.name} has no readLink`);
+    assert.equal(by.live.online, true, 'the stub vault answers');
+    assert.equal(by.live.reachability.status, 'healthy');
+  });
+
+  test('every summary spelling is exactly the full answer minus the declared fields, key order included', async () => {
     const full = withoutLatency(await listVaults(registryWithEverything(), null, { detail: 'full' }));
-    const summary = withoutLatency(await listVaults(registryWithEverything()));
-
-    assert.equal(full.detail, 'full');
-    assert.equal('omitted' in full, false, 'the full answer omits nothing, so it has no `omitted`');
-    for (const k of OMITTED_TOP) assert.ok(k in full, `the full answer carries ${k}`);
-    for (const k of NEVER_OMITTED) assert.ok(k in summary, `the summary lost ${k}`);
-    // The local vault carries its path, the field wiki-ingest reads.
-    assert.equal(full.vaults.find((v) => v.name === 'notes').path, os.tmpdir());
-
-    const { omitted, ...rest } = summary;
-    assert.ok(omitted, 'the summary says what it left out');
-    assert.equal(JSON.stringify(rest), JSON.stringify(expectedSummary(full)));
+    for (const [label, args] of SUMMARY_SPELLINGS) {
+      const summary = withoutLatency(await listVaults(registryWithEverything(), null, args));
+      assert.equal(summary.detail, 'summary', label);
+      const { omitted, ...rest } = summary;
+      assert.ok(omitted, `${label}: the summary says what it left out`);
+      assert.equal(JSON.stringify(rest), JSON.stringify(expectedSummary(full)), label);
+      assert.deepEqual(Object.keys(rest), [...FULL_TOP_KEYS.filter((k) => !OMITTED_TOP.includes(k))], label);
+      assert.equal('reachability' in rest.vaults.find((v) => v.name === 'live'), false, 'a healthy vault keeps no diagnosis');
+    }
   });
 
   test('disabled: an awaiting-declaration entry loses only its shared sentence, said once in `omitted`', async () => {
@@ -285,13 +409,15 @@ describe('listVaults — summary by default, full on request', () => {
 describe('summarizeListVaults — the projection itself', () => {
   const statuses = Object.values(REACHABILITY);
   const reach = (status) => ({ status, diagnostics: [{ kind: status }], suggestedActions: [] });
+  // A vault can answer and still not be healthy (a drifted port it followed,
+  // a key refused, an identity unproven): those are online and keep their diagnosis.
   const fullAnswer = () => ({
     detail: 'full',
     defaultVault: 'v-healthy',
     defaultVaultStatus: { name: 'v-healthy', online: true },
     vaults: statuses.map((status) => ({
       name: `v-${status}`,
-      online: status === 'healthy',
+      online: !['unreachable', 'drifted-unreachable'].includes(status),
       path: `/vaults/${status}`,
       latencyMs: 3,
       error: status === 'healthy' ? undefined : 'ECONNREFUSED',
@@ -309,9 +435,11 @@ describe('summarizeListVaults — the projection itself', () => {
     conversionToolbox: {}, viewAgent: {}, vaultActivity: {}, portDiagnostics: [], routerBuild: {}, sessionHooks: {},
   });
 
-  test('every reachability status is covered, and only "healthy" is dropped', () => {
+  test('every reachability status is covered, and only "healthy" is dropped, online or not', () => {
     assert.ok(statuses.length >= 6, `REACHABILITY lists ${statuses.length} statuses`);
-    const s = summarizeListVaults(fullAnswer());
+    const input = fullAnswer();
+    assert.ok(input.vaults.filter((v) => v.online && v.reachability.status !== 'healthy').length >= 3, 'online unhealthy vaults are in the fixture');
+    const s = summarizeListVaults(input);
     for (const v of s.vaults) {
       const status = v.name.slice(2);
       if (status === 'healthy') assert.equal('reachability' in v, false);
