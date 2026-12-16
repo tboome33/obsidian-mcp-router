@@ -164,6 +164,13 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
   on('env.get', (_, e) => ({ value: state.env?.[e.name] }))
   on('mcp.call', async (_, e) => {
     calls.push(e)
+    // The panel reads fields only the FULL answer carries (vaultActivity,
+    // descriptions, routerBuild): a list_vaults call without detail: "full"
+    // gets the summary from a real router, so here it is refused outright and
+    // every panel test that reads the router goes red (RTK item 2.5).
+    if (e.tool === 'list_vaults' && e.args?.detail !== 'full') {
+      throw new Error('list_vaults called without detail: "full" — the summary view lacks what the panel reads')
+    }
     // What this answer says is read now; when it lands is the hold's call.
     const list = JSON.stringify(state.list)
     // The hold is list_vaults' alone: another call (Claude in Chrome's probe) leaves it.

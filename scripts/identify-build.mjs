@@ -2,7 +2,7 @@
 /**
  * identify-build.mjs — which commit is a running router copy?
  *
- * `list_vaults` reports `routerBuild.fingerprint`: a hash of the files that
+ * `list_vaults({ detail: "full" })` reports `routerBuild.fingerprint`: a hash of the files that
  * define the server's behaviour (see src/helpers/build-identity.mjs). This
  * script walks this repository's history, newest first, computes the same
  * fingerprint from each commit's tree (`git ls-tree`, nothing checked out), and

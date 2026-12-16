@@ -10,6 +10,41 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### `list_vaults` answers a summary by default (RTK borrowings, item 2.5)
+
+- **Changed — the default answer is a summary; `detail: "full"` returns the whole one.**
+  `list_vaults` takes one argument, `detail`: `"summary"` (the default) or `"full"`. The summary
+  is the full answer minus a declared list: the top-level `conversionToolbox`, `viewAgent`,
+  `vaultActivity`, `portDiagnostics`, `routerBuild` and `sessionHooks`; on each `vaults[]`
+  entry, `description` and `readLink`, and `reachability` when its status is `"healthy"` (an
+  unhealthy vault keeps it, since there it is the explanation). A `disabled[]` entry awaiting a
+  declaration loses its `reason`, a sentence that was identical for all of them; it is given once,
+  as `omitted.awaitingDeclarationReason`. Every other field is the same value in both views. Each
+  answer says which view it is (`detail`), and the summary lists what it left out and how to get
+  it (`omitted`). Anything other than `{}` or `{ detail }` with one of the two values is refused
+  before any vault is pinged, so a misspelt request for more never quietly returns less.
+- **Why.** Every session pays for `list_vaults` at its first call. On the transcripts of this
+  machine, its median answer had grown to 20 764 bytes over the 54 calls since 2026-11-16, and two
+  thirds of it was read only by the vault panel and the diagnostic skills. Measured on this
+  machine's own fleet (13 vaults answering, 33 in `disabled[]`), through the router itself: 9 708
+  bytes for the summary, 21 860 for the full answer (−55.6 %).
+- **The summary computes less, too.** It does not probe the view agent's `/health` (up to 2 s when
+  remote vaults are pinged), read the activity sidecar, probe the conversion toolbox, or read the
+  build and hook heartbeats.
+- **Who asks for the full answer.** The vault panel (both of its reads), `meta-status` (skill and
+  command: build, hooks, toolbox, read links), `meta-setup` (the toolbox). The texts that point an
+  agent at a full-only field now say `detail: "full"`: the `youtube_to_markdown` and
+  `build_open_link` descriptions, the `linkHint` of a remote vault without a view agent, the hot-cache
+  sentence written by `attach-remote`. `discover-list-vaults` keeps the summary and says where the
+  awaiting-declaration reason went. The server's own reader of the answer
+  (`defaultVaultStatus`, which starts the default vault's conformance repair) is in both views.
+- **Tests.** `tests/list-vaults-detail.test.mjs` (13): the summary equals the full answer minus the
+  declared fields; `omitted` names them; arguments are validated; the summary never asks the view
+  agent, with a positive control on the full answer. Seven mutations of `src/tools/list-vaults.mjs`,
+  each red where declared. The panel's test wiring now refuses a `list_vaults` call without
+  `detail: "full"`: removing it from either of the panel's two reads turns 177 and 28 of its 227
+  tests red.
+
 ## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
 
 ### Responses go out as compact JSON (phase 1 of the RTK borrowings)

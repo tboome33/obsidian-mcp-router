@@ -83,7 +83,8 @@ and the auto-updater will not run it either. That is a written decision: no impo
 Python install.
 
 **CHECK THE OPT-OUT FIRST.** If `OBSIDIAN_ROUTER_SKIP_MARKITDOWN=1` is set (`optedOut:
-true` in `list_vaults`' `conversionToolbox`), **skip this section entirely** — say
+true` in the `conversionToolbox` of `list_vaults({ "detail": "full" })` — the summary
+view leaves it out), **skip this section entirely** — say
 nothing about markitdown. That variable exists so the user stops being asked; asking
 anyway makes it a lie.
 
@@ -113,7 +114,7 @@ bundle the two questions.)*
 1. Restart Claude Desktop / Claude Code.
 2. Run `/mcp` to confirm `obsidian-router` is connected.
 3. Type `/obsidian-router:discover-list-vaults` — it should call `list_vaults` and return every vault with online status.
-4. That same response carries `conversionToolbox`. It measures the MACHINE, not the
+4. The discovery call returns the summary view, which does NOT carry `conversionToolbox`: call `list_vaults({ "detail": "full" })` to read it. It measures the MACHINE, not the
    answer the user gave: a "yes" can still read `available: false` (Python missing, or
    the install failed), and a "not now" can read `available: true` when markitdown is
    already on `PATH` from an earlier `pipx install`. Read it as a fact to report, never
