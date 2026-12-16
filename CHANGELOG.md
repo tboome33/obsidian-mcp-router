@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
+
 ### Responses go out as compact JSON (phase 1 of the RTK borrowings)
 
 - **Changed — no more indentation in tool responses.** Every JSON response the router sends was
