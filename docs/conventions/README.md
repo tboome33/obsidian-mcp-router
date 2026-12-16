@@ -18,6 +18,7 @@ Installer une convention, c'est donc ajouter sa section au fichier. La retirer, 
 | [`claim-citations`](claim-citations.md) | Une affirmation tirée d'une source longue indique les lignes de la source qui la justifient. |
 | [`default-vault-health-check`](default-vault-health-check.md) | Au début d'une session, Claude vérifie que le vault répond ; sinon il le dit, avec un lien pour l'ouvrir. |
 | [`description-frontmatter`](description-frontmatter.md) | Chaque page porte une phrase « description » qui dit ce qu'on y apprend. |
+| [`family-routing`](family-routing.md) | Pour un vault partagé en famille : chaque note va dans le dossier de la personne qu'elle concerne, et rien de sensible n'est écrit sans un oui. |
 | [`heading-hierarchy`](heading-hierarchy.md) | Chaque page a un seul grand titre, puis des sections et sous-sections dans l'ordre. |
 | [`languages`](languages.md) | Déclare les langues du vault ; la première est la langue principale des pages. |
 | [`log-discipline`](log-discipline.md) | Le journal reste un index d'une ligne par étape ; le détail va dans un fichier par session. |
@@ -26,7 +27,6 @@ Installer une convention, c'est donc ajouter sa section au fichier. La retirer, 
 | [`roadmap-discipline`](roadmap-discipline.md) | Les roadmaps du vault ont une forme fixe, et leurs cases sont cochées dès que le travail est livré. |
 | [`source-type`](source-type.md) | Chaque page dit d'où vient son contenu : cité d'une source, déduit d'elle, ou rédigé par Claude. |
 | [`temporal-validity`](temporal-validity.md) | Une page peut dire de quand à quand elle s'applique (un taux, une règle, un contrat). |
-| [`tribu-routing`](tribu-routing.md) | Pour un vault partagé en famille : les notes vont dans le dossier de la personne qui parle. |
 | [`wiki-query-first`](wiki-query-first.md) | Claude cherche dans le wiki avant de répondre à une question de fond. |
 
 ## Comment chaque fiche est construite

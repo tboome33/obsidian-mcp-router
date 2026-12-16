@@ -10,6 +10,13 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Changed — `family-routing` replaces `tribu-routing`, which is retired
+
+- **Why.** An independent review found three defects in `tribu-routing`: it called a member's folder a private space although every member can read the whole vault, it switched the session's saving mode to Hybrid on its own, and it told the agent to check its installation with `list_vaults`, which does not report it. Nobody used it.
+- **Retired, not deleted.** `skills/conventions/snippets/tribu-routing.md` moves to `skills/conventions/retired/`, the mechanism `bilingual` already uses: the panel and the installer no longer offer it, and `/obsidian-router:conventions remove tribu-routing` still takes it out of a vault that holds it. Its documentation page is gone.
+- **`family-routing`, written from scratch** for one vault shared by a family: a note is filed by the person it is ABOUT, not by the speaker; shared matters go to `wiki/Family/` only when they are meant for everyone; the usual sub-folders (`decisions/`, `facts/`, …) are kept under the chosen folder, so a note is never written twice. Health, money, identifiers and everything in `auto-enrichment`'s sensitivity filter are written only after the exact text, the folder and a reminder that the whole family can read it were shown and a yes was given; another member's sensitive matter needs that member's agreement. The saving mode is never changed, the vault lock is only offered, and the convention says plainly that nothing in it is private and nothing in it is checked by the router. New page `docs/conventions/family-routing.md`.
+- **`who-is-speaking` rewritten** for `family-routing`: it reads the vault's Members section, asks rather than guesses, no longer calls `set_auto_enrich_mode`, and offers `lock_vault` only on a yes. Its examples, the command, `README.md` and `docs/features/07` no longer carry real first names: they use invented ones.
+
 ### Changed — the panel's conventions are boxes with a description and a documentation page, and unticking one removes it
 
 Asked 2026-12-16: the Configuration tab listed each convention as a name followed by

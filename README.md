@@ -241,7 +241,7 @@ A small workflow on top of the router for an LLM-maintained, structured markdown
 | `/obsidian-router:build-search-index` | Build/refresh the local BM25 search index — a plugin-free search tier that works on every vault, idempotent | *"build the search index"* / *"construis l'index de recherche"* |
 | `/obsidian-router:wiki-boundary` | Rank heavily-linked-but-thin "frontier" pages — the ones worth writing next | *"what should I write next"* / *"pages frontière du wiki"* |
 | `/obsidian-router:wiki-refresh-digests` | Regenerate the per-page digest sidecars (concepts/claims/keywords) used by `wiki-lint --deep` and the graph | *"refresh the digests"*, *"rebuild page digests"* / *"rafraîchis les digests"*, *"régénère les digests de page"* |
-| `/obsidian-router:who-is-speaking` | Identify the current family member in a shared vault and lock routing per-member | *"who is speaking"*, *"it's Karine"* / *"qui parle"*, *"c'est Karine"* |
+| `/obsidian-router:who-is-speaking` | Identify which member of a shared family vault is speaking, so `family-routing` files each note in the right folder | *"who is speaking"*, *"it's Camille"* / *"qui parle"*, *"c'est Camille"* |
 
 Plus one Obsidian-specific reference skill (no slash command — knowledge surfaced when other skills run): `obsidian-markdown` (Obsidian Flavored Markdown reference for wikilinks, embeds, callouts, properties, etc.). Note that `obsidian-bases` is BOTH a reference skill AND has its own slash command above — other skills consult it when they need to generate `.base` files, and you can also invoke it directly.
 
@@ -1606,7 +1606,7 @@ Un petit workflow par-dessus le router pour une base de connaissances en markdow
 | `/obsidian-router:build-search-index` | Construit/rafraîchit l'index BM25 local — recherche sans plugin, sur tous les vaults, idempotent | *"construis l'index de recherche"* / *"build the search index"* |
 | `/obsidian-router:wiki-boundary` | Classe les pages « frontière » — très liées mais presque vides, celles qui valent d'être écrites | *"qu'est-ce que je devrais écrire ensuite"* / *"frontier pages"* |
 | `/obsidian-router:wiki-refresh-digests` | Régénère les digests sidecar par page (concepts/claims/keywords) utilisés par `wiki-lint --deep` et le graphe | *"rafraîchis les digests"*, *"régénère les digests de page"* / *"refresh the digests"*, *"rebuild page digests"* |
-| `/obsidian-router:who-is-speaking` | Identifie le membre de la famille courant dans un vault partagé et lock le routing par membre | *"qui parle"*, *"c'est Karine"* / *"who is speaking"*, *"it's Karine"* |
+| `/obsidian-router:who-is-speaking` | Identifie qui parle dans un vault familial partagé, pour que `family-routing` range chaque note dans le bon dossier | *"qui parle"*, *"c'est Camille"* / *"who is speaking"*, *"it's Camille"* |
 
 Plus un skill de référence Obsidian (sans slash command — surfacé quand d'autres skills tournent) : `obsidian-markdown` (référence du Obsidian Flavored Markdown : wikilinks, embeds, callouts, properties, etc.). Note : `obsidian-bases` est À LA FOIS un skill de référence ET a sa propre slash command (la ligne au-dessus) — d'autres skills le consultent quand ils ont besoin de générer des fichiers `.base`, et tu peux aussi l'invoquer directement.
 
