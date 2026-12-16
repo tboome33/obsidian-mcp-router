@@ -2100,16 +2100,49 @@ test('a router never connected still reads "router injoignable", never as a refu
 
 // A session whose router failed at its start: every router call rejects as not
 // connected until `state.up`. `redial` is what the app's reconnect tool does:
-// 'ok' answers, 'missing' is a host without the tool (the terminal).
-function wireDown(on: On, state: { up: boolean; redial: 'ok' | 'missing'; upOnRedial?: boolean }) {
+// 'ok' answers, 'missing' is a host without the tool (an older app), 'error'
+// is the app's own refusal, 'refused' Claude Code's permissions. `fails`, once
+// the router is up, is the error its reads answer with.
+function wireDown(
+  on: On,
+  state: {
+    up: boolean
+    // 'hang': the app never answers the reconnect call.
+    redial: 'ok' | 'missing' | 'error' | 'refused' | 'hang'
+    upOnRedial?: boolean
+    // Reads of the router never answer: a server being dialed holds the call.
+    // 'once': the next read only.
+    hangs?: boolean | 'once'
+    fails?: string
+    // The plugin's own server rejects every call with these words (a transport error).
+    breaks?: string
+    // The router answers under the name declared by hand only.
+    byHand?: boolean
+  },
+) {
   const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   mock.env(on, {})
   const clock = mock.clock(on)
   on('mcp.call', (_, e) => {
     calls.push(e)
+    if (state.breaks && e.server === 'plugin:obsidian-router:router') {
+      return { deny: state.breaks }
+    }
+    if (state.byHand && e.server === 'plugin:obsidian-router:router') {
+      return notConnected(e.server, e.tool)
+    }
     if (e.server === 'ccd_connectors') {
       if (state.redial === 'missing') {
         return notConnected(e.server, e.tool)
+      }
+      if (state.redial === 'hang') {
+        return new Promise<never>(() => undefined)
+      }
+      if (state.redial === 'error') {
+        return { value: { content: [{ type: 'text', text: 'Server is disabled for this session.' }], isError: true } }
+      }
+      if (state.redial === 'refused') {
+        return { value: { content: [{ type: 'text', text: refusal(e.server, e.tool) }], isError: true } }
       }
       if (state.upOnRedial) {
         state.up = true
@@ -2117,8 +2150,21 @@ function wireDown(on: On, state: { up: boolean; redial: 'ok' | 'missing'; upOnRe
 
       return { value: { content: [{ type: 'text', text: 'Reconnect queued.' }], isError: false } }
     }
+    if (state.hangs && e.server === 'plugin:obsidian-router:router') {
+      if (state.hangs === 'once') {
+        state.hangs = false
+      }
+
+      return new Promise<never>(() => undefined)
+    }
     if (!state.up) {
       return notConnected(e.server, e.tool)
+    }
+    if (state.fails && e.server !== 'plugin:obsidian-router:router') {
+      return notConnected(e.server, e.tool)
+    }
+    if (state.fails) {
+      return { value: { content: [{ type: 'text', text: state.fails }], isError: true } }
     }
 
     return { value: { content: [{ type: 'text', text: JSON.stringify(LIST) }], isError: false } }
@@ -2130,6 +2176,8 @@ function wireDown(on: On, state: { up: boolean; redial: 'ok' | 'missing'; upOnRe
 
   return { calls, clock }
 }
+
+const reads = (calls: { tool: string }[]) => calls.filter(c => c.tool === 'list_vaults').length
 
 const redials = (calls: { server: string; tool: string }[]) => calls.filter(c => c.server === 'ccd_connectors')
 
@@ -2199,6 +2247,260 @@ test('a redial that brings nothing back says so once its reads are spent, and a 
   }
   expect(await eventually(() => ui.find({ type: 'Text', text: /il ne répond toujours pas/ }))).toBeTruthy()
   expect(redials(calls).length).toBe(1)
+  // The periodic read finds the server still not connected: it reads, never
+  // redials, and leaves what the redial said rather than the engine's words.
+  const before = reads(calls)
+  await clock.advance(120_000)
+  expect(await eventually(async () => reads(calls) > before || undefined)).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /no connected MCP tool/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  // The redial is over: a new press, on what the pane now shows, dials again.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('↻ that the app refuses says the app\'s reason; that Claude Code refuses, the rule to allow', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'error' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(
+    await eventually(() =>
+      ui.find({ type: 'Text', text: /\(Server is disabled for this session\.\) : tape \/mcp, puis Reconnect sur plugin:obsidian-router:router/ }),
+    ),
+  ).toBeTruthy()
+  const before = reads(calls)
+  await clock.advance(2_000)
+  expect(reads(calls)).toBe(before)
+  state.redial = 'refused'
+  await ui.press({ key: 'refresh' })
+  expect(
+    await eventually(() =>
+      ui.find({ type: 'Text', text: /a bloqué \(mode auto\) la demande de relance.*mcp__ccd_connectors__reconnect_session_connector/s }),
+    ),
+  ).toBeTruthy()
+  expect(redials(calls).length).toBe(2)
+  await ui.unmount()
+})
+
+test('a redial that brings the server back to a router that fails shows that failure, and reads no further', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok', upOnRedial: true, fails: 'config illisible' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await clock.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /config illisible/ }))).toBeTruthy()
+  // A redial still under way would say so again before each of its waits, and
+  // "still does not answer" at the end: neither, the failure stays. (Reads are
+  // not counted here: the start's own tries read meanwhile.)
+  for (const waitMs of [4_000, 8_000, 16_000, 30_000]) {
+    await clock.advance(waitMs)
+    expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  }
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /config illisible/ })).toBeTruthy()
+  expect(redials(calls).length).toBe(1)
+  // The router stops again: the engine's words, not the ended redial's.
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('↻ never redials for a router declared by hand that stopped', async ($, on) => {
+  // The panel reads a router declared by hand; it stops. Dialing the plugin's
+  // own server would not bring it back.
+  const state: Parameters<typeof wireDown>[1] = { up: true, redial: 'ok', byHand: true }
+  const { calls } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  state.up = false
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  // Round trips enough for a redial to have been asked, had one been.
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('↻ on a plugin server that fails otherwise than "not connected" shows that failure and never redials', async ($, on) => {
+  // The second name, declared nowhere, only says it is not connected: that is
+  // not the failure to show, nor one a redial answers.
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok', breaks: 'socket hang up' }
+  const { calls } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /socket hang up/ }))).toBeTruthy()
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+// The start's own tries read every 3 s: spent first, so that what a test
+// then sees is the redial's doing.
+async function spendStartupTries(clock: ReturnType<typeof mock.clock>) {
+  for (let i = 0; i < 12; i += 1) {
+    await clock.advance(3_000)
+  }
+}
+
+test('a redial whose read gets no answer in time goes on: the server is being dialed, not back', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // The app dials: the read made 2 s later is held, and given up after 15 s.
+  state.hangs = true
+  await clock.advance(2_000)
+  await clock.advance(15_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // The server is up for the next read, 4 s later.
+  state.hangs = false
+  state.up = true
+  await clock.advance(4_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a read given up on while a redial waits leaves the redial its say', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await clock.advance(2_000)
+  await clock.advance(4_000)
+  await clock.advance(8_000)
+  // The redial is in its 16 s wait. A second press: its read is held, and
+  // given up after 15 s, before that wait ends.
+  state.hangs = 'once'
+  await ui.press({ key: 'refresh' })
+  await clock.advance(15_000)
+  await eventually(async () => undefined)
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /délai dépassé/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('an app that never answers the redial is given up on: the pane says so, and ↻ is free again', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'hang' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 1 || undefined)).toBeTruthy()
+  await clock.advance(15_000)
+  expect(
+    await eventually(() => ui.find({ type: 'Text', text: /\(l'app n'a pas répondu à la demande\) : tape \/mcp/ })),
+  ).toBeTruthy()
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('what a redial said is gone once the router has answered, or failed otherwise', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'error' }
+  const { clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ }))).toBeTruthy()
+  // The router answers at a periodic read, then stops again: the engine's
+  // words, not the note of a redial long over.
+  state.up = true
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ })).toBeFalsy()
+  // The same after a failure of another kind: a new note, the router comes
+  // back failing, then stops.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ }))).toBeTruthy()
+  state.up = true
+  state.fails = 'config illisible'
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /config illisible/ }))).toBeTruthy()
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a press whose read a newer one overtook redials on nothing: the failure on record is not its own', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The press's read is held; the start's next try, 3 s later, fails as not
+  // connected and is the newest; the press's read is given up at 15 s.
+  state.hangs = 'once'
+  await ui.press({ key: 'refresh' })
+  await clock.advance(3_000)
+  await clock.advance(15_000)
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('a redial writes nothing into a session started meanwhile', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // A new session, its router down too, and no press in it: its own read
+  // shows the engine's words, and the old redial's waits end on nothing.
+  await begin($)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  for (const waitMs of [2_000, 4_000, 8_000, 16_000, 30_000]) {
+    await clock.advance(waitMs)
+    expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  }
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a session that starts during a redial is left alone by it, and its own ↻ can redial', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await begin($)
+  // The new session's press is not held by the redial of the one before.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  // The router comes up: the pane fills, and nothing of the old redial is left.
+  state.up = true
+  await clock.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  await clock.advance(4_000)
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(2)
   await ui.unmount()
 })
 
