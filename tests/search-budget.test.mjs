@@ -1306,20 +1306,25 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     assert.equal(wireTextOf(A), wireTextOf(B), 'uncapped: sent alike');
     const forward = registryOf([await rawVault('v', `[${first},${second},${last}]`)]);
     const backward = registryOf([await rawVault('v', `[${second},${first},${last}]`)]);
-    const seen = [];
     // No offset on the first call: the cut itself must order with the cap,
     // and the next calls, which give an offset, must order the same way.
-    let args = { vault: 'v', query: 'q', maxResponseChars: 4000, maxMatchesPerFile: 1 };
-    for (let page = 0; page < 6; page += 1) {
-      const r = await search(page === 0 ? forward : backward, args);
-      if (r.budget) assert.equal(wireTextOf(r).length, r.budget.responseChars, `page ${page}`);
-      seen.push(...JSON.parse(wireTextOf(r)).matches.map((f) => JSON.stringify(f)));
-      if (!r.truncated) break;
-      args = { ...r.truncated.continueWith, query: 'q' };
+    // Every polarity, the unchanged vault included: with forward-then-backward
+    // alone, an offset call that ordered without the cap passed, the vault's
+    // order happening to be the capped one (Fable, control review 10).
+    for (const [label, firstReg, nextReg] of [['forward then backward', forward, backward], ['backward then forward', backward, forward], ['forward', forward, forward], ['backward', backward, backward]]) {
+      const seen = [];
+      let args = { vault: 'v', query: 'q', maxResponseChars: 4000, maxMatchesPerFile: 1 };
+      for (let page = 0; page < 6; page += 1) {
+        const r = await search(page === 0 ? firstReg : nextReg, args);
+        if (r.budget) assert.equal(wireTextOf(r).length, r.budget.responseChars, `${label}, page ${page}`);
+        seen.push(...JSON.parse(wireTextOf(r)).matches.map((f) => JSON.stringify(f)));
+        if (!r.truncated) break;
+        args = { ...r.truncated.continueWith, query: 'q' };
+      }
+      assert.equal(seen.length, 3, `${label}: three pages of one file`);
+      assert.equal(new Set(seen).size, 3, `${label}: each wire form once`);
+      assert.equal(seen.filter((t) => t.includes('"matchesOmitted":1')).length, 2, `${label}: positive control, both twins were capped`);
     }
-    assert.equal(seen.length, 3, 'three pages of one file');
-    assert.equal(new Set(seen).size, 3, 'each wire form once');
-    assert.equal(seen.filter((t) => t.includes('"matchesOmitted":1')).length, 2, 'positive control: both twins were capped');
   });
 
   test('ties are told apart as SENT, not as written: an entry whose keys the vault reorders between two pages keeps its place (control review 9)', async () => {
@@ -1348,6 +1353,22 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const p1 = await search(second, { ...p0.truncated.continueWith, query: 'q' });
     assert.deepEqual([...sent(p0), ...sent(p1)].sort(), ['1/2', '2/1'], 'each wire form once');
     assert.equal(p1.truncated, undefined, 'the second page ends the vault');
+    // Fable, control review 10: the BYTES sent were the tie-break, and a moved
+    // key that changes them (here `memo` written first) did the same again.
+    // The tie-break is the value sent, whatever order its keys are in.
+    const A3 = { memo, filename: 'x', ab: 1, [alias]: 2, [numeric]: 0 };
+    assert.notEqual(wireTextOf(A), wireTextOf(A3), 'positive control: A3 is sent with other bytes than A');
+    assert.deepEqual(JSON.parse(wireTextOf(A)), JSON.parse(wireTextOf(A3)), 'positive control: and as the same value');
+    const formOf = (f) => { const v = JSON.parse(wireTextOf(f)); return `${v.ab}/${v['ab~2']}`; };
+    for (const mmpf of [0, 1, 5]) {
+      assert.deepEqual(pagingOrder([A, B], mmpf).map(formOf), pagingOrder([A3, B], mmpf).map(formOf), `one order of values, cap ${mmpf}`);
+      assert.deepEqual(pagingOrder([A, B], mmpf).map(formOf), pagingOrder([B, A3], mmpf).map(formOf), `one order of values, cap ${mmpf}`);
+    }
+    for (const body of [[A3, B], [B, A3]]) {
+      const third = registryOf([await rawVault('v', JSON.stringify(body))]);
+      const next = await search(third, { ...p0.truncated.continueWith, query: 'q' });
+      assert.deepEqual([...sent(p0), ...sent(next)].sort(), ['1/2', '2/1'], 'each wire form once, keys moved');
+    }
   });
 
   test('pagingOrder on a value too deep for its texts refuses with the code, never an uncoded RangeError (control review 7)', () => {
@@ -1492,12 +1513,14 @@ describe('search tool — Codex review 2, each finding reproduced', () => {
     const deepAnswer = `[${rawFile('top.md', 5)},${rawFile('t.md', 2, `,"deep":${nestedJson(pastLimit)}`)}]`;
     const p = await fakeVault('p', [file('p1.md', 2)], { links: false });
     const a = await rawVault('a', deepAnswer);
-    const down = await closedVault('c');
     const twinDeep = await rawVault('d', deepAnswer);
     const twinHealthy = await fakeVault('d', [file('d1.md', 2)], { links: false });
     // A vault whose own answer holds a `code`: it stays inside what the vault
     // answered, never on the entry (Codex, control review 9).
     const coded = await rawVault('n', '{"error":"upstream","code":"E_UPSTREAM"}');
+    // The vault down is made LAST: its port is free again, and a server
+    // started after it in this test could be given that port and answer for it.
+    const down = await closedVault('c');
     const runs = [
       { vaults: [p, a, down, coded], binding: { vault: 'p', also: ['a', 'c', 'n'] }, selectors: ['@bound', '*'] },
       { vaults: [p, twinDeep, twinHealthy, down], binding: null, selectors: ['*'] },

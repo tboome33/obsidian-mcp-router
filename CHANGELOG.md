@@ -216,6 +216,23 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   `score` or `filename` getter that throws, and two results holding a BigInt.
   Roland decided on 2026-12-05 that the control review after this one is the last, whatever
   its verdict.
+  That tenth and last control review, by Fable, confirmed four findings, one blocking — in the
+  ninth review's repair. The text a result is sent as was compared as BYTES, and a key the
+  vault moves changes them without changing the value (`memo` written first): the same file
+  sent twice, with a more likely trigger than the one just closed. Ties are now told apart on
+  the VALUE sent — the capped, sanitised result as a canonical text, keys sorted — and its
+  bytes only settle two results sent as one value. The reviewer had probed that order on a
+  private copy; on this tree his own generators measured 0 change of order over 37 775
+  rewrites that keep the values and over the reshuffles of 12 000 lists (3 000 seeds), and through
+  the tool 0 file out of place over 1 000 runs, 3 759 pages and 16 916 files, the vault
+  reordering files, rewriting keys, or both between calls. This last repair was NOT reviewed
+  in turn: the loop stops here by decision. Its second finding was a test: the capped twins
+  were paged forward then backward only, where an offset call that ordered without the cap
+  passed by luck; the test now runs the four polarities. Two findings are stated, without a
+  change: on a last page that fits whole and is sent without the cap, two results the capped
+  order leaves equal can differ below the cap (33 such pages in those 1 000 runs; each is the
+  page a vault that never reordered would have sent); and a call with an offset orders its
+  answer twice, so the value sent is computed at most twice per result, for tied results only.
   Figures in test comments were measured on this tree, by this work or by the reviewer named
   beside a figure that is his.
   The bench now holds 186 mutations, every file restored and checked by hash: the eighth
@@ -266,10 +283,10 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
   26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
   levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
-  see the next item. Ties are compared on each result's canonical text, then on the text it is
-  sent as, capped and sanitised — so two results the client receives differently are never
+  see the next item. Ties are compared on each result's canonical text, then on the value it is
+  sent as, capped and sanitised, keys sorted — so two results the client receives differently are never
   left in the vault's order, and two it receives alike never trade places because the vault
-  wrote their keys in another order (Codex and Fable, phase-1 control reviews 5, 6, 7 and 9). Tests pin each case, through the tool where it is reachable.
+  wrote their keys in another order (Codex and Fable, phase-1 control reviews 5, 6, 7, 9 and 10). Tests pin each case, through the tool where it is reachable.
 - **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
   page serialises it, and a page nested deeper than the stack allows failed and counted as
   infinitely large: its note said "This response is Infinity characters, OVER the budget" while

@@ -28,7 +28,7 @@
  * sliced), and any entry that is not a list of matches (a vault's error).
  */
 import { cmp } from './total-order.mjs';
-import { wireTextOf } from './sanitize.mjs';
+import { sanitizeResponse, NO_TRUNCATION } from './sanitize.mjs';
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 40_000;
 export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
@@ -46,9 +46,10 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * their canonical text — object keys sorted, arrays kept in order (review 7:
  * two `same` entries swapped between calls showed `A` twice; review 8: the
  * same values with their keys written in another order did too) — and, when
- * that is equal, by the text the entry is SENT as: capped to its first
- * `maxMatchesPerFile` positions, sanitised, written — the bytes the client
- * receives for it. Two entries with one canonical text can still differ on
+ * that is equal, by the VALUE the entry is sent as: capped to its first
+ * `maxMatchesPerFile` positions, sanitised, then written as a canonical text
+ * (keys sorted) — what the client receives for it, whatever order its keys
+ * are written in. Two entries with one canonical text can still differ on
  * the wire, because the sanitiser and the cap on positions both read the keys
  * in the order written: `ab` and `a\u0000b` are one key once sanitised, and
  * which becomes `ab~2` depends on that order (Codex, phase-1 control review
@@ -59,11 +60,16 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * twins; then the JSON text as the vault wrote it (review 7), which told
  * apart too much: a vault that wrote one entry's keys in another order on
  * the next call, without changing a byte of what is sent for it, moved it
- * past its twin, and one file was sent twice (Codex, control review 9). The
- * text as sent is the one that cannot be wrong either way: two entries it
- * tells apart differ for the client, and two it leaves equal — which keep
- * the vault's order — are the same bytes for the client, so which one a page
- * holds makes no difference. It depends on `maxMatchesPerFile`, so the order
+ * past its twin, and one file was sent twice (Codex, control review 9); then
+ * the BYTES sent, which a moved key changes too (`memo` written first: same
+ * value, other bytes, same defect — Fable, control review 10). The value
+ * sent cannot be wrong either way: two entries it tells apart differ for the
+ * client, and two it leaves equal — which keep the vault's order — are the
+ * same JSON value for the client on a capped page, so which one a page holds
+ * makes no difference. (On a last page that fits whole and is sent without
+ * the cap, two such entries can still differ below the cap; the page is then
+ * the one a vault that never reordered would have sent — review 10, no harm
+ * found.) It depends on `maxMatchesPerFile`, so the order
  * is one order for one value of it, which `continueWith` repeats. Each text
  * is computed once per entry, and only for ties.
  *
@@ -104,17 +110,24 @@ export function pagingOrder(matches, maxMatchesPerFile = 0) {
   // direct caller's — a vault answer was checked first) the stack overflows,
   // and that is the same refusal as a value too deep to order. Anything else
   // they cannot write (a BigInt, a getter that throws) is one fixed text.
+  // The value sent decides; its bytes come last and only settle two entries
+  // sent as one value with their keys in two orders — swapping those two
+  // shows the client nothing.
   const sentOf = (i) => {
     rawOf(i);
     if (texts[i].sent === undefined) {
-      try { texts[i].sent = wireTextOf(capPositions(matches[i], maxMatchesPerFile).file) ?? '~'; } catch (e) {
+      try {
+        const sent = sanitizeResponse(capPositions(matches[i], maxMatchesPerFile).file, { maxLen: NO_TRUNCATION });
+        texts[i].sent = { value: canonicalText(sent), bytes: (typeof sent === 'string' ? sent : JSON.stringify(sent)) ?? '~' };
+      } catch (e) {
         if (e instanceof RangeError) throw unmeasurableError('a search result is nested too deep to be ordered for paging');
-        texts[i].sent = '~unwritable';
+        if (e && e.code === UNMEASURABLE) throw e;
+        texts[i].sent = { value: '~unwritable', bytes: '~unwritable' };
       }
     }
     return texts[i].sent;
   };
-  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a), sentOf(b));
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b)) || cmp(sentOf(a).value, sentOf(b).value) || cmp(sentOf(a).bytes, sentOf(b).bytes);
   const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
