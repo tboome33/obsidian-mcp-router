@@ -172,6 +172,9 @@ export function classifyError(err) {
   // search's size-budget arguments (helpers/search-budget.mjs): a malformed
   // number, or a page offset on a multi-vault call.
   if (code === 'ERR_SEARCH_BAD_ARGUMENT') return { errorCategory: 'validation', isRetryable: false };
+  // An answer this router cannot measure or order (phase-1 control review): the
+  // same call fails the same way, so not retryable; the caller narrows it.
+  if (code === 'ERR_SEARCH_UNMEASURABLE') return { errorCategory: 'validation', isRetryable: false };
   // set_search_scope_mode: loosening is the user's click in the vault panel.
   if (code === 'ERR_SEARCH_SCOPE_LOOSEN_NEEDS_PANEL') return { errorCategory: 'permission', isRetryable: false };
   // confirm_workspace_binding({ clear: true }) would lift a "never" search scope.

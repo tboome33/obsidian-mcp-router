@@ -1296,6 +1296,72 @@ function background($: EngineInterface) {
   void refresh($).catch(() => undefined)
 }
 
+// The engine's words for a server the session does not run (see REFUSED above
+// for its other error). At a session's start this is a router still starting;
+// later, one whose start failed: the engine then leaves it alone for 15 minutes,
+// and no read of the panel's can bring it back.
+const NOT_CONNECTED = /no connected MCP tool/
+// The desktop app's own server for a session's connectors, and its tool that
+// dials a failed one again: what /mcp's Reconnect button does. `$.mcp.connect`
+// cannot: it answers a failed server as it stands and never dials it.
+const CONNECTORS = 'ccd_connectors'
+const REDIAL_TOOL = 'reconnect_session_connector'
+// How long after a redial each new read waits: a router is ready within a
+// second or two, and the app may hold the dial until a running turn ends.
+const REDIAL_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
+// A redial is under way: a second press starts no other.
+let isRedialing = false
+
+// The person's own press on ↻. A read first; when it finds the router's server
+// not connected, the app is asked to dial it again, and the read is tried
+// again until it answers. Never from the ticker or the startup tries: only a
+// press redials. (22:12 on 2026-12-15: three sessions started with the VPN
+// down, the router's start timed out in each, and ↻ kept reading a server
+// that was no longer there.)
+async function refreshOrRedial($: EngineInterface) {
+  const start = generation
+  if (await refresh($)) {
+    return
+  }
+  const said = await read($, error)
+  if (!said || isRedialing || !NOT_CONNECTED.test(said)) {
+    return
+  }
+  isRedialing = true
+  try {
+    // The plugin's own server only: one declared by hand is the person's.
+    const asked = await $.mcp.call(CONNECTORS, REDIAL_TOOL, { server: SERVERS[0]! }).then(
+      result => (result.isError ? result.content.map(block => block.text ?? '').join(' ') || REDIAL_TOOL : null),
+      err => (err instanceof Error ? err.message : String(err)),
+    )
+    if (start !== generation) {
+      return
+    }
+    if (asked !== null) {
+      // No such tool here (the terminal, an older app), or the call refused.
+      await update($, error, () => t('error.redialUnavailable', { error: said, server: SERVERS[0]! }))
+
+      return
+    }
+    for (const waitMs of REDIAL_WAITS_MS) {
+      await update($, error, () => t('error.redialing'))
+      await $.clock.sleep(waitMs)
+      if (start !== generation) {
+        return
+      }
+      // The router is looked up afresh, the engine asked for its name again.
+      server = null
+      connectTries = 0
+      if (await refresh($)) {
+        return
+      }
+    }
+    await update($, error, () => t('error.redialFailed', { server: SERVERS[0]! }))
+  } finally {
+    isRedialing = false
+  }
+}
+
 // The digest, and the ask that the router also refuse when a hand edit added
 // another spelling of this workspace since the entry was read: the digest
 // does not cover those, and the write would collapse them all.
@@ -3285,7 +3351,7 @@ export const register: Register = on => {
               }
             />
           )}
-          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => background($)} />
+          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => void refreshOrRedial($).catch(() => undefined)} />
         </Box>
       </Box>
     )

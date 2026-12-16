@@ -432,8 +432,10 @@ describe('sanitizeResponse — KEYS are sanitized like values', () => {
     // Reachable through any response keyed by vault strings — frontmatter key
     // names, the click-to-open walker's paths, `set_frontmatter`'s value —
     // where the visible effect is an entry that is simply absent.
+    // The key the sanitiser leaves unchanged keeps its name, wherever it is
+    // written; the changed one takes the suffix.
     const input = Object.fromEntries([['a\u0000', 1], ['a', 2]]);
-    assert.deepEqual(sanitizeResponse(input), { a: 1, 'a~2': 2 });
+    assert.deepEqual(sanitizeResponse(input), { a: 2, 'a~2': 1 });
 
     // Three-way, so the suffix is shown to keep counting rather than collide again.
     const three = Object.fromEntries([['ab', 1], ['a\u0000b', 2], ['a\u009bb', 3]]);
@@ -444,6 +446,21 @@ describe('sanitizeResponse — KEYS are sanitized like values', () => {
     // The ordinary case must stay untouched — a suffix appearing without a real
     // collision would put noise in every response.
     assert.deepEqual(sanitizeResponse({ 'wiki/a.md': 1, 'wiki/b.md': 2 }), { 'wiki/a.md': 1, 'wiki/b.md': 2 });
+  });
+
+  test('who gets the suffix does not depend on the order the keys are written in (phase-1 control review 11)', () => {
+    // The first key met used to keep the bare name, so one value written with
+    // its keys in two orders was sent as two values, and a search paging by
+    // value sent one file twice when the vault rewrote the key order between
+    // two calls. Every permutation of these keys must give ONE value.
+    const keys = [['a', 1], ['a\u0000', 2], ['a\u0001', 3], ['a~2', 4], ['b\u0000', 5]];
+    const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+    const canon = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+    const seen = new Set(perms(keys).map((p) => canon(sanitizeResponse(Object.fromEntries(p)))));
+    assert.equal(seen.size, 1, `one value written in ${perms(keys).length} key orders was sent as ${seen.size} values`);
+    // And the value itself: unchanged keys keep their names — the real `a~2`
+    // included — and the changed ones are named in the order of their raw text.
+    assert.equal([...seen][0], canon({ a: 1, 'a~3': 2, 'a~4': 3, 'a~2': 4, b: 5 }));
   });
 
   test('KNOWN LIMITS, measured: what the walk does to non-JSON shapes', () => {
