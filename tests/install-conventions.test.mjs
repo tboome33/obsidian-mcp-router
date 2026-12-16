@@ -22,9 +22,12 @@ import {
   SNIPPETS_DIR,
   CONVENTION_ID_RE,
   TOOL_DEFINITION,
+  BACKUP_INFIX,
 } from '../src/tools/install-conventions.mjs';
 import { contentSha256 } from '../src/helpers/content-hash.mjs';
-import { findConventionSection, detectConventions } from '../src/helpers/claude-md-conventions.mjs';
+import {
+  findConventionSection, detectConventions, removeConvention, verifyRemoval,
+} from '../src/helpers/claude-md-conventions.mjs';
 import { RETIRED_DIR } from '../src/helpers/convention-catalogue.mjs';
 import { readVaultLanguages, renderLanguagesSection, LANGUAGES_PLACEHOLDER } from '../src/helpers/convention-languages.mjs';
 import { IF_MATCH_EXEMPT, preconditionState } from '../src/helpers/vault-sharing.mjs';
@@ -80,13 +83,24 @@ function fakeVault(files = {}, hooks = {}) {
       store.set(p, content);
       return { casMode: 'atomic' };
     },
+    // The bridge's compare-and-swap route, in the shape of the real
+    // `attemptAtomicCas`: it writes, refuses with a conflict, or says the
+    // route cannot serve (`hooks.casUnusable` is the HTTP status it answers).
+    attemptAtomicCas: async (_v, p, content, expectedSha) => {
+      calls.push({ op: 'atomic', path: p, content, expectedSha });
+      if (hooks.casUnusable) return { routeUnusable: true, status: hooks.casUnusable };
+      if (!store.has(p)) throw conflict(p);
+      if (contentSha256(store.get(p)) !== expectedSha) throw conflict(p);
+      store.set(p, content);
+      return { ok: true, response: {} };
+    },
     writeFile: async (_v, p, content, opts = {}) => {
       calls.push({ op: 'put', path: p, content, opts });
       if (opts.applyIfContentPreexists === false && store.has(p)) throw conflict(p);
       store.set(p, content);
     },
   };
-  const writes = () => calls.filter((c) => c.op === 'cas' || c.op === 'put');
+  const writes = () => calls.filter((c) => c.op === 'cas' || c.op === 'put' || c.op === 'atomic');
   return { store, calls, deps, writes };
 }
 
@@ -363,14 +377,628 @@ describe('install_conventions — registration and classification', () => {
     assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: ['bilingual'], dryRun: 'true' }), true);
   });
 
-  test('a skill that calls it must admit append-only writes to vault content', () => {
-    assert.deepEqual(TOOL_WRITE_FLOOR.install_conventions, { mode: 'append-only', atom: 'vault:content' });
+  test('a skill that calls it must admit MUTATING writes to vault content — it can remove a section', () => {
+    assert.deepEqual(TOOL_WRITE_FLOOR.install_conventions, { mode: 'mutating', atom: 'vault:content' });
+  });
+
+  test('`remove` is declared in the schema, and a removal is a write for the tier gate', () => {
+    assert.equal(TOOL_DEFINITION.inputSchema.properties.remove?.type, 'array');
+    assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: [], remove: ['source-type'] }), true);
+    assert.equal(_internals.requiresAlsoTierCheck('install_conventions', { ids: [], remove: ['source-type'], dryRun: true }), false);
   });
 
   test('detectConventions sees the library headings exactly as the tool reports them', () => {
     const cat = loadConventionSnippets();
     const all = cat.map((c) => c.text).join('\n');
     assert.ok(detectConventions(all, cat).every((d) => d.installed && !d.duplicate));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Removal: `remove: [ids]` cuts a convention's section out of the file — after
+// a sidecar backup, checked before and after, under the same compare-and-swap.
+// ---------------------------------------------------------------------------
+
+describe('install_conventions — remove', () => {
+  const AT = new Date(2026, 0, 2, 3, 4, 5);
+  const SUFFIX = 'a1b2c3d4';
+  const BACKUP = `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-${SUFFIX}`;
+  const run = (v, args, extra = {}) => installConventionsTool(
+    registry, args, { ...v.deps, now: () => AT, randomSuffix: () => SUFFIX, ...extra },
+  );
+
+  // HAND-WRITTEN FIXTURES (PR #108 review). A file is PIECES written out line
+  // by line below and concatenated; the expected result of a removal is the
+  // same pieces without one. Nothing here asks the production locator where a
+  // section ends: a locator that took one line too many, or one section too
+  // many, would not agree with a concatenation. Only the heading LINE of each
+  // convention is read from the library, since that line is its identity.
+  const H = {
+    source: headingOf('source-type'),
+    paths: headingOf('path-disambiguation'),
+    log: headingOf('log-discipline'),
+  };
+  const HEAD = ['# Vault rules', '', 'Some text the user wrote.', ''];
+  const SOURCE = [H.source, '', 'Where a page comes from.', ''];
+  const PERSONAL = ['## Personal rules', '', 'Mine, not the library\'s.', ''];
+  // A convention that SHOWS headings inside two fenced blocks (backticks, then
+  // tildes), and has a sub-section of its own after them.
+  const PATHS = [
+    H.paths, '', 'Two roots, one name.', '',
+    '```markdown',
+    '## A heading shown inside the example',
+    '# And a title shown inside it',
+    '```',
+    '',
+    '~~~',
+    '## Another one, in a tilde block',
+    '~~~',
+    '',
+    '### A sub-section of the convention', '', 'Still the convention.', '',
+  ];
+  const LOG = [H.log, '', 'A thin journal.', ''];
+  const piece = (lines, eol = '\n') => lines.map((l) => l + eol).join('');
+  const file = (pieces, eol = '\n') => pieces.map((p) => piece(p, eol)).join('');
+  const ALL = [HEAD, SOURCE, PERSONAL, PATHS, LOG];
+
+  test('removing one convention leaves every other byte of the file unchanged', async () => {
+    const original = file(ALL);
+    const expected = file([HEAD, SOURCE, PERSONAL, LOG]);
+    const v = fakeVault({ 'CLAUDE.md': original });
+
+    const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+
+    assert.equal(v.store.get('CLAUDE.md'), expected, 'the file is not the original minus exactly the section');
+    assert.deepEqual(res.removed, ['path-disambiguation']);
+    assert.deepEqual(res.notPresent, []);
+    assert.deepEqual(res.installed, []);
+    assert.equal(res.written, true);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+    assert.equal(res.detection.find((d) => d.id === 'path-disambiguation').installed, false);
+    assert.equal(res.detection.find((d) => d.id === 'source-type').installed, true);
+    assert.equal(res.detection.find((d) => d.id === 'log-discipline').installed, true);
+    assert.equal(res.contentSha256, contentSha256(expected));
+  });
+
+  test('the first, a middle and the last section are each cut whole — the owner\'s section stays', async () => {
+    for (const [id, kept] of [
+      ['source-type', [HEAD, PERSONAL, PATHS, LOG]],
+      ['path-disambiguation', [HEAD, SOURCE, PERSONAL, LOG]],
+      ['log-discipline', [HEAD, SOURCE, PERSONAL, PATHS]],
+    ]) {
+      const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+      const res = await run(v, { ids: [], remove: [id] });
+      assert.equal(v.store.get('CLAUDE.md'), file(kept), `${id}: not the file minus exactly its section`);
+      assert.equal(res.verified, true, `${id}: ${JSON.stringify(res.problems)}`);
+    }
+  });
+
+  test('a CRLF file loses exactly the section, and nothing else moves', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL, '\r\n') });
+    const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+    assert.equal(v.store.get('CLAUDE.md'), file([HEAD, SOURCE, PERSONAL, LOG], '\r\n'));
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+  });
+
+  test('a last section that ends the file without a newline is cut, and what precedes it is intact', async () => {
+    for (const eol of ['\n', '\r\n']) {
+      const kept = file([HEAD, SOURCE, PERSONAL], eol);
+      const original = `${kept}${[H.log, '', 'A thin journal, no final newline.'].join(eol)}`;
+      const v = fakeVault({ 'CLAUDE.md': original });
+      const res = await run(v, { ids: [], remove: ['log-discipline'] });
+      assert.equal(v.store.get('CLAUDE.md'), kept);
+      assert.equal(res.verified, true, JSON.stringify(res.problems));
+    }
+  });
+
+  // ---- the end of a section in doubt (PR #108 review, finding 1) -----------
+
+  // Opened at column 0, closed by a fence indented by two spaces: CommonMark
+  // closes the block there; the shared scanner (column 0 only) does not.
+  const INDENTED_CLOSER = [
+    H.paths, '', 'Two roots, one name.', '',
+    '```markdown',
+    'an example',
+    '  ```',
+    '',
+  ];
+
+  test('a code block closed by an INDENTED fence: the removal is refused, the lines named, nothing written', async () => {
+    for (const eol of ['\n', '\r\n']) {
+      const original = file([HEAD, SOURCE, INDENTED_CLOSER, PERSONAL, LOG], eol);
+      const personalLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+      const logLine = personalLine + PERSONAL.length;
+      for (const dryRun of [false, true]) {
+        const v = fakeVault({ 'CLAUDE.md': original });
+        await assert.rejects(
+          () => run(v, { ids: [], remove: ['path-disambiguation'], dryRun }),
+          (err) => {
+            assert.equal(err.kind, 'validation');
+            assert.match(err.message, /in doubt, so nothing was written/);
+            assert.ok(err.message.includes(`line ${personalLine}: ## Personal rules`), err.message);
+            assert.ok(err.message.includes(`line ${logLine}: ${H.log.slice(0, 40)}`), err.message);
+            return true;
+          },
+        );
+        assert.equal(v.writes().length, 0, 'something was written — a backup included');
+        assert.equal(v.store.get('CLAUDE.md'), original);
+      }
+    }
+  });
+
+  test('an indented closer with NO heading below it in the file is not a doubt: the last section is cut', async () => {
+    const kept = file([HEAD, SOURCE, PERSONAL]);
+    const v = fakeVault({ 'CLAUDE.md': kept + piece(INDENTED_CLOSER) });
+    const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+    assert.equal(v.store.get('CLAUDE.md'), kept);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+  });
+
+  test('opener and closer both indented: the block is prose to the scanner, the section ends where it should', async () => {
+    const both = [H.paths, '', '  ```', 'an example', '  ```', ''];
+    const v = fakeVault({ 'CLAUDE.md': file([HEAD, both, PERSONAL, LOG]) });
+    const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+    assert.equal(v.store.get('CLAUDE.md'), file([HEAD, PERSONAL, LOG]));
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+  });
+
+  test('verifyRemoval refuses a cut that took the owner\'s section — asked without the locator', () => {
+    // The `after` a too-wide cut would produce, written by hand: the
+    // convention AND everything below it are gone.
+    const before = file([HEAD, SOURCE, INDENTED_CLOSER, PERSONAL, LOG]);
+    const tooWide = file([HEAD, SOURCE]);
+    const verdict = verifyRemoval({ before, after: tooWide, heading: H.paths, catalogue: [] });
+    assert.equal(verdict.ok, false);
+    const personalLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+    assert.ok(
+      verdict.problems.some((p) => p.includes(`line ${personalLine} of the file (## Personal rules) is a heading with indented code fences read as fences`)),
+      JSON.stringify(verdict.problems),
+    );
+
+    // And the right cut of a sound file passes the same question.
+    const sound = verifyRemoval({ before: file(ALL), after: file([HEAD, SOURCE, PERSONAL, LOG]), heading: H.paths, catalogue: [] });
+    assert.deepEqual(sound, { ok: true, problems: [] });
+
+    // A cut that starts in the middle of a line, or on another heading, fails.
+    const midLine = verifyRemoval({ before: file(ALL), after: file(ALL).replace('Two roots, one name.\n', ''), heading: H.paths, catalogue: [] });
+    assert.equal(midLine.ok, false);
+    assert.ok(midLine.problems.some((p) => /does not begin with the convention's own heading/.test(p)), JSON.stringify(midLine.problems));
+  });
+
+  test('removeConvention refuses with `ambiguous-boundary` and the file\'s line numbers; the content is returned untouched', () => {
+    const before = file([HEAD, SOURCE, INDENTED_CLOSER, PERSONAL]);
+    const cut = removeConvention(before, H.paths);
+    assert.equal(cut.removed, false);
+    assert.equal(cut.reason, 'ambiguous-boundary');
+    assert.equal(cut.content, before);
+    assert.deepEqual(cut.doubts, [
+      {
+        line: HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1,
+        text: '## Personal rules',
+        why: 'a heading with indented code fences read as fences',
+      },
+    ]);
+  });
+
+  // ---- round 2 of the review: setext headings, and a cut that stops too early
+
+  // The owner's next section, titled the underlined way (no `#` at all).
+  const SETEXT_H2 = ['Personal rules', '--------------', '', 'Mine, not the library\'s.', ''];
+  const SETEXT_H1 = ['Personal rules', '==============', '', 'Mine, not the library\'s.', ''];
+
+  test('an indented closer followed by a section titled with an UNDERLINE (setext): refused, the title line named, nothing written', async () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const owner of [SETEXT_H2, SETEXT_H1]) {
+        const original = file([HEAD, SOURCE, INDENTED_CLOSER, owner], eol);
+        const titleLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+        const cut = removeConvention(original, H.paths);
+        assert.equal(cut.reason, 'ambiguous-boundary', `${owner[1][0]} / ${JSON.stringify(eol)}: the cut was not refused`);
+        assert.equal(cut.content, original);
+        assert.deepEqual(cut.doubts.map((d) => [d.line, d.text]), [[titleLine, 'Personal rules']]);
+
+        const v = fakeVault({ 'CLAUDE.md': original });
+        await assert.rejects(
+          () => run(v, { ids: [], remove: ['path-disambiguation'] }),
+          (err) => err.kind === 'validation' && err.message.includes(`line ${titleLine}: Personal rules`),
+        );
+        assert.equal(v.writes().length, 0);
+        assert.equal(v.store.get('CLAUDE.md'), original);
+
+        // verifyRemoval, given by hand the result the too-wide cut would give.
+        const verdict = verifyRemoval({ before: original, after: file([HEAD, SOURCE], eol), heading: H.paths, catalogue: [] });
+        assert.equal(verdict.ok, false);
+        assert.ok(verdict.problems.some((p) => p.includes(`line ${titleLine} of the file (Personal rules)`)), JSON.stringify(verdict.problems));
+      }
+    }
+  });
+
+  test('a setext-titled section after a SOUND convention is kept, byte for byte', async () => {
+    for (const owner of [SETEXT_H2, SETEXT_H1]) {
+      const v = fakeVault({ 'CLAUDE.md': file([HEAD, SOURCE, PATHS, owner]) });
+      const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+      assert.equal(v.store.get('CLAUDE.md'), file([HEAD, SOURCE, owner]));
+      assert.equal(res.verified, true, JSON.stringify(res.problems));
+    }
+  });
+
+  // A block opened AND closed by indented fences, showing a heading: the
+  // column-0 reading takes that example line for the end of the section.
+  const EXAMPLE_IN_INDENTED_FENCE = [
+    H.paths, '', 'Two roots, one name.', '',
+    '  ```markdown',
+    '## A heading shown in the example',
+    '  ```',
+    '',
+    'Still the convention.',
+    '',
+  ];
+
+  test('a cut that would STOP on an example heading inside an indented fence is refused — the convention is not half removed', async () => {
+    const original = file([HEAD, SOURCE, EXAMPLE_IN_INDENTED_FENCE, PERSONAL]);
+    const exampleLine = HEAD.length + SOURCE.length + 6;
+    const cut = removeConvention(original, H.paths);
+    assert.equal(cut.reason, 'ambiguous-boundary');
+    assert.deepEqual(cut.doubts, [{
+      line: exampleLine,
+      text: '## A heading shown in the example',
+      why: 'not a heading with indented code fences read as fences',
+    }]);
+
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['path-disambiguation'] }),
+      (err) => err.kind === 'validation' && err.message.includes(`line ${exampleLine}: ## A heading shown in the example`),
+    );
+    assert.equal(v.writes().length, 0);
+
+    // The half removal, written by hand: the convention's heading and its
+    // first lines gone, its example and its last paragraph left behind.
+    const half = file([HEAD, SOURCE, EXAMPLE_IN_INDENTED_FENCE.slice(5), PERSONAL]);
+    const verdict = verifyRemoval({ before: original, after: half, heading: H.paths, catalogue: [], expectAbsent: true });
+    assert.equal(verdict.ok, false);
+    assert.ok(verdict.problems.some((p) => p.includes(`line ${exampleLine} of the file`)), JSON.stringify(verdict.problems));
+  });
+
+  test('a convention heading that is only an EXAMPLE inside the owner\'s indented code block is not cut out of their section', async () => {
+    // For the column-0 reading the indented fences are prose, so the example
+    // line is a real heading and the "section" runs to the next heading —
+    // through the end of the owner's block and the rest of their section.
+    const owner = [
+      '## Personal rules', '',
+      '  ```markdown',
+      H.paths,
+      'what the convention looks like',
+      '  ```',
+      '',
+      'More of mine.',
+      '',
+    ];
+    const original = file([HEAD, owner, LOG]);
+    const exampleLine = HEAD.length + 4;
+    const cut = removeConvention(original, H.paths);
+    assert.equal(cut.reason, 'ambiguous-boundary');
+    assert.deepEqual(cut.doubts.map((d) => [d.line, d.why]), [[exampleLine, 'not a heading with indented code fences read as fences']]);
+
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(() => run(v, { ids: [], remove: ['path-disambiguation'] }), (err) => err.kind === 'validation');
+    assert.equal(v.writes().length, 0);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+  });
+
+  test('the lines a refusal names are those of the file as read, even when an earlier section of the same call would go first', async () => {
+    const original = file([HEAD, SOURCE, INDENTED_CLOSER, PERSONAL]);
+    const personalLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      // source-type sits ABOVE and is cut first in the plan: counted on the
+      // plan, the line would be SOURCE.length lower.
+      () => run(v, { ids: [], remove: ['source-type', 'path-disambiguation'] }),
+      (err) => {
+        assert.ok(err.message.includes(`line ${personalLine}: ## Personal rules`), err.message);
+        assert.ok(!err.message.includes(`line ${personalLine - SOURCE.length}:`), err.message);
+        assert.match(err.message, /Line numbers are counted in the file as it is now/);
+        return true;
+      },
+    );
+    assert.equal(v.writes().length, 0);
+  });
+
+  test('no shipped or retired snippet is refused: each one, followed by a section of the owner\'s, is cut exactly', () => {
+    const library = [
+      ...fs.readdirSync(SNIPPETS_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(SNIPPETS_DIR, f)),
+      ...fs.readdirSync(RETIRED_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(RETIRED_DIR, f)),
+    ];
+    assert.ok(library.length >= 14, `only ${library.length} snippets found`);
+    for (const full of library) {
+      const body = asLf(fs.readFileSync(full, 'utf8')).replace(/\n*$/, '\n\n');
+      const heading = body.split('\n', 1)[0];
+      const before = `${piece(HEAD)}${body}${piece(PERSONAL)}`;
+      const cut = removeConvention(before, heading);
+      assert.equal(cut.reason, null, `${path.basename(full)}: refused (${cut.reason}) ${JSON.stringify(cut.doubts ?? [])}`);
+      assert.equal(cut.content, `${piece(HEAD)}${piece(PERSONAL)}`, `${path.basename(full)}: not the file minus the snippet`);
+      assert.equal(cut.section, body);
+    }
+  });
+
+  // ---- the backup ----------------------------------------------------------
+
+  test('the backup is written BEFORE the change, beside the file, identical to the original', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+
+    const writes = v.writes();
+    assert.equal(writes.length, 2, `${writes.length} writes, expected the backup then the file`);
+    assert.equal(writes[0].op, 'put');
+    assert.equal(writes[0].path, BACKUP);
+    assert.equal(writes[0].opts.applyIfContentPreexists, false, 'the backup could overwrite a file');
+    assert.equal(writes[0].content, original, 'the backup is not the file as read');
+    assert.equal(writes[1].path, 'CLAUDE.md');
+    assert.equal(writes[1].expectedSha, contentSha256(original), 'the precondition is not the hash of what was read');
+    assert.equal(v.store.get(BACKUP), original);
+    assert.deepEqual(res.backup, { path: BACKUP, contentSha256: contentSha256(original) });
+  });
+
+  test('the backup name ends in the suffix drawn for THAT call: two removals in the same second, two suffixes, two names', async () => {
+    // Deterministic: the two suffixes are given. (Asserting that two real
+    // random draws differ would fail once in 2^32 on correct code.)
+    const names = [];
+    for (const suffix of ['00000001', 'fffffffe']) {
+      const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+      const res = await run(v, { ids: [], remove: ['source-type'] }, { randomSuffix: () => suffix });
+      names.push(res.backup.path);
+    }
+    assert.deepEqual(names, [
+      `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-00000001`,
+      `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-fffffffe`,
+    ]);
+  });
+
+  test('with no suffix injected, the tool draws one itself: eight hex characters', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    const res = await installConventionsTool(registry, { ids: [], remove: ['source-type'] }, { ...v.deps, now: () => AT });
+    assert.match(res.backup.path, /^CLAUDE\.md\.bak-conventions-2026-01-02-030405-[0-9a-f]{8}$/);
+  });
+
+  test('a suffix that is not eight hex characters is never used in a name', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['source-type'] }, { randomSuffix: () => '../x' }),
+      (err) => err.kind === 'backup_failed' && err.backupState === 'absent',
+    );
+    assert.equal(v.writes().length, 0);
+  });
+
+  test('a backup name already taken is never overwritten — another name is drawn', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original, [BACKUP]: 'an older backup\n' });
+    const drawn = [SUFFIX, '0f0f0f0f'];
+    const res = await run(v, { ids: [], remove: ['source-type'] }, { randomSuffix: () => drawn.shift() });
+    assert.equal(v.store.get(BACKUP), 'an older backup\n', 'an existing backup was overwritten');
+    const second = `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-0f0f0f0f`;
+    assert.equal(res.backup.path, second);
+    assert.equal(v.store.get(second), original);
+  });
+
+  test('when the backup cannot be written, the removal is aborted: the file is said unchanged, the sidecar said apart', async () => {
+    const original = file(ALL);
+    for (const [status, state, said] of [
+      [403, 'absent', /No sidecar file was written/],
+      [507, 'unknown', /Whether a sidecar file exists at .* is unknown/],
+    ]) {
+      const v = fakeVault({ 'CLAUDE.md': original });
+      const put = v.deps.writeFile;
+      const failing = async (vault, p, content, opts) => {
+        if (p.includes(BACKUP_INFIX)) throw Object.assign(new Error('disk says no'), { status });
+        return put(vault, p, content, opts);
+      };
+      await assert.rejects(
+        () => run(v, { ids: ['heading-hierarchy'], remove: ['source-type'] }, { writeFile: failing }),
+        (err) => {
+          assert.equal(err.kind, 'backup_failed');
+          assert.match(err.message, /could not be confirmed \(disk says no\)/);
+          assert.match(err.message, /CLAUDE\.md was not changed/);
+          assert.match(err.message, said);
+          assert.equal(err.backupState, state);
+          return true;
+        },
+      );
+      assert.equal(v.store.get('CLAUDE.md'), original, 'the file changed without a backup');
+      assert.equal(v.calls.filter((c) => c.op === 'cas' || c.op === 'atomic').length, 0, 'the conventions file was written');
+    }
+  });
+
+  test('a backup that reads back different aborts the removal, and the sidecar left behind is NAMED as unverified', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      onGet: (p) => (p.includes(BACKUP_INFIX) ? 'truncated' : undefined),
+    });
+    await assert.rejects(() => run(v, { ids: [], remove: ['source-type'] }), (err) => {
+      assert.equal(err.kind, 'backup_failed');
+      assert.equal(err.backupState, 'unverified');
+      assert.equal(err.backupPath, BACKUP);
+      assert.ok(err.message.includes(`A sidecar file was written at ${BACKUP} but is NOT verified`), err.message);
+      assert.match(err.message, /CLAUDE\.md was not changed/);
+      return true;
+    });
+    assert.equal(v.store.get('CLAUDE.md'), original);
+    assert.ok(v.store.has(BACKUP), 'the fixture no longer leaves the sidecar the message speaks of');
+  });
+
+  // ---- the write -----------------------------------------------------------
+
+  test('refused when the file changed since it was read — nothing overwritten, the backup named', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      // The owner saves the file in Obsidian right after the tool read it.
+      onGet: (p, n, store) => {
+        if (p !== 'CLAUDE.md' || n !== 1) return undefined;
+        const read = store.get(p);
+        store.set(p, `${read}\n## Added meanwhile\n\nkeep me\n`);
+        return read;
+      },
+    });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['source-type'] }),
+      (err) => {
+        assert.equal(err.kind, 'conflict');
+        assert.equal(err.status, 409);
+        assert.match(err.message, /changed since it was read/);
+        assert.ok(err.message.includes(BACKUP), 'the conflict does not say where the backup is');
+        // The same structured fields as every other failure after the backup.
+        assert.equal(err.backupPath, BACKUP);
+        assert.equal(err.fileState, 'unchanged');
+        return true;
+      },
+    );
+    assert.equal(v.store.get('CLAUDE.md'), `${original}\n## Added meanwhile\n\nkeep me\n`, 'the file is not what the owner saved');
+  });
+
+  test('a removal is written through the compare-and-swap route ONLY: route unusable → refused, never the two-step fallback', async () => {
+    const original = file(ALL);
+    for (const status of [404, 400, 413, 415]) {
+      const v = fakeVault({ 'CLAUDE.md': original }, { casUnusable: status });
+      await assert.rejects(
+        () => run(v, { ids: ['heading-hierarchy'], remove: ['source-type'] }),
+        (err) => {
+          assert.equal(err.kind, 'cas_unavailable');
+          assert.equal(err.status, status);
+          assert.equal(err.fileState, 'unchanged');
+          assert.equal(err.backupPath, BACKUP);
+          assert.match(err.message, /was NOT written — CLAUDE\.md was not changed/);
+          assert.ok(err.message.includes(BACKUP), 'the refusal does not say where the backup is');
+          return true;
+        },
+      );
+      assert.equal(v.store.get('CLAUDE.md'), original);
+      assert.equal(v.calls.filter((c) => c.op === 'cas').length, 0, `HTTP ${status}: writeFileIfMatch (and its fallback) was used for a removal`);
+      assert.equal(v.store.get(BACKUP), original, 'the verified backup is not there');
+    }
+  });
+
+  test('a removal that goes through reports `casMode: "atomic"`; an install alone keeps writeFileIfMatch', async () => {
+    const removal = fakeVault({ 'CLAUDE.md': file(ALL) });
+    const res = await run(removal, { ids: [], remove: ['source-type'] });
+    assert.equal(res.casMode, 'atomic');
+    assert.deepEqual(removal.calls.filter((c) => c.op === 'cas' || c.op === 'atomic').map((c) => c.op), ['atomic']);
+
+    const install = fakeVault({ 'CLAUDE.md': file(ALL) }, { casUnusable: 404 });
+    await run(install, { ids: ['heading-hierarchy'] });
+    assert.deepEqual(install.calls.filter((c) => c.op === 'cas' || c.op === 'atomic').map((c) => c.op), ['cas']);
+  });
+
+  test('a write that does not answer: the file is said UNKNOWN, and the backup is still named', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const silent = async () => { throw Object.assign(new Error('socket hang up'), { kind: 'network' }); };
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['source-type'] }, { attemptAtomicCas: silent }),
+      (err) => {
+        assert.equal(err.fileState, 'unknown');
+        assert.equal(err.backupPath, BACKUP);
+        assert.match(err.message, /^socket hang up Whether CLAUDE\.md was changed is UNKNOWN/);
+        assert.ok(err.message.includes(BACKUP));
+        return true;
+      },
+    );
+  });
+
+  test('dryRun writes nothing — no backup either — and shows exactly what would disappear', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original });
+    const res = await run(v, { ids: ['heading-hierarchy'], remove: ['path-disambiguation', 'claim-citations'], dryRun: true });
+    assert.equal(v.writes().length, 0);
+    assert.deepEqual([...v.store.keys()], ['CLAUDE.md']);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+    assert.equal(res.written, false);
+    assert.deepEqual(res.wouldRemove, ['path-disambiguation']);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.deepEqual(res.wouldInstall, ['heading-hierarchy']);
+    assert.deepEqual(res.removed, []);
+    assert.equal(res.backup, undefined);
+    assert.deepEqual(res.removalPreview, [{ id: 'path-disambiguation', heading: H.paths, text: piece(PATHS) }]);
+  });
+
+  test('install and remove in ONE call: one backup, one write, both verified', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    const res = await run(v, { ids: ['heading-hierarchy', 'source-type'], remove: ['path-disambiguation', 'claim-citations'] });
+
+    assert.equal(v.calls.filter((c) => c.op === 'cas' || c.op === 'atomic').length, 1, 'more than one write of the conventions file');
+    assert.equal(v.calls.filter((c) => c.op === 'put').length, 1, 'more than one backup');
+    assert.deepEqual(res.installed, ['heading-hierarchy']);
+    assert.deepEqual(res.alreadyPresent, ['source-type']);
+    assert.deepEqual(res.removed, ['path-disambiguation']);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+
+    const kept = file([HEAD, SOURCE, PERSONAL, LOG]);
+    const after = v.store.get('CLAUDE.md');
+    assert.ok(after.startsWith(kept), 'what was kept is not the original minus the removed section');
+    assert.equal(after.slice(kept.length).trim(), snippet('heading-hierarchy').trim(), 'what follows is not exactly the installed snippet');
+  });
+
+  test('a section present twice is refused for the whole call — nothing written, no backup', async () => {
+    const original = file([...ALL, SOURCE]);
+    const first = HEAD.length + 1;
+    const second = ALL.reduce((n, p) => n + p.length, 0) + 1;
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      () => run(v, { ids: ['heading-hierarchy'], remove: ['source-type', 'log-discipline'] }),
+      (err) => {
+        assert.equal(err.kind, 'validation');
+        assert.ok(err.message.includes(`more than one copy of source-type (lines ${first}, ${second})`), err.message);
+        return true;
+      },
+    );
+    assert.equal(v.writes().length, 0);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+  });
+
+  test('an id in both lists is refused before any I/O', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    await assert.rejects(() => run(v, { ids: ['source-type'], remove: ['source-type'] }), /named in both/);
+    assert.equal(v.calls.length, 0);
+  });
+
+  test('a malformed id in `remove` is refused before any I/O', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    await assert.rejects(() => run(v, { ids: [], remove: ['../CLAUDE'] }), /malformed id/);
+    await assert.rejects(() => run(v, { ids: [], remove: 'source-type' }), /`remove` must be an array/);
+    assert.equal(v.calls.length, 0);
+  });
+
+  test('an unknown id in `remove` is reported, never guessed at; a RETIRED one is removable', async () => {
+    const retired = asLf(fs.readFileSync(path.join(RETIRED_DIR, 'bilingual.md'), 'utf8'));
+    const v = fakeVault({ 'CLAUDE.md': `${file(ALL)}${retired}` });
+    const res = await run(v, { ids: [], remove: ['no-such-convention', 'bilingual'] });
+    assert.deepEqual(res.unknown, ['no-such-convention']);
+    assert.equal(res.satisfied, false);
+    assert.deepEqual(res.removed, ['bilingual']);
+    assert.equal(res.verified, true, JSON.stringify(res.problems));
+    assert.equal(v.store.get('CLAUDE.md'), file(ALL));
+  });
+
+  test('nothing to remove → no write, no backup, and it says so', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    const res = await run(v, { ids: [], remove: ['claim-citations'] });
+    assert.equal(v.writes().length, 0);
+    assert.equal(res.written, false);
+    assert.deepEqual(res.removed, []);
+    assert.deepEqual(res.notPresent, ['claim-citations']);
+    assert.equal(res.verified, true);
+  });
+
+  test('a read-back that still holds the removed section → verified: false, with the id named', async () => {
+    const original = file(ALL);
+    const v = fakeVault({ 'CLAUDE.md': original }, {
+      // GET 1 reads the file, GET 2 reads the backup back, GET 3 is the
+      // read-back of the file: serve it as if the write had not taken.
+      onGet: (p, n) => (p === 'CLAUDE.md' && n === 3 ? original : undefined),
+    });
+    const res = await run(v, { ids: [], remove: ['source-type'] });
+    assert.equal(res.written, true);
+    assert.equal(res.verified, false);
+    assert.ok(res.problems.some((p) => /source-type is still detectable/.test(p)), JSON.stringify(res.problems));
   });
 });
 

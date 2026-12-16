@@ -212,6 +212,10 @@ declare module 'claude-code' {
       setupDraft: { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; allRadios: boolean; more: boolean }
       /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
       primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
+      /** The Configuration tab's unsaved change to those conventions: for each
+       * box the person ticked or unticked, the state they want. Nothing is
+       * written before "Enregistrer"; "Annuler" drops it. Null: no change. */
+      conventionsDraft: { vault: string; want: Record<string, boolean> } | null
       /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */
       readFailures: { hooks: string | null; conventions: string | null }
       /** The footer's automatic update switch, as stored across sessions. */

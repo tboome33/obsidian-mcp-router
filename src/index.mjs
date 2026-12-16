@@ -1604,7 +1604,8 @@ const WRITE_TOOL_NAMES = new Set([
   // is deliberately NOT in this set.
   'record_source',
   // Appends library conventions to the vault's conventions file (CLAUDE.md,
-  // wiki-meta/CLAUDE.md or Documentation/CLAUDE.md). Its `dryRun` is read-only
+  // wiki-meta/CLAUDE.md or Documentation/CLAUDE.md), or cuts their sections
+  // out of it (`remove`, after a sidecar backup). Its `dryRun` is read-only
   // but the tool as a whole writes, so a read-only deployment hides it.
   'install_conventions',
   // C2 — runs several write tools as one journaled operation. Its `recover:true`
@@ -2323,8 +2324,9 @@ const FIXED_AUDIT_TARGETS = {
   build_search_index: SEARCH_INDEX_PATH,
   record_source: SOURCE_LEDGER_PATH,
   // The file is RESOLVED by the tool among three candidates, never named by
-  // the caller — so the journal names the set, not a caller-chosen path.
-  install_conventions: 'CLAUDE.md (conventions file)',
+  // the caller — so the journal names the set, not a caller-chosen path. A
+  // removal also writes its backup beside that file, under a derived name.
+  install_conventions: 'CLAUDE.md (conventions file, and its .bak-conventions-* sidecar on a removal)',
   // v0.90.0 — writes ONLY the router's OWN config.json, never a vault path.
   // Currently unreachable in practice (userId truthy implies gated implies
   // this tool is refused before the handler runs — same mutual exclusion
