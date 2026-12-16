@@ -90,7 +90,7 @@ import {
   isGatedDeployment,
   gatedDeploymentRefusal,
 } from '../helpers/workspace-dotenv.mjs';
-import { launchObsidianVault } from '../helpers/obsidian-launcher.mjs';
+import { launchObsidianVault, isVaultKnownToObsidian } from '../helpers/obsidian-launcher.mjs';
 import { pingVault } from '../rest-client.mjs';
 import { pathBasename, _internals as registryInternals } from '../registry.mjs';
 import {
@@ -153,7 +153,7 @@ function refusalName(arg, verb) {
  *
  * @param {object} registry the live registry — used for the vault catalogue and configPath
  * @param {{ vault?: string, also?: string[], locked?: boolean, open?: boolean, clear?: boolean, refuse?: string, retract?: string }} args
- * @param {{ cwd?: string, readFile?: Function, writeFile?: Function, launch?: Function, upsertDotenv?: Function }} [seams] test seams
+ * @param {{ cwd?: string, readFile?: Function, writeFile?: Function, launch?: Function, knownToObsidian?: Function, upsertDotenv?: Function }} [seams] test seams
  */
 export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   const {
@@ -161,6 +161,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     readFile = (p) => fs.readFileSync(p, 'utf8'),
     writeFile = (p, c) => writeFileAtomicSync(p, c),
     launch = launchObsidianVault,
+    knownToObsidian = isVaultKnownToObsidian,
     ping = pingVault,
     upsertDotenv = upsertDotenvVar,
   } = seams;
@@ -1202,6 +1203,24 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       // helpers/binding-proposal.mjs for why it is not spelled twice.
       const label = canOpenLocally(v) ? pathBasename(v.path) : null;
       if (!label) continue;
+      // OBSIDIAN'S OWN LIST IS ASKED BEFORE THE URI IS SENT. The handler of
+      // `obsidian://open?vault=` does not open a folder: it looks the name up
+      // in Obsidian's list, and for a folder that was never opened by hand it
+      // answers with a modal "Vault not found" box and opens nothing. Sending
+      // it there showed that box at the end of a binding that had succeeded
+      // (the same defect `provision_vault` had until after v0.129.1). So an
+      // ESTABLISHED absence is reported, with the one gesture that fixes it,
+      // and nothing is dispatched. Anything else — listed, or a list that
+      // could not be read, which proves nothing — still launches. A reader
+      // that throws is read as "could not be read": it must not turn a
+      // recorded binding into a failed call, nor silence a vault Obsidian may
+      // know perfectly well.
+      let listed = null;
+      try { listed = knownToObsidian(v.path); } catch { listed = null; }
+      if (listed?.state === 'absent') {
+        opened.push({ vault: name, launched: false, uri: null, reason: 'not-in-obsidian', path: v.path });
+        continue;
+      }
       const r = launch(label);
       opened.push({ vault: name, launched: r.launched, uri: r.uri, reason: r.reason });
     }
@@ -1293,11 +1312,17 @@ function describeOpened(opened) {
   const refused = opened.filter((o) => o.reason === 'key-refused');
   const unverified = opened.filter((o) => o.reason === 'identity-unverified');
   const unknown = opened.filter((o) => o.reason === 'ping-failed');
-  const failed = opened.filter((o) => !o.launched && !refused.includes(o) && !unverified.includes(o) && !unknown.includes(o));
+  const unlisted = opened.filter((o) => o.reason === 'not-in-obsidian');
+  const failed = opened.filter((o) => !o.launched && !refused.includes(o) && !unverified.includes(o) && !unknown.includes(o) && !unlisted.includes(o));
   const names = (list) => list.map((o) => `"${safeForMessage(o.vault, 80)}"`).join(', ');
   let s = '';
   if (launched.length) {
     s += ` Sent an open request for ${launched.length} vault(s) on whose port nothing answered within the budget — Obsidian may take a moment, and a vault answers only once it is open.`;
+  }
+  if (unlisted.length) {
+    s += ` ${unlisted.map((o) => `"${safeForMessage(o.vault, 80)}" (${safeForMessage(String(o.path), 200)})`).join(', ')} `
+      + 'is not in Obsidian\'s list of vaults yet — NOT opened: Obsidian would only answer "Vault not found". '
+      + 'In Obsidian, choose "Open folder as vault" on that folder once; the vault answers after that.';
   }
   if (failed.length) {
     s += ` ${names(failed)} could not be opened from here (see \`opened\`).`;
