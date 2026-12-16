@@ -3273,7 +3273,7 @@ export const register: Register = on => {
             <Button
               key={`${prefix}open-closed`}
               label={closedLocal > 1 ? t('secondaries.openAll', { count: closedLocal }) : t('secondaries.openOne')}
-              plain
+              variant="secondary"
               onPress={() =>
                 void rebind(
                   $,

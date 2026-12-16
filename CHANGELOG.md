@@ -10,6 +10,16 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button
+
+- The open-all in the status bar was a plain button: on the desktop it read as a line of text
+  beside "↻ Rafraîchir" (reported 2026-12-16). It now has the same `secondary` variant as the
+  refresh (`hooks/vault-panel/register.tsx`).
+- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces.
+  227/227 with `claude plugin test .`; on a private copy with the button made plain again, that
+  test fails and the 226 others pass. Not looked at on screen: the installed plugin serves from
+  its cache until the next release.
+
 ### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
 
 v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its

@@ -71,6 +71,12 @@ test('the panel lists the binding and changes it through the router', async ($, 
     expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : 2$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeTruthy()
+    // It is drawn as a button, the same as the refresh beside it: a plain one
+    // read as a line of text (Roland, 16/12).
+    const openClosedProps = (await ui.find({ type: 'Button', key: 'open-closed' }))?.props
+    expect(openClosedProps?.variant).toBe('secondary')
+    expect(openClosedProps?.plain).toBeFalsy()
+    expect((await ui.find({ type: 'Button', key: 'refresh' }))?.props?.variant).toBe('secondary')
     // The add tab's left column holds the unbound vaults only; the
     // operator-disabled vault is left out; the right one, the secondaries.
     await showTab(ui, 'nav-add')
