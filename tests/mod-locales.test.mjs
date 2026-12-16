@@ -48,6 +48,26 @@ describe('vault panel translations', () => {
   });
 });
 
+test('every convention the router ships says what it is for, in every language of the panel', () => {
+  // The creation form lists the conventions one per line with what each is
+  // for (`convention.<id>.what`). A convention added without that sentence
+  // would show as a bare name again — the form the list was changed to leave.
+  const snippets = path.join(root, 'skills', 'conventions', 'snippets');
+  const ids = fs.readdirSync(snippets).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
+  assert.ok(ids.length > 0, 'the snippets were found');
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    const texts = read(file);
+    for (const id of ids) {
+      const what = texts[`convention.${id}.what`];
+      assert.equal(typeof what, 'string', `${file}: convention.${id}.what is missing`);
+      assert.ok(what.length > 20, `${file}: convention.${id}.what is a sentence`);
+    }
+    // And none describes a convention that is not shipped.
+    const described = Object.keys(texts).filter((k) => /^convention\..+\.what$/.test(k)).map((k) => k.slice('convention.'.length, -'.what'.length));
+    assert.deepEqual(described.sort(), [...ids].sort(), `${file}: one sentence per shipped convention`);
+  }
+});
+
 test('the panel checks a vault\'s languages with the router\'s own list of ISO 639-1 codes', async () => {
   const { isIso6391 } = await import('../src/helpers/convention-languages.mjs');
   const mod = fs.readFileSync(new URL('../hooks/vault-panel/register.tsx', import.meta.url), 'utf8');
