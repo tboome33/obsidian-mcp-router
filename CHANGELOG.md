@@ -15,10 +15,12 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 - The open-all in the status bar was a plain button: on the desktop it read as a line of text
   beside "↻ Rafraîchir" (reported 2026-12-16). It now has the same `secondary` variant as the
   refresh (`hooks/vault-panel/register.tsx`).
-- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces.
-  227/227 with `claude plugin test .`; on a private copy with the button made plain again, that
-  test fails and the 226 others pass. Not looked at on screen: the installed plugin serves from
-  its cache until the next release.
+- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces,
+  and one new test does it for several closed vaults (the plural label). 228/228 with
+  `claude plugin test .`. On a private copy: the button made plain again fails the first test
+  (226/227 before the new test was added); plain only when several are closed fails the new one
+  (227/228). Not looked at on screen: the installed plugin serves from its cache until the next
+  release.
 
 ### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
 
