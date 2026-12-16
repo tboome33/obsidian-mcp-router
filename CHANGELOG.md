@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.129.1] — 2026-12-16 — the vault panel's ↻ brings back a router whose server failed to start; the open-all is a button
+
 ### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button
 
 - The open-all in the status bar was a plain button: on the desktop it read as a line of text
