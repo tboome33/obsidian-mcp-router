@@ -6667,6 +6667,7 @@ const ALL_CONVENTION_IDS = [
   'claim-citations',
   'default-vault-health-check',
   'description-frontmatter',
+  'family-routing',
   'heading-hierarchy',
   'languages',
   'log-discipline',
@@ -6675,7 +6676,6 @@ const ALL_CONVENTION_IDS = [
   'roadmap-discipline',
   'source-type',
   'temporal-validity',
-  'tribu-routing',
   'wiki-query-first',
 ]
 

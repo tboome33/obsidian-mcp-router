@@ -1,68 +1,55 @@
 ---
 name: who-is-speaking
 description: |
-  Identify the family member speaking in a shared family vault (e.g., `vault_tribu`), then lock the router to that vault + set auto-enrich mode to `Hybrid` so subsequent auto-saves route to `wiki/People/<member>/`. Companion skill for the `tribu-routing` convention.
+  Identify which member of a shared family vault is speaking, by matching what they say against the Members section of that vault's conventions file, so the `family-routing` convention can file each note in the right folder. Never changes the saving mode; offers the vault lock and applies it only on a yes.
 
-  Trigger this skill at the start of any session on a shared family/multi-user vault when the speaker's identity hasn't been established yet. Read the vault's `CLAUDE.md` to get the canonical list of members + their aliases — never invent a member that's not in the table.
+  Trigger this skill on a vault that has the `family-routing` convention installed, when the speaker is not known yet and a note is about to be saved (proposed, asked for, or automatic), or when someone says another person has taken over.
 
-  EN triggers: "who is speaking", "I'm <name>", "this is <name>", "it's <name> talking", "set me as <name>", "identify me", "log me in as <name>", "I'm <alias>", "/who-is-speaking".
-  FR triggers : "qui parle", "c'est <prénom>", "je suis <prénom>", "moi c'est <prénom>", "identifie-moi", "log-moi en <prénom>", "je m'appelle <prénom>", "/qui-parle".
+  EN triggers: "who is speaking", "I'm <name>", "this is <name>", "it's <name> now", "identify me", "/who-is-speaking".
+  FR triggers : "qui parle", "c'est <prénom>", "je suis <prénom>", "moi c'est <prénom>", "identifie-moi", "c'est <prénom> maintenant".
 ---
 
 # who-is-speaking
 
-Identify the family member for the current session on a shared family vault, then lock + set mode.
+Find out who is speaking in a shared family vault, so that notes are filed in the right person's folder. The rules this skill serves are the `family-routing` convention's; read that section of the vault's conventions file before acting.
 
 ## Examples / Exemples
 
 Moved here from the frontmatter: the Agent Skills specification caps `description` at 1024
 characters, and worked examples are activation-time guidance, not discovery-time metadata — the
-body is where they belong under progressive disclosure.
+body is where they belong under progressive disclosure. The names are invented.
 
-- EN: *"I'm Karine, let's go"* → identify as Karine, lock to `vault_tribu`, set `Hybrid` mode.
-- FR: *"c'est Roland, on enchaîne"* → identifie comme Roland, lock `vault_tribu`, mode `Hybrid`.
-- EN: *"who's speaking today?"* → ask the user (don't guess), then identify.
+- EN: *"It's Camille"* → Camille is in the Members section → speaker = Camille for the rest of the conversation.
+- FR: *"c'est mamie"* → `mamie` is listed as another name of Jeanne → locutrice = Jeanne.
+- EN: *"who's speaking today?"* → ask; never guess.
 
 ## Pre-conditions
 
-This skill only makes sense when the **current default vault** is a shared family/multi-user vault that has the `tribu-routing` convention installed in its `CLAUDE.md`. Detect this by:
+The vault's conventions file holds the `family-routing` section (its heading starts with `## Family vault`) and a **Members** section. If the convention is absent, say so and stop: *"This vault does not use the `family-routing` convention; install it with `/obsidian-router:conventions install family-routing`."* If the Members section is missing or unreadable, if there are two conventions files in force or two Members sections, or if one name or folder is listed for two people, say what is wrong and stop: nothing can be filed under `wiki/People/` until the vault's owner fixes it.
 
-1. Reading the vault's `CLAUDE.md` and looking for an H2 heading matching `Family-member auto-routing` (case-insensitive)
-2. OR by recognizing the structure `wiki/People/<N>/` with multiple member subfolders
+## Steps
 
-If neither, this skill doesn't apply — push back with: *"This skill is for shared family vaults using the `tribu-routing` convention. The current default vault (`<name>`) doesn't appear to use this pattern. If you want to install it, run `/obsidian-router:conventions install tribu-routing`."*
+1. **Read** the Members section of the vault's conventions file: each person's folder name, spelled exactly as written there, and their other names. Never use a list from memory or from another vault: it is per vault.
+2. **Get the name.** Take it from `$ARGUMENTS` or the user's sentence; if there is none, ask *"Who is speaking?"* in the language of the conversation and wait.
+3. **Match** it against folder names and other names, ignoring case.
+   - One match → that member is the speaker for the rest of the conversation. Confirm in one sentence: *"Noted: Camille is speaking. Notes about Camille go to `wiki/People/Camille/`, shared matters to `wiki/Family/`. Everyone in the family can read this vault."*
+   - No match, or several → say the name was not recognised and ask again, **without listing or suggesting names**. Do not guess, and do not file a personal note in `wiki/Family/` meanwhile. Any save waiting for the answer waits; an automatic one is kept for later, and you say so.
+4. **Do not change the saving mode.** It stays the one the user chose.
+5. **The lock is offered, never imposed.** If restricting the session to this vault would help (another vault is reachable from here), check first that this vault is reachable and writable, then offer `lock_vault` naming this vault explicitly, and call it only on a yes. Leave an existing lock as it is. If a lock already points at another vault, or the call fails, stop and say so — never write to a default vault instead.
 
-## Argument parsing from $ARGUMENTS
+## A new speaker mid-conversation
 
-- bare member name or alias (Roland, roro, papa, karine, max, nico, …) → match against the vault `CLAUDE.md` table
-- empty / "qui parle?" / "who is speaking?" → ASK the user explicitly: *"Qui parle dans cette session ? (membres reconnus : Roland, Karine, Maxence, Nicolas, Amelie + leurs alias)"*. Wait for the answer before proceeding.
-
-## Always
-
-1. **Read** the vault's `CLAUDE.md` to get the canonical members + alias table. Never hardcode the list — it's per-vault.
-2. **Match** the user's input (case-insensitive) against the table. Both canonical names and aliases are valid. If match found, store the canonical name (e.g., `roro` → `Roland`).
-3. **No match** → DON'T guess. Tell the user the list of recognized members and ask them to clarify. Refuse to proceed.
-4. **After successful match**, in sequence:
-   - Call `mcp__obsidian-router__lock_vault({ vault: '<vault-name>' })` (use the slug of the current default family vault, typically `tribu`)
-   - Call `mcp__obsidian-router__set_auto_enrich_mode({ mode: 'Hybrid' })`
-   - Confirm to the user: *"Identifié comme **<Canonical Name>**. Vault verrouillé sur `<vault-slug>`, mode auto-enrich Hybrid. Les saves auto routent vers `wiki/People/<Canonical Name>/`."* (or EN equivalent if user is speaking EN)
-5. **For the rest of the session**, treat the identified member as the active speaker. When auto-enrichment proposes saves (triggers 1/2/3 of the auto-enrichment consigne), prefix paths with `wiki/People/<member>/`. Items that are explicitly collective → `wiki/Family/`.
-6. **Medical sensitivity guard stays in force even in `Hybrid` mode.** This skill switches the vault to `Hybrid`, which auto-saves type-safe items without asking. But per the `tribu-routing` convention, health/medical data (sleep, medications, diagnoses, symptoms) must NEVER be auto-saved without explicit user confirmation — the sensitivity filter overrides Hybrid's auto-save. When in doubt about whether an item is medical, ask before saving.
-
-## Re-identification mid-session
-
-If the user later says *"c'est <autre>"* / *"this is <other> speaking now"* / *"switch to <other>"*, re-trigger the skill with the new name. Don't keep the previous identity. **Don't unlock the vault** unless the user explicitly asks — just switch the active member.
+When someone says another person has taken over (*"c'est Jeanne maintenant"*), run steps 2–3 again with the new name and drop the previous identity, along with every proposal and every yes still pending: the new speaker approved none of them, and they are not shown to them. Ask again too as soon as you are no longer sure who is speaking. A quoted sentence ("she said: I'm tired") is not a change of speaker.
 
 ## Push back if
 
-- The named member isn't in the vault's CLAUDE.md table → push back with the canonical list + offer to add the new member (via editing CLAUDE.md + creating `wiki/People/<Name>/README.md`).
-- The current default vault doesn't have the `tribu-routing` convention → push back with the installation hint.
-- The user tries to lock to a different vault simultaneously → ask which vault is the family vault first. The lock target is the FAMILY vault, not whatever else they have open.
+- The name is not in the Members section → say it was not recognised and ask again, without listing the members. Adding a member is the vault owner's job (edit the Members section and create the folder); offer it, do not do it on your own.
+- The person seems to believe their folder is private → say plainly that every member can read the whole vault.
 
 ## Anti-patterns
 
-- ❌ Guessing the member based on chat history clues (greeting style, topic) instead of asking
-- ❌ Defaulting to "Roland" when uncertain
-- ❌ Failing silently when no match (must surface the canonical list + refuse to save)
-- ❌ Re-asking identity on every turn — once identified, it's stable for the session
-- ❌ Routing all saves to `wiki/People/<member>/` blindly — collective items go to `wiki/Family/`, judgment call
+- ❌ Guessing the speaker from the style, the topic or an earlier conversation.
+- ❌ Defaulting to the vault owner when unsure.
+- ❌ Changing the saving mode, or locking the vault without a yes.
+- ❌ Listing the members to someone whose name was not recognised.
+- ❌ Asking who is speaking at every turn without a reason — once settled, it holds until someone says another person has taken over, or until you are no longer sure.

@@ -151,12 +151,12 @@ La convention installable `temporal-validity` décrit tout cela à un agent qui 
 
 ## `/who-is-speaking` — le vault familial
 
-**Le besoin.** Un vault partagé (famille, petite équipe) où plusieurs personnes parlent au même Claude : les notes de Karine ne doivent pas atterrir dans l'espace de Roland.
+**Le besoin.** Un seul vault partagé par une famille, où plusieurs personnes parlent au même Claude : une note sur Camille doit aller dans le dossier de Camille, et ce qui concerne tout le monde dans le dossier commun.
 
-**Ce que ça fait.** Identifie qui parle et verrouille le routage sur l'espace de ce membre pour la suite de la session.
+**Ce que ça fait.** Identifie qui parle, à partir de la section Members du vault, pour que la convention [`family-routing`](../conventions/family-routing.md) range chaque note au bon endroit. Le mode d'enregistrement n'est pas modifié ; le verrouillage sur le vault est proposé, jamais imposé. Les dossiers ne sont pas privés : tout membre peut lire tout le vault.
 
 **Comment l'utiliser.**
 
-> « qui parle ? », « c'est Karine » — ou `/obsidian-router:who-is-speaking`
+> « qui parle ? », « c'est Camille » — ou `/obsidian-router:who-is-speaking`
 
 **À savoir.** Pour l'isolation par vault entier (plutôt que par membre), voir le lock mode en [fiche 11](11-securite-et-isolation.md) ; pour l'attribution des écritures dans un déploiement partagé, voir `OBSIDIAN_ROUTER_USER_ID` dans la même fiche.
