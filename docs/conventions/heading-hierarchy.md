@@ -49,14 +49,16 @@ Avec, dans l'en-tête, `status: proposed` et `scope: application de bureau`. On 
 
 ## Ce que le router vérifie vraiment
 
-- **À l'écriture, pour les pages de décision seulement.** Le router relit la page que Claude vient d'écrire et signale, dans sa réponse : un statut absent ou hors de la liste, un périmètre absent, une section « Contexte », « Décision » ou « Conséquences » manquante, une section « Alternatives envisagées » manquante. Ce sont des avertissements : la page est écrite quand même, à Claude de la corriger ensuite.
-- **À la demande.** La commande `/obsidian-router:wiki-lint` contrôle toutes les pages de décision du wiki, mais **sur une partie seulement de ces règles** : le statut, le périmètre, la section « Alternatives envisagées » (absente ou vide) et les liens entre décisions. Elle ne contrôle **pas** la présence des sections « Contexte », « Décision » et « Conséquences » : ces trois-là ne sont vérifiées qu'au moment de l'écriture.
+- **À l'écriture, pour les pages de décision seulement.** Le router contrôle la page que Claude vient d'écrire et signale, dans sa réponse : un statut absent ou hors de la liste, un périmètre absent, une section « Contexte », « Décision » ou « Conséquences » manquante, une section « Alternatives envisagées » manquante. Ce sont des avertissements : la page est écrite quand même, à Claude de la corriger ensuite.
+- **À la demande.** La commande `/obsidian-router:wiki-lint` contrôle les pages de décision du wiki, mais **sur une partie seulement de ces règles** : le statut, le périmètre et les liens entre décisions. Elle ne contrôle **pas** la présence des sections « Contexte », « Décision » et « Conséquences » : ces trois-là ne sont vérifiées qu'au moment de l'écriture.
 
-Le contrôle à l'écriture a trois trous qu'il faut connaître :
+**La section « Alternatives envisagées » n'est contrôlée que dans deux conditions réunies.** La page doit être un verdict (type `decision` ou `adr`) : une page de type `decision-input`, qui prépare une décision, n'est pas concernée. Et le contrôle doit avoir reçu le texte de la page : quand le lint ne lit que les champs d'en-tête des pages, il ne dit rien de cette section. Un lint sans remarque ne prouve donc pas que la section existe.
 
-- un simple **ajout en fin de page** n'est pas relu : il ne peut retirer ni un champ ni une section ;
-- quand un seul appel écrit beaucoup de pages, seules les **dix premières** sont relues, et la réponse dit combien ne l'ont pas été ;
-- si le vault met plus de cinq secondes à répondre, le contrôle est abandonné, et la réponse le dit.
+Le contrôle à l'écriture a aussi ses limites :
+
+- **Selon l'écriture.** Quand Claude crée ou remplace une page seule, le router contrôle le texte que Claude lui a envoyé, sans relire le vault. Quand Claude modifie un passage ou les champs d'en-tête, ou fait une écriture groupée, le router relit la page dans le vault. Un simple **ajout en fin de page** n'est pas contrôlé.
+- **Dix pages par appel.** Quand un seul appel écrit plus de dix pages, seules les dix premières sont contrôlées. La réponse nomme les autres.
+- **Cinq secondes en tout.** Le router se donne cinq secondes pour l'ensemble du contrôle d'un appel. Passé ce délai, les pages déjà contrôlées gardent leur résultat ; celles qui n'ont pas pu être relues sont nommées dans la réponse comme « non contrôlées ».
 
 **Pour tout le reste, le router ne vérifie rien** : le H1 unique, les niveaux sautés, la règle des 200 mots et les sections des autres types de page reposent sur Claude, qui suit la consigne.
 

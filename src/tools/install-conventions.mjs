@@ -53,15 +53,19 @@
  *   3. a duplicated section is REFUSED for the whole call — which copy is the
  *      owner's is a question, not something to guess;
  *   4. a section whose END is in doubt is refused too (`ambiguous-boundary`):
- *      a line inside it reads as another heading under one of two fence
- *      readings — the case of a code block closed by an indented fence, which
- *      would otherwise take the owner's sections below with it;
+ *      two readings of the whole file (fences at column 0; indented fences
+ *      too) must agree that the range is exactly one section, ATX and setext
+ *      headings alike — a code block opened or closed by an indented fence
+ *      would otherwise take the owner's sections below with the convention,
+ *      or leave half of it. The lines named are those of the file as read;
  *   5. the whole current file is copied to a sidecar beside it before the
  *      conventions file is touched. Its name carries the time AND eight random
- *      hex digits, so two removals in the same second cannot aim at the same
- *      name: exclusivity does not rest on the REST layer's create-only probe,
- *      which is a GET followed by a PUT and not atomic. The copy is still
- *      written create-only, read back and compared. No backup, no removal;
+ *      hex digits, so two removals in the same second are very unlikely to
+ *      aim at the same name (32 random bits: a reduced risk, not a proof).
+ *      That matters because the REST layer's create-only is a GET followed by
+ *      a PUT, not an atomic create — it catches a name already there, not one
+ *      being written at the same instant. The copy is still written
+ *      create-only, read back and compared. No backup, no removal;
  *   6. the write REQUIRES the bridge's compare-and-swap route. An install
  *      keeps `writeFileIfMatch`, whose fallback (GET, compare, then a plain
  *      PUT) leaves a window in which a concurrent edit is overwritten — the
@@ -145,7 +149,7 @@ export function backupStamp(date) {
 export const TOOL_DEFINITION = {
   name: TOOL_NAME,
   description:
-    "Install one or more CLAUDE.md conventions from the router's own library into a vault's conventions file, in ONE guarded write. Name the conventions by id (the snippet file name, e.g. `source-type`, `heading-hierarchy`); the texts are read server-side from the package, so never paste them. The conventions file is resolved like the `conventions` skill does (`CLAUDE.md`, `wiki-meta/CLAUDE.md`, `Documentation/CLAUDE.md`): two of them present is refused (name the files to the user), none present creates `CLAUDE.md` at the vault root. Conventions already present are skipped and reported in `alreadyPresent` (never as installed); unknown ids are reported in `unknown`; a RETIRED convention (`skills/conventions/retired/`, e.g. `bilingual`) is never installed and is reported in `retired`. The `languages` convention carries the vault's own value: pass `languages` (ISO 639-1 codes, the primary language first — ask the owner, never assume) or the call is refused; the value is rendered server-side into the section's one value line. The write is a compare-and-swap on the bytes read (409 → re-run; nothing is overwritten), so it works on shared vaults with no `ifMatch` from you. The file is read back and checked: `verified: true` means every requested convention is present exactly once in what the vault now holds; `vaultLanguages` reports the value the file declares. `dryRun: true` returns the plan and the full `detection` of the library (retired conventions included, flagged) against the file, writing nothing — call it with `ids: []` to get the state a conventions picker needs. REMOVAL: `remove` names conventions whose section is cut out of the same file, in the same single write (an id may not be in both lists; a retired convention such as `bilingual` is removable). The section is located by the convention's heading exactly as detection does; a section present more than once is refused for the whole call (ask the owner which copy is theirs); an id not in the file is reported in `notPresent`. A section whose END is in doubt is refused as well: when a line inside it reads as another heading (a code block closed by an indented fence does this), the error lists those lines — show them to the owner, nothing is written. Before the file is touched, its whole current content is copied to a sidecar beside it (`<file>.bak-conventions-<YYYY-MM-DD-HHmmss>-<8 random hex>`, never overwriting, read back and compared) — if that backup cannot be confirmed the call fails and the conventions file is not changed (the error says whether a sidecar was left, and that it is not verified); its path comes back in `backup.path` and it is never cleaned up. A call that removes is written ONLY through the bridge plugin's compare-and-swap route (`casMode` is then `atomic`): when that route is unavailable in the vault the removal is refused (kind `cas_unavailable`), the file is unchanged and the verified backup stays — tell the user to enable or update the obsidian-mcp-router-bridge plugin, do not retry. The result is checked before writing (the file minus exactly the removed sections, every other convention byte-identical) and after (`removed` lists what was cut; `verified` is false if a removed convention is still detectable). With `dryRun: true`, `wouldRemove` and `removalPreview` (the exact text of each section) say what would disappear — show it to the user before a real removal they did not spell out.",
+    "Install one or more CLAUDE.md conventions from the router's own library into a vault's conventions file, in ONE guarded write. Name the conventions by id (the snippet file name, e.g. `source-type`, `heading-hierarchy`); the texts are read server-side from the package, so never paste them. The conventions file is resolved like the `conventions` skill does (`CLAUDE.md`, `wiki-meta/CLAUDE.md`, `Documentation/CLAUDE.md`): two of them present is refused (name the files to the user), none present creates `CLAUDE.md` at the vault root. Conventions already present are skipped and reported in `alreadyPresent` (never as installed); unknown ids are reported in `unknown`; a RETIRED convention (`skills/conventions/retired/`, e.g. `bilingual`) is never installed and is reported in `retired`. The `languages` convention carries the vault's own value: pass `languages` (ISO 639-1 codes, the primary language first — ask the owner, never assume) or the call is refused; the value is rendered server-side into the section's one value line. The write is a compare-and-swap on the bytes read (409 → re-run; nothing is overwritten), so it works on shared vaults with no `ifMatch` from you. The file is read back and checked: `verified: true` means every requested convention is present exactly once in what the vault now holds; `vaultLanguages` reports the value the file declares. `dryRun: true` returns the plan and the full `detection` of the library (retired conventions included, flagged) against the file, writing nothing — call it with `ids: []` to get the state a conventions picker needs. REMOVAL: `remove` names conventions whose section is cut out of the same file, in the same single write (an id may not be in both lists; a retired convention such as `bilingual` is removable). The section is located by the convention's heading exactly as detection does; a section present more than once is refused for the whole call (ask the owner which copy is theirs); an id not in the file is reported in `notPresent`. A section whose END is in doubt is refused as well: when two readings of the file's code fences disagree on where it stops (a code block opened or closed by an indented fence does this), the error lists the lines, numbered as in the file — show them to the owner, nothing is written. Before the file is touched, its whole current content is copied to a sidecar beside it (`<file>.bak-conventions-<YYYY-MM-DD-HHmmss>-<8 random hex>`, never overwriting, read back and compared) — if that backup cannot be confirmed the call fails and the conventions file is not changed (the error says whether a sidecar was left, and that it is not verified); its path comes back in `backup.path` and it is never cleaned up. A call that removes is written ONLY through the bridge plugin's compare-and-swap route (`casMode` is then `atomic`): when that route is unavailable in the vault the removal is refused (kind `cas_unavailable`), the file is unchanged and the verified backup stays — tell the user to enable or update the obsidian-mcp-router-bridge plugin, do not retry. The result is checked before writing (the file minus exactly the removed sections, every other convention byte-identical) and after (`removed` lists what was cut; `verified` is false if a removed convention is still detectable). With `dryRun: true`, `wouldRemove` and `removalPreview` (the exact text of each section) say what would disappear — show it to the user before a real removal they did not spell out.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -542,20 +546,31 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
       + 'so nothing was written. Show them the occurrences, remove the extra copy by hand, then run again.',
     );
   }
+  const inDoubt = (id, doubts, counted) => {
+    const shown = doubts.slice(0, 5).map((d) => `line ${d.line}: ${d.text.slice(0, 80)} (${d.why})`).join(' | ');
+    return validationError(
+      `install_conventions: where the section of ${id} ends in ${filePath} (vault "${vault.name}") is in doubt, so nothing was written. `
+      + `Two readings of the code fences of this file disagree on ${doubts.length === 1 ? 'one line' : `${doubts.length} lines`} `
+      + `(${shown}${doubts.length > 5 ? ' | …' : ''}). Line numbers are counted ${counted}. `
+      + 'This is what a code block opened or closed by an INDENTED fence looks like: sections below the convention would be removed '
+      + 'with it, or part of it would stay. Show these lines to the owner; put the fence at the start of its line (or remove the '
+      + 'section by hand), then run again.',
+    );
+  };
+  // Asked of the file AS READ first, for every id, so the line numbers a
+  // refusal shows are the ones the owner sees in the editor — not those of a
+  // plan from which an earlier section of the same call is already gone.
+  for (const id of toRemove) {
+    const probe = removeConvention(original, identityById.get(id).heading);
+    if (probe.reason === 'ambiguous-boundary') throw inDoubt(id, probe.doubts, 'in the file as it is now');
+  }
   let afterRemovals = original;
   const removalPreview = [];
   for (const id of toRemove) {
     const { heading } = identityById.get(id);
     const cut = removeConvention(afterRemovals, heading);
     if (cut.reason === 'ambiguous-boundary') {
-      const shown = cut.doubts.slice(0, 5).map((d) => `line ${d.line}: ${d.text.slice(0, 80)}`).join(' | ');
-      throw validationError(
-        `install_conventions: where the section of ${id} ends in ${filePath} (vault "${vault.name}") is in doubt, so nothing was written. `
-        + `Inside what would be removed, ${cut.doubts.length === 1 ? 'a line reads' : `${cut.doubts.length} lines read`} as another heading `
-        + `(${shown}${cut.doubts.length > 5 ? ' | …' : ''}). This is what a code block closed by an INDENTED fence looks like: `
-        + 'the sections below it would be removed with the convention. Show these lines to the owner; put the closing fence at the '
-        + 'start of its line (or remove the section by hand), then run again.',
-      );
+      throw inDoubt(id, cut.doubts, 'AFTER the earlier removals of this same call, not in the file as it is now');
     }
     const verdict = cut.removed
       ? verifyRemoval({ before: afterRemovals, after: cut.content, heading, catalogue: identities })
@@ -677,12 +692,17 @@ export async function installConventionsTool(registry, args = {}, _deps = {}) {
     }
   } catch (err) {
     if (err?.kind === 'conflict' || err?.status === 409) {
-      throw conflictError(
+      const refusal = conflictError(
         `install_conventions: ${filePath} in vault "${vault.name}" `
         + (existed ? 'changed since it was read' : 'was created by someone else while this install was prepared')
         + `, so nothing was written to ${filePath}. Run install_conventions again with the same ids — it re-reads the file, `
         + `skips what is already present, and never overwrites.${backupNote}`,
       );
+      // The same two fields every failure after the backup carries: a caller
+      // reads them, it does not parse the sentence.
+      refusal.fileState = 'unchanged';
+      if (backup) refusal.backupPath = backup.path;
+      throw refusal;
     }
     if (backup && err && typeof err === 'object') {
       // The sidecar exists whatever happened to the file: say where, and say

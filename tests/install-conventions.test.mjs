@@ -549,7 +549,11 @@ describe('install_conventions — remove', () => {
     const tooWide = file([HEAD, SOURCE]);
     const verdict = verifyRemoval({ before, after: tooWide, heading: H.paths, catalogue: [] });
     assert.equal(verdict.ok, false);
-    assert.ok(verdict.problems.some((p) => /reads as another heading .*## Personal rules/.test(p)), JSON.stringify(verdict.problems));
+    const personalLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+    assert.ok(
+      verdict.problems.some((p) => p.includes(`line ${personalLine} of the file (## Personal rules) is a heading with indented code fences read as fences`)),
+      JSON.stringify(verdict.problems),
+    );
 
     // And the right cut of a sound file passes the same question.
     const sound = verifyRemoval({ before: file(ALL), after: file([HEAD, SOURCE, PERSONAL, LOG]), heading: H.paths, catalogue: [] });
@@ -568,8 +572,135 @@ describe('install_conventions — remove', () => {
     assert.equal(cut.reason, 'ambiguous-boundary');
     assert.equal(cut.content, before);
     assert.deepEqual(cut.doubts, [
-      { line: HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1, text: '## Personal rules' },
+      {
+        line: HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1,
+        text: '## Personal rules',
+        why: 'a heading with indented code fences read as fences',
+      },
     ]);
+  });
+
+  // ---- round 2 of the review: setext headings, and a cut that stops too early
+
+  // The owner's next section, titled the underlined way (no `#` at all).
+  const SETEXT_H2 = ['Personal rules', '--------------', '', 'Mine, not the library\'s.', ''];
+  const SETEXT_H1 = ['Personal rules', '==============', '', 'Mine, not the library\'s.', ''];
+
+  test('an indented closer followed by a section titled with an UNDERLINE (setext): refused, the title line named, nothing written', async () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const owner of [SETEXT_H2, SETEXT_H1]) {
+        const original = file([HEAD, SOURCE, INDENTED_CLOSER, owner], eol);
+        const titleLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+        const cut = removeConvention(original, H.paths);
+        assert.equal(cut.reason, 'ambiguous-boundary', `${owner[1][0]} / ${JSON.stringify(eol)}: the cut was not refused`);
+        assert.equal(cut.content, original);
+        assert.deepEqual(cut.doubts.map((d) => [d.line, d.text]), [[titleLine, 'Personal rules']]);
+
+        const v = fakeVault({ 'CLAUDE.md': original });
+        await assert.rejects(
+          () => run(v, { ids: [], remove: ['path-disambiguation'] }),
+          (err) => err.kind === 'validation' && err.message.includes(`line ${titleLine}: Personal rules`),
+        );
+        assert.equal(v.writes().length, 0);
+        assert.equal(v.store.get('CLAUDE.md'), original);
+
+        // verifyRemoval, given by hand the result the too-wide cut would give.
+        const verdict = verifyRemoval({ before: original, after: file([HEAD, SOURCE], eol), heading: H.paths, catalogue: [] });
+        assert.equal(verdict.ok, false);
+        assert.ok(verdict.problems.some((p) => p.includes(`line ${titleLine} of the file (Personal rules)`)), JSON.stringify(verdict.problems));
+      }
+    }
+  });
+
+  test('a setext-titled section after a SOUND convention is kept, byte for byte', async () => {
+    for (const owner of [SETEXT_H2, SETEXT_H1]) {
+      const v = fakeVault({ 'CLAUDE.md': file([HEAD, SOURCE, PATHS, owner]) });
+      const res = await run(v, { ids: [], remove: ['path-disambiguation'] });
+      assert.equal(v.store.get('CLAUDE.md'), file([HEAD, SOURCE, owner]));
+      assert.equal(res.verified, true, JSON.stringify(res.problems));
+    }
+  });
+
+  // A block opened AND closed by indented fences, showing a heading: the
+  // column-0 reading takes that example line for the end of the section.
+  const EXAMPLE_IN_INDENTED_FENCE = [
+    H.paths, '', 'Two roots, one name.', '',
+    '  ```markdown',
+    '## A heading shown in the example',
+    '  ```',
+    '',
+    'Still the convention.',
+    '',
+  ];
+
+  test('a cut that would STOP on an example heading inside an indented fence is refused — the convention is not half removed', async () => {
+    const original = file([HEAD, SOURCE, EXAMPLE_IN_INDENTED_FENCE, PERSONAL]);
+    const exampleLine = HEAD.length + SOURCE.length + 6;
+    const cut = removeConvention(original, H.paths);
+    assert.equal(cut.reason, 'ambiguous-boundary');
+    assert.deepEqual(cut.doubts, [{
+      line: exampleLine,
+      text: '## A heading shown in the example',
+      why: 'not a heading with indented code fences read as fences',
+    }]);
+
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['path-disambiguation'] }),
+      (err) => err.kind === 'validation' && err.message.includes(`line ${exampleLine}: ## A heading shown in the example`),
+    );
+    assert.equal(v.writes().length, 0);
+
+    // The half removal, written by hand: the convention's heading and its
+    // first lines gone, its example and its last paragraph left behind.
+    const half = file([HEAD, SOURCE, EXAMPLE_IN_INDENTED_FENCE.slice(5), PERSONAL]);
+    const verdict = verifyRemoval({ before: original, after: half, heading: H.paths, catalogue: [], expectAbsent: true });
+    assert.equal(verdict.ok, false);
+    assert.ok(verdict.problems.some((p) => p.includes(`line ${exampleLine} of the file`)), JSON.stringify(verdict.problems));
+  });
+
+  test('a convention heading that is only an EXAMPLE inside the owner\'s indented code block is not cut out of their section', async () => {
+    // For the column-0 reading the indented fences are prose, so the example
+    // line is a real heading and the "section" runs to the next heading —
+    // through the end of the owner's block and the rest of their section.
+    const owner = [
+      '## Personal rules', '',
+      '  ```markdown',
+      H.paths,
+      'what the convention looks like',
+      '  ```',
+      '',
+      'More of mine.',
+      '',
+    ];
+    const original = file([HEAD, owner, LOG]);
+    const exampleLine = HEAD.length + 4;
+    const cut = removeConvention(original, H.paths);
+    assert.equal(cut.reason, 'ambiguous-boundary');
+    assert.deepEqual(cut.doubts.map((d) => [d.line, d.why]), [[exampleLine, 'not a heading with indented code fences read as fences']]);
+
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(() => run(v, { ids: [], remove: ['path-disambiguation'] }), (err) => err.kind === 'validation');
+    assert.equal(v.writes().length, 0);
+    assert.equal(v.store.get('CLAUDE.md'), original);
+  });
+
+  test('the lines a refusal names are those of the file as read, even when an earlier section of the same call would go first', async () => {
+    const original = file([HEAD, SOURCE, INDENTED_CLOSER, PERSONAL]);
+    const personalLine = HEAD.length + SOURCE.length + INDENTED_CLOSER.length + 1;
+    const v = fakeVault({ 'CLAUDE.md': original });
+    await assert.rejects(
+      // source-type sits ABOVE and is cut first in the plan: counted on the
+      // plan, the line would be SOURCE.length lower.
+      () => run(v, { ids: [], remove: ['source-type', 'path-disambiguation'] }),
+      (err) => {
+        assert.ok(err.message.includes(`line ${personalLine}: ## Personal rules`), err.message);
+        assert.ok(!err.message.includes(`line ${personalLine - SOURCE.length}:`), err.message);
+        assert.match(err.message, /Line numbers are counted in the file as it is now/);
+        return true;
+      },
+    );
+    assert.equal(v.writes().length, 0);
   });
 
   test('no shipped or retired snippet is refused: each one, followed by a section of the owner\'s, is cut exactly', () => {
@@ -608,16 +739,34 @@ describe('install_conventions — remove', () => {
     assert.deepEqual(res.backup, { path: BACKUP, contentSha256: contentSha256(original) });
   });
 
-  test('the backup name is unique by construction: two removals in the same second aim at two names', async () => {
+  test('the backup name ends in the suffix drawn for THAT call: two removals in the same second, two suffixes, two names', async () => {
+    // Deterministic: the two suffixes are given. (Asserting that two real
+    // random draws differ would fail once in 2^32 on correct code.)
     const names = [];
-    for (let i = 0; i < 2; i += 1) {
+    for (const suffix of ['00000001', 'fffffffe']) {
       const v = fakeVault({ 'CLAUDE.md': file(ALL) });
-      // No injected suffix: the tool draws its own.
-      const res = await installConventionsTool(registry, { ids: [], remove: ['source-type'] }, { ...v.deps, now: () => AT });
+      const res = await run(v, { ids: [], remove: ['source-type'] }, { randomSuffix: () => suffix });
       names.push(res.backup.path);
     }
-    for (const name of names) assert.match(name, /^CLAUDE\.md\.bak-conventions-2026-01-02-030405-[0-9a-f]{8}$/);
-    assert.notEqual(names[0], names[1], 'the same second gave the same backup name twice');
+    assert.deepEqual(names, [
+      `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-00000001`,
+      `CLAUDE.md${BACKUP_INFIX}2026-01-02-030405-fffffffe`,
+    ]);
+  });
+
+  test('with no suffix injected, the tool draws one itself: eight hex characters', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    const res = await installConventionsTool(registry, { ids: [], remove: ['source-type'] }, { ...v.deps, now: () => AT });
+    assert.match(res.backup.path, /^CLAUDE\.md\.bak-conventions-2026-01-02-030405-[0-9a-f]{8}$/);
+  });
+
+  test('a suffix that is not eight hex characters is never used in a name', async () => {
+    const v = fakeVault({ 'CLAUDE.md': file(ALL) });
+    await assert.rejects(
+      () => run(v, { ids: [], remove: ['source-type'] }, { randomSuffix: () => '../x' }),
+      (err) => err.kind === 'backup_failed' && err.backupState === 'absent',
+    );
+    assert.equal(v.writes().length, 0);
   });
 
   test('a backup name already taken is never overwritten — another name is drawn', async () => {
@@ -696,6 +845,9 @@ describe('install_conventions — remove', () => {
         assert.equal(err.status, 409);
         assert.match(err.message, /changed since it was read/);
         assert.ok(err.message.includes(BACKUP), 'the conflict does not say where the backup is');
+        // The same structured fields as every other failure after the backup.
+        assert.equal(err.backupPath, BACKUP);
+        assert.equal(err.fileState, 'unchanged');
         return true;
       },
     );

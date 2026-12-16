@@ -57,7 +57,7 @@ Les deux façons passent par le même outil du router, qui fait les choses dans 
 
 1. Il lit le fichier de conventions et repère la section à retirer. Si la section est présente deux fois, ou si l'endroit où elle finit n'est pas sûr, il refuse et n'écrit rien (voir plus bas).
 2. Il calcule le fichier sans la section et vérifie, sans rien écrire encore, que seule cette section disparaît.
-3. Il écrit une **copie de sauvegarde** du fichier entier, à côté de lui, puis la relit pour vérifier qu'elle est identique. Son nom ressemble à `CLAUDE.md.bak-conventions-2026-12-16-143005-3f9a1c0e` : la date, l'heure, puis huit caractères tirés au hasard, pour que deux retraits ne visent jamais le même nom. Cette copie n'est jamais effacée automatiquement.
+3. Il écrit une **copie de sauvegarde** du fichier entier, à côté de lui, puis la relit pour vérifier qu'elle est identique. Son nom ressemble à `CLAUDE.md.bak-conventions-2026-12-16-143005-3f9a1c0e` : la date, l'heure, puis huit caractères tirés au hasard. Deux retraits faits dans la même seconde ont ainsi très peu de chances de viser le même nom ; ce n'est pas une garantie absolue. Si le nom est déjà pris, le router ne l'écrase pas : il en tire un autre. Cette copie n'est jamais effacée automatiquement.
 4. Il écrit le fichier sans la section, à une condition : que le fichier n'ait pas changé depuis l'étape 1.
 5. Il relit le fichier et confirme que la section est partie.
 
@@ -67,6 +67,6 @@ Les deux façons passent par le même outil du router, qui fait les choses dans 
 
 Cette protection a une limite : elle vaut entre les écritures du router. Si vous êtes en train de taper dans ce même fichier dans Obsidian à l'instant précis du retrait, votre frappe peut encore être perdue. La copie de sauvegarde contient le fichier tel que le router l'a lu, pas ce que vous avez tapé après.
 
-**Si le router dit que la fin de la section est « en doute ».** Cela arrive quand la section contient un bloc de code dont la ligne de fermeture est décalée par des espaces. Le router ne sait alors plus dire avec certitude où la section s'arrête, et il refuse de couper plutôt que d'emporter la section suivante. Le message nomme les lignes concernées. Remettez la ligne de fermeture du bloc au début de sa ligne, ou retirez la section à la main dans Obsidian.
+**Si le router dit que la fin de la section est « en doute ».** Cela arrive quand la section contient un bloc de code dont la ligne d'ouverture ou de fermeture est décalée par des espaces. Le router lit alors le fichier de deux façons, et les deux lectures ne placent pas la fin de la section au même endroit. Il refuse de couper plutôt que d'emporter la section suivante ou de laisser un morceau de la convention. Le message nomme les lignes concernées. Remettez la ligne de fermeture du bloc au début de sa ligne, ou retirez la section à la main dans Obsidian.
 
 **Attention si vous avez modifié une section à la main.** Retirer une convention enlève toute sa section, y compris ce que vous y avez ajouté. La copie de sauvegarde est là pour ça : elle contient le fichier tel qu'il était juste avant.

@@ -51,10 +51,12 @@ C'est la convention la mieux contrôlée.
 
 Ce contrôle à l'écriture ne couvre pas tout. Voici ce qu'il regarde vraiment :
 
-- **Quelles écritures.** Créer ou remplacer une page, modifier un passage d'une page, changer ses champs d'en-tête, ou une écriture groupée. Un simple **ajout en fin de page** n'est **pas** contrôlé.
-- **Quel texte.** Quand Claude crée ou remplace une page, le router contrôle le texte que Claude lui a envoyé, sans relire le vault. Pour les autres écritures, il relit la page dans le vault.
-- **Combien de pages.** Quand un seul appel écrit beaucoup de pages, seules les **dix premières** sont contrôlées. La réponse nomme celles qui ne l'ont pas été.
-- **Le temps.** Si le vault met plus de cinq secondes à répondre, le contrôle est abandonné, et la réponse le dit.
+- **Créer ou remplacer une page seule** (outil `write_file`). Le router contrôle le texte que Claude lui a envoyé. Il ne relit pas le vault.
+- **Modifier un passage ou les champs d'en-tête** (outils `patch_file`, `set_frontmatter`, `merge_frontmatter`). Le router relit la page dans le vault, puis la contrôle.
+- **Écriture groupée** (outil `write_bundle`). Le router relit dans le vault chaque page que l'appel a touchée et qui existe encore à la fin, même celles que l'appel vient de créer.
+- **Ajout en fin de page** (outil `append_to_file`). **Pas contrôlé.**
+- **Dix pages par appel.** Quand un seul appel écrit plus de dix pages, seules les dix premières sont contrôlées. La réponse nomme les autres.
+- **Cinq secondes en tout.** Le router se donne cinq secondes pour l'ensemble du contrôle d'un appel. Passé ce délai, les pages déjà contrôlées gardent leur résultat ; celles qui n'ont pas pu être relues sont nommées dans la réponse comme « non contrôlées ».
 - **Ce que la page annonce passe avant.** Une page peut dire elle-même quelles langues elle contient (champ `language:`). Si elle n'en annonce qu'une partie, le router n'attend que les sections de cette partie. Une page qui n'annonce que `fr` dans un vault `fr, en` ne reçoit donc pas d'avertissement « section anglaise manquante ».
 - **Quand la valeur est lue.** Le router lit les langues du vault à la première écriture de la session, puis garde cette valeur. Après avoir installé, changé ou retiré la convention, le contrôle ne suit la nouvelle valeur qu'à la session suivante.
 

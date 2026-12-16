@@ -2067,9 +2067,23 @@ async function setHook($: EngineInterface, name: string, isOn: boolean) {
 // Two reads can be under way at once (the tab opening, the read after a save):
 // only the LAST one started is drawn, so an older answer landing late cannot
 // put back a state the newer one replaced.
+//
+// Each call to the router is given up after READ_TIMEOUT_MS (withTimeout): a
+// read that never answers then counts as a failed read, instead of leaving the
+// section on "reading…" and a save waiting on it for good.
 let conventionsReads = 0
+// The newest read, under way or done: what a save waits for before it lets go
+// (see saveConventions).
+let latestConventionsRead: Promise<void> = Promise.resolve()
 
-async function readConventions($: EngineInterface) {
+function readConventions($: EngineInterface) {
+  const reading = readConventionsOnce($)
+  latestConventionsRead = reading
+
+  return reading
+}
+
+async function readConventionsOnce($: EngineInterface) {
   conventionsReads += 1
   const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
@@ -2082,7 +2096,7 @@ async function readConventions($: EngineInterface) {
     return
   }
   try {
-    const audit = JSON.parse(await call($, 'audit_vault_conventions', { vault })) as {
+    const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
       library?: unknown
       conventionsFile?: string | null
       candidates?: { path?: string; conventions?: string[] }[]
@@ -2097,7 +2111,7 @@ async function readConventions($: EngineInterface) {
         languages: audit.languages ?? null,
       }
     } else {
-      const answer = JSON.parse(await call($, 'install_conventions', { vault, ids: [], dryRun: true })) as {
+      const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
         detection?: { id?: string; installed?: boolean }[]
         catalogue?: { id?: string; retired?: boolean }[]
         vaultLanguages?: { languages?: string[] | null } | null
@@ -2121,12 +2135,19 @@ async function readConventions($: EngineInterface) {
     // leaves the draft here: kept, it would come back as pending the day the
     // file changed again, and ride along with an unrelated save. A draft made
     // for another vault is dropped for the same reason.
+    //
+    // A wish for a convention this read does NOT list is something else: it is
+    // not met, the router just no longer offers that id (a library older than
+    // the one that drew the box). It stays in the draft, is said on its own
+    // line, and is never sent while the id is missing (pendingConventions
+    // only names listed ids) — dropping it here made the red line's "still to
+    // be saved" untrue.
     await update($, conventionsDraft, now => {
       if (!now || now.vault !== state.vault) {
         return null
       }
       const held = new Map(state.items.map(c => [c.id, c.installed]))
-      const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => held.has(id) && held.get(id) !== wanted))
+      const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => !held.has(id) || held.get(id) !== wanted))
 
       return Object.keys(want).length > 0 ? { vault: now.vault, want } : null
     })
@@ -2150,26 +2171,38 @@ const NEEDS_A_VALUE = 'languages'
 // install (ticked, absent) and the ones to remove (unticked, present). A box
 // put back to what the file holds asks nothing; a draft made for another
 // vault is not this one's.
+//
+// `unavailable`: asked in the draft, but for an id the router's list no longer
+// holds. Never sent; shown, with "Annuler" to drop it.
 function pendingConventions(state: ConventionsState, draft: ConventionsDraft | null) {
   const want = draft && draft.vault === state.vault ? draft.want : {}
+  const listed = new Set(state.items.map(c => c.id))
 
   return {
     install: state.items.filter(c => !c.installed && want[c.id] === true && c.id !== NEEDS_A_VALUE).map(c => c.id),
     remove: state.items.filter(c => c.installed && want[c.id] === false).map(c => c.id),
+    unavailable: Object.keys(want)
+      .filter(id => !listed.has(id))
+      .sort(),
   }
 }
 
-// True from the press on "Enregistrer" until the conventions have been read
-// again. Set and tested synchronously — before any await — so two presses
-// queued one behind the other cannot both pass, and held through the read
-// that follows the write: a box changed in that interval was not in what was
-// sent, and would be wiped by the read. While it is true the boxes, "Annuler"
-// and "Enregistrer" do nothing.
-let savingConventions = false
+// The save that holds the conventions, or null: from the press on
+// "Enregistrer" until the conventions have been read again. Set and tested
+// synchronously — before any await — so two presses queued one behind the
+// other cannot both pass, and held through the read that follows the write: a
+// box changed in that interval was not in what was sent, and would be wiped by
+// the read. While one holds, the boxes, "Annuler" and "Enregistrer" do nothing.
+//
+// It is a number, not a flag, for the reason `busyHold` is one: a session.start
+// clears it (nothing of the new session holds it), and a save the previous
+// session left running finds it is no longer its own and leaves it alone.
+let conventionsSaves = 0
+let savingConventions: number | null = null
 
 // A press on a convention's box: the draft alone changes. Nothing is written.
 async function toggleConvention($: EngineInterface, vault: string, id: string, isInstalled: boolean) {
-  if (savingConventions) {
+  if (savingConventions !== null) {
     return
   }
   await update($, conventionsDraft, now => {
@@ -2188,7 +2221,7 @@ async function toggleConvention($: EngineInterface, vault: string, id: string, i
 // "Annuler": the draft is dropped — unless a save is under way, whose draft
 // is the one being written.
 async function cancelConventions($: EngineInterface) {
-  if (savingConventions) {
+  if (savingConventions !== null) {
     return
   }
   await update($, conventionsDraft, () => null)
@@ -2204,15 +2237,30 @@ async function cancelConventions($: EngineInterface) {
 // than `remove` ignores the word, and an id it does not know comes back in
 // `unknown` beside a `verified: true`), is said in the pane's red line; what
 // was not done is still in the draft after the read.
+//
+// The hold ends when the NEWEST read of the conventions has settled, not just
+// the one this save started: reopening the Configuration tab starts another
+// read, which overtakes this one (its answer is then dropped), and letting go
+// at that point left the boxes live on a list not read yet. Every read is
+// bounded (readConventions), so this wait is too.
 async function saveConventions($: EngineInterface) {
-  if (savingConventions) {
+  if (savingConventions !== null) {
     return
   }
-  savingConventions = true
+  conventionsSaves += 1
+  const mine = conventionsSaves
+  savingConventions = mine
   try {
     await sendConventions($)
+    let seen: Promise<void> | null = null
+    while (seen !== latestConventionsRead && savingConventions === mine) {
+      seen = latestConventionsRead
+      await seen
+    }
   } finally {
-    savingConventions = false
+    if (savingConventions === mine) {
+      savingConventions = null
+    }
   }
 }
 
@@ -3411,6 +3459,10 @@ export const register: Register = on => {
     // pane: nothing of this start holds it yet.
     busyHold += 1
     await update($, busy, () => null)
+    // The same for the conventions: a save the last session left waiting no
+    // longer holds the boxes, and a read it left running draws nothing here.
+    savingConventions = null
+    conventionsReads += 1
     // Nor does a setup form composed in the last session, or its press.
     isBindingSetup = false
     await update($, setupDraft, () => EMPTY_DRAFT)
@@ -6275,7 +6327,7 @@ export const register: Register = on => {
       // cannot be ticked here; present, it is unticked like the others.
       const conv = await read($, primaryConventions)
       const convShown = conv && snap.primary && conv.vault === snap.primary.name ? conv : null
-      const convPending = convShown ? pendingConventions(convShown, await read($, conventionsDraft)) : { install: [], remove: [] }
+      const convPending = convShown ? pendingConventions(convShown, await read($, conventionsDraft)) : { install: [], remove: [], unavailable: [] }
       const convSummary = [
         ...(convPending.install.length > 0 ? [t('config.conventions.toInstall', { count: convPending.install.length })] : []),
         ...(convPending.remove.length > 0 ? [t('config.conventions.toRemove', { count: convPending.remove.length })] : []),
@@ -6320,10 +6372,19 @@ export const register: Register = on => {
                     )
                   })}
                 </Box>
-                {convSummary !== '' && (
+                {convPending.unavailable.length > 0 && (
+                  <Box key="conv-unavailable">
+                    <Text size="caption" color="error">
+                      {t('config.conventions.unavailable', { ids: convPending.unavailable.join(', ') })}
+                    </Text>
+                  </Box>
+                )}
+                {(convSummary !== '' || convPending.unavailable.length > 0) && (
                   <Box key="conv-pending" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-                    <Text>{convSummary}</Text>
-                    <Button key="conv-save" label={t('config.conventions.save')} variant="primary" onPress={() => void saveConventions($)} />
+                    {convSummary !== '' && <Text>{convSummary}</Text>}
+                    {convSummary !== '' && (
+                      <Button key="conv-save" label={t('config.conventions.save')} variant="primary" onPress={() => void saveConventions($)} />
+                    )}
                     <Button key="conv-cancel" label={t('config.conventions.cancel')} variant="secondary" onPress={() => void cancelConventions($)} />
                   </Box>
                 )}

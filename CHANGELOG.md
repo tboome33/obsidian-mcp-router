@@ -80,7 +80,7 @@ be removed from the panel.
     asks a third question that does not use the locator: the bytes that disappeared, found by
     comparing `before` and `after`, must start at the convention's own heading and hold no line
     that reads as another heading. Measured on the library: 0 of the shipped and retired
-    snippets is refused.
+    snippets is refused. (This first form was incomplete — see the second round below.)
   - *The backup name could collide.* Create-only is a read-then-write in the REST client, so
     two removals in the same second could aim at one name. The name now ends in 8 random hex
     characters.
@@ -109,13 +109,49 @@ be removed from the panel.
     indented closer. The fixture that claimed a fenced H2 it did not have is gone. The
     Documentation button is pressed for every row drawn; the index test validates every table
     row; the URL template is compared whole.
-- **Tests.** `tests/install-conventions.test.mjs`: 72/72. `tests/vault-panel.test.tsx`: 261/261
-  with `claude plugin test .`. `tests/conventions-docs.test.mjs`: 6/6 — every snippet has its
-  page, no page without a snippet, the one plan on every page, every row of the index, and the
-  panel's whole URL template. Mutations on a private copy, one rule each, expectations declared
-  before the run, each file restored and checked by hash. First version: 21 of 21 killed; for
-  20 the red and green tests were as declared, for 1 (`languages` made tickable when absent)
-  one more test went red than declared. Review fixes: 18 of 18 killed as declared.
+- **Fixes after the second review round (same PR, same day).**
+  - *A setext-headed section still went with the convention.* The second reading of the first
+    fix was written by hand and knew `## ` headings only: an owner's section titled by an
+    underline (`Mine` over `----` or `====`) below a block closed by an indented fence was
+    removed, and `verifyRemoval` agreed. There is no hand-written second reading any more: the
+    shared scanner is run a second time on a view of the document in which fence lines indented
+    by one to three spaces are moved to column 0, so both readings share every heading rule.
+  - *A cut could stop too early.* With a block opened AND closed by indented fences, the
+    column-0 reading took a `## example` inside it for the end of the section, and the second
+    reading, given the slice alone, saw nothing wrong. Both readings now run on the WHOLE
+    document and must agree on three things for the range: a heading on its first line, none
+    of its level or higher inside, a heading on the line after it (or the end of the file).
+    `verifyRemoval` asks the same of the range the bytes show. Still not a parser: a fence
+    inside a list item or a block quote, or indented deeper than three spaces, is read by
+    neither. 0 of the shipped and retired snippets is refused.
+  - A refusal names lines of the file as read, not of a plan from which an earlier section of
+    the same call was already cut. A 409 conflict carries `backupPath` and `fileState` like the
+    other failures. The docs say "reduced collision risk" for the backup name, not "never".
+  - *Panel.* Each read of the conventions is given up after the pane's read time limit (15 s),
+    so a read that never answers no longer leaves a save holding the boxes for good; the hold
+    is cleared by a session start, and a save only releases a hold that is still its own; a
+    save holds until the NEWEST read has settled, not until its own, overtaken one returns. A
+    wish for a convention the router no longer lists is kept apart from a satisfied one: said
+    on its own line (`config.conventions.unavailable`), never sent, dropped by "Annuler".
+    Not changed: a WRITE that never answers still holds the pane until the session restarts,
+    as for every other action of the pane.
+  - *Documentation.* `heading-hierarchy.md`: the lint checks "Alternatives" only on a verdict
+    page (`decision` / `adr`) whose body it was given — a clean lint does not prove the section
+    exists. `languages.md` and `heading-hierarchy.md` say, tool by tool, what text is checked,
+    and that the five seconds are one budget: pages checked in time keep their result, the
+    others are named as unchecked.
+  - *Tests.* The Documentation buttons are pressed for the 14 conventions of the library, a
+    list held to the snippet directory by `tests/conventions-docs.test.mjs`; the index test
+    requires the table to end where its rows end (a GFM row without a leading pipe); the
+    backup-name tests inject their suffixes instead of asserting that two random draws differ.
+- **Tests.** `tests/install-conventions.test.mjs`: 79/79. `tests/vault-panel.test.tsx`: 265/265
+  with `claude plugin test .`. `tests/conventions-docs.test.mjs`: 7/7 — every snippet has its
+  page, no page without a snippet, the one plan on every page, every row of the index, the
+  panel's whole URL template, and the panel test's list of ids. Mutations on a private copy,
+  one rule each, expectations declared before the run, each file restored and checked by hash.
+  First version: 21 of 21 killed; for 20 the red and green tests were as declared, for 1
+  (`languages` made tickable when absent) one more test went red than declared. First review:
+  18 of 18 killed as declared. Second review: 16 of 16 killed as declared.
 - **Not done here.** `docs/quick-reference-{fr,en}.html` do not mention `remove`: they are
   hash-pinned to rendered PDFs and are re-rendered at a release. The defects a third-party review
   listed in the snippets themselves are not touched; the pages state as limits the ones that

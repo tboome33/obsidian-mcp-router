@@ -88,6 +88,11 @@ test('the index page links every convention once, and nothing else in its table'
   assert.equal(lines.filter((l) => l.startsWith('|---')).length, 1, 'README.md holds more than one table');
   const body = [];
   for (let i = head + 2; i < lines.length && lines[i].startsWith('|'); i += 1) body.push(lines[i]);
+  // GFM also accepts a row WITHOUT its leading pipe (`name | text`): such a
+  // line right under the rows read above would be one more row of the table
+  // that the loop did not take. So the table must END there: a blank line.
+  const afterTable = lines[head + 2 + body.length];
+  assert.equal(afterTable, '', `README.md: the table of conventions is not followed by a blank line — "${afterTable}" would be one more row`);
   const tableLines = lines.filter((l) => l.trimStart().startsWith('|'));
   assert.equal(tableLines.length, body.length + 2, 'README.md: a table line sits outside the table of conventions');
   const ROW = /^\| \[`([a-z0-9-]+)`\]\(([a-z0-9-]+)\.md\) \| ([^|]{20,}) \|$/;
@@ -99,6 +104,18 @@ test('the index page links every convention once, and nothing else in its table'
     ids.push(m[1]);
   }
   assert.deepEqual(ids, snippetIds, 'the table of README.md and the snippets differ (one row each, in alphabetical order)');
+});
+
+test('the panel test that presses every Documentation button lists the whole library', () => {
+  // tests/vault-panel.test.tsx runs in the plugin test runner, apart from this
+  // suite; its fixture of ids is a list written by hand. It is held here to
+  // the snippet directory, so "every row" there means every convention shipped.
+  const source = fs.readFileSync(path.join(REPO_ROOT, 'tests', 'vault-panel.test.tsx'), 'utf8');
+  const list = /const ALL_CONVENTION_IDS = \[([^\]]*)\]/.exec(source);
+  assert.ok(list, 'tests/vault-panel.test.tsx no longer declares ALL_CONVENTION_IDS');
+  const ids = [...list[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(ids, snippetIds, 'ALL_CONVENTION_IDS and the snippet directory differ');
+  assert.match(source, /expect\(ids\)\.toEqual\(ALL_CONVENTION_IDS\)/, 'the Documentation test no longer compares the rows drawn with ALL_CONVENTION_IDS');
 });
 
 test('the panel link and the pages agree on where a page lives', () => {

@@ -6502,8 +6502,177 @@ test('a box whose wish the file already meets leaves the draft at the next read:
   await ui.unmount()
 })
 
+test('a read of the conventions that never answers is given up: the save lets go, and the boxes answer again', async ($, on) => {
+  const { calls, state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  // The read that follows the write is held and never released.
+  holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => reads() > readBefore)
+  expect(saves().length).toBe(1)
+  // Past the read's time limit, it counts as a failed read, said as one.
+  await state.clock!.advance(15_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /ne répond pas \(délai dépassé\)/ }))).toBeTruthy()
+  // The tab opened again reads again, and this read answers.
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => (await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label === '☑ heading-hierarchy')
+  // The save no longer holds the boxes.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('a new session does not inherit a save the last one left waiting: its boxes answer', async ($, on) => {
+  const { state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  // The write itself is held: the save holds the conventions.
+  const release = holdNext(state, 'install_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => saves().length === 1)
+  // The session starts again (a plugin update reloads the module's session).
+  await begin($)
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-claim-citations' }))
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toMatch(/à installer/)
+  // The new session saves in its turn, and its write is held too.
+  const before = saves().length
+  const releaseNew = holdNext(state, 'install_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => saves().length === before + 1)
+  // The old session's save comes back now: it must not let go of a hold that
+  // is no longer its own. A box pressed after it (an installed convention,
+  // which would show as "à retirer") must still do nothing.
+  release()
+  for (let i = 0; i < 300; i += 1) await Promise.resolve()
+  if (await ui.find({ type: 'Button', key: 'conv-log-discipline' })) {
+    await ui.press({ key: 'conv-log-discipline' })
+  }
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect((await pendingLine(ui)) ?? '').not.toMatch(/à retirer/)
+  releaseNew()
+  await eventually(async () => (await pendingLine(ui)) === null)
+  await ui.unmount()
+})
+
+test('a save lets go only when the NEWEST read has answered — not when its own, overtaken, comes back', async ($, on) => {
+  const { calls, state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  // The save's own read is held…
+  const releaseOwn = holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => reads() === readBefore + 1)
+  // …and so is the newer one the reopened tab starts.
+  const releaseNewer = holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => reads() === readBefore + 2)
+  // The overtaken read comes back: the list drawn is still the old one.
+  releaseOwn()
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+  if (await ui.find({ type: 'Button', key: 'conv-claim-citations' })) {
+    await ui.press({ key: 'conv-claim-citations' })
+  }
+  if (await ui.find({ type: 'Button', key: 'conv-save' })) {
+    await ui.press({ key: 'conv-save' })
+  }
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+  expect(saves().length).toBe(1)
+  releaseNewer()
+  await eventually(async () => (await conventionBoxes(ui))[1] === '☑ heading-hierarchy' && (await pendingLine(ui)) === null)
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  // Now the boxes answer.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('a wish for a convention the router no longer lists is kept apart: said, never sent, dropped by Annuler', async ($, on) => {
+  const { state, installed, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  const audit = state.answers!.audit_vault_conventions as () => { library: string[] }
+  // The router does not install claim-citations (an id it does not know)…
+  state.answers!.install_conventions = (args: { ids: string[] }) => {
+    const known = args.ids.filter(id => id !== 'claim-citations')
+    known.forEach(id => installed.add(id))
+    // …and from now on its library no longer lists it.
+    state.answers!.audit_vault_conventions = () => {
+      const said = audit()
+
+      return { ...said, library: said.library.filter(id => id !== 'claim-citations') }
+    }
+
+    return { installed: known, alreadyPresent: [], unknown: ['claim-citations'], removed: [], notPresent: [], verified: true }
+  }
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé l'installation de : claim-citations\./ }))).toBeTruthy()
+  // Its row is gone with the router's list; the wish is not: it is said.
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Demandé, mais plus proposé par le routeur : claim-citations\./ }))).toBeTruthy()
+  expect(await conventionBoxes(ui)).toEqual(['☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  // Nothing to send: no Enregistrer, no count — Annuler alone.
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeTruthy()
+  expect(saves().length).toBe(1)
+  await ui.press({ key: 'conv-cancel' })
+  await eventually(async () => !(await ui.find({ type: 'Text', text: /^Demandé, mais plus proposé/ })))
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  expect(saves().length).toBe(1)
+  await ui.unmount()
+})
+
+// Every convention the router ships, by id. tests/conventions-docs.test.mjs
+// reads this list from this file and compares it with the snippet directory:
+// a convention added, renamed or retired without this line following fails
+// there, so the test below cannot quietly cover a part of the library.
+const ALL_CONVENTION_IDS = [
+  'auto-enrichment',
+  'claim-citations',
+  'default-vault-health-check',
+  'description-frontmatter',
+  'heading-hierarchy',
+  'languages',
+  'log-discipline',
+  'path-disambiguation',
+  'prompt-status',
+  'roadmap-discipline',
+  'source-type',
+  'temporal-validity',
+  'tribu-routing',
+  'wiki-query-first',
+]
+
 test("every convention's Documentation link opens its own page on GitHub", async ($, on) => {
-  const { launched } = conventionsVault(on, ['source-type'], { env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  const { state, launched } = conventionsVault(on, ['source-type'], { env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  // The whole library, as the router ships it.
+  state.answers!.audit_vault_conventions = () => ({
+    library: ALL_CONVENTION_IDS,
+    conventionsFile: 'CLAUDE.md',
+    candidates: [{ path: 'CLAUDE.md', conventions: ['source-type'] }],
+    languages: null,
+  })
   await begin($)
   const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
   await ui.press({ key: 'nav-config' })
@@ -6513,7 +6682,7 @@ test("every convention's Documentation link opens its own page on GitHub", async
     .map(n => keyOf(n))
     .filter((key): key is string => typeof key === 'string' && key.startsWith('conv-row-'))
     .map(key => key.slice('conv-row-'.length))
-  expect(ids).toEqual(['claim-citations', 'heading-hierarchy', 'languages', 'log-discipline', 'source-type'])
+  expect(ids).toEqual(ALL_CONVENTION_IDS)
   for (const id of ids) {
     const before = launched.length
     await ui.press({ key: `conv-doc-${id}` })
