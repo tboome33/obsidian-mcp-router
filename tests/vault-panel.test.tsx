@@ -3928,27 +3928,248 @@ test('/vault-setup opens the pane on the console, where a vault is created with 
   await ui.unmount()
 })
 
-test('conventions that cannot be installed yet are kept, with a retry', async ($, on) => {
-  const state = {
-    list: { ...LIST, workspaceBinding: null } as unknown,
-    answers: { plan_vault: { approvedPlanSha256: 'f'.repeat(64) } },
-    refuse: 'install_conventions',
-    refuseText: 'vault not reachable yet',
-  }
-  const calls = wire(on, state)
-  await $.session.start(START)
-  await $.command.run({ command: 'vault-setup', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+// ---- After the creation: the vault's first opening (after v0.129.1) ------------
+// A vault just created is in no Obsidian yet. What these hold: the router is
+// not asked to launch obsidian:// for a folder Obsidian does not list; the
+// console then shows the steps in its plain colours, with no "Créer le vault";
+// it asks the vault's port by itself and installs the conventions when it
+// answers; and it stops asking after its time, the router's words folded.
+const PLAN = { approvedPlanSha256: 'f'.repeat(64) }
+const SETUP = { command: 'vault-setup', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+const MADE = { slug: 'n', path: 'C:\\VAULTS\\N', insecurePort: 27555 }
+
+// The created vault's port: refused until `port.up`, as a closed Obsidian's is.
+function vaultPort(on: On, port: { up: boolean; asked: string[] }) {
+  on('http.fetch', (_, e) => {
+    if (e.url.startsWith('https://raw.githubusercontent.com/')) {
+      return { value: { status: 404, ok: false, headers: {}, text: '' } }
+    }
+    port.asked.push(e.url)
+    if (!port.up) {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:27555')
+    }
+
+    return { value: { status: 200, ok: true, headers: {}, text: '' } }
+  })
+}
+
+async function createN(ui: { input(target: { key: string; text: string; kind: 'change' }): Promise<unknown>; press(target: { key: string }): Promise<unknown> }) {
   await ui.input({ key: 'create-name-field', text: 'N', kind: 'change' })
   await ui.input({ key: 'create-path-field', text: 'C:\\VAULTS\\N', kind: 'change' })
-  await ui.press({ key: 'convention-languages' })
-  await ui.input({ key: 'create-languages-field', text: 'fr, en', kind: 'change' })
+  await ui.press({ key: 'convention-source-type' })
   await ui.press({ key: 'create-submit' })
-  expect(await ui.find({ type: 'Text', text: /^Les conventions n'ont pas pu être installées dans N/ })).toBeTruthy()
+}
+
+const errorTexts = async (ui: { drawn(): Promise<unknown> }) =>
+  nodesOf(await ui.drawn())
+    .filter(n => n.type === 'Text' && n.props?.color === 'error')
+    .map(textOf)
+
+test('a new vault Obsidian does not list is created with no obsidian:// launch asked of the router', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  const launched: (readonly string[])[] = []
+  on('process.run', (_, e) => {
+    launched.push(e.argv)
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  // Obsidian's own list, read: another vault is in it, the new folder is not.
+  obsidianKnows(on, ['C:\\VAULTS\\Other'])
+  vaultPort(on, { up: false, asked: [] })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const sent = calls.find(c => c.tool === 'provision_vault')?.args
+  expect(sent?.open).toBe(false)
+  expect(sent?.probe).toBe(false)
+  // The plan was sealed on the same arguments.
+  expect(calls.find(c => c.tool === 'plan_vault')?.args).toEqual({ name: 'N', path: 'C:\\VAULTS\\N', wikiMode: { mode: 'personal' }, open: false, probe: false, bindToWorkspace: true })
+  // And the console itself hands no obsidian:// address to the system.
+  expect(launched.some(argv => argv.some(arg => arg.startsWith('obsidian:')))).toBe(false)
+  await ui.unmount()
+})
+
+test('a folder Obsidian already lists is still opened by the router at its creation', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  obsidianKnows(on, ['c:/vaults/n/'])
+  vaultPort(on, { up: true, asked: [] })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const sent = calls.find(c => c.tool === 'provision_vault')?.args
+  expect(sent?.open).toBe(true)
+  expect(sent?.probe).toBe(true)
+  await ui.unmount()
+})
+
+test('after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, toasts: [] }
+  const calls = wire(on, state)
+  const port = { up: false, asked: [] as string[] }
+  vaultPort(on, port)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const installs = () => calls.filter(c => c.tool === 'install_conventions')
+  // Created, and said so; the steps, numbered, the folder whole.
+  expect(await ui.find({ type: 'Text', text: /^Vault créé : N$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^1\. Dans Obsidian, ouvre le sélecteur de coffres, choisis « Ouvrir un dossier comme coffre »/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^C:\\VAULTS\\N$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^2\. Accepte « Faire confiance à l'auteur et activer les plugins »\.$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^3\. Les conventions s'installent ensuite toutes seules/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'created-copy-path' })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'created-open-folder' })).toBeTruthy()
+  // The next step is no failure: nothing is drawn in the error's colour, and
+  // the router's words are nowhere.
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await drawnText(ui)).not.toMatch(/ECONNREFUSED|Retryable|Kind:/)
+  expect(await ui.find({ type: 'Button', key: 'created-details-toggle' })).toBeFalsy()
+  // No second creation offered while this one waits; the manual look is there.
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'create-conventions-retry' }))?.props?.label).toBe('Vérifier maintenant')
+  // The vault does not answer: asked, on the loopback port it was created with, and nothing installed.
+  expect(installs()).toEqual([])
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBeGreaterThanOrEqual(3)
+  expect([...new Set(port.asked)]).toEqual(['http://127.0.0.1:27555/'])
+  expect(installs()).toEqual([])
+  // A press while it is still closed installs nothing, and says so in passing.
+  await ui.press({ key: 'create-conventions-retry' })
+  expect(installs()).toEqual([])
+  expect(state.toasts?.at(-1)).toMatch(/^N ne répond pas encore/)
+  // Opened and trusted in Obsidian: the next look installs, with no press.
+  port.up = true
+  await state.clock!.advance(3_000)
+  await eventually(async () => (installs().length > 0 ? true : undefined))
+  expect(installs().map(c => c.args)).toEqual([{ vault: 'n', ids: ['source-type'] }])
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N est prêt$/ }))).toBeTruthy()
+  // Done: the watch stops, nothing is installed twice.
+  const asked = port.asked.length
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBe(asked)
+  expect(installs().length).toBe(1)
+  // And the form comes back on the person's press.
+  await ui.press({ key: 'create-another' })
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the wait for a created vault ends after its time: said in words, the router\'s own kept folded under "Détails"', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, toasts: [] }
+  const calls = wire(on, state)
+  const port = { up: false, asked: [] as string[] }
+  vaultPort(on, port)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  // Just short of ten minutes: still waiting.
+  for (let i = 0; i < 199; i += 1) {
+    await state.clock!.advance(3_000)
+  }
+  expect(await ui.find({ type: 'Text', text: /^⏳ En attente de l'ouverture de N dans Obsidian/ })).toBeTruthy()
+  await state.clock!.advance(3_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N n'a pas répondu en 10 minutes\./ }))).toBeTruthy()
+  // It stops asking.
+  const asked = port.asked.length
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBe(asked)
+  expect(calls.some(c => c.tool === 'install_conventions')).toBe(false)
+  // Still no red line and no second creation; the retry is the main action.
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeFalsy()
+  const retry = (await ui.find({ type: 'Button', key: 'create-conventions-retry' }))?.props
+  expect(retry?.label).toBe("Réessayer d'installer les conventions")
+  expect(retry?.variant).toBe('primary')
+  // The vault now answers, and the router refuses the conventions: a real
+  // failure, whose technical words are offered folded, never in the red line.
+  port.up = true
+  state.refuse = 'install_conventions'
+  state.refuseText = 'Error: [n] unreachable at https://127.0.0.1:28007/vault/ (ECONNREFUSED)\nKind: unreachable\nRetryable: true'
+  await ui.press({ key: 'create-conventions-retry' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Les conventions de N n'ont pas pu être installées/ }))).toBeTruthy()
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await drawnText(ui)).not.toMatch(/ECONNREFUSED/)
+  await ui.press({ key: 'created-details-toggle' })
+  expect(await ui.find({ type: 'Text', text: /ECONNREFUSED[\s\S]*Retryable: true/ })).toBeTruthy()
+  expect(await errorTexts(ui)).toEqual([])
+  // Corrected: the same press installs.
   state.refuse = ''
   await ui.press({ key: 'create-conventions-retry' })
-  expect(calls.filter(c => c.tool === 'install_conventions').at(-1)?.args).toEqual({ vault: 'N', ids: ['languages'], languages: ['fr', 'en'] })
-  expect(await ui.find({ type: 'Button', key: 'create-conventions-retry' })).toBeFalsy()
+  expect(calls.filter(c => c.tool === 'install_conventions').at(-1)?.args).toEqual({ vault: 'n', ids: ['source-type'] })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N est prêt$/ }))).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a creation the form refuses says why beside the field; the languages field holds a real value, never an example', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN } }
+  const calls = wire(on, state)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const field = async (key: string) => nodesOf(await ui.drawn()).find(n => keyOf(n) === key)
+  const said = async (pattern: RegExp) => nodesOf(await ui.drawn()).filter(n => n.type === 'Text' && pattern.test(textOf(n)))
+  // How many times the words are drawn in the pane, and how many of those
+  // inside the field's own box (a drawn Text keeps no key: found by its words).
+  const where = async (pattern: RegExp, box: string) => {
+    const tree = nodesOf(await ui.drawn())
+    const isSaid = (n: Drawn) => n.type === 'Text' && pattern.test(textOf(n)) && n.props?.color === 'error'
+    const inBox = nodesOf(tree.find(n => keyOf(n) === box)).filter(isSaid).length
+
+    return { all: tree.filter(n => n.type === 'Text' && pattern.test(textOf(n))).length, inBox }
+  }
+  // No name: said under the name field, whose label is marked, and nowhere else.
+  await ui.press({ key: 'create-submit' })
+  expect(await where(/^Donne un nom au vault\.$/, 'create-name')).toEqual({ all: 1, inBox: 1 })
+  expect(await ui.find({ type: 'Text', text: /^⚠ Nom$/ })).toBeTruthy()
+  await ui.input({ key: 'create-name-field', text: 'N', kind: 'change' })
+  expect(await said(/^Donne un nom au vault\.$/)).toEqual([])
+  // Ticking the convention writes the pane's language INTO the field.
+  await ui.press({ key: 'convention-languages' })
+  expect((await field('create-languages-field'))?.props?.value).toBe('fr')
+  expect((await field('create-languages-field'))?.props?.placeholder).toBeUndefined()
+  // Emptied: refused, beside the field.
+  await ui.input({ key: 'create-languages-field', text: '', kind: 'change' })
+  await ui.press({ key: 'create-submit' })
+  expect(await where(/^Langues du vault : des codes ISO/, 'create-languages')).toEqual({ all: 1, inBox: 1 })
+  expect(calls.some(c => c.tool === 'plan_vault')).toBe(false)
+  await ui.input({ key: 'create-languages-field', text: 'fr, en', kind: 'change' })
+  expect(await said(/^Langues du vault : des codes ISO/)).toEqual([])
+  // A value the person typed is not replaced by ticking again.
+  await ui.press({ key: 'convention-languages' })
+  await ui.press({ key: 'convention-languages' })
+  expect((await field('create-languages-field'))?.props?.value).toBe('fr, en')
+  await ui.unmount()
+})
+
+test('the conventions of a new vault are listed one per line: a box, the name, what it is for', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null } as unknown })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const nodes = nodesOf(await ui.drawn())
+  const list = nodes.find(n => keyOf(n) === 'create-conventions')
+  expect(list?.props?.flexDirection).toBe('column')
+  const rows = childrenOf(list).filter(n => keyOf(n)?.startsWith('convention-row-'))
+  expect(rows.length).toBeGreaterThanOrEqual(8)
+  for (const row of rows) {
+    const id = keyOf(row)!.slice('convention-row-'.length)
+    const inside = nodesOf(row)
+    expect(inside.find(n => keyOf(n) === `convention-${id}`)?.props?.label).toBe(`☐ ${id}`)
+    // Each one says what it is for, in a sentence.
+    expect(textOf(inside.find(n => keyOf(n) === `convention-what-${id}`) as Drawn).length).toBeGreaterThan(20)
+  }
+  await ui.press({ key: 'convention-source-type' })
+  expect((await ui.find({ type: 'Button', key: 'convention-source-type' }))?.props?.label).toBe('☑ source-type')
+  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
   await ui.unmount()
 })
 

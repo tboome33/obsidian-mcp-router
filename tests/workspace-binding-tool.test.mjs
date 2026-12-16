@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
+import { isVaultKnownToObsidian, obsidianVaultRegistryPath } from '../src/helpers/obsidian-launcher.mjs';
 import * as lockModule from '../src/tools/lock.mjs';
 import {
   canonicalWorkspaceKey,
@@ -79,16 +80,26 @@ const ON_DISK = () => ({
   remoteVaults: [{ name: 'remote', baseUrl: 'https://r/' }],
 });
 
-function seams({ config = ON_DISK(), launch, openVaults = ['notes'], rejectedVaults = [], unverifiedVaults = [], heldVaults = [] } = {}) {
+function seams({ config = ON_DISK(), launch, openVaults = ['notes'], rejectedVaults = [], unverifiedVaults = [], heldVaults = [], knownToObsidian } = {}) {
   const written = [];
   const launched = [];
   const pinged = [];
+  const asked = [];
   return {
     written,
     launched,
     pinged,
+    asked,
     seam: {
       cwd: CWD,
+      // Obsidian's own list of vaults, never the real one: without this seam
+      // the tool would read this machine's obsidian.json, and the fixture
+      // folders are in nobody's. Listed by default, so the tests about pings
+      // keep measuring pings.
+      knownToObsidian: (p) => {
+        asked.push(p);
+        return knownToObsidian ? knownToObsidian(p) : { known: true, state: 'known', registryPath: null, reason: null };
+      },
       readFile: () => JSON.stringify(config),
       writeFile: (p, c) => written.push({ path: p, config: JSON.parse(c) }),
       ping: async (v) => {
@@ -608,6 +619,95 @@ describe('confirm_workspace_binding — opening what is not open', () => {
     const { launched, seam } = seams();
     await confirmWorkspaceBinding(registryOf(), { vault: 'notes', also: ['remote'] }, seam);
     assert.deepEqual(launched, [], 'a vault with no local path has nothing to launch');
+  });
+
+  // OBSIDIAN'S LIST IS ASKED BEFORE THE URI IS SENT. `obsidian://open?vault=`
+  // resolves a name against Obsidian's own list; for a folder that was never
+  // opened by hand it shows a modal "Vault not found" box. An established
+  // absence is reported with the folder, and nothing is dispatched.
+  test('a closed vault Obsidian does NOT list is reported with its folder, never launched', async () => {
+    const absent = () => ({ known: false, state: 'absent', registryPath: null, reason: 'this vault has never been opened in Obsidian' });
+    const { launched, asked, written, seam } = seams({ openVaults: [], knownToObsidian: absent });
+    const r = await confirmWorkspaceBinding(registryOf(), { vault: 'work' }, seam);
+
+    assert.deepEqual(launched, [], 'the URI would only raise "Vault not found"');
+    assert.deepEqual(asked, ['/v/Work'], 'asked by FOLDER, which is how Obsidian identifies a vault');
+    assert.deepEqual(r.opened, [{ vault: 'work', launched: false, uri: null, reason: 'not-in-obsidian', path: '/v/Work' }]);
+    assert.match(r.message, /"work" \(\/v\/Work\) is not in Obsidian's list of vaults yet/);
+    assert.match(r.message, /Open folder as vault/, 'the one gesture that fixes it is named');
+    assert.doesNotMatch(r.message, /could not be opened from here/, 'it is not narrated as a failed launch');
+    assert.doesNotMatch(r.message, /Sent an open request/);
+    assert.equal(written.length, 1, 'and the binding is recorded regardless');
+    assert.equal(r.boundTo, 'work');
+  });
+
+  test('a list that could not be READ proves nothing — the closed vault is still launched', async () => {
+    const unreadable = () => ({ known: false, state: 'unreadable', registryPath: null, reason: 'not JSON' });
+    const { launched, seam } = seams({ openVaults: [], knownToObsidian: unreadable });
+    const r = await confirmWorkspaceBinding(registryOf(), { vault: 'work' }, seam);
+    assert.deepEqual(launched, ['Work']);
+    assert.equal(r.opened[0].launched, true);
+  });
+
+  test('a list reader that THROWS is read as unreadable — launched, and the call does not fail', async () => {
+    const { launched, seam } = seams({ openVaults: [], knownToObsidian: () => { throw new Error('boom'); } });
+    const r = await confirmWorkspaceBinding(registryOf(), { vault: 'work' }, seam);
+    assert.deepEqual(launched, ['Work']);
+    assert.equal(r.boundTo, 'work');
+  });
+
+  test('Obsidian\'s list is only asked for a vault that would be launched', async () => {
+    // Open, refused, unverified and remote vaults never reach the launcher, so
+    // the list has nothing to say about them.
+    const open = seams({ openVaults: ['notes', 'work'] });
+    await confirmWorkspaceBinding(registryOf(), { vault: 'notes', also: ['work', 'remote'] }, open.seam);
+    assert.deepEqual(open.asked, []);
+    const refused = seams({ openVaults: [], rejectedVaults: ['work'] });
+    await confirmWorkspaceBinding(registryOf(), { vault: 'work' }, refused.seam);
+    assert.deepEqual(refused.asked, []);
+    const off = seams({ openVaults: [] });
+    await confirmWorkspaceBinding(registryOf(), { vault: 'work', open: false }, off.seam);
+    assert.deepEqual(off.asked, []);
+  });
+
+  test('the REAL list reader is the default: a folder absent from a real list file is not launched', async () => {
+    // Everything above injects the reader. This one removes that seam, so the
+    // tool runs its own default — the import, the default value, the `state`
+    // it is read by. The default finds Obsidian's list through the home
+    // variables, so all four point into a temporary directory for the time of
+    // the test: the real list of this machine is never read.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'binding-obsidian-list-'));
+    const homeVars = { APPDATA: path.join(dir, 'appdata'), USERPROFILE: dir, HOME: dir, XDG_CONFIG_HOME: path.join(dir, 'xdg') };
+    const before = Object.fromEntries(Object.keys(homeVars).map((k) => [k, process.env[k]]));
+    try {
+      Object.assign(process.env, homeVars);
+      const listFile = obsidianVaultRegistryPath({ env: homeVars });
+      assert.ok(listFile && listFile.startsWith(dir), 'the list this test writes is inside its own temporary directory');
+      // Same basename on purpose: the vault's name follows its folder's.
+      const listedFolder = path.join(dir, 'listed', 'Work');
+      const unlistedFolder = path.join(dir, 'unlisted', 'Work');
+      fs.mkdirSync(path.dirname(listFile), { recursive: true });
+      fs.writeFileSync(listFile, JSON.stringify({ vaults: { a1: { path: listedFolder } } }));
+      assert.equal(isVaultKnownToObsidian(listedFolder).state, 'known', 'positive control: the default reader reads this very file');
+      const reg = (folder) => registryOf({ vaults: [{ name: 'work', type: 'local', path: folder }] });
+      const cfg = (folder) => ({ portRegistry: { [folder]: 27125 } });
+      const ownReader = (s) => { const { knownToObsidian: _dropped, ...rest } = s.seam; return rest; };
+
+      const no = seams({ openVaults: [], config: cfg(unlistedFolder) });
+      const rNo = await confirmWorkspaceBinding(reg(unlistedFolder), { vault: 'work' }, ownReader(no));
+      assert.deepEqual(no.launched, []);
+      assert.equal(rNo.opened[0].reason, 'not-in-obsidian');
+      assert.deepEqual(no.asked, [], 'the injected reader was not the one that answered');
+
+      const yes = seams({ openVaults: [], config: cfg(listedFolder) });
+      await confirmWorkspaceBinding(reg(listedFolder), { vault: 'work' }, ownReader(yes));
+      assert.deepEqual(yes.launched, ['Work']);
+    } finally {
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('BEST EFFORT: a launch that fails does NOT undo the binding', async () => {
