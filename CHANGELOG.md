@@ -10,6 +10,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.130.0] — 2026-12-17 — the panel's conventions are boxes that can be unticked; `family-routing` replaces `tribu-routing`; `list_vaults` answers a summary; the menu stays readable in narrow panes
+
 ### Changed — vault panel: the menu keeps its keys in a side panel instead of folding into "☰"
 
 The three framed tabs (« Vaults en cours / Ajouter un vault / Configuration ») folded into
