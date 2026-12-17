@@ -4026,39 +4026,47 @@ export const register: Register = on => {
     // row with absolute Boxes: the desktop laid them under the frame, over
     // the rule and the legend.)
     // The key in sight, told by its text alone: a bold text in the router's
-    // purple, no pill. The desktop draws a Button's label in its own colour
-    // (a Text's colour inside one is ignored, seen on v0.116.4), so there the
-    // purple text stands on its own and a blank Button is laid over it, the
-    // one the click lands on, as `iconKey` lays one over a mark — wider than
-    // the text and clipped to it, its blanks non-breaking ones, as iconKey's:
-    // the desktop collapses a run of plain spaces to nothing (Codex). The
-    // terminal keeps the text inside the key. Shared by the tabs, the bar and
-    // the folded list, each with its own `text` ("  Vaults  ", "> Vaults…").
+    // purple, no pill. The desktop draws a Button's label, and a Text given
+    // as a Button's child, in its own colour (a Text's colour there is
+    // ignored, seen on v0.116.4). So there the key is a card: the Button
+    // holds a Box, and a card's Box and Text are drawn as they are, the
+    // purple kept, the whole text the one press. Until v0.130.0 a blank
+    // Button was laid over the text instead, its label of non-breaking
+    // blanks three times the text's cells and clipped to it: the desktop
+    // draws even a plain Button as its native button, which cut that label
+    // with an ellipsis, and the ellipsis stood after the key as a "."
+    // (Roland's screenshot, 17/12; Dot named the overlay). The terminal keeps
+    // the text inside the key. Shared by the tabs, the bar and the folded
+    // list, each with its own `text` ("  Vaults  ", "> Vaults…").
     const openKey = (prefix: string, id: PaneView, text: string) =>
       Mark ? (
         <Box key={`${prefix}navopen-${id}`} flexDirection="row" flexShrink={0}>
-          <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
-          <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
-            <Button key={`${prefix}nav-${id}`} label={' '.repeat(cells(text) * 3)} plain onPress={() => void showView($, id)} />
-          </Box>
+          <Button key={`${prefix}nav-${id}`} label={text.replace(/^> /, '').trim()} plain onPress={() => void showView($, id)}>
+            <Box flexDirection="row" flexShrink={0}>
+              <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
+            </Box>
+          </Button>
         </Box>
       ) : (
         <Button key={`${prefix}nav-${id}`} plain onPress={() => void showView($, id)}>
           <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
         </Button>
       )
-    const menuTab = (prefix: string, id: PaneView, label: string) => {
+    // `pad`: the blanks each side of the label inside the frame — two, or one
+    // in the desktop's tight compact form (see `menuForm`).
+    const menuTab = (prefix: string, id: PaneView, label: string, pad = 2) => {
       const isOpen = id === view
+      const blanks = ' '.repeat(pad)
       return (
         // A column that neither shrinks nor stretches its frame: the frame
         // keeps its own height (five rows at least) and the cut is a cut.
         <Box key={`${prefix}navtab-${id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
           {/* The frame in the tiles' own colour, as plain to see as theirs. The
               open tab's key the purple text of `openKey`, as wide as the tab
-              (two blanks each side); the closed ones dim keys. */}
+              (`pad` blanks each side); the closed ones dim keys. */}
           <Box borderStyle="round" borderColor="inactive" flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
-            {isOpen ? openKey(prefix, id, `  ${label}  `) : menuItem(prefix, id, label)}
-            <Text>{' '.repeat(cells(label) + 4)}</Text>
+            {isOpen ? openKey(prefix, id, `${blanks}${label}${blanks}`) : menuItem(prefix, id, label)}
+            <Text>{' '.repeat(cells(label) + 2 * pad)}</Text>
           </Box>
         </Box>
       )
@@ -4180,8 +4188,17 @@ export const register: Register = on => {
     //   each label and its four blanks, and two gaps;
     // - `folded`: "☰" and the view in sight, a press unfolding the long
     //   names one under the other.
+    // The desktop has no bar: in the bar's widths it draws the compact form
+    // tight, one blank each side of a label instead of two, so that each tab
+    // and its frame take the room of a bar key (label + 4). The widths are
+    // counted in the terminal's cells and the desktop's font is narrower
+    // than a cell, so a frame drawn there has room to spare where the
+    // terminal's would not (Roland's screenshot, 17/12: the frames gone at a
+    // width the desktop had room for; Dot's proposal). No surface gives a
+    // width in pixels, so no factor is applied: the thresholds stay the
+    // terminal's, the fold too.
     const shortCells = shortLabels.reduce((sum, label) => sum + cells(label), 0)
-    const menuForm: 'wide' | 'compact' | 'bar' | 'folded' =
+    const countedForm: 'wide' | 'compact' | 'bar' | 'folded' =
       foldLabels.reduce((sum, label) => sum + cells(label) + 4 + 2 + 2, 0) + (Mark ? 6 : 0) + endCells <= menuColumns
         ? 'wide'
         : shortCells + 3 * (4 + 2) + 2 * 1 <= menuColumns
@@ -4189,6 +4206,9 @@ export const register: Register = on => {
           : shortCells + 3 * 4 + 2 * 1 <= menuColumns
             ? 'bar'
             : 'folded'
+    const isTightTabs = !!Mark && countedForm === 'bar'
+    const menuForm = isTightTabs ? 'compact' : countedForm
+    const tabPad = isTightTabs ? 1 : 2
     const isBurger = menuForm === 'folded'
     const rule = (
       <Text dimColor wrap="truncate-end">
@@ -4248,7 +4268,7 @@ export const register: Register = on => {
           <Box flexDirection="column" flexShrink={1}>
             {workspaceGearLine(prefix)}
             <Box key={`${prefix}nav-tabs`} flexDirection="row" gap={1} alignItems="flex-start">
-              {menuLabels.map(([id, , short]) => menuTab(prefix, id, short))}
+              {menuLabels.map(([id, , short]) => menuTab(prefix, id, short, tabPad))}
             </Box>
           </Box>
         </Box>
@@ -4686,7 +4706,7 @@ export const register: Register = on => {
     // row three rows tall, the frame's lines above and under the name. The
     // mark is an Svg beside the name on the desktop, which draws a Button's
     // label in its own weight and colour: there the name is a Text of its
-    // own and a blank Button is laid over the row, as `menuTab` does; the
+    // own and a blank Button is laid over the row, as `iconKey` does; the
     // terminal keeps a glyph and the name inside the key.
     const sectionTitles: Record<AdminSectionName, string> = {
       general: t('admin.general'),

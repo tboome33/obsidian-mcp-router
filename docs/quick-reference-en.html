@@ -402,7 +402,7 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
   <tr><td class="cmd">meta-sync-template</td><td class="desc">Propagates plugins, snippets and docs from the reference vault to other vaults (interactive picker)</td><td class="trigger">« synchronise le template » / "sync the template to all vaults"</td></tr>
   <tr><td class="cmd">sync-from-github</td><td class="desc">Updates one vault or the whole fleet from the skeleton published on GitHub (plugins, themes, snippets, docs) — no local development repo needed</td><td class="trigger">« synchronise depuis GitHub » / "sync this vault from github"</td></tr>
   <tr><td class="cmd">meta-audit-bridge-readiness</td><td class="desc">Checks that click-to-open is ready (bridge, REST API, HTTP, live <code>/open</code> probe)</td><td class="trigger">« audite le bridge » / "is click-to-open ready"</td></tr>
-  <tr><td class="cmd">conventions</td><td class="desc">Installs / removes / lists / audits / propagates the conventions of a vault's <code>CLAUDE.md</code>; migrates the old <code>bilingual</code> convention to <code>languages</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
+  <tr><td class="cmd">conventions</td><td class="desc">Installs / removes / lists / audits / propagates the conventions of a vault's <code>CLAUDE.md</code>; migrates the old <code>bilingual</code> convention to <code>languages</code> and the retired <code>tribu-routing</code> to <code>family-routing</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
 </table>
 
 <div class="page-break"></div>
@@ -515,7 +515,7 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>install_conventions</td>
-    <td><strong>Conventions installer.</strong> Installs library conventions by id into the vault's conventions file in ONE guarded write (texts read from the package, never re-typed by the model), then reads the file back and verifies; <code>languages</code> takes the vault's own value, a retired convention is reported and never written, <code>dryRun</code> returns the state the picker needs.</td>
+    <td><strong>Conventions installer.</strong> Installs library conventions by id into the vault's conventions file in ONE guarded write (texts read from the package, never re-typed by the model), then reads the file back and verifies; <code>languages</code> takes the vault's own value, a retired convention is reported and never written, <code>dryRun</code> returns the state the picker needs; <code>remove</code> takes conventions out in the same single write (a retired one included), and the vault panel calls it when a box is unticked.</td>
   </tr>
   <tr>
     <td>build_open_link · open_in_obsidian · get_view_link</td>

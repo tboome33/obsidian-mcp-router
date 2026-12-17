@@ -10,6 +10,39 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — the panel's menu keeps its frames on the desktop, and loses its stray "."
+
+- **No bar on the desktop.** The menu's form is chosen by counting terminal cells, and the
+  desktop's font is narrower than a cell: between 35 and 40 columns (31 and 36 in English) it drew
+  the frameless bar although its pane had room for frames (Roland's screenshot). The desktop now
+  draws the compact form there, tight: one blank each side of a label instead of two, so a framed
+  tab takes the room of a bar key. The thresholds, the fold below them and the terminal are
+  unchanged; no surface gives a width in pixels, so no factor is guessed. Dot proposed the form.
+- **The "." after the key in sight is gone.** On the desktop that key was a purple text with a
+  blank Button laid over it, its label three times as wide and clipped. The desktop draws even a
+  plain Button natively, cut that label with an ellipsis, and showed it after the key. The key is
+  now a card: one Button holding a Box holding the purple text, labelled with the name. Shared by
+  the tabs, the bar and the folded list.
+- Tests: the four-forms tests split by surface, a new test of the tight form (40 and 35 columns,
+  normal and pinned), the card's shape held in the wide-menu test. Five mutations seen red on a
+  private copy, each only in the tests declared for it. Not seen on screen yet.
+
+### Docs and tests — follow-ups of v0.130.0
+
+- **Quick references.** `docs/quick-reference-{en,fr}.html` and their PDFs now say that
+  `install_conventions` takes `remove` (the same single write, a retired convention included; the
+  vault panel calls it when a box is unticked), and that the `conventions` command migrates the
+  retired `tribu-routing` to `family-routing`, beside `bilingual` → `languages`.
+- **The English menu names of the panel tests are held to `locales/en.json`.** The mod's test
+  runtime cannot load a `.json` file, so `tests/vault-panel.test.tsx` writes them (`MENU_EN`); a new
+  test in `tests/mod-locales.test.mjs` compares every entry with the translation file, so a name
+  changed there turns the suite red until the copy follows. Three mutations seen red on a private
+  copy: a name changed in `en.json`, a name changed in the copy, a line the reader cannot parse.
+- **The folded menu is tested in its pinned copy.** Folded into "☰" and scrolled, the copy that
+  stays at the top is the folded menu too: no tab, "☰" and the view in sight, its list unfolding
+  inside the copy and its keys switching the view. Seen red on a private copy when the list is
+  drawn in the flow's menu only.
+
 ## [0.130.0] — 2026-12-17 — the panel's conventions are boxes that can be unticked; `family-routing` replaces `tribu-routing`; `list_vaults` answers a summary; the menu stays readable in narrow panes
 
 ### Changed — vault panel: the menu keeps its keys in a side panel instead of folding into "☰"
