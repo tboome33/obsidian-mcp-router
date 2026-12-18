@@ -10,6 +10,825 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Added — CI runs the vault panel's suite
+
+`tests/vault-panel.test.tsx` runs under Claude Code's own runner (`claude plugin test .`), not
+under `npm test`, and no workflow ran it: reverting a panel fix left CI green. A new `panel` job
+in `.github/workflows/test.yml` installs a pinned Claude Code CLI (2.1.352) on Linux and Windows
+and runs the suite. It needs no login (measured with an empty HOME and an emptied environment).
+The step fails on the runner's exit code, and also when its summary names no test or any failure.
+Measured on a private copy: one mod rule mutated (a paused remote vault's web address dropped)
+turns the step red, 1 failure of 270; no test file turns it red ("ran no test"); restored by hash.
+
+### Fixed — a panel test that failed on Linux only
+
+"a paused remote vault, which the router no longer lists, still opens from the band's list" failed
+on Linux with every CLI tried (2.1.351 and 2.1.352), and passed on Windows. It was not a Claude
+Code 2.1.352 change: its fixture reads `C:\cfg\config.json`, which is not an absolute path on
+Linux, and the engine hands the mod's read over joined to the mod's folder there — so the test's
+fake file never matched, and the band drew no 🌐. The test now matches the path by its end, as the
+suite's other reads do. 270/270 on Linux and Windows, both CLIs, before v0.132.0 was merged in; 272/272 after, on Windows with CLI 2.1.353 (Linux is measured by the new job).
+
+## [0.132.0] — 2026-12-18 — the panel's narrow menu keeps its frames on the desktop; its key in sight is a real button
+
+Version 0.131.0 is held for a separate change (the plugin's per-folder installs) that is not
+released yet; this release skips it.
+
+### Fixed — the panel's menu keeps its frames on the desktop; the suspected source of its stray "." removed
+
+- **No bar on the desktop.** The menu's form is chosen by counting terminal cells, and the
+  desktop's font is narrower than a cell: between 35 and 40 columns (31 and 36 in English) it drew
+  the frameless bar although its pane had room for frames (Roland's screenshot). The desktop now
+  draws the compact form there, tight: one blank each side of a label instead of two, so a framed
+  tab takes the room of a bar key. The form selection changes only there; the thresholds, the
+  fold below them and the terminal are unchanged; no surface gives a width in pixels, so no factor
+  is guessed. Dot proposed the form.
+- **The desktop's key in sight is a card, at every width.** It was a purple text with a blank
+  Button laid over it, that Button's label three times as wide and clipped. The mod API says a
+  desktop draws even a plain Button natively, so that label was most likely cut with an ellipsis:
+  the suspected source of the "." Roland saw after the key. The key is now one Button holding a
+  Box holding the purple text, labelled with the name, in every menu form the desktop draws (wide,
+  compact, tight, the folded list) and in the pinned copy.
+- Tests: the four-forms tests split by surface; a new test of the tight form in French and
+  English, at both ends of its range, every tab's frame and spacer checked in the flow's menu and
+  in the pinned copy, each tab in turn the key in sight; the card's shape held in the wide-menu
+  test. Seven mutations seen red on a private copy: a wrong spacer on one English tab only in the
+  English tight test, a wrong spacer in the pinned copy in both tight tests and the wide-menu test.
+- **Not seen on screen yet:** that the "." is gone, that the purple survives inside the card and
+  that the labels fit their frames in the desktop's font are claims for a real desktop check.
+
+### Docs and tests — follow-ups of v0.130.0
+
+- **Quick references.** `docs/quick-reference-{en,fr}.html` and their PDFs now say that
+  `install_conventions` takes `remove` (the same single write, a retired convention included; the
+  vault panel calls it when a box is unticked), and that the `conventions` command migrates the
+  retired `tribu-routing` to `family-routing`, beside `bilingual` → `languages`.
+- **The English menu names of the panel tests are held to `locales/en.json`.** The mod's test
+  runtime cannot load a `.json` file, so `tests/vault-panel.test.tsx` writes them (`MENU_EN`); a new
+  test in `tests/mod-locales.test.mjs` compares every entry with the translation file, so a name
+  changed there turns the suite red until the copy follows. Three mutations seen red on a private
+  copy: a name changed in `en.json`, a name changed in the copy, a line the reader cannot parse.
+- **The folded menu is tested in its pinned copy.** Folded into "☰" and scrolled, the copy that
+  stays at the top is the folded menu too: no tab, "☰" and the view in sight, its list unfolding
+  inside the copy and its keys switching the view. Seen red on a private copy when the list is
+  drawn in the flow's menu only.
+
+## [0.130.0] — 2026-12-17 — the panel's conventions are boxes that can be unticked; `family-routing` replaces `tribu-routing`; `list_vaults` answers a summary; the menu stays readable in narrow panes
+
+### Changed — vault panel: the menu keeps its keys in a side panel instead of folding into "☰"
+
+The three framed tabs (« Vaults en cours / Ajouter un vault / Configuration ») folded into
+« ☰ » below 70 columns on the terminal and 77 on the desktop (French): the usual side panel,
+about 60 wide, nearly always showed the folded menu, whose open item was a black pill. The menu
+now takes one of four forms, chosen by the pane's width alone — never by the view in sight,
+never by whether the router has answered (the three labels of the language are counted either
+way, as before):
+
+- **Wide** — unchanged: the long names in framed tabs, the gear and the router's mark at the
+  right. From 70 terminal / 77 desktop in French, 64 / 71 in English.
+- **Compact** — the short names (« Vaults | Ajouter | Réglages », "Vaults | Add | Settings",
+  new locale keys `nav.vaultsShort`, `nav.addShort`, `nav.configShort`) in the same framed
+  tabs, a gap of one between them; the gear moves up to the right end of the « Workspace : »
+  line (the workspace name shrinks and is cut, the gear never); no mark. From 41 (French) /
+  37 (English), both surfaces.
+- **Bar** — the short names with no frame, the one in sight in bold purple on no ground, a rule
+  under them in the flow; the gear on the workspace line. From 35 / 31.
+- **Folded** — below that, « ☰ » and the view in sight as before; unfolded, the three long names
+  in one column, each after a two-cell lead: « > » and bold purple for the view in sight, blanks
+  and a plain key for the others. No pill, no `primary`. In the console, « ☰ Administration »,
+  the gear held down, no row marked.
+
+Design: Dot's variant C (2026-12-16). `hooks/vault-panel/register.tsx` (the menu only),
+`locales/fr.json`, `locales/en.json`, `hooks/vault-panel/locale-fr.ts` (regenerated).
+
+- **Tests.** `tests/vault-panel.test.tsx`: of the eight menu tests, four adapted (the folded
+  cases move from 40 to 34 columns, the 65-column terminal pane is now compact) and four pass
+  unchanged; five added — every boundary (first width and one under) of the four
+  forms, French and English, terminal and desktop, the same before and after the router answers;
+  the compact form, the bar and the folded list, each switching the view (the pinned copy's keys
+  too). 248/248 with `claude plugin test .`. On a private copy, one rule mutated at a time, each
+  killed as declared: the compact budget one cell too high (3 tests red), the marker always on
+  the first row (1), the pill back in the list (2), the gear left at the tabs' right in the
+  compact form (4). Not looked at on screen: the installed plugin serves from its cache until
+  the next release.
+
+### Changed — `family-routing` replaces `tribu-routing`, which is retired
+
+- **Why.** An independent review found three defects in `tribu-routing`: it called a member's folder a private space although every member can read the whole vault, it switched the session's saving mode to Hybrid on its own, and it told the agent to check its installation with `list_vaults`, which does not report it. Nobody used it.
+- **Retired, not deleted.** `skills/conventions/snippets/tribu-routing.md` moves to `skills/conventions/retired/`, the mechanism `bilingual` already uses: the panel and the installer no longer offer it, and `/obsidian-router:conventions remove tribu-routing` still takes it out of a vault that holds it. Its documentation page is gone.
+- **`family-routing`, written from scratch** for one vault shared by a family: a note is filed by the person it is ABOUT, not by the speaker; shared matters go to `wiki/Family/` only when they are meant for everyone; the usual sub-folders (`decisions/`, `facts/`, …) are kept under the chosen folder, so a note is never written twice. Health, money, identifiers and everything in `auto-enrichment`'s sensitivity filter are written only after the exact text, the folder and a reminder that the whole family can read it were shown and a yes was given; another member's sensitive matter needs that member's agreement. The saving mode is never changed, the vault lock is only offered, and the convention says plainly that nothing in it is private and nothing in it is checked by the router. New page `docs/conventions/family-routing.md`.
+- **After an independent review (Dot, second round):** the speaker must be known before EVERY save (proposed, asked for, or automatic — an automatic one waits); an unrecognised name is asked again without listing the members; only the person concerned can say yes to a sensitive note about them, and a reduced text is shown before it is written; a change of speaker drops every pending proposal and yes; the Members section is used only when it is unambiguous; fixed files of other conventions (the journal line) get no personal detail; the lock names its vault and stops on a conflicting lock; and the page says plainly that the router's session journal is outside the convention (turn it off with `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`). The conventions skill gains a retired table and `migrate-tribu-routing`: show the exact cut, then remove `tribu-routing` and install `family-routing` in one write, since an old section left in the file keeps steering the agent.
+- **Third round (Dot's review of the repairs):** the session journal is described as it is — it copies every request in full (secrets masked) into `wiki-meta/Sessions/`, and turning it off takes effect at the next session only; no exception for children, and the reduced text for another member is a neutral fact in `wiki/Family/` ("busy Thursday 4 pm"), approved as its own proposal; the journal line carries no folder or name; the migration never shows the Members section, previews the exact write with `dryRun`, previews again just before writing and stops on any difference, and no longer touches the lock or the saving mode.
+- **`who-is-speaking` rewritten** for `family-routing`: it reads the vault's Members section, asks rather than guesses, no longer calls `set_auto_enrich_mode`, and offers `lock_vault` only on a yes. Its examples, the command, `README.md` and `docs/features/07` no longer carry real first names: they use invented ones.
+
+### `list_vaults` answers a summary by default (RTK borrowings, item 2.5)
+
+- **Changed — the default answer is a summary; `detail: "full"` returns the whole one.**
+  `list_vaults` takes one argument, `detail`: `"summary"` (the default) or `"full"`. The summary
+  is the full answer minus a declared list: the top-level `conversionToolbox`, `viewAgent`,
+  `vaultActivity`, `portDiagnostics`, `routerBuild` and `sessionHooks`; on each `vaults[]`
+  entry, `description` and `readLink`, and `reachability` when its status is `"healthy"` (an
+  unhealthy vault keeps it, since there it is the explanation). A `disabled[]` entry awaiting a
+  declaration loses its `reason`, a sentence that was identical for all of them; it is given once,
+  as `omitted.awaitingDeclarationReason`. Every other field is the same value in both views. Each
+  answer says which view it is (`detail`), and the summary lists what it left out and how to get
+  it (`omitted`). Anything but no argument, `{}`, or a plain object whose own `detail` is one of the
+  two values is refused — `null`, `{ detail: undefined }`, a `Map`, an object that inherits
+  `detail` — and refused first, before the config file is read or a vault pinged, so a misspelt
+  request for more never quietly returns less. The handler passes on the value it checked, not the
+  arguments object, so what was checked is what is served.
+- **Changed — an unknown argument is now refused; it used to be ignored.** `list_vaults` had no
+  argument and dropped whatever it was given. In the Claude Code transcripts of this machine, 2 of
+  398 calls carried one (`includeDisabled`, `vault`); such a call now gets an error naming the
+  argument and saying that `detail` is the only one.
+- **Why.** Every session pays for `list_vaults` at its first call. On the transcripts of this
+  machine, its median answer had grown to 20 764 bytes over the 54 calls since 2026-11-16, and two
+  thirds of it was read only by the vault panel and the diagnostic skills. Measured on this
+  machine's own fleet (13 vaults answering, 33 in `disabled[]`), through the router itself: 9 708
+  bytes for the summary, 21 860 for the full answer (−55.6 %).
+- **The summary computes less, too.** It does not read the view agent's configuration or probe
+  its `/health` (up to 2 s when remote vaults are pinged), read the activity sidecar, probe the
+  conversion toolbox, or read the build identity and hook heartbeats: the only file it reads is
+  the router's config.
+- **Who asks for the full answer.** The vault panel (both of its reads), `meta-status` (skill and
+  command: build, hooks, toolbox, read links), `meta-setup` (the toolbox). The texts that point an
+  agent at a full-only field now say `detail: "full"`: the `youtube_to_markdown` and
+  `build_open_link` descriptions, the `linkHint` of a remote vault without a view agent, the hot-cache
+  sentence written by `attach-remote`, and the user documentation (README, the two quick
+  references, `docs/remote-vaults.md`, `docs/vault-identity-and-ports.md`, features 05 and 12). `discover-list-vaults` keeps the summary and says where the
+  awaiting-declaration reason went. The server's own reader of the answer
+  (`defaultVaultStatus`, which starts the default vault's conformance repair) is in both views.
+- **Tests.** `tests/list-vaults-detail.test.mjs` (24). The omitted lists, and the full answer's
+  keys in v0.129.0's order, are written out in the test, not imported from the code. Every way of
+  asking for the summary is compared, key order included, with a projection the test computes
+  itself, over every reachability status, online or not, with one stub vault that answers. The
+  handler (`makeListVaultsHandler`) is tested with a recording config reader and a recording proxy
+  registry: a refused call touches neither. Every file each view reads is recorded, through every
+  function of `fs` and `fs.promises`, with one positive control per skipped part and a PATH that
+  is the same on every machine. Twenty-nine mutations of `src/tools/list-vaults.mjs` and of the
+  handler's wiring, run on a private copy, all red. The panel's test wiring now refuses a `list_vaults`
+  call whose arguments are not exactly `{ detail: "full" }`: removing them from either of the
+  panel's two reads turns 177 and 28 of its 227 tests red. Reviewed by Codex and Fable, in two
+  rounds, before the push.
+
+### Changed — the panel's conventions are boxes with a description and a documentation page, and unticking one removes it
+
+Asked 2026-12-16: the Configuration tab listed each convention as a name followed by
+"✓ installée" or an "Installer" button — nothing said what a convention is for, and nothing could
+be removed from the panel.
+
+- **Router: `install_conventions` takes `remove: string[]`.** The same tool, not a new one: one
+  call may install and remove, in ONE conditional write. Each section is found by its heading,
+  the way detection finds it, cut with `removeConvention` and checked with `verifyRemoval`
+  before anything is written. **The whole file is copied first**, beside itself, as
+  `<file>.bak-conventions-<YYYY-MM-DD-HHmmss>-<8 random hex>` — a name drawn per call, written
+  create-only (a name already taken is never overwritten: another is drawn, five at most), read
+  back and compared. A backup that cannot be confirmed aborts the call: the conventions file is
+  not changed, and the error says what is known of the sidecar (`backupState`: `absent`,
+  `unknown`, or `unverified` with its path). The write carries the hash of the bytes read, so a
+  file changed in between is refused, and the refusal names the backup just written. **A call
+  that removes is written only through the bridge's compare-and-swap route** (`casMode:
+  "atomic"`); where that route cannot serve, the removal is refused (`cas_unavailable`), the file
+  is unchanged and the verified backup stays. An install alone keeps `writeFileIfMatch` and its
+  reported `"fallback"`. **A section whose end is in doubt is refused** (`ambiguous-boundary`,
+  the lines named, on `dryRun` too): see the review fixes below. `dryRun` writes nothing (no backup either) and returns `wouldRemove` and
+  `removalPreview` (the exact text). The answer gains `removed`, `notPresent` and
+  `backup: { path, contentSha256 }`; `verified` now also requires the read-back to no longer hold
+  what was removed. A section present twice is refused for the whole call, with the lines of
+  each copy. An unknown id is reported in `unknown`; a retired id (`bilingual`) IS removable.
+  An id named in both `ids` and `remove` is refused before any I/O.
+- **The tool's write floor is now `mutating`** (`TOOL_WRITE_FLOOR`,
+  `src/helpers/skill-capabilities.mjs`): it can delete text. The three skills that call it
+  already declared at least that.
+- **Panel: one line per convention** — a box (☐ / ☑), its name, the sentence
+  `convention.<id>.what`, and a "Documentation" link to
+  `docs/conventions/<id>.md` on GitHub. The row is the one the creation form already draws
+  (one shared `conventionRow`), not a copy.
+- **Panel: the boxes edit a draft.** Nothing is written by a tick. When the draft differs from
+  the file, one line says what is pending ("2 à installer, 1 à retirer") with "Enregistrer" and
+  "Annuler". "Enregistrer" sends the whole draft in one `install_conventions` call, then reads
+  the conventions again; that read drops from the draft what the file now holds. A refusal is
+  said in the pane's red line and the draft is kept. An answer that does not confirm every id
+  sent — a removal (a router older than `remove` ignores the word) or an install (an id the
+  router reports `unknown` beside `verified: true`) — is not believed: said, and what was not
+  done stays in the draft. While a save is under way (the write, then the read after it) the
+  boxes, "Annuler" and a second "Enregistrer" do nothing. No confirmation dialog.
+- **`languages`** needs a value the Configuration tab does not ask for (the creation form
+  does): absent, its box cannot be ticked and
+  the line says how to install it; installed, it is unticked and removed like the others.
+- **Documentation: `docs/conventions/`**, in French, for a reader who is not a developer — one
+  page per shipped snippet (14 of 14) and a `README.md` listing them. Every page has the same
+  seven sections: what it does and when, a before/after example, advantages, drawbacks, limits,
+  what the router really checks, how to install or remove. "What the router really checks" was
+  read in the code for each page; where nothing checks, the page says so. The pages are **not**
+  in `contracts/export-allowlist.json`: they are read on GitHub, as `docs/features/` is.
+- Texts: `config.conventions.installed`, `config.conventions.install`,
+  `action.convention.doing` and `action.convention.done` are removed; `config.conventions.doc`,
+  `.toInstall`, `.toRemove`, `.save`, `.cancel`, `.notRemoved`, `.notInstalled`, `.notVerified`,
+  `action.conventions.doing` and `action.conventions.done` are added, in `fr` and `en`. New
+  state atom `conventionsDraft` (`types/index.d.ts`).
+- The `conventions` skill and command now remove through the tool (dry run first, then the real
+  call); the hand-made flow stays for the duplicated-section case.
+- **Fixes after an independent review of the first version (PR #108, 2026-12-16).**
+  - *A removal could take the owner's next section with it.* The shared heading scanner tracks
+    code fences at column 0 only (a decision, `src/helpers/markdown-headings.mjs`); a block
+    opened at column 0 and closed by an INDENTED fence therefore never closed for it, the
+    section ran to the end of the file, and `verifyRemoval` — which used the same reading —
+    agreed. The scanner is not widened (it serves every other caller, and widening it was
+    reverted twice). Instead `removeConvention` reads the located section a SECOND way
+    (`sectionBoundaryDoubts`: CommonMark's indented fences) and refuses with
+    `ambiguous-boundary` when either reading sees another heading inside; and `verifyRemoval`
+    asks a third question that does not use the locator: the bytes that disappeared, found by
+    comparing `before` and `after`, must start at the convention's own heading and hold no line
+    that reads as another heading. Measured on the library: 0 of the shipped and retired
+    snippets is refused. (This first form was incomplete — see the second round below.)
+  - *The backup name could collide.* Create-only is a read-then-write in the REST client, so
+    two removals in the same second could aim at one name. The name now ends in 8 random hex
+    characters.
+  - *The write could fall back to read-compare-write.* For a removal that window can lose an
+    edit that is in neither the file nor the backup, so a removal now requires the bridge's
+    route and is refused without it. `writeFileIfMatch` is unchanged for its other callers.
+    The route is indivisible between writers that use it, not against the open Obsidian
+    editor or a sync plugin (`src/rest-client.mjs` says so): the window is reduced, not closed.
+    Known gap: a removal that would leave the file empty is refused the same way.
+  - *Failure messages said "nothing changed" when a sidecar had been written.* They now speak
+    of the conventions file and of the sidecar separately, and say "unknown" when a write did
+    not answer.
+  - *Panel.* A box pressed, or "Enregistrer" pressed twice, during a save; a draft entry
+    already met by the file coming back later; an install the router did not perform shown as
+    done; an older read overwriting a newer one — fixed as described above.
+  - *Documentation.* `heading-hierarchy.md` no longer says the wiki lint checks the
+    Context / Decision / Consequences sections (it does not; only the write-time check does).
+    `languages.md` says which writes are checked (not an append), on what text, the ten-page
+    cap, the five-second deadline, that a page's own `language:` narrows what is owed, and
+    that the vault's value is read once per session. Both name the **Configuration** tab,
+    which does not ask for the languages value, apart from the creation form, which does.
+    `README.md` describes the real order of a removal and the sidecar it leaves.
+  - *Tests.* The removal tests no longer take their expected result from the production
+    locator: files are written line by line and the expectation is the same lines without the
+    section — with real fenced `## ` lines, CRLF, an end of file without a newline and the
+    indented closer. The fixture that claimed a fenced H2 it did not have is gone. The
+    Documentation button is pressed for every row drawn; the index test validates every table
+    row; the URL template is compared whole.
+- **Fixes after the second review round (same PR, same day).**
+  - *A setext-headed section still went with the convention.* The second reading of the first
+    fix was written by hand and knew `## ` headings only: an owner's section titled by an
+    underline (`Mine` over `----` or `====`) below a block closed by an indented fence was
+    removed, and `verifyRemoval` agreed. There is no hand-written second reading any more: the
+    shared scanner is run a second time on a view of the document in which fence lines indented
+    by one to three spaces are moved to column 0, so both readings share every heading rule.
+  - *A cut could stop too early.* With a block opened AND closed by indented fences, the
+    column-0 reading took a `## example` inside it for the end of the section, and the second
+    reading, given the slice alone, saw nothing wrong. Both readings now run on the WHOLE
+    document and must agree on three things for the range: a heading on its first line, none
+    of its level or higher inside, a heading on the line after it (or the end of the file).
+    `verifyRemoval` asks the same of the range the bytes show. Still not a parser: a fence
+    inside a list item or a block quote, or indented deeper than three spaces, is read by
+    neither. 0 of the shipped and retired snippets is refused.
+  - A refusal names lines of the file as read, not of a plan from which an earlier section of
+    the same call was already cut. A 409 conflict carries `backupPath` and `fileState` like the
+    other failures. The docs say "reduced collision risk" for the backup name, not "never".
+  - *Panel.* Each read of the conventions is given up after the pane's read time limit (15 s),
+    so a read that never answers no longer leaves a save holding the boxes for good; the hold
+    is cleared by a session start, and a save only releases a hold that is still its own; a
+    save holds until the NEWEST read has settled, not until its own, overtaken one returns. A
+    wish for a convention the router no longer lists is kept apart from a satisfied one: said
+    on its own line (`config.conventions.unavailable`), never sent, dropped by "Annuler".
+    Not changed: a WRITE that never answers still holds the pane until the session restarts,
+    as for every other action of the pane.
+  - *Documentation.* `heading-hierarchy.md`: the lint checks "Alternatives" only on a verdict
+    page (`decision` / `adr`) whose body it was given — a clean lint does not prove the section
+    exists. `languages.md` and `heading-hierarchy.md` say, tool by tool, what text is checked,
+    and that the five seconds are one budget: pages checked in time keep their result, the
+    others are named as unchecked.
+  - *Tests.* The Documentation buttons are pressed for the 14 conventions of the library, a
+    list held to the snippet directory by `tests/conventions-docs.test.mjs`; the index test
+    requires the table to end where its rows end (a GFM row without a leading pipe); the
+    backup-name tests inject their suffixes instead of asserting that two random draws differ.
+- **Tests.** `tests/install-conventions.test.mjs`: 79/79. `tests/vault-panel.test.tsx`: 265/265
+  with `claude plugin test .`. `tests/conventions-docs.test.mjs`: 7/7 — every snippet has its
+  page, no page without a snippet, the one plan on every page, every row of the index, the
+  panel's whole URL template, and the panel test's list of ids. Mutations on a private copy,
+  one rule each, expectations declared before the run, each file restored and checked by hash.
+  First version: 21 of 21 killed; for 20 the red and green tests were as declared, for 1
+  (`languages` made tickable when absent) one more test went red than declared. First review:
+  18 of 18 killed as declared. Second review: 16 of 16 killed as declared.
+- **Not done here.** `docs/quick-reference-{fr,en}.html` do not mention `remove`: they are
+  hash-pinned to rendered PDFs and are re-rendered at a release. The defects a third-party review
+  listed in the snippets themselves are not touched; the pages state as limits the ones that
+  were confirmed in the code. Nothing was looked at on screen: the installed plugin serves from
+  its cache until the next release.
+
+### Fixed — creating a vault no longer ends on Obsidian's "Vault not found" box, nor on a raw error
+
+Reported 2026-12-16 on v0.129.1 (Windows 11, Obsidian already running on other vaults): a vault
+created from the panel was complete on disk, then Windows showed Obsidian's error box « Coffre
+introuvable » for `obsidian://open/?vault=<name>`, and the panel printed in red the router's raw
+`unreachable … ECONNREFUSED / Kind / Category / Retryable` under "the conventions could not be
+installed", with "Créer le vault" still offered beside it.
+
+**The cause.** A new vault is in no Obsidian yet: Obsidian lists a vault in its own
+`obsidian.json` once the person has opened its folder, and runs its plugins (Local REST API among
+them) once they have trusted its author. The router never writes that file — checked: no write of
+it anywhere in `src/` or `scripts/` — so nothing was overwritten by a running Obsidian either.
+`provision_vault` nevertheless dispatched `obsidian://open?vault=…` first and read the registry
+afterwards, only to word its report. Whether Obsidian runs or not does not change this path: the
+URI is dispatched the same way (read in the code; the closed-Obsidian case was not run).
+
+- **Router: the registry is asked BEFORE the URI is dispatched.** New `openVaultIfKnown`
+  (`src/helpers/obsidian-launcher.mjs`), used by `--open` in `scripts/setup-vault.mjs`: a vault
+  Obsidian does not list is not launched at all. `isVaultKnownToObsidian` now also returns
+  `state`: `known`, `absent` (the registry was read and does not list the folder — or, on
+  Windows and macOS, it does not exist), or `unreadable` (proves nothing, the launch still goes
+  out; a missing registry on Linux is this case, because a Flatpak or Snap Obsidian keeps its
+  own). When the launch is skipped the REST port is not polled either (it cannot answer), so
+  the creation no longer waits out the probe's timeout. `provision_vault` reports it as
+  `openSkipped: true`, with `openInstruction` naming the manual step and the folder.
+- **Panel: the same rule before the call.** For a folder Obsidian's list does not name, the panel
+  asks `plan_vault` / `provision_vault` with `open: false, probe: false`, so an older router
+  does not make the launch either.
+- **Panel: after the creation, the next step instead of an error.** "Vault créé", then three
+  numbered steps in the pane's plain colours — open the folder in Obsidian ("Open folder as
+  vault"; the folder is written whole, with "Copier le chemin" and "Ouvrir le dossier"), accept
+  "Trust author and enable plugins", the conventions follow. The panel asks the vault's loopback
+  port every 3 s for 10 minutes and installs the conventions by itself when it answers.
+  "Vérifier maintenant" is the manual look. While this stands, the form and "Créer le vault" are
+  not drawn; "Créer un autre vault" brings them back. After 10 minutes it stops asking and says
+  so; the router's own words for a failure are shown only then, folded under "Détails". A wait
+  left under way by a previous session starts again at the next session start.
+- **Panel: the form says what is wrong beside the field.** A missing name or invalid languages
+  mark the field's label and say why under it, not in the red line at the top of the pane.
+- **Panel: the languages field holds a real value.** It showed the pane's language as a dimmed
+  example in an empty field, which read as typed text while the creation refused the empty
+  field. Ticking the `languages` convention now writes that code into the field.
+- **Panel: the conventions are listed one per line**, each with a box (☐ / ☑), its name and one
+  sentence saying what it is for (`convention.<id>.what` in `locales/*.json`, 14 of 14 shipped
+  snippets, French and English).
+- `create.conventionsPending` is removed; the state atom `pendingConventions` is replaced by
+  `createdVault` and `createProblem` (`types/index.d.ts`).
+- **Tests.** `tests/vault-panel.test.tsx`: 6 new, 1 replaced — 248/248 with
+  `claude plugin test .`. `tests/obsidian-launcher.test.mjs`: 5 new (the launcher is a recording
+  seam: no process is created). `tests/mod-locales.test.mjs`: 1 new (every shipped convention
+  has its sentence in every language). Eight mutations, one rule each, expectations declared
+  before the run, each file restored and checked by hash: the launch guard removed (3 tests red),
+  `open: true` forced in the panel (1), no automatic look (1), no time limit (1), the form kept
+  while waiting, the failure sent to the red line (1), the validation sent to the top (1), no
+  value written into the languages field (1) — all killed as declared.
+- **The same guard in `confirm_workspace_binding`.** Binding a workspace opens a bound local
+  vault on whose port nothing answers, and it sent `obsidian://open?vault=…` without asking
+  Obsidian's list either — the same box, for a registered vault Obsidian had never opened. The
+  list is now asked before the launch: an established absence is listed in `opened[]` with
+  reason `not-in-obsidian` and the folder's `path`, the message names the folder and the one
+  gesture left ("Open folder as vault"), and nothing is dispatched. A list that cannot be read,
+  or a reader that throws, proves nothing and still launches. The binding is recorded in every
+  case. The list is only asked for a vault that would otherwise be launched. Five tests in
+  `tests/workspace-binding-tool.test.mjs`, one of them through the tool's own default reader
+  against a list in a temporary home; seven mutations of the rule, all killed.
+- **Not done here.** The proposal's `willOpen` still means "a window can be opened for this
+  kind of vault", not "it will be": it knows neither the ping nor Obsidian's list. Nothing was
+  looked at on screen: the installed plugin serves from its cache until the next release.
+
+## [0.129.1] — 2026-12-16 — the vault panel's ↻ brings back a router whose server failed to start; the open-all is a button
+
+### Fixed — vault panel: "Ouvrir les N vaults locaux fermés" is drawn as a button
+
+- The open-all in the status bar was a plain button: on the desktop it read as a line of text
+  beside "↻ Rafraîchir" (reported 2026-12-16). It now has the same `secondary` variant as the
+  refresh (`hooks/vault-panel/register.tsx`).
+- **Test.** `tests/vault-panel.test.tsx` asserts the variant of both buttons, on both surfaces,
+  and one new test does it for several closed vaults (the plural label). 232/232 with
+  `claude plugin test .` once merged with the redial fix below. On a private copy, measured
+  before that merge: the button made plain again fails the first test (226/227 before the new
+  test was added); plain only when several are closed fails the new one (227/228). Not looked at on screen: the installed plugin serves from its cache until the next
+  release.
+
+### Fixed — « ↻ Rafraîchir » brings back a router whose server failed to start
+
+On 2026-12-15 the desktop app started three sessions while the WireGuard tunnel was down: the
+router's start timed out (30 s) in each, and Claude Code then leaves a failed server alone for
+15 minutes. The panel showed « Router injoignable : … no connected MCP tool "list_vaults" … »
+and ↻ changed nothing — it read a server that was no longer there. Asked by Roland: ↻ must
+bring the server back, or it is of no use.
+
+- **A press on ↻ reads first; when the read finds the server not connected, the panel asks the
+  desktop app to dial it again** (`reconnect_session_connector` on the app's `ccd_connectors`
+  server — what /mcp's Reconnect button does), then reads again after 2, 4, 8, 16 and 30 s until
+  the router answers. `$.mcp.connect` cannot do this: it answers a failed server as it stands.
+- **Only a press redials** — never the periodic read nor the startup tries — and only the
+  plugin's own server (`plugin:obsidian-router:router`), never a router declared by hand. A read
+  Claude Code's permissions refused is not a failed server: nothing is dialed.
+- **Where the app's tool is absent (an older app) or refused, the panel says so** and points to
+  /mcp → Reconnect. When the redial brings nothing back within its reads, it says that too; the
+  app holds a reconnect until a running turn ends, and the periodic read then fills the pane.
+- **Review before release (Fable, 12 claims given as input): 8 findings, none blocking, all
+  repaired but two listed below.**
+  - The reason the redial could not be asked is now said. When Claude Code's permissions refuse
+    the panel's call — auto mode does, without a rule — the text names the rule to allow,
+    `mcp__ccd_connectors__reconnect_session_connector`; otherwise it quotes the app's own reason.
+    The call is given up after 15 s like a read, so an app that never answers cannot hold ↻.
+  - A redial that brought the server back to a router failing otherwise (a refusal, a router
+    error) said "still does not answer" for up to two minutes. The redial now stops at the first
+    read that fails otherwise and leaves that failure on screen.
+  - What a redial had to say (under way, refused, nothing came back) was replaced by the engine's
+    raw words at the next periodic read. It now stands for as long as the server stays not
+    connected, and a new press decides on the read's own failure, not on the text shown.
+  - A redial is tied to the session it started in: it writes nothing into a session started
+    meanwhile, and that session's own press is not held by it.
+  - Never dialed: a router declared by hand that stopped (dialing the plugin's server would not
+    bring it back), and a plugin server that failed otherwise than "not connected" — the second
+    name tried, declared nowhere, no longer hides that failure behind "not connected".
+  - The lookup reset inside the redial (`server`, `connectTries`) did nothing a read does not
+    already do; removed.
+- **Control review of those repairs (Fable): 3 confirmed findings, none blocking, repaired.**
+  - A read the panel gives up on after 15 s ended the redial as if the server were back, and the
+    pane then waited for the periodic read. A server being dialed holds the call: the redial now
+    goes on, and ends only on a failure the router or the permissions produced.
+  - A press whose read a newer one overtook could redial on that other read's failure. It now
+    decides nothing.
+  - What a redial said could come back after a failure of another kind, or stay after the
+    redial's own read answered. A failure of another kind and any read that answers now drop it.
+- **Second control review (Fable), on that last round only: nothing blocking.** One repair: a
+  read given up on while a redial is under way no longer replaces what the redial says. Known
+  and kept: once a redial has ended on reads that got no answer, a new press redials only if
+  its own read says "not connected" — the text shown points to /mcp → Reconnect. The loop of
+  reviews stops here: this last repair was not reviewed in turn. Its first version kept the
+  note in memory but not on screen; the test written for it caught that.
+- **Tests: 15 for the redial (4 before the reviews), `claude plugin test` 242/242.** Mutation
+  bench on a private copy: 27 mutations, one rule each, plus an unmutated control. 25 are
+  killed, each by the tests declared for it. 2 survive alone, as declared: the two "has the
+  session changed?" checks in the wait loop cover each other, and the mutation removing both
+  is killed. The declarations were corrected once after a first run: for 5 mutations more
+  tests went red than first declared (the declaration was too narrow), and those two checks
+  had been declared killed one by one.
+- Left as is: with a list already on screen, these texts are drawn without the « Router
+  injoignable : » lead, like every other read error there. Not covered by a test: a session
+  start landing while the reconnect call itself is pending, and the note dropped when the
+  redial's own read answers while a newer read fails.
+- Not yet seen in a live session: the tests drive the engine's test kit, where the app's tool is
+  a stub. Whether the app serves this tool to a mod's call outside a turn is to be confirmed in
+  a session whose router really failed to start.
+
+
+## [0.129.0] — 2026-12-16 — responses go out as compact JSON; search paging is stable and an unmeasurable page is refused
+
+### Responses go out as compact JSON (phase 1 of the RTK borrowings)
+
+- **Changed — no more indentation in tool responses.** Every JSON response the router sends was
+  indented with two spaces per level (`JSON.stringify(result, null, 2)` in `wireTextOf`,
+  `src/helpers/sanitize.mjs`, the one function that writes the wire text). It is now compact
+  JSON: the same values, in the same order, without the line breaks and spaces between them.
+  Nothing a response says changes: parsed, the compact text gives the same value as the indented
+  one. A note's text is one JSON string, whose escapes are the same in both layouts; what reaches
+  the client is the SANITISED text, as before (the sanitiser's own changes — a neutralised tag,
+  U+2028 turned into a line feed — apply in both layouts). A client that matched the indented
+  text (`"locked": true`) no longer matches — the one test in the repository that did now parses
+  the response. Transcript statistics (`scripts/measure-tool-responses.mjs`) count a compact
+  response as not indented, which tells the two eras apart — except an empty `[]` or `{}`,
+  spelled the same in both and counted as indented.
+- **Measured gain.** On the Claude Code transcripts of this machine (1 555 transcripts, 13 257
+  router calls), compact JSON removes 3 047 284 of the 46 067 864 bytes of JSON responses
+  (6.6 %): 24.0 % of `search`, 24.2 % of `list_vaults`, 0.2 % of `get_file`, whose weight is the
+  note's text. These are bytes, not tokens: indentation costs fewer tokens than characters, and
+  no tokenizer for the target model is available offline (item 0.3 of the roadmap stays open).
+- **The search budget measures the new wire.** `maxResponseChars` (40 000 by default) still
+  counts the characters actually sent, so the same budget usually holds more results — how many
+  more depends on their shape, since compaction removes structure, not text. Not always: the
+  packer's choices shift with the costs, and Codex found a page that shows fewer (two vaults,
+  one 3 000-character file then twenty 40-character ones, at 4 200: 16 files before, 5 now —
+  the large first result is now admitted). In Codex's measurements,
+  a 4 000-character page of tiny files goes from 7 to 20 of 20, a 40 000-character page of files
+  with 2 000-character contexts from 18 to 19 of 100. The budget's cost model (`partCost`,
+  `linkCost`, the `truncated` refund in `src/tools/search.mjs`, `fileCost` in
+  `src/helpers/search-budget.mjs`) counted each part's indentation and line breaks; it now counts
+  its compact text and one comma. It stays an estimate where Codex found it off: the first link
+  of a vault (the link map's own property and braces are not counted — as before), two link
+  paths that sanitise to the same spelling (the response adds a `~2` suffix the estimate does not
+  count), and a file whose text the sanitiser lengthens (`fileCost`, the default for callers that
+  do not measure). A string part — a vault answering a bare string among its files reaches it —
+  was undercounted by its quotes and is now measured as JSON (Codex: 4 characters, the true
+  growth); no test pins that line, nor `linkCost` (removing its charge leaves the suite green,
+  as before this change: the measured refill and take-back make up for it — Fable). `fileCost`
+  is now checked as what one more entry adds to a compact list. Under a positive budget every page sent is measured, as in
+  phase 3 (`maxResponseChars: 0` turns the budget off: the answer goes out uncut and unmeasured).
+  Codex's three rounds compared the measured text with the text sent on 64, then 510, then 720
+  searches (single vault, fan-out, continuations, non-list answers, sanitised strings, colliding
+  link keys); every reported length matched, and every page over a positive budget said so.
+- **Tests — the search-budget suite re-calibrated, and re-proven by mutation.** Its tests are
+  Codex's shapes from reviews 3 to 8, each tuned to the character on indented pages. Six failed
+  outright. Worse, others kept passing while no longer testing anything: the phase-3 mutation
+  bench, re-run on the compact wire, went from 75/76 mutations behaving as declared to 66/76 —
+  nine defects the suite used to catch passed unseen (a budget of 4 000 now holds all twenty
+  small files of the eviction test, for one). Every affected test was re-calibrated against the
+  mutant it exists to catch: budgets swept on the real code and on a private mutant copy side
+  by side, and where no budget separated them, the shape searched (at random when needed) until
+  one did. Shapes changed for the refill order, the `fileOffset: 0` continuation, the fallback
+  compared as sent and the whole-vault candidate; two checks were added (a saving of exactly
+  zero is batched; the 260-vault case at its first fitting budget). Codex's next two reviews of
+  this lot found seven more tests that passed without exercising what they name — the bench
+  only sees the mutations it holds. Two "fit only together" fixtures let one file fit alone
+  (budgets now at the first fitting page, 884 and 1 131). Three refill tests passed with the
+  refill removed, because the packer already showed everything (1 228 then — 1 755 since the
+  third review, below — 11 727 with
+  150-character files, and a first file whose context repeats a letter 39 015 times — at 39 000 it still fitted alone).
+  Lone-vault batches could be removed with the whole suite green (Codex's shape is now in the
+  test: 321 files of 1 200 with them, 149 without), and the 32-file cap on finishing a vault was
+  only caught by accident (200 files at 16 145). The default-budget "together" fixture let one
+  file fit alone (error now 39 050). The all-files stage is an optimisation the refill can
+  replace (declared so). A first-fit figure was off by one. His third review found three more:
+  a link path shared by many files could be charged once per file with the suite green (the
+  path now repeats a letter 500 times, and 23 of 24 files are shown when it is), the "finishes a
+  vault in one step" test reached its page through a lone-vault batch, never through the step
+  it names (a second growing vault now keeps the batches out: 1 755), and the overshoot-wording
+  test had room for both wordings (875 now). A fourth review, by Fable, found a fourth refill
+  test passing with the refill removed (the packer admitted both files at 1 400; now 860, the
+  first budget showing both), and a default-budget fixture the packer and the one-vault pages
+  both found (its second file's context now 39 150 characters, so only the one-vault pages find it).
+  Codex's fifth review found five more defects the suite let through, each now pinned. Trying
+  one-vault pages in registry order instead of cheapest first CAN cost a page (phase 3 had
+  judged it a cost in measurements only): with the other 259 files at 301 characters instead of
+  2 000, that order hits the measurement cap before the small last file and sends 49 818
+  characters over a 49 641 budget. The "no false hopeless" test no longer reached the scale where
+  the old lower bound fired (compact errors are smaller): 2 000 vaults now, not 1 100. Three
+  checks read a key instead of its value: `maxMatchesPerFile: 0` now compares every position
+  kept, the bound fan-out compares its link maps, and the empty-vault test reads the note's
+  count of cut vaults (it said 13 with the old check green).
+  Fable's sixth review found the same class wider: 27 value mutations passed the suite — the
+  `budget` field's numbers (`maxResponseChars`, `maxMatchesPerFile`, `matchPositionsOmitted`,
+  `filesNotShown`), the note's counts, the `truncated` block (`firstFileShown`, the two counts
+  swapped), the echoed `fileOffset`, the paging order by score and by name type, an uncut
+  answer sorted although it should keep the vault's own order, and a budget met exactly or
+  missed by one character.
+  Seven tests, drafted by Fable, now compare those values; the bound fan-out's two vaults get
+  two link ports (in these fixtures a link depends on its vault only through the port — and,
+  Codex adds, its cached open prefix — so links built with the wrong vault passed); `maxMatchesPerFile: 0` compares with a copy taken before the cut; a
+  non-list answer states that it shows no file. Fable also measured why some reds came and
+  went: the 2 000-vault test leaves ~3 200 loopback ports in TIME_WAIT for about two minutes,
+  and runs back to back then fail with `EADDRINUSE` or "the harness itself failed" — a red
+  that says nothing about the code (the likely cause of the intermittent red under "no
+  all-files stage" in earlier bench runs). The bench now treats such a red as inconclusive,
+  waits 130 s and runs again.
+  Codex's seventh review found a real defect (below, under Fixed) and more of the same class:
+  the fan-out's own continuation block (its offset, its options, its counts), a name-type
+  fixture whose object name sorted last without the rule (now the number 0, whose text sorts
+  first), an uncut `@bound` answer or an answer exactly at the budget that lost a result, an
+  echo of the query and context length the vault was never asked for, a refusal that a closed
+  vault could not show had contacted nothing, `maxMatchesPerFile: 0` read as unset by the tool,
+  a non-list answer claiming an omitted position, a note stating the size plus one, and the
+  overshoot cause measured on a bare page that still held its links (it blamed the envelope
+  for a page whose one file was the cause). Each is now a test, and each test was seen red
+  under its mutant.
+  Fable's eighth review confirmed that fix (red on the previous code, green now; no failure on
+  cycles, shared values, very deep values or a throwing getter; a few milliseconds more on
+  20 000 tied files) and found two more gaps of the same kinds: the stated size was not pinned
+  where its digit count changes (settling it in 3 passes instead of 5 said 1 000 for a
+  1 002-character page — a test now sweeps pages across 1 000 and 10 000 characters), and the
+  tie-break was pinned for strings only (numbers, booleans and key names are now tested too).
+  It also asked for tests of the fix's own branches, of the budget stated in a cut note, and of
+  a one-vault note that names no vault count. It measured socket reds outside the 2 000-vault
+  test as well (the 152-vault and 260-vault tests), when runs follow each other within seconds.
+  Codex's ninth review found that the round-7 fix had left a way back to the same defect (below,
+  under Fixed: the stack-overflow marker WAS reachable), a size measurement that could fail and
+  be sent as "Infinity characters" (also under Fixed), and three gaps: array order in the
+  tie-break, the links of an answer that fits exactly (the whole response is now compared), and
+  the order of the positions kept with `maxMatchesPerFile: 0` through the tool.
+  Fable's tenth review confirmed two minor defects, both reachable only from a vault
+  answering pathological JSON (below, under Fixed: the depth limit and the refusal's advice), and
+  found nothing else: 0 collisions in 6 000 random values with hostile keys, 0 defects in 2 100
+  single-vault and 480 multi-vault fuzzed scenarios (a fuzz that found 19 and 172 defects on two
+  deliberately broken copies). A control review by Codex of that fix (past the ten rounds, so
+  that a review would read the last repair) confirmed two important and three minor defects in
+  it, all fixed: a deep tie before the offset still blocked every page, the code did not survive
+  the MCP boundary, the advice was wrong for an answer that is not a list, the reported offset
+  was read again from the caller's object, and the depth limit's exact boundary was untested.
+  Four more control reviews, alternating Fable and Codex, each confirmed defects in the
+  previous repairs, all of them in one mechanism: a "barrier" that let a search page around
+  results too deep to order, stopping before them and refusing only the page that reached them.
+  Fable's second found that refusing as soon as a page could reach them made the files before
+  them unreachable and failed a whole search over several vaults; Codex's third, that an
+  unbudgeted page skipped the barrier and failed at the wire; Fable's fourth, that a vault whose
+  links failed broke the whole call and that a plain result tied with deep ones was never shown;
+  Codex's fifth (five findings) that a value 12 000 levels deep — shallow enough to order, too deep
+  to send — failed an unbudgeted page and, with an empty healthy vault, a whole search over
+  several vaults. Each repair opened a new case, so on 2026-12-03 Roland chose to drop the
+  barrier: a vault answer nested more than 512 levels deep (`MAX_RESULT_DEPTH`) is now refused
+  whole, before anything else reads it (below, under Fixed). The same fifth review found that two
+  results equal before sanitising but not after (the keys `ab` and `a\u0000b` become `ab` and
+  `ab~2` in the order they were written) were ordered by the vault, so one was sent twice: ties
+  are now broken on the text as sent. Its two other findings — a fitting page the budget search
+  missed, over several vaults and over one — are inside what the tool already documents: the
+  search for a page under the budget is a heuristic, and a page it sends over the budget says so.
+  A sixth control review, by Fable, of the simplification confirmed one blocking defect and two
+  minor, all fixed: the depth check pushed one entry per value, so a valid 76 MiB answer of 40
+  million numbers two levels deep exhausted the heap and aborted the router (it now holds one
+  frame per level, and walks a value shared by several parents again only when it meets it
+  deeper, which keeps shared values linear); ties were told apart as sent only, while the
+  positions kept and the links are read from the raw entry, so two entries equal once sanitised
+  (`matches` and `matches\u0000`) could be paged one twice (ties now compare the raw text
+  first, then the text as sent); and an unused parameter and an unused export were removed.
+  A seventh control review, by Codex, of those fixes confirmed seven findings, one blocking.
+  Blocking: two results written with the keys `matches` and `matches\u0000` in opposite orders
+  are equal raw and equal once sanitised, but the positions kept under `maxMatchesPerFile` are
+  read from the raw `matches` key, so the two differ once capped — and a vault that swapped
+  them between two pages sent one twice. Ties are now broken on the canonical text, then on the
+  result's JSON text as the vault wrote it, which separates every pair the text as sent did and
+  this one; the comparison as sent is gone. The depth check walked a value shared by several
+  parents once more each time it met it deeper (quadratic); it now remembers each value's height
+  and walks it once. A direct call of `pagingOrder` on a value too deep to write threw an
+  uncoded `RangeError`; it now refuses with `ERR_SEARCH_UNMEASURABLE`. In a search over several
+  vaults, the refused vault's entry carried the message without the code; it now carries
+  `code`. The error factory is no longer exported. Two findings changed no behaviour and are
+  now stated instead: the depth limit counts arrays and objects, so a number, string, boolean
+  or null under a level-511 parent is sent (it adds no nesting) while an array or object there
+  is refused; and the check lists an object's keys while that object is on the path, which is
+  memory in proportion to the object's own keys, not flat.
+  An eighth control review, by Fable, of those fixes confirmed three minor findings and no
+  blocking one. The depth check remembered every height in one `Map`, and a `Map` stops near
+  2^24 entries: a shallow answer of 17 million empty arrays, which the router writes fine, was
+  refused with an uncoded `RangeError` (the version before the seventh review's fixes did the
+  same on the same answer). The heights are now kept in several maps. The two other findings
+  were tests that let a defect through: no fixture had a vault down or two vaults under one
+  name, so putting the refusal's `code` on every failed entry, or keying it by vault name,
+  passed; and the tallest child of a shared value was always its only or its last one, so
+  taking a height from the last child read passed too. Three tests were added; the code those
+  two findings pointed at was correct and is unchanged. Measured on the repaired tree: the
+  17 million arrays are accepted by the check, alone and through the tool, over one vault and
+  over several.
+  A ninth control review, by Codex, of those fixes confirmed nine findings, one blocking.
+  Blocking: the tie-break on the JSON text as the vault wrote it told apart too much. A vault
+  that wrote one result's keys in another order on the next call, without changing a byte of
+  what is sent for it, moved it past its twin, and following `continueWith` sent one file twice
+  and skipped the other (the fixture needs keys holding a NUL character, which the Obsidian
+  REST API does not write). The tie-break had been the sanitised text (review 5), the raw then
+  the sanitised text (review 6), the raw then the written text (review 7); each had a
+  counter-example at the next review. It is now the raw canonical text, then the text the
+  result is SENT as — capped to its first positions, sanitised, written. Two results that text
+  tells apart differ for the client; two it leaves equal are the same bytes for the client, so
+  which one a page holds makes no difference. That order depends on `maxMatchesPerFile`, which
+  `continueWith` repeats. Important, in the eighth review's own repair: a height was looked up
+  in every map, which with maps of one entry — a test's setting — is quadratic. The chunk size
+  is now brought back between 1 and its default (2^23), where the lookup costs one probe per
+  2^23 values already walked. Three findings were tests that let a mutation through (a height
+  of zero read as absent; a vault's own `code` leaking onto its entry; a default chunk above a
+  Map's limit): two tests were extended, and the third is declared as surviving, since only an
+  answer of 2^24 values proves it — measured by hand in the eighth review. A chunk size above
+  a Map's limit, passed by a direct caller, is covered by the same clamp. Three findings
+  concern values no parsed JSON holds or a registry no code builds, and are written as known
+  limits where they sit, without a change: the same vault descriptor object listed twice, a
+  `score` or `filename` getter that throws, and two results holding a BigInt.
+  Roland decided on 2026-12-05 that the control review after this one is the last, whatever
+  its verdict.
+  That tenth and last control review, by Fable, confirmed four findings, one blocking — in the
+  ninth review's repair. The text a result is sent as was compared as BYTES, and a key the
+  vault moves changes them without changing the value (`memo` written first): the same file
+  sent twice, with a more likely trigger than the one just closed. Ties are now told apart on
+  the VALUE sent — the capped, sanitised result as a canonical text, keys sorted — and its
+  bytes only settle two results sent as one value. The reviewer had probed that order on a
+  private copy; on this tree his own generators measured 0 change of order over 37 775
+  rewrites that keep the values and over the reshuffles of 12 000 lists (3 000 seeds), and through
+  the tool 0 file out of place over 1 000 runs, 3 759 pages and 16 916 files, the vault
+  reordering files, rewriting keys, or both between calls. This last repair was NOT reviewed
+  in turn: the loop stops here by decision. Its second finding was a test: the capped twins
+  were paged forward then backward only, where an offset call that ordered without the cap
+  passed by luck; the test now runs the four polarities. Two findings are stated, without a
+  change: on a last page that fits whole and is sent without the cap, two results the capped
+  order leaves equal can differ below the cap (33 such pages in those 1 000 runs; each is the
+  page a vault that never reordered would have sent); and a call with an offset orders its
+  answer twice, so the value sent is computed at most twice per result, for tied results only.
+  The loop resumed on 2026-12-16 under the standing goal (a review without findings). An
+  eleventh control review, by Codex on that repair, confirmed four findings, one blocking, and
+  they had one cause: the sanitiser named two keys that become one (`a` and `a\u0000`) by the
+  order they were written in, so one value with its keys in two orders was sent as two. A vault
+  that rewrote `a`, `a\u0000` and `a\u0001` between two pages had one file sent twice and the
+  other never; two results differing only below the cap were left in the vault's order on an
+  uncapped last page; and the tie-break on the value sent, the fifth such second tie-break,
+  could itself throw an uncoded error. The fix is in the sanitiser, for every tool: a key it
+  leaves unchanged keeps its name, and the keys it changes are named in the order of their raw
+  text, so what a key becomes depends only on the keys present. Two results with one canonical
+  text are then one value for the client, capped or not, and the tie-break is that text alone
+  — the second tie-break and its error handling are gone. A BigInt is written with its digits
+  in the canonical text. Five mutations on private copies behaved as declared (the old
+  sanitiser restored turns seven tests red); the 186-mutation bench was not run again, and many
+  of its targets (the second tie-break) no longer exist.
+  Figures in test comments were measured on this tree, by this work or by the reviewer named
+  beside a figure that is his.
+  The bench now holds 186 mutations, every file restored and checked by hash: the eighth
+  review added seven, among them the four it had seen survive, and the ninth eight, two of
+  them declared to survive (above). After the eighth review's fixes the 23 that
+  touch the depth check, the tie-break and the per-vault code were run, not the whole bench:
+  22 behaved as declared and one survived — a height looked up in the latest map only passed,
+  because the fixture always met the shared value right after remembering it. The fixture was
+  reordered and that mutation, run again with four of its neighbours, went red as declared.
+  The figures that follow are those of the pass over 171, before that review. Before the
+  seventh review's fixes it held 166, and two of them showed a test that failed too slowly to
+  be read: one compared large arrays with `deepEqual`, which spent a minute writing its diff,
+  and the other ran an endless walk in the test's own process, so the whole file hung instead
+  of the test failing by name. Both tests now fail fast (a comparison of the JSON text; a child
+  process with a deadline). On the tree with the seventh review's fixes, one pass over the 171
+  measured 165 as declared. Four of the other six break the canonical text: the unit test
+  declared for them went red, but the second test declared, a paging test, no longer did,
+  because the tie-break on the text as written now pages those pairs correctly; their
+  declaration names the unit test alone. The last two failed the test file as a whole without
+  naming a test, after bursts of socket errors late in the pass. The six were run again, one at
+  a time: all six behaved as declared. During those reruns the unmutated tree failed the test
+  file as a whole once in six baselines, without naming a test, and passed the five others; the
+  cause was not found. As a precaution the one test that overflows the stack on purpose now
+  does so in a child process, and its mutation was run again as declared.
+  Each mutation names the tests it must turn red; twenty-three are declared to survive —
+  optimisations, safety nets, time bounds and estimate tuning (reserve per vault, rank slack,
+  measurement cap, an all-files page at exactly the budget, no take-back loop at all) whose
+  pages are measured anyway, and one unpinned behaviour older than this branch (a non-list
+  answer sent without its links). Going back to the indented layout turns `wrapResult`'s
+  whole-text test and 19 of the 111 budget tests red.
+
+### Fixed — two search results that differ only deep inside are no longer confused; an unmeasurable page is refused
+
+- **Paging no longer shows one result twice and loses the other.** The paging order breaks ties
+  between results of the same score and name by a canonical text of each result
+  (`canonicalText`, `src/helpers/search-budget.mjs`). That text stopped at 64 levels of nesting
+  and wrote everything deeper as one marker, so two results that differed only below that depth
+  got the same text — and a vault that returned them in another order on the next call made the
+  next page repeat one and never show the other (Codex, phase-1 review 7: 70 nested objects,
+  `A` then `A`; reproduced on `main`, so the defect predates this branch). A first repair removed
+  the cap but kept a recursive walk, whose stack-overflow fallback — one marker for the whole
+  value — confused two results again, reachably: a position 12 000 levels deep is left out of
+  the page by `maxMatchesPerFile: 1` but still entered the tie-break (Codex, phase-1 review 9:
+  `A` then `A` where `main` sent `A` then `B`). The walk is now iterative, on its own stack, so
+  any depth the memory holds is written in full; a cycle (possible only from a caller that does
+  not parse JSON) is cut where it closes and says how many levels up it points, so two different
+  cycles get two texts; a getter that throws makes the text `~unreadable`. Its memory grows with
+  depth, and Fable's tenth review aborted the process with about 100 MB of valid JSON nested
+  26 million levels deep (heap exhausted, which no `catch` sees), so the walk stops at a million
+  levels and refuses rather than fall back to a shared marker. A search never reaches that limit:
+  see the next item. Ties are compared on each result's canonical text, then on the value it is
+  sent as, capped and sanitised, keys sorted — so two results the client receives differently are never
+  left in the vault's order, and two it receives alike never trade places because the vault
+  wrote their keys in another order (Codex and Fable, phase-1 control reviews 5, 6, 7, 9 and 10). Tests pin each case, through the tool where it is reachable.
+- **A vault answer too deep to send is refused, never sent with an infinite size.** Measuring a
+  page serialises it, and a page nested deeper than the stack allows failed and counted as
+  infinitely large: its note said "This response is Infinity characters, OVER the budget" while
+  the wrapper sent it whole (Codex, phase-1 review 9; the fallback predates this branch), and
+  without a budget such a page failed at the wire (Fable, phase-1 review 10; Codex, phase-1
+  control review 5: 12 000 levels). A vault answer — a list of files or any other value — nested
+  more than 512 levels deep (`MAX_RESULT_DEPTH`, far beyond any search result and far below
+  where serialising gives up) is now refused with the code `ERR_SEARCH_UNMEASURABLE`, before
+  anything reads it: links, paging, budget. The limit counts arrays and objects: a number,
+  string, boolean or null adds no level. In a search over several vaults the refusal is that
+  vault's error, with its `code` on that vault's entry, and the other vaults keep their files.
+  The check is iterative and stops at the limit, so it cannot overflow itself; it holds one
+  frame per level and, while an object is on the path, that object's list of keys; it walks
+  each array or object once, remembering its height, so a value shared by several parents
+  costs its size; a cycle is refused the same way.
+- **Search refusals keep their code through the MCP boundary.** The dispatcher turned a thrown
+  error into text and `_meta` with `kind: unknown`, so a client never saw
+  `ERR_SEARCH_UNMEASURABLE` or `ERR_SEARCH_BAD_ARGUMENT` (Codex, phase-1 control review). An
+  `ERR_SEARCH_*` code now adds a `Code:` line and `_meta.code`; `ERR_SEARCH_UNMEASURABLE` is
+  classified `validation`, not retryable. Tested through the real router.
+
+### Changed — over SSH, the vault panel opens its links in the person's Chrome through browse
+
+v0.128.1 copied the link to the clipboard: a Claude Desktop session over SSH has no way of its
+own to open a page on the person's screen. Asked by Roland: the `browse` MCP server (OpenCode
+Browser), whose relay runs beside the session and whose extension drives the person's own
+Chrome, can.
+
+- **Far from the person's screen, a web address opens through browse first**: `tabs` with
+  `action: "new"` and `keepOpen: true`, so the tab is not closed as idle. A session that has
+  not started browse (declared after it began) connects it (`$.mcp.connect`) and calls it under
+  the name it is given. A toast says « Ouvert dans Chrome (nouvel onglet en arrière-plan) ».
+- **The tab opens in the background.** browse 0.1.5 never gives its tabs the focus: its
+  `page.bringToFront()` is a no-op, and setting `OPENCODE_BROWSER_ALLOW_FOREGROUND=1` on its relay
+  did not change that (tried on 2026-12-03). The person switches to Chrome to see the note.
+- **No browse, or one that refuses or takes more than 10 s: the clipboard as before.** Notes,
+  🌐 and ✳ all go this way; a local vault's Obsidian still says it cannot open from here.
+
+## [0.128.1] — 2026-12-02 — the vault panel's links reach the person's screen when the session runs over SSH
+
+### Fixed — the vault panel opens nothing on a machine the person does not look at
+
+Reported by Roland on v0.127.0: Claude Desktop reaches the Hermès VM over SSH, and a click on a
+file under « Dernière mise à jour » ran `xdg-open` on the VM — a Linux with no screen — which
+answered `xdg-open: no method available` in the pane's red line. A desktop `Link` would not do
+either: on a remote surface it opens `https:` only, and the view agent's links are `http:`.
+
+- **Far from the person's screen, nothing is launched.** The session is far when it runs over SSH
+  (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`), is hosted (`$.session.info().isHosted`), or runs
+  on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`. A web address (a note's view link, 🌐,
+  GitHub, the guides) then goes to the clipboard of the app the person looks at (`$.ui.copy`),
+  with a toast « Lien copié : colle-le dans ton navigateur ». When the app takes nothing, the pane
+  says why and writes the address out whole to copy. A local vault's 💎 or note says that
+  Obsidian cannot be opened from here instead of trying. Windows, macOS and a Linux desktop are
+  unchanged.
+- **✳ falls back to the same hand-over.** A Claude Desktop session over SSH has no app browser
+  (`Claude_Browser` is not among its servers), so ✳ answered « Navigateur interne : server not
+  found ». Far from the person's screen, when neither browser name answers, the address now goes
+  to the clipboard as 🌐's does; on a local session the error stays as it was.
+- **A UI described with a range of ports opens on the first one.** `UI https://10.8.0.1:3001-3007`
+  (one port per streamed desktop) made `new URL` throw, so the vault had no 🌐 or ✳ at all; the
+  range is now read as its first port (`https://10.8.0.1:3001/`).
+- **Backup files are left out of a tile's last files**: `*.bak`, `*.bak-<anything>`, `*.bak.<ext>`,
+  read on the file's own name (`wiki/bakery.md` and a folder named `x.bak.d` stay). The date of
+  the last write is kept.
+
 ## [0.128.0] — 2026-12-02 — a workspace with no primary vault gets a setup form: a menu for the primary, two columns for the secondaries, one write
 
 ### Changed

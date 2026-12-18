@@ -409,7 +409,7 @@ export function sanitizeContent(input, opts = {}) {
  */
 export function wireTextOf(raw) {
   const result = sanitizeResponse(raw, { maxLen: NO_TRUNCATION });
-  return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+  return typeof result === 'string' ? result : JSON.stringify(result);
 }
 
 /**
@@ -516,19 +516,43 @@ export function sanitizeResponse(value, opts = {}) {
     // literally be named `title~2`, and stepping over it is the only way the
     // suffix cannot destroy a genuine entry; it runs at most once per real
     // collision rather than once per prior duplicate.
-    const out = new Map();
-    const next = new Map();
-    for (const [k, v] of Object.entries(value)) {
+    //
+    // WHO GETS THE SUFFIX does not depend on the order the keys are written
+    // in. It did: the first key met kept the bare name, so `{a, "a\u0000"}`
+    // and `{"a\u0000", a}` — one value, keys written in two orders — were sent
+    // as two different values, and a search that pages its results by value
+    // could not follow an entry whose vault rewrote its key order between two
+    // calls: one file sent twice, another never (Codex, phase-1 control review
+    // 11). So names are handed out in two passes: a key the sanitiser leaves
+    // unchanged keeps its name (two such keys cannot collide, and a real key
+    // named `title~2` is never renamed by a suffix), then the keys it changed,
+    // in the order of their RAW text (code units). What a key becomes now
+    // depends only on the keys present. The entries are still written in the
+    // order the caller wrote them; each value is read once.
+    const entries = Object.entries(value);
+    const names = new Array(entries.length);
+    const taken = new Set();
+    const changed = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const k = entries[i][0];
       const clean = sanitizeLabel(k, keyOpts);
+      if (clean === k) { names[i] = k; taken.add(k); } else changed.push({ i, k, clean });
+    }
+    changed.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : 0));
+    const next = new Map();
+    for (const { i, clean } of changed) {
       let key = clean;
-      if (out.has(key)) {
+      if (taken.has(key)) {
         let n = next.get(clean) || 2;
         key = `${clean}~${n}`;
-        while (out.has(key)) { n += 1; key = `${clean}~${n}`; }
+        while (taken.has(key)) { n += 1; key = `${clean}~${n}`; }
         next.set(clean, n + 1);
       }
-      out.set(key, sanitizeResponse(v, safe));
+      taken.add(key);
+      names[i] = key;
     }
+    const out = new Map();
+    for (let i = 0; i < entries.length; i += 1) out.set(names[i], sanitizeResponse(entries[i][1], safe));
     return Object.fromEntries(out);
   }
   return value;

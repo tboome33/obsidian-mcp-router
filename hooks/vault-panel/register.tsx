@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 
 const PANE = 'vault-panel'
@@ -145,7 +145,11 @@ const createForm = atom({ plugin: 'obsidian-router', key: 'createForm' } as cons
 // all, and a pick names one here); null, or a name no longer bound, is the
 // first in the binding's order.
 const bandPick = atom({ plugin: 'obsidian-router', key: 'bandPick' } as const, null)
-const pendingConventions = atom({ plugin: 'obsidian-router', key: 'pendingConventions' } as const, null)
+// The vault just created, until the person moves on: while it is set the
+// console shows what is left to do in Obsidian, not the form.
+const createdVault = atom({ plugin: 'obsidian-router', key: 'createdVault' } as const, null)
+// The form's field that stops the creation: said beside it, not at the pane's top.
+const createProblem = atom({ plugin: 'obsidian-router', key: 'createProblem' } as const, null)
 const wireguard = atom({ plugin: 'obsidian-router', key: 'wireguard' } as const, null)
 // This workspace's hooks, read when the console is opened.
 const workspaceHooks = atom({ plugin: 'obsidian-router', key: 'workspaceHooks' } as const, null)
@@ -153,6 +157,9 @@ const workspaceHooks = atom({ plugin: 'obsidian-router', key: 'workspaceHooks' }
 const showConfig = atom({ plugin: 'obsidian-router', key: 'showConfig' } as const, false)
 // The primary vault's conventions, as audit_vault_conventions reports them.
 const primaryConventions = atom({ plugin: 'obsidian-router', key: 'primaryConventions' } as const, null)
+// What the person ticked or unticked among them and has not saved: a draft,
+// sent to the router by "Enregistrer" only.
+const conventionsDraft = atom({ plugin: 'obsidian-router', key: 'conventionsDraft' } as const, null)
 // Why the Configuration tab's last read of the hooks, or of the conventions,
 // failed: said in that section, and cleared by the next read that succeeds.
 // Not `failure`, which only the next action clears and every tab shows: a
@@ -543,6 +550,11 @@ let reading = 0
 // `$.mcp.call: no connected MCP tool …`, is a server not (yet) connected, which
 // the next server name or the next startup try may well reach.
 const REFUSED = /\$\.mcp\.call\([^()]*\) refused: (.*)$/s
+// The engine's words for a server the session does not run. At a session's
+// start this is a router still starting; later, one whose start failed: the
+// engine then leaves it alone for 15 minutes, and no read of the panel's can
+// bring it back.
+const NOT_CONNECTED = /no connected MCP tool/
 const WRITE_TOOLS = [
   'confirm_workspace_binding',
   'set_secondary_vault_mode',
@@ -597,6 +609,9 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
   }
   const names = server ? [server] : SERVERS
   let lastError = t('error.routerMissing')
+  // A name that failed otherwise than "not connected" keeps its error: the
+  // next name, declared nowhere, would only say it is not connected.
+  let isKept = false
   for (const name of names) {
     try {
       const result = await $.mcp.call(name, tool, args)
@@ -608,8 +623,12 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 
       return text
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err)
-      const refused = REFUSED.exec(lastError)
+      const said = err instanceof Error ? err.message : String(err)
+      if (!isKept) {
+        lastError = said
+        isKept = !NOT_CONNECTED.test(said)
+      }
+      const refused = REFUSED.exec(said)
       if (refused) {
         throw new Refused(name, tool, refused[1]!)
       }
@@ -626,9 +645,11 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
 function uiUrlOf(baseUrl: string | undefined, description: string | undefined) {
   const full = description?.match(/UI\s+(https?:\/\/[^\s,)]+)/)
   if (full?.[1]) {
-    // Parsed, not taken as written: only an http(s) address goes on.
+    // Parsed, not taken as written: only an http(s) address goes on. A range
+    // of ports (`https://10.8.0.1:3001-3007`, one per streamed desktop) names
+    // its first: `new URL` refuses the range whole, and the icon went missing.
     try {
-      const url = new URL(full[1])
+      const url = new URL(full[1].replace(/^(https?:\/\/[^/:]+:\d{1,5})-\d{1,5}(?=\/|$)/i, '$1'))
 
       return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
     } catch {
@@ -687,14 +708,105 @@ async function uiTarget($: EngineInterface, row: VaultRow & { uiUrl: string }) {
   return row.uiUrl
 }
 
+// The person's screen is not this machine's: the app reaches the session over
+// SSH (Claude Desktop on a remote host), the session is hosted, or it runs on
+// a Linux with no display. `open`/`xdg-open` would then look for a browser
+// (or Obsidian) where nobody sees it — on a headless server, none at all.
+// Read at each use: a terminal can attach or leave.
+async function isFarFromScreen($: EngineInterface): Promise<boolean> {
+  // $.env.get takes its name spelled out, so the variables are listed.
+  const set = (value: string | undefined) => !!(value ?? '').trim()
+  const ssh = [
+    await $.env.get('SSH_CONNECTION').catch(() => undefined),
+    await $.env.get('SSH_CLIENT').catch(() => undefined),
+    await $.env.get('SSH_TTY').catch(() => undefined),
+  ]
+  if (ssh.some(set)) {
+    return true
+  }
+  const info = await $.session.info().catch(() => undefined)
+  if (info?.isHosted) {
+    return true
+  }
+  if (set(await $.env.get('APPDATA').catch(() => undefined)) || info?.platform !== 'linux') {
+    return false
+  }
+
+  return (
+    !set(await $.env.get('DISPLAY').catch(() => undefined)) && !set(await $.env.get('WAYLAND_DISPLAY').catch(() => undefined))
+  )
+}
+
+// browse (OpenCode Browser): an extension that drives the person's own Chrome
+// for an agent, through a relay this session reaches. Over SSH its relay runs
+// here and the browser on their machine: the one way this panel has to open a
+// page on their screen.
+const BROWSE = 'browse'
+// browse waits for the page to load: past this, the address is copied instead.
+const BROWSE_TIMEOUT_MS = 10_000
+
+// Opens an address in a new tab of the person's Chrome through browse; true
+// when browse says it did. A server the session has not started yet (one
+// added after it began, or held) is connected first, under the name /mcp
+// gives it. The tab opens in the background: browse 0.1.5 never gives its
+// tabs the focus (its `page.bringToFront()` is a no-op, OPENCODE_BROWSER_
+// ALLOW_FOREGROUND on the relay included; tried 2026-12-03). It stays until
+// closed (`keepOpen`), rather than going as an idle tab.
+async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
+  const open = async (server: string) => {
+    const result = await $.mcp.call(server, 'tabs', { action: 'new', url, keepOpen: true })
+
+    return !result.isError
+  }
+  const attempt = async () => {
+    try {
+      return await open(BROWSE)
+    } catch {
+      const joined = await $.mcp.connect(BROWSE).catch(() => null)
+
+      return joined?.isConnected ? await open(joined.server).catch(() => false) : false
+    }
+  }
+
+  return await Promise.race([attempt(), $.clock.sleep(BROWSE_TIMEOUT_MS).then(() => false)])
+}
+
+// An address handed to the person where this machine cannot show it: opened
+// in their Chrome through browse when it answers, else put on the clipboard
+// of the app they look at, and said; written out whole when the app took
+// nothing, so they can copy it. A desktop Link would not do: on a remote
+// surface it opens https only, and the view agent's links are http.
+async function handOver($: EngineInterface, url: string) {
+  if (/^https?:\/\//i.test(url) && (await openInBrowse($, url))) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.openedInBrowse'))
+
+    return
+  }
+  const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
+  if (copied.isCopied) {
+    await update($, failure, () => null)
+    $.ui.toast(t('toast.linkCopied'))
+
+    return
+  }
+  await update($, failure, () => t('error.farLink', { url }))
+}
+
 // Hands an address to the default browser (Chrome): no shell parses it, so
 // the `&` of its query is only text. A desktop Link would do it alone, but
-// opens https addresses only, and the view agent's links are http.
+// opens https addresses only, and the view agent's links are http. Far from
+// the person's screen, the address is handed over instead (handOver).
 async function openInBrowser($: EngineInterface, row: VaultRow) {
   if (!row.uiUrl) {
     return
   }
   const url = await uiTarget($, { ...row, uiUrl: row.uiUrl })
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   const launchers = (await $.env.get('APPDATA'))
     ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
     : [['open', url], ['xdg-open', url]]
@@ -763,6 +875,13 @@ async function openInClaude($: EngineInterface, url: string) {
       lastError = err instanceof Error ? err.message : String(err)
     }
   }
+  // Over SSH the app's browser pane is not the session's (no Claude_Browser
+  // server there): the address is handed over as 🌐 does, not refused.
+  if (await isFarFromScreen($)) {
+    await handOver($, url)
+
+    return
+  }
   await update(
     $,
     failure,
@@ -816,6 +935,12 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
   if (!row.path) {
     return
   }
+  // Obsidian would start where nobody sees it, if at all: said, not tried.
+  if (await isFarFromScreen($)) {
+    await update($, failure, () => t('error.farObsidian', { name: row.name }))
+
+    return
+  }
   const uri = obsidianUri({ ...row, path: row.path })
   // `start` with its empty title argument, as the router launches a vault:
   // explorer.exe was handed the same address and opened nothing.
@@ -837,6 +962,22 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
     }
   }
   await update($, failure, () => t('error.obsidian', { name: row.name, error: lastError }))
+}
+
+// A backup file, as a hand or a tool leaves one beside a note before editing
+// it: `CLAUDE.md.bak`, `CLAUDE.md.bak-2026-12-02-before`, `note.bak.md`. Read
+// on the file's own name, never on a folder's.
+const isBackup = (path: string) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop() ?? path)
+
+// The last files of each vault without its backups: a write the router did,
+// but no note anyone opens from the panel. The date of the last write stays.
+function withoutBackups(activity: Record<string, VaultActivity>): Record<string, VaultActivity> {
+  return Object.fromEntries(
+    Object.entries(activity).map(([name, a]) => [
+      name,
+      Array.isArray(a?.recent) ? { ...a, recent: a.recent.filter(entry => !isBackup(entry.path)) } : a,
+    ]),
+  )
 }
 
 function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
@@ -904,7 +1045,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     // `openVaults` (v0.126.0+): an older one still fell back to "the first
     // vault that answers", which is no host's choice and must not read as one.
     ...(!b && data.openVaults !== undefined ? { unboundDefault: data.defaultVault ?? null } : {}),
-    activity: data.vaultActivity ?? {},
+    activity: withoutBackups(data.vaultActivity ?? {}),
     fetchedAt,
   }
 }
@@ -1109,6 +1250,12 @@ function withTimeout<T>($: EngineInterface, work: Promise<T>): Promise<T> {
 // answer was dropped for it waits for, rather than reading again (which would
 // drop that one in turn — a /vaults awaiting it would draw an empty pane).
 let latestRead: Promise<boolean> = Promise.resolve(false)
+// The newest read's failure in the engine's own words, null once it answered:
+// what a press on ↻ decides a redial on, whatever the pane is showing.
+let lastFailure: string | null = null
+// What the last redial had to say (under way, refused, nothing came back):
+// shown for as long as the server stays not connected.
+let redialNote: string | null = null
 
 function refresh($: EngineInterface): Promise<boolean> {
   const work = readRouter($)
@@ -1121,7 +1268,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
   const id = ++lastRefresh
   reading += 1
   try {
-    const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
+    const data = JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults
     const next = toSnapshot(data, await $.clock.now())
     next.defaultRoot = data.configPath ? await defaultVaultRoot($, data.configPath) : null
     await keepPausedOpeners($, next, data.configPath)
@@ -1153,13 +1300,28 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       await editDraft($, now => (id === lastRefresh ? pruneDraft(now, next) : now))
     }
     if (id === lastRefresh) {
+      lastFailure = null
+      redialNote = null
       await update($, error, () => null)
     }
 
     return true
   } catch (err) {
     if (id === lastRefresh) {
-      await update($, error, () => message(err))
+      const said = message(err)
+      lastFailure = said
+      // What a redial had to say stands for as long as the server stays not
+      // connected: the periodic read does not put the engine's raw words back.
+      // A failure of another kind ends it: the note is not shown again later.
+      // Not while a redial is under way: a read given up on meanwhile (the
+      // server is being dialed) leaves the redial its say.
+      const note = redialNote
+      const isUnderWay = redialingFor === generation
+      const isStillDown = NOT_CONNECTED.test(said) || (isUnderWay && said === t('error.timeout'))
+      if (!isStillDown && !isUnderWay) {
+        redialNote = null
+      }
+      await update($, error, () => (note && isStillDown ? note : said))
     }
 
     return false
@@ -1172,6 +1334,125 @@ async function readRouter($: EngineInterface): Promise<boolean> {
 // meanwhile) is dropped, never left as an unhandled rejection.
 function background($: EngineInterface) {
   void refresh($).catch(() => undefined)
+}
+
+// The desktop app's own server for a session's connectors, and its tool that
+// dials a failed one again: what /mcp's Reconnect button does. `$.mcp.connect`
+// cannot: it answers a failed server as it stands and never dials it.
+const CONNECTORS = 'ccd_connectors'
+const REDIAL_TOOL = 'reconnect_session_connector'
+// How long after a redial each new read waits: a router is ready within a
+// second or two, and the app may hold the dial until a running turn ends.
+const REDIAL_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
+// The session (its generation) a redial is under way for: a second press
+// there starts no other, and a press in a later session is not held by it.
+let redialingFor: number | null = null
+// What Claude Code's permissions would have to allow for ↻ to redial.
+const REDIAL_RULE = `mcp__${CONNECTORS}__${REDIAL_TOOL}`
+// The app's or the engine's reason, short enough for one line of the pane.
+const brief = (text: string) => {
+  const line = text.trim().split('\n')[0] ?? ''
+
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line
+}
+
+// The person's own press on ↻. A read first; when it finds the router's server
+// not connected, the app is asked to dial it again, and the read is tried
+// again until it answers. Never from the ticker or the startup tries: only a
+// press redials. (22:12 on 2026-12-15: three sessions started with the VPN
+// down, the router's start timed out in each, and ↻ kept reading a server
+// that was no longer there.)
+async function refreshOrRedial($: EngineInterface) {
+  const start = generation
+  const work = refresh($)
+  const mine = lastRefresh
+  if (await work) {
+    return
+  }
+  // A press whose read a newer one overtook wrote nothing, and decides
+  // nothing: the failure on record is that other read's, not its own.
+  if (mine !== lastRefresh) {
+    return
+  }
+  // This press's own failure, in the engine's words: the pane may be showing
+  // what an earlier redial had to say instead.
+  const said = lastFailure
+  if (start !== generation || redialingFor === start || !said || !NOT_CONNECTED.test(said)) {
+    return
+  }
+  // The plugin's own server only: one declared by hand is the person's, and
+  // dialing the plugin's would not bring it back.
+  if (server && server !== SERVERS[0]) {
+    return
+  }
+  const say = async (text: string) => {
+    redialNote = text
+    await update($, error, () => text)
+  }
+  redialingFor = start
+  try {
+    // Bounded like a read: an app that never answers must not hold ↻ for good.
+    const late = $.clock.sleep(READ_TIMEOUT_MS).then(() => t('error.redialTimeout'))
+    const asked = await Promise.race([
+      $.mcp.call(CONNECTORS, REDIAL_TOOL, { server: SERVERS[0]! }).then(
+        result => (result.isError ? result.content.map(block => block.text ?? '').join(' ') || REDIAL_TOOL : null),
+        err => (err instanceof Error ? err.message : String(err)),
+      ),
+      late,
+    ])
+    if (start !== generation) {
+      return
+    }
+    if (asked !== null) {
+      // Claude Code's permissions refused the panel's call (auto mode does,
+      // without a rule): the rule is named. Otherwise no such tool here (an
+      // older app) or the app's own refusal: its reason is said.
+      const refused = REFUSED.exec(asked)
+      await say(
+        refused
+          ? t('error.redialRefused', {
+              error: said,
+              by: /auto mode/i.test(refused[1]!) ? t('refused.byAuto') : t('refused.byPermissions'),
+              rule: REDIAL_RULE,
+              server: SERVERS[0]!,
+            })
+          : t('error.redialUnavailable', { error: said, reason: brief(asked), server: SERVERS[0]! }),
+      )
+
+      return
+    }
+    for (const waitMs of REDIAL_WAITS_MS) {
+      await say(t('error.redialing'))
+      await $.clock.sleep(waitMs)
+      if (start !== generation) {
+        return
+      }
+      if (await refresh($)) {
+        // Its own read answered; were a newer one to fail, the redial is
+        // over all the same and has nothing left to say.
+        redialNote = null
+
+        return
+      }
+      if (start !== generation) {
+        return
+      }
+      // The server is back and the read failed otherwise (a refusal, a router
+      // error): that error is the one to show, and dialing again changes
+      // nothing. A read the panel itself gave up on is not that: a server
+      // being dialed holds the call, so the redial goes on.
+      if (!lastFailure || (lastFailure !== t('error.timeout') && !NOT_CONNECTED.test(lastFailure))) {
+        redialNote = null
+
+        return
+      }
+    }
+    await say(t('error.redialFailed', { server: SERVERS[0]! }))
+  } finally {
+    if (redialingFor === start) {
+      redialingFor = null
+    }
+  }
 }
 
 // The digest, and the ask that the router also refuse when a hand edit added
@@ -1193,6 +1474,9 @@ type Action = {
   /** False once the session the press belongs to is over: nothing more is
    *  sent, and an answer still on its way draws and says nothing. */
   isCurrent?: () => boolean
+  /** Takes the reason of a failure in place of the pane's red line: for an
+   *  action whose failure is an expected state the caller words itself. */
+  failed?: (why: string) => void
 }
 
 const OVERTAKEN = new Error('overtaken')
@@ -1270,7 +1554,11 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     }
     lastOnFile = null
     outcome = 'failed'
-    await update($, failure, () => plainly(message(err)))
+    if (action.failed) {
+      action.failed(plainly(message(err)))
+    } else {
+      await update($, failure, () => plainly(message(err)))
+    }
   }
   await releasePane($, held)
   background($)
@@ -1308,7 +1596,7 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
   // The entry is kept for the session that asked: a read that comes back to
   // another one is used by its own press (which then stops), not remembered.
   const mine = generation
-  const data = JSON.parse(await withTimeout($, call($, 'list_vaults'))) as ListVaults
+  const data = JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults
   if ('workspaceBindingOnFile' in data) {
     const onFile = data.workspaceBindingOnFile ?? null
     if (mine === generation) {
@@ -1499,6 +1787,8 @@ const DOCS = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/dep
 const GUIDE_URL = `${DOCS}/README.md`
 // The hooks' help: what each one is for, the three always on, the eight to switch on.
 const HOOKS_HELP_URL = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md'
+// A convention's own page: what it does, an example, its limits (docs/conventions/<id>.md).
+const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`
 const PROMPT_URL = `${DOCS}/PROMPT.md`
 
 async function detectWireguard($: EngineInterface): Promise<WireguardState> {
@@ -1577,24 +1867,46 @@ async function openWireguard($: EngineInterface) {
   }
 }
 
-// Hands an https address to the default browser, as the 🌐 button does.
+// Hands an https address to the default browser, as the 🌐 button does. Far
+// from the person's screen, a web address is handed over (handOver) and an
+// obsidian:// one, a local vault's note, is said not to open from here.
 async function openUrl($: EngineInterface, url: string) {
+  if (await isFarFromScreen($)) {
+    if (/^https?:\/\//i.test(url)) {
+      await handOver($, url)
+    } else {
+      const vault = /[?&]vault=([^&]*)/.exec(url)?.[1]
+      await update($, failure, () => t('error.farObsidian', { name: vault ? decodeURIComponent(vault) : url }))
+    }
+
+    return
+  }
+  const lastError = await launch($, url)
+  if (lastError !== null) {
+    await update($, failure, () => t('error.link', { error: lastError }))
+  }
+}
+
+// Hands an address, or a folder, to the system's own opener: no shell parses
+// it. Null when one took it; else why the last one did not.
+async function launch($: EngineInterface, target: string): Promise<string | null> {
   const launchers = (await $.env.get('APPDATA'))
-    ? [['rundll32', 'url.dll,FileProtocolHandler', url]]
-    : [['open', url], ['xdg-open', url]]
+    ? [['rundll32', 'url.dll,FileProtocolHandler', target]]
+    : [['open', target], ['xdg-open', target]]
   let lastError = t('error.noLauncher')
   for (const argv of launchers) {
     try {
       const ran = await $.process.run(argv, { timeoutMs: 10_000 })
       if (ran.exitCode === 0) {
-        return
+        return null
       }
       lastError = ran.stderr.trim() || t('error.launcherExit', { program: argv[0] ?? '', code: ran.exitCode })
     } catch (err) {
       lastError = message(err)
     }
   }
-  await update($, failure, () => t('error.link', { error: lastError }))
+
+  return lastError
 }
 
 // ---- Registering and removing a vault ------------------------------------------
@@ -1751,15 +2063,40 @@ async function setHook($: EngineInterface, name: string, isOn: boolean) {
 // own, with no request of the model's behind it — even with its allow rule,
 // where list_vaults passed (Roland, on the Hermès VM, v0.119.1). A router
 // older than `library` is still read with the dry run.
-async function readConventions($: EngineInterface) {
+//
+// Two reads can be under way at once (the tab opening, the read after a save):
+// only the LAST one started is drawn, so an older answer landing late cannot
+// put back a state the newer one replaced.
+//
+// Each call to the router is given up after READ_TIMEOUT_MS (withTimeout): a
+// read that never answers then counts as a failed read, instead of leaving the
+// section on "reading…" and a save waiting on it for good.
+let conventionsReads = 0
+// The newest read, under way or done: what a save waits for before it lets go
+// (see saveConventions).
+let latestConventionsRead: Promise<void> = Promise.resolve()
+
+function readConventions($: EngineInterface) {
+  const reading = readConventionsOnce($)
+  latestConventionsRead = reading
+
+  return reading
+}
+
+async function readConventionsOnce($: EngineInterface) {
+  conventionsReads += 1
+  const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
+  if (mine !== conventionsReads) {
+    return
+  }
   if (!vault) {
     await update($, primaryConventions, () => null)
 
     return
   }
   try {
-    const audit = JSON.parse(await call($, 'audit_vault_conventions', { vault })) as {
+    const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
       library?: unknown
       conventionsFile?: string | null
       candidates?: { path?: string; conventions?: string[] }[]
@@ -1774,7 +2111,7 @@ async function readConventions($: EngineInterface) {
         languages: audit.languages ?? null,
       }
     } else {
-      const answer = JSON.parse(await call($, 'install_conventions', { vault, ids: [], dryRun: true })) as {
+      const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
         detection?: { id?: string; installed?: boolean }[]
         catalogue?: { id?: string; retired?: boolean }[]
         vaultLanguages?: { languages?: string[] | null } | null
@@ -1788,12 +2125,186 @@ async function readConventions($: EngineInterface) {
         languages: answer.vaultLanguages?.languages ?? null,
       }
     }
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => state)
     await update($, readFailures, now => ({ ...now, conventions: null }))
+    // The draft keeps only what the file just read does NOT hold yet. A box
+    // whose wish is met — by a save, or by someone else's edit of the file —
+    // leaves the draft here: kept, it would come back as pending the day the
+    // file changed again, and ride along with an unrelated save. A draft made
+    // for another vault is dropped for the same reason.
+    //
+    // A wish for a convention this read does NOT list is something else: it is
+    // not met, the router just no longer offers that id (a library older than
+    // the one that drew the box). It stays in the draft, is said on its own
+    // line, and is never sent while the id is missing (pendingConventions
+    // only names listed ids) — dropping it here made the red line's "still to
+    // be saved" untrue.
+    await update($, conventionsDraft, now => {
+      if (!now || now.vault !== state.vault) {
+        return null
+      }
+      const held = new Map(state.items.map(c => [c.id, c.installed]))
+      const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => !held.has(id) || held.get(id) !== wanted))
+
+      return Object.keys(want).length > 0 ? { vault: now.vault, want } : null
+    })
   } catch (err) {
+    if (mine !== conventionsReads) {
+      return
+    }
     await update($, primaryConventions, () => null)
     await update($, readFailures, now => ({ ...now, conventions: t('config.conventions.readFailed', { error: message(err) }) }))
   }
+}
+
+type ConventionsState = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null }
+type ConventionsDraft = { vault: string; want: Record<string, boolean> }
+
+// "languages" carries the vault's own value: it is installed with
+// /obsidian-router:conventions, which asks for it, never from a box here.
+const NEEDS_A_VALUE = 'languages'
+
+// What the draft asks that the file does not hold yet: the conventions to
+// install (ticked, absent) and the ones to remove (unticked, present). A box
+// put back to what the file holds asks nothing; a draft made for another
+// vault is not this one's.
+//
+// `unavailable`: asked in the draft, but for an id the router's list no longer
+// holds. Never sent; shown, with "Annuler" to drop it.
+function pendingConventions(state: ConventionsState, draft: ConventionsDraft | null) {
+  const want = draft && draft.vault === state.vault ? draft.want : {}
+  const listed = new Set(state.items.map(c => c.id))
+
+  return {
+    install: state.items.filter(c => !c.installed && want[c.id] === true && c.id !== NEEDS_A_VALUE).map(c => c.id),
+    remove: state.items.filter(c => c.installed && want[c.id] === false).map(c => c.id),
+    unavailable: Object.keys(want)
+      .filter(id => !listed.has(id))
+      .sort(),
+  }
+}
+
+// The save that holds the conventions, or null: from the press on
+// "Enregistrer" until the conventions have been read again. Set and tested
+// synchronously — before any await — so two presses queued one behind the
+// other cannot both pass, and held through the read that follows the write: a
+// box changed in that interval was not in what was sent, and would be wiped by
+// the read. While one holds, the boxes, "Annuler" and "Enregistrer" do nothing.
+//
+// It is a number, not a flag, for the reason `busyHold` is one: a session.start
+// clears it (nothing of the new session holds it), and a save the previous
+// session left running finds it is no longer its own and leaves it alone.
+let conventionsSaves = 0
+let savingConventions: number | null = null
+
+// A press on a convention's box: the draft alone changes. Nothing is written.
+async function toggleConvention($: EngineInterface, vault: string, id: string, isInstalled: boolean) {
+  if (savingConventions !== null) {
+    return
+  }
+  await update($, conventionsDraft, now => {
+    const want = { ...(now && now.vault === vault ? now.want : {}) }
+    const isTicked = typeof want[id] === 'boolean' ? want[id] : isInstalled
+    if (!isTicked === isInstalled) {
+      delete want[id]
+    } else {
+      want[id] = !isTicked
+    }
+
+    return Object.keys(want).length > 0 ? { vault, want } : null
+  })
+}
+
+// "Annuler": the draft is dropped — unless a save is under way, whose draft
+// is the one being written.
+async function cancelConventions($: EngineInterface) {
+  if (savingConventions !== null) {
+    return
+  }
+  await update($, conventionsDraft, () => null)
+}
+
+// "Enregistrer": the whole draft in ONE call to the router — the ticked ones
+// installed, the unticked ones removed from the conventions file (the router
+// copies that file beside itself first). Then the conventions are read again,
+// and that read drops from the draft what the file now holds (see
+// readConventions) — never the whole draft on the router's word. A refusal,
+// or an answer that does not confirm EVERY id sent (an install in `installed`
+// or `alreadyPresent`, a removal in `removed` or `notPresent`; a router older
+// than `remove` ignores the word, and an id it does not know comes back in
+// `unknown` beside a `verified: true`), is said in the pane's red line; what
+// was not done is still in the draft after the read.
+//
+// The hold ends when the NEWEST read of the conventions has settled, not just
+// the one this save started: reopening the Configuration tab starts another
+// read, which overtakes this one (its answer is then dropped), and letting go
+// at that point left the boxes live on a list not read yet. Every read is
+// bounded (readConventions), so this wait is too.
+async function saveConventions($: EngineInterface) {
+  if (savingConventions !== null) {
+    return
+  }
+  conventionsSaves += 1
+  const mine = conventionsSaves
+  savingConventions = mine
+  try {
+    await sendConventions($)
+    let seen: Promise<void> | null = null
+    while (seen !== latestConventionsRead && savingConventions === mine) {
+      seen = latestConventionsRead
+      await seen
+    }
+  } finally {
+    if (savingConventions === mine) {
+      savingConventions = null
+    }
+  }
+}
+
+async function sendConventions($: EngineInterface) {
+  const state = await read($, primaryConventions)
+  if (!state) {
+    return
+  }
+  const pending = pendingConventions(state, await read($, conventionsDraft))
+  if (pending.install.length + pending.remove.length === 0) {
+    return
+  }
+  const outcome = await act($, {
+    doing: t('action.conventions.doing'),
+    done: t('action.conventions.done'),
+    tool: 'install_conventions',
+    args: () => ({ vault: state.vault, ids: pending.install, ...(pending.remove.length > 0 ? { remove: pending.remove } : {}) }),
+    answer: text => {
+      let said: { installed?: unknown; alreadyPresent?: unknown; removed?: unknown; notPresent?: unknown; verified?: unknown } = {}
+      try {
+        said = JSON.parse(text) as typeof said
+      } catch {
+        // Not JSON: nothing is confirmed.
+      }
+      const list = (value: unknown) => (Array.isArray(value) ? value : [])
+      const gone = new Set([...list(said.removed), ...list(said.notPresent)])
+      const kept = pending.remove.filter(id => !gone.has(id))
+      if (kept.length > 0) {
+        throw new Error(t('config.conventions.notRemoved', { ids: kept.join(', ') }))
+      }
+      const there = new Set([...list(said.installed), ...list(said.alreadyPresent)])
+      const missing = pending.install.filter(id => !there.has(id))
+      if (missing.length > 0) {
+        throw new Error(t('config.conventions.notInstalled', { ids: missing.join(', ') }))
+      }
+      if (said.verified === false) {
+        throw new Error(t('config.conventions.notVerified'))
+      }
+    },
+  })
+  if (outcome === 'busy') {
+    return
+  }
+  await readConventions($)
 }
 
 // Bumped by every registration sent: an older one finishing late leaves the
@@ -2296,51 +2807,238 @@ const languagesOf = (text: string) => {
   return codes.length > 0 && isEach && new Set(codes).size === codes.length ? codes : null
 }
 
-async function installConventions($: EngineInterface, vault: string, ids: string[], languages: string[]) {
+// ---- After the creation: the vault's first opening ------------------------------
+// A vault just created is in no Obsidian yet. Obsidian lists a vault once the
+// person has opened its folder ("Open folder as vault"), and runs its plugins
+// (Local REST API among them) once they have trusted its author. Until then
+// the vault does not answer, and that is the next step, not a failure: the
+// console says what to do, asks the vault's port every few seconds, and
+// installs the conventions by itself when it answers.
+const CREATE_POLL_MS = 3_000
+// Long enough to find the folder in Obsidian's picker and read its trust
+// question; after it the console stops asking and says so.
+const CREATE_WAIT_MS = 10 * 60_000
+let createWatch: Timer | null = null
+// Bumped at every stop: a tick of a watch that was stopped writes nothing.
+let createWatchId = 0
+
+function stopCreateWatch() {
+  createWatch?.cancel()
+  createWatch = null
+  createWatchId += 1
+}
+
+// Is the folder missing from Obsidian's own list? True only when the list was
+// read and does not name it: an unreadable list is no evidence (the same rule
+// as the 💎, markObsidianKnown).
+async function isAbsentFromObsidian($: EngineInterface, path: string) {
+  for (const registry of await obsidianRegistries($)) {
+    try {
+      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
+      const known = Object.values(parsed.vaults ?? {}).some(v => typeof v?.path === 'string' && samePath(v.path) === samePath(path))
+
+      return !known
+    } catch {
+      // Not here: the next place, if any.
+    }
+  }
+
+  return false
+}
+
+type Settled = 'ready' | 'waiting' | 'failed' | 'busy'
+
+// One look at the vault just created, and what follows from it. `first` is the
+// look right after the creation, `tick` the watch's, `manual` the person's
+// press. A vault that does not answer yet is left `waiting`, in silence but
+// for a press, which is told so. One that answers gets its conventions; a
+// refusal then is a real failure (`failed`), kept for the folded details.
+async function settleCreated($: EngineInterface, mode: 'first' | 'tick' | 'manual'): Promise<Settled> {
+  const now = await read($, createdVault)
+  if (!now || now.phase === 'installing') {
+    return 'busy'
+  }
+  if (now.phase === 'ready') {
+    return 'ready'
+  }
+  const before = now.phase
+  const put = (edit: (v: CreatedVault) => CreatedVault) =>
+    update($, createdVault, v => (v && v.vault === now.vault ? edit(v) : v))
+  // null: no port to ask, so nothing is known of it.
+  const answered = now.url ? await probe($, now.url) : null
+  if (answered === false || (answered === null && (mode === 'tick' || now.ids.length === 0))) {
+    if (mode === 'manual') {
+      $.ui.toast(t('create.notYet', { name: now.name }))
+    }
+
+    return before === 'waiting' ? 'waiting' : 'failed'
+  }
+  if (now.ids.length === 0) {
+    await put(v => ({ ...v, phase: 'ready', detail: null, showDetail: false }))
+
+    return 'ready'
+  }
+  const said: { why: string | null } = { why: null }
+  await put(v => ({ ...v, phase: 'installing' }))
   const outcome = await act($, {
-    doing: t('create.conventionsDoing', { name: vault }),
-    done: t('create.conventionsDone', { name: vault }),
+    doing: t('create.conventionsDoing', { name: now.name }),
+    done: t('create.conventionsDone', { name: now.name }),
     tool: 'install_conventions',
-    args: () => ({ vault, ids, ...(ids.includes('languages') ? { languages } : {}) }),
+    args: () => ({ vault: now.vault, ids: now.ids, ...(now.ids.includes('languages') ? { languages: now.languages } : {}) }),
+    failed: why => {
+      said.why = why
+    },
   })
   if (outcome === 'done') {
-    await update($, pendingConventions, () => null)
-  } else if (outcome === 'failed') {
-    const why = (await read($, failure)) ?? ''
-    await update($, pendingConventions, () => ({ vault, ids, languages }))
-    await update($, failure, () => t('create.conventionsPending', { name: vault, error: why }))
+    await put(v => ({ ...v, phase: 'ready', detail: null, showDetail: false }))
+
+    return 'ready'
+  }
+  if (outcome === 'busy') {
+    await put(v => ({ ...v, phase: before }))
+
+    return 'busy'
+  }
+  // Refused by a vault that answers, or once the wait is over: a failure.
+  // Refused while nothing says the vault is open yet: still the wait.
+  const isStillWaiting = before === 'waiting' && answered !== true
+  await put(v => ({ ...v, phase: isStillWaiting ? 'waiting' : 'failed', detail: said.why }))
+  if (isStillWaiting && mode === 'manual') {
+    $.ui.toast(t('create.notYet', { name: now.name }))
+  }
+
+  return isStillWaiting ? 'waiting' : 'failed'
+}
+
+// Asks the created vault's port every few seconds, for a bounded time.
+function watchCreated($: EngineInterface) {
+  stopCreateWatch()
+  const mine = createWatchId
+  let waited = 0
+  let isLooking = false
+  const tick = async () => {
+    if (mine !== createWatchId) {
+      return
+    }
+    // Time passes at every period, looked at or not: a look still under way
+    // (a slow answer) skips this one, not its three seconds.
+    waited += CREATE_POLL_MS
+    if (isLooking) {
+      return
+    }
+    isLooking = true
+    try {
+      const settled = await settleCreated($, 'tick')
+      if (mine !== createWatchId) {
+        return
+      }
+      if (settled === 'ready' || settled === 'failed') {
+        stopCreateWatch()
+      } else if (waited >= CREATE_WAIT_MS && settled === 'waiting') {
+        stopCreateWatch()
+        await update($, createdVault, v => (v && v.phase === 'waiting' ? { ...v, phase: 'timedOut' as const } : v))
+      }
+    } finally {
+      isLooking = false
+    }
+  }
+  createWatch = $.clock.every(CREATE_POLL_MS, () => void tick().catch(() => undefined))
+}
+
+// A wait the last session (or the module an update replaced) left under way
+// has no timer any more: it starts again, for its whole time.
+async function resumeCreated($: EngineInterface) {
+  stopCreateWatch()
+  const now = await read($, createdVault)
+  if (now && (now.phase === 'waiting' || now.phase === 'installing')) {
+    await update($, createdVault, v => (v ? { ...v, phase: 'waiting' as const } : v))
+    watchCreated($)
+  }
+}
+
+// The person's own look ("Vérifier maintenant", "Réessayer").
+async function retryCreated($: EngineInterface) {
+  const settled = await settleCreated($, 'manual')
+  if (settled === 'ready' || settled === 'failed') {
+    stopCreateWatch()
+  }
+}
+
+// The person moves on: the form is back. Conventions still waited for are
+// dropped with it, which is why this is their press and never the console's.
+async function dismissCreated($: EngineInterface) {
+  stopCreateWatch()
+  await update($, createdVault, () => null)
+}
+
+async function copyVaultPath($: EngineInterface, path: string) {
+  const copied = await $.ui.copy({ text: path }).catch(() => ({ isCopied: false as const }))
+  $.ui.toast(copied.isCopied ? t('create.pathCopied') : t('create.pathNotCopied'))
+}
+
+// Shows the vault's folder in the system's file manager: only a folder that
+// exists, and only where the person's screen is this machine's.
+async function openVaultFolder($: EngineInterface, path: string) {
+  if (await isFarFromScreen($)) {
+    await update($, failure, () => t('create.farFolder'))
+
+    return
+  }
+  const kind = await $.fs.stat(path).then(
+    s => s.kind,
+    () => null,
+  )
+  if (kind !== 'dir') {
+    await update($, failure, () => t('create.noFolder', { path }))
+
+    return
+  }
+  const lastError = await launch($, path)
+  if (lastError !== null) {
+    await update($, failure, () => t('error.link', { error: lastError }))
   }
 }
 
 // A new local vault: the router's sealed preview (plan_vault), then the
-// creation with that seal (provision_vault, opened in Obsidian and probed),
-// then the conventions chosen (install_conventions), which need its REST API
-// up — kept for a retry when it is not yet.
+// creation with that seal (provision_vault), then its first opening, which is
+// the person's (see above), then the conventions chosen (install_conventions),
+// by themselves once the vault answers.
 async function createVault($: EngineInterface, defaultRoot: string | null | undefined) {
   if (await read($, busy)) {
+    return
+  }
+  // One vault at a time: the one just created is not created again.
+  if (await read($, createdVault)) {
     return
   }
   const form = await read($, createForm)
   const name = form.name.trim()
   if (!name) {
-    await update($, failure, () => t('create.invalidName'))
+    await update($, createProblem, () => ({ field: 'name' as const, text: t('create.invalidName') }))
 
     return
   }
   const codes = form.conventions.includes('languages') ? languagesOf(form.languages) : []
   if (!codes) {
-    await update($, failure, () => t('create.invalidLanguages'))
+    await update($, createProblem, () => ({ field: 'languages' as const, text: t('create.invalidLanguages') }))
 
     return
   }
+  await update($, createProblem, () => null)
   const sep = defaultRoot?.includes('\\') ? '\\' : '/'
   const path = form.path.trim() || (defaultRoot ? `${defaultRoot}${sep}${name}` : '')
+  // obsidian://open?vault=… only opens a vault Obsidian lists; for any other
+  // Obsidian pops "vault not found" up. A folder its list does not name is
+  // therefore not opened by the router, nor waited for by it: the console
+  // waits, below. (The router refuses that launch too, after v0.129.1; this
+  // keeps an older router from making it.)
+  const isUnknown = path ? await isAbsentFromObsidian($, path) : false
   const base = {
     name,
     ...(path ? { path } : {}),
     wikiMode: { mode: form.mode },
-    open: true,
-    probe: true,
+    open: !isUnknown,
+    probe: !isUnknown,
     bindToWorkspace: form.bind,
   }
   let seal: string | null = null
@@ -2358,8 +3056,9 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
     return
   }
   const sealed = seal
-  // The router names the vault it registers (its slug): the conventions go to that name.
-  let created = name
+  // The router names the vault it registers (its slug): the conventions go to
+  // that name. Its folder and its plain loopback port come with it.
+  const made: { slug: string; path: string | null; url: string | null } = { slug: name, path: path || null, url: null }
   const outcome = await act($, {
     doing: t('create.doing', { name }),
     done: t('create.done', { name }),
@@ -2367,21 +3066,36 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
     args: () => ({ ...base, approvedPlanSha256: sealed }),
     answer: text => {
       try {
-        const slug = (JSON.parse(text) as { slug?: unknown }).slug
-        created = typeof slug === 'string' && slug !== '' ? slug : name
+        const said = JSON.parse(text) as { slug?: unknown; path?: unknown; insecurePort?: unknown }
+        made.slug = typeof said.slug === 'string' && said.slug !== '' ? said.slug : name
+        made.path = typeof said.path === 'string' && said.path !== '' ? said.path : made.path
+        // A port is a whole number in range, or nothing: the look stays on 127.0.0.1.
+        const port = said.insecurePort
+        made.url = Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536 ? `http://127.0.0.1:${port as number}/` : null
       } catch {
-        created = name
+        made.slug = name
       }
     },
   })
   if (outcome !== 'done') {
     return
   }
-  // The conventions stay chosen, for a retry to correct.
   await update($, createForm, now => ({ ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode }))
+  await update($, createdVault, () => ({
+    vault: made.slug,
+    name,
+    path: made.path,
+    url: made.url,
+    ids: form.conventions,
+    languages: codes,
+    phase: 'waiting' as const,
+    detail: null,
+    showDetail: false,
+  }))
   readSoon($)
-  if (form.conventions.length > 0) {
-    await installConventions($, created, form.conventions, codes)
+  const settled = await settleCreated($, 'first')
+  if (settled === 'waiting' || settled === 'busy') {
+    watchCreated($)
   }
 }
 
@@ -2737,15 +3451,23 @@ export const register: Register = on => {
     await update($, snapshot, () => null)
     server = null
     connectTries = 0
+    lastFailure = null
+    redialNote = null
     lastOnFile = null
     canKeepEntry = false
     // A mark an earlier start (or the module an update replaced) left on the
     // pane: nothing of this start holds it yet.
     busyHold += 1
     await update($, busy, () => null)
+    // The same for the conventions: a save the last session left waiting no
+    // longer holds the boxes, and a read it left running draws nothing here.
+    savingConventions = null
+    conventionsReads += 1
     // Nor does a setup form composed in the last session, or its press.
     isBindingSetup = false
     await update($, setupDraft, () => EMPTY_DRAFT)
+    // A field marked in the last session's creation form says nothing now.
+    await update($, createProblem, () => null)
     await update($, updateState, s => (s?.isRunning ? { ...s, isRunning: false } : s))
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
@@ -2762,9 +3484,12 @@ export const register: Register = on => {
       // is closed: the earlier start's own check ran before this answer.
       // Closing a pane that is not open does nothing.
       await $.ui.close({ id: PANE }).catch(() => undefined)
+      stopCreateWatch()
 
       return next(e)
     }
+    // A created vault still waited for is asked again.
+    await resumeCreated($).catch(() => undefined)
     const detected = await detectHost($, e.surface)
     // A later start owns the host now: this one publishes nothing.
     if (start !== generation) {
@@ -3044,7 +3769,112 @@ export const register: Register = on => {
     const upd = await read($, updateState)
     const isAutoUpdate = await read($, autoUpdate)
     const creating = await read($, createForm)
-    const pending = await read($, pendingConventions)
+    const created = await read($, createdVault)
+    const problem = await read($, createProblem)
+    // The vault's languages start as the pane's own: written INTO the field
+    // when the `languages` convention is ticked, a value the person sees and
+    // may change. It was a dimmed example in an empty field, which read as
+    // typed text while the creation refused the empty field (Roland, v0.129.1).
+    const ownLanguage = languagesOf(languageCode) ? languageCode : ''
+    const choosing = (now: CreateForm, ids: string[]): CreateForm => ({
+      ...now,
+      conventions: ids,
+      languages: ids.includes('languages') && !now.languages.trim() ? ownLanguage : now.languages,
+    })
+    // A field that stops the creation: its label in the error's colour, the
+    // reason under it.
+    const fieldLabel = (field: 'name' | 'languages', text: string) => (
+      <Text size="caption" dimColor={problem?.field !== field} color={problem?.field === field ? 'error' : undefined}>
+        {problem?.field === field ? `⚠ ${text}` : text}
+      </Text>
+    )
+    const fieldProblem = (field: 'name' | 'languages') =>
+      problem?.field === field ? (
+        <Text key={`create-${field}-problem`} size="caption" color="error">
+          {problem.text}
+        </Text>
+      ) : null
+    const unsetProblem = (field: 'name' | 'languages') =>
+      update($, createProblem, now => (now?.field === field ? null : now))
+    // The vault just created, in place of the form: what was done, the steps
+    // left in Obsidian (numbered, in the pane's plain colours: they are the
+    // next step, not a failure), where the wait stands, and the person's own
+    // look. The router's words for a failure stay folded, and are offered only
+    // once the wait is over. "Créer le vault" is not drawn here: the form
+    // comes back on "Créer un autre vault".
+    const createdView = (made: CreatedVault) => {
+      const isOver = made.phase === 'timedOut' || made.phase === 'failed'
+      const hasConventions = made.ids.length > 0
+
+      return (
+        <Box key="admin-created" flexDirection="column" gap={1}>
+          <Box key="created-head" flexDirection="row" gap={1} alignItems="center">
+            <Text color="success">✓</Text>
+            <Text key="created-title">{t(made.phase === 'ready' ? 'create.ready' : 'create.created', { name: made.name })}</Text>
+          </Box>
+          {made.phase === 'ready' ? (
+            <Text key="created-ready-note" size="caption" dimColor>
+              {t(hasConventions ? 'create.readyConventions' : 'create.readyPlain')}
+            </Text>
+          ) : (
+            <Box key="created-steps" flexDirection="column" gap={1}>
+              <Text key="created-next">{t('create.next')}</Text>
+              <Box key="created-step-1" flexDirection="column">
+                <Text key="created-step-1-text">{`1. ${t('create.step.open')}`}</Text>
+                {made.path ? (
+                  <Box key="created-path" flexDirection="column" paddingLeft={3}>
+                    <Text key="created-path-text">{made.path}</Text>
+                    <Box key="created-path-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+                      <Button key="created-copy-path" label={t('create.copyPath')} onPress={() => void copyVaultPath($, made.path ?? '')} />
+                      <Button key="created-open-folder" label={t('create.openFolder')} onPress={() => void openVaultFolder($, made.path ?? '')} />
+                    </Box>
+                  </Box>
+                ) : null}
+              </Box>
+              <Text key="created-step-2">{`2. ${t('create.step.trust')}`}</Text>
+              <Text key="created-step-3">{`3. ${t(hasConventions ? 'create.step.conventions' : 'create.step.ready')}`}</Text>
+              <Text key="created-status" size="caption" color={isOver ? 'warning' : undefined} dimColor={!isOver}>
+                {t(`create.status.${made.phase}`, { name: made.name, minutes: Math.round(CREATE_WAIT_MS / 60_000) })}
+              </Text>
+            </Box>
+          )}
+          <Box key="created-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+            {made.phase !== 'ready' && made.phase !== 'installing' && (
+              <Button
+                key="create-conventions-retry"
+                label={t(isOver && hasConventions ? 'create.conventionsRetry' : 'create.checkNow')}
+                variant={isOver ? 'primary' : 'secondary'}
+                onPress={() => void retryCreated($)}
+              />
+            )}
+            <Button
+              key="create-another"
+              label={t('create.another')}
+              variant={made.phase === 'ready' ? 'primary' : undefined}
+              plain={made.phase === 'ready' ? undefined : true}
+              dimColor={made.phase !== 'ready'}
+              onPress={() => void dismissCreated($)}
+            />
+          </Box>
+          {isOver && made.detail ? (
+            <Box key="created-details" flexDirection="column">
+              <Button
+                key="created-details-toggle"
+                label={`${made.showDetail ? '▾' : '▸'} ${t('create.details')}`}
+                plain
+                dimColor
+                onPress={() => void update($, createdVault, v => (v ? { ...v, showDetail: !v.showDetail } : v))}
+              />
+              {made.showDetail ? (
+                <Text key="created-details-text" size="caption" dimColor>
+                  {made.detail}
+                </Text>
+              ) : null}
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
     const conventions = isAdminShown ? await conventionIds($) : []
     // A glyph per state, the colour on top: a closed local vault is no fault
     // (opening it is one click), an unreachable remote one is. A surface that
@@ -3139,7 +3969,7 @@ export const register: Register = on => {
             <Button
               key={`${prefix}open-closed`}
               label={closedLocal > 1 ? t('secondaries.openAll', { count: closedLocal }) : t('secondaries.openOne')}
-              plain
+              variant="secondary"
               onPress={() =>
                 void rebind(
                   $,
@@ -3151,7 +3981,7 @@ export const register: Register = on => {
               }
             />
           )}
-          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => background($)} />
+          <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => void refreshOrRedial($).catch(() => undefined)} />
         </Box>
       </Box>
     )
@@ -3195,45 +4025,79 @@ export const register: Register = on => {
     // bold text in the router's purple. (v0.116.1 covered the frame's bottom
     // row with absolute Boxes: the desktop laid them under the frame, over
     // the rule and the legend.)
-    const menuTab = (prefix: string, id: PaneView, label: string) => {
+    // The key in sight, told by its text alone: a bold text in the router's
+    // purple, no pill. The desktop draws a Button's label, and a Text given
+    // as a Button's child, in its own colour (a Text's colour there is
+    // ignored, seen on v0.116.4). So there the key is a card: the Button
+    // holds a Box, and a card's Box and Text are drawn as they are, the
+    // purple kept, the whole text the one press. Until v0.130.0 a blank
+    // Button was laid over the text instead, its label of non-breaking
+    // blanks three times the text's cells and clipped to it: the desktop
+    // draws even a plain Button as its native button, which cut that label
+    // with an ellipsis, and the ellipsis stood after the key as a "."
+    // (Roland's screenshot, 17/12; Dot named the overlay). The terminal keeps
+    // the text inside the key. Shared by the tabs, the bar and the folded
+    // list, each with its own `text` ("  Vaults  ", "> Vaults…").
+    const openKey = (prefix: string, id: PaneView, text: string) =>
+      Mark ? (
+        <Box key={`${prefix}navopen-${id}`} flexDirection="row" flexShrink={0}>
+          <Button key={`${prefix}nav-${id}`} label={text.replace(/^> /, '').trim()} plain onPress={() => void showView($, id)}>
+            <Box flexDirection="row" flexShrink={0}>
+              <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
+            </Box>
+          </Button>
+        </Box>
+      ) : (
+        <Button key={`${prefix}nav-${id}`} plain onPress={() => void showView($, id)}>
+          <Text weight="bold" color={ROUTER_PURPLE}>{text}</Text>
+        </Button>
+      )
+    // `pad`: the blanks each side of the label inside the frame — two, or one
+    // in the desktop's tight compact form (see `menuForm`).
+    const menuTab = (prefix: string, id: PaneView, label: string, pad = 2) => {
       const isOpen = id === view
+      const blanks = ' '.repeat(pad)
       return (
         // A column that neither shrinks nor stretches its frame: the frame
         // keeps its own height (five rows at least) and the cut is a cut.
         <Box key={`${prefix}navtab-${id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
           {/* The frame in the tiles' own colour, as plain to see as theirs. The
-              open tab's key a bold text in the router's purple, as wide as the
-              tab (two blanks each side) — no pill of its own; the closed ones
-              dim keys. The desktop draws a Button's label in its own colour
-              (a Text's colour inside one is ignored, seen on v0.116.4), so
-              there the purple text stands on its own and a blank Button is
-              laid over it, the one the click lands on, as `iconKey` lays one
-              over a mark — wider than the text and clipped to it, its blanks
-              non-breaking ones, as iconKey's: the desktop collapses a run of
-              plain spaces to nothing (Codex). The terminal keeps the text
-              inside the key. */}
+              open tab's key the purple text of `openKey`, as wide as the tab
+              (`pad` blanks each side); the closed ones dim keys. */}
           <Box borderStyle="round" borderColor="inactive" flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
-            {isOpen ? (
-              Mark ? (
-                <Box key={`${prefix}navopen-${id}`} flexDirection="row" flexShrink={0}>
-                  <Text weight="bold" color={ROUTER_PURPLE}>{`  ${label}  `}</Text>
-                  <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
-                    <Button key={`${prefix}nav-${id}`} label={' '.repeat((cells(label) + 4) * 3)} plain onPress={() => void showView($, id)} />
-                  </Box>
-                </Box>
-              ) : (
-                <Button key={`${prefix}nav-${id}`} plain onPress={() => void showView($, id)}>
-                  <Text weight="bold" color={ROUTER_PURPLE}>{`  ${label}  `}</Text>
-                </Button>
-              )
-            ) : (
-              menuItem(prefix, id, label)
-            )}
-            <Text>{' '.repeat(cells(label) + 4)}</Text>
+            {isOpen ? openKey(prefix, id, `${blanks}${label}${blanks}`) : menuItem(prefix, id, label)}
+            <Text>{' '.repeat(cells(label) + 2 * pad)}</Text>
           </Box>
         </Box>
       )
     }
+    // A key of the bar (the menu too narrow for frames): the tab's key with
+    // no frame, as wide as the tab's inside — two cells each side of the
+    // label, the open one's blanks in its text, a closed one's a padding.
+    const menuBarKey = (prefix: string, id: PaneView, label: string) =>
+      id === view ? (
+        <Box key={`${prefix}navbar-${id}`} flexShrink={0}>
+          {openKey(prefix, id, `  ${label}  `)}
+        </Box>
+      ) : (
+        <Box key={`${prefix}navbar-${id}`} flexShrink={0} paddingX={2}>
+          {menuItem(prefix, id, label)}
+        </Box>
+      )
+    // A row of the unfolded list: the long name, after a two-cell lead — "> "
+    // and the purple bold text for the view in sight, two blanks (a padding)
+    // and a plain key for the others. No pill, no frame per row; in the
+    // console, no row is marked.
+    const menuRow = (prefix: string, id: PaneView, label: string) =>
+      id === view ? (
+        <Box key={`${prefix}navrow-${id}`} flexDirection="row" flexShrink={0}>
+          {openKey(prefix, id, `> ${label}`)}
+        </Box>
+      ) : (
+        <Box key={`${prefix}navrow-${id}`} flexDirection="row" flexShrink={0} paddingLeft={2}>
+          <Button key={`${prefix}nav-${id}`} label={label} plain onPress={() => void showView($, id)} />
+        </Box>
+      )
     // A mark that is a control: a Button holds text only and a mark is no
     // button, so the mark is drawn and a blank Button laid over it, the one
     // the click lands on; a surface with no SVG has a glyph key instead.
@@ -3299,17 +4163,53 @@ export const register: Register = on => {
     // (v0.116.11); the console in sight opens no tab.
     // Three tabs (Roland, from a sketch): the vaults in use, adding one, and
     // this workspace's configuration. Nothing to add before the router is read.
-    const menuLabels: [PaneView, string][] = [
-      ['vaults', t('nav.vaults')],
-      ...(snap ? [['add', t('nav.add')] as [PaneView, string]] : []),
-      ['config', t('nav.config')],
+    // Each with its long name and its short one ("Vaults", "Ajouter",
+    // "Réglages"), for the narrower forms below.
+    const menuLabels: [PaneView, string, string][] = [
+      ['vaults', t('nav.vaults'), t('nav.vaultsShort')],
+      ...(snap ? [['add', t('nav.add'), t('nav.addShort')] as [PaneView, string, string]] : []),
+      ['config', t('nav.config'), t('nav.configShort')],
     ]
     const foldLabels = [t('nav.vaults'), t('nav.add'), t('nav.config')]
+    const shortLabels = [t('nav.vaultsShort'), t('nav.addShort'), t('nav.configShort')]
     const menuColumns = e.props.bodyColumns ?? 60
     const version = upd?.installed ? `v${upd.installed}` : ''
     // The gear.
     const endCells = Mark ? 3 : 2
-    const isBurger = foldLabels.reduce((sum, label) => sum + cells(label) + 4 + 2 + 2, 0) + (Mark ? 6 : 0) + endCells > menuColumns
+    // Four forms, chosen by the pane's width alone — never by the view in
+    // sight, never by whether the router has answered: the three labels of
+    // the language are counted either way, for the reason above.
+    // - `wide`: the long names in framed tabs, the gear and the mark at the
+    //   right (the count above);
+    // - `compact`: the short names, still framed tabs, a gap of one between
+    //   them; the gear up at the right end of the workspace's line, no mark —
+    //   the short labels, each with "[ ]" (4) and its frame (2), and two gaps;
+    // - `bar`: the short names with no frame, a rule under them in the flow —
+    //   each label and its four blanks, and two gaps;
+    // - `folded`: "☰" and the view in sight, a press unfolding the long
+    //   names one under the other.
+    // The desktop has no bar: in the bar's widths it draws the compact form
+    // tight, one blank each side of a label instead of two, so that each tab
+    // and its frame take the room of a bar key (label + 4). The widths are
+    // counted in the terminal's cells and the desktop's font is narrower
+    // than a cell, so a frame drawn there has room to spare where the
+    // terminal's would not (Roland's screenshot, 17/12: the frames gone at a
+    // width the desktop had room for; Dot's proposal). No surface gives a
+    // width in pixels, so no factor is applied: the thresholds stay the
+    // terminal's, the fold too.
+    const shortCells = shortLabels.reduce((sum, label) => sum + cells(label), 0)
+    const countedForm: 'wide' | 'compact' | 'bar' | 'folded' =
+      foldLabels.reduce((sum, label) => sum + cells(label) + 4 + 2 + 2, 0) + (Mark ? 6 : 0) + endCells <= menuColumns
+        ? 'wide'
+        : shortCells + 3 * (4 + 2) + 2 * 1 <= menuColumns
+          ? 'compact'
+          : shortCells + 3 * 4 + 2 * 1 <= menuColumns
+            ? 'bar'
+            : 'folded'
+    const isTightTabs = !!Mark && countedForm === 'bar'
+    const menuForm = isTightTabs ? 'compact' : countedForm
+    const tabPad = isTightTabs ? 1 : 2
+    const isBurger = menuForm === 'folded'
     const rule = (
       <Text dimColor wrap="truncate-end">
         {'─'.repeat(Math.max(1, menuColumns))}
@@ -3340,8 +4240,49 @@ export const register: Register = on => {
         {console_(prefix)}
       </Box>
     )
+    // The workspace's line of the compact forms: the gear at its right end,
+    // never shrunk; the workspace's name shrinks and is cut at its end.
+    const workspaceGearLine = (prefix: string) => (
+      <Box key={`${prefix}nav-workspace`} flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} height={1}>
+        <Box flexDirection="row" gap={1} alignItems="center" flexShrink={1}>
+          <Text size="caption" dimColor>
+            {t('nav.workspace')}
+          </Text>
+          <Text size="caption" weight="semibold" wrap="truncate-end">
+            {workspaceName()}
+          </Text>
+        </Box>
+        <Box key={`${prefix}nav-end`} flexDirection="row" alignItems="center" flexShrink={0}>
+          {console_(prefix)}
+        </Box>
+      </Box>
+    )
     const navMenu = (prefix: string) =>
-      isBurger ? (
+      menuForm === 'compact' ? (
+        // The wide menu's shelf, its rule on the same row, with the short
+        // names, gaps of one and no mark; the gear on the workspace's line.
+        <Box key={`${prefix}nav`} flexDirection="column">
+          <Box key={`${prefix}nav-rule`} position="absolute" top={3} left={0} right={0} height={1} overflow="hidden">
+            <Box position="absolute" top={0} left={-1} right={-1} height={2} borderStyle="single" borderColor="inactive" />
+          </Box>
+          <Box flexDirection="column" flexShrink={1}>
+            {workspaceGearLine(prefix)}
+            <Box key={`${prefix}nav-tabs`} flexDirection="row" gap={1} alignItems="flex-start">
+              {menuLabels.map(([id, , short]) => menuTab(prefix, id, short, tabPad))}
+            </Box>
+          </Box>
+        </Box>
+      ) : menuForm === 'bar' ? (
+        // No frame: the three keys on a row, the one in sight in purple, the
+        // rule under them a line of the flow.
+        <Box key={`${prefix}nav`} flexDirection="column">
+          {workspaceGearLine(prefix)}
+          <Box key={`${prefix}nav-bar`} flexDirection="row" gap={1} alignItems="center">
+            {menuLabels.map(([id, , short]) => menuBarKey(prefix, id, short))}
+          </Box>
+          {rule}
+        </Box>
+      ) : isBurger ? (
         <Box key={`${prefix}nav`} flexDirection="column">
           {workspaceLine(prefix)}
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
@@ -3358,7 +4299,7 @@ export const register: Register = on => {
           </Box>
           {isNavOpen && (
             <Box key={`${prefix}nav-list`} flexDirection="column" paddingLeft={2}>
-              {menuLabels.map(([id, label]) => menuItem(prefix, id, label))}
+              {menuLabels.map(([id, label]) => menuRow(prefix, id, label))}
             </Box>
           )}
           {rule}
@@ -3588,6 +4529,44 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+    // A convention as a line: its box (☑ ticked, ☐ not) and its name in one
+    // button, then what it is for, in a sentence (`convention.<id>.what`; a
+    // convention the texts do not describe yet shows its name alone). The one
+    // row of the creation form and of the Configuration tab. `onPress` null:
+    // the box cannot be changed from here, and is drawn as dim text. `beside`
+    // stands on the box's line, `below` under the sentence.
+    const conventionRow = (prefix: string, id: string, isTicked: boolean, onPress: (() => void) | null, beside?: unknown, below?: unknown) => {
+      const what = t(`convention.${id}.what`)
+      const label = `${isTicked ? '☑' : '☐'} ${id}`
+      const box = onPress ? (
+        <Button key={`${prefix}-${id}`} label={label} plain onPress={onPress} />
+      ) : (
+        <Box key={`${prefix}-${id}`}>
+          <Text dimColor>{label}</Text>
+        </Box>
+      )
+
+      return (
+        <Box key={`${prefix}-row-${id}`} flexDirection="column">
+          {beside ? (
+            <Box key={`${prefix}-line-${id}`} flexDirection="row" flexWrap="wrap" gap={2} alignItems="center">
+              {box}
+              {beside as never}
+            </Box>
+          ) : (
+            box
+          )}
+          {what !== `convention.${id}.what` && (
+            <Box key={`${prefix}-what-${id}`} paddingLeft={3}>
+              <Text size="caption" dimColor>
+                {what}
+              </Text>
+            </Box>
+          )}
+          {below as never}
+        </Box>
+      )
+    }
     const settingRows = (key: string, rows: unknown[]) => (
       <Box key={key} flexDirection="column" gap={1}>
         {rows.flatMap((row, i) => (i === 0 ? [row] : [rowRule(`${key}-${i}`), row])) as never}
@@ -3727,7 +4706,7 @@ export const register: Register = on => {
     // row three rows tall, the frame's lines above and under the name. The
     // mark is an Svg beside the name on the desktop, which draws a Button's
     // label in its own weight and colour: there the name is a Text of its
-    // own and a blank Button is laid over the row, as `menuTab` does; the
+    // own and a blank Button is laid over the row, as `iconKey` does; the
     // terminal keeps a glyph and the name inside the key.
     const sectionTitles: Record<AdminSectionName, string> = {
       general: t('admin.general'),
@@ -3937,23 +4916,27 @@ export const register: Register = on => {
           card(
             'admin-create',
             t('create.title'),
-            !Input ? (
+            created ? (
+              createdView(created)
+            ) : !Input ? (
                 <Text size="caption" dimColor>
                   {t('register.phone')}
                 </Text>
               ) : (
                 <Box key="admin-create-form" flexDirection="column" gap={1}>
                   <Box key="create-name" flexDirection="column">
-                    <Text size="caption" dimColor>
-                      {t('create.name')}
-                    </Text>
+                    {fieldLabel('name', t('create.name'))}
                     <Input
                       key="create-name-field"
                       value={creating.name}
                       submitLabel={t('register.enter')}
-                      onInput={(value: string) => void update($, createForm, now => ({ ...now, name: value }))}
+                      onInput={(value: string) => {
+                        void update($, createForm, now => ({ ...now, name: value }))
+                        void unsetProblem('name')
+                      }}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
                     />
+                    {fieldProblem('name')}
                   </Box>
                   <Box key="create-path" flexDirection="column">
                     <Text size="caption" dimColor>
@@ -3996,7 +4979,7 @@ export const register: Register = on => {
                       label={t('create.conventionsAll')}
                       plain
                       dimColor
-                      onPress={() => void update($, createForm, now => ({ ...now, conventions: [...conventions] }))}
+                      onPress={() => void update($, createForm, now => choosing(now, [...conventions]))}
                     />
                     <Button
                       key="conventions-none"
@@ -4006,37 +4989,33 @@ export const register: Register = on => {
                       onPress={() => void update($, createForm, now => ({ ...now, conventions: [] }))}
                     />
                   </Box>
-                  <Box key="create-conventions" flexDirection="row" flexWrap="wrap" columnGap={2}>
-                    {conventions.map(id => (
-                      <Button
-                        key={`convention-${id}`}
-                        label={`${creating.conventions.includes(id) ? '✓' : '·'} ${id}`}
-                        plain
-                        dimColor={!creating.conventions.includes(id)}
-                        onPress={() =>
-                          void update($, createForm, now => ({
-                            ...now,
-                            conventions: now.conventions.includes(id)
-                              ? now.conventions.filter(c => c !== id)
-                              : [...now.conventions, id],
-                          }))
-                        }
-                      />
-                    ))}
+                  {/* One convention per line: its box, its name, then what it is
+                      for. They were names side by side behind a tick, which
+                      said nothing of what each one does (Roland, v0.129.1). A
+                      convention the texts do not describe yet shows its name alone. */}
+                  <Box key="create-conventions" flexDirection="column">
+                    {conventions.map(id =>
+                      conventionRow('convention', id, creating.conventions.includes(id), () =>
+                        void update($, createForm, now =>
+                          choosing(now, now.conventions.includes(id) ? now.conventions.filter(c => c !== id) : [...now.conventions, id]),
+                        ),
+                      ),
+                    )}
                   </Box>
                   {creating.conventions.includes('languages') && (
                     <Box key="create-languages" flexDirection="column">
-                      <Text size="caption" dimColor>
-                        {t('create.languages')}
-                      </Text>
+                      {fieldLabel('languages', t('create.languages'))}
                       <Input
                         key="create-languages-field"
                         value={creating.languages}
-                        placeholder={languageCode}
                         submitLabel={t('register.enter')}
-                        onInput={(value: string) => void update($, createForm, now => ({ ...now, languages: value }))}
+                        onInput={(value: string) => {
+                          void update($, createForm, now => ({ ...now, languages: value }))
+                          void unsetProblem('languages')
+                        }}
                         onSubmit={() => void createVault($, snap?.defaultRoot)}
                       />
+                      {fieldProblem('languages')}
                     </Box>
                   )}
                   <Button
@@ -4047,22 +5026,6 @@ export const register: Register = on => {
                   />
                   <Box key="create-actions" flexDirection="row" flexWrap="wrap" gap={1}>
                     <Button key="create-submit" label={t('create.submit')} variant="primary" onPress={() => void createVault($, snap?.defaultRoot)} />
-                    {pending && (
-                      <Button
-                        key="create-conventions-retry"
-                        label={t('create.conventionsRetry')}
-                        onPress={() => {
-                          // What the field says now, so a wrong code can be corrected.
-                          const codes = pending.ids.includes('languages') ? languagesOf(creating.languages) : []
-                          if (!codes) {
-                            void update($, failure, () => t('create.invalidLanguages'))
-
-                            return
-                          }
-                          void installConventions($, pending.vault, pending.ids, codes)
-                        }}
-                      />
-                    )}
                   </Box>
                 </Box>
               ),
@@ -5242,6 +6205,27 @@ export const register: Register = on => {
             </Box>
           )}
         </Box>
+        {/* The key that binds sits right under the primary's menu, above the
+            secondaries: a workspace bound to one vault alone is done there,
+            without scrolling past a list that is optional. */}
+        {candidates.length > 0 && (
+          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Button
+              key="setup-bind"
+              label={t('setup.bind')}
+              variant={draftPrimary ? 'primary' : 'secondary'}
+              dimColor={!draftPrimary}
+              onPress={() => void bindDraft().catch(() => undefined)}
+            />
+            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
+              {!draftPrimary
+                ? t('setup.needPrimary')
+                : draftAlso.length === 0
+                  ? t('setup.summaryNone', { primary: draftPrimary })
+                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
+            </Text>
+          </Box>
+        )}
         {candidates.length > 0 && !isSecondariesOpen && (
           <Box key="setup-secondaries-fold" flexDirection="row">
             <Button
@@ -5292,24 +6276,6 @@ export const register: Register = on => {
                 t('setup.noneChosen'),
               )}
             </Box>
-          </Box>
-        )}
-        {candidates.length > 0 && (
-          <Box key="setup-actions" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-            <Button
-              key="setup-bind"
-              label={t('setup.bind')}
-              variant={draftPrimary ? 'primary' : 'secondary'}
-              dimColor={!draftPrimary}
-              onPress={() => void bindDraft().catch(() => undefined)}
-            />
-            <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
-              {!draftPrimary
-                ? t('setup.needPrimary')
-                : draftAlso.length === 0
-                  ? t('setup.summaryNone', { primary: draftPrimary })
-                  : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
-            </Text>
           </Box>
         )}
         <Box key="setup-create" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
@@ -5460,11 +6426,23 @@ export const register: Register = on => {
               : []),
           ]
         : []
-      // The primary vault's conventions: installed ones ticked, the others with
-      // their own Install key. "languages" carries the vault's own value: it is
-      // set with /obsidian-router:conventions, which asks for it.
+      // The primary vault's conventions, one per line: a box (ticked when the
+      // file holds it), the name, what it is for, and a link to its page. A
+      // press changes a DRAFT only: while it differs from the file, one line
+      // counts what is pending beside "Enregistrer" (one click sends it all,
+      // an unticked one is removed from the file) and "Annuler" (drops it).
+      // They were a name and "✓ installée" or an Install key, which said
+      // nothing of what each one does and could not remove one (Roland, on
+      // v0.129.1). "languages" carries the vault's own value: absent, it is
+      // set with /obsidian-router:conventions, which asks for it, and its box
+      // cannot be ticked here; present, it is unticked like the others.
       const conv = await read($, primaryConventions)
       const convShown = conv && snap.primary && conv.vault === snap.primary.name ? conv : null
+      const convPending = convShown ? pendingConventions(convShown, await read($, conventionsDraft)) : { install: [], remove: [], unavailable: [] }
+      const convSummary = [
+        ...(convPending.install.length > 0 ? [t('config.conventions.toInstall', { count: convPending.install.length })] : []),
+        ...(convPending.remove.length > 0 ? [t('config.conventions.toRemove', { count: convPending.remove.length })] : []),
+      ].join(', ')
       const conventionsSection = snap.primary
         ? configSection(
             'config-conventions',
@@ -5483,38 +6461,45 @@ export const register: Register = on => {
                 </Text>
               )
             ) : (
-              settingRows(
-                'config-conventions-rows',
-                convShown.items.map(c =>
-                  settingRow(
-                    `conv-${c.id}`,
-                    c.id,
-                    c.installed ? (
-                      <Text key={`conv-${c.id}-on`} size="caption" color="success">
-                        {`✓ ${t('config.conventions.installed')}`}
-                      </Text>
-                    ) : c.id === 'languages' ? (
-                      <Text key={`conv-${c.id}-ask`} size="caption" dimColor>
-                        {t('config.conventions.languages')}
-                      </Text>
-                    ) : (
-                      <Button
-                        key={`conv-install-${c.id}`}
-                        label={t('config.conventions.install')}
-                        variant="secondary"
-                        onPress={() =>
-                          void act($, {
-                            doing: t('action.convention.doing', { id: c.id }),
-                            done: t('action.convention.done', { id: c.id }),
-                            tool: 'install_conventions',
-                            args: () => ({ vault: convShown.vault, ids: [c.id] }),
-                          }).then(() => readConventions($))
-                        }
-                      />
-                    ),
-                  ),
-                ),
-              )
+              <Box key="config-conventions-body" flexDirection="column" gap={1}>
+                <Box key="config-conventions-rows" flexDirection="column">
+                  {convShown.items.map(c => {
+                    const isTicked = convPending.install.includes(c.id) || (c.installed && !convPending.remove.includes(c.id))
+                    const canChange = c.installed || c.id !== NEEDS_A_VALUE
+
+                    return conventionRow(
+                      'conv',
+                      c.id,
+                      isTicked,
+                      canChange ? () => void toggleConvention($, convShown.vault, c.id, c.installed) : null,
+                      <Button key={`conv-doc-${c.id}`} label={t('config.conventions.doc')} plain dimColor onPress={() => void openUrl($, conventionDocUrl(c.id))} />,
+                      canChange ? null : (
+                        <Box key={`conv-ask-${c.id}`} paddingLeft={3}>
+                          <Text size="caption" dimColor>
+                            {t('config.conventions.languages')}
+                          </Text>
+                        </Box>
+                      ),
+                    )
+                  })}
+                </Box>
+                {convPending.unavailable.length > 0 && (
+                  <Box key="conv-unavailable">
+                    <Text size="caption" color="error">
+                      {t('config.conventions.unavailable', { ids: convPending.unavailable.join(', ') })}
+                    </Text>
+                  </Box>
+                )}
+                {(convSummary !== '' || convPending.unavailable.length > 0) && (
+                  <Box key="conv-pending" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+                    {convSummary !== '' && <Text>{convSummary}</Text>}
+                    {convSummary !== '' && (
+                      <Button key="conv-save" label={t('config.conventions.save')} variant="primary" onPress={() => void saveConventions($)} />
+                    )}
+                    <Button key="conv-cancel" label={t('config.conventions.cancel')} variant="secondary" onPress={() => void cancelConventions($)} />
+                  </Box>
+                )}
+              </Box>
             ),
           )
         : null

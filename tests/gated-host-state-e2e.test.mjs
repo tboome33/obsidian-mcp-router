@@ -224,7 +224,7 @@ describe('a gated deployment keeps nothing a caller says', () => {
       await handshake(rt);
       const locked = await rt.call('tools/call', { name: 'lock_vault', arguments: { vault: 'notes' } });
       assert.equal(isError(locked), false, `a session-only lock was refused: ${textOf(locked).slice(0, 200)}`);
-      assert.match(textOf(locked), /"locked": true/);
+      assert.equal(JSON.parse(textOf(locked)).locked, true);
 
       const unlocked = await rt.call('tools/call', { name: 'unlock_vaults', arguments: {} });
       assert.equal(isError(unlocked), false, `a session-only unlock was refused: ${textOf(unlocked).slice(0, 200)}`);

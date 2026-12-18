@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— référence rapide</span></h1>
-  <div class="meta">v0.128.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
+  <div class="meta">v0.132.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -237,7 +237,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 <ol>
   <li><strong>Installer le plugin <code>obsidian-router</code> dans Claude Code.</strong> C'est tout : le serveur MCP est livré dedans et lancé automatiquement. (Le clone du dépôt + <code>npm link</code>, via <code>/obsidian-router:meta-setup</code>, est le parcours des développeurs du routeur.)</li>
   <li><strong>Avoir Node.js ≥ 20.19.0.</strong> Python 3.10+ n'est requis que pour les extras de conversion (<code>npm run install-markitdown</code>, <code>npm run install-docling</code>).</li>
-  <li><strong>Savoir si ces extras sont là <em>avant</em> qu'un appel échoue.</strong> Chaque réponse de <code>list_vaults</code> porte <code>conversionToolbox</code> (<code>available</code>, <code>via</code>, <code>verified</code>, <code>hint</code>) et <code>meta-status</code> l'affiche en une ligne. Huit outils s'arrêtent sans MarkItDown ; <code>youtube_to_markdown</code> se rabat sur les sous-titres via yt-dlp (s'il est installé) ; <code>git_repo_to_markdown</code> (repomix) et <code>pdf_to_markdown_docling</code> ne sont pas concernés. Pour ne plus se le faire proposer : <code>OBSIDIAN_ROUTER_SKIP_MARKITDOWN=1</code>.</li>
+  <li><strong>Savoir si ces extras sont là <em>avant</em> qu'un appel échoue.</strong> Chaque réponse complète de <code>list_vaults</code> (<code>detail: "full"</code>) porte <code>conversionToolbox</code> (<code>available</code>, <code>via</code>, <code>verified</code>, <code>hint</code>) et <code>meta-status</code> l'affiche en une ligne. Huit outils s'arrêtent sans MarkItDown ; <code>youtube_to_markdown</code> se rabat sur les sous-titres via yt-dlp (s'il est installé) ; <code>git_repo_to_markdown</code> (repomix) et <code>pdf_to_markdown_docling</code> ne sont pas concernés. Pour ne plus se le faire proposer : <code>OBSIDIAN_ROUTER_SKIP_MARKITDOWN=1</code>.</li>
   <li><strong>Le chemin le plus simple : <code>/obsidian-router:meta-attach-vault</code>.</strong> Un assistant interactif qui attache un vault au workspace courant (le cas courant), crée un vault autonome, ou enregistre un vault distant. Il installe les plugins Obsidian nécessaires, met en place le wiki, écrit le <code>.env</code>, propose les conventions à installer, et termine par un <strong>état final vérifié</strong> : plugins, wiki, conventions — et la liste ordonnée de ce qui manque, s'il manque quelque chose.</li>
   <li><strong>Alternative en ligne de commande :</strong>
     <pre>npm run setup-vault -- "C:\VAULTS\MonVault"</pre>
@@ -402,7 +402,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   <tr><td class="cmd">meta-sync-template</td><td class="desc">Propage plugins, snippets et docs du vault de référence vers d'autres vaults (sélection interactive)</td><td class="trigger">« synchronise le template » / "sync the template to all vaults"</td></tr>
   <tr><td class="cmd">sync-from-github</td><td class="desc">Met à jour un vault ou toute la flotte depuis le squelette publié sur GitHub (plugins, thèmes, snippets, docs) — sans dépôt de développement local</td><td class="trigger">« synchronise depuis GitHub » / "sync this vault from github"</td></tr>
   <tr><td class="cmd">meta-audit-bridge-readiness</td><td class="desc">Vérifie que le click-to-open est prêt (bridge, API REST, HTTP, sonde <code>/open</code> en direct)</td><td class="trigger">« audite le bridge » / "is click-to-open ready"</td></tr>
-  <tr><td class="cmd">conventions</td><td class="desc">Installe / retire / liste / audite / propage les conventions du <code>CLAUDE.md</code> d'un vault ; migre l'ancienne convention <code>bilingual</code> vers <code>languages</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
+  <tr><td class="cmd">conventions</td><td class="desc">Installe / retire / liste / audite / propage les conventions du <code>CLAUDE.md</code> d'un vault ; migre l'ancienne convention <code>bilingual</code> vers <code>languages</code> et la convention retirée <code>tribu-routing</code> vers <code>family-routing</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
 </table>
 
 <div class="page-break"></div>
@@ -447,7 +447,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 <table class="config">
   <tr>
     <td>list_vaults · list_files</td>
-    <td><strong>Découverte — savoir ce qui existe.</strong> <code>list_vaults</code> est l'appel à faire en premier : le catalogue des vaults, en ligne ou non, avec la latence, la version du routeur qui répond (<code>routerBuild</code>), si les hooks de la session ont tourné (<code>sessionHooks</code>), l'état des extras de conversion (<code>conversionToolbox</code>) et la liaison du workspace. <code>list_files</code> liste un dossier.</td>
+    <td><strong>Découverte — savoir ce qui existe.</strong> <code>list_vaults</code> est l'appel à faire en premier : le catalogue des vaults, en ligne ou non, avec la latence, et la liaison du workspace. Avec <code>detail: "full"</code>, il donne aussi la version du routeur qui répond (<code>routerBuild</code>), si les hooks de la session ont tourné (<code>sessionHooks</code>) et l'état des extras de conversion (<code>conversionToolbox</code>). <code>list_files</code> liste un dossier.</td>
   </tr>
   <tr>
     <td>get_file · search · search_smart · get_frontmatter</td>
@@ -515,7 +515,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>install_conventions</td>
-    <td><strong>Installateur de conventions.</strong> Installe des conventions de la bibliothèque, par identifiant, dans le fichier de conventions du vault en UNE écriture protégée (textes lus dans le paquet, jamais recopiés par le modèle), puis relit le fichier et vérifie ; <code>languages</code> prend la valeur propre au vault, une convention retirée est signalée et jamais écrite, <code>dryRun</code> rend l'état dont le menu de sélection a besoin.</td>
+    <td><strong>Installateur de conventions.</strong> Installe des conventions de la bibliothèque, par identifiant, dans le fichier de conventions du vault en UNE écriture protégée (textes lus dans le paquet, jamais recopiés par le modèle), puis relit le fichier et vérifie ; <code>languages</code> prend la valeur propre au vault, une convention retirée est signalée et jamais écrite, <code>dryRun</code> rend l'état dont le menu de sélection a besoin ; <code>remove</code> retire des conventions dans la même écriture unique (une convention retirée comprise), et le panneau des vaults l'appelle quand une case est décochée.</td>
   </tr>
   <tr>
     <td>build_open_link · open_in_obsidian · get_view_link</td>

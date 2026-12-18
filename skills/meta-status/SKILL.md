@@ -9,7 +9,7 @@ Produces a one-shot diagnostic of the multi-vault Obsidian router. Run it when t
 
 ## Steps
 
-1. Call the router's `list_vaults` tool (no arguments). The router will ping each configured vault in parallel and return a structure like:
+1. Call the router's `list_vaults` tool with `{ "detail": "full" }`. Without it you get the summary view, which leaves out `conversionToolbox`, `viewAgent`, each vault's `readLink`, `routerBuild` and `sessionHooks` — every field steps 4b, 5 and 5b below report on. The router will ping each configured vault in parallel and return a structure like:
    ```json
    {
      "defaultVault": "tradingview",
@@ -150,9 +150,8 @@ Produces a one-shot diagnostic of the multi-vault Obsidian router. Run it when t
    declaration — never in a workspace `.env`, which does not accept them.
 
    **Where the state travels vs. where you surface it.** `conversionToolbox` rides on
-   EVERY `list_vaults` response, including the automatic one the default-vault
-   health-check convention makes at session start — it is data, cheap, and always
-   there. Surfacing it is this skill's job: do not raise it unprompted at session
+   every FULL `list_vaults` response (`detail: "full"`), never the summary one the default-vault
+   health-check convention makes at session start. Surfacing it is this skill's job: do not raise it unprompted at session
    start, and do not mention it in an unrelated answer just because you saw the field.
 
    **ONE OFFER PER CONVERSATION.** `optedOut` records only the permanent env-var

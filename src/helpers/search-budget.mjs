@@ -42,11 +42,34 @@ export const DEFAULT_MAX_MATCHES_PER_FILE = 5;
  * sorts after every string, by its canonical text — never coerced (Codex,
  * review 8: `filename: {toString: "nom"}` threw, and the whole fan-out was
  * lost). Two entries with the same score and the same name are ordered by
- * their CANONICAL text — object keys sorted, arrays kept in order (review 7:
+ * their canonical text — object keys sorted, arrays kept in order (review 7:
  * two `same` entries swapped between calls showed `A` twice; review 8: the
- * same values with their keys written in another order did too). So only
- * entries equal in every value keep the vault's order — and those are
- * interchangeable. Each key is computed once per entry, and only for ties.
+ * same values with their keys written in another order did too) — and, when
+ * that is equal, they are sent as ONE value, capped or not: the sanitiser
+ * names colliding keys from the keys present, never from the order they are
+ * written in, and the cap keeps the first positions of the raw `matches`
+ * array, which the canonical text holds in order. So two entries it leaves
+ * equal — which keep the vault's order — are the same for the client, and
+ * which one a page holds makes no difference.
+ *
+ * That needed the sanitiser fixed, not a second tie-break. Five reviews
+ * (phase-1 control reviews 5, 6, 7, 9 and 10) added one: the text as sent,
+ * then capped, then its bytes, then its value. Each told apart a little
+ * more or a little less than the client sees, because the sanitiser named
+ * `ab` and `a\u0000b` by the order written: one value, keys written in two
+ * orders, was sent as two — a file sent twice when the vault rewrote the
+ * order between calls (Codex, control review 11, through `a`, `a\u0000`,
+ * `a\u0001`), and two results on an uncapped last page left in the vault's
+ * order. Each text is computed once per entry, and only for ties.
+ *
+ * The canonical text is written iteratively, so any depth the heap holds is
+ * ordered; past `CANONICAL_MAX_DEPTH` it is refused with the code
+ * `ERR_SEARCH_UNMEASURABLE`, never an uncoded `RangeError`.
+ *
+ * KNOWN LIMIT, for values no parsed JSON holds (Codex, control reviews 9 and
+ * 11): a `score` or `filename` getter that throws is not caught here, and two
+ * entries whose getters throw share one text, so they keep the caller's
+ * order. A BigInt is written with its digits, so two BigInts are told apart.
  */
 export function pagingOrder(matches) {
   const n = matches.length;
@@ -64,79 +87,266 @@ export function pagingOrder(matches) {
     }
     return names[i];
   };
-  const textOf = (i) => {
+  // The canonical text: the same whatever order the vault writes an entry's
+  // keys in from one call to the next (review 8), and enough on its own (see
+  // above) — two entries it leaves equal are sent as one value.
+  const rawOf = (i) => {
     if (texts[i] === undefined) texts[i] = canonicalText(matches[i]);
     return texts[i];
   };
-  const idx = Array.from({ length: n }, (_, i) => i);
-  idx.sort((a, b) => {
+  const byText = (a, b) => cmp(rawOf(a), rawOf(b));
+  const byScoreAndName = (a, b) => {
     if (scores[a] !== scores[b]) return scores[b] > scores[a] ? 1 : -1;
     const na = nameOf(a);
     const nb = nameOf(b);
     if (na.rank !== nb.rank) return na.rank - nb.rank;
-    const byName = cmp(na.text, nb.text);
-    return byName !== 0 ? byName : cmp(textOf(a), textOf(b));
-  });
+    return cmp(na.text, nb.text);
+  };
+  const idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort(byScoreAndName);
+  for (let s = 0; s < n;) {
+    let e = s + 1;
+    while (e < n && byScoreAndName(idx[s], idx[e]) === 0) e += 1;
+    if (e - s > 1) {
+      const group = idx.slice(s, e).sort(byText);
+      for (let k = s; k < e; k += 1) idx[k] = group[k - s];
+    }
+    s = e;
+  }
   return idx.map((i) => matches[i]);
 }
 
 /**
+ * The deepest vault answer the search pages or sends, in levels of nested
+ * arrays and objects. A search result is a handful of levels deep; this
+ * leaves a wide margin and stays far below where serialising gives up (a
+ * value 12 000 levels deep overflowed the stack at the wire — Codex, phase-1
+ * control review 5). One limit, checked once, before anything else reads the
+ * answer, instead of the measurements and the "barrier" that each found
+ * their own depth to fail at.
+ */
+export const MAX_RESULT_DEPTH = 512;
+
+/**
+ * Refuse a vault answer nested deeper than `MAX_RESULT_DEPTH`, with the code
+ * `ERR_SEARCH_UNMEASURABLE`. Iterative, and it stops at the limit, so the
+ * check itself never overflows; a cycle (never from parsed JSON) is deeper
+ * than any limit and is refused the same way.
+ *
+ * What is counted is the nesting of ARRAYS AND OBJECTS: the answer is level
+ * 0, and an array or object at level `MAX_RESULT_DEPTH` is refused. A number,
+ * a string, a boolean or null adds no level — it is written inside its
+ * parent without another step down — so one held by a level-511 parent is
+ * accepted (Codex, phase-1 control review 7, asked which it was).
+ *
+ * Its memory is one frame per container on the CURRENT path (at most
+ * `MAX_RESULT_DEPTH`), never one entry per child: a first version pushed every
+ * child, primitives included, and a valid 76 MiB answer of 40 million numbers
+ * two levels deep exhausted the heap and aborted the router, which serialised
+ * the same answer fine (Fable, phase-1 control review 6). Arrays are walked by
+ * index, so no key string is made for them; an object's keys are listed once
+ * while it is on the path, which costs what the object's own keys already
+ * cost.
+ *
+ * Each array or object is walked ONCE: when its walk ends, its height (how
+ * many levels of arrays and objects it holds below itself) is remembered, and
+ * meeting it again — a value shared by several parents, never from parsed
+ * JSON — only adds that height to the level it is met at. So shared values
+ * cost their size, not their number of paths (2^40 for a chain of 40 —
+ * Fable, control review 6), and not one more walk per deeper place either
+ * (Codex, control review 7: a tail met at n depths was read n times over).
+ *
+ * The heights are kept in SEVERAL Maps of at most `memoChunk` entries each: a
+ * single Map stops near 2^24 entries with an uncoded `RangeError`, and a
+ * shallow answer of 17 million empty arrays, which the router writes fine,
+ * was refused that way (Fable, control review 8). `memoChunk` is a parameter
+ * only so that a test can cross a chunk boundary with a small answer; it is
+ * brought back between 1 and the default, so no value of it can reach a
+ * Map's limit, and nothing in the router passes it. A height is looked up in
+ * every map, so the check costs one probe per 2^23 arrays or objects already
+ * walked — two probes for the 17 million above; with a chunk of 1, a test's
+ * setting, that is one probe per value walked (Codex, control review 9).
+ */
+const HEIGHT_MEMO_CHUNK = 1 << 23;
+
+export function refuseTooDeep(answer, { memoChunk = HEIGHT_MEMO_CHUNK } = {}) {
+  if (answer === null || typeof answer !== 'object') return;
+  const tooDeep = () => unmeasurableError(`this vault answered a value nested more than ${MAX_RESULT_DEPTH} levels deep, which cannot be sent`);
+  const chunk = Number.isInteger(memoChunk) && memoChunk >= 1 && memoChunk < HEIGHT_MEMO_CHUNK ? memoChunk : HEIGHT_MEMO_CHUNK;
+  // Array or object, once walked → levels below it.
+  const memos = [new Map()];
+  const heights = {
+    get(v) {
+      for (const m of memos) {
+        const h = m.get(v);
+        if (h !== undefined) return h;
+      }
+      return undefined;
+    },
+    set(v, h) {
+      if (memos[memos.length - 1].size >= chunk) memos.push(new Map());
+      memos[memos.length - 1].set(v, h);
+    },
+  };
+  const frameOf = (v) => ({ v, keys: Array.isArray(v) ? null : Object.keys(v), i: 0, below: 0 });
+  const stack = [frameOf(answer)];
+  while (stack.length) {
+    const f = stack[stack.length - 1];
+    const n = f.keys ? f.keys.length : f.v.length;
+    if (f.i >= n) {
+      stack.pop();
+      heights.set(f.v, f.below);
+      if (stack.length) {
+        const parent = stack[stack.length - 1];
+        if (f.below + 1 > parent.below) parent.below = f.below + 1;
+      }
+      continue;
+    }
+    const child = f.keys ? f.v[f.keys[f.i]] : f.v[f.i];
+    f.i += 1;
+    if (child === null || typeof child !== 'object') continue;
+    // The child's level: the answer is level 0 and sits alone on the stack
+    // while its own children are read.
+    const level = stack.length;
+    const known = heights.get(child);
+    if (known !== undefined) {
+      if (level + known >= MAX_RESULT_DEPTH) throw tooDeep();
+      if (known + 1 > f.below) f.below = known + 1;
+      continue;
+    }
+    if (level >= MAX_RESULT_DEPTH) throw tooDeep();
+    stack.push(frameOf(child));
+  }
+}
+
+/**
  * A text that depends only on a JSON value's VALUES: object keys sorted (by
- * `cmp`), arrays in order, a value JSON cannot write (undefined, a function,
- * a cycle) written as a fixed marker. Never coerces, never throws.
+ * `cmp`), arrays in order, a value JSON cannot write (undefined, a function)
+ * written as a fixed marker. Never coerces; throws only past
+ * `CANONICAL_MAX_DEPTH` (a coded refusal, see below).
+ *
+ * No depth limit at all. A cap at 64 levels wrote every deeper value as one
+ * marker, so two entries differing only below it got the same text and a
+ * vault that swapped them between calls paged one twice and the other never
+ * (Codex, phase-1 review 7, reproduced on main). A recursive walk then
+ * overflowed the stack on a very deep value, and its fallback — one marker
+ * for the whole value — confused two entries again, this time reachably: a
+ * position 12 000 levels deep is left out of a page by `maxMatchesPerFile`
+ * but still entered the tie-break (Codex, phase-1 review 9). So the walk is
+ * iterative, on its own stack: any depth the heap holds is written in full.
+ * A cycle — only possible from a caller that does not parse JSON — is cut
+ * where it closes and says how many levels up it points (`~cycle1` for an
+ * object holding itself), so two different cycles get two texts. A getter
+ * that throws (again only from such a caller) makes the whole text
+ * `~unreadable`.
  */
 export function canonicalText(value) {
-  // Depth, not a set of visited objects: a value parsed from JSON has no
-  // cycle, and a set costs more than the walk (a cycle ends at the cap).
   // Keys repeat from object to object: each is quoted once.
   const quoted = new Map();
-  const walk = (v, depth) => {
-    if (v === null) return 'null';
+  const quote = (k) => {
+    let q = quoted.get(k);
+    if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
+    return q;
+  };
+  const parts = [];
+  const stack = []; // frames: { v, keys (null for an array), i }
+  const onPath = new Map(); // object → its index in `stack`
+  const enter = (v) => {
+    if (v === null) { parts.push('null'); return; }
     const t = typeof v;
-    if (t === 'string') return JSON.stringify(v);
-    if (t === 'number') return Number.isFinite(v) ? String(v) : 'null';
-    if (t === 'boolean') return v ? 'true' : 'false';
-    if (t !== 'object') return '~';
-    if (depth > 64) return '~deep';
-    const d = depth + 1;
-    let out;
+    if (t === 'string') { parts.push(JSON.stringify(v)); return; }
+    if (t === 'number') { parts.push(Number.isFinite(v) ? String(v) : 'null'); return; }
+    if (t === 'boolean') { parts.push(v ? 'true' : 'false'); return; }
+    // A BigInt (never from parsed JSON) keeps its digits: one marker for all
+    // of them left two different BigInts in the caller's order (Codex,
+    // phase-1 control review 11).
+    if (t === 'bigint') { parts.push(`~${v}n`); return; }
+    if (t !== 'object') { parts.push('~'); return; }
+    const at = onPath.get(v);
+    if (at !== undefined) { parts.push(`~cycle${stack.length - at}`); return; }
+    if (stack.length >= CANONICAL_MAX_DEPTH) throw TOO_DEEP;
+    onPath.set(v, stack.length);
     if (Array.isArray(v)) {
-      out = '[';
-      for (let i = 0; i < v.length; i += 1) out += (i ? ',' : '') + walk(v[i], d);
-      out += ']';
+      parts.push('[');
+      stack.push({ v, keys: null, i: 0 });
     } else {
       let keys = Object.keys(v);
       // Already in order (the usual case): no sort.
       for (let i = 1; i < keys.length; i += 1) {
         if (cmp(keys[i - 1], keys[i]) > 0) { keys = keys.slice().sort(cmp); break; }
       }
-      out = '{';
-      for (let i = 0; i < keys.length; i += 1) {
-        const k = keys[i];
-        let q = quoted.get(k);
-        if (q === undefined) { q = JSON.stringify(k); quoted.set(k, q); }
-        out += `${i ? ',' : ''}${q}:${walk(v[k], d)}`;
-      }
-      out += '}';
+      parts.push('{');
+      stack.push({ v, keys, i: 0 });
     }
-    return out;
   };
-  return walk(value, 0);
+  try {
+    enter(value);
+    while (stack.length) {
+      const f = stack[stack.length - 1];
+      const n = f.keys ? f.keys.length : f.v.length;
+      if (f.i >= n) {
+        parts.push(f.keys ? '}' : ']');
+        stack.pop();
+        onPath.delete(f.v);
+        continue;
+      }
+      if (f.i) parts.push(',');
+      if (f.keys) {
+        const k = f.keys[f.i];
+        f.i += 1;
+        parts.push(`${quote(k)}:`);
+        enter(f.v[k]);
+      } else {
+        const x = f.v[f.i];
+        f.i += 1;
+        enter(x);
+      }
+    }
+    return parts.join('');
+  } catch (e) {
+    if (e === TOO_DEEP) throw unmeasurableError(`a search result nested more than ${CANONICAL_MAX_DEPTH} levels deep cannot be ordered for paging`);
+    // Anything else — a getter that throws, even one throwing an error coded
+    // like ours — is the caller's value being unreadable, not too deep.
+    return '~unreadable';
+  }
 }
 
-/** Pretty-printing nests a file 3–4 levels deep: two spaces per level, per line. */
-const INDENT_PER_LINE = 8;
+/**
+ * The deepest value `canonicalText` walks. The iterative walk's memory grows
+ * with depth, and a heap exhaustion is a fatal abort no `catch` sees: a
+ * vault answering ~100 MB of valid JSON nested 26 million levels deep killed
+ * the router in the tie-break (Fable, phase-1 review 10). A million levels is
+ * a hundred times deeper than any page that can be written (serialising
+ * gives up near ten thousand) and far past the 12 000-level position of
+ * review 9; past it the search is refused with a reason — never a shared
+ * marker, which would confuse two entries again.
+ */
+export const CANONICAL_MAX_DEPTH = 1_000_000;
+const TOO_DEEP = Symbol('too deep');
+const UNMEASURABLE = 'ERR_SEARCH_UNMEASURABLE';
+
+/**
+ * The refusal for an answer this router cannot measure or order. Coded like
+ * the other search refusals, so a caller can tell it from a vault failure.
+ * Private to this module: its one outside caller went with the simplification.
+ */
+function unmeasurableError(what) {
+  const err = new Error(`search: ${what}. Narrow the query.`);
+  err.code = UNMEASURABLE;
+  return err;
+}
+
 /**
  * A rough weight of one file entry once on the wire — the packer's default
  * cost, for callers that cannot measure. The search tool passes the exact
- * size instead (see `costOf` in `cutToBudget`).
+ * size instead (see `costOf` in `cutToBudget`). The wire is compact JSON
+ * since RTK phase 1 (`wireTextOf`), so the entry's compact text plus the
+ * comma that separates it from the next one.
  */
 export function fileCost(file) {
   let text;
-  try { text = JSON.stringify(file, null, 2) ?? ''; } catch { text = ''; }
-  let lines = 1;
-  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 10) lines += 1;
-  return text.length + lines * INDENT_PER_LINE;
+  try { text = JSON.stringify(file) ?? ''; } catch { text = ''; }
+  return text.length + 1;
 }
 
 export function isBudgetable(entry) {
@@ -185,12 +395,6 @@ export function resolveBudgetOptions({ maxResponseChars, maxMatchesPerFile, file
     maxMatchesPerFile: maxMatchesPerFile ?? DEFAULT_MAX_MATCHES_PER_FILE,
     fileOffset: fileOffset ?? 0,
   };
-}
-
-/** Each budgetable entry's files from `fileOffset` on (the page asked for). */
-export function sliceFromOffset(entries, fileOffset) {
-  if (!fileOffset) return entries;
-  return entries.map((e) => (isBudgetable(e) ? { ...e, matches: e.matches.slice(fileOffset) } : e));
 }
 
 function capPositions(file, max) {

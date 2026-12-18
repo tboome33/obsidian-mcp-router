@@ -247,8 +247,9 @@ if you do this.
 ## 8. When a port changed and the vault "went offline"
 
 Reading `data.json` needs no server, so a drift is visible while Obsidian is shut. `list_vaults`
-reports it in `portDiagnostics[]`, and each vault carries a `reachability` verdict saying which of
-eight situations it is in.
+with `detail: "full"` reports it in `portDiagnostics[]`, and each vault carries a `reachability`
+verdict saying which of eight situations it is in (the default summary keeps that verdict only for
+a vault that is not healthy).
 
 **The router has already followed the new port.** Refreshing its own record is a separate, explicit
 act that writes the registry and never a vault:

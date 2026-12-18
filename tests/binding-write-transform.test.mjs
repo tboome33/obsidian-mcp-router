@@ -82,6 +82,8 @@ function seams(config) {
       // `launch` records instead of spawning Obsidian.
       ping: async () => ({ online: false, identity: 'unreachable' }),
       launch: (name) => ({ launched: true, uri: `obsidian://open?vault=${name}`, reason: null }),
+      // Never this machine's own Obsidian list.
+      knownToObsidian: () => ({ known: true, state: 'known', registryPath: null, reason: null }),
     },
   };
 }

@@ -48,6 +48,26 @@ describe('vault panel translations', () => {
   });
 });
 
+test('every convention the router ships says what it is for, in every language of the panel', () => {
+  // The creation form lists the conventions one per line with what each is
+  // for (`convention.<id>.what`). A convention added without that sentence
+  // would show as a bare name again — the form the list was changed to leave.
+  const snippets = path.join(root, 'skills', 'conventions', 'snippets');
+  const ids = fs.readdirSync(snippets).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
+  assert.ok(ids.length > 0, 'the snippets were found');
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    const texts = read(file);
+    for (const id of ids) {
+      const what = texts[`convention.${id}.what`];
+      assert.equal(typeof what, 'string', `${file}: convention.${id}.what is missing`);
+      assert.ok(what.length > 20, `${file}: convention.${id}.what is a sentence`);
+    }
+    // And none describes a convention that is not shipped.
+    const described = Object.keys(texts).filter((k) => /^convention\..+\.what$/.test(k)).map((k) => k.slice('convention.'.length, -'.what'.length));
+    assert.deepEqual(described.sort(), [...ids].sort(), `${file}: one sentence per shipped convention`);
+  }
+});
+
 test('the panel checks a vault\'s languages with the router\'s own list of ISO 639-1 codes', async () => {
   const { isIso6391 } = await import('../src/helpers/convention-languages.mjs');
   const mod = fs.readFileSync(new URL('../hooks/vault-panel/register.tsx', import.meta.url), 'utf8');
@@ -59,4 +79,19 @@ test('the panel checks a vault\'s languages with the router\'s own list of ISO 6
   const routerCodes = [...routerBlock[1].matchAll(/'([^']*)'/g)].map((m) => m[1]).join('').trim().split(/\s+/);
   assert.deepEqual(panel, routerCodes);
   for (const code of panel) assert.ok(isIso6391(code), code);
+});
+
+// The mod's test runtime cannot load a .json file, so the panel tests write the English menu names
+// they expect (MENU_EN). Held here to locales/en.json, entry by entry: a name changed in the
+// translation turns this red until the copy in the panel tests follows.
+test('the English menu names the panel tests expect are the ones locales/en.json holds', () => {
+  const suite = fs.readFileSync(path.join(root, 'tests', 'vault-panel.test.tsx'), 'utf8');
+  const block = /const MENU_EN = \{([\s\S]*?)\n\}/.exec(suite);
+  assert.ok(block, 'MENU_EN not found in tests/vault-panel.test.tsx');
+  const entries = [...block[1].matchAll(/^\s*'([^']+)':\s*'([^']*)',?\s*$/gm)].map((m) => [m[1], m[2]]);
+  const lines = block[1].split('\n').filter((l) => l.trim()).length;
+  assert.equal(entries.length, lines, 'every line of MENU_EN is read as an entry');
+  assert.ok(entries.length >= 8, `MENU_EN holds ${entries.length} entries`);
+  const en = read('en.json');
+  for (const [key, value] of entries) assert.equal(value, en[key], key);
 });

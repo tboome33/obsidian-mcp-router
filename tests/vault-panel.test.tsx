@@ -71,6 +71,12 @@ test('the panel lists the binding and changes it through the router', async ($, 
     expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^SECONDAIRES : 2$/ })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeTruthy()
+    // It is drawn as a button, the same as the refresh beside it: a plain one
+    // read as a line of text (Roland, 16/12).
+    const openClosedProps = (await ui.find({ type: 'Button', key: 'open-closed' }))?.props
+    expect(openClosedProps?.variant).toBe('secondary')
+    expect(openClosedProps?.plain).toBeUndefined()
+    expect((await ui.find({ type: 'Button', key: 'refresh' }))?.props?.variant).toBe('secondary')
     // The add tab's left column holds the unbound vaults only; the
     // operator-disabled vault is left out; the right one, the secondaries.
     await showTab(ui, 'nav-add')
@@ -159,11 +165,26 @@ const notConnected = (server: string, tool: string) => ({
 // Answers every engine call the panel makes; `list` is read at each list_vaults.
 // `hold`, when set, holds the next list_vaults answer until the test calls
 // the function it returns: the way to make two reads overlap.
-function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; registered?: string[]; closeHeld?: Promise<void>; unplaced?: boolean; clock?: ReturnType<typeof mock.clock> }) {
+function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>; refuse?: string; refuseOnce?: string; unreachable?: string; refuseText?: string; writeAnswer?: unknown; held?: Promise<void>; env?: Record<string, string>; opens?: number; closes?: number; openHeld?: Promise<void>; blocked?: string[]; toasts?: string[]; registered?: string[]; closeHeld?: Promise<void>; unplaced?: boolean; clock?: ReturnType<typeof mock.clock>; browse?: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown } }) {
   const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
   on('env.get', (_, e) => ({ value: state.env?.[e.name] }))
   on('mcp.call', async (_, e) => {
     calls.push(e)
+    // The panel reads fields only the FULL answer carries (vaultActivity,
+    // descriptions, routerBuild): a list_vaults call without detail: "full"
+    // gets the summary from a real router, so here it is refused outright and
+    // every panel test that reads the router goes red (RTK item 2.5). The
+    // arguments must be EXACTLY { detail: 'full' }: the router refuses any
+    // other key, so an extra one would break a real refresh.
+    // Same predicate as the router's (every own key, symbols and
+    // non-enumerable ones included), not the JSON text, which drops some.
+    const lvArgs = e.args
+    const lvKeys = lvArgs !== null && typeof lvArgs === 'object' ? Reflect.ownKeys(lvArgs) : null
+    if (e.tool === 'list_vaults'
+      && !(lvKeys && lvKeys.length === 1 && lvKeys[0] === 'detail' && lvArgs.detail === 'full'
+        && Object.getPrototypeOf(lvArgs) === Object.prototype)) {
+      throw new Error(`list_vaults called with ${JSON.stringify(e.args)}, not exactly {"detail":"full"} — the summary lacks what the panel reads, and the router refuses any other argument`)
+    }
     // What this answer says is read now; when it lands is the hold's call.
     const list = JSON.stringify(state.list)
     // The hold is list_vaults' alone: another call (Claude in Chrome's probe) leaves it.
@@ -172,6 +193,18 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
       state.held = undefined
     }
     await held
+    // browse (OpenCode Browser): absent unless the test gives it, under the
+    // server name it answers to; an Error answer is a refusal (isError).
+    if (e.server === 'browse' || e.server === state.browse?.server) {
+      if (!state.browse || e.server !== state.browse.server) {
+        throw new Error(`${e.server}: server not found`)
+      }
+      const said = state.browse.answer(e.tool, e.args)
+
+      return said instanceof Error
+        ? { value: { content: [{ type: 'text', text: said.message }], isError: true } }
+        : { value: { content: [{ type: 'text', text: JSON.stringify(said) }], isError: false } }
+    }
     // A server the session does not run: the call itself rejects.
     if (e.tool === state.unreachable) {
       throw new Error(`${e.server}: server not found`)
@@ -195,7 +228,8 @@ function wire(on: On, state: { list: unknown; answers?: Record<string, unknown>;
       return { value: { content: [{ type: 'text', text: 'Created new tab. Tab ID: 123' }], isError: false } }
     }
     const answer = state.answers?.[e.tool]
-    const answered = typeof answer === 'function' ? answer(e.args) : answer
+    // An answer may be a promise: the way a test holds ONE tool's answer.
+    const answered = await (typeof answer === 'function' ? answer(e.args) : answer)
     const text = e.tool === 'list_vaults' ? list : JSON.stringify(answered ?? state.writeAnswer ?? { ok: true })
 
     return { value: { content: [{ type: 'text', text }], isError: false } }
@@ -861,6 +895,21 @@ test('a pane the app drew on its own gets the redraws after the model binding ca
   await ui.unmount()
 })
 
+test('the open-all for several closed local vaults is a button like the refresh, never a plain line', async ($, on) => {
+  // docs made local and closed: two bound local vaults do not answer, the plural label.
+  const vaults = LIST.vaults.map(v => (v.name === 'docs' ? { name: 'docs', type: 'local', online: false } : v))
+  wire(on, { list: { ...LIST, vaults } })
+  await begin($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const button = await ui.find({ type: 'Button', key: 'open-closed' })
+    expect(button?.props?.label).toBe('Ouvrir les 2 vaults locaux fermés')
+    expect(button?.props?.variant).toBe('secondary')
+    expect(button?.props?.plain).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
 test('the layout: a status line, every secondary as a tile, no vault to add in "Vaults en cours", a filter over secondaries', async ($, on) => {
   wire(on, { list: LIST })
   await begin($)
@@ -952,6 +1001,13 @@ test('with no primary yet, the setup form is there without asking: a menu for th
   expect(await ui.find({ type: 'Text', text: /^Choisis d’abord le vault principal\.$/ })).toBeTruthy()
   await ui.press({ key: 'setup-bind' })
   expect(setupSent(calls)).toEqual([])
+  // The key sits right under the primary's menu, above the optional
+  // secondaries: binding to one vault alone needs no scrolling past them.
+  const setupOrder = ['setup-primary', 'setup-actions', 'setup-secondaries', 'setup-create'].map(key =>
+    nodes.findIndex(n => keyOf(n) === key),
+  )
+  expect(setupOrder.every(index => index >= 0)).toBe(true)
+  expect(setupOrder).toEqual([...setupOrder].sort((x, y) => x - y))
   // Creating one is still a press away.
   expect((await ui.find({ type: 'Button', key: 'primary-setup' }))?.props?.label).toBe('Créer un vault')
   await ui.unmount()
@@ -2055,6 +2111,412 @@ test('a router never connected still reads "router injoignable", never as a refu
   expect(await ui.find({ type: 'Text', text: /^router injoignable$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^Router injoignable : / })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /bloqué/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+// A session whose router failed at its start: every router call rejects as not
+// connected until `state.up`. `redial` is what the app's reconnect tool does:
+// 'ok' answers, 'missing' is a host without the tool (an older app), 'error'
+// is the app's own refusal, 'refused' Claude Code's permissions. `fails`, once
+// the router is up, is the error its reads answer with.
+function wireDown(
+  on: On,
+  state: {
+    up: boolean
+    // 'hang': the app never answers the reconnect call.
+    redial: 'ok' | 'missing' | 'error' | 'refused' | 'hang'
+    upOnRedial?: boolean
+    // Reads of the router never answer: a server being dialed holds the call.
+    // 'once': the next read only.
+    hangs?: boolean | 'once'
+    fails?: string
+    // The plugin's own server rejects every call with these words (a transport error).
+    breaks?: string
+    // The router answers under the name declared by hand only.
+    byHand?: boolean
+  },
+) {
+  const calls: { server: string; tool: string; args: Record<string, unknown> }[] = []
+  mock.env(on, {})
+  const clock = mock.clock(on)
+  on('mcp.call', (_, e) => {
+    calls.push(e)
+    if (state.breaks && e.server === 'plugin:obsidian-router:router') {
+      return { deny: state.breaks }
+    }
+    if (state.byHand && e.server === 'plugin:obsidian-router:router') {
+      return notConnected(e.server, e.tool)
+    }
+    if (e.server === 'ccd_connectors') {
+      if (state.redial === 'missing') {
+        return notConnected(e.server, e.tool)
+      }
+      if (state.redial === 'hang') {
+        return new Promise<never>(() => undefined)
+      }
+      if (state.redial === 'error') {
+        return { value: { content: [{ type: 'text', text: 'Server is disabled for this session.' }], isError: true } }
+      }
+      if (state.redial === 'refused') {
+        return { value: { content: [{ type: 'text', text: refusal(e.server, e.tool) }], isError: true } }
+      }
+      if (state.upOnRedial) {
+        state.up = true
+      }
+
+      return { value: { content: [{ type: 'text', text: 'Reconnect queued.' }], isError: false } }
+    }
+    if (state.hangs && e.server === 'plugin:obsidian-router:router') {
+      if (state.hangs === 'once') {
+        state.hangs = false
+      }
+
+      return new Promise<never>(() => undefined)
+    }
+    if (!state.up) {
+      return notConnected(e.server, e.tool)
+    }
+    if (state.fails && e.server !== 'plugin:obsidian-router:router') {
+      return notConnected(e.server, e.tool)
+    }
+    if (state.fails) {
+      return { value: { content: [{ type: 'text', text: state.fails }], isError: true } }
+    }
+
+    return { value: { content: [{ type: 'text', text: JSON.stringify(LIST) }], isError: false } }
+  })
+  on('command.register', () => ({ value: { command: 'vaults' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.run', () => ({ text: '' }))
+
+  return { calls, clock }
+}
+
+const reads = (calls: { tool: string }[]) => calls.filter(c => c.tool === 'list_vaults').length
+
+const redials = (calls: { server: string; tool: string }[]) => calls.filter(c => c.server === 'ccd_connectors')
+
+test('↻ on a router whose server is not connected asks the app to dial it again, then fills the pane', async ($, on) => {
+  const state = { up: false, redial: 'ok' as const, upOnRedial: true }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  // Neither the start's tries nor /vaults redial: only a press does.
+  expect(redials(calls)).toEqual([])
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^PRINCIPAL :$/ })).toBeFalsy()
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls)[0])).toEqual({
+    server: 'ccd_connectors',
+    tool: 'reconnect_session_connector',
+    args: { server: 'plugin:obsidian-router:router' },
+  })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await clock.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /injoignable/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('↻ where the app has no reconnect tool points to /mcp, and reads no further', async ($, on) => {
+  const state = { up: false, redial: 'missing' as const }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(
+    await eventually(() => ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect sur plugin:obsidian-router:router/ })),
+  ).toBeTruthy()
+  const reads = calls.filter(c => c.tool === 'list_vaults').length
+  await clock.advance(2_000)
+  expect(calls.filter(c => c.tool === 'list_vaults').length).toBe(reads)
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('↻ on a router that answers, or that Claude Code refuses, never redials', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: LIST }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => calls.filter(c => c.tool === 'list_vaults').length >= 2 || undefined)).toBeTruthy()
+  // A permission refusal is not a server that failed: dialing changes nothing.
+  state.blocked = ['list_vaults']
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /bloqué/ }))).toBeTruthy()
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('a redial that brings nothing back says so once its reads are spent, and a second press meanwhile starts no other', async ($, on) => {
+  const state = { up: false, redial: 'ok' as const }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await ui.press({ key: 'refresh' })
+  for (const waitMs of [2_000, 4_000, 8_000, 16_000, 30_000]) {
+    await clock.advance(waitMs)
+  }
+  expect(await eventually(() => ui.find({ type: 'Text', text: /il ne répond toujours pas/ }))).toBeTruthy()
+  expect(redials(calls).length).toBe(1)
+  // The periodic read finds the server still not connected: it reads, never
+  // redials, and leaves what the redial said rather than the engine's words.
+  const before = reads(calls)
+  await clock.advance(120_000)
+  expect(await eventually(async () => reads(calls) > before || undefined)).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /no connected MCP tool/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  // The redial is over: a new press, on what the pane now shows, dials again.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('↻ that the app refuses says the app\'s reason; that Claude Code refuses, the rule to allow', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'error' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(
+    await eventually(() =>
+      ui.find({ type: 'Text', text: /\(Server is disabled for this session\.\) : tape \/mcp, puis Reconnect sur plugin:obsidian-router:router/ }),
+    ),
+  ).toBeTruthy()
+  const before = reads(calls)
+  await clock.advance(2_000)
+  expect(reads(calls)).toBe(before)
+  state.redial = 'refused'
+  await ui.press({ key: 'refresh' })
+  expect(
+    await eventually(() =>
+      ui.find({ type: 'Text', text: /a bloqué \(mode auto\) la demande de relance.*mcp__ccd_connectors__reconnect_session_connector/s }),
+    ),
+  ).toBeTruthy()
+  expect(redials(calls).length).toBe(2)
+  await ui.unmount()
+})
+
+test('a redial that brings the server back to a router that fails shows that failure, and reads no further', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok', upOnRedial: true, fails: 'config illisible' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await clock.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /config illisible/ }))).toBeTruthy()
+  // A redial still under way would say so again before each of its waits, and
+  // "still does not answer" at the end: neither, the failure stays. (Reads are
+  // not counted here: the start's own tries read meanwhile.)
+  for (const waitMs of [4_000, 8_000, 16_000, 30_000]) {
+    await clock.advance(waitMs)
+    expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  }
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /config illisible/ })).toBeTruthy()
+  expect(redials(calls).length).toBe(1)
+  // The router stops again: the engine's words, not the ended redial's.
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('↻ never redials for a router declared by hand that stopped', async ($, on) => {
+  // The panel reads a router declared by hand; it stops. Dialing the plugin's
+  // own server would not bring it back.
+  const state: Parameters<typeof wireDown>[1] = { up: true, redial: 'ok', byHand: true }
+  const { calls } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  state.up = false
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  // Round trips enough for a redial to have been asked, had one been.
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('↻ on a plugin server that fails otherwise than "not connected" shows that failure and never redials', async ($, on) => {
+  // The second name, declared nowhere, only says it is not connected: that is
+  // not the failure to show, nor one a redial answers.
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok', breaks: 'socket hang up' }
+  const { calls } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /socket hang up/ }))).toBeTruthy()
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+// The start's own tries read every 3 s: spent first, so that what a test
+// then sees is the redial's doing.
+async function spendStartupTries(clock: ReturnType<typeof mock.clock>) {
+  for (let i = 0; i < 12; i += 1) {
+    await clock.advance(3_000)
+  }
+}
+
+test('a redial whose read gets no answer in time goes on: the server is being dialed, not back', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // The app dials: the read made 2 s later is held, and given up after 15 s.
+  state.hangs = true
+  await clock.advance(2_000)
+  await clock.advance(15_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // The server is up for the next read, 4 s later.
+  state.hangs = false
+  state.up = true
+  await clock.advance(4_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a read given up on while a redial waits leaves the redial its say', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await clock.advance(2_000)
+  await clock.advance(4_000)
+  await clock.advance(8_000)
+  // The redial is in its 16 s wait. A second press: its read is held, and
+  // given up after 15 s, before that wait ends.
+  state.hangs = 'once'
+  await ui.press({ key: 'refresh' })
+  await clock.advance(15_000)
+  await eventually(async () => undefined)
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /délai dépassé/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('an app that never answers the redial is given up on: the pane says so, and ↻ is free again', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'hang' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 1 || undefined)).toBeTruthy()
+  await clock.advance(15_000)
+  expect(
+    await eventually(() => ui.find({ type: 'Text', text: /\(l'app n'a pas répondu à la demande\) : tape \/mcp/ })),
+  ).toBeTruthy()
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('what a redial said is gone once the router has answered, or failed otherwise', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'error' }
+  const { clock } = wireDown(on, state)
+  await begin($)
+  await spendStartupTries(clock)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ }))).toBeTruthy()
+  // The router answers at a periodic read, then stops again: the engine's
+  // words, not the note of a redial long over.
+  state.up = true
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ })).toBeFalsy()
+  // The same after a failure of another kind: a new note, the router comes
+  // back failing, then stops.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ }))).toBeTruthy()
+  state.up = true
+  state.fails = 'config illisible'
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /config illisible/ }))).toBeTruthy()
+  state.up = false
+  await clock.advance(120_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /tape \/mcp, puis Reconnect/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a press whose read a newer one overtook redials on nothing: the failure on record is not its own', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The press's read is held; the start's next try, 3 s later, fails as not
+  // connected and is the newest; the press's read is given up at 15 s.
+  state.hangs = 'once'
+  await ui.press({ key: 'refresh' })
+  await clock.advance(3_000)
+  await clock.advance(15_000)
+  await eventually(async () => undefined)
+  expect(redials(calls)).toEqual([])
+  await ui.unmount()
+})
+
+test('a redial writes nothing into a session started meanwhile', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  // A new session, its router down too, and no press in it: its own read
+  // shows the engine's words, and the old redial's waits end on nothing.
+  await begin($)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /no connected MCP tool/ }))).toBeTruthy()
+  for (const waitMs of [2_000, 4_000, 8_000, 16_000, 30_000]) {
+    await clock.advance(waitMs)
+    expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  }
+  expect(await ui.find({ type: 'Text', text: /il ne répond toujours pas/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a session that starts during a redial is left alone by it, and its own ↻ can redial', async ($, on) => {
+  const state: Parameters<typeof wireDown>[1] = { up: false, redial: 'ok' }
+  const { calls, clock } = wireDown(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /Relance demandée à l'app/ }))).toBeTruthy()
+  await begin($)
+  // The new session's press is not held by the redial of the one before.
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(async () => redials(calls).length === 2 || undefined)).toBeTruthy()
+  // The router comes up: the pane fills, and nothing of the old redial is left.
+  state.up = true
+  await clock.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^PRINCIPAL :$/ }))).toBeTruthy()
+  await clock.advance(4_000)
+  expect(await ui.find({ type: 'Text', text: /Relance demandée à l'app/ })).toBeFalsy()
+  expect(redials(calls).length).toBe(2)
   await ui.unmount()
 })
 
@@ -3467,27 +3929,248 @@ test('/vault-setup opens the pane on the console, where a vault is created with 
   await ui.unmount()
 })
 
-test('conventions that cannot be installed yet are kept, with a retry', async ($, on) => {
-  const state = {
-    list: { ...LIST, workspaceBinding: null } as unknown,
-    answers: { plan_vault: { approvedPlanSha256: 'f'.repeat(64) } },
-    refuse: 'install_conventions',
-    refuseText: 'vault not reachable yet',
-  }
-  const calls = wire(on, state)
-  await $.session.start(START)
-  await $.command.run({ command: 'vault-setup', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+// ---- After the creation: the vault's first opening (after v0.129.1) ------------
+// A vault just created is in no Obsidian yet. What these hold: the router is
+// not asked to launch obsidian:// for a folder Obsidian does not list; the
+// console then shows the steps in its plain colours, with no "Créer le vault";
+// it asks the vault's port by itself and installs the conventions when it
+// answers; and it stops asking after its time, the router's words folded.
+const PLAN = { approvedPlanSha256: 'f'.repeat(64) }
+const SETUP = { command: 'vault-setup', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+const MADE = { slug: 'n', path: 'C:\\VAULTS\\N', insecurePort: 27555 }
+
+// The created vault's port: refused until `port.up`, as a closed Obsidian's is.
+function vaultPort(on: On, port: { up: boolean; asked: string[] }) {
+  on('http.fetch', (_, e) => {
+    if (e.url.startsWith('https://raw.githubusercontent.com/')) {
+      return { value: { status: 404, ok: false, headers: {}, text: '' } }
+    }
+    port.asked.push(e.url)
+    if (!port.up) {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:27555')
+    }
+
+    return { value: { status: 200, ok: true, headers: {}, text: '' } }
+  })
+}
+
+async function createN(ui: { input(target: { key: string; text: string; kind: 'change' }): Promise<unknown>; press(target: { key: string }): Promise<unknown> }) {
   await ui.input({ key: 'create-name-field', text: 'N', kind: 'change' })
   await ui.input({ key: 'create-path-field', text: 'C:\\VAULTS\\N', kind: 'change' })
-  await ui.press({ key: 'convention-languages' })
-  await ui.input({ key: 'create-languages-field', text: 'fr, en', kind: 'change' })
+  await ui.press({ key: 'convention-source-type' })
   await ui.press({ key: 'create-submit' })
-  expect(await ui.find({ type: 'Text', text: /^Les conventions n'ont pas pu être installées dans N/ })).toBeTruthy()
+}
+
+const errorTexts = async (ui: { drawn(): Promise<unknown> }) =>
+  nodesOf(await ui.drawn())
+    .filter(n => n.type === 'Text' && n.props?.color === 'error')
+    .map(textOf)
+
+test('a new vault Obsidian does not list is created with no obsidian:// launch asked of the router', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  const launched: (readonly string[])[] = []
+  on('process.run', (_, e) => {
+    launched.push(e.argv)
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  // Obsidian's own list, read: another vault is in it, the new folder is not.
+  obsidianKnows(on, ['C:\\VAULTS\\Other'])
+  vaultPort(on, { up: false, asked: [] })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const sent = calls.find(c => c.tool === 'provision_vault')?.args
+  expect(sent?.open).toBe(false)
+  expect(sent?.probe).toBe(false)
+  // The plan was sealed on the same arguments.
+  expect(calls.find(c => c.tool === 'plan_vault')?.args).toEqual({ name: 'N', path: 'C:\\VAULTS\\N', wikiMode: { mode: 'personal' }, open: false, probe: false, bindToWorkspace: true })
+  // And the console itself hands no obsidian:// address to the system.
+  expect(launched.some(argv => argv.some(arg => arg.startsWith('obsidian:')))).toBe(false)
+  await ui.unmount()
+})
+
+test('a folder Obsidian already lists is still opened by the router at its creation', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } }
+  const calls = wire(on, state)
+  obsidianKnows(on, ['c:/vaults/n/'])
+  vaultPort(on, { up: true, asked: [] })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const sent = calls.find(c => c.tool === 'provision_vault')?.args
+  expect(sent?.open).toBe(true)
+  expect(sent?.probe).toBe(true)
+  await ui.unmount()
+})
+
+test('after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, toasts: [] }
+  const calls = wire(on, state)
+  const port = { up: false, asked: [] as string[] }
+  vaultPort(on, port)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  const installs = () => calls.filter(c => c.tool === 'install_conventions')
+  // Created, and said so; the steps, numbered, the folder whole.
+  expect(await ui.find({ type: 'Text', text: /^Vault créé : N$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^1\. Dans Obsidian, ouvre le sélecteur de coffres, choisis « Ouvrir un dossier comme coffre »/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^C:\\VAULTS\\N$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^2\. Accepte « Faire confiance à l'auteur et activer les plugins »\.$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^3\. Les conventions s'installent ensuite toutes seules/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'created-copy-path' })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'created-open-folder' })).toBeTruthy()
+  // The next step is no failure: nothing is drawn in the error's colour, and
+  // the router's words are nowhere.
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await drawnText(ui)).not.toMatch(/ECONNREFUSED|Retryable|Kind:/)
+  expect(await ui.find({ type: 'Button', key: 'created-details-toggle' })).toBeFalsy()
+  // No second creation offered while this one waits; the manual look is there.
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'create-conventions-retry' }))?.props?.label).toBe('Vérifier maintenant')
+  // The vault does not answer: asked, on the loopback port it was created with, and nothing installed.
+  expect(installs()).toEqual([])
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBeGreaterThanOrEqual(3)
+  expect([...new Set(port.asked)]).toEqual(['http://127.0.0.1:27555/'])
+  expect(installs()).toEqual([])
+  // A press while it is still closed installs nothing, and says so in passing.
+  await ui.press({ key: 'create-conventions-retry' })
+  expect(installs()).toEqual([])
+  expect(state.toasts?.at(-1)).toMatch(/^N ne répond pas encore/)
+  // Opened and trusted in Obsidian: the next look installs, with no press.
+  port.up = true
+  await state.clock!.advance(3_000)
+  await eventually(async () => (installs().length > 0 ? true : undefined))
+  expect(installs().map(c => c.args)).toEqual([{ vault: 'n', ids: ['source-type'] }])
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N est prêt$/ }))).toBeTruthy()
+  // Done: the watch stops, nothing is installed twice.
+  const asked = port.asked.length
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBe(asked)
+  expect(installs().length).toBe(1)
+  // And the form comes back on the person's press.
+  await ui.press({ key: 'create-another' })
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the wait for a created vault ends after its time: said in words, the router\'s own kept folded under "Détails"', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN, provision_vault: MADE }, toasts: [] }
+  const calls = wire(on, state)
+  const port = { up: false, asked: [] as string[] }
+  vaultPort(on, port)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await createN(ui)
+  // Just short of ten minutes: still waiting.
+  for (let i = 0; i < 199; i += 1) {
+    await state.clock!.advance(3_000)
+  }
+  expect(await ui.find({ type: 'Text', text: /^⏳ En attente de l'ouverture de N dans Obsidian/ })).toBeTruthy()
+  await state.clock!.advance(3_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N n'a pas répondu en 10 minutes\./ }))).toBeTruthy()
+  // It stops asking.
+  const asked = port.asked.length
+  await state.clock!.advance(3_000)
+  await state.clock!.advance(3_000)
+  expect(port.asked.length).toBe(asked)
+  expect(calls.some(c => c.tool === 'install_conventions')).toBe(false)
+  // Still no red line and no second creation; the retry is the main action.
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await ui.find({ type: 'Button', key: 'create-submit' })).toBeFalsy()
+  const retry = (await ui.find({ type: 'Button', key: 'create-conventions-retry' }))?.props
+  expect(retry?.label).toBe("Réessayer d'installer les conventions")
+  expect(retry?.variant).toBe('primary')
+  // The vault now answers, and the router refuses the conventions: a real
+  // failure, whose technical words are offered folded, never in the red line.
+  port.up = true
+  state.refuse = 'install_conventions'
+  state.refuseText = 'Error: [n] unreachable at https://127.0.0.1:28007/vault/ (ECONNREFUSED)\nKind: unreachable\nRetryable: true'
+  await ui.press({ key: 'create-conventions-retry' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Les conventions de N n'ont pas pu être installées/ }))).toBeTruthy()
+  expect(await errorTexts(ui)).toEqual([])
+  expect(await drawnText(ui)).not.toMatch(/ECONNREFUSED/)
+  await ui.press({ key: 'created-details-toggle' })
+  expect(await ui.find({ type: 'Text', text: /ECONNREFUSED[\s\S]*Retryable: true/ })).toBeTruthy()
+  expect(await errorTexts(ui)).toEqual([])
+  // Corrected: the same press installs.
   state.refuse = ''
   await ui.press({ key: 'create-conventions-retry' })
-  expect(calls.filter(c => c.tool === 'install_conventions').at(-1)?.args).toEqual({ vault: 'N', ids: ['languages'], languages: ['fr', 'en'] })
-  expect(await ui.find({ type: 'Button', key: 'create-conventions-retry' })).toBeFalsy()
+  expect(calls.filter(c => c.tool === 'install_conventions').at(-1)?.args).toEqual({ vault: 'n', ids: ['source-type'] })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^N est prêt$/ }))).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a creation the form refuses says why beside the field; the languages field holds a real value, never an example', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBinding: null } as unknown, answers: { plan_vault: PLAN } }
+  const calls = wire(on, state)
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const field = async (key: string) => nodesOf(await ui.drawn()).find(n => keyOf(n) === key)
+  const said = async (pattern: RegExp) => nodesOf(await ui.drawn()).filter(n => n.type === 'Text' && pattern.test(textOf(n)))
+  // How many times the words are drawn in the pane, and how many of those
+  // inside the field's own box (a drawn Text keeps no key: found by its words).
+  const where = async (pattern: RegExp, box: string) => {
+    const tree = nodesOf(await ui.drawn())
+    const isSaid = (n: Drawn) => n.type === 'Text' && pattern.test(textOf(n)) && n.props?.color === 'error'
+    const inBox = nodesOf(tree.find(n => keyOf(n) === box)).filter(isSaid).length
+
+    return { all: tree.filter(n => n.type === 'Text' && pattern.test(textOf(n))).length, inBox }
+  }
+  // No name: said under the name field, whose label is marked, and nowhere else.
+  await ui.press({ key: 'create-submit' })
+  expect(await where(/^Donne un nom au vault\.$/, 'create-name')).toEqual({ all: 1, inBox: 1 })
+  expect(await ui.find({ type: 'Text', text: /^⚠ Nom$/ })).toBeTruthy()
+  await ui.input({ key: 'create-name-field', text: 'N', kind: 'change' })
+  expect(await said(/^Donne un nom au vault\.$/)).toEqual([])
+  // Ticking the convention writes the pane's language INTO the field.
+  await ui.press({ key: 'convention-languages' })
+  expect((await field('create-languages-field'))?.props?.value).toBe('fr')
+  expect((await field('create-languages-field'))?.props?.placeholder).toBeUndefined()
+  // Emptied: refused, beside the field.
+  await ui.input({ key: 'create-languages-field', text: '', kind: 'change' })
+  await ui.press({ key: 'create-submit' })
+  expect(await where(/^Langues du vault : des codes ISO/, 'create-languages')).toEqual({ all: 1, inBox: 1 })
+  expect(calls.some(c => c.tool === 'plan_vault')).toBe(false)
+  await ui.input({ key: 'create-languages-field', text: 'fr, en', kind: 'change' })
+  expect(await said(/^Langues du vault : des codes ISO/)).toEqual([])
+  // A value the person typed is not replaced by ticking again.
+  await ui.press({ key: 'convention-languages' })
+  await ui.press({ key: 'convention-languages' })
+  expect((await field('create-languages-field'))?.props?.value).toBe('fr, en')
+  await ui.unmount()
+})
+
+test('the conventions of a new vault are listed one per line: a box, the name, what it is for', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBinding: null } as unknown })
+  await $.session.start(START)
+  await $.command.run(SETUP)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const nodes = nodesOf(await ui.drawn())
+  const list = nodes.find(n => keyOf(n) === 'create-conventions')
+  expect(list?.props?.flexDirection).toBe('column')
+  const rows = childrenOf(list).filter(n => keyOf(n)?.startsWith('convention-row-'))
+  expect(rows.length).toBeGreaterThanOrEqual(8)
+  for (const row of rows) {
+    const id = keyOf(row)!.slice('convention-row-'.length)
+    const inside = nodesOf(row)
+    expect(inside.find(n => keyOf(n) === `convention-${id}`)?.props?.label).toBe(`☐ ${id}`)
+    // Each one says what it is for, in a sentence.
+    expect(textOf(inside.find(n => keyOf(n) === `convention-what-${id}`) as Drawn).length).toBeGreaterThan(20)
+  }
+  await ui.press({ key: 'convention-source-type' })
+  expect((await ui.find({ type: 'Button', key: 'convention-source-type' }))?.props?.label).toBe('☑ source-type')
+  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -3563,8 +4246,8 @@ test("a paused remote vault, which the router no longer lists, still opens from 
   }
   wire(on, { list: paused, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
   on('fs.read', (_, e) => {
-    // By its end, not whole: the engine resolves a path for the host it runs on before this hook
-    // sees it, so a Windows path read on Linux arrives behind the working directory.
+    // By its end, as the other reads here: a Windows path is not absolute on
+    // Linux, and the engine hands it over joined to the mod's folder there.
     if (/cfg[\\/]config\.json$/.test(e.path)) {
       return { value: JSON.stringify({ remoteVaults: [{ name: 'extra', baseUrl: 'http://10.8.0.1:27181', description: 'Conteneur (UI :3002), fichiers : x' }] }) }
     }
@@ -4180,9 +4863,9 @@ test('the menu stays at the top while the pane scrolls: a copy, no frame, over t
     const items = ['nav-vaults', 'nav-add', 'nav-config']
     const at = nodesOf(await top.drawn())
     // The key in view is a bold text in the router's purple, two blanks each side (no pill); the other a plain
-    // label, dim. On the desktop the key is a blank Button over that text (three times its cells of blanks).
+    // label, dim. On the desktop the key is a card holding that text, labelled with the name.
     expect(items.map(key => at.find(n => keyOf(n) === key)?.props?.label)).toEqual([
-      surface === 'terminal' ? '  Vaults en cours  ' : ' '.repeat(57),
+      surface === 'terminal' ? '  Vaults en cours  ' : 'Vaults en cours',
       'Ajouter un vault',
       'Configuration',
     ])
@@ -4194,10 +4877,10 @@ test('the menu stays at the top while the pane scrolls: a copy, no frame, over t
     const inView = at.find(n => keyOf(n) === 'nav-vaults')
     expect(inView?.props?.plain).toBe(true)
     expect(inView?.props?.variant).toBeUndefined()
-    // The purple bold text: inside the key on the terminal, beside it (under the blank key) on the desktop.
+    // The purple bold text: inside the key on both surfaces (in the card's Box on the desktop).
     const inViewText = nodesOf(at.find(n => keyOf(n) === 'navtab-vaults') as never).find(n => n.type === 'Text' && textOf(n) === '  Vaults en cours  ')
     expect(inViewText?.props).toMatchObject({ weight: 'bold', color: '#6040b0' })
-    expect(nodesOf(inView as never).some(n => n.type === 'Text')).toBe(surface === 'terminal')
+    expect(nodesOf(inView as never).some(n => n.type === 'Text' && textOf(n) === '  Vaults en cours  ')).toBe(true)
     expect(at.find(n => keyOf(n) === 'nav-add')?.props).toMatchObject({ plain: true, dimColor: true })
     expect(await top.find({ key: 'sticky-bar' })).toBeFalsy()
     await top.unmount()
@@ -4221,17 +4904,16 @@ test('the menu switches the view: Ajouter un vault opens the two columns, the ge
   wire(on, { list: LIST })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 }, surface: 'desktop' })
-  // The key in view, on the desktop: a blank Button (no pill) laid over a bold purple text, two blanks each
-  // side, in the tab's own box (`navopen-<id>`), where a closed tab is a dim labelled Button.
+  // The key in view, on the desktop: a card (no pill) holding a bold purple text, two blanks each side, in
+  // the tab's own box (`navopen-<id>`), where a closed tab is a dim labelled Button.
   const inView = async (key: string) => {
     const nodes = nodesOf(await ui.drawn())
-    const button = nodes.find(n => keyOf(n) === key)
     const open = nodes.find(n => keyOf(n) === key.replace('nav-', 'navopen-'))
+    const button = nodesOf(open as never).find(n => keyOf(n) === key)
 
     return (
       button?.props?.variant === undefined &&
-      /^ +$/.test(String(button?.props?.label)) &&
-      nodesOf(open as never).some(n => n.type === 'Text' && n.props?.weight === 'bold' && n.props?.color === '#6040b0' && /^ {2}.* {2}$/.test(textOf(n)))
+      nodesOf(button as never).some(n => n.type === 'Text' && n.props?.weight === 'bold' && n.props?.color === '#6040b0' && /^ {2}.* {2}$/.test(textOf(n)))
     )
   }
   await ui.press({ key: 'nav-add' })
@@ -4344,13 +5026,16 @@ test("on the band's line, a secondary reads ▶, name, tier, a bar, then the mar
 test('a pane too narrow for the menu folds it into "☰" and the view in sight; a press unfolds it', async ($, on) => {
   wire(on, { list: LIST })
   await begin($)
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'desktop' })
+  // 34 columns: one under the bar's 35 (French).
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface: 'desktop' })
   // Folded: one key, the three hidden.
   expect((await ui.find({ type: 'Button', key: 'nav-burger' }))?.props?.label).toBe('☰ Vaults en cours')
   expect(await ui.find({ type: 'Button', key: 'nav-add' })).toBeFalsy()
   await ui.press({ key: 'nav-burger' })
-  // Open: the three, one under the other; a pick shows its view and folds the menu.
+  // Open: the three long names, one under the other, in rows of their own (no pill); a pick shows its view and folds the menu.
   expect(await ui.find({ type: 'Button', key: 'nav-add' })).toBeTruthy()
+  expect(childrenOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav-list')).map(keyOf)).toEqual(['navrow-vaults', 'navrow-add', 'navrow-config'])
+  expect(nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav') as never).some(n => n.props?.variant === 'primary')).toBe(false)
   await ui.press({ key: 'nav-add' })
   expect(await ui.find({ key: 'add-transfer' })).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'nav-add' })).toBeFalsy()
@@ -4474,7 +5159,8 @@ test('folded into "☰", the menu keeps the gear and the router mark at the righ
   wire(on, { list: LIST })
   versions(on, '0.107.0', '0.108.0')
   await begin($)
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'desktop' })
+  // 34 columns: folded (one under the bar's 35, French).
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface: 'desktop' })
   await eventually(() => ui.find({ type: 'Text', text: /^v0\.107\.0$/ }))
   const nodes = nodesOf(await ui.drawn())
   const menu = nodes.find(n => keyOf(n) === 'nav')
@@ -4757,6 +5443,206 @@ test('a tile says when its vault was last written through the router and lists i
   await ui.unmount()
 })
 
+// The session runs on another machine than the person's screen (Claude Desktop over SSH, or a Linux with no
+// display): nothing is launched there — xdg-open would look for a browser nobody sees.
+const GO_NOTE = 'http://10.8.0.1:27200/go?v=docs&n=wiki%2Fa.md&s=sig'
+const FAR_LIST = {
+  ...LIST,
+  vaults: [...LIST.vaults.filter(v => v.name !== 'notes'), { name: 'notes', type: 'local', online: true, path: '/srv/vaults/Notes' }],
+  vaultActivity: {
+    docs: { lastWriteAt: '2026-12-02T10:00:00.000Z', recent: [{ path: 'wiki/a.md', at: '2026-12-02T10:00:00.000Z' }] },
+    notes: { lastWriteAt: '2026-12-02T09:00:00.000Z', recent: [{ path: 'x.md', at: '2026-12-02T09:00:00.000Z' }] },
+  },
+}
+function farWire(on: On, env: Record<string, string>, copy: { isCopied: boolean }, launchExit = 3) {
+  const launched: (readonly string[])[] = []
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env, toasts } as Parameters<typeof wire>[1])
+  on('process.run', (_, e) => {
+    launched.push(e.argv)
+
+    const stderr = launchExit === 0 ? '' : '/usr/bin/xdg-open: no method available'
+
+    return { value: { exitCode: launchExit, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.info', () => ({ value: { transcriptPath: '/tmp/far/transcript.jsonl', platform: 'linux' as const, isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: copy.isCopied ? { isCopied: true as const } : { isCopied: false as const, reason: 'no-clipboard' as const } }
+  })
+
+  return { launched, copied, toasts, calls }
+}
+const isLauncher = (argv: readonly string[]) => ['open', 'xdg-open', 'rundll32', 'cmd'].includes(argv[0] ?? '')
+
+test('over SSH, a remote note\'s link goes to the clipboard of the app the person looks at, with a toast — no xdg-open on the server', async ($, on) => {
+  const far = farWire(on, { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22', DISPLAY: ':0' }, { isCopied: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.find(c => c.tool === 'get_view_link')?.args).toEqual({ vault: 'docs', note: 'wiki/a.md' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  expect(await ui.find({ type: 'Text', text: /xdg-open/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('on a Linux with no display, a link the app cannot take is written out whole to copy; a local vault\'s note says Obsidian cannot open from here', async ($, on) => {
+  const far = farWire(on, {}, { isCopied: false })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  const said = await ui.find({ type: 'Text', text: /autre machine que ton écran.*Copie-le dans ton navigateur/ })
+  expect(said).toBeTruthy()
+  expect(textOf(said as never)).toContain(GO_NOTE)
+  await ui.press({ key: 'note-0-notes' })
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Obsidian ne peut pas être ouvert d'ici \(Notes\)/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+const SSH = { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' }
+function browseWire(on: On, browse: { server: string; answer: (tool: string, args: Record<string, unknown>) => unknown }, connect?: string) {
+  const copied: string[] = []
+  const toasts: string[] = []
+  const calls = wire(on, { list: FAR_LIST, answers: { get_view_link: { url: GO_NOTE } }, env: SSH, toasts, browse })
+  const launched = launches(on)
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  on('mcp.connect', (_, e) => ({
+    value: e.server === 'browse' && connect ? { isConnected: true, server: connect } : { isConnected: false, reason: 'unknown', message: 'no such server' },
+  }))
+
+  return { calls, copied, toasts, launched }
+}
+
+test('over SSH with browse, a remote note opens in a new tab of the person\'s Chrome, kept open; nothing copied, nothing launched', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: tool => (tool === 'tabs' ? { tab: 41, url: GO_NOTE } : { ok: true }) })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  const toBrowse = far.calls.filter(c => c.server === 'browse')
+  expect(toBrowse.map(c => [c.tool, c.args])).toEqual([
+    ['tabs', { action: 'new', url: GO_NOTE, keepOpen: true }],
+  ])
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher)).toEqual([])
+  expect(far.toasts).toContain('Ouvert dans Chrome (nouvel onglet en arrière-plan)')
+  await ui.unmount()
+})
+
+test('over SSH, a tab browse refuses to open falls back to the clipboard', async ($, on) => {
+  const far = browseWire(on, { server: 'browse', answer: () => new Error('no browser connected') })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'browse').map(c => c.tool)).toEqual(['tabs'])
+  expect(far.copied).toEqual([GO_NOTE])
+  expect(far.toasts).toContain('Lien copié : colle-le dans ton navigateur')
+  await ui.unmount()
+})
+
+test('over SSH, browse not started in the session is connected first and called under the name it is given', async ($, on) => {
+  const far = browseWire(on, { server: 'plugin:x:browse', answer: tool => (tool === 'tabs' ? { tab: 'n1' } : { ok: true }) }, 'plugin:x:browse')
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.calls.filter(c => c.server === 'plugin:x:browse').map(c => [c.tool, c.args.url])).toEqual([['tabs', GO_NOTE]])
+  expect(far.copied).toEqual([])
+  await ui.unmount()
+})
+
+test('a Linux with a display, and no SSH, still hands the link to xdg-open', async ($, on) => {
+  const far = farWire(on, { DISPLAY: ':0' }, { isCopied: true }, 0)
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  await ui.press({ key: 'note-0-docs' })
+  expect(far.copied).toEqual([])
+  expect(far.launched.filter(isLauncher).at(-1)).toEqual(['open', GO_NOTE])
+  await ui.unmount()
+})
+
+test('over SSH, ✳ with no app browser in the session hands the address over as 🌐 does, instead of an inner-browser error', async ($, on) => {
+  const calls = wire(on, {
+    list: WITH_EXTRA,
+    answers: { list_files: { files: ['Welcome.md'] }, get_view_link: { url: GO } },
+    refuse: 'preview_start',
+    refuseText: 'server not found',
+    env: { SSH_CONNECTION: '10.8.0.10 62461 10.8.0.3 22' },
+  })
+  const launched = launches(on)
+  const copied: string[] = []
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } }
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'ui-extra' })
+  expect(calls.some(c => c.tool === 'preview_start')).toBe(true)
+  expect(copied).toEqual([GO])
+  expect(launched.filter(isLauncher)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /Navigateur interne/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a UI described with a range of ports (UI https://host:3001-3007) opens on its first port', async ($, on) => {
+  const list = {
+    ...WITH_EXTRA,
+    vaults: LIST.vaults.map(v => (v.name === 'extra' ? { ...v, description: 'Conteneur (UI https://10.8.0.1:3001-3007), fichiers : x' } : v)),
+  }
+  wire(on, { list, refuse: 'get_view_link', refuseText: 'Unknown tool: get_view_link', env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  const launched = launches(on)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'web-extra' })
+  expect(launched).toEqual([['rundll32', 'url.dll,FileProtocolHandler', 'https://10.8.0.1:3001/']])
+  await ui.unmount()
+})
+
+test('backup files (.bak, .bak-<date>…) are left out of a tile\'s last files; the date of the last write stays', async ($, on) => {
+  const list = {
+    ...LIST,
+    vaultActivity: {
+      docs: {
+        lastWriteAt: '2026-12-02T10:00:00.000Z',
+        recent: [
+          { path: 'CLAUDE.md.bak-2026-12-02-avant-allegement', at: '2026-12-02T10:00:00.000Z' },
+          { path: 'wiki/a.md', at: '2026-12-02T09:59:00.000Z' },
+          { path: 'notes/old.bak', at: '2026-12-02T09:58:00.000Z' },
+          { path: 'wiki/bakery.md', at: '2026-12-02T09:57:00.000Z' },
+          { path: 'backup.bak.d/keep.md', at: '2026-12-02T09:56:00.000Z' },
+        ],
+      },
+    },
+  }
+  wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await openClosed(ui)
+  const column = nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'stamp-docs') as never)
+  const labels = column.filter(n => n.type === 'Button' && /^note-/.test(keyOf(n) ?? '')).map(n => n.props?.label)
+  expect(labels).toEqual(['wiki/a.md', 'wiki/bakery.md', 'backup.bak.d/keep.md'])
+  expect(column.some(n => n.type === 'Text' && /^\d{2}\/\d{2}\/2026 {2}\d{2}:\d{2}$/.test(textOf(n)))).toBe(true)
+  await ui.unmount()
+})
+
 test('a path wider than the tile\'s inside is cut to it between graphemes, "…" closing it; one that just fits is whole; a cut one opens the whole path', async ($, on) => {
   // The tile's inside is 65 cells: a path of 78.
   const long = `wiki/${'a'.repeat(70)}.md`
@@ -4891,8 +5777,8 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
       expect(frame?.props?.backgroundColor).toBeUndefined()
       const parts = (frame.children ?? []).filter((c): c is Drawn => !!c && typeof c === 'object')
       // The key in sight: no pill, a bold text in the router's purple as wide as the tab; the others dim labels.
-      // On the desktop, which draws a Button's label in its own colour, the open key is a Box: the purple text,
-      // then a blank Button (three times the text's cells) in an absolute Box clipped to the text — the click's.
+      // On the desktop, which draws a Button's label in its own colour, the open key is a Box holding a card:
+      // a Button holding a Box holding the purple text.
       expect(parts.map(c => c.type)).toEqual([isOpen && surface === 'desktop' ? 'Box' : 'Button', 'Text'])
       const key = parts[0] as Drawn
       if (isOpen) {
@@ -4905,11 +5791,13 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
         expect(button?.props?.plain).toBe(true)
         if (surface === 'desktop') {
           expect(keyOf(key)).toBe(`${prefix}navopen-${id}`)
-          expect(childrenOf(key).map(c => c.type)).toEqual(['Text', 'Box'])
-          expect(childrenOf(key)[1]?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' })
-          // Non-breaking blanks, as iconKey's: the desktop collapses plain spaces to nothing.
-          expect(button?.props?.label).toBe(' '.repeat(([...labels[id]].length + 4) * 3))
-          expect(nodesOf(button as never).some(n => n.type === 'Text')).toBe(false)
+          // A card: the one Button holds a Box holding the purple text, its label the name; nothing laid
+          // over the text (a blank Button clipped to it showed the desktop's ellipsis as a ".").
+          expect(childrenOf(key).map(c => c.type)).toEqual(['Button'])
+          expect(button?.props?.label).toBe(labels[id])
+          expect(childrenOf(button).map(c => c.type)).toEqual(['Box'])
+          expect(textOf(nodesOf(button as never).find(n => n.type === "Text")!)).toBe(`  ${labels[id]}  `)
+          expect(nodesOf(key as never).some(n => n.props?.position === 'absolute')).toBe(false)
         } else {
           expect(keyOf(key)).toBe(`${prefix}nav-${id}`)
         }
@@ -4977,14 +5865,28 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
   await down.press({ key: 'sticky-nav-vaults' })
   shelf(tabOf(await down.drawn(), 'sticky-bar'), 'sticky-', 'vaults', 'desktop')
   await down.unmount()
-  // Folded into "☰", no tab: the keys as before, the rule a row of "─" in the flow.
-  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'desktop' })
+  // Folded into "☰" (34 columns, French), no tab: the keys as before, the rule a row of "─" in the flow.
+  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface: 'desktop' })
   const folded = await narrow.drawn()
   expect(nodesOf(folded).some(n => (keyOf(n) ?? '').startsWith('navtab-'))).toBe(false)
   expect(tabOf(folded, 'nav-rule')).toBeFalsy()
   expect(tabOf(folded, 'nav-burger')).toBeTruthy()
   expect(nodesOf(tabOf(folded, 'nav') as never).some(n => n.type === 'Text' && /^─+$/.test(textOf(n)))).toBe(true)
   await narrow.unmount()
+  // Folded AND scrolled: the pinned copy is the folded menu too — "☰" and the view in sight, no tab;
+  // its list unfolds inside the copy, and its keys switch the view.
+  const foldedDown = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+  const pinned = tabOf(await foldedDown.drawn(), 'sticky-bar')
+  expect(pinned).toBeTruthy()
+  expect(nodesOf(pinned as never).some(n => (keyOf(n) ?? '').startsWith('sticky-navtab-'))).toBe(false)
+  expect(tabOf(pinned, 'sticky-nav-burger')?.props?.label).toBe('☰ Vaults en cours')
+  expect(tabOf(pinned, 'sticky-nav-list')).toBeFalsy()
+  await foldedDown.press({ key: 'sticky-nav-burger' })
+  const unfolded = tabOf(await foldedDown.drawn(), 'sticky-bar')
+  expect(nodesOf(unfolded as never).map(n => keyOf(n) ?? '').filter(k => /^sticky-navrow-/.test(k))).toEqual(['sticky-navrow-vaults', 'sticky-navrow-add', 'sticky-navrow-config'])
+  await foldedDown.press({ key: 'sticky-nav-config' })
+  expect(tabOf(tabOf(await foldedDown.drawn(), 'sticky-bar'), 'sticky-nav-burger')?.props?.label).toBe('☰ Configuration')
+  await foldedDown.unmount()
 })
 
 test('the menu keeps its shape when the router answers: the third key\'s room is counted from the first drawing; the version and the badge go to the footer', async ($, on) => {
@@ -5003,28 +5905,424 @@ test('the menu keeps its shape when the router answers: the third key\'s room is
       inMenu: nodesOf(menu as never).some(n => keyOf(n) === 'update-badge' || keyOf(n) === 'github' || (n.type === 'Text' && /^v\d/.test(textOf(n)))),
     }
   }
-  // Before the router is read: no "+ Ajouter un vault" — a 65-column terminal pane would hold
-  // the two tabs drawn, yet it folds, as it will once the third is there (70 cells, as the
-  // terminal counts them: three tabs and the gear, with their gaps).
-  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 65 }, surface: 'terminal' })
-  const wide = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  // Before the router is read: no "+ Ajouter un vault" — a 69-column terminal pane would hold
+  // the two long tabs drawn, yet it takes the compact form, as it will once the third is there
+  // (70 cells, as the terminal counts them: three tabs and the gear, with their gaps); a
+  // 34-column one would hold the two short keys of the bar, yet it folds (the bar needs 35).
+  // (One pane per surface at a time: the terminal's compact one, then the desktop's folded and wide ones.)
+  const compact = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 69 }, surface: 'terminal' })
+  expect(shape(await compact.drawn())).toEqual({ burger: false, tabs: ['navtab-vaults', 'navtab-config'], badge: false, version: false, inMenu: false })
+  expect(menuFormOf(await compact.drawn())).toBe('compact')
+  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface: 'desktop' })
   expect(shape(await narrow.drawn())).toEqual({ burger: true, tabs: [], badge: false, version: false, inMenu: false })
+  await narrow.unmount()
+  const wide = await $.ui.mount({ ...WIDE, surface: 'desktop' })
   expect(shape(await wide.drawn())).toEqual({ burger: false, tabs: ['navtab-vaults', 'navtab-config'], badge: false, version: false, inMenu: false })
   // Read: the same panes, drawn again with the third key, keep their shape; the version and the badge are in the footer.
   await begin($)
   await eventually(() => wide.find({ type: 'Button', key: 'update-badge' }))
-  expect(shape(await narrow.drawn())).toEqual({ burger: true, tabs: [], badge: true, version: true, inMenu: false })
+  expect(shape(await compact.drawn())).toEqual({ burger: false, tabs: ['navtab-vaults', 'navtab-add', 'navtab-config'], badge: true, version: true, inMenu: false })
+  expect(menuFormOf(await compact.drawn())).toBe('compact')
   expect(shape(await wide.drawn())).toEqual({ burger: false, tabs: ['navtab-vaults', 'navtab-add', 'navtab-config'], badge: true, version: true, inMenu: false })
-  await narrow.press({ key: 'nav-burger' })
-  expect(await narrow.find({ type: 'Button', key: 'nav-add' })).toBeTruthy()
-  await narrow.unmount()
+  await compact.unmount()
   await wide.unmount()
-  // The thresholds themselves, French, with three tabs: the terminal folds at 69 and spreads at
-  // 70; the desktop (its mark six cells, three rows tall; its gear three) at 76 and 77.
+  const folded = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface: 'desktop' })
+  expect(shape(await folded.drawn())).toEqual({ burger: true, tabs: [], badge: true, version: true, inMenu: false })
+  await folded.press({ key: 'nav-burger' })
+  expect(await folded.find({ type: 'Button', key: 'nav-add' })).toBeTruthy()
+  await folded.unmount()
+  // The wide form's thresholds themselves, French, with three tabs: the terminal leaves it at 69
+  // and spreads at 70; the desktop (its mark six cells, three rows tall; its gear three) at 76 and 77.
+  // Every boundary of the four forms, both languages, is the next test's.
   for (const [surface, columns, isFolded] of [['terminal', 69, true], ['terminal', 70, false], ['desktop', 76, true], ['desktop', 77, false]] as const) {
     const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface })
-    expect(shape(await pane.drawn()).burger).toBe(isFolded)
+    expect(menuFormOf(await pane.drawn())).toBe(isFolded ? 'compact' : 'wide')
     await pane.unmount()
+  }
+})
+
+// The form the menu takes, read off its drawing: "☰" (folded); the bar's row
+// (bar); framed tabs with the gear up on the workspace's line (compact) or at
+// the tabs' right (wide).
+function menuFormOf(tree: unknown, prefix = ''): 'wide' | 'compact' | 'bar' | 'folded' | 'none' {
+  const menu = nodesOf(nodesOf(tree).find(n => keyOf(n) === `${prefix}nav`) as never)
+  const has = (key: string) => menu.some(n => keyOf(n) === key)
+  if (has(`${prefix}nav-burger`)) {
+    return 'folded'
+  }
+  if (has(`${prefix}nav-bar`)) {
+    return 'bar'
+  }
+  const gearUp = nodesOf(menu.find(n => keyOf(n) === `${prefix}nav-workspace`) as never).some(n => keyOf(n) === `${prefix}nav-end`)
+  const tabs = menu.some(n => (keyOf(n) ?? '').startsWith(`${prefix}navtab-`))
+
+  return tabs ? (gearUp ? 'compact' : 'wide') : 'none'
+}
+
+// The two languages' menu names, the English ones as locales/en.json has them. The mod's test
+// runtime cannot load a .json file, so they are written here — and tests/mod-locales.test.mjs
+// holds every entry of this object to locales/en.json, so an edit there turns that suite red
+// until this copy follows (it also holds the French file to the compiled one).
+const MENU_EN = {
+  'nav.vaults': 'Current vaults',
+  'nav.add': 'Add a vault',
+  'nav.config': 'Configuration',
+  'nav.admin': 'Administration',
+  'nav.workspace': 'Workspace:',
+  'nav.vaultsShort': 'Vaults',
+  'nav.addShort': 'Add',
+  'nav.configShort': 'Settings',
+}
+// Each form's first width, as the terminal counts cells: wide = the long names in "[ ]" (4) and a
+// frame (2), gaps of 2, the gear (2) — the desktop adds its mark (6) and a cell to the gear; compact =
+// the short names in "[ ]" and a frame, gaps of 1 (S + 20); bar = the short names and four blanks,
+// gaps of 1 (S + 14). Below the bar's, folded. The desktop draws no bar: in the bar's widths it draws
+// the compact form tight (one blank each side of a label, a tab then as wide as a bar key).
+const MENU_THRESHOLDS = {
+  fr: { wide: { terminal: 70, desktop: 77 }, compact: 41, bar: 35 },
+  en: { wide: { terminal: 64, desktop: 71 }, compact: 37, bar: 31 },
+} as const
+
+for (const lang of ['fr', 'en'] as const) {
+  test(`the menu's four forms are chosen by width alone (${lang}): each boundary, at its first width and one under, on the terminal and the desktop, the same before and after the router answers`, async ($, on) => {
+    const state: { list: unknown; held?: Promise<void>; env?: Record<string, string> } = { list: LIST, env: lang === 'en' ? { OBSIDIAN_ROUTER_LANG: 'en' } : {} }
+    let release: () => void = () => {}
+    state.held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    wire(on, state)
+    if (lang === 'en') {
+      on('fs.read', (_, e) => {
+        if (/locales[\\/]en\.json$/.test(e.path)) {
+          return { value: JSON.stringify(MENU_EN) }
+        }
+        throw new Error(`no such file: ${e.path}`)
+      })
+      on('fs.list', () => ({
+        value: [
+          { name: 'en.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+          { name: 'fr.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+        ],
+      }))
+    }
+    const th = MENU_THRESHOLDS[lang]
+    const cases: { surface: 'terminal' | 'desktop'; columns: number; form: 'wide' | 'compact' | 'bar' | 'folded'; pad?: number }[] = []
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const narrow = surface === 'terminal' ? { form: 'bar' as const, pad: 2 } : { form: 'compact' as const, pad: 1 }
+      cases.push(
+        { surface, columns: th.wide[surface], form: 'wide' },
+        { surface, columns: th.wide[surface] - 1, form: 'compact', pad: 2 },
+        { surface, columns: th.compact, form: 'compact', pad: 2 },
+        { surface, columns: th.compact - 1, ...narrow },
+        { surface, columns: th.bar, ...narrow },
+        { surface, columns: th.bar - 1, form: 'folded' },
+      )
+    }
+    // The language is read at the start; the router's list is held, so the panes are drawn without it.
+    // One pane per surface at a time: each width mounted, read and unmounted in turn.
+    await $.session.start(START)
+    const shortVaults = lang === 'fr' ? 'Vaults' : MENU_EN['nav.vaultsShort']
+    const longVaults = lang === 'fr' ? 'Vaults en cours' : MENU_EN['nav.vaults']
+    const read = async (isRead: boolean) => {
+      const out: string[] = []
+      for (const c of cases) {
+        const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: c.columns }, surface: c.surface })
+        out.push(menuFormOf(await pane.drawn()))
+        // The labels are the language's: the short ones in the compact forms, the long one on "☰";
+        // the third key there once the router is read, not before.
+        if (c.pad) {
+          expect(await pane.find({ type: 'Text', text: new RegExp(`^ {${c.pad}}${shortVaults} {${c.pad}}$`) })).toBeTruthy()
+          expect(!!(await pane.find({ type: 'Button', key: 'nav-add' }))).toBe(isRead)
+        }
+        if (c.form === 'folded') {
+          expect((await pane.find({ type: 'Button', key: 'nav-burger' }))?.props?.label).toBe(`☰ ${longVaults}`)
+        }
+        await pane.unmount()
+      }
+      return out
+    }
+    expect(await read(false)).toEqual(cases.map(c => c.form))
+    // Panes kept across the answer, at the bar's first width: drawn again with "Ajouter"/"Add", each keeps its form.
+    const kept = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: th.bar }, surface: 'terminal' })
+    const keptDesktop = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: th.bar }, surface: 'desktop' })
+    expect(menuFormOf(await kept.drawn())).toBe('bar')
+    expect(menuFormOf(await keptDesktop.drawn())).toBe('compact')
+    release()
+    await $.command.run({ command: 'vaults', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+    expect(await eventually(() => kept.find({ type: 'Button', key: 'nav-add' }))).toBeTruthy()
+    expect(await eventually(() => keptDesktop.find({ type: 'Button', key: 'nav-add' }))).toBeTruthy()
+    expect(menuFormOf(await kept.drawn())).toBe('bar')
+    expect(menuFormOf(await keptDesktop.drawn())).toBe('compact')
+    await kept.unmount()
+    await keptDesktop.unmount()
+    // Read: every width keeps its form.
+    expect(await read(true)).toEqual(cases.map(c => c.form))
+  })
+}
+
+// The menu's key in sight: the texts drawn bold in the router's purple (one, or none in the console).
+const inSightOf = (menu: unknown) =>
+  nodesOf(menu)
+    .filter(n => n.type === 'Text' && n.props?.color === '#6040b0' && n.props?.weight === 'bold')
+    .map(textOf)
+
+test('the compact menu: the short names in framed tabs, gaps of one, the gear up at the right end of the workspace\'s line, no mark; its keys switch the view, the pinned copy\'s too', async ($, on) => {
+  wire(on, { list: LIST })
+  await begin($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 41 }, surface })
+    const tree = await ui.drawn()
+    expect(menuFormOf(tree)).toBe('compact')
+    const nodes = nodesOf(tree)
+    const menu = nodes.find(n => keyOf(n) === 'nav')
+    // The three tabs, framed and cut as the wide ones, with the short names; a gap of one between them.
+    expect(nodes.find(n => keyOf(n) === 'nav-tabs')?.props?.gap).toBe(1)
+    expect(childrenOf(nodes.find(n => keyOf(n) === 'nav-tabs')).map(keyOf)).toEqual(['navtab-vaults', 'navtab-add', 'navtab-config'])
+    for (const id of ['vaults', 'add', 'config']) {
+      const tab = nodes.find(n => keyOf(n) === `navtab-${id}`)
+      expect(tab?.props).toMatchObject({ height: 2, overflow: 'hidden', flexShrink: 0 })
+      expect(childrenOf(tab)[0]?.props).toMatchObject({ borderStyle: 'round', borderColor: 'inactive' })
+    }
+    expect(nodes.find(n => keyOf(n) === 'nav-add')?.props).toMatchObject({ label: 'Ajouter', plain: true, dimColor: true })
+    expect(nodes.find(n => keyOf(n) === 'nav-config')?.props).toMatchObject({ label: 'Réglages', plain: true, dimColor: true })
+    expect(inSightOf(menu)).toEqual(['  Vaults  '])
+    // The workspace's line: its name shrinks and is cut at its end; the gear at its right end, never shrunk.
+    const workspace = nodes.find(n => keyOf(n) === 'nav-workspace')
+    expect(workspace?.props).toMatchObject({ flexDirection: 'row', justifyContent: 'space-between', height: 1 })
+    const parts = childrenOf(workspace)
+    expect(parts.map(keyOf).at(-1)).toBe('nav-end')
+    expect(parts.at(-1)?.props?.flexShrink).toBe(0)
+    expect(parts[0]?.props?.flexShrink).toBe(1)
+    expect(nodesOf(parts[0] as never).some(n => n.type === 'Text' && n.props?.wrap === 'truncate-end')).toBe(true)
+    expect(nodesOf(parts.at(-1) as never).some(n => keyOf(n) === 'nav-admin')).toBe(true)
+    // No mark, no wide end group; the rule on the tabs' last row, as the wide menu's.
+    expect(nodes.some(n => keyOf(n) === 'nav-brand')).toBe(false)
+    expect(nodesOf(menu as never).some(n => n.type === 'Svg' && n.props?.alt === 'obsidian-mcp-router')).toBe(false)
+    expect(nodes.find(n => keyOf(n) === 'nav-rule')?.props).toMatchObject({ position: 'absolute', top: 3 })
+    // Every key of the tree is its own.
+    const keys = nodes.map(n => keyOf(n)).filter((k): k is string => !!k)
+    expect(keys.length).toBe(new Set(keys).size)
+    // The keys switch the view; the purple follows it; the gear opens the console (no tab marked) and back.
+    await ui.press({ key: 'nav-add' })
+    expect(await ui.find({ key: 'add-transfer' })).toBeTruthy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual(['  Ajouter  '])
+    await ui.press({ key: 'nav-config' })
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual(['  Réglages  '])
+    await ui.press({ key: 'nav-admin' })
+    expect(await ui.find({ key: 'admin-general' })).toBeTruthy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual([])
+    expect(menuFormOf(await ui.drawn())).toBe('compact')
+    await ui.press({ key: 'nav-admin' })
+    expect(await ui.find({ key: 'admin-general' })).toBeFalsy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual(['  Vaults  '])
+    await ui.unmount()
+  }
+  // The pinned copy: the same form under `sticky-`, its keys switching the view.
+  const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 41, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+  const bar = nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar')
+  expect(menuFormOf(bar, 'sticky-')).toBe('compact')
+  await down.press({ key: 'sticky-nav-add' })
+  expect(await down.find({ key: 'add-transfer' })).toBeTruthy()
+  await down.press({ key: 'sticky-nav-admin' })
+  expect(await down.find({ key: 'admin-general' })).toBeTruthy()
+  await down.press({ key: 'sticky-nav-vaults' })
+  expect(await down.find({ key: 'admin-general' })).toBeFalsy()
+  await down.unmount()
+})
+
+for (const lang of ['fr', 'en'] as const) {
+  test(`the desktop draws no bar (${lang}): in the bar's widths, the compact form tight — framed tabs, one blank each side of every label, the open key a card holding the purple text; its keys switch the view; the pinned copy the same`, async ($, on) => {
+    wire(on, { list: LIST, env: lang === 'en' ? { OBSIDIAN_ROUTER_LANG: 'en' } : {} })
+    if (lang === 'en') {
+      on('fs.read', (_, e) => {
+        if (/locales[\\/]en\.json$/.test(e.path)) {
+          return { value: JSON.stringify(MENU_EN) }
+        }
+        throw new Error(`no such file: ${e.path}`)
+      })
+      on('fs.list', () => ({
+        value: [
+          { name: 'en.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+          { name: 'fr.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+        ],
+      }))
+    }
+    await begin($)
+    const th = MENU_THRESHOLDS[lang]
+    const labels = lang === 'fr'
+      ? { vaults: 'Vaults', add: 'Ajouter', config: 'Réglages' }
+      : { vaults: MENU_EN['nav.vaultsShort'], add: MENU_EN['nav.addShort'], config: MENU_EN['nav.configShort'] }
+    const ids = ['vaults', 'add', 'config'] as const
+    const sight = (id: (typeof ids)[number]) => [` ${labels[id]} `]
+    // Every tab framed and cut as the wide ones; inside the frame, the label and one blank each side:
+    // the blank row under the key as wide as that. Checked in the flow's menu and in the pinned copy.
+    const framesOf = (nodes: ReturnType<typeof nodesOf>, prefix: string) => {
+      expect(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)?.props?.gap).toBe(1)
+      expect(childrenOf(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)).map(keyOf)).toEqual(ids.map(id => `${prefix}navtab-${id}`))
+      for (const id of ids) {
+        const tab = nodes.find(n => keyOf(n) === `${prefix}navtab-${id}`)
+        expect(tab?.props).toMatchObject({ height: 2, overflow: 'hidden', flexShrink: 0 })
+        const frame = childrenOf(tab)[0]
+        expect(frame?.props).toMatchObject({ borderStyle: 'round', borderColor: 'inactive' })
+        expect(textOf(childrenOf(frame).at(-1)!)).toBe(' '.repeat(labels[id].length + 2))
+      }
+    }
+    // The open key: one Button holding the purple text in a Box (a card), its label the name; no blank
+    // Button laid over the text, nothing absolute in the key.
+    const cardOf = (nodes: ReturnType<typeof nodesOf>, prefix: string, id: (typeof ids)[number]) => {
+      const open = nodes.find(n => keyOf(n) === `${prefix}navopen-${id}`)
+      const key = nodesOf(open as never).filter(n => n.type === 'Button')
+      expect(key.map(keyOf)).toEqual([`${prefix}nav-${id}`])
+      expect(key[0]?.props).toMatchObject({ label: labels[id], plain: true })
+      expect(nodesOf(key[0] as never).some(n => n.type === 'Box')).toBe(true)
+      expect(inSightOf(key[0])).toEqual(sight(id))
+      expect(nodesOf(open as never).some(n => n.props?.position === 'absolute')).toBe(false)
+    }
+    // The bar's whole range: its first width under the compact form's, and its own first width.
+    for (const columns of [th.compact - 1, th.bar]) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'desktop' })
+      let nodes = nodesOf(await ui.drawn())
+      expect(menuFormOf(await ui.drawn())).toBe('compact')
+      expect(nodes.some(n => keyOf(n) === 'nav-bar')).toBe(false)
+      framesOf(nodes, '')
+      expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight('vaults'))
+      cardOf(nodes, '', 'vaults')
+      // The keys switch the view; the purple and the card follow it, the frames stay as they were.
+      for (const id of ['add', 'config', 'vaults'] as const) {
+        await ui.press({ key: `nav-${id}` })
+        nodes = nodesOf(await ui.drawn())
+        expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight(id))
+        cardOf(nodes, '', id)
+        framesOf(nodes, '')
+      }
+      await ui.unmount()
+      // The pinned copy at the same width: the same tight form under `sticky-`, every frame and card
+      // as the flow's, its keys switching the view.
+      const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+      let pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(menuFormOf(pinned[0], 'sticky-')).toBe('compact')
+      framesOf(pinned, 'sticky-')
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('vaults'))
+      cardOf(pinned, 'sticky-', 'vaults')
+      await down.press({ key: 'sticky-nav-config' })
+      pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('config'))
+      cardOf(pinned, 'sticky-', 'config')
+      framesOf(pinned, 'sticky-')
+      await down.press({ key: 'sticky-nav-vaults' })
+      await down.unmount()
+    }
+  })
+}
+
+test('the bar (the terminal): the short names with no frame, the one in sight in bold purple on no ground, a rule under them in the flow, the gear on the workspace\'s line; its keys switch the view, the pinned copy\'s too', async ($, on) => {
+  wire(on, { list: LIST })
+  await begin($)
+  for (const surface of ['terminal'] as const) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface })
+    const tree = await ui.drawn()
+    expect(menuFormOf(tree)).toBe('bar')
+    const nodes = nodesOf(tree)
+    const menu = nodes.find(n => keyOf(n) === 'nav')
+    const row = nodes.find(n => keyOf(n) === 'nav-bar')
+    expect(row?.props).toMatchObject({ flexDirection: 'row', gap: 1 })
+    expect(childrenOf(row).map(keyOf)).toEqual(['navbar-vaults', 'navbar-add', 'navbar-config'])
+    // No frame anywhere in the menu, no tab, no pill, no ground.
+    expect(nodesOf(menu as never).some(n => n.props?.borderStyle)).toBe(false)
+    expect(nodesOf(menu as never).some(n => (keyOf(n) ?? '').startsWith('navtab-'))).toBe(false)
+    expect(nodesOf(menu as never).some(n => n.props?.variant === 'primary' || n.props?.backgroundColor)).toBe(false)
+    // The one in sight: the purple bold text, two blanks each side; the others plain dim keys, two cells of padding each side.
+    expect(inSightOf(menu)).toEqual(['  Vaults  '])
+    expect(nodes.find(n => keyOf(n) === 'nav-vaults')?.props?.plain).toBe(true)
+    expect(nodes.find(n => keyOf(n) === 'nav-add')?.props).toMatchObject({ label: 'Ajouter', plain: true, dimColor: true })
+    expect(nodes.find(n => keyOf(n) === 'navbar-add')?.props?.paddingX).toBe(2)
+    // The rule: a line of "─" in the flow, under the row; no absolute rule.
+    expect(nodes.some(n => keyOf(n) === 'nav-rule')).toBe(false)
+    const parts = childrenOf(menu)
+    expect(parts.map(p => keyOf(p) ?? p.type)).toEqual(['nav-workspace', 'nav-bar', 'Text'])
+    expect(/^─+$/.test(textOf(parts[2]!))).toBe(true)
+    // The gear on the workspace's line, at its right end; no mark.
+    expect(childrenOf(nodes.find(n => keyOf(n) === 'nav-workspace')).map(keyOf).at(-1)).toBe('nav-end')
+    expect(nodes.some(n => keyOf(n) === 'nav-brand')).toBe(false)
+    // The keys switch the view, the purple follows it; the console marks none.
+    await ui.press({ key: 'nav-add' })
+    expect(await ui.find({ key: 'add-transfer' })).toBeTruthy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual(['  Ajouter  '])
+    await ui.press({ key: 'nav-admin' })
+    expect(await ui.find({ key: 'admin-general' })).toBeTruthy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual([])
+    await ui.press({ key: 'nav-vaults' })
+    expect(await ui.find({ key: 'admin-general' })).toBeFalsy()
+    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual(['  Vaults  '])
+    await ui.unmount()
+  }
+  const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40, scroll: { offset: 7, bodyRows: 20 } }, surface: 'terminal' })
+  const bar = nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar')
+  expect(menuFormOf(bar, 'sticky-')).toBe('bar')
+  await down.press({ key: 'sticky-nav-config' })
+  expect(inSightOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-nav'))).toEqual(['  Réglages  '])
+  await down.press({ key: 'sticky-nav-vaults' })
+  await down.unmount()
+})
+
+test('folded, the unfolded list holds the three long names in one column, a two-cell lead each: "> " and bold purple for the view in sight, blanks and a plain key for the others — no pill; in the console, "☰ Administration" and no row marked', async ($, on) => {
+  wire(on, { list: LIST })
+  await begin($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34 }, surface })
+    expect(menuFormOf(await ui.drawn())).toBe('folded')
+    const list = async () => {
+      const nodes = nodesOf(await ui.drawn())
+      const at = nodes.find(n => keyOf(n) === 'nav-list')
+      return { nodes, at, rows: childrenOf(at) }
+    }
+    const marked = async () => {
+      const { rows } = await list()
+      return rows.filter(row => nodesOf(row as never).some(n => n.type === 'Text' && n.props?.color === '#6040b0' && n.props?.weight === 'bold')).map(keyOf)
+    }
+    await ui.press({ key: 'nav-burger' })
+    let { at, rows, nodes } = await list()
+    expect(rows.map(keyOf)).toEqual(['navrow-vaults', 'navrow-add', 'navrow-config'])
+    expect(nodesOf(at as never).some(n => n.props?.variant === 'primary' || n.props?.borderStyle || n.props?.backgroundColor)).toBe(false)
+    // The view in sight: "> " and its long name, bold purple, on its own row; the others a two-cell padding and a plain key.
+    expect(await marked()).toEqual(['navrow-vaults'])
+    expect(textOf(nodesOf(rows[0] as never).find(n => n.type === 'Text' && n.props?.color === '#6040b0')!)).toBe('> Vaults en cours')
+    for (const [row, label] of [[rows[1], 'Ajouter un vault'], [rows[2], 'Configuration']] as const) {
+      expect(row?.props?.paddingLeft).toBe(2)
+      const key = nodesOf(row as never).find(n => n.type === 'Button')
+      expect(key?.props).toMatchObject({ label, plain: true })
+      expect(key?.props?.variant).toBeUndefined()
+    }
+    expect(nodes.find(n => keyOf(n) === 'nav-vaults')?.props?.variant).toBeUndefined()
+    // A pick shows its view and folds the list; unfolded again, the marker sits on the new view's row.
+    await ui.press({ key: 'nav-config' })
+    expect((await ui.find({ type: 'Button', key: 'nav-burger' }))?.props?.label).toBe('☰ Configuration')
+    expect(await ui.find({ key: 'nav-list' })).toBeFalsy()
+    await ui.press({ key: 'nav-burger' })
+    expect(await marked()).toEqual(['navrow-config'])
+    await ui.press({ key: 'nav-add' })
+    expect(await ui.find({ key: 'add-transfer' })).toBeTruthy()
+    await ui.press({ key: 'nav-burger' })
+    expect(await marked()).toEqual(['navrow-add'])
+    // The console: "☰ Administration", the gear held down, no row marked.
+    await ui.press({ key: 'nav-admin' })
+    expect((await ui.find({ type: 'Button', key: 'nav-burger' }))?.props?.label).toBe('☰ Administration')
+    if (surface === 'desktop') {
+      expect(await gearHeld(ui)).toBe(true)
+    } else {
+      expect(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav-admin')?.props?.dimColor).toBe(false)
+    }
+    if (!(await ui.find({ key: 'nav-list' }))) {
+      await ui.press({ key: 'nav-burger' })
+    }
+    ;({ rows } = await list())
+    expect(rows.map(keyOf)).toEqual(['navrow-vaults', 'navrow-add', 'navrow-config'])
+    expect(await marked()).toEqual([])
+    expect(rows.every(row => row.props?.paddingLeft === 2)).toBe(true)
+    await ui.press({ key: 'nav-vaults' })
+    expect(await ui.find({ key: 'admin-general' })).toBeFalsy()
+    expect((await ui.find({ type: 'Button', key: 'nav-burger' }))?.props?.label).toBe('☰ Vaults en cours')
+    await ui.unmount()
   }
 })
 
@@ -5248,16 +6546,583 @@ test('the Configuration tab sets the enrichment mode, the primary rights, the lo
   expect(calls.find(c => c.tool === 'unlock_vaults')?.args).toEqual({ persist: true })
   // The conventions: read with audit_vault_conventions, a read-only tool (auto mode refused the
   // dry run of install_conventions, a write tool, Roland on v0.119.1) — no dry run is sent;
-  // the retired one left out; "languages" is told, not installed from here; a missing one
-  // installs, and the list is read again.
+  // the retired one left out; "languages", absent, is told and has no box to press; a
+  // missing one is ticked, saved, and the list is read again.
   expect(calls.find(c => c.tool === 'audit_vault_conventions')?.args).toEqual({ vault: 'main' })
   expect(calls.some(c => c.tool === 'install_conventions' && c.args.dryRun)).toBe(false)
-  expect(await ui.find({ key: 'conv-bilingual' })).toBeFalsy()
-  expect(await ui.find({ type: 'Button', key: 'conv-install-languages' })).toBeFalsy()
-  expect(await ui.find({ type: 'Button', key: 'conv-install-source-type' })).toBeFalsy()
-  await ui.press({ key: 'conv-install-heading-hierarchy' })
+  expect(await ui.find({ key: 'conv-row-bilingual' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☑ source-type')
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(calls.some(c => c.tool === 'install_conventions')).toBe(false)
+  await ui.press({ key: 'conv-save' })
   expect(calls.find(c => c.tool === 'install_conventions')?.args).toEqual({ vault: 'main', ids: ['heading-hierarchy'] })
-  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-install-heading-hierarchy' })))
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect((await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label).toBe('☑ heading-hierarchy')
+  await ui.unmount()
+})
+
+// The Configuration tab's conventions, on a vault that holds two of five: what
+// the router's audit answers, and an install_conventions that records what it
+// is asked (ids installed, `remove` removed) the way the router answers it.
+function conventionsVault(on: On, held: string[], more: Partial<Parameters<typeof wire>[1]> = {}) {
+  const installed = new Set(held)
+  const state: Parameters<typeof wire>[1] = {
+    list: LIST,
+    answers: {
+      audit_vault_conventions: () => ({
+        library: ['claim-citations', 'heading-hierarchy', 'languages', 'log-discipline', 'source-type'],
+        conventionsFile: 'CLAUDE.md',
+        candidates: [{ path: 'CLAUDE.md', conventions: [...installed] }],
+        languages: installed.has('languages') ? ['fr'] : null,
+      }),
+      install_conventions: (args: { ids: string[]; remove?: string[] }) => {
+        const removed = (args.remove ?? []).filter(id => installed.has(id))
+        args.ids.forEach(id => installed.add(id))
+        removed.forEach(id => installed.delete(id))
+
+        return { installed: args.ids, removed, notPresent: (args.remove ?? []).filter(id => !removed.includes(id)), verified: true }
+      },
+    },
+    ...more,
+  }
+  const calls = wire(on, state)
+  const launched: (readonly string[])[] = []
+  hooksScript(on, { enabled: [], global: [], runs: [], launched })
+
+  return { calls, state, installed, launched, saves: () => calls.filter(c => c.tool === 'install_conventions') }
+}
+
+// The conventions' boxes as drawn: `☑ source-type`, … in the list's order.
+async function conventionBoxes(ui: { drawn(): Promise<unknown> }) {
+  const rows = nodesOf(await ui.drawn()).filter(n => keyOf(n)?.startsWith('conv-row-'))
+
+  return rows.map(row => {
+    const id = keyOf(row)!.slice('conv-row-'.length)
+    const box = nodesOf(row).find(n => keyOf(n) === `conv-${id}`) as Drawn
+
+    return (box.props?.label as string | undefined) ?? textOf(nodesOf(box).find(n => n.type === 'Text') as Drawn)
+  })
+}
+
+// The line that counts what is pending, or null when nothing is.
+async function pendingLine(ui: { drawn(): Promise<unknown> }) {
+  const box = nodesOf(await ui.drawn()).find(n => keyOf(n) === 'conv-pending')
+
+  return box ? textOf(nodesOf(box).find(n => n.type === 'Text') as Drawn) : null
+}
+
+test('each convention of the primary vault is a line: its box, its name, what it is for, a link to its page', async ($, on) => {
+  conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☐ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  const nodes = nodesOf(await ui.drawn())
+  for (const id of ['claim-citations', 'heading-hierarchy', 'languages', 'log-discipline', 'source-type']) {
+    const row = nodesOf(nodes.find(n => keyOf(n) === `conv-row-${id}`))
+    // The sentence is the creation form's (`convention.<id>.what`), not a second copy.
+    expect(textOf(row.find(n => keyOf(n) === `conv-what-${id}`) as Drawn).length).toBeGreaterThan(20)
+    expect(row.find(n => keyOf(n) === `conv-doc-${id}`)?.props?.label).toBe('Documentation')
+  }
+  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  // The section keeps its title and its count of what the FILE holds.
+  expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
+  // Nothing pending: no summary, no Enregistrer, no Annuler.
+  expect(await pendingLine(ui)).toBeNull()
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('ticking and unticking a convention writes nothing: a draft, counted on one line, that Annuler drops', async ($, on) => {
+  const { calls, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  const sent = calls.length
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-log-discipline' })
+  expect(await conventionBoxes(ui)).toEqual(['☑ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBe('2 à installer, 1 à retirer')
+  expect((await ui.find({ type: 'Button', key: 'conv-save' }))?.props?.label).toBe('Enregistrer')
+  expect((await ui.find({ type: 'Button', key: 'conv-cancel' }))?.props?.label).toBe('Annuler')
+  // A box put back to what the file holds is no longer pending.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer, 1 à retirer')
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  // The count of the file's own state does not move with the draft.
+  expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
+  // Annuler: the boxes are the file's again, and the two buttons are gone.
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-cancel' })
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☐ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBeNull()
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  // All these presses, and not one call about the conventions: no write, no
+  // read either. (The pane's own refresh of the vault list is not theirs.)
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect(saves()).toEqual([])
+  expect(calls.slice(sent).filter(c => c.tool !== 'list_vaults').map(c => c.tool)).toEqual([])
+  await ui.unmount()
+})
+
+test('Enregistrer sends exactly the draft in ONE call — the ticked to install, the unticked to remove — then reads again and drops the draft', async ($, on) => {
+  const { calls, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-log-discipline' })
+  // Ticked then put back: not part of what is sent.
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: ['heading-hierarchy'], remove: ['log-discipline'] }])
+  // Read again, drawn from the file, nothing pending.
+  expect(reads()).toBeGreaterThan(readBefore)
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBeNull()
+  // An install alone carries no `remove` word; a removal alone, no id to install.
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  await ui.press({ key: 'conv-source-type' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().slice(1).map(c => c.args)).toEqual([
+    { vault: 'main', ids: ['claim-citations'] },
+    { vault: 'main', ids: [], remove: ['source-type'] },
+  ])
+  await ui.unmount()
+})
+
+test('a save the router refuses is said in plain words, and the draft is kept', async ($, on) => {
+  const { state, saves } = conventionsVault(on, ['source-type', 'log-discipline'], { refuseText: 'CLAUDE.md changed since it was read, so nothing was written.' })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-log-discipline' })
+  state.refuse = 'install_conventions'
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /changed since it was read, so nothing was written/ }))).toBeTruthy()
+  expect(saves().length).toBe(1)
+  // The draft is still there, box for box, with its two buttons.
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☐ log-discipline', '☑ source-type'])
+  expect(await pendingLine(ui)).toBe('1 à installer, 1 à retirer')
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeTruthy()
+  // The same press, once the router answers, sends the same draft.
+  state.refuse = undefined
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().at(-1)?.args).toEqual({ vault: 'main', ids: ['heading-hierarchy'], remove: ['log-discipline'] })
+  await ui.unmount()
+})
+
+test('a router that does not confirm a removal (older than `remove`) is not believed: said, and the draft kept', async ($, on) => {
+  const { state } = conventionsVault(on, ['source-type', 'log-discipline'])
+  // An older router: it ignores `remove` and answers as for an install.
+  state.answers!.install_conventions = (args: { ids: string[] }) => ({ installed: args.ids, verified: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-source-type' })
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé le retrait de : source-type\./ }))).toBeTruthy()
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☐ source-type')
+  await ui.unmount()
+})
+
+test('"languages" needs a value: absent, its box cannot be ticked here and the line says how; installed, it is unticked like the others', async ($, on) => {
+  const { saves } = conventionsVault(on, ['source-type'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  // Absent: a box drawn as text, no button, and the way to install it.
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  expect((await conventionBoxes(ui))[2]).toBe('☐ languages')
+  const row = nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'conv-row-languages'))
+  expect(textOf(nodesOf(row.find(n => keyOf(n) === 'conv-ask-languages')).find(n => n.type === 'Text') as Drawn)).toMatch(/^à installer avec \/obsidian-router:conventions/)
+  expect(row.find(n => keyOf(n) === 'conv-doc-languages')).toBeTruthy()
+  expect(saves()).toEqual([])
+  await ui.unmount()
+})
+
+test('"languages" installed is unticked and removed like any other convention', async ($, on) => {
+  const { saves } = conventionsVault(on, ['source-type', 'languages'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-languages' }))
+  expect((await ui.find({ type: 'Button', key: 'conv-languages' }))?.props?.label).toBe('☑ languages')
+  expect(await ui.find({ key: 'conv-ask-languages' })).toBeFalsy()
+  await ui.press({ key: 'conv-languages' })
+  expect(await pendingLine(ui)).toBe('1 à retirer')
+  // Unticked by mistake: its box still answers, the draft is put back.
+  await ui.press({ key: 'conv-languages' })
+  expect(await pendingLine(ui)).toBeNull()
+  await ui.press({ key: 'conv-languages' })
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => !(await ui.find({ type: 'Button', key: 'conv-save' })))
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: [], remove: ['languages'] }])
+  // Removed: its box is text again, with the way to install it.
+  expect(await ui.find({ type: 'Button', key: 'conv-languages' })).toBeFalsy()
+  await ui.unmount()
+})
+
+// Holds the next answer of one tool until the returned function is called.
+// `early`: what the answer says is fixed when the call arrives, not when it is
+// released — an answer that is OLD by the time it lands.
+function holdNext(state: Parameters<typeof wire>[1], tool: string, early = false) {
+  const answer = state.answers![tool] as (args: unknown) => unknown
+  let release = () => {}
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  state.answers![tool] = async (args: unknown) => {
+    state.answers![tool] = answer
+    const then = early ? answer(args) : undefined
+    await gate
+
+    return early ? then : answer(args)
+  }
+
+  return release
+}
+
+test('a read of the conventions that lands after a newer one does not put the older state back', async ($, on) => {
+  const { calls, state, installed } = conventionsVault(on, ['source-type'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  // The first read carries "source-type alone" and is held.
+  const release = holdNext(state, 'audit_vault_conventions', true)
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => reads() === 1)
+  // The file changes; a second read answers at once with the new state.
+  installed.add('log-discipline')
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => (await ui.find({ type: 'Button', key: 'conv-log-discipline' }))?.props?.label === '☑ log-discipline')
+  // The first one lands now, late.
+  release()
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+  expect((await ui.find({ type: 'Button', key: 'conv-log-discipline' }))?.props?.label).toBe('☑ log-discipline')
+  expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('while a save is under way — the write, then the read after it — the boxes and a second Enregistrer do nothing', async ($, on) => {
+  const { calls, state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  // The write answers at once; the read that follows it is held.
+  const release = holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => reads() > readBefore)
+  expect(saves().length).toBe(1)
+  // Written, not read again yet: the pane still draws the draft. A box pressed
+  // now was not in what was sent; a second Enregistrer would send it again.
+  await ui.press({ key: 'conv-claim-citations' })
+  if (await ui.find({ type: 'Button', key: 'conv-save' })) {
+    await ui.press({ key: 'conv-save' })
+  }
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect(saves().length).toBe(1)
+  release()
+  await eventually(async () => (await conventionBoxes(ui))[1] === '☑ heading-hierarchy' && (await pendingLine(ui)) === null)
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: ['heading-hierarchy'] }])
+  // Over: the boxes answer again.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('Annuler pressed while the save is being written does not drop a draft the answer then leaves unmet', async ($, on) => {
+  const { state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  // The router answers, but confirms nothing of what was asked.
+  state.answers!.install_conventions = () => ({ installed: [], alreadyPresent: [], unknown: ['heading-hierarchy'], verified: true })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const release = holdNext(state, 'install_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => saves().length === 1)
+  if (await ui.find({ type: 'Button', key: 'conv-cancel' })) {
+    await ui.press({ key: 'conv-cancel' })
+  }
+  release()
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé l'installation de : heading-hierarchy\./ }))).toBeTruthy()
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('an install the router does not confirm (an id it reports unknown beside `verified: true`) is not counted as done', async ($, on) => {
+  const { state, installed } = conventionsVault(on, ['source-type', 'log-discipline'])
+  // A router whose library is older than the panel's list: one id installed,
+  // the other returned in `unknown` — and `verified: true` all the same.
+  state.answers!.install_conventions = (args: { ids: string[] }) => {
+    const known = args.ids.filter(id => id !== 'claim-citations')
+    known.forEach(id => installed.add(id))
+
+    return { installed: known, alreadyPresent: [], unknown: args.ids.filter(id => id === 'claim-citations'), removed: [], notPresent: [], verified: true }
+  }
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé l'installation de : claim-citations\./ }))).toBeTruthy()
+  // What was done is the file's; what was not is still asked.
+  await eventually(async () => (await pendingLine(ui)) === '1 à installer')
+  expect(await ui.find({ type: 'Text', text: /^3 sur 5 dans main$/ })).toBeTruthy()
+  expect(await conventionBoxes(ui)).toEqual(['☑ claim-citations', '☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  await ui.unmount()
+})
+
+test('a box whose wish the file already meets leaves the draft at the next read: it does not come back when the file changes again', async ($, on) => {
+  const { installed, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  const reopen = async () => {
+    await ui.press({ key: 'nav-vaults' })
+    await ui.press({ key: 'nav-config' })
+  }
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-log-discipline' })
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  expect(await pendingLine(ui)).toBe('1 à installer, 1 à retirer')
+  // Someone removes log-discipline from the file by another way.
+  installed.delete('log-discipline')
+  await reopen()
+  await eventually(async () => (await pendingLine(ui)) === '1 à installer')
+  // …and puts it back. The removal asked earlier was met and is gone: it must
+  // not ride along with the save of the other box.
+  installed.add('log-discipline')
+  await reopen()
+  await eventually(async () => (await conventionBoxes(ui))[3] === '☑ log-discipline')
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => (await pendingLine(ui)) === null)
+  expect(saves().map(c => c.args)).toEqual([{ vault: 'main', ids: ['heading-hierarchy'] }])
+  await ui.unmount()
+})
+
+test('a read of the conventions that never answers is given up: the save lets go, and the boxes answer again', async ($, on) => {
+  const { calls, state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  // The read that follows the write is held and never released.
+  holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => reads() > readBefore)
+  expect(saves().length).toBe(1)
+  // Past the read's time limit, it counts as a failed read, said as one.
+  await state.clock!.advance(15_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /ne répond pas \(délai dépassé\)/ }))).toBeTruthy()
+  // The tab opened again reads again, and this read answers.
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => (await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label === '☑ heading-hierarchy')
+  // The save no longer holds the boxes.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('a new session does not inherit a save the last one left waiting: its boxes answer', async ($, on) => {
+  const { state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  // The write itself is held: the save holds the conventions.
+  const release = holdNext(state, 'install_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => saves().length === 1)
+  // The session starts again (a plugin update reloads the module's session).
+  await begin($)
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-claim-citations' }))
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toMatch(/à installer/)
+  // The new session saves in its turn, and its write is held too.
+  const before = saves().length
+  const releaseNew = holdNext(state, 'install_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => saves().length === before + 1)
+  // The old session's save comes back now: it must not let go of a hold that
+  // is no longer its own. A box pressed after it (an installed convention,
+  // which would show as "à retirer") must still do nothing.
+  release()
+  for (let i = 0; i < 300; i += 1) await Promise.resolve()
+  if (await ui.find({ type: 'Button', key: 'conv-log-discipline' })) {
+    await ui.press({ key: 'conv-log-discipline' })
+  }
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect((await pendingLine(ui)) ?? '').not.toMatch(/à retirer/)
+  releaseNew()
+  await eventually(async () => (await pendingLine(ui)) === null)
+  await ui.unmount()
+})
+
+test('a save lets go only when the NEWEST read has answered — not when its own, overtaken, comes back', async ($, on) => {
+  const { calls, state, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  const reads = () => calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readBefore = reads()
+  // The save's own read is held…
+  const releaseOwn = holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'conv-save' })
+  await eventually(async () => reads() === readBefore + 1)
+  // …and so is the newer one the reopened tab starts.
+  const releaseNewer = holdNext(state, 'audit_vault_conventions')
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(async () => reads() === readBefore + 2)
+  // The overtaken read comes back: the list drawn is still the old one.
+  releaseOwn()
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+  if (await ui.find({ type: 'Button', key: 'conv-claim-citations' })) {
+    await ui.press({ key: 'conv-claim-citations' })
+  }
+  if (await ui.find({ type: 'Button', key: 'conv-save' })) {
+    await ui.press({ key: 'conv-save' })
+  }
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
+  expect(saves().length).toBe(1)
+  releaseNewer()
+  await eventually(async () => (await conventionBoxes(ui))[1] === '☑ heading-hierarchy' && (await pendingLine(ui)) === null)
+  expect(await conventionBoxes(ui)).toEqual(['☐ claim-citations', '☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  // Now the boxes answer.
+  await ui.press({ key: 'conv-claim-citations' })
+  expect(await pendingLine(ui)).toBe('1 à installer')
+  await ui.unmount()
+})
+
+test('a wish for a convention the router no longer lists is kept apart: said, never sent, dropped by Annuler', async ($, on) => {
+  const { state, installed, saves } = conventionsVault(on, ['source-type', 'log-discipline'])
+  const audit = state.answers!.audit_vault_conventions as () => { library: string[] }
+  // The router does not install claim-citations (an id it does not know)…
+  state.answers!.install_conventions = (args: { ids: string[] }) => {
+    const known = args.ids.filter(id => id !== 'claim-citations')
+    known.forEach(id => installed.add(id))
+    // …and from now on its library no longer lists it.
+    state.answers!.audit_vault_conventions = () => {
+      const said = audit()
+
+      return { ...said, library: said.library.filter(id => id !== 'claim-citations') }
+    }
+
+    return { installed: known, alreadyPresent: [], unknown: ['claim-citations'], removed: [], notPresent: [], verified: true }
+  }
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-heading-hierarchy' })
+  await ui.press({ key: 'conv-claim-citations' })
+  await ui.press({ key: 'conv-save' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Le routeur n'a pas confirmé l'installation de : claim-citations\./ }))).toBeTruthy()
+  // Its row is gone with the router's list; the wish is not: it is said.
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Demandé, mais plus proposé par le routeur : claim-citations\./ }))).toBeTruthy()
+  expect(await conventionBoxes(ui)).toEqual(['☑ heading-hierarchy', '☐ languages', '☑ log-discipline', '☑ source-type'])
+  // Nothing to send: no Enregistrer, no count — Annuler alone.
+  expect(await ui.find({ type: 'Button', key: 'conv-save' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeTruthy()
+  expect(saves().length).toBe(1)
+  await ui.press({ key: 'conv-cancel' })
+  await eventually(async () => !(await ui.find({ type: 'Text', text: /^Demandé, mais plus proposé/ })))
+  expect(await ui.find({ type: 'Button', key: 'conv-cancel' })).toBeFalsy()
+  expect(saves().length).toBe(1)
+  await ui.unmount()
+})
+
+// Every convention the router ships, by id. tests/conventions-docs.test.mjs
+// reads this list from this file and compares it with the snippet directory:
+// a convention added, renamed or retired without this line following fails
+// there, so the test below cannot quietly cover a part of the library.
+const ALL_CONVENTION_IDS = [
+  'auto-enrichment',
+  'claim-citations',
+  'default-vault-health-check',
+  'description-frontmatter',
+  'family-routing',
+  'heading-hierarchy',
+  'languages',
+  'log-discipline',
+  'path-disambiguation',
+  'prompt-status',
+  'roadmap-discipline',
+  'source-type',
+  'temporal-validity',
+  'wiki-query-first',
+]
+
+test("every convention's Documentation link opens its own page on GitHub", async ($, on) => {
+  const { state, launched } = conventionsVault(on, ['source-type'], { env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  // The whole library, as the router ships it.
+  state.answers!.audit_vault_conventions = () => ({
+    library: ALL_CONVENTION_IDS,
+    conventionsFile: 'CLAUDE.md',
+    candidates: [{ path: 'CLAUDE.md', conventions: ['source-type'] }],
+    languages: null,
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  // Every row drawn, read from the pane — not a sample of ids named here.
+  const ids = nodesOf(await ui.drawn())
+    .map(n => keyOf(n))
+    .filter((key): key is string => typeof key === 'string' && key.startsWith('conv-row-'))
+    .map(key => key.slice('conv-row-'.length))
+  expect(ids).toEqual(ALL_CONVENTION_IDS)
+  for (const id of ids) {
+    const before = launched.length
+    await ui.press({ key: `conv-doc-${id}` })
+    await eventually(async () => launched.length > before)
+    expect(launched.at(-1)?.at(-1)).toBe(`https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`)
+  }
+  // A link opens a page: it is not a change to save.
+  expect(await pendingLine(ui)).toBeNull()
   await ui.unmount()
 })
 
@@ -5402,9 +7267,10 @@ test('a router older than `library` is still read with the dry run of install_co
   await begin($)
   const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
   await ui.press({ key: 'nav-config' })
-  await eventually(() => ui.find({ type: 'Button', key: 'conv-install-heading-hierarchy' }))
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))
   expect(calls.find(c => c.tool === 'install_conventions')?.args).toEqual({ vault: 'main', ids: [], dryRun: true })
-  expect(await ui.find({ type: 'Button', key: 'conv-install-source-type' })).toBeFalsy()
+  expect((await ui.find({ type: 'Button', key: 'conv-heading-hierarchy' }))?.props?.label).toBe('☐ heading-hierarchy')
+  expect((await ui.find({ type: 'Button', key: 'conv-source-type' }))?.props?.label).toBe('☑ source-type')
   await ui.unmount()
 })
 

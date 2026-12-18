@@ -1501,3 +1501,44 @@ describe('round 12: lock_vault and provision_vault meet "never" before leaving a
     assert.equal(ran, 1, 'no run on an unreadable config');
   });
 });
+
+describe('E2E: a search refusal keeps its code through the real router (phase-1 control review)', () => {
+  test('a vault answer too deep to send: refused with its code, classified validation, and a shallow answer passes', async () => {
+    // Codex, phase-1 control review: the coded refusal reached an MCP client
+    // as `kind: unknown`. Since 2026-12-03 an answer nested past
+    // MAX_RESULT_DEPTH (512) is refused whole; 600 levels here.
+    const deep = `${'['.repeat(600)}1${']'.repeat(600)}`;
+    const file = (name, extra = '') => `{"filename":"${name}","score":1,"matches":[{"match":{"start":0,"end":1},"context":"c"}]${extra}}`;
+    let body = `[${file('t.md', `,"deep":${deep}`)},${file('after.md')}]`;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url.startsWith('/search')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(body); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    servers.push(server);
+    const { dir, configPath } = writeConfig({ primary: server.address().port }, { bound: false });
+    const rt = startRouter({ configPath, cwd: dir });
+    try {
+      await handshake(rt);
+      const refused = await rt.call(2, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q' } });
+      assert.equal(refused.result?.isError, true, JSON.stringify(refused).slice(0, 500));
+      const text = textOf(refused);
+      assert.match(text, /^Code: ERR_SEARCH_UNMEASURABLE$/m);
+      assert.match(text, /^Category: validation$/m, 'classified, not unknown (control review 2)');
+      assert.match(text, /^Retryable: false$/m);
+      assert.match(text, /nested more than 512 levels deep/);
+      assert.equal(refused.result._meta.code, 'ERR_SEARCH_UNMEASURABLE');
+      body = `[${file('t.md')},${file('after.md')}]`;
+      const ok = await rt.call(3, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q' } });
+      assert.notEqual(ok.result?.isError, true, textOf(ok).slice(0, 500));
+      assert.deepEqual(JSON.parse(textOf(ok)).matches.map((f) => f.filename), ['t.md', 'after.md'], 'positive control');
+      const bad = await rt.call(4, 'tools/call', { name: 'search', arguments: { vault: 'primary', query: 'q', fileOffset: -1 } });
+      assert.match(textOf(bad), /^Code: ERR_SEARCH_BAD_ARGUMENT$/m, 'the other search refusals keep their code too');
+      assert.equal(bad.result._meta.code, 'ERR_SEARCH_BAD_ARGUMENT');
+    } finally { rt.kill(); }
+  });
+});
