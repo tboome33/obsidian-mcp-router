@@ -4246,7 +4246,9 @@ test("a paused remote vault, which the router no longer lists, still opens from 
   }
   wire(on, { list: paused, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
   on('fs.read', (_, e) => {
-    if (e.path === 'C:\\cfg\\config.json') {
+    // By its end, as the other reads here: a Windows path is not absolute on
+    // Linux, and the engine hands it over joined to the mod's folder there.
+    if (/cfg[\\/]config\.json$/.test(e.path)) {
       return { value: JSON.stringify({ remoteVaults: [{ name: 'extra', baseUrl: 'http://10.8.0.1:27181', description: 'Conteneur (UI :3002), fichiers : x' }] }) }
     }
     throw new Error(`no such file: ${e.path}`)

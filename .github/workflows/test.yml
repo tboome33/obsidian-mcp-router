@@ -127,3 +127,63 @@ jobs:
             exit 1
           fi
           node scripts/export-gate.mjs audit "$BUNDLE" --sha256 "$second"
+
+  # The vault panel's suite (tests/vault-panel.test.tsx). It is a mod test, run
+  # by Claude Code's own runner (`claude plugin test`), not by `npm test` — so
+  # until this job, reverting a panel fix left CI green.
+  #
+  # The CLI is pinned: the runner is the engine the panel is tested against,
+  # and a new release can change what it draws. Raise the pin on purpose, with
+  # the suite green on the new version. The runner needs no login (measured on
+  # 2.1.351 and 2.1.352 with an empty HOME and an emptied environment).
+  #
+  # Both systems, because the suite has already been red on one only: a Windows
+  # path in a fixture is not absolute on Linux, and the engine joins it to the
+  # mod's folder there.
+  panel:
+    name: vault panel (claude plugin test) on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      CLAUDE_CODE_VERSION: '2.1.352'
+      DISABLE_AUTOUPDATER: '1'
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install the pinned Claude Code CLI
+        run: |
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          got=$(claude --version | cut -d' ' -f1)
+          echo "claude ${got}"
+          if [ "$got" != "$CLAUDE_CODE_VERSION" ]; then
+            echo "::error::expected Claude Code ${CLAUDE_CODE_VERSION}, got ${got}"
+            exit 1
+          fi
+
+      # A run that finds no test is not a pass: the summary must name at least
+      # one test and no failure, on top of the runner's own exit code.
+      - name: Run the panel suite
+        run: |
+          set -o pipefail
+          claude plugin test . 2>&1 | tee panel-test.log
+          ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} across.*/\1/p' panel-test.log | tail -1)
+          failed=$(sed -n 's/^ *\([0-9][0-9]*\) fail$/\1/p' panel-test.log | tail -1)
+          echo "ran=${ran:-none} failed=${failed:-none}"
+          if [ -z "$ran" ] || [ "$ran" -lt 1 ]; then
+            echo "::error::claude plugin test ran no test"
+            exit 1
+          fi
+          if [ "$failed" != "0" ]; then
+            echo "::error::claude plugin test reported ${failed:-an unknown number of} failures"
+            exit 1
+          fi

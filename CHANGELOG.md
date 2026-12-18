@@ -10,6 +10,25 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Added — CI runs the vault panel's suite
+
+`tests/vault-panel.test.tsx` runs under Claude Code's own runner (`claude plugin test .`), not
+under `npm test`, and no workflow ran it: reverting a panel fix left CI green. A new `panel` job
+in `.github/workflows/test.yml` installs a pinned Claude Code CLI (2.1.352) on Linux and Windows
+and runs the suite. It needs no login (measured with an empty HOME and an emptied environment).
+The step fails on the runner's exit code, and also when its summary names no test or any failure.
+Measured on a private copy: one mod rule mutated (a paused remote vault's web address dropped)
+turns the step red, 1 failure of 270; no test file turns it red ("ran no test"); restored by hash.
+
+### Fixed — a panel test that failed on Linux only
+
+"a paused remote vault, which the router no longer lists, still opens from the band's list" failed
+on Linux with every CLI tried (2.1.351 and 2.1.352), and passed on Windows. It was not a Claude
+Code 2.1.352 change: its fixture reads `C:\cfg\config.json`, which is not an absolute path on
+Linux, and the engine hands the mod's read over joined to the mod's folder there — so the test's
+fake file never matched, and the band drew no 🌐. The test now matches the path by its end, as the
+suite's other reads do. 270/270 on Linux and Windows, both CLIs, before v0.132.0 was merged in; 272/272 after, on Windows with CLI 2.1.353 (Linux is measured by the new job).
+
 ## [0.132.0] — 2026-12-18 — the panel's narrow menu keeps its frames on the desktop; its key in sight is a real button
 
 Version 0.131.0 is held for a separate change (the plugin's per-folder installs) that is not
