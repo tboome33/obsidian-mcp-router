@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— référence rapide</span></h1>
-  <div class="meta">v0.130.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
+  <div class="meta">v0.132.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -402,7 +402,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   <tr><td class="cmd">meta-sync-template</td><td class="desc">Propage plugins, snippets et docs du vault de référence vers d'autres vaults (sélection interactive)</td><td class="trigger">« synchronise le template » / "sync the template to all vaults"</td></tr>
   <tr><td class="cmd">sync-from-github</td><td class="desc">Met à jour un vault ou toute la flotte depuis le squelette publié sur GitHub (plugins, thèmes, snippets, docs) — sans dépôt de développement local</td><td class="trigger">« synchronise depuis GitHub » / "sync this vault from github"</td></tr>
   <tr><td class="cmd">meta-audit-bridge-readiness</td><td class="desc">Vérifie que le click-to-open est prêt (bridge, API REST, HTTP, sonde <code>/open</code> en direct)</td><td class="trigger">« audite le bridge » / "is click-to-open ready"</td></tr>
-  <tr><td class="cmd">conventions</td><td class="desc">Installe / retire / liste / audite / propage les conventions du <code>CLAUDE.md</code> d'un vault ; migre l'ancienne convention <code>bilingual</code> vers <code>languages</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
+  <tr><td class="cmd">conventions</td><td class="desc">Installe / retire / liste / audite / propage les conventions du <code>CLAUDE.md</code> d'un vault ; migre l'ancienne convention <code>bilingual</code> vers <code>languages</code> et la convention retirée <code>tribu-routing</code> vers <code>family-routing</code></td><td class="trigger">« installe la convention X » / "install source-type on X"</td></tr>
 </table>
 
 <div class="page-break"></div>
@@ -515,7 +515,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>install_conventions</td>
-    <td><strong>Installateur de conventions.</strong> Installe des conventions de la bibliothèque, par identifiant, dans le fichier de conventions du vault en UNE écriture protégée (textes lus dans le paquet, jamais recopiés par le modèle), puis relit le fichier et vérifie ; <code>languages</code> prend la valeur propre au vault, une convention retirée est signalée et jamais écrite, <code>dryRun</code> rend l'état dont le menu de sélection a besoin.</td>
+    <td><strong>Installateur de conventions.</strong> Installe des conventions de la bibliothèque, par identifiant, dans le fichier de conventions du vault en UNE écriture protégée (textes lus dans le paquet, jamais recopiés par le modèle), puis relit le fichier et vérifie ; <code>languages</code> prend la valeur propre au vault, une convention retirée est signalée et jamais écrite, <code>dryRun</code> rend l'état dont le menu de sélection a besoin ; <code>remove</code> retire des conventions dans la même écriture unique (une convention retirée comprise), et le panneau des vaults l'appelle quand une case est décochée.</td>
   </tr>
   <tr>
     <td>build_open_link · open_in_obsidian · get_view_link</td>

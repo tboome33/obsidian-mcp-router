@@ -80,3 +80,18 @@ test('the panel checks a vault\'s languages with the router\'s own list of ISO 6
   assert.deepEqual(panel, routerCodes);
   for (const code of panel) assert.ok(isIso6391(code), code);
 });
+
+// The mod's test runtime cannot load a .json file, so the panel tests write the English menu names
+// they expect (MENU_EN). Held here to locales/en.json, entry by entry: a name changed in the
+// translation turns this red until the copy in the panel tests follows.
+test('the English menu names the panel tests expect are the ones locales/en.json holds', () => {
+  const suite = fs.readFileSync(path.join(root, 'tests', 'vault-panel.test.tsx'), 'utf8');
+  const block = /const MENU_EN = \{([\s\S]*?)\n\}/.exec(suite);
+  assert.ok(block, 'MENU_EN not found in tests/vault-panel.test.tsx');
+  const entries = [...block[1].matchAll(/^\s*'([^']+)':\s*'([^']*)',?\s*$/gm)].map((m) => [m[1], m[2]]);
+  const lines = block[1].split('\n').filter((l) => l.trim()).length;
+  assert.equal(entries.length, lines, 'every line of MENU_EN is read as an entry');
+  assert.ok(entries.length >= 8, `MENU_EN holds ${entries.length} entries`);
+  const en = read('en.json');
+  for (const [key, value] of entries) assert.equal(value, en[key], key);
+});

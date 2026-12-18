@@ -27,7 +27,51 @@ on Linux with every CLI tried (2.1.351 and 2.1.352), and passed on Windows. It w
 Code 2.1.352 change: its fixture reads `C:\cfg\config.json`, which is not an absolute path on
 Linux, and the engine hands the mod's read over joined to the mod's folder there — so the test's
 fake file never matched, and the band drew no 🌐. The test now matches the path by its end, as the
-suite's other reads do. 270/270 on Linux and Windows, both CLIs.
+suite's other reads do. 270/270 on Linux and Windows, both CLIs, before v0.132.0 was merged in; 272/272 after, on Windows with CLI 2.1.353 (Linux is measured by the new job).
+
+## [0.132.0] — 2026-12-18 — the panel's narrow menu keeps its frames on the desktop; its key in sight is a real button
+
+Version 0.131.0 is held for a separate change (the plugin's per-folder installs) that is not
+released yet; this release skips it.
+
+### Fixed — the panel's menu keeps its frames on the desktop; the suspected source of its stray "." removed
+
+- **No bar on the desktop.** The menu's form is chosen by counting terminal cells, and the
+  desktop's font is narrower than a cell: between 35 and 40 columns (31 and 36 in English) it drew
+  the frameless bar although its pane had room for frames (Roland's screenshot). The desktop now
+  draws the compact form there, tight: one blank each side of a label instead of two, so a framed
+  tab takes the room of a bar key. The form selection changes only there; the thresholds, the
+  fold below them and the terminal are unchanged; no surface gives a width in pixels, so no factor
+  is guessed. Dot proposed the form.
+- **The desktop's key in sight is a card, at every width.** It was a purple text with a blank
+  Button laid over it, that Button's label three times as wide and clipped. The mod API says a
+  desktop draws even a plain Button natively, so that label was most likely cut with an ellipsis:
+  the suspected source of the "." Roland saw after the key. The key is now one Button holding a
+  Box holding the purple text, labelled with the name, in every menu form the desktop draws (wide,
+  compact, tight, the folded list) and in the pinned copy.
+- Tests: the four-forms tests split by surface; a new test of the tight form in French and
+  English, at both ends of its range, every tab's frame and spacer checked in the flow's menu and
+  in the pinned copy, each tab in turn the key in sight; the card's shape held in the wide-menu
+  test. Seven mutations seen red on a private copy: a wrong spacer on one English tab only in the
+  English tight test, a wrong spacer in the pinned copy in both tight tests and the wide-menu test.
+- **Not seen on screen yet:** that the "." is gone, that the purple survives inside the card and
+  that the labels fit their frames in the desktop's font are claims for a real desktop check.
+
+### Docs and tests — follow-ups of v0.130.0
+
+- **Quick references.** `docs/quick-reference-{en,fr}.html` and their PDFs now say that
+  `install_conventions` takes `remove` (the same single write, a retired convention included; the
+  vault panel calls it when a box is unticked), and that the `conventions` command migrates the
+  retired `tribu-routing` to `family-routing`, beside `bilingual` → `languages`.
+- **The English menu names of the panel tests are held to `locales/en.json`.** The mod's test
+  runtime cannot load a `.json` file, so `tests/vault-panel.test.tsx` writes them (`MENU_EN`); a new
+  test in `tests/mod-locales.test.mjs` compares every entry with the translation file, so a name
+  changed there turns the suite red until the copy follows. Three mutations seen red on a private
+  copy: a name changed in `en.json`, a name changed in the copy, a line the reader cannot parse.
+- **The folded menu is tested in its pinned copy.** Folded into "☰" and scrolled, the copy that
+  stays at the top is the folded menu too: no tab, "☰" and the view in sight, its list unfolding
+  inside the copy and its keys switching the view. Seen red on a private copy when the list is
+  drawn in the flow's menu only.
 
 ## [0.130.0] — 2026-12-17 — the panel's conventions are boxes that can be unticked; `family-routing` replaces `tribu-routing`; `list_vaults` answers a summary; the menu stays readable in narrow panes
 
