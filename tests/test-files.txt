@@ -42,6 +42,8 @@ tests/claude-md-conventions.test.mjs
 tests/convention-languages.test.mjs
 tests/convention-drift.test.mjs
 tests/conventions-fleet-exclusions.test.mjs
+tests/conventions-discovery.test.mjs
+tests/conventions-observe.test.mjs
 tests/source-control-bytes.test.mjs
 tests/vault-birth-conformance.test.mjs
 tests/migrate-sessions-to-wiki-meta.test.mjs

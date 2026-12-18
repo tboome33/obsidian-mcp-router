@@ -45,8 +45,14 @@ function asText(res) {
   return '';
 }
 
-/** A 404 on a directory listing means "this folder does not exist". */
-function isNotFound(err) {
+/**
+ * A 404 on a directory listing means "this folder does not exist".
+ *
+ * Exported so that the conventions observer (`conventions-observe.mjs`) asks
+ * the SAME question of a failed read: two predicates for "is this a 404" would
+ * let one reader call a file absent that the other calls unreadable.
+ */
+export function isNotFound(err) {
   return err?.status === 404 || err?.statusCode === 404 || /\b404\b/.test(String(err?.message ?? ''));
 }
 
