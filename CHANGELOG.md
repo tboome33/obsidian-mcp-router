@@ -10,22 +10,28 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
-### Fixed — the panel's menu keeps its frames on the desktop, and loses its stray "."
+### Fixed — the panel's menu keeps its frames on the desktop; the suspected source of its stray "." removed
 
 - **No bar on the desktop.** The menu's form is chosen by counting terminal cells, and the
   desktop's font is narrower than a cell: between 35 and 40 columns (31 and 36 in English) it drew
   the frameless bar although its pane had room for frames (Roland's screenshot). The desktop now
   draws the compact form there, tight: one blank each side of a label instead of two, so a framed
-  tab takes the room of a bar key. The thresholds, the fold below them and the terminal are
-  unchanged; no surface gives a width in pixels, so no factor is guessed. Dot proposed the form.
-- **The "." after the key in sight is gone.** On the desktop that key was a purple text with a
-  blank Button laid over it, its label three times as wide and clipped. The desktop draws even a
-  plain Button natively, cut that label with an ellipsis, and showed it after the key. The key is
-  now a card: one Button holding a Box holding the purple text, labelled with the name. Shared by
-  the tabs, the bar and the folded list.
-- Tests: the four-forms tests split by surface, a new test of the tight form (40 and 35 columns,
-  normal and pinned), the card's shape held in the wide-menu test. Five mutations seen red on a
-  private copy, each only in the tests declared for it. Not seen on screen yet.
+  tab takes the room of a bar key. The form selection changes only there; the thresholds, the
+  fold below them and the terminal are unchanged; no surface gives a width in pixels, so no factor
+  is guessed. Dot proposed the form.
+- **The desktop's key in sight is a card, at every width.** It was a purple text with a blank
+  Button laid over it, that Button's label three times as wide and clipped. The mod API says a
+  desktop draws even a plain Button natively, so that label was most likely cut with an ellipsis:
+  the suspected source of the "." Roland saw after the key. The key is now one Button holding a
+  Box holding the purple text, labelled with the name, in every menu form the desktop draws (wide,
+  compact, tight, the folded list) and in the pinned copy.
+- Tests: the four-forms tests split by surface; a new test of the tight form in French and
+  English, at both ends of its range, every tab's frame and spacer checked in the flow's menu and
+  in the pinned copy, each tab in turn the key in sight; the card's shape held in the wide-menu
+  test. Seven mutations seen red on a private copy: a wrong spacer on one English tab only in the
+  English tight test, a wrong spacer in the pinned copy in both tight tests and the wide-menu test.
+- **Not seen on screen yet:** that the "." is gone, that the purple survives inside the card and
+  that the labels fit their frames in the desktop's font are claims for a real desktop check.
 
 ### Docs and tests — follow-ups of v0.130.0
 

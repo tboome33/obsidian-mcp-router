@@ -6128,54 +6128,90 @@ test('the compact menu: the short names in framed tabs, gaps of one, the gear up
   await down.unmount()
 })
 
-test('the desktop draws no bar: in the bar\'s widths, the compact form tight — framed tabs, one blank each side of the label, the open key a card holding the purple text; its keys switch the view, the pinned copy\'s too', async ($, on) => {
-  wire(on, { list: LIST })
-  await begin($)
-  for (const columns of [40, 35]) {
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'desktop' })
-    const nodes = nodesOf(await ui.drawn())
-    expect(menuFormOf(await ui.drawn())).toBe('compact')
-    expect(nodes.some(n => keyOf(n) === 'nav-bar')).toBe(false)
-    const menu = nodes.find(n => keyOf(n) === 'nav')
-    expect(nodes.find(n => keyOf(n) === 'nav-tabs')?.props?.gap).toBe(1)
-    expect(childrenOf(nodes.find(n => keyOf(n) === 'nav-tabs')).map(keyOf)).toEqual(['navtab-vaults', 'navtab-add', 'navtab-config'])
-    // Each tab framed and cut as the wide ones; inside the frame, the label and one blank each side:
-    // the blank row under the key as wide as that, the open key's text with one blank each side.
-    for (const [id, label] of [['vaults', 'Vaults'], ['add', 'Ajouter'], ['config', 'Réglages']] as const) {
-      const tab = nodes.find(n => keyOf(n) === `navtab-${id}`)
-      expect(tab?.props).toMatchObject({ height: 2, overflow: 'hidden', flexShrink: 0 })
-      const frame = childrenOf(tab)[0]
-      expect(frame?.props).toMatchObject({ borderStyle: 'round', borderColor: 'inactive' })
-      expect(textOf(childrenOf(frame).at(-1)!)).toBe(' '.repeat(label.length + 2))
+for (const lang of ['fr', 'en'] as const) {
+  test(`the desktop draws no bar (${lang}): in the bar's widths, the compact form tight — framed tabs, one blank each side of every label, the open key a card holding the purple text; its keys switch the view; the pinned copy the same`, async ($, on) => {
+    wire(on, { list: LIST, env: lang === 'en' ? { OBSIDIAN_ROUTER_LANG: 'en' } : {} })
+    if (lang === 'en') {
+      on('fs.read', (_, e) => {
+        if (/locales[\\/]en\.json$/.test(e.path)) {
+          return { value: JSON.stringify(MENU_EN) }
+        }
+        throw new Error(`no such file: ${e.path}`)
+      })
+      on('fs.list', () => ({
+        value: [
+          { name: 'en.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+          { name: 'fr.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+        ],
+      }))
     }
-    expect(inSightOf(menu)).toEqual([' Vaults '])
+    await begin($)
+    const th = MENU_THRESHOLDS[lang]
+    const labels = lang === 'fr'
+      ? { vaults: 'Vaults', add: 'Ajouter', config: 'Réglages' }
+      : { vaults: MENU_EN['nav.vaultsShort'], add: MENU_EN['nav.addShort'], config: MENU_EN['nav.configShort'] }
+    const ids = ['vaults', 'add', 'config'] as const
+    const sight = (id: (typeof ids)[number]) => [` ${labels[id]} `]
+    // Every tab framed and cut as the wide ones; inside the frame, the label and one blank each side:
+    // the blank row under the key as wide as that. Checked in the flow's menu and in the pinned copy.
+    const framesOf = (nodes: ReturnType<typeof nodesOf>, prefix: string) => {
+      expect(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)?.props?.gap).toBe(1)
+      expect(childrenOf(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)).map(keyOf)).toEqual(ids.map(id => `${prefix}navtab-${id}`))
+      for (const id of ids) {
+        const tab = nodes.find(n => keyOf(n) === `${prefix}navtab-${id}`)
+        expect(tab?.props).toMatchObject({ height: 2, overflow: 'hidden', flexShrink: 0 })
+        const frame = childrenOf(tab)[0]
+        expect(frame?.props).toMatchObject({ borderStyle: 'round', borderColor: 'inactive' })
+        expect(textOf(childrenOf(frame).at(-1)!)).toBe(' '.repeat(labels[id].length + 2))
+      }
+    }
     // The open key: one Button holding the purple text in a Box (a card), its label the name; no blank
     // Button laid over the text, nothing absolute in the key.
-    const open = nodes.find(n => keyOf(n) === 'navopen-vaults')
-    const key = nodesOf(open as never).filter(n => n.type === 'Button')
-    expect(key.map(keyOf)).toEqual(['nav-vaults'])
-    expect(key[0]?.props).toMatchObject({ label: 'Vaults', plain: true })
-    expect(nodesOf(key[0] as never).some(n => n.type === 'Box')).toBe(true)
-    expect(inSightOf(key[0])).toEqual([' Vaults '])
-    expect(nodesOf(open as never).some(n => n.props?.position === 'absolute')).toBe(false)
-    // The keys switch the view; the purple follows it.
-    await ui.press({ key: 'nav-add' })
-    expect(await ui.find({ key: 'add-transfer' })).toBeTruthy()
-    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual([' Ajouter '])
-    await ui.press({ key: 'nav-vaults' })
-    expect(inSightOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'nav'))).toEqual([' Vaults '])
-    await ui.unmount()
-  }
-  // The pinned copy: the same tight form under `sticky-`, its keys switching the view.
-  const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 35, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
-  const pinned = nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar')
-  expect(menuFormOf(pinned, 'sticky-')).toBe('compact')
-  expect(inSightOf(nodesOf(pinned as never).find(n => keyOf(n) === 'sticky-nav'))).toEqual([' Vaults '])
-  await down.press({ key: 'sticky-nav-config' })
-  expect(inSightOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-nav'))).toEqual([' Réglages '])
-  await down.press({ key: 'sticky-nav-vaults' })
-  await down.unmount()
-})
+    const cardOf = (nodes: ReturnType<typeof nodesOf>, prefix: string, id: (typeof ids)[number]) => {
+      const open = nodes.find(n => keyOf(n) === `${prefix}navopen-${id}`)
+      const key = nodesOf(open as never).filter(n => n.type === 'Button')
+      expect(key.map(keyOf)).toEqual([`${prefix}nav-${id}`])
+      expect(key[0]?.props).toMatchObject({ label: labels[id], plain: true })
+      expect(nodesOf(key[0] as never).some(n => n.type === 'Box')).toBe(true)
+      expect(inSightOf(key[0])).toEqual(sight(id))
+      expect(nodesOf(open as never).some(n => n.props?.position === 'absolute')).toBe(false)
+    }
+    // The bar's whole range: its first width under the compact form's, and its own first width.
+    for (const columns of [th.compact - 1, th.bar]) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'desktop' })
+      let nodes = nodesOf(await ui.drawn())
+      expect(menuFormOf(await ui.drawn())).toBe('compact')
+      expect(nodes.some(n => keyOf(n) === 'nav-bar')).toBe(false)
+      framesOf(nodes, '')
+      expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight('vaults'))
+      cardOf(nodes, '', 'vaults')
+      // The keys switch the view; the purple and the card follow it, the frames stay as they were.
+      for (const id of ['add', 'config', 'vaults'] as const) {
+        await ui.press({ key: `nav-${id}` })
+        nodes = nodesOf(await ui.drawn())
+        expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight(id))
+        cardOf(nodes, '', id)
+        framesOf(nodes, '')
+      }
+      await ui.unmount()
+      // The pinned copy at the same width: the same tight form under `sticky-`, every frame and card
+      // as the flow's, its keys switching the view.
+      const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+      let pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(menuFormOf(pinned[0], 'sticky-')).toBe('compact')
+      framesOf(pinned, 'sticky-')
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('vaults'))
+      cardOf(pinned, 'sticky-', 'vaults')
+      await down.press({ key: 'sticky-nav-config' })
+      pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('config'))
+      cardOf(pinned, 'sticky-', 'config')
+      framesOf(pinned, 'sticky-')
+      await down.press({ key: 'sticky-nav-vaults' })
+      await down.unmount()
+    }
+  })
+}
 
 test('the bar (the terminal): the short names with no frame, the one in sight in bold purple on no ground, a rule under them in the flow, the gear on the workspace\'s line; its keys switch the view, the pinned copy\'s too', async ($, on) => {
   wire(on, { list: LIST })
