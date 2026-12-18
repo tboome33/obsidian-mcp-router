@@ -10,6 +10,11 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.132.0] — 2026-12-18 — the panel's narrow menu keeps its frames on the desktop; its key in sight is a real button
+
+Version 0.131.0 is held for a separate change (the plugin's per-folder installs) that is not
+released yet; this release skips it.
+
 ### Fixed — the panel's menu keeps its frames on the desktop; the suspected source of its stray "." removed
 
 - **No bar on the desktop.** The menu's form is chosen by counting terminal cells, and the
