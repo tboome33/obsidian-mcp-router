@@ -4861,9 +4861,9 @@ test('the menu stays at the top while the pane scrolls: a copy, no frame, over t
     const items = ['nav-vaults', 'nav-add', 'nav-config']
     const at = nodesOf(await top.drawn())
     // The key in view is a bold text in the router's purple, two blanks each side (no pill); the other a plain
-    // label, dim. On the desktop the key is a blank Button over that text (three times its cells of blanks).
+    // label, dim. On the desktop the key is a card holding that text, labelled with the name.
     expect(items.map(key => at.find(n => keyOf(n) === key)?.props?.label)).toEqual([
-      surface === 'terminal' ? '  Vaults en cours  ' : ' '.repeat(57),
+      surface === 'terminal' ? '  Vaults en cours  ' : 'Vaults en cours',
       'Ajouter un vault',
       'Configuration',
     ])
@@ -4875,10 +4875,10 @@ test('the menu stays at the top while the pane scrolls: a copy, no frame, over t
     const inView = at.find(n => keyOf(n) === 'nav-vaults')
     expect(inView?.props?.plain).toBe(true)
     expect(inView?.props?.variant).toBeUndefined()
-    // The purple bold text: inside the key on the terminal, beside it (under the blank key) on the desktop.
+    // The purple bold text: inside the key on both surfaces (in the card's Box on the desktop).
     const inViewText = nodesOf(at.find(n => keyOf(n) === 'navtab-vaults') as never).find(n => n.type === 'Text' && textOf(n) === '  Vaults en cours  ')
     expect(inViewText?.props).toMatchObject({ weight: 'bold', color: '#6040b0' })
-    expect(nodesOf(inView as never).some(n => n.type === 'Text')).toBe(surface === 'terminal')
+    expect(nodesOf(inView as never).some(n => n.type === 'Text' && textOf(n) === '  Vaults en cours  ')).toBe(true)
     expect(at.find(n => keyOf(n) === 'nav-add')?.props).toMatchObject({ plain: true, dimColor: true })
     expect(await top.find({ key: 'sticky-bar' })).toBeFalsy()
     await top.unmount()
@@ -4902,17 +4902,16 @@ test('the menu switches the view: Ajouter un vault opens the two columns, the ge
   wire(on, { list: LIST })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 }, surface: 'desktop' })
-  // The key in view, on the desktop: a blank Button (no pill) laid over a bold purple text, two blanks each
-  // side, in the tab's own box (`navopen-<id>`), where a closed tab is a dim labelled Button.
+  // The key in view, on the desktop: a card (no pill) holding a bold purple text, two blanks each side, in
+  // the tab's own box (`navopen-<id>`), where a closed tab is a dim labelled Button.
   const inView = async (key: string) => {
     const nodes = nodesOf(await ui.drawn())
-    const button = nodes.find(n => keyOf(n) === key)
     const open = nodes.find(n => keyOf(n) === key.replace('nav-', 'navopen-'))
+    const button = nodesOf(open as never).find(n => keyOf(n) === key)
 
     return (
       button?.props?.variant === undefined &&
-      /^ +$/.test(String(button?.props?.label)) &&
-      nodesOf(open as never).some(n => n.type === 'Text' && n.props?.weight === 'bold' && n.props?.color === '#6040b0' && /^ {2}.* {2}$/.test(textOf(n)))
+      nodesOf(button as never).some(n => n.type === 'Text' && n.props?.weight === 'bold' && n.props?.color === '#6040b0' && /^ {2}.* {2}$/.test(textOf(n)))
     )
   }
   await ui.press({ key: 'nav-add' })
@@ -5776,8 +5775,8 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
       expect(frame?.props?.backgroundColor).toBeUndefined()
       const parts = (frame.children ?? []).filter((c): c is Drawn => !!c && typeof c === 'object')
       // The key in sight: no pill, a bold text in the router's purple as wide as the tab; the others dim labels.
-      // On the desktop, which draws a Button's label in its own colour, the open key is a Box: the purple text,
-      // then a blank Button (three times the text's cells) in an absolute Box clipped to the text — the click's.
+      // On the desktop, which draws a Button's label in its own colour, the open key is a Box holding a card:
+      // a Button holding a Box holding the purple text.
       expect(parts.map(c => c.type)).toEqual([isOpen && surface === 'desktop' ? 'Box' : 'Button', 'Text'])
       const key = parts[0] as Drawn
       if (isOpen) {
@@ -5790,11 +5789,13 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
         expect(button?.props?.plain).toBe(true)
         if (surface === 'desktop') {
           expect(keyOf(key)).toBe(`${prefix}navopen-${id}`)
-          expect(childrenOf(key).map(c => c.type)).toEqual(['Text', 'Box'])
-          expect(childrenOf(key)[1]?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' })
-          // Non-breaking blanks, as iconKey's: the desktop collapses plain spaces to nothing.
-          expect(button?.props?.label).toBe(' '.repeat(([...labels[id]].length + 4) * 3))
-          expect(nodesOf(button as never).some(n => n.type === 'Text')).toBe(false)
+          // A card: the one Button holds a Box holding the purple text, its label the name; nothing laid
+          // over the text (a blank Button clipped to it showed the desktop's ellipsis as a ".").
+          expect(childrenOf(key).map(c => c.type)).toEqual(['Button'])
+          expect(button?.props?.label).toBe(labels[id])
+          expect(childrenOf(button).map(c => c.type)).toEqual(['Box'])
+          expect(textOf(nodesOf(button as never).find(n => n.type === "Text")!)).toBe(`  ${labels[id]}  `)
+          expect(nodesOf(key as never).some(n => n.props?.position === 'absolute')).toBe(false)
         } else {
           expect(keyOf(key)).toBe(`${prefix}nav-${id}`)
         }
@@ -5870,6 +5871,20 @@ test("the wide menu draws its keys as tabs on a shelf: round frames cut short of
   expect(tabOf(folded, 'nav-burger')).toBeTruthy()
   expect(nodesOf(tabOf(folded, 'nav') as never).some(n => n.type === 'Text' && /^─+$/.test(textOf(n)))).toBe(true)
   await narrow.unmount()
+  // Folded AND scrolled: the pinned copy is the folded menu too — "☰" and the view in sight, no tab;
+  // its list unfolds inside the copy, and its keys switch the view.
+  const foldedDown = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 34, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+  const pinned = tabOf(await foldedDown.drawn(), 'sticky-bar')
+  expect(pinned).toBeTruthy()
+  expect(nodesOf(pinned as never).some(n => (keyOf(n) ?? '').startsWith('sticky-navtab-'))).toBe(false)
+  expect(tabOf(pinned, 'sticky-nav-burger')?.props?.label).toBe('☰ Vaults en cours')
+  expect(tabOf(pinned, 'sticky-nav-list')).toBeFalsy()
+  await foldedDown.press({ key: 'sticky-nav-burger' })
+  const unfolded = tabOf(await foldedDown.drawn(), 'sticky-bar')
+  expect(nodesOf(unfolded as never).map(n => keyOf(n) ?? '').filter(k => /^sticky-navrow-/.test(k))).toEqual(['sticky-navrow-vaults', 'sticky-navrow-add', 'sticky-navrow-config'])
+  await foldedDown.press({ key: 'sticky-nav-config' })
+  expect(tabOf(tabOf(await foldedDown.drawn(), 'sticky-bar'), 'sticky-nav-burger')?.props?.label).toBe('☰ Configuration')
+  await foldedDown.unmount()
 })
 
 test('the menu keeps its shape when the router answers: the third key\'s room is counted from the first drawing; the version and the badge go to the footer', async ($, on) => {
@@ -5942,8 +5957,10 @@ function menuFormOf(tree: unknown, prefix = ''): 'wide' | 'compact' | 'bar' | 'f
   return tabs ? (gearUp ? 'compact' : 'wide') : 'none'
 }
 
-// The two languages' menu names, the English ones as locales/en.json has them
-// (tests/mod-locales.test.mjs holds the French file to the compiled one).
+// The two languages' menu names, the English ones as locales/en.json has them. The mod's test
+// runtime cannot load a .json file, so they are written here — and tests/mod-locales.test.mjs
+// holds every entry of this object to locales/en.json, so an edit there turns that suite red
+// until this copy follows (it also holds the French file to the compiled one).
 const MENU_EN = {
   'nav.vaults': 'Current vaults',
   'nav.add': 'Add a vault',
@@ -5957,7 +5974,8 @@ const MENU_EN = {
 // Each form's first width, as the terminal counts cells: wide = the long names in "[ ]" (4) and a
 // frame (2), gaps of 2, the gear (2) — the desktop adds its mark (6) and a cell to the gear; compact =
 // the short names in "[ ]" and a frame, gaps of 1 (S + 20); bar = the short names and four blanks,
-// gaps of 1 (S + 14). Below the bar's, folded.
+// gaps of 1 (S + 14). Below the bar's, folded. The desktop draws no bar: in the bar's widths it draws
+// the compact form tight (one blank each side of a label, a tab then as wide as a bar key).
 const MENU_THRESHOLDS = {
   fr: { wide: { terminal: 70, desktop: 77 }, compact: 41, bar: 35 },
   en: { wide: { terminal: 64, desktop: 71 }, compact: 37, bar: 31 },
@@ -5986,14 +6004,15 @@ for (const lang of ['fr', 'en'] as const) {
       }))
     }
     const th = MENU_THRESHOLDS[lang]
-    const cases: { surface: 'terminal' | 'desktop'; columns: number; form: 'wide' | 'compact' | 'bar' | 'folded' }[] = []
+    const cases: { surface: 'terminal' | 'desktop'; columns: number; form: 'wide' | 'compact' | 'bar' | 'folded'; pad?: number }[] = []
     for (const surface of ['terminal', 'desktop'] as const) {
+      const narrow = surface === 'terminal' ? { form: 'bar' as const, pad: 2 } : { form: 'compact' as const, pad: 1 }
       cases.push(
         { surface, columns: th.wide[surface], form: 'wide' },
-        { surface, columns: th.wide[surface] - 1, form: 'compact' },
-        { surface, columns: th.compact, form: 'compact' },
-        { surface, columns: th.compact - 1, form: 'bar' },
-        { surface, columns: th.bar, form: 'bar' },
+        { surface, columns: th.wide[surface] - 1, form: 'compact', pad: 2 },
+        { surface, columns: th.compact, form: 'compact', pad: 2 },
+        { surface, columns: th.compact - 1, ...narrow },
+        { surface, columns: th.bar, ...narrow },
         { surface, columns: th.bar - 1, form: 'folded' },
       )
     }
@@ -6009,8 +6028,8 @@ for (const lang of ['fr', 'en'] as const) {
         out.push(menuFormOf(await pane.drawn()))
         // The labels are the language's: the short ones in the compact forms, the long one on "☰";
         // the third key there once the router is read, not before.
-        if (c.form === 'compact' || c.form === 'bar') {
-          expect(await pane.find({ type: 'Text', text: new RegExp(`^ {2}${shortVaults} {2}$`) })).toBeTruthy()
+        if (c.pad) {
+          expect(await pane.find({ type: 'Text', text: new RegExp(`^ {${c.pad}}${shortVaults} {${c.pad}}$`) })).toBeTruthy()
           expect(!!(await pane.find({ type: 'Button', key: 'nav-add' }))).toBe(isRead)
         }
         if (c.form === 'folded') {
@@ -6021,14 +6040,19 @@ for (const lang of ['fr', 'en'] as const) {
       return out
     }
     expect(await read(false)).toEqual(cases.map(c => c.form))
-    // A pane kept across the answer, at the bar's first width: drawn again with "Ajouter"/"Add", it keeps its form.
-    const kept = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: th.bar }, surface: 'desktop' })
+    // Panes kept across the answer, at the bar's first width: drawn again with "Ajouter"/"Add", each keeps its form.
+    const kept = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: th.bar }, surface: 'terminal' })
+    const keptDesktop = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: th.bar }, surface: 'desktop' })
     expect(menuFormOf(await kept.drawn())).toBe('bar')
+    expect(menuFormOf(await keptDesktop.drawn())).toBe('compact')
     release()
     await $.command.run({ command: 'vaults', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
     expect(await eventually(() => kept.find({ type: 'Button', key: 'nav-add' }))).toBeTruthy()
+    expect(await eventually(() => keptDesktop.find({ type: 'Button', key: 'nav-add' }))).toBeTruthy()
     expect(menuFormOf(await kept.drawn())).toBe('bar')
+    expect(menuFormOf(await keptDesktop.drawn())).toBe('compact')
     await kept.unmount()
+    await keptDesktop.unmount()
     // Read: every width keeps its form.
     expect(await read(true)).toEqual(cases.map(c => c.form))
   })
@@ -6104,10 +6128,95 @@ test('the compact menu: the short names in framed tabs, gaps of one, the gear up
   await down.unmount()
 })
 
-test('the bar: the short names with no frame, the one in sight in bold purple on no ground, a rule under them in the flow, the gear on the workspace\'s line; its keys switch the view, the pinned copy\'s too', async ($, on) => {
+for (const lang of ['fr', 'en'] as const) {
+  test(`the desktop draws no bar (${lang}): in the bar's widths, the compact form tight — framed tabs, one blank each side of every label, the open key a card holding the purple text; its keys switch the view; the pinned copy the same`, async ($, on) => {
+    wire(on, { list: LIST, env: lang === 'en' ? { OBSIDIAN_ROUTER_LANG: 'en' } : {} })
+    if (lang === 'en') {
+      on('fs.read', (_, e) => {
+        if (/locales[\\/]en\.json$/.test(e.path)) {
+          return { value: JSON.stringify(MENU_EN) }
+        }
+        throw new Error(`no such file: ${e.path}`)
+      })
+      on('fs.list', () => ({
+        value: [
+          { name: 'en.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+          { name: 'fr.json', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false },
+        ],
+      }))
+    }
+    await begin($)
+    const th = MENU_THRESHOLDS[lang]
+    const labels = lang === 'fr'
+      ? { vaults: 'Vaults', add: 'Ajouter', config: 'Réglages' }
+      : { vaults: MENU_EN['nav.vaultsShort'], add: MENU_EN['nav.addShort'], config: MENU_EN['nav.configShort'] }
+    const ids = ['vaults', 'add', 'config'] as const
+    const sight = (id: (typeof ids)[number]) => [` ${labels[id]} `]
+    // Every tab framed and cut as the wide ones; inside the frame, the label and one blank each side:
+    // the blank row under the key as wide as that. Checked in the flow's menu and in the pinned copy.
+    const framesOf = (nodes: ReturnType<typeof nodesOf>, prefix: string) => {
+      expect(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)?.props?.gap).toBe(1)
+      expect(childrenOf(nodes.find(n => keyOf(n) === `${prefix}nav-tabs`)).map(keyOf)).toEqual(ids.map(id => `${prefix}navtab-${id}`))
+      for (const id of ids) {
+        const tab = nodes.find(n => keyOf(n) === `${prefix}navtab-${id}`)
+        expect(tab?.props).toMatchObject({ height: 2, overflow: 'hidden', flexShrink: 0 })
+        const frame = childrenOf(tab)[0]
+        expect(frame?.props).toMatchObject({ borderStyle: 'round', borderColor: 'inactive' })
+        expect(textOf(childrenOf(frame).at(-1)!)).toBe(' '.repeat(labels[id].length + 2))
+      }
+    }
+    // The open key: one Button holding the purple text in a Box (a card), its label the name; no blank
+    // Button laid over the text, nothing absolute in the key.
+    const cardOf = (nodes: ReturnType<typeof nodesOf>, prefix: string, id: (typeof ids)[number]) => {
+      const open = nodes.find(n => keyOf(n) === `${prefix}navopen-${id}`)
+      const key = nodesOf(open as never).filter(n => n.type === 'Button')
+      expect(key.map(keyOf)).toEqual([`${prefix}nav-${id}`])
+      expect(key[0]?.props).toMatchObject({ label: labels[id], plain: true })
+      expect(nodesOf(key[0] as never).some(n => n.type === 'Box')).toBe(true)
+      expect(inSightOf(key[0])).toEqual(sight(id))
+      expect(nodesOf(open as never).some(n => n.props?.position === 'absolute')).toBe(false)
+    }
+    // The bar's whole range: its first width under the compact form's, and its own first width.
+    for (const columns of [th.compact - 1, th.bar]) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'desktop' })
+      let nodes = nodesOf(await ui.drawn())
+      expect(menuFormOf(await ui.drawn())).toBe('compact')
+      expect(nodes.some(n => keyOf(n) === 'nav-bar')).toBe(false)
+      framesOf(nodes, '')
+      expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight('vaults'))
+      cardOf(nodes, '', 'vaults')
+      // The keys switch the view; the purple and the card follow it, the frames stay as they were.
+      for (const id of ['add', 'config', 'vaults'] as const) {
+        await ui.press({ key: `nav-${id}` })
+        nodes = nodesOf(await ui.drawn())
+        expect(inSightOf(nodes.find(n => keyOf(n) === 'nav'))).toEqual(sight(id))
+        cardOf(nodes, '', id)
+        framesOf(nodes, '')
+      }
+      await ui.unmount()
+      // The pinned copy at the same width: the same tight form under `sticky-`, every frame and card
+      // as the flow's, its keys switching the view.
+      const down = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns, scroll: { offset: 7, bodyRows: 20 } }, surface: 'desktop' })
+      let pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(menuFormOf(pinned[0], 'sticky-')).toBe('compact')
+      framesOf(pinned, 'sticky-')
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('vaults'))
+      cardOf(pinned, 'sticky-', 'vaults')
+      await down.press({ key: 'sticky-nav-config' })
+      pinned = nodesOf(nodesOf(await down.drawn()).find(n => keyOf(n) === 'sticky-bar') as never)
+      expect(inSightOf(pinned.find(n => keyOf(n) === 'sticky-nav'))).toEqual(sight('config'))
+      cardOf(pinned, 'sticky-', 'config')
+      framesOf(pinned, 'sticky-')
+      await down.press({ key: 'sticky-nav-vaults' })
+      await down.unmount()
+    }
+  })
+}
+
+test('the bar (the terminal): the short names with no frame, the one in sight in bold purple on no ground, a rule under them in the flow, the gear on the workspace\'s line; its keys switch the view, the pinned copy\'s too', async ($, on) => {
   wire(on, { list: LIST })
   await begin($)
-  for (const surface of ['terminal', 'desktop'] as const) {
+  for (const surface of ['terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface })
     const tree = await ui.drawn()
     expect(menuFormOf(tree)).toBe('bar')
