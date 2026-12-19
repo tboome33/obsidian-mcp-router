@@ -767,7 +767,11 @@ function withoutAutolinks(text) {
     const limit = Math.min(text.length, at + AUTOLINK_MAX_CHARS - 1);
     while (k < limit && !/[\s<>`]/.test(text[k])) k += 1;
     if (k >= text.length || text[k] !== '>' || k - at + 1 > AUTOLINK_MAX_CHARS) continue;
-    out += text.slice(from, at);
+    // Masked by spaces of the same length, never removed: removing it would
+    // glue what stood on either side — two backtick runs become one, and a
+    // code span that hid nothing then swallows a real tag (confirmation
+    // review of c8848ec).
+    out += text.slice(from, at) + ' '.repeat(k + 1 - at);
     from = k + 1;
     at = k;
   }
@@ -911,9 +915,9 @@ function profileOf(lines, bodyFrom, counters = null) {
     if (l.text.includes('<!--') || l.text.includes('-->')) return refuse('html-comment', l);
     const code = inlineCodeOf(l.text);
     if (code.unpaired) return refuse('inline-code-unclosed', l);
-    // An admitted autolink holds no backtick, so removing it first changes no
-    // code span: the HTML check reads the line without both.
-    if (holdsInlineHtml(inlineCodeOf(linkFree).text)) return refuse('html', l);
+    // Code spans are taken from the ORIGINAL line, then autolinks are masked
+    // in what is left: the autolink mask can never change where a span ends.
+    if (holdsInlineHtml(withoutAutolinks(code.text))) return refuse('html', l);
     if (l.text.includes('[^')) return refuse('footnote', l);
     // The frontmatter's own delimiters are hidden lines, never met here.
     if (SETEXT_UNDERLINE.test(l.text) && i > 0 && !isBlank(lines[i - 1].text)) return refuse('setext', l);

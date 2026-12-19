@@ -376,6 +376,9 @@ test('PR 113 review, finding 2: a CommonMark autolink keeps a legacy vault its l
   for (const line of [
     '<https://x" onmouseover="alert(1)">', '<https://x onmouseover=1>', '<javascript:alert(1)>', 'see <javascript:alert(1)>',
     '<https://a><div>', 'x <https://a> <div>', '<https://a', `<https://x.test/${'a'.repeat(AUTOLINK_MAX_CHARS - 16)}>` /* one past */, '<HTTPS://example.org>', '<https://a`b>',
+    // Confirmation review of c8848ec: removing the autolink glued two backtick
+    // runs into one span that swallowed the tag. It is masked, not removed.
+    '`a`<https://a>``b``<div hidden>`c`', '``x``<https://a>`y`<div>`z`',
   ]) {
     const r = await served(line);
     assert.deepEqual(r.languages, null, `refused: ${line.slice(0, 60)}`);
