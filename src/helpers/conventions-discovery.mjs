@@ -212,11 +212,14 @@ export const HEADER_PROBLEMS = Object.freeze([
 
 /**
  * Every `code` a doubt can carry. A doubt is `{ line, code }` and nothing of
- * the line's text. There is one: inside the profile nothing is in doubt, and
- * outside it everything is (`PROFILE_FEATURES` says why).
+ * the line's text. Outside the profile everything is in doubt
+ * (`PROFILE_FEATURES` says why); inside it, only a Members section whose list
+ * is not one block of plain items.
  */
 export const DOUBT_CODES = Object.freeze([
-  'out-of-profile', // the line holds a convention or Members heading, in a document that is not read
+  'out-of-profile',      // the line holds a convention or Members heading, in a document that is not read
+  'members-layout',      // in Members: an item-looking line that is not part of ONE block of items standing alone, or a second block
+  'members-not-an-item', // in Members: a thematic break, or an item with no letter and no digit, or a marker this reader does not count
 ]);
 
 /**
@@ -249,11 +252,6 @@ function identityOf(heading) {
 function comparable(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n')
     .replace(/\s+$/, '');
-}
-
-/** One leading BOM off a text. The adapters remove it; a caller of the pure functions may not have. */
-function withoutBom(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 // --- the header -------------------------------------------------------------
@@ -372,7 +370,12 @@ function readHeader(lines) {
 
 // --- the document profile -----------------------------------------------------
 
-/** The lines of `text`: 1-based number, offsets (`end` is past the terminator), and the text without `\r`. */
+/**
+ * The lines of `text`: 1-based number, offsets (`end` is past the terminator),
+ * and the text without its line ending. A CR is part of the line ending ONLY
+ * when an LF follows it: a CR that ends the text is a character of the last
+ * line, and `profileOf` refuses it (`line-terminator`).
+ */
 function splitLines(text) {
   const lines = [];
   let offset = 0;
@@ -382,7 +385,7 @@ function splitLines(text) {
     const lineEnd = nl === -1 ? text.length : nl;
     const raw = text.slice(offset, lineEnd);
     no += 1;
-    lines.push({ line: no, start: offset, end: nl === -1 ? text.length : nl + 1, text: raw.endsWith('\r') ? raw.slice(0, -1) : raw });
+    lines.push({ line: no, start: offset, end: nl === -1 ? text.length : nl + 1, text: nl !== -1 && raw.endsWith('\r') ? raw.slice(0, -1) : raw });
     if (nl === -1) break;
     offset = nl + 1;
   }
@@ -394,7 +397,8 @@ function splitLines(text) {
  * one of these and a line number, and nothing of the line.
  */
 export const PROFILE_FEATURES = Object.freeze([
-  'line-terminator',       // a lone CR, U+2028, U+2029, U+0085, VT or FF: a line break to some reader, and not to this one
+  'bom-residual',          // a U+FEFF anywhere in the text handed in: the adapters remove the encoding's one, so what is left is a character some reader drops and this one does not
+  'line-terminator',       // a lone CR (the last character of the text included), U+2028, U+2029, U+0085, VT or FF: a line break to some reader, and not to this one
   'frontmatter-malformed', // the first line is `---` followed by spaces or tabs
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
@@ -403,6 +407,10 @@ export const PROFILE_FEATURES = Object.freeze([
   'obsidian-comment',      // `%%` anywhere on a line
   'math-block',            // `$$` anywhere on a line
   'indented-rule-line',    // a line indented by 4+ spaces or a tab that reads as a heading or as a languages value
+  'html-comment',          // `<!--` or `-->` anywhere on a line: an HTML comment that may hide the lines after it
+  'inline-code-unclosed',  // an odd number of backtick runs on a line: an inline code span that may run on into the next lines
+  'setext',                // a line of `=` or `-` (0–3 spaces before, blanks after) right under a non-blank line: a heading this reader does not read
+  'declaration-not-standalone', // a line naming the languages declaration that is not the whole-line value, alone between a heading or blank line and a blank line, a heading or the end
 ]);
 
 /** Anything but `\n` and `\r\n` that some reader takes for the end of a line. */
@@ -483,6 +491,39 @@ function mayBeLanguagesValue(lineText) {
   return readVaultLanguages(`## ${LANGUAGES_HEADING}\n${lineText.trim()}`).problem !== 'missing-value';
 }
 
+/** The label of the languages declaration, in any case: a line holding it is a declaration, or claims to be one. */
+const DECLARATION_LABEL = /languages of this vault/i;
+/** A setext underline: `=` or `-` only, behind 0–3 spaces, blanks after. */
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+
+/**
+ * Is the declaration on line `i` ALONE — its own block, which no reader can
+ * join to a construct opened or continued on a neighbouring line?
+ *
+ *   (a) the line is the value line, whole: the languages reader's own pattern
+ *       (`readVaultLanguages`), with no indentation in front;
+ *   (b) the line before is blank or an ATX heading — or there is none in the
+ *       body (`bodyFrom`);
+ *   (c) the line after is blank or an ATX heading — or there is none.
+ *
+ * A line after the value can only be hidden by opening a fence, and a fence
+ * opener is neither blank nor a heading: reading the raw text is exact here.
+ */
+function declarationStandsAlone(lines, i, bodyFrom) {
+  const { text } = lines[i];
+  if (!mayBeLanguagesValue(text) || text !== text.trimStart()) return false;
+  const before = lines[i - 1];
+  const after = lines[i + 1];
+  const beforeOk = i === bodyFrom || isBlank(before.text) || (before.status === 'visible' && atxOf(before.text) !== null);
+  const afterOk = after === undefined || isBlank(after.text) || atxOf(after.text) !== null;
+  return beforeOk && afterOk;
+}
+
+/** How many runs of backticks a line holds. */
+function backtickRuns(lineText) {
+  return (lineText.match(/`+/g) ?? []).length;
+}
+
 /**
  * THE STRICT PROFILE: mark every line `visible` or `hidden`, or say why this
  * document is not one this code reads.
@@ -519,6 +560,10 @@ function mayBeLanguagesValue(lineText) {
  */
 function profileOf(lines, bodyFrom) {
   const refuse = (feature, l) => ({ feature, line: l.line });
+  // The BOM is removed ONCE, at the edge, by the adapter that decoded the
+  // bytes. This pass removes none: a U+FEFF still here, at the start or
+  // anywhere else, is a character one reader drops and another keeps.
+  for (const l of lines) if (l.text.includes('\uFEFF')) return refuse('bom-residual', l);
   for (const l of lines) if (EXOTIC_TERMINATOR.test(l.text)) return refuse('line-terminator', l);
   if (/^---[ \t]+$/.test(lines[0].text)) return refuse('frontmatter-malformed', lines[0]);
   for (let i = 0; i < bodyFrom; i += 1) lines[i].status = 'hidden';
@@ -556,6 +601,11 @@ function profileOf(lines, bodyFrom) {
     if (l.text.includes('%%')) return refuse('obsidian-comment', l);
     if (l.text.includes('$$')) return refuse('math-block', l);
     if (INDENTED_CODE.test(l.text) && (l.text.trimStart().startsWith('#') || mayBeLanguagesValue(l.text))) return refuse('indented-rule-line', l);
+    if (l.text.includes('<!--') || l.text.includes('-->')) return refuse('html-comment', l);
+    if (backtickRuns(l.text) % 2 === 1) return refuse('inline-code-unclosed', l);
+    // The frontmatter's own delimiters are hidden lines, never met here.
+    if (SETEXT_UNDERLINE.test(l.text) && i > 0 && !isBlank(lines[i - 1].text)) return refuse('setext', l);
+    if (DECLARATION_LABEL.test(l.text) && !declarationStandsAlone(lines, i, bodyFrom)) return refuse('declaration-not-standalone', l);
     l.status = 'visible';
   }
   return fence === null ? null : refuse('fence-unclosed', fence.opener);
@@ -569,25 +619,108 @@ function profileOf(lines, bodyFrom) {
  *   hidden     the document is in profile, and the line is inside one
  *   ambiguous  the document is OUT OF PROFILE: nothing is said of any line
  *
- * @param {string} content the document (a leading BOM is ignored)
+ * @param {string} content the document, as decoded by an adapter (which
+ *   removed the encoding's BOM, if any: a U+FEFF still here is out of profile)
  * @returns {Array<{line: number, start: number, end: number, status: 'visible'|'hidden'|'ambiguous'}>}
- *   one entry per line; offsets are into the text WITHOUT its BOM. No text is
+ *   one entry per line; offsets are into the text handed in. No text is
  *   returned.
  */
 export function scanStructuralVisibility(content) {
-  const lines = splitLines(withoutBom(typeof content === 'string' ? content : ''));
+  const lines = splitLines(typeof content === 'string' ? content : '');
   const refused = profileOf(lines, readHeader(lines.map((l) => l.text)).bodyFrom);
   return lines.map(({ line, start, end, status }) => ({ line, start, end, status: refused ? 'ambiguous' : status }));
 }
 
-/** A top-level list item: `- ` or `* ` at column 0. */
-const TOP_LEVEL_ITEM = /^[-*][ \t]/;
+/** A top-level list item: `-` or `*` at column 0, then one to four spaces, then its content. */
+const TOP_LEVEL_ITEM = /^[-*]( {1,4})(?=\S)/;
+/** Anything a reader may take for the start of a list item, at any indentation. */
+const ITEM_LOOKING = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+/** A CommonMark thematic break. */
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+/** At least one letter or digit, in any script. */
+const HAS_CONTENT = /[\p{L}\p{N}]/u;
+
+/** The column the first non-blank character of a line sits at, a tab stopping at the next multiple of 4. */
+function indentColumns(lineText) {
+  let col = 0;
+  for (const ch of lineText) {
+    if (ch === ' ') col += 1;
+    else if (ch === '\t') col += 4 - (col % 4);
+    else break;
+  }
+  return col;
+}
+
+/**
+ * Read a Members section's list — the VISIBLE lines of the section after its
+ * heading — or say why it is not read.
+ *
+ * THE RULE (fourth review): the list is ONE contiguous block. It starts with a
+ * top-level item (`TOP_LEVEL_ITEM`) right after the heading or a blank line;
+ * each of its lines is a top-level item or an indented continuation (an
+ * item-looking continuation indented at least to its item's content); it ends
+ * with a blank line or the end of the section. Every item has a letter or a
+ * digit. Anything else that a reader may count — an item-looking line outside
+ * the block, a second block, a block glued to a line, a thematic break —
+ * makes the section uncertain, and the count is not given.
+ *
+ * @param {Array<{line: number, text: string, status: string}>} body the section's lines after its heading
+ * @returns {{count: number|null, doubts: Array<{line: number, code: string}>}}
+ */
+function readMembersList(body) {
+  const doubts = [];
+  const doubt = (l, code) => doubts.push({ line: l.line, code });
+  let blocks = 0;
+  let count = 0;
+  let k = 0;
+  while (k < body.length) {
+    const l = body[k];
+    if (l.status !== 'visible' || isBlank(l.text)) { k += 1; continue; }
+    if (THEMATIC_BREAK.test(l.text)) { doubt(l, 'members-not-an-item'); k += 1; continue; }
+    const before = body[k - 1];
+    const startsBlock = TOP_LEVEL_ITEM.test(l.text) && (before === undefined || (before.status === 'visible' && isBlank(before.text)));
+    if (!startsBlock) {
+      if (ITEM_LOOKING.test(l.text)) doubt(l, /^[-*]/.test(l.text) && !/^[-*][ \t]*$/.test(l.text) ? 'members-layout' : 'members-not-an-item');
+      k += 1;
+      continue;
+    }
+    // One block, from `k` to the first line that is not part of it.
+    blocks += 1;
+    let content = 0;
+    for (; k < body.length; k += 1) {
+      const m = body[k];
+      if (m.status !== 'visible') break;
+      if (isBlank(m.text)) break;
+      if (THEMATIC_BREAK.test(m.text)) break;
+      const item = TOP_LEVEL_ITEM.exec(m.text);
+      if (item) {
+        content = 1 + item[1].length;
+        if (!HAS_CONTENT.test(m.text.slice(content))) doubt(m, 'members-not-an-item');
+        count += 1;
+        continue;
+      }
+      if (!/^[ \t]/.test(m.text)) break;
+      if (ITEM_LOOKING.test(m.text) && indentColumns(m.text) < content) doubt(m, 'members-layout');
+    }
+    const after = body[k];
+    if (after !== undefined && !(after.status === 'visible' && isBlank(after.text))) {
+      // Glued to what follows: a hidden line, a thematic break, or a line
+      // that is neither an item nor indented.
+      doubt(after, THEMATIC_BREAK.test(after.text) && after.status === 'visible' ? 'members-not-an-item' : 'members-layout');
+      if (after.status === 'visible' && THEMATIC_BREAK.test(after.text)) k += 1;
+    }
+  }
+  if (blocks > 1) doubts.push({ line: body.find((l) => l.status === 'visible' && TOP_LEVEL_ITEM.test(l.text))?.line ?? null, code: 'members-layout' });
+  doubts.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  return doubts.length > 0 ? { count: null, doubts } : { count, doubts };
+}
 
 /**
  * Describe ONE document: is it ours, what does it enable, what else is in it.
  *
- * @param {string} content the document's text. A leading BOM is ignored; the
- *   lines and offsets returned are those of the text without it.
+ * @param {string} content the document's text, as an adapter decoded it. No
+ *   BOM is removed here (a U+FEFF is out of profile: `bom-residual`); the
+ *   lines and offsets returned are those of the text handed in.
  * @param {Array<{id: string, heading: string, retired?: boolean}>|{catalogue: Array}} catalogue
  *   the convention library, as `loadConventionCatalogue()` returns it
  * @param {{snippets?: Record<string, string>, scaffolds?: Array<{name: string, text: string}>}} [options]
@@ -628,7 +761,7 @@ const TOP_LEVEL_ITEM = /^[-*][ \t]/;
  * offsets, counts, digests and codes of closed lists.
  */
 export function classifyConventionsDocument(content, catalogue, options = {}) {
-  const text = withoutBom(typeof content === 'string' ? content : '');
+  const text = typeof content === 'string' ? content : '';
   const entries = catalogueEntries(catalogue);
   const snippets = options?.snippets && typeof options.snippets === 'object' ? options.snippets : {};
   const scaffolds = Array.isArray(options?.scaffolds) ? options.scaffolds : [];
@@ -769,17 +902,22 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   }
 
   // --- the typed Members section ---------------------------------------------
+  // A count: a member's name is personal data, and a classification ends up
+  // in plans and logs.
+  let membersCount = null;
+  if (memberSections.length === 1) {
+    const { start, end } = memberSections[0];
+    const list = readMembersList(lines.filter((l) => l.start > start && l.start < end));
+    membersCount = list.count;
+    memberDoubts.push(...list.doubts);
+  }
   let membersProblem = null;
   if (memberSections.length > 1) membersProblem = 'duplicate';
   else if (memberDoubts.length > 0) membersProblem = 'uncertain';
-  const membersPresent = memberSections.length === 1;
+  const membersPresent = memberSections.length === 1 && membersProblem === null;
   const members = {
     present: membersPresent,
-    // Top-level items on VISIBLE lines of the section. A count: a member's
-    // name is personal data, and a classification ends up in plans and logs.
-    count: membersPresent
-      ? lines.filter((l) => l.status === 'visible' && l.start > memberSections[0].start && l.start < memberSections[0].end && TOP_LEVEL_ITEM.test(l.text)).length
-      : null,
+    count: membersPresent ? membersCount : null,
     sections: memberSections,
     problem: membersProblem,
     doubts: memberDoubts,
@@ -797,7 +935,7 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     kind = problems.length === 0 ? 'managed' : 'invalid-header';
   } else if (!read.frontmatter && certain.length > 0) {
     kind = 'legacy-candidate';
-  } else if (!refused && occurrences.length === 0 && scaffolds.some((s) => typeof s?.text === 'string' && comparable(withoutBom(s.text)) === comparable(text))) {
+  } else if (!refused && occurrences.length === 0 && scaffolds.some((s) => typeof s?.text === 'string' && comparable(s.text) === comparable(text))) {
     kind = 'scaffold';
   } else {
     kind = 'foreign';
@@ -848,6 +986,19 @@ function cleanDigest(digest) {
  * never upgraded: an observation this code cannot read must not end up as a
  * confirmed absence or as an empty file.
  */
+/**
+ * Every error code an observation may carry that a description passes on
+ * (`sources[].errorCode`): the disk adapter's and the REST adapter's, as
+ * `conventions-observe.mjs` declares them (its tests check the inclusion).
+ */
+export const OBSERVATION_ERROR_CODES = Object.freeze([
+  // disk
+  'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'hard-link', 'not-regular-file',
+  'outside-root', 'io-error', 'not-utf8', 'parent-not-directory',
+  // REST
+  'not-found', 'http-error', 'network-error', 'not-text', 'unknown', 'listing-unavailable', 'listing-contradicts',
+]);
+
 function stateOf(observation) {
   if (!observation || !OBSERVATION_STATES.has(observation.state)) return OBSERVATION.UNKNOWN;
   if (observation.state === OBSERVATION.PRESENT && typeof observation.content !== 'string') return OBSERVATION.MALFORMED;
@@ -1018,6 +1169,9 @@ export function describeVaultConventions({
       role: path === CANONICAL_CONVENTIONS_PATH ? 'canonical' : 'legacy',
       state,
       digest: cleanDigest(observation?.digest),
+      // The adapter's error code, when it is one of the closed list — never
+      // a word the vault or an upstream wrote.
+      errorCode: state !== OBSERVATION.PRESENT && OBSERVATION_ERROR_CODES.includes(observation?.error?.code) ? observation.error.code : null,
       classification: state === OBSERVATION.PRESENT
         ? classifyConventionsDocument(observation.content, catalogue, { snippets, scaffolds })
         : null,
@@ -1136,6 +1290,7 @@ export function describeVaultConventions({
 export const MERGE_BLOCKERS = Object.freeze([
   'incomplete-observation',
   'canonical-occupied',
+  'canonical-parent-unusable',
   'invalid-header',
   'missing-digest',
   'uncertain-occurrence',
@@ -1342,6 +1497,10 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
     blockers.add('canonical-occupied');
     report.push(`${CANONICAL_CONVENTIONS_PATH} exists and is not a conventions file of the router (${canonical.classification?.kind ?? 'unreadable'}): it is never overwritten.`);
   }
+  if (canonical?.errorCode === 'parent-not-directory') {
+    blockers.add('canonical-parent-unusable');
+    report.push(`The folder of ${CANONICAL_CONVENTIONS_PATH} is a file: the canonical file cannot be written there until a human moves it.`);
+  }
 
   // --- what is left alone ---------------------------------------------------
   const untouched = present
@@ -1362,7 +1521,7 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
   for (const s of present) {
     const doubted = [
       ...s.classification.occurrences.filter((o) => o.uncertain).map((o) => o.line),
-      ...listOf(s.classification.typedConfig.members.doubts).map((d) => d.line),
+      ...listOf(s.classification.typedConfig.members.doubts).filter((d) => d.code === 'out-of-profile').map((d) => d.line),
     ].sort((a, b) => a - b);
     if (doubted.length === 0) continue;
     blockers.add('uncertain-occurrence');
@@ -1425,7 +1584,7 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
   if (doubted.length > 0) {
     blockers.add('members-uncertain');
     members.problem = 'uncertain';
-    report.push(`${doubted.map((s) => `${s.path} (line ${listOf(membersOf(s).doubts).map((d) => d.line).join(', ')})`).join('; ')}: a Members heading in a document that is not read — it is neither used nor skipped.`);
+    report.push(`${doubted.map((s) => `${s.path} (line ${listOf(membersOf(s).doubts).map((d) => d.line).join(', ')})`).join('; ')}: a Members section that is not read — its document is out of profile, or its list is not one block of plain items — and it is neither used nor skipped.`);
   }
   if (duplicated.length > 0) {
     blockers.add('members-duplicate');

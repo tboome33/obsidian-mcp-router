@@ -28,6 +28,7 @@ import {
 import {
   OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS, CANONICAL_CONVENTIONS_PATH,
   classifyConventionsDocument, describeVaultConventions, planConventionsMerge, renderConventionsHeader,
+  OBSERVATION_ERROR_CODES,
 } from '../src/helpers/conventions-discovery.mjs';
 import { sha256Text } from '../src/helpers/conventions-audit.mjs';
 import { contentSha256 } from '../src/helpers/content-hash.mjs';
@@ -557,7 +558,7 @@ test('F2 — disk: a file symlink, live or dangling, is INACCESSIBLE — never r
 test('F2 — disk: every error is a code of the closed list', async () => {
   assert.ok(Object.isFrozen(DISK_ERROR_CODES));
   assert.deepEqual([...DISK_ERROR_CODES].sort(), [
-    'hard-link', 'invalid-path', 'io-error', 'not-regular-file', 'not-utf8', 'outside-root', 'root-unreadable', 'root-unstable', 'symlink',
+    'hard-link', 'invalid-path', 'io-error', 'not-regular-file', 'not-utf8', 'outside-root', 'parent-not-directory', 'root-unreadable', 'root-unstable', 'symlink',
   ]);
 });
 
@@ -579,7 +580,8 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
   };
   const asked = [];
   const getFile = async (p) => { asked.push(p); return answers[p](); };
-  const seen = await observeOverRest({ getFile }, { paths: Object.keys(answers) });
+  // Every listing is empty: a 404 of the accepted shape is then confirmed (R4-3).
+  const seen = await observeOverRest({ getFile, listFiles: async () => [] }, { paths: Object.keys(answers) });
   const by = Object.fromEntries(seen.map((o) => [o.path, o]));
   assert.deepEqual(asked, Object.keys(answers), 'each path is asked once, in order');
 
@@ -608,7 +610,9 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
     digest: { algorithm: 'sha256', domain: 'text', value: sha256Text(text) },
   });
   // The text digest is the router's own fingerprint of the file, BOM or not.
-  assert.equal(by['GEMINI.md'].content, text);
+  // The content is handed on AS ANSWERED: the production client's decoder
+  // already removed the encoding's BOM, and a BOM still there is a character (R4-1).
+  assert.equal(by['GEMINI.md'].content, `\uFEFF${text}`);
   assert.equal(by['GEMINI.md'].digest.value, contentSha256(`\uFEFF${text}`));
   assert.equal(by['GEMINI.md'].digest.value, by['Documentation/CLAUDE.md'].digest.value);
 
@@ -679,7 +683,8 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
   };
   // One call per case, on a known path: the adapter observes nothing else.
   for (const [name, getFile] of Object.entries(notAbsent)) {
-    const [o] = await observeOverRest({ getFile: async () => getFile() }, { paths: ['CLAUDE.md'] });
+    // With a listing that WOULD confirm the absence: only the error's shape is judged.
+    const [o] = await observeOverRest({ getFile: async () => getFile(), listFiles: async () => [] }, { paths: ['CLAUDE.md'] });
     assert.equal(o.state, OBSERVATION.INACCESSIBLE, name);
     assert.notEqual(o.state, OBSERVATION.ABSENT, name);
     assert.ok(REST_ERROR_CODES.includes(o.error.code), `${name}: "${o.error.code}" is on the closed list`);
@@ -688,7 +693,7 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
 
   // The review's consequence: that rejection on EVERY source path used to
   // describe a complete, empty, feasible vault.
-  const everywhere = await observeOverRest({ getFile: notAbsent['a 500 whose message says 404'] }, { paths: SOURCE_PRECEDENCE });
+  const everywhere = await observeOverRest({ getFile: notAbsent['a 500 whose message says 404'], listFiles: async () => [] }, { paths: SOURCE_PRECEDENCE });
   const description = describeVaultConventions({ observations: everywhere, catalogue });
   assert.equal(description.complete, false);
   assert.equal(description.status, 'incomplete');
@@ -698,7 +703,7 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
 
   // A caller can no longer swap the predicate for a looser one.
   const loose = await observeOverRest(
-    { getFile: async () => { throw new Error('nope'); }, isNotFound: () => true },
+    { getFile: async () => { throw new Error('nope'); }, isNotFound: () => true, listFiles: async () => [] },
     { paths: ['CLAUDE.md'] },
   );
   assert.equal(loose[0].state, OBSERVATION.INACCESSIBLE);
@@ -713,7 +718,7 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
     'fields that say nothing of the transport': { status: 404, kind: 'not_found', vaultName: 'v', urlPath: '/vault/x', hint: 'h' },
   };
   for (const [name, fields] of Object.entries(absences)) {
-    const [o] = await observeOverRest({ getFile: async () => { throw Object.assign(new Error('500 internal'), fields); } }, { paths: ['CLAUDE.md'] });
+    const [o] = await observeOverRest({ getFile: async () => { throw Object.assign(new Error('500 internal'), fields); }, listFiles: async () => [] }, { paths: ['CLAUDE.md'] });
     assert.deepEqual(o, { path: 'CLAUDE.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } }, name);
   }
 
@@ -723,12 +728,12 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
   const { RestApiError } = await import('../src/rest-client.mjs');
   const thrown = new RestApiError('[v] HTTP 404 Not Found on /vault/CLAUDE.md', { status: 404, kind: 'not_found', vaultName: 'v', urlPath: '/vault/CLAUDE.md' });
   assert.deepEqual([thrown.status, thrown.kind, thrown.code, 'cause' in thrown, 'response' in thrown], [404, 'not_found', undefined, false, false]);
-  const [real] = await observeOverRest({ getFile: async () => { throw thrown; } }, { paths: ['CLAUDE.md'] });
+  const [real] = await observeOverRest({ getFile: async () => { throw thrown; }, listFiles: async () => [] }, { paths: ['CLAUDE.md'] });
   assert.deepEqual(real, { path: 'CLAUDE.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } });
 });
 
 test('F5 — REST: an error is a code of a closed list and a numeric status — nothing an upstream wrote', async () => {
-  assert.deepEqual([...REST_ERROR_CODES].sort(), ['http-error', 'network-error', 'not-found', 'not-text', 'unknown']);
+  assert.deepEqual([...REST_ERROR_CODES].sort(), ['http-error', 'listing-contradicts', 'listing-unavailable', 'network-error', 'not-found', 'not-text', 'unknown']);
   assert.ok(Object.isFrozen(REST_ERROR_CODES));
   const cases = {
     'jane-code': [{ code: 'Jane Doe' }, { code: 'unknown' }],
@@ -788,7 +793,10 @@ async function assertNoVaultTextLeaves(marker, scenario, options = {}) {
     if (scenario[p] instanceof Error) throw scenario[p];
     return { content: scenario[p] };
   };
-  const observations = await observeOverRest({ getFile }, { paths: SOURCE_PRECEDENCE });
+  // The listings carry the marker too: names a listing returns are compared,
+  // never echoed.
+  const listFiles = async () => ['README.md', `${marker}.md`, `${marker}/`];
+  const observations = await observeOverRest({ getFile, listFiles }, { paths: SOURCE_PRECEDENCE });
   // Positive control FIRST: the marker really is in what the vault holds, so
   // a clean sweep below is a finding and not an empty search.
   const planted = Object.values(scenario).map((v) => (v instanceof Error ? `${v.message} ${JSON.stringify({ ...v })}` : v)).join('\n');
@@ -872,7 +880,9 @@ test('F5 — privacy: a marker planted in every vault-controlled position reache
     `# ${marker}\n`,
     `~~~${marker}\n${H('wiki-query-first')}\n${marker}\n~~~\n`,
     `${H('heading-hierarchy')}\n\n${marker}\n`,
-    `${marker}\n===\n`,
+    // (A setext heading made the file out of profile since round 4: the
+    // marker sits in a plain paragraph instead.)
+    `${marker}\n`,
   ].join('\n');
   // 3. A FOREIGN file made of nothing but the marker, OUT OF PROFILE: an
   //    Obsidian comment, an HTML block, and headings of ours inside them —
@@ -939,4 +949,156 @@ test('F5 — privacy: a marker planted in every vault-controlled position reache
   assert.equal(JSON.stringify(first.observations).includes(marker), true, 'the raw observations, content included, do hold the marker');
   // And a managed header rendered by the module carries none of this.
   assert.equal(renderConventionsHeader().includes(marker), false);
+});
+
+// ---------------------------------------------------------------------------
+// Round 4 — the fourth review's findings, each from its own input
+// ---------------------------------------------------------------------------
+
+/** The production client's 404, as `src/rest-client.mjs` builds it. */
+const notFound = () => Object.assign(new Error('[v] HTTP 404 Not Found'), { status: 404, kind: 'not_found' });
+
+test('R4-1 — the BOM is removed exactly once, at the edge: the disk adapter strips one, the REST adapter none', async () => {
+  const U = String.fromCharCode(0xfeff);
+  const review = `~~~\nexample\n~~~\n## ${headingOf('languages')}\n**Languages of this vault: en**\n## Members\n- Jane\n`;
+  await withTempVault(async (root) => {
+    // Disk: one BOM is the encoding's, and goes; a second one is a character.
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), Buffer.concat([BOM, BOM, Buffer.from(review, 'utf8')]));
+    fs.writeFileSync(path.join(root, 'AGENTS.md'), Buffer.concat([BOM, Buffer.from(review, 'utf8')]));
+    const [two, one] = await observeFromDisk(root, { paths: ['CLAUDE.md', 'AGENTS.md'] });
+    assert.equal(two.content, U + review);
+    assert.equal(one.content, review);
+    // The review consequence: the double-BOM file reaches the classifier with
+    // one BOM left — out of profile, nothing enabled, the plan not feasible.
+    const seen = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+    const description = describeVaultConventions({ observations: seen, catalogue });
+    const root1 = description.sources.find((s) => s.path === 'CLAUDE.md').classification;
+    assert.deepEqual([root1.profile.feature, root1.kind, root1.enabledIds], ['bom-residual', 'foreign', []]);
+    assert.equal(planConventionsMerge(description, { catalogue, catalogueVersion: 't' }).feasible, false);
+  });
+  // REST: the production client's decoder already removed one; the adapter removes none.
+  for (const prefix of ['', U, U + U]) {
+    const [o] = await observeOverRest({ getFile: async () => ({ content: prefix + review }) }, { paths: ['CLAUDE.md'] });
+    assert.equal(o.content, prefix + review, `${prefix.length} BOM(s) handed in, as many handed on`);
+    // The router's own fingerprint of the text as answered (the one an `ifMatch` replays).
+    assert.equal(o.digest.value, contentSha256(prefix + review));
+    const c = classifyConventionsDocument(o.content, catalogue);
+    assert.equal(c.profile.inProfile, prefix === '', `${prefix.length} BOM(s)`);
+  }
+});
+
+test('R4-3 — REST absence needs POSITIVE evidence: a 404 AND a listing of the parent that does not name the file', async () => {
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  /** A client whose GET answers 404 for every path not in `files`, and whose listings are `listings[dir]`. */
+  const client = (listings, files = {}) => {
+    const listed = [];
+    return {
+      listed,
+      getFile: async (p) => { if (p in files) return { content: files[p] }; throw notFound(); },
+      listFiles: async (dir) => { listed.push(dir); const l = listings[dir]; if (typeof l === 'function') return l(); return l; },
+    };
+  };
+  const states = (seen) => seen.map((o) => [o.state, o.error?.code ?? null]);
+  const ABS = [OBSERVATION.ABSENT, 'not-found'];
+  const UNAV = [OBSERVATION.INACCESSIBLE, 'listing-unavailable'];
+  const CONTRA = [OBSERVATION.INACCESSIBLE, 'listing-contradicts'];
+
+  // 1. Without a listing function every 404 is INACCESSIBLE (fail closed: the
+  //    callers that pass only `getFile` confirm nothing).
+  assert.deepEqual(states(await observeOverRest({ getFile: async () => { throw notFound(); } }, { paths: SOURCE_PRECEDENCE })), Array(4).fill(UNAV));
+
+  // 2. Every listing agrees: ABSENT, and each directory is listed ONCE.
+  const agree = client({ '': ['README.md', 'wiki-meta/', 'Documentation/'], 'wiki-meta': ['index.md'], Documentation: [] });
+  assert.deepEqual(states(await observeOverRest(agree, { paths: SOURCE_PRECEDENCE })), Array(4).fill(ABS));
+  assert.deepEqual([...agree.listed].sort(), ['', 'Documentation', 'wiki-meta'], 'one listing per directory');
+
+  // 3. A parent that is itself missing (its listing 404s) — then the ROOT
+  //    listing must succeed and not name it.
+  const noParent = client({ '': ['README.md'], 'wiki-meta': () => { throw notFound(); }, Documentation: () => { throw notFound(); } });
+  assert.deepEqual(states(await observeOverRest(noParent, { paths: SOURCE_PRECEDENCE })), Array(4).fill(ABS));
+
+  // 4. Contradictions: the listing NAMES the file (case-folded), or the root
+  //    names a parent whose listing 404s (with or without its slash).
+  assert.deepEqual(states(await observeOverRest(client({ '': ['claude.md'] }), { paths: ['CLAUDE.md'] })), [CONTRA]);
+  assert.deepEqual(states(await observeOverRest(client({ 'wiki-meta': ['Conventions.MD'] }), { paths: [CANONICAL_CONVENTIONS_PATH] })), [CONTRA]);
+  for (const name of ['wiki-meta', 'wiki-meta/', 'WIKI-META/']) {
+    const c = client({ '': [name], 'wiki-meta': () => { throw notFound(); } });
+    assert.deepEqual(states(await observeOverRest(c, { paths: [CANONICAL_CONVENTIONS_PATH] })), [CONTRA], name);
+  }
+
+  // 5. A listing that cannot be trusted: not an array, an array of non-strings,
+  //    the production object shape un-unwrapped, a 500, a 404 of the ROOT.
+  for (const [name, listing] of Object.entries({
+    'undefined': undefined,
+    'an object': { files: ['x.md'] },
+    'a string': 'x.md',
+    'a number in the array': ['x.md', 42],
+    'a 500': () => { throw Object.assign(new Error('boom'), { status: 500 }); },
+    'a 404 of the root': () => { throw notFound(); },
+    'a 404 with a cause': () => { throw Object.assign(notFound(), { cause: {} }); },
+  })) {
+    assert.deepEqual(states(await observeOverRest(client({ '': listing }), { paths: ['CLAUDE.md'] })), [UNAV], name);
+    assert.deepEqual(states(await observeOverRest(client({ '': listing, 'wiki-meta': () => { throw notFound(); } }), { paths: [CANONICAL_CONVENTIONS_PATH] })), [UNAV], `${name} (root behind a missing parent)`);
+  }
+
+  // 6. The fourth review's input: the ROUTE is missing (a proxy's HTML 404 on
+  //    every request, the listings included). Nothing is absent.
+  const routeGone = { getFile: async () => { throw notFound(); }, listFiles: async () => { throw notFound(); } };
+  const seen = await observeOverRest(routeGone, { paths: SOURCE_PRECEDENCE });
+  assert.deepEqual(states(seen), Array(4).fill(UNAV));
+  const description = describeVaultConventions({ observations: seen, catalogue });
+  assert.deepEqual([description.complete, planConventionsMerge(description, { catalogue, catalogueVersion: 't' }).feasible], [false, false]);
+
+  // 7. A file that WAS read is not listed for, and an error that is not a 404 is not either.
+  const read = client({}, { 'CLAUDE.md': text });
+  const [present] = await observeOverRest(read, { paths: ['CLAUDE.md'] });
+  assert.deepEqual([present.state, read.listed], [OBSERVATION.PRESENT, []]);
+  assert.ok(REST_ERROR_CODES.includes('listing-unavailable') && REST_ERROR_CODES.includes('listing-contradicts'));
+});
+
+test('R4-6 — disk: a parent the final listing contradicts confirms nothing; a canonical parent that is a file is parent-not-directory', async () => {
+  const realLstat = fsp.lstat;
+  const realReaddir = fsp.readdir;
+  const unstable = [OBSERVATION.INACCESSIBLE, 'root-unstable'];
+  try {
+    await withTempVault(async (root) => {
+      // 1. THE REVIEW INPUT: `wiki-meta` is there; its lstat says ENOENT, the
+      //    root listing names it, and listing it says ENOENT.
+      fs.mkdirSync(path.join(root, 'wiki-meta'));
+      const realRoot = fs.realpathSync(root);
+      const isParent = (t) => path.dirname(String(t)) === realRoot && path.basename(String(t)) === 'wiki-meta';
+      fsp.lstat = async (t, ...rest) => { if (isParent(t)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return realLstat(t, ...rest); };
+      fsp.readdir = async (t, ...rest) => { if (isParent(t)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return realReaddir(t, ...rest); };
+      const seen = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+      assert.deepEqual(seen.map((o) => [o.state, o.error?.code]), Array(4).fill(unstable));
+      // The same with only the lstat lying (the listing of the parent works).
+      fsp.readdir = realReaddir;
+      const lstatOnly = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+      assert.deepEqual(lstatOnly.map((o) => [o.state, o.error?.code]), Array(4).fill(unstable));
+      // Positive control: with the real calls the same vault is four absences.
+      fsp.lstat = realLstat;
+      assert.deepEqual((await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })).map((o) => o.state), Array(4).fill(OBSERVATION.ABSENT));
+    });
+
+    await withTempVault(async (root) => {
+      // 2. `wiki-meta` is a FILE: the canonical file cannot be created there.
+      fs.writeFileSync(path.join(root, 'wiki-meta'), 'not a folder');
+      fs.writeFileSync(path.join(root, 'Documentation'), 'not a folder either');
+      const seen = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+      const by = Object.fromEntries(seen.map((o) => [o.path, o]));
+      assert.deepEqual(by[CANONICAL_CONVENTIONS_PATH], { path: CANONICAL_CONVENTIONS_PATH, state: OBSERVATION.INACCESSIBLE, error: { code: 'parent-not-directory' } });
+      // A legacy path under a file is confirmed absent: nothing can be there, and nothing is created there.
+      assert.equal(by['Documentation/CLAUDE.md'].state, OBSERVATION.ABSENT);
+      assert.equal(by['wiki-meta/CLAUDE.md'].state, OBSERVATION.ABSENT);
+      const merged = planConventionsMerge(describeVaultConventions({ observations: seen, catalogue }), { catalogue, catalogueVersion: 't' });
+      assert.deepEqual(merged.blockers, ['incomplete-observation', 'canonical-parent-unusable']);
+      assert.ok(DISK_ERROR_CODES.includes('parent-not-directory'));
+      // Every code either adapter reports is one a description passes on — and nothing more.
+      assert.deepEqual([...OBSERVATION_ERROR_CODES].sort(), [...new Set([...DISK_ERROR_CODES, ...REST_ERROR_CODES])].sort());
+      assert.equal(describeVaultConventions({ observations: seen, catalogue }).sources[0].errorCode, 'parent-not-directory');
+    });
+  } finally {
+    fsp.lstat = realLstat;
+    fsp.readdir = realReaddir;
+  }
 });

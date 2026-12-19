@@ -7,8 +7,10 @@
  * vault on disk, one for a vault behind its REST API — and its whole job is to
  * be exact about ONE distinction:
  *
- *   ABSENT        the store ANSWERED that the path does not exist
- *                 (no directory entry on disk, a structured 404 over REST)
+ *   ABSENT        the store ANSWERED that the path does not exist, and a
+ *                 listing of its directory agrees (no directory entry on
+ *                 disk; over REST a structured 404 AND a listing without
+ *                 the name)
  *   INACCESSIBLE  the read failed, or was refused, for any other reason
  *   MALFORMED     an answer came back and it is not text
  *
@@ -67,21 +69,40 @@
  *   9. A HARD LINK is a regular file to every check: a source with a second
  *      name is refused (`hard-link`), before anything is written through it.
  *
+ * AND A FOURTH:
+ *  10. A 404 IS AN ERROR SHAPE, NOT EVIDENCE. A proxy, or a REST route that
+ *      is gone, answers the accepted 404 for every path. Over REST an absence
+ *      now needs a listing of the file's directory that does not name it
+ *      (`confirmAbsence`); without a listing function no 404 is an absence.
+ *  11. A PARENT TAKEN FOR GONE. A parent whose `lstat` said ENOENT, and whose
+ *      own listing then said ENOENT, confirmed its children absent while the
+ *      root listing named it. The directory each walk stopped in must list,
+ *      and agree (`absencesHold`); and a canonical folder that is a file is
+ *      not an absence at all (`parent-not-directory`).
+ *  12. A BOM REMOVED TWICE. One is the encoding's: the disk adapter removes
+ *      it, the REST client's decoder already did. Neither adapter removes a
+ *      second one.
+ *
  * NOT WIRED ANYWHERE by this file: both adapters only read.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS } from './conventions-discovery.mjs';
-import { sha256Text } from './conventions-audit.mjs';
+import { OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS, CANONICAL_CONVENTIONS_PATH } from './conventions-discovery.mjs';
+import { contentSha256 } from './content-hash.mjs';
 
 /** Every `error.code` the REST adapter can report. */
-export const REST_ERROR_CODES = Object.freeze(['not-found', 'http-error', 'network-error', 'not-text', 'unknown']);
+export const REST_ERROR_CODES = Object.freeze([
+  'not-found', 'http-error', 'network-error', 'not-text', 'unknown',
+  'listing-unavailable', // a 404 that no listing could confirm: no listing function, a listing that failed or is not a list of names
+  'listing-contradicts', // a 404 for a name the listing of its directory holds
+]);
 
 /** Every `error.code` the disk adapter can report. */
 export const DISK_ERROR_CODES = Object.freeze([
   'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'hard-link', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
+  'parent-not-directory', // the canonical file's folder is a file: nothing is there, and nothing can be written there
 ]);
 
 /**
@@ -98,7 +119,11 @@ export const DISK_ERRNOS = Object.freeze([
 ]);
 const DISK_ERRNO_SET = new Set(DISK_ERRNOS);
 
-/** One leading BOM off a decoded text — what `res.text()` does to a REST body. */
+/**
+ * One leading BOM off a decoded text: the encoding's, removed ONCE, here, at
+ * the edge — by the disk adapter only. A second U+FEFF is a character, and
+ * the classifier refuses it (`bom-residual`).
+ */
 function withoutBom(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
@@ -196,12 +221,13 @@ function isInside(outer, inner) {
  * not what it points to. On Windows a junction answers `isSymbolicLink()`
  * here as a symbolic link does, which is why one test covers both.
  *
- * @returns {Promise<{found: 'nothing'} | {found: 'entry', absolute: string, stat: import('node:fs').Stats}
+ * @returns {Promise<{found: 'nothing', at: number, because: 'missing'|'file'}
+ *   | {found: 'entry', absolute: string, stat: import('node:fs').Stats}
  *   | {found: 'refused', error: {code: string, errno?: string}}>}
- *   `nothing` is a CONFIRMED absence: a component has no directory entry, or
- *   a component that must be a directory is a regular file (so nothing can
- *   exist below it). A link is never `nothing`, dangling or not: the entry is
- *   there.
+ *   `nothing` is an absence, to be confirmed by `absencesHold`: component `at`
+ *   has no directory entry (`missing`), or it must be a directory and is a
+ *   regular file (`file`: nothing can exist below it). A link is never
+ *   `nothing`, dangling or not: the entry is there.
  */
 async function walkWithoutFollowing(realRoot, segments) {
   let current = realRoot;
@@ -211,16 +237,16 @@ async function walkWithoutFollowing(realRoot, segments) {
     try {
       stat = await fs.lstat(current);
     } catch (err) {
-      if (err?.code === 'ENOENT') return { found: 'nothing' };
+      if (err?.code === 'ENOENT') return { found: 'nothing', at: i, because: 'missing' };
       return { found: 'refused', error: diskError('io-error', err) };
     }
     if (stat.isSymbolicLink()) return { found: 'refused', error: { code: 'symlink' } };
     const last = i === segments.length - 1;
     if (last) return { found: 'entry', absolute: current, stat };
-    if (stat.isFile()) return { found: 'nothing' };
+    if (stat.isFile()) return { found: 'nothing', at: i, because: 'file' };
     if (!stat.isDirectory()) return { found: 'refused', error: { code: 'not-regular-file' } };
   }
-  return { found: 'nothing' };
+  return { found: 'refused', error: { code: 'invalid-path' } };
 }
 
 /**
@@ -280,6 +306,9 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   }
 
   const out = [];
+  // What each ABSENT observation rests on, for `absencesHold` — kept out of
+  // the observation itself.
+  const evidence = new Map();
   for (const { path: rel, kind } of list) {
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
     const inaccessible = (error) => out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error });
@@ -295,7 +324,16 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
 
     const walked = await walkWithoutFollowing(realRoot, segments);
     if (walked.found === 'nothing') {
-      out.push({ ...base, state: OBSERVATION.ABSENT });
+      // THE CANONICAL FILE'S FOLDER IS A FILE. Nothing is at the path — and a
+      // later phase could not write the canonical file there either: that is
+      // not an absence a plan may build on.
+      if (walked.because === 'file' && rel === CANONICAL_CONVENTIONS_PATH && kind !== 'directory') {
+        inaccessible({ code: 'parent-not-directory' });
+        continue;
+      }
+      const o = { ...base, state: OBSERVATION.ABSENT };
+      evidence.set(o, { dir: segments.slice(0, walked.at), name: segments[walked.at], expect: walked.because });
+      out.push(o);
       continue;
     }
     if (walked.found === 'refused') {
@@ -320,7 +358,9 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
 
     if (kind === 'directory') {
       // A file where a directory of rules would be is not that directory.
-      out.push({ ...base, state: walked.stat.isDirectory() ? OBSERVATION.PRESENT : OBSERVATION.ABSENT });
+      const o = { ...base, state: walked.stat.isDirectory() ? OBSERVATION.PRESENT : OBSERVATION.ABSENT };
+      if (o.state === OBSERVATION.ABSENT) evidence.set(o, { dir: segments.slice(0, -1), name: segments.at(-1), expect: 'not-directory' });
+      out.push(o);
       continue;
     }
     // A DIRECTORY WHERE A FILE IS EXPECTED IS NOT AN ABSENT FILE. Something is
@@ -384,7 +424,7 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   // looked at AGAIN, after the last negative answer — and when it is not the
   // directory this run started under, NONE of the run's absences is kept.
   const absent = out.filter((o) => o.state === OBSERVATION.ABSENT);
-  if (realRoot !== null && absent.length > 0 && !(await absencesHold(vaultRoot, realRoot, rootStat, absent))) {
+  if (realRoot !== null && absent.length > 0 && !(await absencesHold(vaultRoot, realRoot, rootStat, absent.map((o) => evidence.get(o))))) {
     return out.map((o) => (o.state === OBSERVATION.ABSENT
       ? { path: o.path, ...(o.kind && { kind: o.kind }), state: OBSERVATION.INACCESSIBLE, error: { code: 'root-unstable' } }
       : o));
@@ -401,16 +441,23 @@ const foldName = (name) => name.normalize('NFC').toLowerCase();
  *   - the root is, now, the directory the run started under: it resolves to
  *     the same place, is a directory, and — where the platform gives
  *     directories an identity — is the same one;
- *   - it can be LISTED, and so can each parent directory of an absent path
- *     that exists;
- *   - NO LISTING NAMES AN ABSENT PATH. An `lstat` that answered ENOENT and a
- *     listing that names the entry are two answers, and two answers are no
- *     observation (a file created meanwhile, a provider that is not
- *     consistent). Names are compared case-folded. An absent DIRECTORY entry
- *     is not contradicted by a regular file of its name: that is what made it
- *     absent.
+ *   - it can be LISTED, and so can THE DIRECTORY THE WALK STOPPED IN for each
+ *     absent path — the deepest one the walk saw as a directory, which must
+ *     therefore still be one: a listing of it that fails, ENOENT included,
+ *     is a failed check (fourth review: a parent whose `lstat` said ENOENT
+ *     and whose listing said ENOENT was taken for proof);
+ *   - THAT LISTING AGREES with the walk. Names are compared case-folded:
+ *       `missing`        the component is not listed (an `lstat` that
+ *                        answered ENOENT and a listing that names the entry
+ *                        are two answers, and two answers are no observation);
+ *       `file`           the component is listed, as a regular file — that
+ *                        is what made everything below it absent;
+ *       `not-directory`  (a directory entry probed) the component is listed,
+ *                        and not as a directory.
  *
  * Any failure to check is a failed check.
+ *
+ * @param {Array<{dir: string[], name: string, expect: 'missing'|'file'|'not-directory'}>} absent
  */
 async function absencesHold(vaultRoot, realRoot, before, absent) {
   try {
@@ -419,22 +466,16 @@ async function absencesHold(vaultRoot, realRoot, before, absent) {
     if (!now.isDirectory()) return false;
     if (before.ino !== 0 && now.ino !== 0 && (now.ino !== before.ino || now.dev !== before.dev)) return false;
     const listings = new Map([[realRoot, await fs.readdir(realRoot, { withFileTypes: true })]]);
-    for (const o of absent) {
-      const segments = vaultPathSegments(o.path);
-      const parent = segments.length === 1 ? realRoot : path.join(realRoot, ...segments.slice(0, -1));
-      if (!listings.has(parent)) {
-        let entries = null;
-        try {
-          entries = await fs.readdir(parent, { withFileTypes: true });
-        } catch (err) {
-          // No such parent: nothing can be listed in it, and the absence stands.
-          if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err;
-        }
-        listings.set(parent, entries);
-      }
-      const name = foldName(segments.at(-1));
-      const listed = listings.get(parent)?.some((e) => foldName(e.name) === name && !(o.kind === 'directory' && e.isFile()));
-      if (listed) return false;
+    for (const evidence of absent) {
+      if (!evidence) return false;
+      const dir = evidence.dir.length === 0 ? realRoot : path.join(realRoot, ...evidence.dir);
+      // The walk saw `dir` as a directory: it must list now. No exception.
+      if (!listings.has(dir)) listings.set(dir, await fs.readdir(dir, { withFileTypes: true }));
+      const name = foldName(evidence.name);
+      const entries = listings.get(dir).filter((e) => foldName(e.name) === name);
+      if (evidence.expect === 'missing' && entries.length > 0) return false;
+      if (evidence.expect === 'file' && !(entries.length === 1 && entries[0].isFile())) return false;
+      if (evidence.expect === 'not-directory' && !(entries.length === 1 && !entries[0].isDirectory())) return false;
     }
     return true;
   } catch {
@@ -510,12 +551,71 @@ function restError(err) {
   return { code: 'unknown' };
 }
 
+/** A listed name as it compares: its last segment, without a directory's trailing `/`, case-folded. */
+const foldListed = (name) => foldName(name.replace(/\/+$/, '').split('/').at(-1));
+
+/**
+ * One directory listing over REST, once: `{ ok: true, names }` for a PROPER
+ * answer — an array of strings — or `{ ok: false, notFound }`, where
+ * `notFound` says the listing failed with the accepted 404 shape.
+ */
+async function readListing(listFiles, dir) {
+  let answer;
+  try {
+    answer = await listFiles(dir);
+  } catch (err) {
+    let notFound = false;
+    try {
+      notFound = isConfirmedNotFound(err);
+    } catch {
+      notFound = false;
+    }
+    return { ok: false, notFound };
+  }
+  try {
+    if (!Array.isArray(answer) || !answer.every((n) => typeof n === 'string')) return { ok: false, notFound: false };
+    return { ok: true, names: new Set(answer.map(foldListed)) };
+  } catch {
+    return { ok: false, notFound: false };
+  }
+}
+
+/**
+ * Is a 404 of `rel` an absence? Only on POSITIVE evidence (fourth review: a
+ * proxy, or a REST route that is gone, answers 404 for every path, and every
+ * file was "absent"):
+ *
+ *   - the listing of its directory succeeded, is a proper list of names, and
+ *     does not hold the name;
+ *   - or that listing failed with the accepted 404 shape, and the listing of
+ *     ITS directory succeeded and does not hold the directory's name — and so
+ *     on up; a 404 of the ROOT listing confirms nothing.
+ *
+ * @returns {Promise<'absent'|'listing-unavailable'|'listing-contradicts'>}
+ */
+async function confirmAbsence(rel, list) {
+  const segments = rel.split('/');
+  for (let depth = segments.length - 1; depth >= 0; depth -= 1) {
+    const listing = await list(segments.slice(0, depth).join('/'));
+    if (listing.ok) return listing.names.has(foldListed(segments[depth])) ? 'listing-contradicts' : 'absent';
+    if (!listing.notFound || depth === 0) return 'listing-unavailable';
+  }
+  return 'listing-unavailable';
+}
+
 /**
  * Observe paths of a vault behind its REST API.
  *
- * @param {{getFile: (path: string) => Promise<{content: string} | string>}} client
- *   `getFile` resolves the file, or rejects. Nothing else of `client` is read:
- *   the 404 predicate is this file's own and cannot be handed in.
+ * @param {{getFile: (path: string) => Promise<{content: string} | string>,
+ *   listFiles?: (directory: string) => Promise<string[]>}} client
+ *   `getFile` resolves the file, or rejects. `listFiles` resolves the names
+ *   in a vault directory (`''` is the root; a directory's name may end in
+ *   `/`), or rejects — the production one is `listFilesIn` of
+ *   `src/rest-client.mjs`, unwrapped: `(dir) => listFilesIn(vault, dir).then((r) => r.files)`.
+ *   WITHOUT `listFiles` NO 404 IS AN ABSENCE (`listing-unavailable`): a
+ *   caller that does not hand one in confirms nothing. Nothing else of
+ *   `client` is read: the 404 predicate is this file's own and cannot be
+ *   handed in. Each directory is listed at most once per call.
  * @param {{paths: Array<string | {path: string, kind?: 'file'|'directory'}>}} options
  *   A `directory` entry cannot be probed through a file read and is answered
  *   UNKNOWN — "not looked at", which is what happened.
@@ -523,18 +623,31 @@ function restError(err) {
  *   content?: string, digest?: {algorithm: 'sha256', domain: 'text', value: string},
  *   error?: {code: string, status?: number}}>>} `error.code` is one of
  *   `REST_ERROR_CODES`. An ABSENT observation carries
- *   `{ code: 'not-found', status: 404 }` — the evidence it rests on.
+ *   `{ code: 'not-found', status: 404 }`; a 404 the listings did not confirm
+ *   is INACCESSIBLE, `listing-unavailable` or `listing-contradicts`.
+ *
+ * THE CONTENT IS HANDED ON AS ANSWERED. The production client decodes a body
+ * with a default `TextDecoder` (`readBodyBounded` in `src/rest-client.mjs`),
+ * which already removes ONE leading BOM: removing another here would remove a
+ * character of the file. A U+FEFF still in the text is the classifier's to
+ * refuse (`bom-residual`).
  *
  * THE DIGEST IS OF THE TEXT (`domain: 'text'`): over REST the bytes are gone
- * by the time a body is a string — the decoder has already removed a leading
- * BOM. It is the router's own `contentSha256` of the file, so it can be
- * replayed as an `ifMatch`; it is NOT comparable with a `bytes` digest of the
- * same file, and the two domains exist so that nobody compares them.
+ * by the time a body is a string. It is the router's own `contentSha256` of
+ * the text as answered, so it can be replayed as an `ifMatch`; it is NOT
+ * comparable with a `bytes` digest of the same file, and the two domains
+ * exist so that nobody compares them.
  *
  * A RESOLVED ANSWER THAT IS NOT TEXT IS MALFORMED, never an empty file.
  */
 export async function observeOverRest(client, { paths } = {}) {
   const getFile = client?.getFile;
+  const listFiles = typeof client?.listFiles === 'function' ? client.listFiles : null;
+  const listings = new Map();
+  const list = (dir) => {
+    if (!listings.has(dir)) listings.set(dir, readListing(listFiles, dir));
+    return listings.get(dir);
+  };
   const out = [];
   for (const { path: rel, kind } of assertKnownPaths(paths)) {
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
@@ -556,9 +669,14 @@ export async function observeOverRest(client, { paths } = {}) {
         confirmed = false;
         error = { code: 'unknown' };
       }
-      out.push(confirmed
+      if (!confirmed) {
+        out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error });
+        continue;
+      }
+      const verdict = listFiles === null ? 'listing-unavailable' : await confirmAbsence(rel, list);
+      out.push(verdict === 'absent'
         ? { ...base, state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } }
-        : { ...base, state: OBSERVATION.INACCESSIBLE, error });
+        : { ...base, state: OBSERVATION.INACCESSIBLE, error: { code: verdict } });
       continue;
     }
     const raw = typeof answer === 'string' ? answer : answer?.content;
@@ -566,12 +684,11 @@ export async function observeOverRest(client, { paths } = {}) {
       out.push({ ...base, state: OBSERVATION.MALFORMED, error: { code: 'not-text' } });
       continue;
     }
-    const content = withoutBom(raw);
     out.push({
       ...base,
       state: OBSERVATION.PRESENT,
-      content,
-      digest: { algorithm: 'sha256', domain: 'text', value: sha256Text(content) },
+      content: raw,
+      digest: { algorithm: 'sha256', domain: 'text', value: contentSha256(raw) },
     });
   }
   return out;

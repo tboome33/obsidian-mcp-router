@@ -373,6 +373,15 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
     'a heading behind four spaces': ['indented-rule-line', 1, `    ## Other\n${rules}`],
     'a heading behind a tab': ['indented-rule-line', 5, `${rules}\t# Other\n`],
     'a languages value behind four spaces': ['indented-rule-line', 2, `## ${headingOf('languages')}\n    **Languages of this vault: en**\n${members}`],
+    // --- round 4 ------------------------------------------------------------
+    'a BOM in front, handed to the classifier': ['bom-residual', 1, `${BOM}${rules}`],
+    'a BOM in the middle of a line': ['bom-residual', 5, `${rules}a${BOM}b\n`],
+    'a lone CR that ends the text': ['line-terminator', 5, `${rules}x\r`],
+    'an HTML comment opened inside a line': ['html-comment', 5, `${rules}see <!-- this\n`],
+    'an HTML comment closed inside a line': ['html-comment', 1, `x -->\n${rules}`],
+    'inline code left open': ['inline-code-unclosed', 1, `Example \`\n\n${rules}`],
+    'a setext underline': ['setext', 2, `Title\n---\n\n${rules}`],
+    'a declaration glued to prose': ['declaration-not-standalone', 3, `## ${headingOf('languages')}\nnote\n**Languages of this vault: en**\n\n${members}`],
   };
   const canonical = renderConventionsHeader() + section('source-type');
   const reached = new Set();
@@ -419,7 +428,7 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
   // other code exists.
   assert.deepEqual([...reached].sort(), [...PROFILE_FEATURES].sort());
   assert.ok(isDeeplyFrozen(PROFILE_FEATURES));
-  assert.deepEqual([...DOUBT_CODES], ['out-of-profile']);
+  assert.deepEqual([...DOUBT_CODES], ['out-of-profile', 'members-layout', 'members-not-an-item']);
   assert.ok(isDeeplyFrozen(DOUBT_CODES));
 
   // POSITIVE CONTROL: the rules alone are read — a candidate, its language,
@@ -458,7 +467,8 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
   assert.deepEqual(states('---\nk: v\n\nc'), ['visible', 'visible', 'visible', 'visible']);
   // An indented line that is no rule is ordinary text.
   assert.deepEqual(states('a\n\n    code\n\nc'), ['visible', 'visible', 'visible', 'visible', 'visible']);
-  assert.equal(scanStructuralVisibility(`${BOM}a`)[0].status, 'visible');
+  // A BOM handed to the classifier is a character, and out of profile (R4-1).
+  assert.equal(scanStructuralVisibility(`${BOM}a`)[0].status, 'ambiguous');
   assert.deepEqual(scanStructuralVisibility('a\nb').map((l) => [l.line, l.start, l.end]), [[1, 0, 2], [2, 2, 3]]);
   assert.deepEqual(Object.keys(scanStructuralVisibility('a')[0]).sort(), ['end', 'line', 'start', 'status'], 'no text is returned');
 
@@ -472,7 +482,6 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
     'a closer with trailing spaces': `${F}\n${rules}${F}  \t\n`,
     'a tilde fence holding backtick runs': `~~~\n${F}\n${rules}${F}\n~~~\n`,
     'a four-backtick fence holding a three-backtick one': `${F}\`\n${F}\n${rules}${F}\n${F}\`\n`,
-    'a fence behind a BOM, handed in as it is': `${BOM}${F}\n${rules}${F}\n`,
     'a fence holding everything this code refuses': `${F}\n<pre>\n%%\n$$\n ~~~\n    ## X\n    **Languages of this vault: de**\n${rules}${F}\n`,
     'a CRLF document': `${F}\r\n${rules.replace(/\n/g, '\r\n')}${F}\r\n`,
   };
@@ -485,8 +494,6 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
     const merged = plan(describe({ [CANONICAL_CONVENTIONS_PATH]: canonical, [ROOT]: text }));
     assert.deepEqual([merged.blockers, merged.feasible, merged.archive], [[], true, []], name);
     // Under a header the example stays an example: managed, nothing enabled.
-    // (Not asked of the BOM case: in the middle of a document it is a character.)
-    if (text.startsWith(BOM)) continue;
     const headed = classify(renderConventionsHeader() + section('family-routing') + text);
     assert.deepEqual([headed.kind, headed.enabledIds, headed.typedConfig.members.present], ['managed', ['family-routing'], false], name);
     assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: renderConventionsHeader() + section('family-routing') + text })).members,
@@ -496,7 +503,7 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
   // Recognition RESUMES after a fence, and a hidden heading ends no section.
   const L = `## ${headingOf('languages')}\n\n`;
   const value = '**Languages of this vault: en**\n';
-  const kept = classify(`${L}${F}\n## Other\n${F}\n${value}\n${section('source-type')}`);
+  const kept = classify(`${L}${F}\n## Other\n${F}\n\n${value}\n${section('source-type')}`);
   assert.deepEqual(kept.languages.map((l) => [l.value, l.problem]), [[['en'], null]]);
   assert.deepEqual(kept.occurrences.map((o) => [o.id, o.uncertain]), [['languages', false], ['source-type', false]]);
   assert.equal(kept.occurrences[0].end, kept.occurrences[1].start, 'the section runs to the next VISIBLE heading');
@@ -514,16 +521,12 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
   // A member quoted in a fence is not counted; one behind indentation is not
   // a top-level item.
   const managed = renderConventionsHeader() + section('family-routing');
-  const counted = classify(`${managed}## Members\n\n- Ada\n\n${F}\n- Jane\n${F}\n\n- Bob\n    - nested\n`);
+  const counted = classify(`${managed}## Members\n\n- Ada\n- Bob\n    - nested\n\n${F}\n- Jane\n${F}\n`);
   assert.deepEqual([counted.typedConfig.members.present, counted.typedConfig.members.count, counted.typedConfig.members.problem], [true, 2, null]);
   // An indented `## Members` (1–3 spaces) is a heading, and not the typed section.
   assert.equal(classify(`${managed}  ## Members\n\n- Ada\n`).typedConfig.members.present, false);
-  // A BOM in front of a candidate, or of our header, changes nothing.
-  assert.equal(classify(BOM + lang).kind, 'legacy-candidate');
-  assert.equal(classify(BOM + renderConventionsHeader() + lang).kind, 'managed');
-  assert.equal(classify(BOM + lang).occurrences[0].line, 1);
-  // A lone CR that ENDS the text is the half of a line ending, not a break in a line.
-  assert.equal(classify(`${lang}x\r`).profile.inProfile, true);
+  // (A BOM handed to the classifier, and a lone CR at the end of the text, are
+  // out of profile since round 4: R4-1 and R4-7.)
 });
 
 test('profile — the aligned indented fence: read only when it is hidden under every reading', () => {
@@ -724,7 +727,8 @@ test('rule 5 — retired bilingual means languages, tribu-routing means family-r
 
 test('rule 6 — Members: one section is present with its count, two are a duplicate, and no name leaves the module', () => {
   const names = ['Zephyrine Quillfeather', 'Bartholomew Oakenshield', 'Ottoline Marchbanks'];
-  const one = `${section('family-routing')}## Members\n\n- ${names[0]} — also "Zeph"\n* ${names[1]}\n  - a nested line, not a member\n\n\`\`\`\n- an example, not a member\n\`\`\`\n\n- ${names[2]}\n\n## Other\n\n- not a member either\n`;
+  // One block of items (round 4: a second block makes the section uncertain).
+  const one = `${section('family-routing')}## Members\n\n- ${names[0]} — also "Zeph"\n* ${names[1]}\n  - a nested line, not a member\n- ${names[2]}\n\n\`\`\`\n- an example, not a member\n\`\`\`\n\n## Other\n\n- not a member either\n`;
   const single = classify(one);
   assert.equal(single.typedConfig.members.present, true);
   assert.equal(single.typedConfig.members.count, 3);
@@ -1598,4 +1602,175 @@ test('privacy — backups are COUNTED per known directory, never listed, never r
   // The marker sweep of every vault-controlled position lives beside the
   // adapters, in conventions-observe.test.mjs, where a REST error can be
   // planted too.
+});
+
+// ---------------------------------------------------------------------------
+// Round 4 — the fourth review's findings, each from its own input
+// ---------------------------------------------------------------------------
+
+const R4_LANG = () => `## ${headingOf('languages')}\n**Languages of this vault: en**\n`;
+const R4_VALUE = '**Languages of this vault: en**';
+const outOf = (feature, line) => ({ inProfile: false, feature, line });
+const IN_PROFILE = Object.freeze({ inProfile: true, feature: null, line: null });
+/** What a classification lets through: ownership, ids, languages, members. */
+const yields = (c) => [c.kind, c.enabledIds, c.languages.map((l) => l.value), c.typedConfig.members.count];
+
+test('R4-1 — the BOM is removed once, at the edge: any U+FEFF handed to the classifier is out of profile (bom-residual)', () => {
+  const review = `~~~\nexample\n~~~\n${R4_LANG()}## Members\n- Jane\n`;
+  // Positive control: without a BOM the review document IS read.
+  assert.deepEqual(yields(classify(review)), ['legacy-candidate', ['languages'], [['en']], 1]);
+  for (const [name, text, line] of [
+    ['one BOM', BOM + review, 1],
+    ['two BOMs (what an adapter leaves of three)', BOM + BOM + review, 1],
+    ['a BOM in the middle of a line', `${R4_LANG()}x${BOM}y\n`, 3],
+    ['a BOM before our header', BOM + renderConventionsHeader() + R4_LANG(), 1],
+    ['a BOM before our header, twice', BOM + BOM + renderConventionsHeader() + R4_LANG(), 1],
+    ['a fence behind a BOM', `${BOM}\`\`\`\n${R4_LANG()}\`\`\`\n`, 1],
+  ]) {
+    const c = classify(text, { snippets: LIBRARY });
+    assert.deepEqual(c.profile, outOf('bom-residual', line), name);
+    assert.ok(!['managed', 'legacy-candidate'].includes(c.kind), `${name}: ${c.kind}`);
+    assert.deepEqual([c.enabledIds, c.languages, c.typedConfig.members.count], [[], [], null], name);
+    const p = plan(describe({ [ROOT]: text }));
+    assert.deepEqual([p.feasible, p.enabledIds, p.languages.value, p.members.from], [false, [], null, null], name);
+  }
+  // Offsets are those of the text handed in: the BOM is a character of line 1.
+  assert.deepEqual(scanStructuralVisibility(`${BOM}a\nb`).map((l) => [l.line, l.start, l.end, l.status]),
+    [[1, 0, 3, 'ambiguous'], [2, 3, 4, 'ambiguous']]);
+  assert.ok(PROFILE_FEATURES.includes('bom-residual'));
+});
+
+test('R4-2 — a typed declaration stands alone: a languages value line and a Members list are read only as a block of their own', () => {
+  const H = `## ${headingOf('languages')}`;
+  const V = R4_VALUE;
+  const refused = {
+    'an HTML comment opened on the line before (review input 1)': [`${H}\nExample <!--\n${V}\nend -->\n`, outOf('html-comment', 2)],
+    'inline code left open on the line before (review input 2)': [`${H}\nExample \`\n${V}\nend\`\n`, outOf('inline-code-unclosed', 2)],
+    'an attribute left open on the line before (review input 3)': [`${H}\nExample <span title="\n${V}\nend">\n`, outOf('declaration-not-standalone', 3)],
+    'a link title left open on the line before (review input 4)': [`${H}\n[x]: /example "\n${V}\nend"\n`, outOf('declaration-not-standalone', 3)],
+    'prose glued after the value': [`${H}\n\n${V}\nmore words\n`, outOf('declaration-not-standalone', 3)],
+    'prose glued before the value': [`${H}\n\nwords\n${V}\n\n`, outOf('declaration-not-standalone', 4)],
+    'a value line glued to prose outside any languages section': [`# Notes\nwords\n${V}\n`, outOf('declaration-not-standalone', 3)],
+    'a comment closed alone on a line': [`${H}\n\n${V}\n\n-->\n`, outOf('html-comment', 5)],
+    'a one-line inline comment': [`${H}\n\n${V}\n\nsee <!-- x --> here\n`, outOf('html-comment', 5)],
+    'three backtick runs on one line': [`${H}\n\n${V}\n\n\`a\` \`b\n`, outOf('inline-code-unclosed', 5)],
+  };
+  for (const [name, [text, profile]] of Object.entries(refused)) {
+    const c = classify(text, { snippets: LIBRARY });
+    assert.deepEqual(c.profile, profile, name);
+    assert.deepEqual([c.kind, c.enabledIds, c.languages], ['foreign', [], []], name);
+  }
+  // Positive controls: a value right under its heading, after a blank line,
+  // followed by a blank line, the next heading or the end of the file — and
+  // inline code that closes on its line.
+  for (const [name, text] of Object.entries({
+    'under the heading, then the end of the file': `${H}\n${V}`,
+    'under the heading, then a blank line': `${H}\n${V}\n\nText with \`code\` and \`\`more\`\`.\n`,
+    'after a blank line, then the next heading': `${H}\n\n${V}\n## Other\n`,
+    'CRLF': `${H}\r\n\r\n${V}\r\n\r\n`,
+  })) {
+    const c = classify(text);
+    assert.deepEqual([c.profile, c.languages.map((l) => l.value)], [IN_PROFILE, [['en']]], name);
+  }
+
+  // MEMBERS: one contiguous block of top-level items, after the heading or a
+  // blank line, ended by a blank line or the end of the section. Anything
+  // else that looks like an item makes the section uncertain — and blocks.
+  const head = renderConventionsHeader() + section('family-routing');
+  const membersOf = (body) => classify(`${head}## Members\n${body}`).typedConfig.members;
+  const uncertain = {
+    'prose between the heading and the list': 'intro\n- Jane\n',
+    'two blocks': '\n- Ada\n\n- Bob\n',
+    'a block with a line glued to it': '\n- Ada\nJane\n',
+    'an item behind one space': '\n - Ada\n',
+    'an item with a plus': '\n+ Ada\n',
+    'an ordered item': '\n1. Ada\n',
+    'an item after an attribute left open (review input 3, as Members)': 'Example <span title="\n- Jane\nend">\n',
+  };
+  for (const [name, body] of Object.entries(uncertain)) {
+    const text = `${head}## Members\n${body}`;
+    const c = classify(text);
+    assert.deepEqual(c.profile, IN_PROFILE, name);
+    const m = c.typedConfig.members;
+    assert.deepEqual([m.present, m.count, m.problem], [false, null, 'uncertain'], name);
+    assert.ok(m.doubts.length > 0 && m.doubts.every((d) => DOUBT_CODES.includes(d.code) && d.code !== 'out-of-profile'), name);
+    const p = plan(describe({ [CANONICAL_CONVENTIONS_PATH]: text }));
+    assert.deepEqual([p.feasible, p.members.from, p.members.count], [false, null, null], name);
+    assert.ok(p.blockers.includes('members-uncertain'), name);
+    // The document IS read: its doubt is of the Members list, not of its profile.
+    assert.equal(p.blockers.includes('uncertain-occurrence'), false, name);
+  }
+  const counted = (body) => { const m = membersOf(body); return [m.present, m.count, m.problem]; };
+  assert.deepEqual(counted('- Ada\n- Bob\n'), [true, 2, null], 'right under the heading');
+  assert.deepEqual(counted('\n- Ada\n- Bob\n    - nested\n  continued\n\n'), [true, 2, null], 'with indented continuations');
+  assert.deepEqual(counted('\n- Ada\n\n## Next\n'), [true, 1, null], 'ended by the next section');
+  assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: `${head}## Members\n\n- Ada\n` })).blockers, []);
+});
+
+test('R4-4 — a setext underline under a paragraph line is out of profile', () => {
+  const H = `## ${headingOf('languages')}`;
+  const membersReview = `${renderConventionsHeader()}${section('family-routing')}## Members\nPersonal notes\n    continued title\n---\n- Jane\n`;
+  for (const [name, text, line] of [
+    ['the review input (languages)', `${H}\nPersonal notes\n    continued title\n---\n${R4_VALUE}\n`, 4],
+    ['the review input (Members)', membersReview, membersReview.split('\n').lastIndexOf('---') + 1],
+    ['an = underline', `Title\n===\n\n${H}\n\n${R4_VALUE}\n`, 2],
+    ['a single dash', `${H}\n\nwords\n-\n`, 4],
+    ['behind three spaces, with trailing blanks', `words\n   ---  \n${H}\n`, 2],
+    ['right under an ATX heading (the rule is literal)', `${H}\n---\n`, 2],
+  ]) {
+    const c = classify(text);
+    assert.deepEqual(c.profile, outOf('setext', line), name);
+    assert.deepEqual([c.enabledIds, c.languages, c.typedConfig.members.count], [[], [], null], name);
+  }
+  // Positive controls: a thematic break after a blank line, and our header's
+  // own delimiters, are fine.
+  assert.deepEqual(classify(`${H}\n\n${R4_VALUE}\n\n---\n\nmore\n`).profile, IN_PROFILE);
+  assert.deepEqual(classify(renderConventionsHeader() + R4_LANG()).profile, IN_PROFILE);
+  assert.deepEqual(classify(`---\ntitle: x\n---\n${R4_LANG()}`).profile, IN_PROFILE);
+  assert.ok(PROFILE_FEATURES.includes('setext'));
+});
+
+test('R4-5 — a thematic break is not a member, and an item needs a letter or a digit', () => {
+  const head = renderConventionsHeader() + section('family-routing');
+  for (const [name, body] of Object.entries({
+    'the review input': '- - -\n* * *\n',
+    'three stars': '\n***\n',
+    'underscores after an item': '\n- Ada\n___\n',
+    'a spaced dash rule after an item': '\n- Ada\n- - -\n',
+    'an item of punctuation only': '\n- !!\n',
+  })) {
+    const text = `${head}## Members\n${body}`;
+    const m = classify(text).typedConfig.members;
+    assert.deepEqual([m.present, m.count, m.problem], [false, null, 'uncertain'], name);
+    assert.ok(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: text })).blockers.includes('members-uncertain'), name);
+  }
+  // Positive control: digits and letters in any script are content.
+  const m = classify(`${head}## Members\n\n- 42\n- Zoé\n`).typedConfig.members;
+  assert.deepEqual([m.present, m.count, m.problem], [true, 2, null]);
+});
+
+test('R4-6 — a canonical parent that is not a directory blocks the plan (canonical-parent-unusable)', () => {
+  const unusable = describe({
+    [CANONICAL_CONVENTIONS_PATH]: { state: OBSERVATION.INACCESSIBLE, error: { code: 'parent-not-directory' } },
+    [ROOT]: section('source-type'),
+  });
+  assert.equal(unusable.sources[0].errorCode, 'parent-not-directory');
+  assert.deepEqual(plan(unusable).blockers, ['incomplete-observation', 'canonical-parent-unusable']);
+  assert.ok(MERGE_BLOCKERS.includes('canonical-parent-unusable'));
+  // Another code is not that blocker; a code off the closed list is not carried.
+  assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: { state: OBSERVATION.INACCESSIBLE, error: { code: 'io-error' } } })).blockers, ['incomplete-observation']);
+  assert.equal(describe({ [CANONICAL_CONVENTIONS_PATH]: { state: OBSERVATION.INACCESSIBLE, error: { code: 'Jane Doe' } } }).sources[0].errorCode, null);
+  // The same code on a LEGACY path is an inaccessible source, not that blocker.
+  assert.deepEqual(plan(describe({ [DOCS]: { state: OBSERVATION.INACCESSIBLE, error: { code: 'parent-not-directory' } } })).blockers, ['incomplete-observation']);
+  // A source that was read carries no error code.
+  assert.equal(describe({ [ROOT]: section('source-type') }).sources[1].errorCode, null);
+});
+
+test('R4-7 — a CR is a line ending only before an LF: a lone CR at the end of the text is out of profile', () => {
+  assert.deepEqual(classify(`${R4_LANG()}x\r`).profile, outOf('line-terminator', 3));
+  assert.deepEqual(classify(`${R4_LANG()}\r`).profile, outOf('line-terminator', 3));
+  assert.deepEqual(yields(classify(`${R4_LANG()}x\r`)), ['foreign', [], [], null]);
+  // Positive control: the same CR before an LF is half of a line ending.
+  assert.deepEqual(yields(classify(`${R4_LANG()}\nx\r\n`)), ['legacy-candidate', ['languages'], [['en']], null]);
+  assert.deepEqual(scanStructuralVisibility('a\r\nb').map((l) => [l.start, l.end]), [[0, 3], [3, 4]]);
 });
