@@ -8,23 +8,42 @@
  * be exact about ONE distinction:
  *
  *   ABSENT        the store ANSWERED that the path does not exist
- *                 (ENOENT / ENOTDIR on disk, a 404 over REST)
- *   INACCESSIBLE  the read failed for any other reason
+ *                 (no directory entry on disk, a structured 404 over REST)
+ *   INACCESSIBLE  the read failed, or was refused, for any other reason
  *   MALFORMED     an answer came back and it is not text
  *
  * Folding the last two into the first is the defect this phase exists to
  * prevent. A permission error on `Documentation/CLAUDE.md` read as "no file
  * there" gives a merge plan that takes one conventions file for the whole
- * vault; the existing REST reader shows the same slope from the other side —
- * its `asText` turns any answer it does not recognise into an empty string,
- * which then reads as a conventions file with nothing in it.
+ * vault.
  *
- * NOT WIRED ANYWHERE in this phase: no tool and no script calls either
- * adapter yet. Both only read.
+ * ---------------------------------------------------------------------------
+ * WHAT AN ADVERSARIAL REVIEW FOUND IN THE FIRST VERSION, AND THE REFUSALS
+ * ---------------------------------------------------------------------------
+ *   1. ABSENCE READ OUT OF A MESSAGE. The REST adapter asked the predicate of
+ *      another module, which also matches the digits 404 in an error MESSAGE.
+ *      The REST client quotes the first 200 characters of a response body in
+ *      its messages: a 500 whose body held "404" was a confirmed absence, on
+ *      every path, and the vault a complete, empty, mergeable one. So this
+ *      file owns its predicate, and the predicate reads structured numeric
+ *      fields and nothing else (`isConfirmedNotFound`). It cannot be replaced
+ *      by the caller: a looser one handed in is the same defect again.
+ *   2. A LINK FOLLOWED OUT OF THE VAULT. `vault/CLAUDE.md` as a symbolic link,
+ *      or `vault/wiki-meta` as a junction, passed every check made on the
+ *      path's spelling — and `readFile` followed it. A dangling link, whose
+ *      target is gone, even answered ENOENT and was an ABSENT file with a
+ *      directory entry sitting there. So the disk adapter resolves the root
+ *      once, then walks the path one component at a time WITHOUT following
+ *      anything: a link anywhere on the way is refused (`symlink`), wherever
+ *      it leads — inside the vault included, until a policy says which links
+ *      are ours.
+ *   3. AN ERROR'S OWN WORDS IN AN OBSERVATION. `error` carried `err.code` as
+ *      it came. An upstream that puts a sentence there puts that sentence in
+ *      descriptions, plans and logs. An `error` is now `{ code }` with a code
+ *      of a CLOSED list written in this file, plus — over REST — a numeric
+ *      HTTP status, and on disk the errno name when it has the shape of one.
  *
- * WHAT IS KEPT OUT OF AN OBSERVATION. `error` is an error CODE or an HTTP
- * status, never a message: a message can carry an absolute path, a URL or a
- * header, and an observation ends up in descriptions, plans and logs.
+ * NOT WIRED ANYWHERE by this file: both adapters only read.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -32,7 +51,14 @@ import path from 'node:path';
 
 import { OBSERVATION } from './conventions-discovery.mjs';
 import { sha256Text } from './conventions-audit.mjs';
-import { isNotFound } from '../tools/vault-conventions.mjs';
+
+/** Every `error.code` the REST adapter can report. */
+export const REST_ERROR_CODES = Object.freeze(['not-found', 'http-error', 'network-error', 'not-text', 'unknown']);
+
+/** Every `error.code` the disk adapter can report. */
+export const DISK_ERROR_CODES = Object.freeze([
+  'invalid-path', 'root-unreadable', 'symlink', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
+]);
 
 /** One leading BOM off a decoded text — what `res.text()` does to a REST body. */
 function withoutBom(text) {
@@ -43,10 +69,14 @@ function withoutBom(text) {
  * A vault-relative path as the segments to join under the vault's root, or
  * null when it is not one. `..`, an absolute path and a drive letter are
  * refused: the adapter reads inside the root it was given and nowhere else,
- * whatever list of paths it is handed.
+ * whatever list of paths it is handed. This is a check on the SPELLING only —
+ * the walk in `observeFromDisk` is what holds on the filesystem.
  */
 function vaultSegments(rel) {
   if (typeof rel !== 'string' || rel === '' || /^[\\/]/.test(rel) || /^[A-Za-z]:/.test(rel)) return null;
+  if (rel.includes('\0')) return null;
+  // On Windows `name:stream` addresses an alternate data stream of `name`.
+  if (process.platform === 'win32' && rel.includes(':')) return null;
   const segments = rel.split(/[\\/]+/).filter((s) => s && s !== '.');
   if (segments.length === 0 || segments.includes('..')) return null;
   return segments;
@@ -58,22 +88,70 @@ function wanted(entry) {
   return { path: entry?.path, kind: entry?.kind === 'directory' ? 'directory' : 'file' };
 }
 
-/** ENOENT, and ENOTDIR (a parent of the path is a file): the path does not exist. */
-function isAbsentOnDisk(err) {
-  return err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+/** `ENOENT`, `EACCES`… — the shape of an errno name. Anything else is not echoed. */
+const ERRNO_NAME = /^E[A-Z0-9]{2,24}$/;
+
+/** A disk error as it travels: a code of the closed list, and the errno name when it is one. */
+function diskError(code, err) {
+  const errno = typeof err?.code === 'string' && ERRNO_NAME.test(err.code) ? err.code : null;
+  return errno === null ? { code } : { code, errno };
+}
+
+/** Is `inner` the directory `outer` or something below it? Both already resolved. */
+function isInside(outer, inner) {
+  const rel = path.relative(outer, inner);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Walk `segments` under `realRoot` WITHOUT following a link, and say what is
+ * at the end.
+ *
+ * Each component is `lstat`ed — the call that describes the entry itself and
+ * not what it points to. On Windows a junction answers `isSymbolicLink()`
+ * here as a symbolic link does, which is why one test covers both.
+ *
+ * @returns {Promise<{found: 'nothing'} | {found: 'entry', absolute: string, stat: import('node:fs').Stats}
+ *   | {found: 'refused', error: {code: string, errno?: string}}>}
+ *   `nothing` is a CONFIRMED absence: a component has no directory entry, or
+ *   a component that must be a directory is a regular file (so nothing can
+ *   exist below it). A link is never `nothing`, dangling or not: the entry is
+ *   there.
+ */
+async function walkWithoutFollowing(realRoot, segments) {
+  let current = realRoot;
+  for (let i = 0; i < segments.length; i += 1) {
+    current = path.join(current, segments[i]);
+    let stat;
+    try {
+      stat = await fs.lstat(current);
+    } catch (err) {
+      if (err?.code === 'ENOENT') return { found: 'nothing' };
+      return { found: 'refused', error: diskError('io-error', err) };
+    }
+    if (stat.isSymbolicLink()) return { found: 'refused', error: { code: 'symlink' } };
+    const last = i === segments.length - 1;
+    if (last) return { found: 'entry', absolute: current, stat };
+    if (stat.isFile()) return { found: 'nothing' };
+    if (!stat.isDirectory()) return { found: 'refused', error: { code: 'not-regular-file' } };
+  }
+  return { found: 'nothing' };
 }
 
 /**
  * Observe paths of a vault that is a directory on this machine.
  *
- * @param {string} vaultRoot absolute path of the vault
+ * @param {string} vaultRoot absolute path of the vault. It MAY be reached
+ *   through a link: it is resolved once (`realpath`), and every path asked is
+ *   then held inside the resolved directory.
  * @param {{paths: Array<string | {path: string, kind?: 'file'|'directory'}>}} options
  *   vault-relative paths. An entry of kind `directory` (the host-instruction
  *   directories) is probed, not read: PRESENT when a directory is there,
  *   ABSENT when nothing or a file is.
  * @returns {Promise<Array<{path: string, kind?: 'directory', state: string,
  *   content?: string, digest?: {algorithm: 'sha256', domain: 'bytes', value: string},
- *   error?: string}>>} one observation per path asked, in the order asked
+ *   error?: {code: string, errno?: string}}>>} one observation per path asked,
+ *   in the order asked. `error.code` is one of `DISK_ERROR_CODES`.
  *
  * THE DIGEST IS OF THE BYTES, the content is the decoded text with one
  * leading BOM removed — two different things, and `domain: 'bytes'` says
@@ -81,27 +159,103 @@ function isAbsentOnDisk(err) {
  * bytes and as text, and a later phase that archives the original must be
  * able to prove it archived THOSE bytes.
  *
- * A DIRECTORY WHERE A FILE IS EXPECTED IS NOT AN ABSENT FILE. Something is
- * at that path and it could not be read as a document: INACCESSIBLE.
+ * WHAT IS INACCESSIBLE AND NEVER ABSENT:
+ *   - a link (symbolic link or junction) at ANY component, the last included,
+ *     whether its target exists or not — never followed, never read;
+ *   - anything at the path that is not a regular file (a directory, a device,
+ *     a socket);
+ *   - a root that cannot be resolved: a vault that is not there confirms
+ *     nothing about the files it would hold;
+ *   - an entry whose resolved location is not below the resolved root.
+ *
+ * WHAT THIS DOES NOT CLOSE, said so that nobody reads it as closed: the walk
+ * and the read are separate system calls, so an entry swapped for a link
+ * between the two is a race this adapter narrows (the opened handle must be
+ * the regular file that was just seen) and does not remove; and a HARD link
+ * to a file outside the vault is a regular file like any other. Both matter
+ * before anything WRITES; this adapter only reads.
  */
 export async function observeFromDisk(vaultRoot, { paths } = {}) {
+  const list = Array.isArray(paths) ? paths : [];
+  let realRoot = null;
+  let rootError = null;
+  if (typeof vaultRoot === 'string' && vaultRoot !== '' && list.length > 0) {
+    try {
+      realRoot = await fs.realpath(vaultRoot);
+      if (!(await fs.stat(realRoot)).isDirectory()) {
+        realRoot = null;
+        rootError = { code: 'root-unreadable' };
+      }
+    } catch (err) {
+      realRoot = null;
+      rootError = diskError('root-unreadable', err);
+    }
+  }
+
   const out = [];
-  for (const entry of Array.isArray(paths) ? paths : []) {
+  for (const entry of list) {
     const { path: rel, kind } = wanted(entry);
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
+    const inaccessible = (error) => out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error });
     const segments = vaultSegments(rel);
     if (typeof vaultRoot !== 'string' || vaultRoot === '' || segments === null) {
-      out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error: 'EINVAL' });
+      inaccessible({ code: 'invalid-path' });
       continue;
     }
-    const absolute = path.join(vaultRoot, ...segments);
+    if (realRoot === null) {
+      inaccessible(rootError ?? { code: 'root-unreadable' });
+      continue;
+    }
+
+    const walked = await walkWithoutFollowing(realRoot, segments);
+    if (walked.found === 'nothing') {
+      out.push({ ...base, state: OBSERVATION.ABSENT });
+      continue;
+    }
+    if (walked.found === 'refused') {
+      inaccessible(walked.error);
+      continue;
+    }
+
+    // Containment, on what the filesystem resolves — the walk met no link, so
+    // this can only differ through a reparse point `lstat` does not report as
+    // one. It is asked anyway: the walk is an argument, this is a measurement.
+    let resolved;
     try {
-      if (kind === 'directory') {
-        const stat = await fs.stat(absolute);
-        out.push({ ...base, state: stat.isDirectory() ? OBSERVATION.PRESENT : OBSERVATION.ABSENT });
+      resolved = await fs.realpath(walked.absolute);
+    } catch (err) {
+      inaccessible(diskError('io-error', err));
+      continue;
+    }
+    if (!isInside(realRoot, resolved)) {
+      inaccessible({ code: 'outside-root' });
+      continue;
+    }
+
+    if (kind === 'directory') {
+      // A file where a directory of rules would be is not that directory.
+      out.push({ ...base, state: walked.stat.isDirectory() ? OBSERVATION.PRESENT : OBSERVATION.ABSENT });
+      continue;
+    }
+    // A DIRECTORY WHERE A FILE IS EXPECTED IS NOT AN ABSENT FILE. Something is
+    // at that path and it cannot be read as a document.
+    if (!walked.stat.isFile()) {
+      inaccessible({ code: 'not-regular-file' });
+      continue;
+    }
+
+    let handle;
+    try {
+      handle = await fs.open(walked.absolute, 'r');
+      const opened = await handle.stat();
+      // The handle must be the regular file the walk saw. Where the platform
+      // gives both entries an identity, a different one is a swap.
+      const identified = walked.stat.ino !== 0 && opened.ino !== 0;
+      if (!opened.isFile() || (identified && (opened.ino !== walked.stat.ino || opened.dev !== walked.stat.dev))) {
+        inaccessible({ code: 'not-regular-file' });
         continue;
       }
-      const bytes = await fs.readFile(absolute);
+      const bytes = await handle.readFile();
       const digest = {
         algorithm: 'sha256',
         domain: 'bytes',
@@ -113,32 +267,98 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
         // U+FFFD and then classified as if somebody had written them.
         text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
       } catch {
-        out.push({ ...base, state: OBSERVATION.MALFORMED, digest, error: 'not-utf8' });
+        out.push({ ...base, state: OBSERVATION.MALFORMED, digest, error: { code: 'not-utf8' } });
         continue;
       }
       out.push({ ...base, state: OBSERVATION.PRESENT, content: withoutBom(text), digest });
     } catch (err) {
-      out.push(isAbsentOnDisk(err)
-        ? { ...base, state: OBSERVATION.ABSENT }
-        : { ...base, state: OBSERVATION.INACCESSIBLE, error: String(err?.code ?? 'error') });
+      // The entry WAS there a moment ago: whatever the read now says —
+      // ENOENT included — is not a confirmed absence.
+      inaccessible(diskError('io-error', err));
+    } finally {
+      await handle?.close().catch(() => {});
     }
   }
   return out;
 }
 
+/** The fields an HTTP status may sit in, on an error or on the response it carries. */
+function statusFields(err) {
+  const candidates = [err?.status, err?.statusCode, err?.response?.status, err?.response?.statusCode];
+  return candidates.filter((v) => v !== undefined && v !== null);
+}
+
+/** An HTTP status as a number that can be one: an integer from 100 to 599. */
+function isHttpStatus(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599;
+}
+
+/**
+ * Did the store ANSWER that the path does not exist?
+ *
+ * THE STRICT PREDICATE, and the only one this adapter consults:
+ *
+ *   - at least one status field is there, and EVERY status field that is
+ *     there is the NUMBER 404 — `status`, `statusCode`, and the same two on a
+ *     carried `response`. A 404 beside a 500 is a contradiction, and a
+ *     contradiction is not a confirmation; the string "404" is not a status;
+ *   - when the error names its own kind (the router's REST client does), the
+ *     kind is `not_found`. That client builds a 404 of kind `cf_access` when
+ *     an access proxy answers in the vault's place: a 404, and nothing the
+ *     vault said about the file;
+ *   - the MESSAGE IS NEVER READ. It quotes the response body.
+ *
+ * Deliberately NOT the `isNotFound` of `src/tools/vault-conventions.mjs`,
+ * which matches the digits in a message and is left as it is for its own
+ * caller.
+ */
+function isConfirmedNotFound(err) {
+  if (err === null || typeof err !== 'object') return false;
+  const fields = statusFields(err);
+  if (fields.length === 0 || !fields.every((v) => v === 404)) return false;
+  return err.kind === undefined || err.kind === null || err.kind === 'not_found';
+}
+
+/** What the router's REST client calls a failure that never reached an HTTP answer. */
+const NETWORK_KINDS = new Set(['timeout', 'unreachable']);
+/** Node's and undici's names for the same. */
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH',
+  'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'ABORT_ERR',
+]);
+
+/**
+ * A failed REST read as it travels: `{ code }` of `REST_ERROR_CODES`, and the
+ * numeric status when the error carries exactly one. Every value is written
+ * in this file or is a number — nothing the upstream authored is copied, so
+ * the membership tests below are lookups in closed sets, never an echo.
+ */
+function restError(err) {
+  if (err === null || typeof err !== 'object') return { code: 'unknown' };
+  const statuses = [...new Set(statusFields(err).filter(isHttpStatus))];
+  if (statuses.length === 1) return { code: 'http-error', status: statuses[0] };
+  if (statuses.length > 1) return { code: 'http-error' };
+  if (NETWORK_KINDS.has(err.kind) || NETWORK_CODES.has(err.code) || NETWORK_CODES.has(err.cause?.code)) {
+    return { code: 'network-error' };
+  }
+  return { code: 'unknown' };
+}
+
 /**
  * Observe paths of a vault behind its REST API.
  *
- * @param {{getFile: (path: string) => Promise<{content: string} | string>,
- *   isNotFound?: (err: unknown) => boolean}} client `getFile` resolves the
- *   file, or rejects. `isNotFound` defaults to the predicate the existing
- *   conventions reader uses (`src/tools/vault-conventions.mjs`).
+ * @param {{getFile: (path: string) => Promise<{content: string} | string>}} client
+ *   `getFile` resolves the file, or rejects. Nothing else of `client` is read:
+ *   the 404 predicate is this file's own and cannot be handed in.
  * @param {{paths: Array<string | {path: string, kind?: 'file'|'directory'}>}} options
  *   A `directory` entry cannot be probed through a file read and is answered
  *   UNKNOWN — "not looked at", which is what happened.
  * @returns {Promise<Array<{path: string, kind?: 'directory', state: string,
  *   content?: string, digest?: {algorithm: 'sha256', domain: 'text', value: string},
- *   error?: string}>>}
+ *   error?: {code: string, status?: number}}>>} `error.code` is one of
+ *   `REST_ERROR_CODES`. An ABSENT observation carries
+ *   `{ code: 'not-found', status: 404 }` — the evidence it rests on.
  *
  * THE DIGEST IS OF THE TEXT (`domain: 'text'`): over REST the bytes are gone
  * by the time a body is a string — the decoder has already removed a leading
@@ -150,7 +370,6 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
  */
 export async function observeOverRest(client, { paths } = {}) {
   const getFile = client?.getFile;
-  const notFound = typeof client?.isNotFound === 'function' ? client.isNotFound : isNotFound;
   const out = [];
   for (const entry of Array.isArray(paths) ? paths : []) {
     const { path: rel, kind } = wanted(entry);
@@ -163,14 +382,24 @@ export async function observeOverRest(client, { paths } = {}) {
     try {
       answer = await getFile(rel);
     } catch (err) {
-      out.push(notFound(err)
-        ? { ...base, state: OBSERVATION.ABSENT }
-        : { ...base, state: OBSERVATION.INACCESSIBLE, error: String(err?.status ?? err?.statusCode ?? err?.code ?? 'error') });
+      let confirmed = false;
+      let error = { code: 'unknown' };
+      try {
+        // An error object is somebody else's: a getter on it may throw.
+        confirmed = isConfirmedNotFound(err);
+        if (!confirmed) error = restError(err);
+      } catch {
+        confirmed = false;
+        error = { code: 'unknown' };
+      }
+      out.push(confirmed
+        ? { ...base, state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } }
+        : { ...base, state: OBSERVATION.INACCESSIBLE, error });
       continue;
     }
     const raw = typeof answer === 'string' ? answer : answer?.content;
     if (typeof raw !== 'string') {
-      out.push({ ...base, state: OBSERVATION.MALFORMED, error: 'content-not-text' });
+      out.push({ ...base, state: OBSERVATION.MALFORMED, error: { code: 'not-text' } });
       continue;
     }
     const content = withoutBom(raw);
