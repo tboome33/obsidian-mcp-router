@@ -618,19 +618,40 @@ async function readListing(listFiles, dir) {
     return { ok: false, notFound };
   }
   try {
-    const judged = validateListing(answer);
-    if (!judged.ok) return { ok: false, notFound: false };
-    const names = new Map();
-    for (const { name: plain, dir } of judged.entries) {
-      const name = foldListed(plain);
-      // Two entries of one folded name: a directory and a file of that name,
-      // or two spellings — either way not one answer about the name.
-      names.set(name, names.has(name) ? { dir: null } : { dir });
-    }
-    return { ok: true, names };
+    return listingAnswer(answer);
   } catch {
     return { ok: false, notFound: false };
   }
+}
+
+/**
+ * A listing's names, as the observer reconciles them: `{ ok: true, names }`
+ * with `names` a Map from the folded name to `{ dir }` — `dir: null` when two
+ * entries share the folded name — or `{ ok: false, notFound: false }` when the
+ * shared validator refuses it. Exported for the REST audit, which holds its
+ * listings to the SAME tree rule (`namesDirectoryOnce`).
+ */
+export function listingAnswer(files) {
+  const judged = validateListing(files);
+  if (!judged.ok) return { ok: false, notFound: false };
+  const names = new Map();
+  for (const { name: plain, dir } of judged.entries) {
+    const name = foldListed(plain);
+    // Two entries of one folded name: a directory and a file of that name,
+    // or two spellings — either way not one answer about the name.
+    names.set(name, names.has(name) ? { dir: null } : { dir });
+  }
+  return { ok: true, names };
+}
+
+/**
+ * Does a successful listing (`listingAnswer`) name `segment` EXACTLY ONCE, AS
+ * A DIRECTORY? The rule `reconcileTree` holds every listed directory to, and
+ * the REST audit with it (independent review of PR 113, finding 3: a child
+ * listing that succeeded while its parent omitted it was trusted).
+ */
+export function namesDirectoryOnce(listing, segment) {
+  return listing?.ok === true && listing.names.get(foldListed(segment))?.dir === true;
 }
 
 /**
@@ -814,8 +835,7 @@ async function reconcileTree(out, list, canList) {
     if (!canList) return 'listing-unavailable';
     const parent = await list(parentOf(dir));
     if (!parent.ok) return parent.notFound ? 'listing-contradicts' : 'listing-unavailable';
-    const entry = parent.names.get(foldListed(dir.split('/').at(-1)));
-    return entry && entry.dir === true ? 'ok' : 'listing-contradicts';
+    return namesDirectoryOnce(parent, dir.split('/').at(-1)) ? 'ok' : 'listing-contradicts';
   };
 
   if (absent.length > 0) {

@@ -401,13 +401,16 @@ export function checkPageLanguages({ path, frontmatter = {}, body = '', vaultLan
     if (outside.length > 0) {
       // THE PAGE'S VALUE IS NOT ECHOED (third review: `language:` holding a
       // sentence came back word by word in this detail). Only tokens of the
-      // shape of a language tag are named, at most five; every other token is
-      // counted as invalid.
+      // shape of a language tag are named, at most five, and the valid ones
+      // past that cap are counted as such (independent review of PR 113,
+      // finding 7: a sixth valid code was called invalid); every other token
+      // is counted as invalid.
       const named = [...new Set(outside.filter((l) => LANGUAGE_TAG_RE.test(l)))];
       const shown = named.slice(0, MAX_CODES_NAMED);
-      const invalid = outside.filter((l) => !LANGUAGE_TAG_RE.test(l)).length + (named.length - shown.length);
+      const notShown = named.length - shown.length;
+      const invalid = outside.filter((l) => !LANGUAGE_TAG_RE.test(l)).length;
       const parts = [
-        ...(shown.length > 0 ? [`names ${shown.join(', ')}`] : []),
+        ...(shown.length > 0 ? [`names ${shown.join(', ')}${notShown > 0 ? ` and ${notShown} more valid code(s) not shown` : ''}`] : []),
         ...(invalid > 0 ? [`holds ${invalid} invalid value(s)`] : []),
       ];
       findings.push({

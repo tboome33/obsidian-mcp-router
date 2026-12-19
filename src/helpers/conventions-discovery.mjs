@@ -445,7 +445,7 @@ export const PROFILE_FEATURES = Object.freeze([
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
   'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) nor a tab-aligned fence (`tabOpener`) nor a blockquote fence (`blockquoteFenceEnd`) — or, inside a column-0 fence, an indented closer
-  'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, any `<` then a letter, `/`, `!` or `?` that is not exactly one of `ANGLE_PLACEHOLDERS`
+  'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, any `<` then a letter, `/`, `!` or `?` that is not exactly one of `ANGLE_PLACEHOLDERS` — an admitted autolink (`withoutAutolinks`) excepted
   'footnote',              // `[^` anywhere: a footnote, whose definition a renderer moves or drops
   'obsidian-comment',      // `%%` anywhere on a line
   'math-block',            // `$$` anywhere on a line
@@ -737,6 +737,43 @@ function inlineCodeOf(lineText) {
  */
 export const ANGLE_PLACEHOLDERS = Object.freeze(['<vault>', '<languages>', '<member>', '<autre membre>']);
 
+/** The schemes of the one autolink form the profile admits. */
+const AUTOLINK_SCHEMES = Object.freeze(['https:', 'http:', 'mailto:']);
+/** The longest admitted autolink, `<` and `>` included. */
+export const AUTOLINK_MAX_CHARS = 2000;
+
+/**
+ * The line with every ADMITTED AUTOLINK removed — the one HTML-looking form
+ * the profile reads (independent review of PR 113, finding 2: `Voir
+ * <https://example.org>.` in a legacy file lost the vault its languages).
+ * Admitted: `<`, a scheme of `AUTOLINK_SCHEMES` (lower case), then characters
+ * that are none of whitespace, `<`, `>` or a backtick, then `>` — on one line,
+ * at most `AUTOLINK_MAX_CHARS` characters. CommonMark renders exactly that as
+ * a link; it is no tag (a tag name holds no `:`), opens no HTML block, and
+ * can hide nothing. Anything else keeps every check it had: `<javascript:…>`,
+ * a candidate holding a space or a quote and a space, one cut at the end of
+ * the line, and whatever follows an autolink (`<https://a><div>`). Each
+ * candidate is scanned by a loop that stops at the next `<`, so the scan is
+ * linear in the line. Used for the two HTML checks only.
+ */
+function withoutAutolinks(text) {
+  if (!text.includes('<')) return text;
+  let out = '';
+  let from = 0;
+  for (let at = text.indexOf('<'); at !== -1; at = text.indexOf('<', at + 1)) {
+    const scheme = AUTOLINK_SCHEMES.find((s) => text.startsWith(s, at + 1));
+    if (!scheme) continue;
+    let k = at + 1 + scheme.length;
+    const limit = Math.min(text.length, at + AUTOLINK_MAX_CHARS - 1);
+    while (k < limit && !/[\s<>`]/.test(text[k])) k += 1;
+    if (k >= text.length || text[k] !== '>' || k - at + 1 > AUTOLINK_MAX_CHARS) continue;
+    out += text.slice(from, at);
+    from = k + 1;
+    at = k;
+  }
+  return out + text.slice(from);
+}
+
 /**
  * Does this line (inline code removed) hold a tag-like token: `<` then an
  * ASCII letter, `/`, `!` or `?`? Each one must be, from its `<` to the first
@@ -866,14 +903,17 @@ function profileOf(lines, bodyFrom, counters = null) {
       continue;
     }
     if (FENCE_ELSEWHERE.test(l.text)) return refuse('fence-indented', l);
-    if (/^ {0,3}</.test(l.text)) return refuse('html', l);
+    const linkFree = withoutAutolinks(l.text);
+    if (/^ {0,3}</.test(linkFree)) return refuse('html', l);
     if (l.text.includes('%%')) return refuse('obsidian-comment', l);
     if (l.text.includes('$$')) return refuse('math-block', l);
     if (INDENTED_CODE.test(l.text) && (l.text.trimStart().startsWith('#') || mayBeLanguagesValue(l.text))) return refuse('indented-rule-line', l);
     if (l.text.includes('<!--') || l.text.includes('-->')) return refuse('html-comment', l);
     const code = inlineCodeOf(l.text);
     if (code.unpaired) return refuse('inline-code-unclosed', l);
-    if (holdsInlineHtml(code.text)) return refuse('html', l);
+    // An admitted autolink holds no backtick, so removing it first changes no
+    // code span: the HTML check reads the line without both.
+    if (holdsInlineHtml(inlineCodeOf(linkFree).text)) return refuse('html', l);
     if (l.text.includes('[^')) return refuse('footnote', l);
     // The frontmatter's own delimiters are hidden lines, never met here.
     if (SETEXT_UNDERLINE.test(l.text) && i > 0 && !isBlank(lines[i - 1].text)) return refuse('setext', l);

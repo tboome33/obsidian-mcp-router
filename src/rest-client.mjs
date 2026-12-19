@@ -631,6 +631,22 @@ export function strictHeadersRefusal(res, requested) {
 }
 
 /**
+ * The media type a strict FILE read takes: `text/markdown`, parameters
+ * allowed — the type the Local REST API gives a `.md` file (its OpenAPI
+ * contract derives the type from the extension; every REST fixture of this
+ * repository serves `text/markdown`, some with `; charset=utf-8`). Anything
+ * else — JSON (a service's own diagnostic), `application/octet-stream`, no
+ * type at all — is not the Markdown of the file asked, and is refused
+ * (`content-type`): the observer then counts the read as incomplete instead of
+ * classifying the body as a foreign document (independent review of PR 113,
+ * finding 1). Exported for its tests.
+ */
+export function isMarkdownMediaType(header) {
+  if (typeof header !== 'string') return false;
+  return header.split(';')[0].trim().toLowerCase() === 'text/markdown';
+}
+
+/**
  * A body that could not be read AFTER a status had arrived. It carries that
  * status: the difference between "nothing answered" and "something answered
  * and then stalled" is exactly what `pingVault` needs to keep from sending
@@ -1000,7 +1016,7 @@ export async function getFileContentStrict(vault, filePath, { deadlineAt, signal
     // the URL, the coding and the media type are judged before the body is
     // read, and the body must be UTF-8. Each is a typed refusal the observer
     // counts as inaccessible — never a text it reads.
-    const refused = strictHeadersRefusal(res, requested);
+    const refused = strictHeadersRefusal(res, requested) ?? (isMarkdownMediaType(res.headers.get('content-type')) ? null : 'content-type');
     if (refused !== null) {
       await res.body?.cancel().catch(() => {});
       throw strictRefusal(vault, urlPath, refused);

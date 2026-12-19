@@ -199,6 +199,9 @@ function isoDay(date) {
  *   added to `otherBackups`
  * @param {boolean} [input.incomplete] a location the caller could not see:
  *   no finding then says that no file exists
+ * @param {boolean} [input.referenceComplete] false when the reference vault
+ *   holds a backup that was counted but not read: then a backup NOT found in
+ *   the reference is `inherited: null` (unknown), never `false`
  * @returns {object} see the module comment; `verdict` is `ok` | `attention` | `broken`
  */
 export function auditVaultConventions({
@@ -212,8 +215,14 @@ export function auditVaultConventions({
   now,
   unreadBackups = 0,
   incomplete = false,
+  referenceComplete = true,
 }) {
   const refKnown = referenceFingerprints != null;
+  // A MATCH against the reference is a fact; a MISS is one only when the
+  // reference was read in full. With a reference backup counted but not read
+  // (independent review of PR 113, finding 4: a backup that vanished between
+  // the listing and the read), a miss is unknown — null, never false.
+  const judge = (matched) => (!refKnown ? null : matched ? true : referenceComplete === false ? null : false);
   const refSet = new Set(refKnown ? [...referenceFingerprints] : []);
   const refBackupSet = new Set(refKnown ? [...(referenceBackups ?? [])] : []);
   const catalogueIds = new Set((catalogue ?? []).map((c) => c.id));
@@ -237,6 +246,9 @@ export function auditVaultConventions({
       sha256,
       conventions,
       // true / false when the reference is known; null when it is not
+      // NOT `judge`: an unread reference backup would make every own file
+      // `null` and remove the rename repair on the measured fleet — a design
+      // decision left open (reported with the PR 113 review, finding 4).
       templateCopy: refKnown ? refSet.has(sha256) : null,
     };
   });
@@ -319,7 +331,7 @@ export function auditVaultConventions({
   const allBackups = (Array.isArray(backups) ? backups : []).map((b) => ({
     path: b.path,
     sha256: b.sha256,
-    inherited: refKnown ? refBackupSet.has(backupKey(b.path, b.sha256)) : null,
+    inherited: judge(refBackupSet.has(backupKey(b.path, b.sha256))),
   }));
   // Reported under the REBUILT path only (`routerBackupPath`), never `b.path`.
   const inherited = allBackups.flatMap((b) => {

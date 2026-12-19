@@ -149,13 +149,16 @@ export function referenceFromDisk(referenceRoot, ids = new Set()) {
   let isDir = false;
   try { isDir = Boolean(referenceRoot) && fs.statSync(referenceRoot).isDirectory(); } catch { isDir = false; }
   if (!isDir) return null;
-  const { candidates, backups, unreadable } = readVaultConventionsFromDisk(referenceRoot, ids);
+  const { candidates, backups, unreadable, unreadBackups } = readVaultConventionsFromDisk(referenceRoot, ids);
   // A PARTIAL reference is an unknown one: a template file that could not be
   // read would make every copy of it look like a vault's own file.
   if (unreadable.length > 0) return null;
   return {
     fingerprints: new Set([...candidates.map((c) => c.sha256), ...backups.map((b) => b.sha256)]),
     backups: new Set(backups.map((b) => backupKey(b.path, b.sha256))),
+    // A backup counted but not read: a miss against this reference is
+    // unknown, as in the REST audit (`referenceComplete`).
+    complete: unreadBackups === 0,
   };
 }
 
@@ -247,6 +250,7 @@ function main() {
       // "template copy" and its own backups "inherited": both true and useless.
       referenceFingerprints: isReference ? new Set() : (referenceData?.fingerprints ?? null),
       referenceBackups: isReference ? [] : (referenceData?.backups ?? []),
+      referenceComplete: isReference || referenceData?.complete !== false,
       catalogue,
     });
     rows.push({ ...audit, path: vaultPath, reference: isReference, unreadable: read.unreadable });

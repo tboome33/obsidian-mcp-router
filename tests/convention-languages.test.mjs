@@ -732,6 +732,21 @@ describe('review round 1 — each repair with its witness', () => {
     assert.deepEqual(checkPageLanguages({ path: 'wiki-meta/hot.md', frontmatter: { language: ['de'] }, body: '', vaultLanguages: ['fr'] }), []);
   });
 
+  test('PR 113 review, finding 7: valid codes past the display cap are counted as valid and not shown, never as invalid', () => {
+    const detail = (language) => checkPageLanguages({ path: 'wiki/p.md', frontmatter: { language }, body: '', vaultLanguages: ['fr'] })
+      .find((f) => f.rule === 'language-outside-vault-list')?.detail;
+    // The reviewer's input: six valid codes.
+    const six = detail(['de', 'en', 'es', 'it', 'nl', 'pt']);
+    assert.match(six, /^`language:` names de, en, es, it, nl and 1 more valid code\(s\) not shown, outside/);
+    assert.doesNotMatch(six, /invalid/);
+    // Both kinds at once, counted apart.
+    const mixed = detail(['de', 'en', 'es', 'it', 'nl', 'pt', 'sv', 'not a code', '!!']);
+    assert.match(mixed, /names de, en, es, it, nl and 2 more valid code\(s\) not shown and holds 2 invalid value\(s\)/);
+    // Positive control: within the cap, no count of either.
+    assert.match(detail(['de', 'en']), /^`language:` names de, en, outside/);
+    assert.match(detail(['de', 'x y']), /names de and holds 1 invalid value\(s\)/);
+  });
+
   test('R9b an exempt page reports that it was not checked', () => {
     assert.equal(checkWrittenPage({ path: 'Documentation/CLAUDE.md', content: page({ language: 'de' }), vaultLanguages: ['fr'] }).checked, false);
   });

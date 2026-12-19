@@ -17,7 +17,7 @@ import http from 'node:http';
 
 import {
   getFileContent, getFileContentStrict, listFilesIn, listFilesInStrict, RestApiError, STRICT_READ_REFUSALS, strictHeadersRefusal,
-  parseFilesListing, STRICT_LISTING_MAX_BYTES, STRICT_READ_MAX_BYTES,
+  parseFilesListing, STRICT_LISTING_MAX_BYTES, STRICT_READ_MAX_BYTES, isMarkdownMediaType,
 } from '../src/rest-client.mjs';
 import { LISTING_MAX_ENTRIES } from '../src/helpers/listing-entry.mjs';
 
@@ -132,6 +132,32 @@ test('strict read refuses, one case per refusal: ANY Content-Encoding (gzip incl
     await assert.rejects(getFileContentStrict(v, 'login.md'), refusedFor('content-type'));
     // getFileContent itself is unchanged: it still reads them.
     assert.ok((await getFileContent(v, 'latin1.md')).includes('# Rules'));
+  } finally {
+    await close(s);
+  }
+});
+
+test('PR 113 review, finding 1: a strict FILE read takes only text/markdown — JSON, octet-stream or no type is refused (content-type)', async () => {
+  const s = await serve((req, res) => {
+    const name = req.url.split('/').pop();
+    const type = {
+      'md.md': 'text/markdown', 'md-charset.md': 'Text/Markdown ; charset=utf-8',
+      'json.md': 'application/json', 'vnd.md': 'application/vnd.olrapi.note+json',
+      'octet.md': 'application/octet-stream', 'plain.md': 'text/plain', 'markdownish.md': 'text/markdownx',
+    }[name];
+    // `none.md`: no Content-Type header at all.
+    res.writeHead(200, type ? { 'content-type': type } : {});
+    res.end(RULES);
+  });
+  try {
+    const v = vaultAt(s.port);
+    for (const ok of ['md.md', 'md-charset.md']) assert.equal((await getFileContentStrict(v, ok)).content, RULES, `positive control: ${ok}`);
+    for (const bad of ['json.md', 'vnd.md', 'octet.md', 'plain.md', 'markdownish.md', 'none.md']) {
+      await assert.rejects(getFileContentStrict(v, bad), refusedFor('content-type'), bad);
+    }
+    // The listing is untouched: it is judged by its own JSON rule.
+    assert.equal(isMarkdownMediaType(undefined), false);
+    assert.equal(isMarkdownMediaType('text/markdown;q=1'), true);
   } finally {
     await close(s);
   }

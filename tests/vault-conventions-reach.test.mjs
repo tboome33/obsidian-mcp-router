@@ -33,7 +33,7 @@ import { loadConventionCatalogue } from '../src/helpers/convention-catalogue.mjs
 import { checkWrittenPage } from '../src/helpers/write-time-page-checks.mjs';
 import {
   createConventionsBriefing as createConventionsBriefingOf, readVaultConventionsOverRest as readVaultConventionsOverRestOf,
-  buildConventionsBrief, auditVaultConventionsTool as auditVaultConventionsToolOf,
+  buildConventionsBrief, auditVaultConventionsTool as auditVaultConventionsToolOf, BRIEF_MAX_ISSUES,
   isNotFound, CONVENTIONS_READ_FAILED, changesConventions, AUDIT_UNREADABLE_CODES,
 } from '../src/tools/vault-conventions.mjs';
 import { MAX_BACKUP_READS } from '../src/helpers/conventions-audit.mjs';
@@ -804,6 +804,37 @@ describe('the brief of the first write says what get_vault_rules says — or not
     assert.equal(out.pageChecks, undefined, 'no language check from a configuration that is not established');
   });
 
+  test('PR 113 review, finding 5: a withheld brief carries the located issues the tool gives — path, closed code, line; at most BRIEF_MAX_ISSUES — and names get_vault_rules for the rest', async () => {
+    const setext = `# Rules\n\nNotes\n-----\n\n${languagesFor(['fr'])}\n`;
+    const one = { 'CLAUDE.md': setext };
+    const rules = await rulesOf(one);
+    assert.deepEqual(rules.languages, null, 'fixture: the setext heading blocks the file');
+    const out = await write(one, note('de'));
+    const b = out.vaultConventions;
+    assert.equal(b.unavailableReason, 'blocked');
+    assert.deepEqual(b.issues, [{ path: 'CLAUDE.md', code: 'setext', line: 4 }]);
+    assert.equal(b.issuesTotal, 1);
+    assert.match(b.unavailable, /the located issues are in `issues`, and get_vault_rules\(\{ vault: "v" \}\) says what each one needs$/);
+    // The same issue, in the tool's own words — one selection, two surfaces.
+    assert.ok(rules.warnings.some((w) => w.startsWith('CLAUDE.md: out of profile (setext, line 4)')), rules.warnings.join('\n'));
+    assert.equal(JSON.stringify(b).includes('Notes'), false, 'no text of the file');
+    // Past the bound: the first BRIEF_MAX_ISSUES, the total, and the call for every one.
+    const many = Object.fromEntries(SOURCE_PRECEDENCE.map((p, i) => [p, i === 0 ? `${renderConventionsHeader()}${setext}` : setext]));
+    assert.equal(Object.keys(many).length, SOURCE_PRECEDENCE.length, 'fixture: every location out of profile');
+    const m = (await write(many, note('de'))).vaultConventions;
+    assert.equal(m.issues.length, BRIEF_MAX_ISSUES);
+    // The total is the tool's own count of located diagnostics — one selection.
+    const located = (await rulesOf(many)).warnings.filter((w) => /^(wiki-meta|CLAUDE|Documentation)[^:]*: (out of profile|its conventions header|the vault template|too |the Members)/.test(w));
+    assert.ok(located.length > BRIEF_MAX_ISSUES, located.join('\n'));
+    assert.equal(m.issuesTotal, located.length, `${JSON.stringify(m.issues)}\n${located.join('\n')}`);
+    assert.deepEqual(m.issues.map((i) => `${i.path}|${i.code}|${i.line}`), located.slice(0, BRIEF_MAX_ISSUES).map((w) => { const x = /^([^:]+): .*?\(([a-z0-9-]+)(?::[^)]*)?(?:, line (\d+))?\)/.exec(w); return `${x[1]}|${x[2]}|${x[3] ?? null}`; }));
+    assert.match(m.unavailable, new RegExp(`${BRIEF_MAX_ISSUES} of ${located.length} located issues are listed in \`issues\`, get_vault_rules\\(\\{ vault: "v" \\}\\) gives every one$`));
+    // Positive control: the same file without the setext heading is served, with no issues.
+    const ok = (await write({ 'CLAUDE.md': `# Rules\n\n${languagesFor(['fr'])}\n` }, note('fr'))).vaultConventions;
+    assert.equal(Object.hasOwn(ok, 'issues'), false);
+    assert.equal(ok.unavailableReason, undefined);
+  });
+
   test('canonical-parent-unusable is a blocker like the others: the brief withholds', () => {
     // Only the disk observer can see a canonical folder that is a file; the
     // configuration is built from such an observation directly.
@@ -900,6 +931,67 @@ describe('absence is a NUMERIC 404, and nothing in a message', () => {
       return listOk(vault, dir);
     };
     await assert.rejects(readVaultConventionsOverRest({ name: 'v' }, deps), (err) => err.status === 500);
+  });
+});
+
+describe('PR 113 review, findings 3 and 4: the audit holds its listings to one tree, and an unverified miss is unknown', () => {
+  const RULES_DOC = legacyRules('source-type');
+  test('a folder that listed but that the root does not name once, as a folder, is not evidence', async () => {
+    const files = { 'CLAUDE.md': '# root\n', 'Documentation/CLAUDE.md': RULES_DOC };
+    const run = async (rootFiles) => {
+      const { deps } = fakeVault(files);
+      const listOk = deps.listFilesIn;
+      deps.listFilesIn = async (v, dir) => (dir === '' && rootFiles ? { files: rootFiles } : listOk(v, dir));
+      return readVaultConventionsOverRest({ name: 'v' }, deps);
+    };
+    // Positive control: the root names the folder — its file is a candidate.
+    const ok = await run(null);
+    assert.deepEqual(ok.unreadableLocations, []);
+    assert.deepEqual(ok.candidates.map((c) => c.path), ['CLAUDE.md', 'Documentation/CLAUDE.md']);
+    for (const [label, rootFiles] of [['omitted', ['CLAUDE.md']], ['named as a file', ['CLAUDE.md', 'Documentation']], ['named twice', ['CLAUDE.md', 'Documentation/', 'documentation/']]]) {
+      const r = await run(rootFiles);
+      assert.deepEqual(r.unreadableLocations, [{ path: 'Documentation/', code: 'listing-contradicts' }], label);
+      assert.deepEqual(r.candidates.map((c) => c.path), ['CLAUDE.md'], `${label}: nothing taken from the folder`);
+    }
+    // Through the tool: incomplete, no confident conclusion.
+    const { deps } = fakeVault(files);
+    const listOk = deps.listFilesIn;
+    deps.listFilesIn = async (v, dir) => (dir === '' ? { files: ['CLAUDE.md'] } : listOk(v, dir));
+    const audit = await auditVaultConventionsTool(registryFor('v'), { vault: 'v' }, {}, deps);
+    assert.equal(audit.complete, false);
+    assert.deepEqual(audit.unreadableLocations, [{ path: 'Documentation/', code: 'listing-contradicts' }]);
+  });
+
+  test('a reference backup counted but not read makes a miss inherited: null, never false; a match stays true', async () => {
+    const BAK = 'CLAUDE.md.bak-conventions-2026-01-01-120000-0000000a';
+    const OTHER = 'CLAUDE.md.bak-conventions-2026-01-01-120000-0000000b';
+    const trees = {
+      v: { 'CLAUDE.md': '# own\n', [BAK]: 'old\n', [OTHER]: 'other\n' },
+      ref: { 'CLAUDE.md': '# template\n', [BAK]: 'old\n', [OTHER]: 'other\n' },
+    };
+    const run = async (vanished) => {
+      const deps = {
+        listFilesIn: async (v, dir) => {
+          if (dir !== '') throw Object.assign(new Error('HTTP 404'), { status: 404 });
+          return { files: Object.keys(trees[v.name]) };
+        },
+        getFileContent: async (v, p) => {
+          if (v.name === 'ref' && p === vanished) throw Object.assign(new Error('HTTP 404'), { status: 404 });
+          if (!(p in trees[v.name])) throw Object.assign(new Error('HTTP 404'), { status: 404 });
+          return trees[v.name][p];
+        },
+      };
+      return auditVaultConventionsTool({ resolveVault: (n) => ({ name: n ?? 'v' }) }, { vault: 'v' }, { referenceVaultName: () => 'ref' }, deps);
+    };
+    // Positive control: the reference read in full — both are inherited, a match.
+    const full = await run(null);
+    assert.deepEqual(full.reference, { name: 'ref', status: 'read' }, JSON.stringify(full.reference));
+    assert.deepEqual(full.backups.map((b) => [b.path, b.inherited]).sort(), [[BAK, true], [OTHER, true]]);
+    assert.deepEqual(full.reference, { name: 'ref', status: 'read' });
+    // OTHER vanished from the reference between its listing and its read.
+    const part = await run(OTHER);
+    assert.deepEqual(part.reference, { name: 'ref', status: 'read', unreadBackups: 1 });
+    assert.deepEqual(part.backups.map((b) => [b.path, b.inherited]).sort(), [[BAK, true], [OTHER, null]], 'the miss is unknown');
   });
 });
 

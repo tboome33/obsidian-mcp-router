@@ -51,7 +51,20 @@ conventions each), 1 incomplete (one location unreadable, reported as such), 1 w
 Two hand-made shapes found there — a fenced example inside a quoted callout, and the shipped
 health-check example whose indent an editor had turned into a tab — are admitted as closed forms.
 
-**Known limits, published on the reviewer's request:**
+**A file may need normalizing — nothing is renamed, but not every file is read as before.** The
+previous reader matched headings anywhere; this one refuses a whole file when one construct in it
+is ambiguous, so a vault that received its language before can receive none until its owner
+rewrites that construct. `get_vault_rules` and the first-write brief name the file, a reason code
+and the line. Reasons an ordinary hand-edited file can meet: raw HTML or an HTML comment, a
+footnote, a heading underlined with dashes (setext), a line of prose glued to the languages
+declaration without a blank line, a frontmatter other than the template's, a code fence in an
+unusual container. Admitted on purpose: `<https://…>` autolinks, a fenced example inside a quoted
+callout, a tab-indented fenced example.
+
+**What the guarantee is.** Convention *text* comes from the router's library only. The hot cache
+notes printed at session start are still vault-authored, as before; they are a separate channel.
+
+**Known limits, published on the reviewers' request:**
 
 - Custom wording and custom sections are reported and **not served**. Vaults carrying an older
   version of a library text get the current text plus a divergence warning; there is no

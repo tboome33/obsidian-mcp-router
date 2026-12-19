@@ -55,6 +55,15 @@ async function withTempVault(fn) {
   }
 }
 
+/**
+ * The vault root AS `observeFromDisk` RESOLVES IT — `fs.promises.realpath`,
+ * the native one. The JavaScript `fs.realpathSync` keeps a Windows 8.3 short
+ * name (`RUNNER~1`, the GitHub Windows runner's temp directory) that the
+ * native one expands, so a hook keyed on it never fired there (CI on PR 113:
+ * 4 disk tests red on windows-latest only).
+ */
+const realRootOf = (p) => fs.realpathSync.native(p);
+
 /** Make a link, or say why this machine refuses: the error's code, never a silent pass. */
 function tryLink(target, link, type) {
   try {
@@ -347,7 +356,7 @@ test('E — disk: an absence the final directory listing contradicts confirms NO
     // 1. THE REVIEW INPUT: `CLAUDE.md` is there, its lstat says ENOENT, and
     //    the root can still be listed — with the file in the listing.
     fs.writeFileSync(path.join(root, 'CLAUDE.md'), text);
-    const [seen, lied] = await withBlindLstat((t) => path.dirname(t) === fs.realpathSync(root) && path.basename(t) === 'CLAUDE.md',
+    const [seen, lied] = await withBlindLstat((t) => path.dirname(t) === realRootOf(root) && path.basename(t) === 'CLAUDE.md',
       () => observeFromDisk(root, { paths: SOURCE_PRECEDENCE }));
     assert.ok(lied > 0, 'the hook answered for the file (else this proves nothing)');
     assert.deepEqual(seen.map((o) => [o.state, o.error]), Array(4).fill(unstable), '0/4 absences are believed');
@@ -372,7 +381,7 @@ test('E — disk: an absence the final directory listing contradicts confirms NO
     // 3. The listing is compared CASE-FOLDED: `claude.md` listed, `CLAUDE.md`
     //    observed absent. On the volumes these vaults sit on they are one entry.
     fs.writeFileSync(path.join(root, 'claude.md'), text);
-    const [seen] = await withBlindLstat((t) => path.basename(t).toLowerCase() === 'claude.md' && path.dirname(t) === fs.realpathSync(root),
+    const [seen] = await withBlindLstat((t) => path.basename(t).toLowerCase() === 'claude.md' && path.dirname(t) === realRootOf(root),
       () => observeFromDisk(root, { paths: SOURCE_PRECEDENCE }));
     assert.deepEqual(seen.map((o) => [o.state, o.error]), Array(4).fill(unstable));
   });
@@ -1102,7 +1111,7 @@ test('R4-6 — disk: a parent the final listing contradicts confirms nothing; a 
       // 1. THE REVIEW INPUT: `wiki-meta` is there; its lstat says ENOENT, the
       //    root listing names it, and listing it says ENOENT.
       fs.mkdirSync(path.join(root, 'wiki-meta'));
-      const realRoot = fs.realpathSync(root);
+      const realRoot = realRootOf(root);
       const isParent = (t) => path.dirname(String(t)) === realRoot && path.basename(String(t)) === 'wiki-meta';
       fsp.lstat = async (t, ...rest) => { if (isParent(t)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return realLstat(t, ...rest); };
       fsp.readdir = async (t, ...rest) => { if (isParent(t)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return realReaddir(t, ...rest); };
@@ -1247,7 +1256,7 @@ test('R5-4 — disk: every parent the walk went through is re-verified in its ow
   try {
     await withTempVault(async (root) => {
       fs.mkdirSync(path.join(root, 'wiki-meta'));
-      const realRoot = fs.realpathSync(root);
+      const realRoot = realRootOf(root);
       const asFile = { name: 'wiki-meta', isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false };
       for (const [name, rewrite] of Object.entries({
         'the final root listing shows wiki-meta as a FILE (review input)': (entries) => entries.map((e) => (e.name === 'wiki-meta' ? asFile : e)),
@@ -1313,7 +1322,7 @@ test('R6-4 — disk: a file READ and every folder above it are re-verified in th
     await withTempVault(async (root) => {
       fs.mkdirSync(path.join(root, 'wiki-meta'));
       fs.writeFileSync(path.join(root, 'wiki-meta', 'CLAUDE.md'), text);
-      const realRoot = fs.realpathSync(root);
+      const realRoot = realRootOf(root);
       const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 
       // THE REVIEW'S INPUT: the canonical walk meets `wiki-meta` as ENOENT,

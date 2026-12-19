@@ -20,7 +20,9 @@
  * (`restObservationClient` below performs none either: it only wraps the
  * REST functions its caller hands it.)
  */
-import { describeVaultConventions, planConventionsMerge } from './conventions-discovery.mjs';
+import {
+  DOUBT_CODES, HEADER_PROBLEMS, PROFILE_FEATURES, SOURCE_PRECEDENCE, describeVaultConventions, planConventionsMerge,
+} from './conventions-discovery.mjs';
 import { loadConventionSnippets } from '../tools/install-conventions.mjs';
 
 /**
@@ -97,6 +99,42 @@ export function loadConventionLibrary() {
     titles[entry.id] = entry.heading.replace(/^#{1,6}[ \t]+/, '').trim();
   }
   return { snippets, titles };
+}
+
+/**
+ * THE LOCATED ISSUES of a description — one per thing an owner must look at:
+ * a header that does not hold (`HEADER_PROBLEMS`), a document out of profile
+ * (`PROFILE_FEATURES`), a Members section in doubt (`DOUBT_CODES`). Each is
+ * `{path, kind, code, line}` — the path one of `SOURCE_PRECEDENCE`, the code
+ * checked against its closed list, the line a positive integer or null —
+ * plus `limit` and `measured` for a size bound. A code outside its list is
+ * left out (the module that gave it is newer than this one), and no text of
+ * the file is carried. ONE selection, read by both surfaces:
+ * `get_vault_rules` turns each into a sentence (`locatedDiagnostics`), the
+ * first-write brief carries the first few (`buildConventionsBrief`).
+ */
+export function locatedIssues(description) {
+  const out = [];
+  const lineOf = (line) => (Number.isInteger(line) && line > 0 ? line : null);
+  const bound = (n) => Number.isInteger(n) && n >= 0;
+  for (const s of Array.isArray(description?.sources) ? description.sources : []) {
+    if (!SOURCE_PRECEDENCE.includes(s?.path)) continue;
+    const c = s.classification;
+    if (!c) continue;
+    for (const p of Array.isArray(c.header?.problems) ? c.header.problems : []) {
+      if (p?.code === 'legacy-scalar-quoted' || HEADER_PROBLEMS.includes(p?.code)) out.push({ path: s.path, kind: 'header', code: p.code, line: lineOf(p.line) });
+    }
+    const f = c.profile?.inProfile === false ? c.profile.feature : null;
+    if ((f === 'document-too-large' || f === 'too-many-headings') && bound(c.profile.limit) && bound(c.profile.measured)) {
+      out.push({ path: s.path, kind: 'profile', code: f, line: f === 'too-many-headings' ? lineOf(c.profile.line) : null, limit: c.profile.limit, measured: c.profile.measured });
+    } else if (PROFILE_FEATURES.includes(f)) {
+      out.push({ path: s.path, kind: 'profile', code: f, line: lineOf(c.profile.line) });
+    }
+    for (const d of Array.isArray(c.typedConfig?.members?.doubts) ? c.typedConfig.members.doubts : []) {
+      if (DOUBT_CODES.includes(d?.code) && d.code !== 'out-of-profile') out.push({ path: s.path, kind: 'members', code: d.code, line: lineOf(d.line) });
+    }
+  }
+  return out;
 }
 
 /**

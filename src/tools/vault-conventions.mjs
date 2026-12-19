@@ -29,9 +29,9 @@ import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
 import { SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
-import { isAuthoritativeRead, observeOverRest } from '../helpers/conventions-observe.mjs';
+import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
-  MEMBERS_ONLY_BLOCKERS, effectiveConventionsConfiguration, isEstablished, loadConventionLibrary, restObservationClient,
+  MEMBERS_ONLY_BLOCKERS, effectiveConventionsConfiguration, isEstablished, loadConventionLibrary, locatedIssues, restObservationClient,
 } from '../helpers/conventions-effective.mjs';
 import { PKG_VERSION } from '../helpers/pkg-version.mjs';
 
@@ -198,6 +198,9 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
   const readBackups = new Set();
   /** The root listing's folded names, or null when the root listing is not evidence. */
   let rootNames = null;
+  /** The root listing as the observer reads it (`listingAnswer`), or null before it is asked. */
+  let rootListing = null;
+  if (AUDIT_DIRS[0] !== '') throw new Error('the root listing must come first');
   for (const dir of AUDIT_DIRS) {
     let answer;
     try {
@@ -213,7 +216,17 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
     }
     const judged = validateListing(answer?.files);
     if (!judged.ok) unreadable(folder(dir), 'listing-rejected', judged.code);
-    if (dir === '') rootNames = judged.ok ? new Set(judged.entries.map((e) => foldEntryName(e.name))) : null;
+    if (dir === '') {
+      rootNames = judged.ok ? new Set(judged.entries.map((e) => foldEntryName(e.name))) : null;
+      rootListing = listingAnswer(answer?.files);
+    } else if (judged.ok) {
+      // ONE TREE, as the observer holds it (`namesDirectoryOnce`): a folder
+      // that listed must be named once, as a folder, by the root listing —
+      // else this listing is not evidence (a folder moved mid-read, a stale
+      // cache) and nothing is concluded from it.
+      if (rootListing === null || !rootListing.ok) { unreadable(folder(dir), 'listing-unconfirmed'); continue; }
+      if (!namesDirectoryOnce(rootListing, dir)) { unreadable(folder(dir), 'listing-contradicts'); continue; }
+    }
     // Malformed backup-looking names: counted, never requested, never echoed.
     for (const raw of judged.rejected ?? []) if (looksLikeBackup(raw)) unreadBackups += 1;
 
@@ -292,6 +305,7 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
 
   let referenceFingerprints = null;
   let referenceBackups = [];
+  let referenceComplete = true;
   let reference = { name: null, status: 'not-configured' };
   const refName = typeof ctx.referenceVaultName === 'function' ? ctx.referenceVaultName() : null;
   if (refName && refName === vault.name) {
@@ -308,7 +322,9 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
       } else {
         referenceFingerprints = new Set([...ref.candidates.map((c) => c.sha256), ...ref.backups.map((b) => b.sha256)]);
         referenceBackups = ref.backups.map((b) => backupKey(b.path, b.sha256));
-        reference = { name: refName, status: 'read' };
+        // A reference backup counted but not read: a miss is unknown, not "no".
+        referenceComplete = ref.unreadBackups === 0;
+        reference = { name: refName, status: 'read', ...(!referenceComplete && { unreadBackups: ref.unreadBackups }) };
       }
     } catch (err) {
       // A closed category, not the error's message (see `readFailureCategory`).
@@ -318,7 +334,7 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
 
   const audit = auditVaultConventions({
     vault: vault.name, candidates, backups, unreadBackups, referenceFingerprints, referenceBackups, catalogue,
-    incomplete: unreadableLocations.length > 0,
+    incomplete: unreadableLocations.length > 0, referenceComplete,
   });
   return {
     ...audit,
@@ -385,6 +401,9 @@ function rulesCall(vault) {
   return `get_vault_rules({ vault: ${JSON.stringify(String(vault ?? ''))} })`;
 }
 
+/** The most located issues a withheld brief carries; `get_vault_rules` gives every one. */
+export const BRIEF_MAX_ISSUES = 3;
+
 /** Why a vault's rules could not be established — a closed list. */
 export const UNESTABLISHED_REASONS = Object.freeze(['timeout', 'unreachable', 'error', 'blocked']);
 
@@ -443,7 +462,20 @@ export function buildConventionsBrief(config, { reason } = {}) {
   // never carries — and says so; it does not withhold the languages.
   const established = isEstablished(config);
   if (!established) {
-    return unestablishedBrief(config?.vault, config?.complete === true ? 'blocked' : (reason ?? 'error'));
+    const brief = unestablishedBrief(config?.vault, config?.complete === true ? 'blocked' : (reason ?? 'error'));
+    // WHERE TO LOOK (independent review of PR 113, finding 5): the located
+    // issues `get_vault_rules` gives, the first BRIEF_MAX_ISSUES of them —
+    // path, closed code, line; never a text of the file — and the call that
+    // gives the rest.
+    const issues = locatedIssues(config?.description);
+    if (issues.length > 0) {
+      brief.issues = issues.slice(0, BRIEF_MAX_ISSUES).map(({ path, code, line }) => ({ path, code, line }));
+      brief.issuesTotal = issues.length;
+      brief.unavailable += issues.length > BRIEF_MAX_ISSUES
+        ? `; ${BRIEF_MAX_ISSUES} of ${issues.length} located issues are listed in \`issues\`, ${rulesCall(config?.vault)} gives every one`
+        : `; the located issues are in \`issues\`, and ${rulesCall(config?.vault)} says what each one needs`;
+    }
+    return brief;
   }
   const installed = [...config.enabledIds];
   const files = Array.isArray(config.ruleSourcePaths) ? [...config.ruleSourcePaths] : [];

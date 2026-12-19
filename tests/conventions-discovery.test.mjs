@@ -90,6 +90,13 @@ function observe(files = {}) {
 const LIBRARY = Object.freeze(Object.fromEntries(fs.readdirSync(SNIPPETS_DIR).filter((f) => f.endsWith('.md')).sort()
   .map((f) => [f.replace(/\.md$/, ''), fs.readFileSync(path.join(SNIPPETS_DIR, f), 'utf8')])));
 
+/**
+ * A shipped text as the repository holds it — LF, whatever the checkout did
+ * (CI on PR 113: on a CRLF checkout three tests below built `\r\r\n` and
+ * `\r  \n` by LF-string replacement). A test that needs CRLF builds it.
+ */
+const readShippedLf = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+
 const describe = (files, extra = {}) => describeVaultConventions({ observations: observe(files), catalogue, snippets: LIBRARY, ...extra });
 const plan = (description) => planConventionsMerge(description, { catalogue, catalogueVersion: CATALOGUE_VERSION });
 const classify = (content, options) => classifyConventionsDocument(content, catalogue, options);
@@ -363,7 +370,10 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
     'an indented pre': ['html', 2, `intro\n   <pre>\n${rules}   </pre>\n`],
     'a tag nobody knows': ['html', 1, `<x-note>\n${rules}`],
     'a closing tag alone': ['html', 5, `${rules}</div>\n`],
-    'an autolink at the start of a line': ['html', 1, `<https://example.org>\n${rules}`],
+    // `<https://example.org>` itself is ADMITTED since the PR 113 review
+    // (`withoutAutolinks`, tested in vault-rules); its look-alikes are not.
+    'an autolink-looking token of another scheme at the start of a line': ['html', 1, `<javascript:alert(1)>\n${rules}`],
+    'an autolink followed by a tag': ['html', 1, `<https://example.org><div>\n${rules}`],
     'a < that opens nothing': ['html', 1, `<3 this\n${rules}`],
     // --- Obsidian ---------------------------------------------------------
     'an Obsidian comment around the rules': ['obsidian-comment', 1, `%%\n${rules}%%\n`],
@@ -805,8 +815,8 @@ test('G — an enabled convention whose library text was not handed in blocks th
 
 test('rule 4 — a customised body under an exact heading is recognised, with bodyMatchesLibrary false', () => {
   const snippets = {
-    'heading-hierarchy': fs.readFileSync(path.join(SNIPPETS_DIR, 'heading-hierarchy.md'), 'utf8'),
-    languages: fs.readFileSync(path.join(SNIPPETS_DIR, 'languages.md'), 'utf8'),
+    'heading-hierarchy': readShippedLf(path.join(SNIPPETS_DIR, 'heading-hierarchy.md')),
+    languages: readShippedLf(path.join(SNIPPETS_DIR, 'languages.md')),
   };
 
   const text = section('heading-hierarchy', 'My own rule.');
@@ -820,6 +830,10 @@ test('rule 4 — a customised body under an exact heading is recognised, with bo
   // trailing whitespace (positive control: `false` above is not the default).
   const verbatim = classify(`${snippets['heading-hierarchy'].replace(/\n/g, '\r\n')}\r\n\r\n`, { snippets });
   assert.equal(verbatim.occurrences[0].bodyMatchesLibrary, true);
+  // And the other way round: the LIBRARY in CRLF (a Windows checkout of the
+  // plugin with autocrlf), the vault's file in LF.
+  const crlfLibrary = Object.fromEntries(Object.entries(snippets).map(([id, t]) => [id, t.replace(/\n/g, '\r\n')]));
+  assert.equal(classify(snippets['heading-hierarchy'], { snippets: crlfLibrary }).occurrences[0].bodyMatchesLibrary, true);
 
   // No snippet supplied for the id, or a retired id: not comparable, so null.
   assert.equal(classify(section('heading-hierarchy')).occurrences[0].bodyMatchesLibrary, null);
@@ -1166,7 +1180,7 @@ test('rule 8 — describe: a foreign root CLAUDE.md beside a managed canonical f
 
 test('rule 8b — describe: an untouched shipped scaffold is a scaffold, an edited one is foreign', () => {
   const scaffolds = ['templates/wiki/CLAUDE.md', 'templates/reference-vault-skeleton/CLAUDE.md']
-    .map((name) => ({ name, text: fs.readFileSync(path.join(REPO, name), 'utf8') }));
+    .map((name) => ({ name, text: readShippedLf(path.join(REPO, name)) }));
   for (const s of scaffolds) {
     assert.equal(classify(s.text, { scaffolds }).kind, 'scaffold', s.name);
     assert.equal(classify(`${s.text.replace(/\n/g, '\r\n')}\r\n`, { scaffolds }).kind, 'scaffold', `${s.name} with CRLF`);
@@ -1359,7 +1373,7 @@ test('F7 — planDigest identifies the EFFECTIVE plan: the three descriptions of
 
   // The library changes under an unchanged source: `divergentBodies` moves,
   // and so does the digest.
-  const snippet = fs.readFileSync(path.join(SNIPPETS_DIR, 'heading-hierarchy.md'), 'utf8');
+  const snippet = readShippedLf(path.join(SNIPPETS_DIR, 'heading-hierarchy.md'));
   const observations = observe({ [ROOT]: snippet });
   const planWith = (text) => plan(describeVaultConventions({ observations, catalogue, snippets: { 'heading-hierarchy': text } }));
   const same = planWith(snippet);
