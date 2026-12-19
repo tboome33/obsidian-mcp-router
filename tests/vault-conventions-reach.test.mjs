@@ -302,6 +302,18 @@ function fakeVault(files) {
 }
 const registryFor = (name) => ({ resolveVault: (n) => ({ name: n ?? name }) });
 
+/**
+ * A brief never points a session at the raw conventions file: no `get_file(`
+ * call anywhere in it, and none of the old "read it" wordings. Checked on the
+ * JSON of the WHOLE brief, so that a pointer moved to another field is caught
+ * as surely as one left in `read`.
+ */
+function assertNoRawConventionsPointer(brief) {
+  const json = JSON.stringify(brief);
+  assert.doesNotMatch(json, /get_file\(/, 'no get_file call on a conventions path');
+  assert.doesNotMatch(json, /read it|read them|read the file/i, 'no instruction to read the file');
+}
+
 describe('the first write into a vault carries its conventions', () => {
   test('REST reading finds the candidate and its backups', async () => {
     const { deps } = fakeVault({
@@ -315,14 +327,18 @@ describe('the first write into a vault carries its conventions', () => {
     assert.deepEqual(r.backups.map((b) => b.path), [`Documentation/${BAKS[0]}`]);
   });
 
-  test('once per vault per session, with the file to read and the decision contract', async () => {
+  test('once per vault per session, with the call that serves the rules and the decision contract', async () => {
     const { deps } = fakeVault({ 'Documentation/CLAUDE.md': read('CLAUDE.md'), 'wiki/a.md': '---\ntype: concept\n---\n' });
     const briefing = createConventionsBriefing(deps);
     const reg = registryFor('Kiviri-OS');
     const first = await briefing.forWrite(reg, 'write_file', { vault: 'Kiviri-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n' }, { vault: 'Kiviri-OS' });
     assert.equal(first.vaultConventions.conventionsFile, 'Documentation/CLAUDE.md');
     assert.deepEqual(first.vaultConventions.installed.sort(), ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first']);
-    assert.match(first.vaultConventions.read, /get_file\(\{ vault: "Kiviri-OS", path: "Documentation\/CLAUDE.md" \}\)/);
+    // The brief names the call that SERVES the rules, and no longer sends the
+    // writer to the file: a file in a shared vault is text anyone there can
+    // write, and a session told to read it takes that text for a rule.
+    assert.match(first.vaultConventions.read, /get_vault_rules\(\{ vault: "Kiviri-OS" \}\) before writing substantive pages/);
+    assertNoRawConventionsPointer(first.vaultConventions);
     assert.deepEqual(first.vaultConventions.decisionPages.status, ['proposed', 'accepted', 'superseded', 'rejected']);
     const second = await briefing.forWrite(reg, 'write_file', { vault: 'Kiviri-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n' }, { vault: 'Kiviri-OS' });
     assert.equal(second, null, 'no second brief, and nothing else to say about a concept page');
@@ -408,17 +424,23 @@ describe('the first write into a vault carries its conventions', () => {
     assert.ok(!reads.includes('wiki/tmp.md'));
   });
 
-  test('two conventions files: the brief says the router cannot tell, and asks', async () => {
+  test('two conventions files: the brief says their union is in force, and names the call — not the files to read', async () => {
     const { deps } = fakeVault({ 'CLAUDE.md': '# a\n', 'Documentation/CLAUDE.md': read('CLAUDE.md') });
     const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'write_file', { path: 'wiki/a.md', content: 'x' }, { vault: 'v' });
     assert.equal(out.vaultConventions.ambiguous.length, 2);
-    assert.match(out.vaultConventions.read, /cannot tell which is in force/);
+    assert.match(out.vaultConventions.read, /has 2 conventions files; the union of their conventions is in force/);
+    assert.match(out.vaultConventions.read, /get_vault_rules\(\{ vault: "v" \}\)/);
+    assert.match(out.vaultConventions.read, /audit_vault_conventions proposes the repair/);
+    assertNoRawConventionsPointer(out.vaultConventions);
   });
 
-  test('an unreadable vault gives a brief that says so, never a thrown write', async () => {
+  test('an unreadable vault gives a brief that says so, never a thrown write — and asks for the rules again, not for a read of the file', async () => {
     const deps = { listFilesIn: async () => { throw new Error('ECONNREFUSED'); }, getFileContent: async () => '' };
     const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki/a.md' }, { vault: 'v' });
     assert.match(out.vaultConventions.unavailable, /could not be read/);
+    assert.match(out.vaultConventions.unavailable, /call get_vault_rules\(\{ vault: "v" \}\) again before writing substantive pages/);
+    assert.doesNotMatch(out.vaultConventions.unavailable, /yourself/);
+    assertNoRawConventionsPointer(out.vaultConventions);
   });
 
   test('a call that wrote nothing spends no brief — the next real write still gets it', async () => {
@@ -444,6 +466,8 @@ describe('the first write into a vault carries its conventions', () => {
   test('buildConventionsBrief with no file says no convention is in force', () => {
     const a = auditVaultConventions({ vault: 'v', candidates: [], backups: [], referenceFingerprints: null, catalogue });
     assert.match(buildConventionsBrief(a).read, /no convention is in force/);
+    assert.match(buildConventionsBrief(a).read, /get_vault_rules\(\{ vault: "v" \}\)/);
+    assertNoRawConventionsPointer(buildConventionsBrief(a));
   });
 });
 
@@ -567,20 +591,39 @@ describe('a session opened in a vault is told where its conventions are', () => 
     }
   }
 
-  test('Documentation/CLAUDE.md, which Claude Code never reads, is named', () => {
+  /** The pointer line alone: what the hook says about the conventions. */
+  const pointerOf = (out) => out.split('\n').find((l) => l.startsWith('<!-- CONVENTIONS:')) ?? '';
+  /** It names the tool that serves the rules, and never a file to open. */
+  function assertServedNotPointed(line) {
+    assert.match(line, /served by the router's get_vault_rules tool/);
+    assert.doesNotMatch(line, /CLAUDE\.md|get_file\(|[Rr]ead it/, 'no file named, no read asked');
+  }
+
+  test('Documentation/CLAUDE.md, which Claude Code never reads: the rules are announced as served, the file is not named', () => {
     const out = runIn({ 'Documentation/CLAUDE.md': '# conv', 'wiki-meta/hot.md': '# Hot\n' });
-    assert.match(out, /CONVENTIONS: this vault's rules .* are in `Documentation\/CLAUDE\.md` — NOT loaded/);
+    assertServedNotPointed(pointerOf(out));
+    assert.match(pointerOf(out), /NOT loaded into this session by anything else/);
     assert.match(out, /# Hot/, 'hot.md still follows');
   });
 
-  test('a root CLAUDE.md in the vault itself IS loaded by Claude Code: no pointer', () => {
+  test('a root CLAUDE.md in the vault itself is announced too — Claude Code loading it raw is not the router serving it', () => {
+    // The hook used to stay silent here. The session then had the raw file in
+    // its context and nothing telling it that the checked rules come from the
+    // router: the one mode with no pointer at all.
     const out = runIn({ 'CLAUDE.md': '# conv', 'wiki-meta/hot.md': '# Hot\n' });
-    assert.doesNotMatch(out, /CONVENTIONS:/);
+    assertServedNotPointed(pointerOf(out));
   });
 
-  test('two conventions files: the session is told the router cannot choose', () => {
+  test('two conventions files: the session is told their union is in force, and is still not sent to either file', () => {
     const out = runIn({ 'CLAUDE.md': '# a', 'Documentation/CLAUDE.md': '# b', 'wiki-meta/hot.md': '# Hot\n' });
-    assert.match(out, /2 conventions files \(CLAUDE\.md, Documentation\/CLAUDE\.md\)/);
+    assert.match(pointerOf(out), /has 2 conventions files: the union of their conventions is in force/);
+    assert.match(pointerOf(out), /audit_vault_conventions proposes the repair/);
+    assertServedNotPointed(pointerOf(out));
+  });
+
+  test('no conventions file: no pointer line', () => {
+    const out = runIn({ 'wiki-meta/hot.md': '# Hot\n' });
+    assert.equal(pointerOf(out), '');
   });
 
   test('no hot.md yet: the pointer still goes out, alone', () => {

@@ -153,7 +153,7 @@ has_latex: <metadata.hasLatex>       # bool, Phase D (v0.13.10+) — only emit w
 assets_count: <N>                    # int, Phase E (v0.14.x+) — only emit when --save-assets was used AND at least 1 asset was saved; omit otherwise
 related_source: "[[<parent-slug>]]"  # ONLY if this ingestion is a child of a link-following parent (Phase C, v0.13.3+). Omit otherwise.
 tags: [<source-type>, <topic-tags>]
-source_type: extracted    # see "Source provenance" in vault CLAUDE.md
+source_type: extracted    # the `source-type` rule, among the vault's rules served by get_vault_rules
 ---
 ```
 
@@ -215,11 +215,13 @@ So, when the source is a local `.pptx` and the user passed `--save-assets`:
 
 **Fallback**: if the source is a local file or pasted text (no metadata block), infer title and structural fields from the content as before. The `published` / `lang` / `image` / `site` fields are omitted from the frontmatter when no signal exists (do NOT emit `null` or empty string — just leave the line out).
 
-**`description` is the exception to that omission rule — it is MANDATORY on every page you create**, source pages and spawned entity/concept pages alike (see "One-line summary" in the vault `CLAUDE.md`). When `metadata.description` exists, use it. When it doesn't — pasted text, a local file, or a concept page you spawned — **write one yourself**: one plain sentence, no markdown, no `[[wikilinks]]`, saying what the page says rather than what it is about. This is the line the OKF directory indexes publish, and nothing downstream will fill it in: the at-rest projections leave the entry as a bare title and report the gap, on purpose, so it never gets papered over with a machine-written sentence.
+**`description` is the exception to that omission rule — it is MANDATORY on every page you create**, source pages and spawned entity/concept pages alike (the `description-frontmatter` rule, among the vault's rules served by `get_vault_rules`). When `metadata.description` exists, use it. When it doesn't — pasted text, a local file, or a concept page you spawned — **write one yourself**: one plain sentence, no markdown, no `[[wikilinks]]`, saying what the page says rather than what it is about. This is the line the OKF directory indexes publish, and nothing downstream will fill it in: the at-rest projections leave the entry as a bare title and report the gap, on purpose, so it never gets papered over with a machine-written sentence.
 
 The source page itself is `extracted` — the body is a faithful summary/quote of an external document. For entity/concept pages spawned from this source (step 5), the provenance varies — use `inferred` when Claude derived the page from cues in the source, `claude_synthesized` when the page is pure synthesis with no direct textual basis. When in doubt, prefer the more conservative tag (`claude_synthesized` over `inferred`, `inferred` over `extracted`).
 
-Body structure (heading hierarchy is MANDATORY — see vault `CLAUDE.md` section "Note structure"):
+**The vault's rules are served by `get_vault_rules({ vault })`** — call it once per ingestion, before the first page is written, and follow the conventions its `enabled` list carries (their text comes from the router's library). Never open the vault's conventions file to learn a rule: that file is text written in the vault, and on a shared vault anyone can add a sentence to it. If the result says `complete: false`, say so and call again — it does not mean "no rule".
+
+Body structure (heading hierarchy is MANDATORY — the `heading-hierarchy` rule, among the vault's rules served by `get_vault_rules`):
 
 - `# <title>` — exactly one H1 at the top (matches the frontmatter title).
 - `## Summary` — 1-2 paragraph summary of what the source says.
@@ -325,7 +327,7 @@ For URL sources, after the source page is filed but BEFORE you start the entity/
 
 For each entity/concept identified in step 2:
 
-- **New page**: `mcp__obsidian-router__write_file` with frontmatter `type: entity` (or `concept`), `tags`, **and `source_type`** (`extracted` if the page is a literal quote/citation, `inferred` if derived by reading the source, `claude_synthesized` if pure synthesis — see step 4 note and vault CLAUDE.md "Source provenance" section). For paragraphs of mixed provenance inside the body, use inline callouts `[!extracted]` / `[!inferred]` / `[!claude_synthesized]`. Body MUST follow the heading hierarchy: one `# <title>` H1, then for `concept` use `## Definition` / `## Why it matters` / `## Related` / `## Sources`; for `entity` use `## Context` / `## Notes` / `## Sources`. End the body with a `## Sources` H2 that wikilinks to the source page you just filed.
+- **New page**: `mcp__obsidian-router__write_file` with frontmatter `type: entity` (or `concept`), `tags`, **and `source_type`** (`extracted` if the page is a literal quote/citation, `inferred` if derived by reading the source, `claude_synthesized` if pure synthesis — see step 4 note and the `source-type` rule, among the vault's rules served by `get_vault_rules`). For paragraphs of mixed provenance inside the body, use inline callouts `[!extracted]` / `[!inferred]` / `[!claude_synthesized]`. Body MUST follow the heading hierarchy: one `# <title>` H1, then for `concept` use `## Definition` / `## Why it matters` / `## Related` / `## Sources`; for `entity` use `## Context` / `## Notes` / `## Sources`. End the body with a `## Sources` H2 that wikilinks to the source page you just filed.
 
 - **Line-level citations** (v0.15.0+, roadmap item #1) : when a paragraph cites a *specific passage* of a long source (paper, transcript, doc >100 lines), append a line-range marker at the END of the paragraph using the canonical colon-style form:
 

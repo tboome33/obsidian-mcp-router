@@ -44,6 +44,9 @@ tests/convention-drift.test.mjs
 tests/conventions-fleet-exclusions.test.mjs
 tests/conventions-discovery.test.mjs
 tests/conventions-observe.test.mjs
+tests/conventions-members.test.mjs
+tests/vault-rules.test.mjs
+tests/no-raw-conventions-pointer.test.mjs
 tests/source-control-bytes.test.mjs
 tests/vault-birth-conformance.test.mjs
 tests/migrate-sessions-to-wiki-meta.test.mjs

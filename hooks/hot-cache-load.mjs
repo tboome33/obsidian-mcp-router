@@ -107,24 +107,37 @@ if (!ctx) process.exit(0); // non-vault project, no associated vault — silent
 // ---- Read hot.md from the resolved vault path ------------------------
 // v0.12.0: scaffold files now live under `wiki-meta/`, separate from
 // user content in `wiki/`. Clean break, no fallback.
-// ---- The vault's conventions file: where it is, since nothing loads it ----
+// ---- The vault's conventions: who serves them, since nothing loads them ----
 // Claude Code reads the CLAUDE.md of the working directory and its parents.
 // A template-born vault keeps its conventions under Documentation/, and a
 // workspace-bound session sits in another directory altogether: in both cases
-// the vault's conventions are in force for nobody unless someone says where
-// they are. A root `CLAUDE.md` importing the real one would be a SECOND
-// conventions file — the ambiguity resolveClaudeMd refuses — so the pointer
-// travels here instead. Only the location and the count: the text itself is
-// the vault's, and the session reads it with the tools.
+// the vault's conventions are in force for nobody unless someone says how to
+// get them.
+//
+// THE POINTER NAMES A TOOL, NEVER A FILE. It used to say "the rules are in
+// <file> — read it". That file is text written in the vault: on a shared
+// vault anyone who can write a note can add a sentence to it, and a session
+// sent to read the whole file takes the sentence for a rule. `get_vault_rules`
+// reads which conventions the file enables and serves their text from the
+// router's own library. So no path is printed here — not even in the count
+// line — because a path next to the word "conventions" is an invitation to
+// open it.
+//
+// ANNOUNCED IN EVERY MODE. A root `CLAUDE.md` in a session opened in the vault
+// itself used to get no line, on the grounds that Claude Code loads that file
+// by itself. It does — raw, with whatever was written in it — and the session
+// was then never told that the router serves the checked version. Staying
+// silent there left the one case with no pointer at all to the served rules.
 const conventionsFiles = existingConventionsFiles(ctx.vaultPath, fs.existsSync);
 let conventionsLine = null;
-if (conventionsFiles.length > 1) {
-  conventionsLine = `<!-- CONVENTIONS: this vault has ${conventionsFiles.length} conventions files (${conventionsFiles.join(', ')}) and the router cannot tell which is in force. Ask the user before writing substantive pages; audit_vault_conventions proposes the repair. -->`;
-} else if (conventionsFiles.length === 1) {
-  const autoLoaded = ctx.mode !== 'workspace-bound' && conventionsFiles[0] === 'CLAUDE.md';
-  if (!autoLoaded) {
-    conventionsLine = `<!-- CONVENTIONS: this vault's rules (page types, required frontmatter, the decision-page contract) are in \`${conventionsFiles[0]}\` — NOT loaded into this session by Claude Code. Read it before writing substantive pages${ctx.mode === 'workspace-bound' ? `: get_file({ vault: "${ctx.slug}", path: "${conventionsFiles[0]}" })` : ''}. -->`;
-  }
+if (conventionsFiles.length > 0) {
+  const call = ctx.mode === 'workspace-bound'
+    ? `get_vault_rules({ vault: ${JSON.stringify(String(ctx.slug))} })`
+    : 'get_vault_rules (name this vault as list_vaults does)';
+  const count = conventionsFiles.length > 1
+    ? ` This vault has ${conventionsFiles.length} conventions files: the union of their conventions is in force, and audit_vault_conventions proposes the repair (one file).`
+    : '';
+  conventionsLine = `<!-- CONVENTIONS: this vault's rules (page types, required frontmatter, the decision-page contract) are served by the router's get_vault_rules tool — NOT loaded into this session by anything else. Before writing substantive pages, call ${call}: it names the conventions the vault enables and gives their text from the router's library.${count} -->`;
 }
 
 const hotPath = path.join(ctx.vaultPath, 'wiki-meta', 'hot.md');

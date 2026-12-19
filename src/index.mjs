@@ -140,6 +140,10 @@ import {
   auditVaultConventionsTool,
   createConventionsBriefing,
 } from './tools/vault-conventions.mjs';
+import {
+  TOOL_DEFINITION as GET_VAULT_RULES_TOOL_DEFINITION,
+  getVaultRulesTool,
+} from './tools/vault-rules.mjs';
 import { referenceVaultPath } from './helpers/vault-slug.mjs';
 // The vault paths three write tools target without ever naming them in an
 // argument — see FIXED_AUDIT_TARGETS.
@@ -1141,6 +1145,10 @@ const TOOLS = [
   // Which conventions a vault is really under — read-only, over REST, so it
   // reaches remote vaults too. Excluded from WRITE_TOOL_NAMES.
   AUDIT_VAULT_CONVENTIONS_TOOL_DEFINITION,
+  // The rules a vault is under, with their TEXT from the router's own library
+  // — the call sessions are pointed at instead of the raw conventions file.
+  // Read-only, over REST. Excluded from WRITE_TOOL_NAMES.
+  GET_VAULT_RULES_TOOL_DEFINITION,
   // C2 — journaled multi-file bundle with rollback. WRITES (it runs the other
   // write tools, plus its own journal under wiki-meta/) → WRITE_TOOL_NAMES.
   WRITE_BUNDLE_TOOL_DEFINITION,
@@ -1415,6 +1423,7 @@ const TOOL_HANDLERS = {
   audit_vault_conventions: (reg, args) => auditVaultConventionsTool(reg, args, {
     referenceVaultName: () => referenceVaultNameIn(reg, sharedVaultConfig()),
   }),
+  get_vault_rules: (reg, args) => getVaultRulesTool(reg, args),
   // C2 — journaled multi-file bundle (all-or-nothing apply + rollback).
   write_bundle: (reg, args) => writeBundleTool(reg, args),
   refresh_okf_projections: (reg, args) => refreshOkfProjectionsTool(reg, args),

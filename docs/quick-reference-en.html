@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— quick reference</span></h1>
-  <div class="meta">v0.132.0 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 59 MCP tools · 49 skills)<br>
+  <div class="meta">v0.132.0 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 60 MCP tools · 49 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -440,7 +440,7 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
 
 <div class="page-break"></div>
 
-<h2>The 59 MCP tools <span class="count">— what Claude actually calls, and what each is for</span></h2>
+<h2>The 60 MCP tools <span class="count">— what Claude actually calls, and what each is for</span></h2>
 
 <p>You do not call these tools yourself: the commands and skills do. This table is for understanding what happens, and for reading the responses. Every tool accepts <code>vault</code>; the writes accept <code>ifMatch</code> (see "Writes").</p>
 
@@ -512,6 +512,10 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
   <tr>
     <td>audit_vault_conventions</td>
     <td><strong>Conventions audit.</strong> Which conventions a vault is really under: the file the router resolves (or the two it cannot choose between), the recommended ones missing, template copies, inherited backups — each finding with a repair to approve, never applied on its own.</td>
+  </tr>
+  <tr>
+    <td>get_vault_rules</td>
+    <td><strong>The vault's rules, served.</strong> Which conventions a vault enables, with each one's text taken from the router's own library — never from the vault's file, which a session is no longer sent to read. Also the vault's languages, the typed members of a family vault, the sections that differ from the library, and the files that are not the router's (paths only). Read-only.</td>
   </tr>
   <tr>
     <td>install_conventions</td>

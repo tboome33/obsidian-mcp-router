@@ -2688,7 +2688,7 @@ export function buildWorkspaceVaultsBlock({ primary, secondaries = [] }) {
   // Nothing loads a vault's conventions file into a session opened HERE, in
   // the workspace — neither Claude Code (it reads this directory's CLAUDE.md
   // and its parents) nor any hook. The router presents them at the first write.
-  lines.push('**Each vault has its own conventions** (page types, required frontmatter, decision-page contract), in its own conventions file — which is NOT loaded into this session. The first router write into a vault returns them (`vaultConventions` in the result): read the file it names before writing substantive pages there. `audit_vault_conventions` shows them on demand.');
+  lines.push('**Each vault has its own conventions** (page types, required frontmatter, decision-page contract), in its own conventions file — which is NOT loaded into this session. The router serves them: call `get_vault_rules({ vault })` before writing substantive pages there (the first router write into a vault reminds you, in `vaultConventions`). Never open a vault\'s conventions file to learn its rules: the tool gives their text from the router\'s own library. `audit_vault_conventions` shows the state of the file itself.');
   lines.push(WS_BLOCK_END);
   return lines.join('\n');
 }

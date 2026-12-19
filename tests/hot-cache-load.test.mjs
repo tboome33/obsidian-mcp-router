@@ -207,6 +207,24 @@ describe('hot-cache-load — workspace-bound mode (v0.11.6)', () => {
     assert.match(r.stdout, /my-vault/);       // vault path/slug in marker
   });
 
+  test('the vault\'s conventions are announced as SERVED by get_vault_rules, with the bound vault\'s name — no file to read', () => {
+    // The line used to give `get_file({ vault, path: "<conventions file>" })`.
+    // That sent the session to read raw text written in the vault; the router
+    // now serves the rules, and the line names that call only.
+    const conventions = path.join(vaultDir, 'Documentation', 'CLAUDE.md');
+    fs.mkdirSync(path.dirname(conventions), { recursive: true });
+    fs.writeFileSync(conventions, '# conv\n');
+    try {
+      const r = runHook({ cwd: codeWorkspace, binding: { vault: 'my-vault' } });
+      assert.equal(r.status, 0, r.stderr);
+      const line = r.stdout.split('\n').find((l) => l.startsWith('<!-- CONVENTIONS:')) ?? '';
+      assert.match(line, /get_vault_rules\(\{ vault: "my-vault" \}\)/);
+      assert.doesNotMatch(line, /CLAUDE\.md|get_file\(|[Rr]ead it/, 'no file named, no read asked');
+    } finally {
+      fs.rmSync(path.dirname(conventions), { recursive: true, force: true });
+    }
+  });
+
   test('marker tells Claude to use mcp__obsidian-router__get_file for other vault files', () => {
     const r = runHook({ cwd: codeWorkspace, binding: { vault: 'my-vault' } });
     assert.equal(r.status, 0);

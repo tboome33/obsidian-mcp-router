@@ -10,7 +10,9 @@
  * secondary vault without knowing its conventions existed. The write tools were
  * the one place every such session passes through — so that is where the
  * conventions are now presented: once per vault per session, in the response
- * of the first write, with the path to read for the full text.
+ * of the first write, with the call that serves their full text
+ * (`get_vault_rules` — the brief never points at the file itself, see
+ * `rulesCall`).
  *
  * WHAT IT NEVER DOES. It never blocks a write, never writes, and never fails
  * the call that triggered it: a vault whose conventions cannot be read gets a
@@ -149,8 +151,14 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   };
 }
 
-/** One line per decision-page rule, for the brief. */
-const DECISION_CONTRACT = Object.freeze({
+/**
+ * One line per decision-page rule, for the brief.
+ *
+ * Exported for `get_vault_rules` (`vault-rules.mjs`): the two places that tell
+ * a writer the contract must tell the same one, and a second copy is how they
+ * would come to differ.
+ */
+export const DECISION_CONTRACT = Object.freeze({
   types: ['decision', 'adr', 'decision-input'],
   status: ['proposed', 'accepted', 'superseded', 'rejected'],
   statusRule: 'an agent writes `proposed`; only the human accepts',
@@ -160,6 +168,36 @@ const DECISION_CONTRACT = Object.freeze({
     'decision-input': ['## Context'],
   },
 });
+
+/**
+ * The sentence that tells a writer which language(s) to write in, from a
+ * vault's declared list. One function for the brief and for `get_vault_rules`:
+ * a writer who meets both must not be given two wordings of one rule.
+ *
+ * @param {string[]|null|undefined} languages
+ * @returns {string|null} null when there is no list to instruct from
+ */
+export function writeInSentence(languages) {
+  if (!Array.isArray(languages) || languages.length === 0) return null;
+  return languages.length === 1
+    ? `Write every page in \`${languages[0]}\`, whatever the language of the conversation; put \`language: [${languages[0]}]\` in the frontmatter.`
+    : `Write every substantive page with one \`## \` section per language, in this order: ${languages.join(', ')} (\`${languages[0]}\` is primary: title and description). Put \`language: [${languages.join(', ')}]\` in the frontmatter.`;
+}
+
+/**
+ * The call a writer makes to be given a vault's rules — the ONLY pointer the
+ * brief carries.
+ *
+ * THE BRIEF NEVER SENDS A SESSION TO THE CONVENTIONS FILE. It used to say
+ * "read it: get_file(…)". The file is text written in the vault: on a shared
+ * vault, anyone who can write there can put a sentence in it, and a session
+ * told to read the whole file takes that sentence for a rule. `get_vault_rules`
+ * names the conventions the file enables and serves their text from the
+ * router's own library.
+ */
+function rulesCall(vault) {
+  return `get_vault_rules({ vault: ${JSON.stringify(String(vault ?? ''))} })`;
+}
 
 /** The compact brief, from an audit. Pure. */
 export function buildConventionsBrief(audit) {
@@ -174,25 +212,28 @@ export function buildConventionsBrief(audit) {
   };
   // The one convention a writer cannot follow without its VALUE: which
   // language(s) to write in. Said in the brief itself, because the writer may
-  // never open the conventions file the brief points at.
-  // Never beside an ambiguity: with two conventions files there is no value
-  // in force to instruct from (review finding — the audit guards this too,
-  // and the brief does not rely on it).
+  // not have asked for the vault's rules yet.
+  // Never beside an ambiguity: the audit this brief is built from reads no
+  // value when there are two conventions files (review finding — the audit
+  // guards this too, and the brief does not rely on it). `get_vault_rules`
+  // resolves the value across both files, and the brief points there.
   if (!audit.ambiguous && Array.isArray(audit.languages) && audit.languages.length > 0) {
     brief.languages = audit.languages;
-    brief.writeIn = audit.languages.length === 1
-      ? `Write every page in \`${audit.languages[0]}\`, whatever the language of the conversation; put \`language: [${audit.languages[0]}]\` in the frontmatter.`
-      : `Write every substantive page with one \`## \` section per language, in this order: ${audit.languages.join(', ')} (\`${audit.languages[0]}\` is primary: title and description). Put \`language: [${audit.languages.join(', ')}]\` in the frontmatter.`;
+    brief.writeIn = writeInSentence(audit.languages);
   }
   const toMigrate = (audit.findings ?? []).filter((f) => f.kind === 'bilingual-to-migrate' || f.kind === 'languages-value-unreadable');
   if (toMigrate.length > 0) brief.conventionsToRepair = toMigrate.map((f) => ({ kind: f.kind, message: f.message }));
+  // `read` keeps its name — the panel and the tests read the field — and no
+  // longer names a file: in all three branches it names the one call that
+  // serves the rules (see `rulesCall`).
+  const call = rulesCall(audit.vault);
   if (audit.ambiguous) {
     brief.ambiguous = audit.candidates.map((c) => ({ path: c.path, conventions: c.conventions }));
-    brief.read = `This vault has ${audit.candidates.length} conventions files and the router cannot tell which is in force: read them (get_file) and ask the user before writing substantive pages. audit_vault_conventions proposes the repair.`;
+    brief.read = `This vault has ${audit.candidates.length} conventions files; the union of their conventions is in force. Call ${call} before writing substantive pages: it names those conventions and serves their text from the router's library. audit_vault_conventions proposes the repair (one file).`;
   } else if (audit.conventionsFile) {
-    brief.read = `Read it before writing substantive pages: get_file({ vault: "${audit.vault}", path: "${audit.conventionsFile}" }). It is not loaded into your context by anything else.`;
+    brief.read = `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
   } else {
-    brief.read = 'This vault has no conventions file: no convention is in force. Follow the decision-page contract below anyway — the wiki lint enforces it.';
+    brief.read = `This vault has no conventions file: no convention is in force. Follow the decision-page contract below anyway — the wiki lint enforces it. ${call} confirms it, and serves the rules once the vault has some.`;
   }
   brief.shown = 'once per vault per server process — one session, for the plugin';
   return brief;
@@ -289,7 +330,9 @@ export function createConventionsBriefing(deps = {}) {
         } catch (err) {
           out.vaultConventions = {
             vault: vault.name,
-            unavailable: `the conventions file could not be read (${String(err?.message ?? err).slice(0, 160)}) — read it yourself before writing substantive pages`,
+            // Not "read the file yourself": the rules are served by the router
+            // or not at all (see `rulesCall`). A second attempt is the repair.
+            unavailable: `the vault's rules could not be read (${String(err?.message ?? err).slice(0, 160)}) — call ${rulesCall(vault.name)} again before writing substantive pages`,
             decisionPages: DECISION_CONTRACT,
           };
         }

@@ -15,7 +15,7 @@ Elle ne décide pas *s'il faut* enregistrer : c'est le rôle de la convention [`
 
 Concrètement, Claude :
 
-1. s'assure de savoir **qui parle** avant chaque enregistrement, qu'il le propose, qu'on le lui demande ou que le mode d'enregistrement le fasse seul ; sinon il le demande, dans la langue de la conversation, et compare la réponse à la section Members. S'il ne reconnaît pas le prénom, il redemande sans proposer de noms ;
+1. s'assure de savoir **qui parle** avant chaque enregistrement, qu'il le propose, qu'on le lui demande ou que le mode d'enregistrement le fasse seul ; sinon il le demande, dans la langue de la conversation, et compare la réponse à la liste des membres que le router lui donne (voir « Le format de la section Members » plus bas). S'il ne reconnaît pas le prénom, il redemande sans proposer de noms ;
 2. range chaque note **selon la personne dont elle parle**, pas selon la personne qui parle : « mon fils a de la fièvre » concerne le fils ;
 3. met dans `wiki/Family/` ce qui est vraiment destiné à tout le monde : un voyage, un calendrier commun, une décision prise ensemble ;
 4. garde la place habituelle d'une note, mais sous le bon dossier : une décision personnelle va dans `wiki/People/<prénom>/decisions/`, une décision de famille dans `wiki/Family/decisions/` ;
@@ -23,6 +23,38 @@ Concrètement, Claude :
 6. n'écrit aucun détail personnel dans les fichiers communs des autres conventions : la ligne du journal dit seulement qu'une note a été rangée, sans dossier, sans nom, sans sujet.
 
 Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplace l'ancienne convention `tribu-routing`, retirée parce qu'elle présentait le dossier d'une personne comme privé et changeait d'office le mode d'enregistrement.
+
+### Le format de la section Members
+
+La section Members s'écrit dans le fichier de conventions du vault, sous le titre `## Members`. Elle contient une ligne par personne, et chaque ligne commence par un tiret (`- `) ou une étoile (`* `) collé au bord gauche.
+
+Sur chaque ligne, on écrit d'abord le nom du dossier de la personne. On peut ensuite ajouter ses autres noms (surnoms, diminutifs), séparés par des virgules. Entre le nom du dossier et les autres noms, on met un seul séparateur, au choix : deux-points (`:`), un tiret entouré d'espaces (` - `, ` – ` ou ` — `), ou des parenthèses.
+
+```markdown
+## Members
+
+- Camille: Cam, maman
+- Jeanne (mamie, Jeannette)
+- Louis
+```
+
+Ces trois lignes sont valides. La première et la deuxième donnent d'autres noms, la troisième n'en donne pas.
+
+Un nom de dossier ou un autre nom fait entre 1 et 40 caractères. Il peut contenir des lettres (accents compris), des chiffres, des espaces, des traits d'union, des apostrophes et des points, et il doit contenir au moins une lettre ou un chiffre. Il ne peut contenir aucun autre signe : ni barre oblique, ni deux-points, ni crochet, ni accolade, ni dièse, ni chevron, ni accent grave.
+
+Claude ne lit pas cette section lui-même. C'est le router qui la lit, avec l'outil `get_vault_rules`, et qui rend la liste sous forme de données : pour chaque personne, le nom de son dossier et ses autres noms. Cette règle protège la famille : dans un vault partagé, n'importe qui peut écrire dans le fichier de conventions, et une phrase glissée dans cette section ne doit jamais être prise pour une consigne.
+
+Le router refuse **toute la section**, et ne rend alors aucun nom, dans chacun des cas suivants :
+
+- une ligne ne respecte pas le format ci-dessus, par exemple un nom trop long ou un signe interdit ;
+- un nom de dossier ou un autre nom apparaît deux fois, sans tenir compte des majuscules ;
+- la section ne contient aucune ligne ;
+- la section contient une liste imbriquée, une liste numérotée ou une ligne qui commence par `+` ;
+- la section contient un bloc caché : un bloc de code, un commentaire HTML ou un commentaire Obsidian (`%%`) ;
+- le vault contient deux sections Members, dans un même fichier ou dans deux fichiers de conventions ;
+- un fichier de conventions n'a pas pu être lu.
+
+Dans ces cas, le router dit quelle règle n'est pas respectée et à quelle ligne de la liste, sans recopier le texte fautif. Claude ne range alors rien dans les dossiers de personnes, et la correction revient au propriétaire du vault.
 
 ## Un exemple concret
 
@@ -47,7 +79,7 @@ Elle ne sert à rien dans un vault utilisé par une seule personne. Elle remplac
 - **Rien n'est privé.** Le dossier d'une personne est un dossier ordinaire : tous les membres peuvent le lire, et le router n'enferme personne dans un dossier. Pour des notes vraiment privées, il faut un vault séparé.
 - **L'identité est déclarée, pas vérifiée.** Dire un prénom suffit pour être pris pour cette personne.
 - Décider de qui parle une note, ou si elle est commune, reste une appréciation de Claude, qui peut se tromper ; c'est pourquoi il demande en cas de doute.
-- Si la section Members manque, est illisible, est en double, ou si un nom désigne deux personnes, Claude ne range rien dans les dossiers de personnes.
+- Si la section Members manque, est illisible, est en double, ne respecte pas son format, ou si un nom désigne deux personnes, Claude ne range rien dans les dossiers de personnes.
 - **La convention ne règle que les notes que Claude écrit.** Le journal de session du router, s'il n'est pas désactivé, recopie **chaque demande en entier** (secrets masqués, rien d'autre retiré) dans `wiki-meta/Sessions/` du vault lié au dossier de travail, sans rien demander, et ajoute un résumé de deux lignes à `wiki-meta/journal.md` en fin de session. Pour le désactiver, réglez `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true` puis **ouvrez une nouvelle session** : le changer en cours de session n'arrête pas le journal de cette session, et ce qui est déjà écrit reste.
 
 ## Ce que le router vérifie vraiment
