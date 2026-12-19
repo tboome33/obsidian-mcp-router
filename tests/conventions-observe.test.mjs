@@ -279,15 +279,15 @@ test('G — disk: a root that vanishes during the walk confirms NOTHING: every a
     assert.deepEqual([description.complete, description.status], [false, 'incomplete']);
     assert.equal(planConventionsMerge(description, { catalogue, catalogueVersion: 't' }).feasible, false);
 
-    // 2. Mid-run: the canonical file is read, THEN the root goes. What was
-    //    read stays read; no absence after it is believed.
+    // 2. Mid-run: the canonical file is read, THEN the root goes. Since the
+    //    sixth review the run is one snapshot: the file read is withdrawn
+    //    with the absences after it.
     const midway = make('midway');
     let gone = false;
     const afterMidway = await withLstatHook((target) => {
       if (!gone && path.basename(target) === 'CLAUDE.md') { gone = true; fs.rmSync(midway, { recursive: true, force: true }); }
     }, () => observeFromDisk(midway, { paths: SOURCE_PRECEDENCE }));
-    assert.equal(afterMidway[0].state, OBSERVATION.PRESENT);
-    assert.deepEqual(afterMidway.slice(1).map((o) => [o.state, o.error]), Array(3).fill([OBSERVATION.INACCESSIBLE, { code: 'root-unstable' }]));
+    assert.deepEqual(afterMidway.map((o) => [o.state, o.error]), Array(4).fill([OBSERVATION.INACCESSIBLE, { code: 'root-unstable' }]));
 
     // 3. The root is REPLACED by another directory at the same path: it
     //    resolves, it is a directory, it can be listed — and it is not the
@@ -582,9 +582,11 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
   };
   const asked = [];
   const getFile = async (p) => { asked.push(p); return answers[p](); };
-  // The listings name the two folders and nothing else: a 404 of the accepted
-  // shape is then confirmed (R4-3), and the tree is one (R5-3).
-  const seen = await observeOverRest({ getFile, listFiles: async (dir) => (dir === '' ? ['wiki-meta/', 'Documentation/'] : []) }, { paths: Object.keys(answers) });
+  // The listings name the two folders and the files read, and nothing else:
+  // a 404 of the accepted shape is then confirmed (R4-3), and the tree is one
+  // (R5-3, R6-3: every file read is listed in its own folder).
+  const listed = { '': ['wiki-meta/', 'Documentation/', 'AGENTS.md', 'AGENT.md', 'GEMINI.md'], 'wiki-meta': ['CLAUDE.md'], Documentation: ['CLAUDE.md'] };
+  const seen = await observeOverRest({ getFile, listFiles: async (dir) => listed[dir] ?? [] }, { paths: Object.keys(answers) });
   const by = Object.fromEntries(seen.map((o) => [o.path, o]));
   assert.deepEqual(asked, Object.keys(answers), 'each path is asked once, in order');
 
@@ -766,9 +768,14 @@ test('F5 — REST: an error is a code of a closed list and a numeric status — 
 test('rule 15e — REST: a directory entry and a missing client are UNKNOWN, never asked and never ABSENT', async () => {
   const asked = [];
   const getFile = async (p) => { asked.push(p); return served('x'); };
-  const seen = await observeOverRest({ getFile }, { paths: [{ path: '.cursor/rules', kind: 'directory' }, { path: '.clinerules', kind: 'directory' }, 'AGENTS.md'] });
+  const paths = [{ path: '.cursor/rules', kind: 'directory' }, { path: '.clinerules', kind: 'directory' }, 'AGENTS.md'];
+  const seen = await observeOverRest({ getFile, listFiles: async () => ['AGENTS.md'] }, { paths });
   assert.deepEqual(seen.map((o) => o.state), [OBSERVATION.UNKNOWN, OBSERVATION.UNKNOWN, OBSERVATION.PRESENT]);
   assert.deepEqual(asked, ['AGENTS.md']);
+  // Without a listing client a file read cannot be held to its listing
+  // (R6-3): it is not PRESENT either.
+  const unlisted = await observeOverRest({ getFile }, { paths: ['AGENTS.md'] });
+  assert.deepEqual(unlisted.map((o) => [o.state, o.error?.code]), [[OBSERVATION.INACCESSIBLE, 'listing-unavailable']]);
 
   const noClient = await observeOverRest({}, { paths: ['CLAUDE.md'] });
   assert.deepEqual(noClient, [{ path: 'CLAUDE.md', state: OBSERVATION.UNKNOWN }]);
@@ -987,7 +994,7 @@ test('R4-1 — the BOM is removed exactly once, at the edge: the disk adapter st
   });
   // REST: the production client's decoder already removed one; the adapter removes none.
   for (const prefix of ['', U, U + U]) {
-    const [o] = await observeOverRest({ getFile: async () => served(prefix + review) }, { paths: ['CLAUDE.md'] });
+    const [o] = await observeOverRest({ getFile: async () => served(prefix + review), listFiles: async () => ['CLAUDE.md'] }, { paths: ['CLAUDE.md'] });
     assert.equal(o.content, prefix + review, `${prefix.length} BOM(s) handed in, as many handed on`);
     // The router's own fingerprint of the text as answered (the one an `ifMatch` replays).
     assert.equal(o.digest.value, contentSha256(prefix + review));
@@ -1058,10 +1065,11 @@ test('R4-3 — REST absence needs POSITIVE evidence: a 404 AND a listing of the 
   const description = describeVaultConventions({ observations: seen, catalogue });
   assert.deepEqual([description.complete, planConventionsMerge(description, { catalogue, catalogueVersion: 't' }).feasible], [false, false]);
 
-  // 7. A file that WAS read is not listed for, and an error that is not a 404 is not either.
-  const read = client({}, { 'CLAUDE.md': text });
+  // 7. Since the sixth review a file that WAS read is held to its folder's
+  //    listing too (R6-3): listed once, it is PRESENT.
+  const read = client({ '': ['CLAUDE.md'] }, { 'CLAUDE.md': text });
   const [present] = await observeOverRest(read, { paths: ['CLAUDE.md'] });
-  assert.deepEqual([present.state, read.listed], [OBSERVATION.PRESENT, []]);
+  assert.deepEqual([present.state, read.listed], [OBSERVATION.PRESENT, ['']]);
   assert.ok(REST_ERROR_CODES.includes('listing-unavailable') && REST_ERROR_CODES.includes('listing-contradicts'));
 });
 
@@ -1120,7 +1128,7 @@ const R5_RULES = `## ${headingOf('languages')}\n**Languages of this vault: en**\
 const r5States = (seen) => seen.map((o) => [o.state, o.error?.code ?? null]);
 
 test('R5-2 — REST: a read is PRESENT only with its provenance — a complete, unredirected 200 of the route asked', async () => {
-  const one = async (answer) => (await observeOverRest({ getFile: async () => answer, listFiles: async () => [] }, { paths: ['CLAUDE.md'] }))[0];
+  const one = async (answer) => (await observeOverRest({ getFile: async () => answer, listFiles: async () => ['CLAUDE.md'] }, { paths: ['CLAUDE.md'] }))[0];
   const NOT = [OBSERVATION.INACCESSIBLE, 'read-not-authoritative'];
   for (const [name, answer] of Object.entries({
     'a 206 with its Content-Range (review input)': { ...served(R5_RULES), status: 206, contentRange: 'bytes 0-40/400' },
@@ -1235,6 +1243,95 @@ test('R5-4 — disk: every parent the walk went through is re-verified in its ow
       assert.deepEqual((await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })).map((o) => o.state), Array(4).fill(OBSERVATION.ABSENT));
     });
   } finally {
+    fsp.readdir = realReaddir;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Round 6 — the sixth review's findings, each from its own input
+// ---------------------------------------------------------------------------
+
+test('R6-3 — REST: every file READ is named once, as a file, by its own folder\'s listing', async () => {
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  const client = (listings, files) => ({
+    getFile: async (p) => { if (p in files) return served(files[p]); throw notFound(); },
+    listFiles: async (dir) => { const l = listings[dir]; if (typeof l === 'function') return l(); if (l === undefined) throw notFound(); return l; },
+  });
+  const CONTRA = [OBSERVATION.INACCESSIBLE, 'listing-contradicts'];
+  const UNAV = [OBSERVATION.INACCESSIBLE, 'listing-unavailable'];
+  const ABS = [OBSERVATION.ABSENT, 'not-found'];
+  const PRES = [OBSERVATION.PRESENT, null];
+  const run = async (c) => r5States(await observeOverRest(c, { paths: SOURCE_PRECEDENCE }));
+  const tree = { '': ['wiki-meta/', 'Documentation/'], 'wiki-meta': [], Documentation: [] };
+
+  // The review's three inputs, each read once and contradicted by a listing.
+  for (const [name, listings, files] of [
+    ['a root file the root listing does not name', { ...tree }, { 'CLAUDE.md': text }],
+    ['a nested file its folder lists as a directory', { ...tree, 'wiki-meta': ['CLAUDE.md/'] }, { 'wiki-meta/CLAUDE.md': text }],
+    ['a nested file its folder lists twice, by case', { ...tree, 'wiki-meta': ['CLAUDE.md', 'claude.md'] }, { 'wiki-meta/CLAUDE.md': text }],
+  ]) {
+    const seen = await run(client(listings, files));
+    assert.deepEqual(seen, Array(4).fill(CONTRA), name);
+    const p = planConventionsMerge(describeVaultConventions({ observations: await observeOverRest(client(listings, files), { paths: SOURCE_PRECEDENCE }), catalogue }), { catalogue, catalogueVersion: 't' });
+    assert.equal(p.feasible, false, name);
+  }
+  // A backslash in an entry is a nested path, not a name: the listing is not used.
+  assert.deepEqual(await run(client({ ...tree, '': ['wiki-meta\\conventions.md', 'Documentation/'] }, {})), Array(4).fill(UNAV));
+  assert.deepEqual(await run(client({ ...tree, 'wiki-meta': ['sub\\CLAUDE.md'] }, {})), [UNAV, ABS, UNAV, ABS]);
+
+  // Positive control: the same files, each listed once as a file, are read.
+  assert.deepEqual(await run(client({ ...tree, '': ['CLAUDE.md', 'wiki-meta/', 'Documentation/'] }, { 'CLAUDE.md': text })), [ABS, PRES, ABS, ABS]);
+  assert.deepEqual(await run(client({ ...tree, 'wiki-meta': ['claude.MD', 'index.md'] }, { 'wiki-meta/CLAUDE.md': text })), [ABS, ABS, PRES, ABS]);
+});
+
+test('R6-4 — disk: a file READ and every folder above it are re-verified in the final listings, like an absence', async () => {
+  const realLstat = fsp.lstat;
+  const realReaddir = fsp.readdir;
+  const unstable = Array(4).fill([OBSERVATION.INACCESSIBLE, 'root-unstable']);
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  try {
+    await withTempVault(async (root) => {
+      fs.mkdirSync(path.join(root, 'wiki-meta'));
+      fs.writeFileSync(path.join(root, 'wiki-meta', 'CLAUDE.md'), text);
+      const realRoot = fs.realpathSync(root);
+      const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+
+      // THE REVIEW'S INPUT: the canonical walk meets `wiki-meta` as ENOENT,
+      // the sibling's walk meets it as a folder and reads the file, and the
+      // final root listing shows no `wiki-meta`.
+      let first = true;
+      fsp.lstat = async (t, ...rest) => {
+        if (first && path.basename(String(t)) === 'wiki-meta') { first = false; throw enoent(); }
+        return realLstat(t, ...rest);
+      };
+      fsp.readdir = async (t, ...rest) => {
+        const got = await realReaddir(t, ...rest);
+        return String(t) === realRoot ? got.filter((e) => e.name !== 'wiki-meta') : got;
+      };
+      assert.deepEqual(r5States(await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })), unstable, 'the review input');
+      fsp.lstat = realLstat;
+
+      // The file itself gone from, or a folder in, its folder's final listing.
+      const asDir = { name: 'CLAUDE.md', isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false };
+      const wikiMeta = path.join(realRoot, 'wiki-meta');
+      for (const [name, rewrite] of Object.entries({
+        'the file not listed': (es) => es.filter((e) => e.name !== 'CLAUDE.md'),
+        'the file listed as a folder': (es) => es.map((e) => (e.name === 'CLAUDE.md' ? asDir : e)),
+        'the file listed twice': (es) => [...es, ...es.filter((e) => e.name === 'CLAUDE.md')],
+      })) {
+        fsp.readdir = async (t, ...rest) => { const got = await realReaddir(t, ...rest); return String(t) === wikiMeta ? rewrite(got) : got; };
+        assert.deepEqual(r5States(await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })), unstable, name);
+      }
+      // A vault whose only observation is a file read is held to it too.
+      fsp.readdir = async (t, ...rest) => { const got = await realReaddir(t, ...rest); return String(t) === wikiMeta ? [] : got; };
+      assert.deepEqual(r5States(await observeFromDisk(root, { paths: ['wiki-meta/CLAUDE.md'] })), [[OBSERVATION.INACCESSIBLE, 'root-unstable']]);
+
+      // Positive control: the real listings — the file is read, the rest absent.
+      fsp.readdir = realReaddir;
+      assert.deepEqual((await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })).map((o) => o.state), ['absent', 'absent', 'present', 'absent']);
+    });
+  } finally {
+    fsp.lstat = realLstat;
     fsp.readdir = realReaddir;
   }
 });

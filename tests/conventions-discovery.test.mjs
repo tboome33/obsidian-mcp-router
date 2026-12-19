@@ -38,6 +38,7 @@ import {
   DOUBT_CODES,
   PROFILE_FEATURES,
   PLAN_DIGEST_VERSION,
+  ANGLE_PLACEHOLDERS,
   renderConventionsHeader,
   scanStructuralVisibility,
   classifyConventionsDocument,
@@ -1907,6 +1908,66 @@ test('R6-1 — mid-line HTML is out of profile; a placeholder in angle brackets 
     assert.ok(line.includes('<'), `${where}:${n} still holds its placeholder`);
     assert.deepEqual(classify(`${rules}\n${line}\n`).profile.inProfile, true, `${where}:${n}`);
   }
+});
+
+test('R6-2 — mid-line HTML by ALLOWLIST: only the shipped placeholders; escaped backticks open no code span', () => {
+  const rules = `${R4_LANG()}## Members\n- Jane\n`;
+  // The review's inputs: elements the old list missed, which swallow the
+  // heading after them in a browser.
+  for (const tag of ['<noframes>', '<noembed>', '<xmp>', '<plaintext>', '<x>', '<Vault>', '<vault >', '<vault/>', '</vault>', '<vault x>']) {
+    const text = `prefix ${tag}\n${rules}`;
+    assert.deepEqual(classify(text).profile, outOf('html', 1), tag);
+    assert.deepEqual(yields(classify(text)), ['foreign', [], [], null], tag);
+  }
+  // An escaped backtick opens no span: the review's `\`<template>``.
+  const escaped = `prefix ${'\\'}\`<template>\`\n${rules}`;
+  assert.deepEqual(classify(escaped).profile, outOf('inline-code-unclosed', 1));
+  assert.deepEqual(classify(`prefix ${'\\'}\`<x>${'\\'}\`\n${rules}`).profile, outOf('html', 1), 'both escaped: the tag is text outside code');
+  // ... and a backslash INSIDE a span is a character (the shipped path-disambiguation line).
+  assert.deepEqual(classify(`${rules}\nMixing \`/\` and \`${'\\'}\` in one path\n`).profile, IN_PROFILE);
+  assert.deepEqual(classify(`${rules}\na \`\` \` \`\` b\n`).profile, IN_PROFILE, 'a backtick inside a double-backtick span');
+  assert.deepEqual(classify(`${rules}\na \` \`\` b\n`).profile, outOf('inline-code-unclosed', 6), 'two runs of different lengths pair with nothing');
+  // In profile: each placeholder, exactly; and a `<` that starts no tag.
+  for (const p of ANGLE_PLACEHOLDERS) assert.deepEqual(classify(`${rules}\nsay ${p} here\n`).profile, IN_PROFILE, p);
+  for (const line of ['a < b', 'x <- y', 'a <3 b', 'use `<div hidden>` here']) assert.deepEqual(classify(`${rules}\n${line}\n`).profile, IN_PROFILE, line);
+  assert.deepEqual([...ANGLE_PLACEHOLDERS], ['<vault>', '<languages>', '<member>', '<autre membre>']);
+  assert.ok(Object.isFrozen(ANGLE_PLACEHOLDERS));
+
+  // THE ALLOWLIST IS MEASURED: every tag-like token of every shipped text,
+  // outside fences and inline code, is on it — and each entry is used.
+  const files = [
+    ...fs.readdirSync(SNIPPETS_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(SNIPPETS_DIR, f)),
+    ...fs.readdirSync(RETIRED_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(RETIRED_DIR, f)),
+    path.join(REPO, 'templates/reference-vault-skeleton/CLAUDE.md'), path.join(REPO, 'templates/wiki/CLAUDE.md'),
+  ];
+  const used = new Set();
+  let scanned = 0;
+  for (const file of files) {
+    let fenced = false;
+    for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
+      const line = raw.replace(/\r$/, '');
+      if (/^(`{3,}|~{3,})/.test(line)) { fenced = !fenced; continue; }
+      if (fenced) continue;
+      scanned += 1;
+      const outside = line.replace(/(`+)(?:(?!\1)[\s\S])*?\1/g, '');
+      for (const m of outside.matchAll(/<[A-Za-z/!?][^>]*>?/g)) {
+        assert.ok(ANGLE_PLACEHOLDERS.includes(m[0]), `${path.basename(file)}: "${m[0]}" is not on ANGLE_PLACEHOLDERS`);
+        used.add(m[0]);
+      }
+    }
+  }
+  assert.ok(scanned > 100, `the scan read ${scanned} lines`);
+  assert.deepEqual([...used].sort(), [...ANGLE_PLACEHOLDERS].sort(), 'every placeholder on the list is one a shipped text uses');
+});
+
+test('R6-5 — the legacy scaffold frontmatter: EVERY value an unquoted plain scalar', () => {
+  for (const fm of ['---\ntype: wiki-claude\nother: "quoted"\n---\n', "---\ntype: wiki-claude\ncreated: '2026-05-17'\n---\n"]) {
+    const c = classify(`${fm}${R4_LANG()}`);
+    assert.ok(['invalid-header', 'foreign'].includes(c.kind), fm);
+    assert.equal(plan(describe({ [ROOT]: `${fm}${R4_LANG()}` })).feasible, false, fm);
+  }
+  // Positive control: the same block unquoted is admitted.
+  assert.equal(classify(`---\ntype: wiki-claude\nother: quoted\ncreated: 2026-05-17\n---\n${R4_LANG()}`).kind, 'legacy-candidate');
 });
 
 test('R5-6 — a Members section counts only what the Members grammar reads (parseMembersSection)', () => {

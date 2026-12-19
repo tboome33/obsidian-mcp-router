@@ -381,11 +381,13 @@ function readHeader(lines) {
   problems.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity));
   // THE LEGACY SCAFFOLD FRONTMATTER (sixth decision): the block our own
   // vault template has always written — every line of the flat grammar
-  // above, no key twice, and `type` exactly `wiki-claude`, unquoted. It is
+  // above, no key twice, no value quoted, and `type` exactly `wiki-claude`. It is
   // the ONE frontmatter a legacy candidate may carry: the file is then read
   // as if it had none (its lines stay hidden lines), and it is never ours.
   const grammatical = !problems.some((p) => p.code === 'not-key-value' || p.code === 'duplicate-key');
-  const legacyScaffold = grammatical && entries.some((e) => e.key === 'type' && !e.quoted && e.value === LEGACY_SCAFFOLD_TYPE);
+  // Every value an unquoted plain scalar, as the template writes them (sixth review).
+  const legacyScaffold = grammatical && entries.every((e) => !e.quoted)
+    && entries.some((e) => e.key === 'type' && e.value === LEGACY_SCAFFOLD_TYPE);
   return {
     frontmatter: true,
     bodyFrom: close + 1,
@@ -434,13 +436,13 @@ export const PROFILE_FEATURES = Object.freeze([
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
   'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) — or, inside a column-0 fence, an indented closer
-  'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, a closing tag, `<!`/`<?`, a known or hyphenated element name, or a `<name ...>` with `=` or a `hidden`/`inert` token (`holdsInlineHtml`) — placeholders such as `<vault>` stay text
+  'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, any `<` then a letter, `/`, `!` or `?` that is not exactly one of `ANGLE_PLACEHOLDERS`
   'footnote',              // `[^` anywhere: a footnote, whose definition a renderer moves or drops
   'obsidian-comment',      // `%%` anywhere on a line
   'math-block',            // `$$` anywhere on a line
   'indented-rule-line',    // a line indented by 4+ spaces or a tab that reads as a heading or as a languages value
   'html-comment',          // `<!--` or `-->` anywhere on a line: an HTML comment that may hide the lines after it
-  'inline-code-unclosed',  // an odd number of backtick runs on a line: an inline code span that may run on into the next lines
+  'inline-code-unclosed',  // a backtick run (not escaped) with no run of the same length after it on the line: an inline code span that may run on into the next lines (`inlineCodeOf`)
   'setext',                // a line of `=` or `-` (0–3 spaces before, blanks after) right under a non-blank line: a heading this reader does not read
   'declaration-not-standalone', // a line naming the languages declaration that is not the whole-line value, alone between a heading or blank line and a blank line, a heading or the end
 ]);
@@ -551,69 +553,75 @@ function declarationStandsAlone(lines, i, bodyFrom) {
   return beforeOk && afterOk;
 }
 
-/** How many runs of backticks a line holds. */
-function backtickRuns(lineText) {
-  return (lineText.match(/`+/g) ?? []).length;
-}
-
 /**
- * The line with its inline code spans removed: the text between a backtick
- * run and the next run of the SAME length. A run with no partner stays.
+ * The line's inline code, read as CommonMark reads it on one line: OUTSIDE a
+ * span a backslash escapes the ASCII punctuation after it (an escaped
+ * backtick opens nothing); a run of N backticks opens a span that the next
+ * run of exactly N closes; INSIDE a span a backslash is a plain character.
+ *
+ * @returns {{text: string, unpaired: boolean}} the line with every span
+ *   removed, and whether a run found no partner on the line (a span that may
+ *   run on into the next lines)
  */
-function withoutInlineCode(lineText) {
-  const runs = [...lineText.matchAll(/`+/g)].map((m) => ({ at: m.index, len: m[0].length }));
+function inlineCodeOf(lineText) {
   let out = '';
-  let from = 0;
-  for (let i = 0; i < runs.length; i += 1) {
-    const close = runs.findIndex((r, k) => k > i && r.len === runs[i].len);
-    if (close === -1) continue;
-    out += lineText.slice(from, runs[i].at);
-    from = runs[close].at + runs[close].len;
-    i = close;
+  let unpaired = false;
+  for (let i = 0; i < lineText.length;) {
+    const ch = lineText[i];
+    if (ch === '\\' && i + 1 < lineText.length && /[!-/:-@[-`{-~]/.test(lineText[i + 1])) {
+      out += lineText.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch !== '`') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let n = i;
+    while (lineText[n] === '`') n += 1;
+    const len = n - i;
+    // The closing run: the next maximal run of exactly `len` backticks.
+    let close = -1;
+    for (let k = n; k < lineText.length;) {
+      if (lineText[k] !== '`') { k += 1; continue; }
+      let e = k;
+      while (lineText[e] === '`') e += 1;
+      if (e - k === len) { close = e; break; }
+      k = e;
+    }
+    if (close === -1) {
+      unpaired = true;
+      out += lineText.slice(i, n);
+      i = n;
+    } else {
+      i = close;
+    }
   }
-  return out + lineText.slice(from);
+  return { text: out, unpaired };
 }
 
 /**
- * The HTML and SVG element names a mid-line tag is refused for (sixth
- * decision): the HTML living standard's elements, plus the obsolete ones a
- * renderer still honours. Closed and frozen; a name with a hyphen (a custom
- * element) is refused besides.
+ * THE PLACEHOLDERS the shipped library texts write in angle brackets — the
+ * only tag-like tokens a profile line may hold (sixth review, an allowlist:
+ * a list of HTML names always misses one, `<noframes>` and `<xmp>` swallowed
+ * the heading after them). MEASURED from the shipped snippets, retired
+ * snippets and templates; a test fails when a shipped text uses one that is
+ * not here.
  */
-export const HTML_ELEMENT_NAMES = Object.freeze(new Set([
-  'html', 'head', 'body', 'title', 'base', 'link', 'meta', 'style', 'script', 'noscript', 'template', 'slot',
-  'section', 'article', 'aside', 'nav', 'header', 'footer', 'main', 'address', 'hgroup', 'search',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'hr', 'pre', 'blockquote', 'ol', 'ul', 'menu', 'li', 'dl', 'dt', 'dd',
-  'figure', 'figcaption', 'div', 'a', 'em', 'strong', 'small', 's', 'cite', 'q', 'dfn', 'abbr', 'ruby', 'rt', 'rp',
-  'data', 'time', 'code', 'var', 'samp', 'kbd', 'sub', 'sup', 'i', 'b', 'u', 'mark', 'bdi', 'bdo', 'span', 'br', 'wbr',
-  'ins', 'del', 'picture', 'source', 'img', 'iframe', 'embed', 'object', 'video', 'audio', 'track', 'map', 'area',
-  'table', 'caption', 'colgroup', 'col', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th',
-  'form', 'label', 'input', 'button', 'select', 'datalist', 'optgroup', 'option', 'textarea', 'output', 'progress',
-  'meter', 'fieldset', 'legend', 'details', 'summary', 'dialog', 'canvas', 'svg', 'math',
-  'font', 'center', 'marquee', 'frame', 'frameset',
-]));
+export const ANGLE_PLACEHOLDERS = Object.freeze(['<vault>', '<languages>', '<member>', '<autre membre>']);
 
 /**
- * Does this line (inline code removed) hold mid-line HTML the profile refuses?
- * A closing tag; `<!` or `<?`; an element name of the list, or one with a
- * hyphen; or any `<name ...>` with an `=` inside, or a `hidden` / `inert`
- * token after the name. Anything else — `<vault>`, `<autre membre>` — is text.
+ * Does this line (inline code removed) hold a tag-like token: `<` then an
+ * ASCII letter, `/`, `!` or `?`? Each one must be, from its `<` to the first
+ * `>` after it, exactly one of `ANGLE_PLACEHOLDERS`; anything else — any
+ * element, a closing tag, a tag cut at the end of the line — is refused.
  */
 function holdsInlineHtml(text) {
   for (let at = text.indexOf('<'); at !== -1; at = text.indexOf('<', at + 1)) {
-    const rest = text.slice(at + 1);
-    if (/^\/[A-Za-z]/.test(rest) || rest.startsWith('!') || rest.startsWith('?')) return true;
-    if (!/^[A-Za-z]/.test(rest)) continue;
-    const name = /^[^\s/>]+/.exec(rest)[0].toLowerCase();
-    if (HTML_ELEMENT_NAMES.has(name) || name.includes('-')) return true;
-    const end = rest.indexOf('>');
-    // A tag may run on into the next line, its attributes there: a `<letter`
-    // with no `>` after it on its own line is refused (sixth round).
-    if (end === -1) return true;
-    const inside = rest.slice(0, end);
-    if (inside.includes('=')) return true;
-    const tokens = inside.slice(name.length).split(/\s+/).map((t) => t.replace(/\/$/, '').toLowerCase());
-    if (tokens.includes('hidden') || tokens.includes('inert')) return true;
+    if (!/^[A-Za-z/!?]/.test(text.slice(at + 1))) continue;
+    const end = text.indexOf('>', at);
+    if (end === -1 || !ANGLE_PLACEHOLDERS.includes(text.slice(at, end + 1))) return true;
   }
   return false;
 }
@@ -696,8 +704,9 @@ function profileOf(lines, bodyFrom) {
     if (l.text.includes('$$')) return refuse('math-block', l);
     if (INDENTED_CODE.test(l.text) && (l.text.trimStart().startsWith('#') || mayBeLanguagesValue(l.text))) return refuse('indented-rule-line', l);
     if (l.text.includes('<!--') || l.text.includes('-->')) return refuse('html-comment', l);
-    if (backtickRuns(l.text) % 2 === 1) return refuse('inline-code-unclosed', l);
-    if (holdsInlineHtml(withoutInlineCode(l.text))) return refuse('html', l);
+    const code = inlineCodeOf(l.text);
+    if (code.unpaired) return refuse('inline-code-unclosed', l);
+    if (holdsInlineHtml(code.text)) return refuse('html', l);
     if (l.text.includes('[^')) return refuse('footnote', l);
     // The frontmatter's own delimiters are hidden lines, never met here.
     if (SETEXT_UNDERLINE.test(l.text) && i > 0 && !isBlank(lines[i - 1].text)) return refuse('setext', l);

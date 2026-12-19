@@ -360,7 +360,7 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
     if (kind === 'directory') {
       // A file where a directory of rules would be is not that directory.
       const o = { ...base, state: walked.stat.isDirectory() ? OBSERVATION.PRESENT : OBSERVATION.ABSENT };
-      if (o.state === OBSERVATION.ABSENT) evidence.set(o, { dir: segments.slice(0, -1), name: segments.at(-1), expect: 'not-directory' });
+      evidence.set(o, { dir: segments.slice(0, -1), name: segments.at(-1), expect: o.state === OBSERVATION.ABSENT ? 'not-directory' : 'directory' });
       out.push(o);
       continue;
     }
@@ -400,15 +400,22 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
         value: crypto.createHash('sha256').update(bytes).digest('hex'),
       };
       let text;
+      // A file READ is evidence too (sixth review): the final listings must
+      // show it, and every folder above it, as the walk saw them.
+      const seen = { dir: segments.slice(0, -1), name: segments.at(-1), expect: 'present-file' };
       try {
         // `fatal`: bytes that are not UTF-8 are reported, not replaced by
         // U+FFFD and then classified as if somebody had written them.
         text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
       } catch {
-        out.push({ ...base, state: OBSERVATION.MALFORMED, digest, error: { code: 'not-utf8' } });
+        const o = { ...base, state: OBSERVATION.MALFORMED, digest, error: { code: 'not-utf8' } };
+        evidence.set(o, seen);
+        out.push(o);
         continue;
       }
-      out.push({ ...base, state: OBSERVATION.PRESENT, content: withoutBom(text), digest });
+      const o = { ...base, state: OBSERVATION.PRESENT, content: withoutBom(text), digest };
+      evidence.set(o, seen);
+      out.push(o);
     } catch (err) {
       // The entry WAS there a moment ago: whatever the read now says —
       // ENOENT included — is not a confirmed absence.
@@ -424,9 +431,13 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   // file does, and the vault reads as complete and empty. So the root is
   // looked at AGAIN, after the last negative answer — and when it is not the
   // directory this run started under, NONE of the run's absences is kept.
-  const absent = out.filter((o) => o.state === OBSERVATION.ABSENT);
-  if (realRoot !== null && absent.length > 0 && !(await absencesHold(vaultRoot, realRoot, rootStat, absent.map((o) => evidence.get(o))))) {
-    return out.map((o) => (o.state === OBSERVATION.ABSENT
+  // Since the sixth review the files READ take part as well: the run is ONE
+  // snapshot, and when any part of it disagrees with the final listings,
+  // every observation that rests on the walk — absent, read or malformed —
+  // is withdrawn.
+  const dependent = out.filter((o) => evidence.has(o));
+  if (realRoot !== null && dependent.length > 0 && !(await absencesHold(vaultRoot, realRoot, rootStat, dependent.map((o) => evidence.get(o))))) {
+    return out.map((o) => (evidence.has(o)
       ? { path: o.path, ...(o.kind && { kind: o.kind }), state: OBSERVATION.INACCESSIBLE, error: { code: 'root-unstable' } }
       : o));
   }
@@ -454,11 +465,14 @@ const foldName = (name) => name.normalize('NFC').toLowerCase();
  *       `file`           the component is listed, as a regular file — that
  *                        is what made everything below it absent;
  *       `not-directory`  (a directory entry probed) the component is listed,
- *                        and not as a directory.
+ *                        and not as a directory;
+ *       `present-file`   (a file READ, sixth review) listed once, as a file;
+ *       `directory`      (a directory entry found) listed once, as a directory.
  *
  * Any failure to check is a failed check.
  *
- * @param {Array<{dir: string[], name: string, expect: 'missing'|'file'|'not-directory'}>} absent
+ * @param {Array<{dir: string[], name: string, expect: 'missing'|'file'|'not-directory'|'present-file'|'directory'}>} absent
+ *   the evidence of every observation that rests on the walk
  */
 async function absencesHold(vaultRoot, realRoot, before, absent) {
   try {
@@ -491,6 +505,8 @@ async function absencesHold(vaultRoot, realRoot, before, absent) {
       if (evidence.expect === 'missing' && entries.length > 0) return false;
       if (evidence.expect === 'file' && !(entries.length === 1 && entries[0].isFile())) return false;
       if (evidence.expect === 'not-directory' && !(entries.length === 1 && !entries[0].isDirectory())) return false;
+      if (evidence.expect === 'present-file' && !(entries.length === 1 && entries[0].isFile())) return false;
+      if (evidence.expect === 'directory' && !(entries.length === 1 && entries[0].isDirectory())) return false;
     }
     return true;
   } catch {
@@ -576,7 +592,8 @@ const foldListed = (name) => foldName(name);
  * literal `%` in a file name is over-refused, on purpose).
  */
 function listedEntry(raw) {
-  if (typeof raw !== 'string' || raw.includes('%')) return null;
+  // `%` (an encoded name) and `\` (a Windows separator: a nested path read as one name) are refused.
+  if (typeof raw !== 'string' || raw.includes('%') || raw.includes('\\')) return null;
   const dir = raw.endsWith('/');
   const name = dir ? raw.slice(0, -1) : raw;
   if (name === '' || name.includes('/')) return null;
@@ -785,7 +802,9 @@ export async function observeOverRest(client, { paths } = {}) {
  */
 async function reconcileTree(out, list, canList) {
   const absent = out.filter((o) => o.state === OBSERVATION.ABSENT);
-  const present = out.filter((o) => o.state === OBSERVATION.PRESENT && o.path.includes('/'));
+  // Every PRESENT, the root's included (sixth review): its own directory's
+  // listing must name it once, as a file.
+  const present = out.filter((o) => o.state === OBSERVATION.PRESENT);
   if (absent.length === 0 && present.length === 0) return out;
   const verdicts = new Map();
   const flag = (o, code) => { if (verdicts.get(o) !== 'listing-contradicts') verdicts.set(o, code); };
@@ -835,6 +854,19 @@ async function reconcileTree(out, list, canList) {
         flag(o, v);
         flagAbsent(v);
       }
+    }
+    // The file itself, in its own directory's listing: exactly one entry of
+    // that folded name, and not a directory (`dir: null` marks two entries
+    // that differ by case). With no listing client this is not knowable.
+    let v = 'listing-unavailable';
+    if (canList) {
+      const own = await list(segments.slice(0, -1).join('/'));
+      if (!own.ok) v = own.notFound ? 'listing-contradicts' : 'listing-unavailable';
+      else v = own.names.get(foldListed(segments.at(-1)))?.dir === false ? 'ok' : 'listing-contradicts';
+    }
+    if (v !== 'ok') {
+      flag(o, v);
+      flagAbsent(v);
     }
   }
   if (verdicts.size === 0) return out;
