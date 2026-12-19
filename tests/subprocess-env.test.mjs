@@ -745,7 +745,9 @@ describe('GUARD — every spawn in src/, scripts/, hooks/, bin/ passes subproces
   // repository (developer tooling, listed in EXEMPT with its reason).
   // 2026-10-23: +1 exempt — hooks/opt-in-gate.mjs runs an opt-in hook in
   // Claude Code's place (listed in EXEMPT with its reason).
-  const EXPECTED = Object.freeze({ total: 40, guarded: 22, exempt: 18, sdkTransports: 1 });
+  // 2026-12-19: +1 guarded — scripts/build-conventions-text-history.mjs reads
+  // the library's blobs at the release tags through subprocessOptions('git').
+  const EXPECTED = Object.freeze({ total: 41, guarded: 23, exempt: 18, sdkTransports: 1 });
 
   /**
    * Sites that inherit the environment ON PURPOSE. Each entry pins the file,

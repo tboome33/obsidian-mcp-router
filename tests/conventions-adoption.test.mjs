@@ -1333,21 +1333,21 @@ test(`structural fingerprint — a source needs ${LEGACY_FINGERPRINT_MIN_IDS} di
 test('fleet shapes — each real shape is adoptable, or refused for its exact reason', () => {
   const fx = 'tests/fixtures/kiviri-os-documentation';
   const real = fs.readdirSync(path.join(REPO, fx)).filter((f) => f.startsWith('CLAUDE.md')).sort();
-  // Since 2026-12-19 a text edited by hand waits for the owner — and on this
-  // fleet fixture EVERY recognised section differs from today's library text
-  // (measured: 19 of the 20 sections the four shapes hold; the twentieth is
-  // the retired `bilingual`, which has no library text to be proven against
-  // and waits for the owner too — round 8). The library keeps no older
-  // shipped version of a snippet, so the four shapes all wait for the owner,
-  // each with its exact ids, as written.
+  // Since 2026-12-19 a text edited by hand waits for the owner, and an OLDER
+  // library text is recognised through the text history. On this fixture the
+  // four shapes still all wait: it is an ANONYMISED copy (a first name, a
+  // private path and an address replaced), so 16 of its 20 sections differ
+  // from every released text by the scrubbing alone, and one more is a real
+  // edit. `conventions-text-history.test.mjs` accounts for all 20.
   const four = ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'];
   const edited = ['owner-confirmation-required', 'divergent-convention-text'];
   const expected = {
     'CLAUDE.md': [four, edited, []],
     'CLAUDE.md.bak-decision-conventions-2026-09-11-160724': [
-      ['auto-enrichment', 'bilingual', 'default-vault-health-check', 'heading-hierarchy', 'path-disambiguation', 'roadmap-discipline', 'source-type', 'wiki-query-first'],
-      [...edited, 'retired-convention-text'],
-      [{ id: 'bilingual', mapsTo: 'languages' }],
+      // source-type (an equivalent older text) and bilingual (the owner-endorsed migration) are PROVEN; auto-enrichment is an older text that needs the owner.
+      ['auto-enrichment', 'default-vault-health-check', 'heading-hierarchy', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'],
+      [...edited, 'historical-convention-text'],
+      [],
     ],
     'CLAUDE.md.bak-default-vault-health-check-2026-09-11-1700': [four, edited, []],
     'CLAUDE.md.bak-wiki-query-first-2026-09-11-1730': [four, edited, []],
@@ -1726,6 +1726,43 @@ test('probe 30 — no owner confirmation is ever asked while a blocker or a clos
   const codex = evaluate(describe({ [ROOT]: `# Rules\n\n## ${headingOf('source-type')}\n\nOnly my sources.\n\n${membersSection(['Jane'])}${membersSection(['Paul'])}` }));
   assert.ok(codex.reasons.includes('blocked'), codex.reasons.join(', '));
   assert.equal(codex.reasons.includes('owner-confirmation-required'), false, codex.reasons.join(', '));
+});
+
+// --- Dot, review of 9bebea3: Part A ---
+
+/** The shipped catalogue with one heading renamed, library bodies unchanged: another catalogue than the description was made with. */
+const RENAMED_CATALOGUE = catalogue.map((e) => (e.id === 'source-type' ? { ...e, heading: `${e.heading} (renamed)` } : { ...e }));
+
+test('probe 31 — Dot A1: a description is bound to the catalogue it was made with; another one closes, before any confirmation, and the selection closes too', () => {
+  const ctxB = { catalogue: RENAMED_CATALOGUE, catalogueVersion: CATALOGUE_VERSION, snippets: SNIPPETS };
+  const pristine = describe({ [ROOT]: PRISTINE });
+  assert.equal(evaluate(pristine).state, 'adoptable', 'positive control: the catalogue it was made with');
+  const edited = describe({ [ROOT]: PRISTINE.replace(SNIPPETS['wiki-query-first'], `## ${headingOf('wiki-query-first')}\n\nAsk first.\n`) });
+  for (const [label, d] of [['pristine', pristine], ['a wording edit', edited]]) {
+    const v = evaluateAdoption(d, ctxB);
+    assert.deepEqual([v.state, v.plan], ['not-eligible', null], label);
+    assert.ok(v.reasons.includes('catalogue-mismatch'), `${label}: ${v.reasons.join(', ')}`);
+    assert.deepEqual(v.reasons.filter((r) => CONFIRMATION_REASONS.includes(r)), [], `${label}: nothing to confirm under another catalogue — ${v.reasons.join(', ')}`);
+    const s = selectConventionsSource(d, undefined, ctxB);
+    assert.deepEqual([s.mode, s.sources, s.standing], ['closed', [], 'catalogue-mismatch'], `${label}: selection`);
+  }
+  assert.equal(selectConventionsSource(pristine, undefined, { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets: SNIPPETS }).mode, 'legacy-union', 'positive control: selection');
+});
+
+test('probe 32 — Dot A2: a verdict carries validated metadata only, never a caller value it refused', () => {
+  const d = describe({ [ROOT]: PRISTINE });
+  const forged = { label: 'Example build' };
+  for (const [label, extra] of Object.entries({
+    'an object as catalogue version': { catalogueVersion: forged },
+    'an object as policy version': { policyVersion: forged },
+    'both': { catalogueVersion: forged, policyVersion: forged },
+    'a valid version beside no library': { snippets: {} },
+  })) {
+    const v = evaluate(d, extra);
+    assert.deepEqual(v.reasons, ['invalid-context'], label);
+    assert.deepEqual([v.catalogueVersion, v.policyVersion], [null, null], label);
+    assert.equal(JSON.stringify(v).includes('Example build'), false, label);
+  }
 });
 
 test('selection — not wired: get_vault_rules does not import the adoption module', () => {

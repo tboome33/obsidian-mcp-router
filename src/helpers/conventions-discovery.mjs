@@ -140,8 +140,11 @@ function freezeDeep(value) {
 
 /**
  * The evidence bound to a GENUINE description, or null for any other object:
- * `{derived, from, sources: [{path, textSha256, observedDigest, typedMembers}]}`,
- * frozen. `textSha256` is the sha256 of the UTF-8 text this module classified
+ * `{derived, from, catalogueIdentity, sources: [{path, textSha256, observedDigest, typedMembers, sectionDigests}]}`,
+ * frozen. `catalogueIdentity` is the `catalogueIdentity` of the catalogue the
+ * description was classified with (null when none was readable);
+ * `sectionDigests`, per occurrence of the source's classification, the
+ * `comparableSectionDigest` of the section under its original id. `textSha256` is the sha256 of the UTF-8 text this module classified
  * — computed here, never taken from the observer; `observedDigest` is the
  * observer's digest, VERIFIED here against that text (see
  * `verifyObservedDigest`), and `typedMembers` the names the source's Members
@@ -645,6 +648,51 @@ function identityOf(heading) {
 function comparable(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n')
     .replace(/\s+$/, '');
+}
+
+/**
+ * The revision of THE COMPARABLE FORM below. A digest of that form is only
+ * comparable with a digest of the same revision: the text history
+ * (`contracts/conventions-text-history.json`) records the revision it was
+ * built with, and a history of another revision proves nothing. Change the
+ * form — what `comparable` folds, what the Languages mask hides — and this
+ * changes with it.
+ *
+ * The form folds line endings and trailing whitespace. Two trailing spaces
+ * are a Markdown hard break, so the form is "identical under the
+ * comparator", not "identical once rendered": no library snippet, current or
+ * released, ends a line in whitespace (measured, and kept so by a test), so
+ * the fold erases nothing the library wrote.
+ */
+export const COMPARABLE_FORM_REVISION = 'comparable-v1';
+
+/**
+ * A convention section as two copies of it compare — ONE implementation, for
+ * the classifier's `bodyMatchesLibrary` and for the text history alike: the
+ * section of convention `id`, the Languages value masked when `id` is the
+ * Languages convention (the rule is compared, not the value a vault
+ * declares), then `comparable`. `id` is the ORIGINAL id, the one the heading
+ * names — never a successor.
+ */
+export function comparableForm(id, text) {
+  return comparable(id === LANGUAGES_CONVENTION_ID ? maskLanguagesValue(text) : text);
+}
+
+/** The sha256 of `comparableForm(id, text)`, UTF-8: what the text history lists. */
+export function comparableSectionDigest(id, text) {
+  return sha256(comparableForm(id, text));
+}
+
+/**
+ * The identity of a catalogue as this module reads it: its well-formed
+ * entries, in order, `{id, heading, retired}`. A description is bound to the
+ * identity of the catalogue it was classified with (`descriptionEvidence`):
+ * a consumer handed another catalogue must not plan from it (Dot, review of
+ * 9bebea3: a renamed heading turned a rejection into a confirmation).
+ */
+export function catalogueIdentity(catalogue) {
+  const entries = catalogueEntries(catalogue).map((e) => [e.id, e.heading, e.retired === true]);
+  return sha256(`catalogue-identity-v1\n${JSON.stringify(entries)}`);
 }
 
 // --- the header -------------------------------------------------------------
@@ -1579,12 +1627,9 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
       // The section is identified by its digest. Its text stays in the vault.
       sectionSha256 = sha256(mine);
       if (!retired && typeof snippets[entry.id] === 'string') {
-        const theirs = snippets[entry.id];
         // The declared languages differ from one vault to the next on purpose:
-        // the rule is compared, not the value (see `maskLanguagesValue`).
-        const maskValue = entry.id === LANGUAGES_CONVENTION_ID;
-        bodyMatchesLibrary = comparable(maskValue ? maskLanguagesValue(mine) : mine)
-          === comparable(maskValue ? maskLanguagesValue(theirs) : theirs);
+        // the rule is compared, not the value (`comparableForm` masks it).
+        bodyMatchesLibrary = comparableForm(entry.id, mine) === comparableForm(entry.id, snippets[entry.id]);
       }
     }
     return {
@@ -2064,6 +2109,14 @@ export function describeVaultConventions(input = {}) {
       textSha256: state === OBSERVATION.PRESENT ? sha256(observation.content) : null,
       observedDigest: state === OBSERVATION.PRESENT && digest !== null ? { ...digest, verified: true } : null,
       typedMembers,
+      // Per occurrence, in the classification's order: the digest of the
+      // section's COMPARABLE form under its ORIGINAL id (`comparableSectionDigest`),
+      // null for an uncertain one. PRIVATE evidence, never in the description:
+      // the public output stays what it was. The adoption policy looks it up
+      // in the text history; nothing else reads it.
+      sectionDigests: classification
+        ? classification.occurrences.map((o) => (o.uncertain ? null : comparableSectionDigest(o.id, observation.content.slice(o.start, o.end))))
+        : null,
     });
     return {
       path,
@@ -2156,7 +2209,7 @@ export function describeVaultConventions(input = {}) {
     coverage: { hiddenPathsObserved, note },
     library: { snippetDigests },
     backups: backupCounts,
-  }, { derived: false, from: null, sources: evidence });
+  }, { derived: false, from: null, sources: evidence, catalogueIdentity: catalogue === undefined ? null : catalogueIdentity(catalogue) });
 }
 
 /** Freeze a description and its evidence, deeply, and register the pair. */
@@ -2226,9 +2279,11 @@ export function deriveDescription(description, options) {
     ? { path: s.path, role: s.role, state: OBSERVATION.ABSENT, digest: null, errorCode: null, classification: null }
     : s));
   const sourceEvidence = evidence.sources.map((e) => (absent.has(e.path) && description.sources.find((s) => s.path === e.path).state === OBSERVATION.PRESENT
-    ? { path: e.path, textSha256: null, observedDigest: null, typedMembers: null }
+    ? { path: e.path, textSha256: null, observedDigest: null, typedMembers: null, sectionDigests: null }
     : e));
-  return brand({ ...description, sources, ...summariseSources(sources) }, { derived: true, from: description, sources: sourceEvidence });
+  return brand({ ...description, sources, ...summariseSources(sources) }, {
+    derived: true, from: description, sources: sourceEvidence, catalogueIdentity: evidence.catalogueIdentity,
+  });
 }
 
 // ---------------------------------------------------------------------------

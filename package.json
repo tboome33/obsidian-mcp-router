@@ -37,6 +37,7 @@
     "gate": "node scripts/export-gate.mjs scan",
     "conventions:drift": "node scripts/conventions-drift.mjs --check",
     "conventions:drift:fleet": "node scripts/conventions-drift.mjs --fleet",
+    "build:conventions-history": "node scripts/build-conventions-text-history.mjs",
     "audit:skills-portability": "node scripts/skills-portability-audit.mjs",
     "install:agent-rules": "node scripts/install-agent-rules.mjs",
     "build:mcpb": "node scripts/build-mcpb.mjs",

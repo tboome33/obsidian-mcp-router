@@ -69,17 +69,74 @@
  * text (library text and validated typed values only).
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
-  CANONICAL_CONVENTIONS_PATH, OBSERVATION, SOURCE_PRECEDENCE,
-  catalogueShapeHolds, classifyConventionsDocument, deriveDescription, descriptionEvidence, ownDataField, plainSnapshot, planConventionsMerge, snippetsShapeHolds,
+  CANONICAL_CONVENTIONS_PATH, COMPARABLE_FORM_REVISION, OBSERVATION, RETIRED_ID_MAP, SOURCE_PRECEDENCE,
+  catalogueIdentity, catalogueShapeHolds, classifyConventionsDocument, comparableSectionDigest, deriveDescription, descriptionEvidence, ownDataField, plainSnapshot, planConventionsMerge, snippetsShapeHolds,
   renderConventionsHeader, typedMembersDigest,
 } from './conventions-discovery.mjs';
-import { LANGUAGES_CONVENTION_ID, renderLanguagesSection } from './convention-languages.mjs';
+import { LANGUAGES_CONVENTION_ID, RETIRED_BILINGUAL_ID, renderLanguagesSection } from './convention-languages.mjs';
 import { MEMBERS_SECTION_HEADING, parseMembersSection } from './conventions-members.mjs';
 
 /** The policy this module implements. Bound into every record: a record made under another policy does not hold for this one. */
 export const ADOPTION_POLICY_VERSION = 'adoption-v1';
+
+/**
+ * May a vault holding the retired `bilingual` convention, UNMODIFIED — its
+ * comparable digest in the released text history, with the transition
+ * `owner-endorsed` — be adopted AUTOMATICALLY into `languages` (fr, en)?
+ *
+ * YES, by the owner's decision (Roland, 2026-12-19: "Oui, adopte-le"). The
+ * migration is NOT obligation-equivalent, and is allowed knowingly: `bilingual`
+ * requires bilingual navigation descriptions and journal summaries, where
+ * `languages` writes them in the primary language (Dot's review of the text
+ * history design). An EDITED bilingual section still waits, and the Languages
+ * ambiguity checks still apply. `false` restores the waiting state
+ * (`retired-convention-text`) — a one-line change, tested both ways.
+ */
+export const BILINGUAL_MIGRATION_AUTOMATIC = true;
+
+/** Where the shipped text history lives, beside this module in the repository and in the bundle alike. */
+export const TEXT_HISTORY_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'contracts', 'conventions-text-history.json');
+
+/** The transitions a text history may declare — a CLOSED list (see `scripts/build-conventions-text-history.mjs`). */
+export const TEXT_TRANSITIONS = Object.freeze(['current', 'equivalent', 'owner-endorsed', 'owner-confirmation']);
+
+/**
+ * The REVIEWED text history, pinned in code: the sha256 of the file's bytes
+ * with line endings folded to LF (`textHistoryDigest` — a CRLF checkout reads
+ * the same). The history decides which texts migrate without the owner, so a
+ * file changed without this line is not the reviewed one (Codex, review of
+ * the history): regenerating it is a two-file change, and
+ * `npm run build:conventions-history` prints the new value.
+ */
+export const TEXT_HISTORY_SHA256 = '05daabdd2c60f06b3890e1f91e3c83998460b0bd668d3645806326b126f25fc2';
+
+/** The digest `TEXT_HISTORY_SHA256` pins: sha256 of the text, CRLF folded to LF. One implementation, the generator's too. */
+export function textHistoryDigest(text) {
+  return crypto.createHash('sha256').update(String(text).replace(/\r\n/g, '\n'), 'utf8').digest('hex');
+}
+
+/**
+ * The shipped text history, read once, on first use — the JSON, never git:
+ * the bundle carries no repository. `null` when it is missing, carries a BOM,
+ * does not match `TEXT_HISTORY_SHA256`, or is not of this form: then NOTHING
+ * is adoptable (`text-history-unverified`) — a history that may have been
+ * edited is never read as "no older text", nor as some of it.
+ */
+let shippedHistory;
+function shippedTextHistory() {
+  if (shippedHistory !== undefined) return shippedHistory;
+  shippedHistory = null;
+  let text;
+  try { text = fs.readFileSync(TEXT_HISTORY_PATH, 'utf8'); } catch { return shippedHistory; }
+  if (text.startsWith('\uFEFF') || textHistoryDigest(text) !== TEXT_HISTORY_SHA256) return shippedHistory;
+  try { shippedHistory = readTextHistory(JSON.parse(text)); } catch { shippedHistory = null; }
+  return shippedHistory;
+}
 
 /**
  * Conventions that grant POWER over what an agent does with the vault — never
@@ -124,6 +181,7 @@ export const LEGACY_FINGERPRINT_MIN_IDS = 2;
 /** Why a vault is not adoptable, or what its established state is — a CLOSED list, in reporting order. */
 export const ADOPTION_REASONS = Object.freeze([
   'invalid-context',            // no catalogue, catalogue version, policy version or library texts handed in
+  'text-history-unverified',    // the shipped text history is missing, not the reviewed one (`TEXT_HISTORY_SHA256`), or not of this form: nothing is adoptable
   'history-malformed',          // the migration history is not one this policy wrote: nothing is decided from it
   'description-unverified',     // the description is not one `describeVaultConventions` produced in this process
   'incomplete-observation',     // a source path is neither PRESENT nor ABSENT
@@ -136,9 +194,12 @@ export const ADOPTION_REASONS = Object.freeze([
   'no-library-identity',        // the source carries no library convention on a certain heading
   'owner-confirmation-required', // adopting is the owner's explicit call: ONE library convention, a section not proven to be library text, or two Languages sections — asked only when no other reason applies
   'divergent-convention-text',  // a recognised convention's text was edited by hand (`divergentIds` lists them): the library text would replace the owner's
-  'retired-convention-text',    // a RETIRED convention's section is present: there is no library text to prove it against (`retiredIds` names its successor)
+  'retired-convention-text',    // a RETIRED convention's section whose migration to its successor is not authorised: edited, or a released text not reviewed for it (`retiredIds` names the successor)
+  'historical-convention-text', // an OLDER library text, recognised in the text history, whose migration to the current text was not reviewed as equivalent (`historicalRevisions`)
   'languages-ambiguous',        // the source declares Languages more than once: which declaration is the vault's is the owner's call
+  'catalogue-mismatch',         // the catalogue handed in is not the one the description was classified with
   'library-mismatch',          // the library texts handed in are not the ones the description was made with
+  'revoked-convention-text',    // a recognised library text that was WITHDRAWN (revoked in the text history): never migrated, not even on confirmation
   'no-adoptable-convention',    // every recognised convention is a power one: nothing would be active
   'blocked',                    // the merge plan has blockers (`blockers` lists them)
   'languages-unresolved',       // languages is enabled and no value is readable: the policy never invents one
@@ -482,6 +543,101 @@ function readHistory(history) {
   return { ok: true, established: h.canonicalEstablished === true, record: h.record };
 }
 
+/**
+ * The TEXT HISTORY, held to its shape, or null: format 1; the comparable form
+ * of THIS code (`COMPARABLE_FORM_REVISION` — a digest of another form proves
+ * nothing); successors EQUAL to the discovery's `RETIRED_ID_MAP` (a history
+ * that maps a retired id elsewhere is not this router's); per original id a
+ * list of `{comparableSha256, first, last, transition}` with no digest twice;
+ * a revoked list naming only listed texts. Read only once the file matched
+ * `TEXT_HISTORY_SHA256` (`shippedTextHistory`): the shape is checked here,
+ * the integrity there.
+ */
+function readTextHistory(raw) {
+  if (!isPlainObject(raw) || raw.format !== 1 || raw.normalisation !== COMPARABLE_FORM_REVISION) return null;
+  if (!isPlainObject(raw.successors) || !sameJson(raw.successors, { ...RETIRED_ID_MAP })) return null;
+  if (!Array.isArray(raw.revoked) || !isPlainObject(raw.conventions)) return null;
+  const tag = (t) => t === null || (typeof t === 'string' && t !== '');
+  const byId = new Map();
+  for (const id of Object.keys(raw.conventions).sort()) {
+    const list = raw.conventions[id];
+    if (!Array.isArray(list)) return null;
+    const texts = new Map();
+    for (const e of list) {
+      if (!isPlainObject(e) || typeof e.comparableSha256 !== 'string' || !SHA256_HEX.test(e.comparableSha256)) return null;
+      if (!TEXT_TRANSITIONS.includes(e.transition) || !tag(e.first) || !tag(e.last) || texts.has(e.comparableSha256)) return null;
+      texts.set(e.comparableSha256, { transition: e.transition, first: e.first, last: e.last });
+    }
+    byId.set(id, texts);
+  }
+  const revoked = new Set();
+  for (const r of raw.revoked) {
+    if (!isPlainObject(r) || typeof r.id !== 'string' || typeof r.comparableSha256 !== 'string') return null;
+    if (!byId.get(r.id)?.has(r.comparableSha256)) return null;
+    revoked.add(`${r.id}\t${r.comparableSha256}`);
+  }
+  return { byId, revoked };
+}
+
+/**
+ * The proof that each recognised section of `source` is library text, and of
+ * which kind. Per occurrence, in order:
+ *
+ *   current       `bodyMatchesLibrary === true`: today's library text.
+ *   equivalent    its comparable digest is listed in the history FOR ITS OWN
+ *                 ORIGINAL ID (never its successor's, never a global pool),
+ *                 not revoked, with `transition: equivalent`.
+ *   endorsed      the same, `owner-endorsed`, for `bilingual` only, and only
+ *                 while `BILINGUAL_MIGRATION_AUTOMATIC`.
+ *   confirmation  listed, but its migration is the owner's call
+ *                 (`owner-confirmation`; `owner-endorsed` elsewhere or switched
+ *                 off; `current` while the library says otherwise).
+ *   revoked       listed and revoked: recognised, never migrated.
+ *   edited        not listed: written or changed by hand.
+ *
+ * The digest comes from the description's PRIVATE evidence
+ * (`sectionDigests`): a caller's object carries none.
+ */
+function proveSections(source, sectionDigests, history) {
+  return source.classification.occurrences.map((o, k) => {
+    const digest = Array.isArray(sectionDigests) && sectionDigests.length === source.classification.occurrences.length ? sectionDigests[k] : null;
+    const listed = typeof digest === 'string' && history.byId.has(o.id) ? history.byId.get(o.id).get(digest) ?? null : null;
+    const revision = listed ? { id: o.id, first: listed.first, last: listed.last, transition: listed.transition } : null;
+    // Revocation FIRST, on every path — today's text included (Codex, review of the history).
+    if (listed !== null && history.revoked.has(`${o.id}\t${digest}`)) return { o, kind: 'revoked', revision: { ...revision, transition: 'revoked' } };
+    if (o.bodyMatchesLibrary === true) return { o, kind: 'current', revision: null };
+    if (listed === null) return { o, kind: 'edited', revision: null };
+    if (listed.transition === 'equivalent') return { o, kind: 'equivalent', revision };
+    if (listed.transition === 'owner-endorsed' && o.id === RETIRED_BILINGUAL_ID && o.effectiveId === LANGUAGES_CONVENTION_ID && BILINGUAL_MIGRATION_AUTOMATIC) {
+      return { o, kind: 'endorsed', revision };
+    }
+    return { o, kind: 'confirmation', revision };
+  });
+}
+
+const PROVEN = new Set(['current', 'equivalent', 'endorsed']);
+
+/**
+ * The WITHDRAWN texts a document of OURS holds — the generated canonical text,
+ * or an established canonical file — as `proveSections` reads them (one
+ * implementation): each recognised section's comparable digest, under its own
+ * id, against the revoked list. A migration whose OUTPUT would be a revoked
+ * text is no migration (Codex, second review of the history): an older
+ * `equivalent` text, or a pristine `bilingual`, adopted into today's text of
+ * an id when that text is the one withdrawn. Revisions, ids and tags only.
+ */
+function revokedIn(text, catalogue, snippets, history) {
+  const classification = classifyConventionsDocument(text, catalogue, { snippets });
+  const digests = classification.occurrences.map((o) => (o.uncertain ? null : comparableSectionDigest(o.id, text.slice(o.start, o.end))));
+  return proveSections({ classification }, digests, history).filter((p) => p.kind === 'revoked').map((p) => p.revision);
+}
+
+/** `list` with each revision once, in order. */
+const uniqueRevisions = (list) => {
+  const seen = new Set();
+  return list.filter((r) => { const k = JSON.stringify(r); return !seen.has(k) && seen.add(k); });
+};
+
 function verdict(fields) {
   const reasons = ADOPTION_REASONS.filter((r) => fields.reasons.has(r));
   return deepFreeze({
@@ -495,6 +651,8 @@ function verdict(fields) {
     divergentIds: fields.divergentIds ?? [],
     // Of those, the retired ones and the id each maps to (`{ id, mapsTo }`).
     retiredIds: fields.retiredIds ?? [],
+    // The OLDER library texts recognised in the source (`{id, first, last, transition}`): ids and release tags only.
+    historicalRevisions: fields.historicalRevisions ?? [],
     plan: fields.plan ?? null,
     recordCheck: fields.recordCheck ?? null,
   });
@@ -508,8 +666,11 @@ function verdict(fields) {
  * `membersFromEvidence`, the typed Members are the ones the evidence binds to
  * the source (a recomputation, not a caller's claim).
  */
-function adopt(description, evidence, { catalogue, catalogueVersion, policyVersion, snippets }, givenMembers, { membersFromEvidence = false } = {}) {
+function adopt(description, evidence, { catalogue, catalogueVersion, boundCatalogueVersion, policyVersion, snippets, history }, givenMembers, { membersFromEvidence = false } = {}) {
   const reasons = new Set();
+  // THE CATALOGUE the description was classified with, and no other (Dot,
+  // review of 9bebea3): its headings decided which sections are which.
+  if (evidence.catalogueIdentity !== catalogueIdentity(catalogue)) reasons.add('catalogue-mismatch');
   if (description.complete !== true) reasons.add('incomplete-observation');
   if (description.sources[0].state === OBSERVATION.PRESENT) reasons.add('canonical-present');
 
@@ -560,64 +721,87 @@ function adopt(description, evidence, { catalogue, catalogueVersion, policyVersi
     if (members === null) reasons.add('members-unverified');
   }
 
+  // WHICH TEXT EACH RECOGNISED SECTION IS (`proveSections`): today's library
+  // text, an older one the router shipped (the text history, matched under
+  // the section's ORIGINAL id), or neither. Reported as ids and release tags.
+  const source = mergeable.length === 1 ? mergeable[0] : null;
+  const proofs = source ? proveSections(source, evidence.sources[description.sources.indexOf(source)].sectionDigests, history) : [];
+  let historicalRevisions = uniqueRevisions(proofs.map((p) => p.revision).filter((r) => r !== null));
+  // A WITHDRAWN text is recognised and never migrated: closed, not confirmable.
+  if (proofs.some((p) => p.kind === 'revoked')) reasons.add('revoked-convention-text');
+
+  // The generated text, checked BEFORE anything is asked of the owner (Dot,
+  // review of 9bebea3): a confirmation must never stand in front of a vault
+  // that could not be adopted anyway.
+  const languagesValue = powerless.includes(LANGUAGES_CONVENTION_ID) ? merge.languages.value : null;
+  let text = null;
+  if (reasons.size === 0) {
+    text = generate(powerless, snippets, languagesValue, members);
+    if (text === null || !readsBack(text, catalogue, snippets, powerless, members)) reasons.add('generated-not-recognised');
+  }
+  // The OUTPUT, checked against the revoked list: every section the file
+  // would hold — today's text of each active id, migration targets included.
+  if (reasons.size === 0) {
+    const withdrawn = revokedIn(text, catalogue, snippets, history);
+    if (withdrawn.length > 0) {
+      reasons.add('revoked-convention-text');
+      historicalRevisions = uniqueRevisions([...historicalRevisions, ...withdrawn]);
+    }
+  }
+
   // WHAT ONLY THE OWNER CAN DECIDE (Roland, 2026-12-19), asked only once
   // NOTHING ELSE closes the vault — every reason above (a blocker, an
   // incomplete observation, an occupied canonical path, two sources, another
-  // library, unverified Members, …) wins, and there is nothing to confirm yet
+  // catalogue or library, unverified Members, a revoked text, a generation
+  // that does not read back, …) wins, and there is nothing to confirm yet
   // (round 8: a single convention was asked for beside a blocker).
   //   - ONE library convention only (`LEGACY_FINGERPRINT_MIN_IDS`).
-  //   - A recognised section NOT PROVEN to be the library's text. The rule is
+  //   - A recognised section NOT PROVEN to be library text. The rule is
   //     POSITIVE (round 8): adoption is automatic only when EVERY recognised
-  //     section of the source has `bodyMatchesLibrary === true` — compared as
-  //     `classifyConventionsDocument` compares it: line endings, trailing
-  //     whitespace and the languages value do not count; a BOM is removed by
-  //     the observer before. Anything else waits for the owner: `false` (the
-  //     text was edited by hand: `divergent-convention-text`), and `null` or
-  //     absent — a RETIRED id, which has no library text to compare with
-  //     (`retired-convention-text`, `retiredIds` names its successor), or a
-  //     section nothing compared. Adopting would write the LIBRARY text in
-  //     its place, and an owner's "ask first" would be dropped in silence.
-  //     Ids only, as written, never the text. The library keeps no older
-  //     shipped version of a snippet, so a section copied from one reads as
-  //     edited too; and EVERY vault carrying a retired section waits.
+  //     section is `current`, `equivalent` or `endorsed` (`proveSections`).
+  //     Anything else waits: edited by hand (`divergent-convention-text`), an
+  //     older library text whose migration was not reviewed as equivalent
+  //     (`historical-convention-text`), a retired section not authorised to
+  //     migrate (`retired-convention-text`, `retiredIds` names its
+  //     successor). Adopting would write the CURRENT library text in its
+  //     place, and an owner's "ask first" — or an obligation the old text
+  //     did not carry — would change in silence. Ids only, as written.
   //   - Languages declared MORE THAN ONCE in the source (Dot): the planner
-  //     would union them into one declaration nobody wrote.
+  //     would union them into one declaration nobody wrote. A `bilingual`
+  //     section beside a Languages section is two declarations: never
+  //     automatic, whatever either says.
   let divergentIds = [];
   let retiredIds = [];
   if (reasons.size === 0) {
     const order = (Array.isArray(catalogue) ? catalogue : catalogue.catalogue).map((e) => e.id);
     const byOrder = (a, b) => order.indexOf(a) - order.indexOf(b);
-    const unproven = mergeable[0].classification.occurrences.filter((o) => o.bodyMatchesLibrary !== true);
-    divergentIds = [...new Set(unproven.map((o) => o.id))].sort(byOrder);
-    retiredIds = [...new Set(unproven.filter((o) => o.retired === true).map((o) => o.id))].sort(byOrder)
-      .map((id) => ({ id, mapsTo: unproven.find((o) => o.id === id).effectiveId ?? null }));
+    const unproven = proofs.filter((p) => !PROVEN.has(p.kind));
+    divergentIds = [...new Set(unproven.map((p) => p.o.id))].sort(byOrder);
+    retiredIds = [...new Set(unproven.filter((p) => p.o.retired === true).map((p) => p.o.id))].sort(byOrder)
+      .map((id) => ({ id, mapsTo: unproven.find((p) => p.o.id === id).o.effectiveId ?? null }));
     if (singleConvention) reasons.add('owner-confirmation-required');
-    if (unproven.some((o) => o.retired !== true)) reasons.add('owner-confirmation-required').add('divergent-convention-text');
+    if (unproven.some((p) => p.o.retired !== true && p.kind === 'edited')) reasons.add('owner-confirmation-required').add('divergent-convention-text');
+    if (unproven.some((p) => p.o.retired !== true && p.kind !== 'edited')) reasons.add('owner-confirmation-required').add('historical-convention-text');
     if (retiredIds.length > 0) reasons.add('owner-confirmation-required').add('retired-convention-text');
     if (merge.languages.contributions.length > 1) reasons.add('owner-confirmation-required').add('languages-ambiguous');
   }
 
-  if (reasons.size > 0) return { reasons, blockers: merge.blockers, plan: null, divergentIds, retiredIds };
-
-  const languagesValue = powerless.includes(LANGUAGES_CONVENTION_ID) ? merge.languages.value : null;
-  const text = generate(powerless, snippets, languagesValue, members);
-  if (text === null || !readsBack(text, catalogue, snippets, powerless, members)) {
-    reasons.add('generated-not-recognised');
-    return { reasons, blockers: merge.blockers, plan: null };
-  }
+  if (reasons.size > 0) return { reasons, blockers: merge.blockers, plan: null, divergentIds, retiredIds, historicalRevisions };
 
   const output = outputDigests(text);
-  const source = mergeable[0];
   return {
     reasons,
     blockers: [],
+    historicalRevisions,
     plan: {
       // What is adopted: the configuration, never a file.
       active: powerless,
       declaredNotApproved: merge.enabledIds.filter((id) => POWER_CONVENTION_IDS.includes(id)),
       languages: languagesValue ? { value: [...languagesValue], untrusted: true } : null,
       members: members ? { from, entries: members.entries, untrusted: true, authority: 'none' } : null,
-      // What stays as it is, and is still said.
+      // What stays as it is, and is still said. `divergent` lists the sections
+      // that are not TODAY's text — in an adoptable plan, only older library
+      // texts proven `equivalent` or `endorsed` (`historicalRevisions`).
       diagnostics: {
         divergent: merge.divergentBodies.map((d) => ({ id: d.id, path: d.path, sectionSha256: d.sectionSha256 })),
         unserved: source.classification.unknownSections.map((u) => ({ path: source.path, line: u.line, level: u.level })),
@@ -629,7 +813,8 @@ function adopt(description, evidence, { catalogue, catalogueVersion, policyVersi
       grants: { create: CANONICAL_CONVENTIONS_PATH, exclusiveCreate: true, modifySources: false },
       record: {
         policyVersion,
-        catalogueVersion,
+        // The catalogue version as BOUND: the caller's, plus the text history's identity and the owner's switch.
+        catalogueVersion: boundCatalogueVersion,
         sources: sourceSet(description, evidence),
         adopted: { active: [...powerless], languages: languagesValue ? [...languagesValue] : null, membersCount: members ? members.entries.length : null },
         outputDigests: output,
@@ -701,14 +886,28 @@ function establishedVerdict(description, evidence, history, context, base) {
   const reasons = new Set(['already-established']);
   if (description.complete !== true) reasons.add('incomplete-observation');
   let state = canonicalStanding(description, evidence, history.record, context);
+  // A served file holding a WITHDRAWN text is not served (Codex, second review
+  // of the history) — whatever the record says, and before it is compared:
+  // `established-unverified`, the state that closes the selection, with the
+  // revocation said. The vault stays established; nothing is adopted again.
+  let historicalRevisions = [];
+  const canonical = description.sources[0];
+  if (canonical.state === OBSERVATION.PRESENT && canonical.classification) {
+    historicalRevisions = proveSections(canonical, evidence.sources[0].sectionDigests, context.history)
+      .filter((p) => p.kind === 'revoked').map((p) => p.revision);
+    if (historicalRevisions.length > 0) {
+      reasons.add('revoked-convention-text');
+      if (state === 'established') state = 'established-unverified';
+    }
+  }
   const before = deriveDescription(description, { absentPaths: [CANONICAL_CONVENTIONS_PATH] });
   const beforeEvidence = descriptionEvidence(before);
   const recomputed = adopt(before, beforeEvidence, context, undefined, { membersFromEvidence: true }).plan?.record ?? null;
   const recordCheck = compareRecord(history.record, recomputed, {
-    sources: sourceSet(before, beforeEvidence), catalogueVersion: base.catalogueVersion, policyVersion: base.policyVersion,
+    sources: sourceSet(before, beforeEvidence), catalogueVersion: context.boundCatalogueVersion, policyVersion: base.policyVersion,
   });
   if (state === 'established' && !recordCheck.valid && !recordCheck.invalidatedBy.some((c) => STALENESS.has(c))) state = 'established-unverified';
-  return verdict({ ...base, state, reasons, recordCheck });
+  return verdict({ ...base, state, reasons, recordCheck, historicalRevisions: uniqueRevisions(historicalRevisions) });
 }
 
 /**
@@ -744,6 +943,11 @@ function validContext({ catalogue, catalogueVersion, policyVersion, snippets }) 
  * @param {string} [context.policyVersion] defaults to `ADOPTION_POLICY_VERSION`
  * @param {Record<string, string>} context.snippets the library texts, by id —
  *   the ones the description was made with (checked by digest)
+ *   The library's OLDER texts are not a caller's to give: they are the
+ *   shipped `contracts/conventions-text-history.json`, pinned by
+ *   `TEXT_HISTORY_SHA256` (else `text-history-unverified`). The pin and
+ *   `BILINGUAL_MIGRATION_AUTOMATIC` are bound into the record's catalogue
+ *   version.
  * @param {{from: string, entries: Array<{folder: string, aliases: string[]}>}} [context.members]
  *   the TYPED Members list of the source the description names, when there is
  *   one — re-verified here against the names that source holds, never trusted
@@ -758,6 +962,30 @@ export function evaluateAdoption(description, options = {}) {
 }
 
 const CONTEXT_NAMES = ['catalogue', 'catalogueVersion', 'policyVersion', 'snippets'];
+
+/**
+ * The context, resolved: the caller's copies held to their shape, the
+ * SHIPPED text history (pinned: no caller hands one in), and the catalogue
+ * version BOUND — the caller's, the pinned history and the owner's bilingual
+ * switch: a record made under another history or switch is stale
+ * (`catalogue-version`). `{ok: false, reason}` when any of it does not hold:
+ * `invalid-context` reflects NONE of the caller's values (Dot, review of
+ * 9bebea3); `text-history-unverified` closes every vault, adoptable or
+ * established — nothing is decided from a history that may have been edited.
+ */
+function resolveContext({ values, unreadable }) {
+  const { catalogue, catalogueVersion, snippets } = values;
+  const policyVersion = values.policyVersion === undefined ? ADOPTION_POLICY_VERSION : values.policyVersion;
+  if (CONTEXT_NAMES.some((n) => unreadable.has(n)) || !validContext({ catalogue, catalogueVersion, policyVersion, snippets })) return { ok: false, reason: 'invalid-context', base: {} };
+  const history = shippedTextHistory();
+  if (history === null) return { ok: false, reason: 'text-history-unverified', base: { policyVersion, catalogueVersion } };
+  const boundCatalogueVersion = `${catalogueVersion}|text-history:${TEXT_HISTORY_SHA256}|bilingual-automatic:${BILINGUAL_MIGRATION_AUTOMATIC}`;
+  return {
+    ok: true,
+    base: { policyVersion, catalogueVersion },
+    context: { catalogue, catalogueVersion, boundCatalogueVersion, policyVersion, snippets, history },
+  };
+}
 const OPTION_NAMES = [...CONTEXT_NAMES, 'members', 'history'];
 
 /**
@@ -784,13 +1012,10 @@ function readOptions(options, names) {
 
 /** `evaluateAdoption` on options already read (`readOptions`): every value here is a private plain copy. */
 function evaluateFrom(description, { values, unreadable }) {
-  const { catalogue, catalogueVersion, snippets } = values;
-  const policyVersion = values.policyVersion === undefined ? ADOPTION_POLICY_VERSION : values.policyVersion;
-  const base = { policyVersion, catalogueVersion };
-  const context = { catalogue, catalogueVersion, policyVersion, snippets };
-  if (CONTEXT_NAMES.some((n) => unreadable.has(n)) || !validContext(context)) {
-    return verdict({ ...base, state: 'not-eligible', reasons: new Set(['invalid-context']) });
-  }
+  const resolved = resolveContext({ values, unreadable });
+  if (!resolved.ok) return verdict({ ...resolved.base, state: 'not-eligible', reasons: new Set([resolved.reason]) });
+  const { base, context } = resolved;
+  const { boundCatalogueVersion, policyVersion } = context;
   if (unreadable.has('history')) return verdict({ ...base, state: 'history-malformed', reasons: new Set(['history-malformed']) });
   const h = readHistory(values.history);
   if (!h.ok) return verdict({ ...base, state: 'history-malformed', reasons: new Set(['history-malformed']) });
@@ -801,12 +1026,12 @@ function evaluateFrom(description, { values, unreadable }) {
   // MONOTONIC: an established vault is never adopted again — from anything.
   if (h.established) return establishedVerdict(description, evidence, h, context, base);
 
-  const { reasons, blockers, plan, divergentIds, retiredIds } = adopt(description, evidence, context, givenMembers);
-  if (plan === null) return verdict({ ...base, state: 'not-eligible', reasons, blockers, divergentIds, retiredIds });
+  const { reasons, blockers, plan, divergentIds, retiredIds, historicalRevisions } = adopt(description, evidence, context, givenMembers);
+  if (plan === null) return verdict({ ...base, state: 'not-eligible', reasons, blockers, divergentIds, retiredIds, historicalRevisions });
   const recordCheck = h.record !== undefined
-    ? compareRecord(h.record, plan.record, { sources: plan.record.sources, catalogueVersion, policyVersion })
+    ? compareRecord(h.record, plan.record, { sources: plan.record.sources, catalogueVersion: boundCatalogueVersion, policyVersion })
     : null;
-  return verdict({ ...base, state: 'adoptable', reasons, blockers: [], plan, recordCheck });
+  return verdict({ ...base, state: 'adoptable', reasons, blockers: [], plan, recordCheck, historicalRevisions });
 }
 
 /** Selections `selectConventionsSource` returned, each with the description it was made for. */
@@ -852,11 +1077,12 @@ export function selectConventionsSource(description, history, context = {}) {
   // (Dot): a legacy union served from a context nobody could read would be
   // the one answer the policy gives without its library. `invalid-context`.
   const read = readOptions(context, CONTEXT_NAMES);
-  const { catalogue, catalogueVersion, snippets } = read.values;
-  const policyVersion = read.values.policyVersion === undefined ? ADOPTION_POLICY_VERSION : read.values.policyVersion;
-  if (CONTEXT_NAMES.some((n) => read.unreadable.has(n)) || !validContext({ catalogue, catalogueVersion, policyVersion, snippets })) {
-    return closed([], 'invalid-context');
-  }
+  const resolved = resolveContext(read);
+  if (!resolved.ok) return closed([], resolved.reason);
+  // The catalogue the description was classified with, on BOTH paths (Dot,
+  // review of 9bebea3): a union served under another catalogue's headings
+  // is not the one the description saw.
+  if (evidence.catalogueIdentity !== catalogueIdentity(resolved.context.catalogue)) return closed([], 'catalogue-mismatch');
   const ours = (s) => s.state === OBSERVATION.PRESENT && MERGEABLE.has(s.classification.kind);
   if (h.established) {
     const suppressed = description.sources.slice(1).filter(ours).map((s) => s.path);

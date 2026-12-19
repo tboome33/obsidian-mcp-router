@@ -302,7 +302,7 @@ export const SUBPROCESS_TOOLS = Object.freeze({
   repomix: { groups: ['node', 'network', 'git'], runs: 'repomix --remote (src/markdownify/markitdown.mjs)' },
   // git talks to a remote in plugin-auto-update (fetch/pull), so it gets the
   // network family: a corporate proxy or CA bundle must reach it.
-  git: { groups: ['git', 'network'], runs: 'git (hooks/wiki-autocommit.mjs, scripts/setup-vault.mjs, src/helpers/plugin-auto-update.mjs)' },
+  git: { groups: ['git', 'network'], runs: 'git (hooks/wiki-autocommit.mjs, scripts/setup-vault.mjs, scripts/build-conventions-text-history.mjs, src/helpers/plugin-auto-update.mjs)' },
   // npm: its cache and its chatter knobs, and proxies. NOT the registry, the
   // user/global config files, the script shell or any auth — a workspace
   // `.env` could set those, and `npm install` would then obey a stranger.

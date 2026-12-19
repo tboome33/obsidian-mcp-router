@@ -17,12 +17,48 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 wired: no tool behaves differently. Before it can be wired: local approvals, a reviewed allowlist
 of inert conventions in place of the two-id power list, an authoritative exclusive create, and a
 migration history shared by the machines that reach a vault. Adoption is automatic only when
-every recognised section is proven to be the library's text. A section edited by hand, a retired
-section such as `bilingual` (no library text exists to compare it with, so every vault that still
-carries one waits), or a file that declares Languages twice, needs the owner's confirmation: the
+every recognised section is proven to be library text, today's or an older one cleared to migrate
+(below). A section edited by hand, an older or retired text not cleared to migrate, or a file that
+declares Languages twice, needs the owner's confirmation: the
 verdict lists the ids only (`divergentIds`, and `retiredIds` with each successor). The owner is
 asked only when nothing else closes the vault; a blocker or a closed state is the verdict alone.
 
+- **Older library texts are recognised (owner's decision, 2026-12-19).** A new file,
+  `contracts/conventions-text-history.json`, lists the fingerprint of every convention text the
+  router has shipped, per id, with the first and last release that carried it. It holds
+  fingerprints only, never the texts. `npm run build:conventions-history` regenerates it from the
+  git history of the pinned release tags. It refuses a shallow clone, a missing tag, or a tag that
+  moved; `--check` reports whether the file is stale, and `--enrol` adds new release tags. Its
+  git calls go through the git environment allowlist, the repository's 23rd guarded spawn site
+  (41 in all).
+  - **Recognising a text is not the same as migrating it.** Each older text carries a reviewed
+    transition. Only two are `equivalent` (the current wording adds nothing a session must do).
+    The retired `bilingual` text is `owner-endorsed`: the owner chose to adopt it as languages
+    French + English, which is not the same obligation (switch `BILINGUAL_MIGRATION_AUTOMATIC`, on).
+    Every other older text still waits for the owner, `tribu-routing` included. The verdict lists
+    the recognised older revisions by id and release tags (`historicalRevisions`).
+  - **The history is pinned in code.** `TEXT_HISTORY_SHA256` holds the sha256 of the reviewed
+    file, with CRLF folded to LF. A history that is missing, edited without moving that line, or
+    malformed makes nothing adoptable (`text-history-unverified`), and the selection closes too.
+    Regenerating the history is therefore a two-file change: the generator prints the new value,
+    and `--check` fails while the two disagree. A caller cannot hand in another history.
+  - **A revoked text is closed on every path**, today's text included (Codex's review). The
+    generated file is checked too: a migration into today's text is closed when that text is the
+    one revoked. This covers an older `equivalent` text and a pristine `bilingual` moving to
+    languages. An established canonical file holding a revoked text is not served
+    (`established-unverified`, with `revoked-convention-text`).
+  - **The file written does not change.** It is still generated from today's library alone.
+  - **A history revision invalidates a record.** The record's catalogue version now binds the
+    pinned history digest and the switch, so a record made under another history or switch is
+    stale.
+  - **Two bodies of one id adopt when both are proven.** An older `equivalent` text beside
+    today's text gives the same configuration, and today's text is written once.
+- **Fixed — a confirmation could hide a refusal (Dot's review).** A description is now bound to
+  the catalogue it was classified with. Under another catalogue it is closed
+  (`catalogue-mismatch`), and the selection closes too. The generated file is checked before the
+  owner is asked anything.
+- **Fixed — a refused context was echoed back (Dot's review).** On `invalid-context` the verdict
+  no longer repeats the caller's versions.
 - **Changed in the reader, for callers only.** `describeVaultConventions` now copies its inputs
   once, freezes its result, and treats a digest that contradicts the content it accompanies as a
   malformed observation instead of ignoring it. The REST and disk observers are unaffected
