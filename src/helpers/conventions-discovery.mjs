@@ -87,6 +87,16 @@ export const LEGACY_CONVENTIONS_PATHS = Object.freeze([...CLAUDE_MD_CANDIDATES])
  */
 export const SOURCE_PRECEDENCE = Object.freeze([CANONICAL_CONVENTIONS_PATH, ...LEGACY_CONVENTIONS_PATHS]);
 
+/**
+ * The directories a conventions source sits in — `.` is the vault's root.
+ * Derived from the list above. They are the ONLY keys a description counts
+ * backups under: constants of this file, never a directory name read from a
+ * vault.
+ */
+export const BACKUP_DIRECTORIES = Object.freeze([...new Set(
+  SOURCE_PRECEDENCE.map((p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '.')),
+)]);
+
 const hostEntry = (path, kind, hosts) => Object.freeze({ path, kind, hosts: Object.freeze(hosts) });
 
 /**
@@ -200,8 +210,7 @@ export const HEADER_PROBLEMS = Object.freeze([
 
 /** Every `code` a doubt can carry. A doubt is `{ line, code }` and nothing of the line's text. */
 export const DOUBT_CODES = Object.freeze([
-  'heading-hidden',      // the heading sits where every reading hides it (a code block, a frontmatter)
-  'heading-ambiguous',   // the readings disagree on whether the heading is seen
+  'heading-ambiguous',   // nobody can vouch for whether the heading is seen
   'boundary-ambiguous',  // a line inside the section may be the heading that ends it
   'value-ambiguous',     // a line that may be the section's languages value
   'item-ambiguous',      // a line that may be a member
@@ -246,8 +255,20 @@ function withoutBom(text) {
 
 // --- the header -------------------------------------------------------------
 
-/** A plain scalar: letters, digits, `.`, `-`, `_`, and spaces that are not at an end. */
-const PLAIN = '[A-Za-z0-9._-](?:[A-Za-z0-9._ -]*[A-Za-z0-9._-])?';
+/**
+ * Is this line blank AS MARKDOWN HAS IT: nothing, or spaces and tabs. Never
+ * `trim()`, which also eats U+00A0 and a dozen other characters — a line
+ * holding a no-break space is not blank to a renderer, and treating it as one
+ * ended an HTML block early and showed this code a heading nobody sees.
+ */
+const isBlank = (line) => /^[ \t]*$/.test(line);
+
+/**
+ * A plain scalar: it STARTS with a letter or a digit, then letters, digits,
+ * `.`, `-`, `_`, and spaces that are not at the end. The first character is
+ * what keeps YAML's indicators out: `- item` is a sequence, not a word.
+ */
+const PLAIN = '[A-Za-z0-9](?:[A-Za-z0-9._ -]*[A-Za-z0-9._-])?';
 
 /**
  * THE GRAMMAR OF ONE HEADER LINE — everything else is refused.
@@ -269,27 +290,40 @@ const HEADER_LINE = new RegExp(`^([a-z][a-z0-9_-]*): (?:(${PLAIN})|"(${PLAIN})"|
 
 /**
  * THE CLAIM, READ LOOSELY ON PURPOSE. Whether a block says it is ours is
- * asked with a wide net — the key `type` with our value under any spacing,
- * case, quoting, anchor or flow syntax — and whether it IS ours with the
- * narrow grammar above. The two are different questions: a block that claims
- * and fails the grammar is `invalid-header`, and must never be read as a
- * stranger's frontmatter and then become a `legacy-candidate` because of a
- * heading below it (the fallback an adversarial review reproduced).
+ * asked with a wide net, and whether it IS ours with the narrow grammar
+ * above. The two are different questions: a block that claims and fails the
+ * grammar is `invalid-header`, and must never be read as a stranger's
+ * frontmatter and then become a `legacy-candidate` because of a heading below
+ * it (the fallback two adversarial reviews reproduced).
+ *
+ * THE NET: a key spelled `type` — bare, quoted, in a flow mapping, as a
+ * complex key (`? type`), in any case — whose VALUE REGION holds our type's
+ * name. The value region is the rest of the key's line and every line after
+ * it that does not start a new key: so a value on a continuation line, a
+ * folded (`>`) or literal (`|`) block, an anchor or a tag in front of it, a
+ * flow mapping broken over lines are all inside. It errs toward "claims": a
+ * frontmatter that only looks like a claim is `invalid-header` and waits for
+ * a human, which costs a question; the other error merges somebody's file.
+ *
+ * NOT CAUGHT, said so: a name written with escapes inside double quotes
+ * (`"vault\u002dconventions"`), or produced by a YAML alias or merge key.
  */
-const LOOSE_CLAIM = new RegExp(
-  `(?:^|[\\s{,"'])type["']?\\s*:\\s*(?:[&!]\\S*\\s+)*["']?${CONVENTIONS_FILE_TYPE}(?![A-Za-z0-9_-])`,
-  'i',
-);
-/** `type:` opening a block scalar: the value is on the lines below. */
-const FOLDED_TYPE = /^\s*["']?type["']?\s*:\s*[>|][+-]?\d*\s*$/i;
+const TYPE_KEY = /(?:^|[\s{,[?"'])type["']?[ \t]*:(.*)$/i;
+const COMPLEX_TYPE_KEY = /^\s*\?\s*["']?type["']?\s*$/i;
+/**
+ * A line that starts a new key of the block, at column 0: a word, bare or
+ * quoted, then a colon. Narrow on purpose — a line this does not recognise
+ * stays in the value region above it, which is the side that claims.
+ */
+const NEW_KEY_LINE = /^["']?[A-Za-z0-9_][A-Za-z0-9_ .-]*["']?[ \t]*:(?:\s|$)/;
 
 function blockClaims(lines) {
   for (let i = 0; i < lines.length; i += 1) {
-    if (LOOSE_CLAIM.test(lines[i])) return true;
-    if (FOLDED_TYPE.test(lines[i])) {
-      const next = lines.slice(i + 1).find((l) => l.trim() !== '');
-      if (next !== undefined && next.includes(CONVENTIONS_FILE_TYPE)) return true;
-    }
+    const key = TYPE_KEY.exec(lines[i]);
+    if (!key && !COMPLEX_TYPE_KEY.test(lines[i])) continue;
+    let region = key ? key[1] : '';
+    for (let j = i + 1; j < lines.length && !NEW_KEY_LINE.test(lines[j]); j += 1) region += `\n${lines[j]}`;
+    if (region.toLowerCase().includes(CONVENTIONS_FILE_TYPE)) return true;
   }
   return false;
 }
@@ -326,7 +360,7 @@ function readHeader(text) {
   }
 
   if (close === -1) {
-    const blank = lines.findIndex((l, i) => i >= 1 && l.trim() === '');
+    const blank = lines.findIndex((l, i) => i >= 1 && isBlank(l));
     const run = lines.slice(1, blank === -1 ? lines.length : blank).slice(0, 64);
     return blockClaims(run) ? { present: true, schema: null, problems: [{ code: 'unclosed', line: 1 }] } : none;
   }
@@ -402,19 +436,40 @@ const FENCE_ANYWHERE = /^((?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))*[ \t]*)(`{3,}|~{3,})
 /** A backtick fence's info string may hold no backtick: such a line is inline code. */
 const opensFence = (run, rest) => !(run[0] === '`' && rest.includes('`'));
 
-/** CommonMark's HTML block start conditions 1 to 7, with what ends each. */
+/**
+ * HTML BLOCKS, BY A SUPERSET RULE — not by CommonMark's tag grammar.
+ *
+ * The second version implemented that grammar (seven start conditions, a tag
+ * expression) and a review walked through its gap in one line: `<span
+ * title="a > b">` is a complete tag to CommonMark and was not one to the
+ * expression, so the block it opens showed its headings here. A grammar that
+ * must agree with a renderer character for character is a grammar to lose an
+ * argument with. So: ANY line whose first character, after at most three
+ * spaces, is `<` MAY open a hidden region.
+ *
+ *   `<pre` `<script` `<style` `<textarea`, `<!--`, `<?`, `<![CDATA[`, `<!X`
+ *       hidden to the line holding the matching end marker — or to the end of
+ *       the file when there is none
+ *   anything else
+ *       hidden to the next blank line
+ *
+ * WHAT IS CERTAIN AND WHAT IS NOT. Where the line is one of CommonMark's
+ * start conditions that can interrupt a paragraph, spelled exactly (the five
+ * first, and a block-level tag name), the region is hidden for certain.
+ * Everywhere else — a tag this file does not know, a broken tag, a `<` that
+ * starts a sentence — the line is read BOTH ways, as the start of a region
+ * and as prose, and what follows is in doubt until the region would end.
+ */
 const HTML_BLOCK_TAGS = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
-const HTML_STARTS = [
-  { end: 'raw', start: /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i, skip: 1 },
-  { end: 'comment', start: /^ {0,3}<!--/, skip: 4 },
-  { end: 'instruction', start: /^ {0,3}<\?/, skip: 2 },
-  { end: 'cdata', start: /^ {0,3}<!\[CDATA\[/, skip: 9 },
-  { end: 'declaration', start: /^ {0,3}<![A-Za-z]/, skip: 2 },
-  { end: 'blank', start: new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_TAGS})(?:[\\s>]|/>|$)`, 'i'), skip: 0 },
-  // Condition 7 — a complete tag alone on its line — cannot interrupt a
-  // paragraph, so the same line may be inline HTML: both are followed.
-  { end: 'blank', start: /^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)[ \t]*$/, skip: 0, maybeInline: true },
+/** Tested on the line from its `<`. `open` is the superset, `exact` the spelling that is certain. */
+const HTML_TO_MARKER = [
+  { end: 'raw', open: /^<(?:pre|script|style|textarea)/i, exact: /^<(?:pre|script|style|textarea)(?:[ \t>]|$)/i, skip: 1 },
+  { end: 'comment', open: /^<!--/, exact: /^<!--/, skip: 4 },
+  { end: 'instruction', open: /^<\?/, exact: /^<\?/, skip: 2 },
+  { end: 'cdata', open: /^<!\[CDATA\[/, exact: /^<!\[CDATA\[/, skip: 9 },
+  { end: 'declaration', open: /^<![A-Za-z]/, exact: /^<![A-Za-z]/, skip: 2 },
 ];
+const HTML_BLOCK_TAG_EXACT = new RegExp(`^</?(?:${HTML_BLOCK_TAGS})(?:[ \\t>]|/>|$)`, 'i');
 const HTML_ENDS = {
   raw: (s) => /<\/(?:pre|script|style|textarea)>/i.test(s),
   comment: (s) => s.includes('-->'),
@@ -423,103 +478,153 @@ const HTML_ENDS = {
   declaration: (s) => s.includes('>'),
 };
 
-const CLOSED = Object.freeze({ t: 'closed' });
-const OBSIDIAN_COMMENT = Object.freeze({ t: 'obsidian' });
-const OBSIDIAN_MATH = Object.freeze({ t: 'math' });
-const INLINE_HTML_COMMENT = Object.freeze({ t: 'html', end: 'comment', col: 0, container: false });
-
-const stateKey = (s) => [s.t, s.ch ?? '', s.len ?? '', s.end ?? '', s.col ?? '', s.container ?? ''].join('|');
+/**
+ * THE STATES A READER CAN BE IN. Each carries `cont`: MAY A CONTAINER BE OPEN
+ * — a list item or a block quote. It is what decides whether an indented
+ * fence is "a fence at the top level" (one reading, certain) or "perhaps a
+ * fence inside a list item, which the item's end closes" (two readings).
+ */
+const closed = (cont) => ({ t: 'closed', cont });
+const stateKey = (s) => [s.t, s.cont, s.ch ?? '', s.len ?? '', s.end ?? '', s.col ?? '', s.container ?? ''].join('|');
 const countObsidianMarks = (line) => line.split('%%').length - 1;
 const countMathMarks = (line) => line.split('$$').length - 1;
 
+/** A line that opens a container: a block quote mark or a list marker, at any depth. */
+const CONTAINER_MARK = /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/;
+const ATX_AT_COLUMN_0 = /^#{1,6}(?:[ \t]|$)/;
+
+/**
+ * May a container be open AFTER this line, for a reader in no block?
+ *
+ * It errs toward yes. It answers no in the two cases CommonMark leaves no
+ * room in: a heading at column 0 (never a lazy continuation: it ends every
+ * list and quote), and a line at column 0 that follows a blank line and opens
+ * no container itself (after a blank line there is no paragraph left to
+ * continue lazily).
+ */
+function containerAfter(cont, line, previousBlank) {
+  if (CONTAINER_MARK.test(line)) return true;
+  if (isBlank(line)) return cont;
+  if (ATX_AT_COLUMN_0.test(line)) return false;
+  if (previousBlank && !/^[ \t]/.test(line)) return false;
+  return cont;
+}
+
 /** What a line with no block opener on it does to a reader that is in no block. */
-function proseFromClosed(line) {
+function proseFromClosed(line, cont) {
   const marks = countObsidianMarks(line);
   // A line holding `%%` is hidden as a whole — the rule the `languages` value
-  // reader already applies. An indented line is code, or a continuation: in
-  // neither case a heading, a value or a member at column 0.
+  // reader already applies. An indented line is code, or the continuation of
+  // a paragraph: in neither case a heading, a value or a member at column 0.
+  // Neither is CERTAIN (a renderer that is not Obsidian shows `%%`).
   const hidden = marks > 0 || /^(?: {4,}| {0,3}\t)/.test(line);
-  let next = [CLOSED];
+  const obsidian = { t: 'obsidian', cont };
+  let next = [closed(cont)];
   if (marks % 2 === 1) {
     // Inside inline code or after a backslash the marker opens nothing.
-    next = /[`\\]/.test(line) ? [OBSIDIAN_COMMENT, CLOSED] : [OBSIDIAN_COMMENT];
+    next = /[`\\]/.test(line) ? [obsidian, closed(cont)] : [obsidian];
   }
   // An HTML comment opened in the middle of a line and not closed on it: a
   // comment if the paragraph runs on, plain text if it does not.
   const opener = line.lastIndexOf('<!--');
-  if (opener !== -1 && line.indexOf('-->', opener + 4) === -1) next = [...next, INLINE_HTML_COMMENT];
+  if (opener !== -1 && line.indexOf('-->', opener + 4) === -1) {
+    next = [...next, { t: 'html', end: 'comment', col: 0, container: false, cont }];
+  }
   // `$$` opens a block of mathematics in Obsidian, whose lines are not
   // Markdown — and is also what two dollar signs in a sentence look like.
   // Never certain, so always both.
-  if (countMathMarks(line) % 2 === 1) next = [...next, OBSIDIAN_MATH];
-  return next.map((state) => ({ next: state, hidden }));
+  if (countMathMarks(line) % 2 === 1) next = [...next, { t: 'math', cont }];
+  return next.map((state) => ({ next: state, hidden, certain: false }));
 }
 
 /** Every reading of `line` by a reader that is in no block. */
-function fromClosed(line) {
-  if (line.trim() === '') return [{ next: CLOSED, hidden: false }];
+function fromClosed(line, was, previousBlank) {
+  if (isBlank(line)) return [{ next: closed(was), hidden: false, certain: false }];
+  const cont = containerAfter(was, line, previousBlank);
 
   const top = FENCE_TOP.exec(line);
   if (top && opensFence(top[2], top[3])) {
-    const fence = { t: 'fence', ch: top[2][0], len: top[2].length, col: top[1].length, container: false };
-    const out = [{ next: fence, hidden: true }];
-    // An indented opener may sit in a list item: then the item's end closes
-    // the fence, whatever the document does about a closing marker.
-    if (fence.col > 0) out.push({ next: { ...fence, container: true }, hidden: true });
+    const col = top[1].length;
+    // At column 0 a fence is a fence, and it ends any list before it. Indented,
+    // it is one for certain only when no list item or quote can be open: else
+    // it may sit in an item, whose end closes it whatever the document does
+    // about a closing marker.
+    const fence = { t: 'fence', ch: top[2][0], len: top[2].length, col, container: false, cont: col === 0 ? false : was };
+    const out = [{ next: fence, hidden: true, certain: true }];
+    if (col > 0 && was) out.push({ next: { ...fence, container: true }, hidden: true, certain: true });
     return out;
   }
   const deep = top ? null : FENCE_ANYWHERE.exec(line);
-  if (deep && deep[1] !== '' && opensFence(deep[2], deep[3])) {
+  if (deep && deep[1] !== '' && opensFence(deep[2], deep[3]) && cont) {
     // Deeper than three spaces, or behind `>` or a list marker: a fence only
-    // if a container is open there. Both are followed.
-    const fence = { t: 'fence', ch: deep[2][0], len: deep[2].length, col: Math.max(1, indentWidth(deep[1].replace(/[^ \t]/g, ' '))), container: true };
-    return [...proseFromClosed(line), { next: fence, hidden: true }];
+    // if a container is open there. Both are followed. (With no container
+    // possible, four spaces of indentation are indented code: prose below.)
+    const fence = { t: 'fence', ch: deep[2][0], len: deep[2].length, col: Math.max(1, indentWidth(deep[1].replace(/[^ \t]/g, ' '))), container: true, cont };
+    return [...proseFromClosed(line, cont), { next: fence, hidden: true, certain: true }];
   }
 
-  for (const html of HTML_STARTS) {
-    const m = html.start.exec(line);
-    if (!m) continue;
-    const col = /^ */.exec(line)[0].length;
-    let out;
-    if (html.end !== 'blank' && HTML_ENDS[html.end](line.slice(col + html.skip))) {
-      out = [{ next: CLOSED, hidden: true }];
-    } else {
-      const block = { t: 'html', end: html.end, col, container: false };
-      out = [{ next: block, hidden: true }];
-      if (col > 0) out.push({ next: { ...block, container: true }, hidden: true });
+  const html = /^( {0,3})</.exec(line);
+  if (html) {
+    const col = html[1].length;
+    const rest = line.slice(col);
+    const out = [];
+    let certain = false;
+    const region = (end, sure) => {
+      const block = { t: 'html', end, col, container: false, cont };
+      out.push({ next: block, hidden: true, certain: sure });
+      if (col > 0 && was) out.push({ next: { ...block, container: true }, hidden: true, certain: sure });
+    };
+    const marker = HTML_TO_MARKER.find((m) => m.open.test(rest));
+    if (marker) {
+      certain = marker.exact.test(rest);
+      if (HTML_ENDS[marker.end](rest.slice(marker.skip))) out.push({ next: closed(cont), hidden: true, certain });
+      else region(marker.end, certain);
+    }
+    if (!certain) {
+      const sure = !marker && HTML_BLOCK_TAG_EXACT.test(rest);
+      region('blank', sure);
+      certain = sure;
     }
     // Whether Obsidian opens a `%%` comment on a line that also opens an HTML
     // block is not something to bet on: that reading is kept beside the other.
-    if (countObsidianMarks(line) % 2 === 1) out.push({ next: OBSIDIAN_COMMENT, hidden: true });
-    return html.maybeInline ? [...out, ...proseFromClosed(line)] : out;
+    if (countObsidianMarks(line) % 2 === 1) out.push({ next: { t: 'obsidian', cont }, hidden: true, certain: false });
+    return certain ? out : [...out, ...proseFromClosed(line, cont)];
   }
 
-  return proseFromClosed(line);
+  return proseFromClosed(line, cont);
 }
 
-/** Every reading of `line` by a reader in `state`: where it goes, and whether the line is hidden from it. */
-function readings(state, line) {
-  if (state.t === 'closed') return fromClosed(line);
+/** Every reading of `line` by a reader in `state`: where it goes, whether the line is hidden from it, and for certain or not. */
+function readings(state, line, previousBlank) {
+  if (state.t === 'closed') return fromClosed(line, state.cont, previousBlank);
   if (state.t === 'obsidian') {
-    if (countObsidianMarks(line) % 2 === 0) return [{ next: OBSIDIAN_COMMENT, hidden: true }];
-    return (/[`\\]/.test(line) ? [CLOSED, OBSIDIAN_COMMENT] : [CLOSED]).map((next) => ({ next, hidden: true }));
+    if (countObsidianMarks(line) % 2 === 0) return [{ next: state, hidden: true, certain: false }];
+    return (/[`\\]/.test(line) ? [closed(state.cont), state] : [closed(state.cont)]).map((next) => ({ next, hidden: true, certain: false }));
   }
   if (state.t === 'math') {
-    return [{ next: countMathMarks(line) % 2 === 1 ? CLOSED : OBSIDIAN_MATH, hidden: true }];
+    return [{ next: countMathMarks(line) % 2 === 1 ? closed(state.cont) : state, hidden: true, certain: false }];
   }
-  const blank = line.trim() === '';
+  const blank = isBlank(line);
   // A block opened inside a container ends with it: a line that is not blank
   // and sits left of the opener is outside, and is read as such.
-  if (state.container && !blank && indentWidth(line) < state.col) return fromClosed(line);
+  if (state.container && !blank && indentWidth(line) < state.col) return fromClosed(line, state.cont, previousBlank);
   if (state.t === 'fence') {
     const m = (state.container ? FENCE_ANYWHERE : FENCE_TOP).exec(line);
     const run = m ? m[2] : '';
-    const closes = m !== null && run[0] === state.ch && run.length >= state.len && /^[ \t]*$/.test(m[3]);
-    return [{ next: closes ? CLOSED : state, hidden: true }];
+    const closes = m !== null && run[0] === state.ch && run.length >= state.len && isBlank(m[3]);
+    return [{ next: closes ? closed(state.cont) : state, hidden: true, certain: true }];
   }
   const ended = state.end === 'blank' ? blank : HTML_ENDS[state.end](line);
-  return [{ next: ended ? CLOSED : state, hidden: true }];
+  return [{ next: ended ? closed(state.cont) : state, hidden: true, certain: true }];
 }
+
+/**
+ * A state the end of the file may find a reader in without anything being
+ * left open: no block, or an HTML block of the kind a blank line ends — the
+ * end of the file ends it just as well. A fence, a `<pre>`, a comment still
+ * open there were never closed.
+ */
+const endsWithTheFile = (s) => s.t === 'closed' || (s.t === 'html' && s.end === 'blank');
 
 /** More simultaneous readings than this and the pass stops arguing: the rest is doubtful. */
 const MAX_READINGS = 48;
@@ -546,33 +651,37 @@ const MAX_READINGS = 48;
  *
  * So the pass follows EVERY reading at once. At a line that can be read two
  * ways — an indented fence that a list item's end may have closed, a marker
- * behind `>` or a bullet, a lone tag that may be inline, `%%` beside a
- * backtick, a comment opened mid-line — both are kept. A line is:
+ * behind `>` or a bullet, a `<` that may open an HTML block, `%%` beside a
+ * backtick, a comment opened mid-line — both are kept.
  *
- *   visible    no reading hides it, AND the repository's own heading scanner
- *              (`classifyLines`) reads it as prose
- *   hidden     every reading hides it, and so does that scanner: a fence at
- *              column 0, a closed frontmatter, an HTML comment at column 0
+ * ---------------------------------------------------------------------------
+ * THE THREE ANSWERS, AND WHAT EACH IS WORTH (the governing rule)
+ * ---------------------------------------------------------------------------
+ *   visible    no reading hides the line, AND the repository's own heading
+ *              scanner (`classifyLines`) reads it as prose
+ *   hidden     EVERY reading hides it, each for certain: a fence at column 0;
+ *              an indented fence closed at the top level; a fence in a list
+ *              item, while it lasts; an HTML block spelled as CommonMark has
+ *              it; a closed frontmatter
  *   ambiguous  anything else
  *
- * The scanner has a vote because other tools of this repository cut sections
- * with it: a line it would cut at, and CommonMark would not, is a boundary
- * nobody can vouch for.
+ * CERTAINLY HIDDEN TEXT HAS NO EFFECT: it enables nothing, supplies no value,
+ * ends no section — and blocks nothing. An example in a code block is an
+ * example. GENUINELY AMBIGUOUS TEXT BLOCKS, where it touches a rule. (The
+ * previous version blocked on both, and a document that merely QUOTES a
+ * convention heading in a fenced example could not be merged at all.)
  *
- * WHAT IS HIDDEN: fenced code (backtick and tilde; at column 0, indented, in a
- * list item or a block quote), indented code, HTML blocks (CommonMark's seven
- * start conditions — `<pre>` `<script>` `<style>` `<textarea>` to their closing
- * tag, comments, processing instructions, declarations, CDATA, block tags and
- * lone tags to a blank line), Obsidian `%%` comments (block and inline), an
- * Obsidian `$$` block of mathematics (always as a doubt: two dollar signs are
- * also just two dollar signs), a closed frontmatter. An opening `---` that never closes hides nothing for
- * certain and makes EVERY line ambiguous.
+ * The scanner keeps a veto on "visible" because other tools of this
+ * repository cut sections with it: a line it would not read as prose, and
+ * this pass would, is a line nobody can vouch for.
  *
- * It errs toward doubt, deliberately. After an indented fence whose body
- * returns to column 0, it cannot tell "a fence at the top level" from "a
- * fence a list item closed", and what follows stays ambiguous to the end.
- * The cost is a merge that waits for a human; the other error is a rule
- * nobody wrote.
+ * NEVER CERTAIN, whatever the readings say: an Obsidian `%%` comment and a
+ * `$$` block (another renderer shows them), indented code (it may be the
+ * continuation of a paragraph), anything the superset HTML rule catches
+ * beyond CommonMark's exact spellings, and ANY construct still open at the
+ * end of the file — a fence nobody closed hides the rest of the document for
+ * a renderer, and is far more often a typing mistake than an intention. An
+ * opening `---` that never closes makes EVERY line ambiguous.
  *
  * @param {string} content the document (a leading BOM is ignored)
  * @returns {Array<{line: number, start: number, end: number, status: 'visible'|'hidden'|'ambiguous'}>}
@@ -600,28 +709,37 @@ function visibilityOf(text) {
     first = close + 1;
   }
 
-  let states = new Map([[stateKey(CLOSED), CLOSED]]);
+  const start = closed(false);
+  let states = new Map([[stateKey(start), start]]);
+  // The last line after which every reading was in no block: what is hidden
+  // after it, by a construct that never closes, is not hidden for certain.
+  let settled = first - 1;
   for (let i = first; i < lines.length; i += 1) {
     const l = lines[i];
     if (states.size > MAX_READINGS) {
       l.status = 'ambiguous';
       continue;
     }
+    const previousBlank = i === first || isBlank(lines[i - 1].text);
     const next = new Map();
     let hiddenBy = 0;
+    let certain = true;
     let total = 0;
     for (const state of states.values()) {
-      for (const reading of readings(state, l.text)) {
+      for (const reading of readings(state, l.text, previousBlank)) {
         total += 1;
         if (reading.hidden) hiddenBy += 1;
+        if (!reading.certain) certain = false;
         next.set(stateKey(reading.next), reading.next);
       }
     }
-    const prose = shared.get(l.line) === 'prose';
-    if (hiddenBy === 0 && prose) l.status = 'visible';
-    else if (hiddenBy === total && !prose) l.status = 'hidden';
-    else l.status = 'ambiguous';
+    if (hiddenBy === 0) l.status = shared.get(l.line) === 'prose' ? 'visible' : 'ambiguous';
+    else l.status = hiddenBy === total && certain ? 'hidden' : 'ambiguous';
     states = next;
+    if ([...states.values()].every(endsWithTheFile)) settled = i;
+  }
+  for (let i = settled + 1; i < lines.length; i += 1) {
+    if (lines[i].status === 'hidden') lines[i].status = 'ambiguous';
   }
   return lines;
 }
@@ -639,7 +757,7 @@ const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 function mayEndSection(l, previous) {
   const atx = atxOf(l.text);
   if (atx && atx.level <= 2) return true;
-  return SETEXT_UNDERLINE.test(l.text) && previous !== undefined && previous.text.trim() !== '';
+  return SETEXT_UNDERLINE.test(l.text) && previous !== undefined && !isBlank(previous.text);
 }
 
 /** Is this line, alone under a languages heading, read as that section's value line? */
@@ -680,13 +798,14 @@ const TOP_LEVEL_ITEM = /^[-*][ \t]/;
  *
  *   - a catalogue heading on a VISIBLE line is an occurrence, and its section
  *     runs to the next VISIBLE heading of its level or higher;
- *   - a catalogue heading on a line that is hidden or ambiguous is an
- *     occurrence too — REPORTED, `uncertain`, enabling nothing, making no
- *     candidate, and blocking the merge;
+ *   - a catalogue heading on an AMBIGUOUS line is an occurrence too —
+ *     REPORTED, `uncertain`, enabling nothing, making no candidate, and
+ *     blocking the merge;
  *   - an ambiguous line inside a section that may be the heading ending it
  *     (or, in the languages section, its value) makes THAT section uncertain;
- *   - a line hidden for every reading — the body of a fence at column 0, as
- *     the library's own examples are — supplies nothing and casts no doubt.
+ *   - a line that is CERTAINLY hidden — a catalogue heading quoted in a
+ *     fenced example included — has no effect at all: it is not an
+ *     occurrence, supplies nothing, ends nothing and casts no doubt.
  *
  * The same holds for the typed Members section and its items.
  *
@@ -710,7 +829,9 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     .map((l) => (l.status === 'visible' ? text.slice(l.start, l.end) : text.slice(l.start, l.end).replace(/[^\r\n]/g, ' ')))
     .join('');
   const visibleHeadings = scanHeadings(masked);
-  const unseen = lines.filter((l) => l.status !== 'visible');
+  // CERTAINLY HIDDEN LINES ARE NOT LOOKED AT AGAIN: they have no effect. Only
+  // the lines nobody can vouch for are asked what they might be.
+  const doubtful = lines.filter((l) => l.status === 'ambiguous');
   /** Where the level-2 section starting at `start` ends: the next visible heading that can end it. */
   const sectionEnd = (start) => visibleHeadings.find((h) => h.start > start && h.level <= 2)?.start ?? text.length;
   /** The ambiguous lines strictly inside a section. */
@@ -732,7 +853,7 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
     if (entry) found.push({ entry, line: h.line, start: h.start, end: sectionEnd(h.start), status: 'visible' });
   }
-  for (const l of unseen) {
+  for (const l of doubtful) {
     const h = atxOf(l.text);
     const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
     if (entry) found.push({ entry, line: l.line, start: l.start, end: l.end, status: l.status });
@@ -755,7 +876,7 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     let bodyMatchesLibrary = null;
     let sectionSha256 = null;
     if (f.status !== 'visible') {
-      doubts.push({ line: f.line, code: f.status === 'hidden' ? 'heading-hidden' : 'heading-ambiguous' });
+      doubts.push({ line: f.line, code: 'heading-ambiguous' });
     } else {
       const isLanguages = !retired && entry.id === LANGUAGES_CONVENTION_ID;
       for (const l of ambiguousInside(f.start, f.end)) {
@@ -824,8 +945,8 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
         line: o.line,
         // The value as PARSED — ISO 639-1 codes from a closed list — or null.
         // What the file actually wrote there is not returned.
-        value: problem === null && Array.isArray(read.languages) ? [...read.languages] : null,
-        problem,
+        value: (problem ?? null) === null && Array.isArray(read.languages) ? [...read.languages] : null,
+        problem: problem ?? null,
       });
     }
   }
@@ -841,16 +962,17 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     if (isMembersHeading(h)) {
       memberSections.push({ line: h.line, start: h.start, end: sectionEnd(h.start) });
     } else {
-      unknownSections.push({ line: h.line, level: h.level, headingSha256: sha256(normaliseHeadingText(h.text)) });
+      // A line and a level. NOT a digest of the heading: a heading is often a
+      // first name, and the sha256 of a first name is a first name to anybody
+      // holding a list of them.
+      unknownSections.push({ line: h.line, level: h.level });
     }
   }
   // A Members heading nobody can vouch for is not a section — and is not
   // nothing either: a merge must not pick its members somewhere else while
   // this one may be the real list.
-  for (const l of unseen) {
-    if (isMembersHeading(atxOf(l.text))) {
-      memberDoubts.push({ line: l.line, code: l.status === 'hidden' ? 'heading-hidden' : 'heading-ambiguous' });
-    }
+  for (const l of doubtful) {
+    if (isMembersHeading(atxOf(l.text))) memberDoubts.push({ line: l.line, code: 'heading-ambiguous' });
   }
   for (const s of memberSections) {
     for (const l of ambiguousInside(s.start, s.end)) {
@@ -949,46 +1071,79 @@ function canonicalJson(value) {
 }
 
 /**
- * ONE observation per key, whatever the list holds.
+ * A path as two spellings of one directory entry compare: one separator, one
+ * Unicode form, ONE CASE. Always folded: the vaults this serves sit on
+ * Windows volumes and SMB shares, where `CLAUDE.md` and `claude.md` are one
+ * file. On a store that does tell them apart, folding can only turn two
+ * agreeing observations of two files into a conflict — which costs a second
+ * look, and never a wrong answer.
+ */
+const foldPath = (p) => p.replace(/\\/g, '/').normalize('NFC').toLowerCase();
+
+/**
+ * ONE verdict per directory entry, from EVERYTHING that was observed of it.
  *
  * The first version kept the FIRST observation of a path and dropped the
  * rest: four ABSENT then one UNKNOWN for the canonical path described a
  * complete vault, and the same five in the other order an incomplete one.
- * Two observations of one path are now compared on what they say — state,
- * content, digest:
+ * The second compared the observations of one path — inside one list, and by
+ * exact spelling. A review then handed in every source path ABSENT and, on
+ * the other list, `CLAUDE.md` PRESENT: the source list won, in silence, and
+ * the vault was complete, empty and mergeable.
  *
- *   identical    they are one observation
- *   different    NEITHER is believed: the path is UNKNOWN. Not the worse of
- *                the two, not the first — a caller that reports a file both
- *                present and absent has not observed it.
+ * So the two lists are reconciled TOGETHER, by folded path:
  *
- * The outcome does not depend on the order.
+ *   agreement     every observation of the entry gives the same state, and
+ *                 the source observations (those that carry a content) the
+ *                 same content and digest: they are one observation
+ *   anything else NOBODY is believed: the entry is UNKNOWN. Not the worse
+ *                 answer, not the first, not the list that looked harder — a
+ *                 caller that reports a file both present and absent has not
+ *                 observed it.
+ *
+ * A directory entry (`.clinerules` as a directory of rules) is another
+ * question than the file of the same name, and has its own key.
+ *
+ * The outcome does not depend on the order, nor on which list said what.
+ *
+ * @returns {Map<string, {conflict: boolean, state: string|null, source: object|null}>}
+ *   by key (`file` or `directory`, a tab, the folded path). `source` is the
+ *   observation of the source list, when there is one and nothing conflicts.
  */
-function settleObservations(observations, keyOf) {
-  const settled = new Map();
-  for (const o of Array.isArray(observations) ? observations : []) {
-    if (!o || typeof o.path !== 'string') continue;
-    const key = keyOf(o);
-    let fingerprint;
+function reconcileObservations(observations, hostObservations) {
+  const entries = new Map();
+  const add = (o, channel) => {
+    if (!o || typeof o.path !== 'string') return;
+    const key = `${channel === 'host' && o.kind === 'directory' ? 'directory' : 'file'}\t${foldPath(o.path)}`;
+    let entry = entries.get(key);
+    if (!entry) {
+      entry = { states: new Set(), fingerprints: new Set(), unreadable: false, source: null };
+      entries.set(key, entry);
+    }
+    entry.states.add(OBSERVATION_STATES.has(o.state) ? o.state : OBSERVATION.UNKNOWN);
+    if (channel !== 'source') return;
     try {
-      fingerprint = JSON.stringify(canonicalJson({
+      entry.fingerprints.add(JSON.stringify(canonicalJson({
         state: o.state ?? null,
         content: typeof o.content === 'string' ? o.content : null,
         digest: o.digest ?? null,
-      }));
+      })));
     } catch {
-      fingerprint = null;
+      entry.unreadable = true;
     }
-    const known = settled.get(key);
-    if (known === undefined) {
-      settled.set(key, { observation: o, fingerprint, conflict: fingerprint === null });
-    } else if (fingerprint === null || known.fingerprint !== fingerprint) {
-      known.conflict = true;
-    }
-  }
+    entry.source ??= o;
+  };
+  for (const o of Array.isArray(observations) ? observations : []) add(o, 'source');
+  for (const o of Array.isArray(hostObservations) ? hostObservations : []) add(o, 'host');
+
   const out = new Map();
-  for (const [key, entry] of settled) {
-    out.set(key, entry.conflict ? { path: entry.observation.path, state: OBSERVATION.UNKNOWN } : entry.observation);
+  for (const [key, entry] of entries) {
+    const conflict = entry.unreadable || entry.states.size > 1 || entry.fingerprints.size > 1;
+    out.set(key, {
+      conflict,
+      state: conflict ? OBSERVATION.UNKNOWN : [...entry.states][0],
+      source: conflict ? null : entry.source,
+    });
   }
   return out;
 }
@@ -1003,15 +1158,19 @@ const MERGEABLE_KINDS = new Set(['managed', 'legacy-candidate']);
  * @param {Array<{path: string, state: string, content?: string, digest?: object, error?: object}>} input.observations
  *   one per path of `SOURCE_PRECEDENCE`. A path with no observation is
  *   UNKNOWN — "nobody looked" — and never ABSENT. A path observed twice with
- *   two answers is UNKNOWN as well (see `settleObservations`).
+ *   two answers is UNKNOWN as well — whichever list each answer came on, and
+ *   whatever the case of its spelling (see `reconcileObservations`).
  * @param {Array<{path: string, kind?: 'file'|'directory', state: string}>} [input.hostObservations]
  *   what was observed of `HOST_INSTRUCTION_PATHS`. `kind` tells the two
- *   `.clinerules` entries apart; without it an observation is a file's.
- * @param {Array<{path: string, digest?: object}>} [input.backups] backup files
- *   seen beside the sources. Listed, never read as a source: a backup is the
- *   history of a file, and reading one as the vault's rules is the 2026-09-26
- *   misdiagnosis. Anything whose name is not a backup's is dropped from the
- *   list rather than trusted.
+ *   `.clinerules` entries apart; without it an observation is a file's. An
+ *   observation here that contradicts one of `observations` makes that
+ *   SOURCE unknown, and the vault incomplete.
+ * @param {Array<{path: string}>} [input.backups] backup files seen beside the
+ *   sources. COUNTED, never read as a source: a backup is the history of a
+ *   file, and reading one as the vault's rules is the 2026-09-26
+ *   misdiagnosis. The description gives a count per directory of
+ *   `BACKUP_DIRECTORIES` and nothing else; a file whose name is not a
+ *   backup's, or that sits in any other directory, is not counted.
  * @param {Array|{catalogue: Array}} input.catalogue
  * @param {Record<string, string>} [input.snippets]
  * @param {Array<{name: string, text: string}>} [input.scaffolds]
@@ -1040,10 +1199,14 @@ const MERGEABLE_KINDS = new Set(['managed', 'legacy-candidate']);
 export function describeVaultConventions({
   observations, hostObservations, backups, catalogue, snippets, scaffolds,
 } = {}) {
-  const byPath = settleObservations(observations, (o) => o.path);
+  const hostSupplied = Array.isArray(hostObservations);
+  const reconciled = reconcileObservations(observations, hostSupplied ? hostObservations : []);
 
   const sources = SOURCE_PRECEDENCE.map((path) => {
-    const observation = byPath.get(path);
+    const entry = reconciled.get(`file\t${foldPath(path)}`);
+    // Contradicted evidence is no evidence; and an entry only the host list
+    // observed was probed, not read: as a SOURCE nobody looked at it.
+    const observation = entry?.source ?? undefined;
     const state = stateOf(observation);
     return {
       path,
@@ -1081,18 +1244,16 @@ export function describeVaultConventions({
   else status = 'none';
 
   // --- what agent hosts load by themselves ----------------------------------
-  const hostSupplied = Array.isArray(hostObservations);
-  const hostByKey = settleObservations(hostSupplied ? hostObservations : [], (o) => `${o.kind === 'directory' ? 'directory' : 'file'}\t${o.path}`);
   const sourceByPath = new Map(sources.map((s) => [s.path, s]));
   const ROUTER_KINDS = new Set(['managed', 'legacy-candidate', 'scaffold']);
   const hostInstructionFiles = HOST_INSTRUCTION_PATHS.map((entry) => {
-    const observed = hostByKey.get(`${entry.kind}\t${entry.path}`);
+    const observed = reconciled.get(`${entry.kind}\t${foldPath(entry.path)}`);
     const source = entry.kind === 'file' ? sourceByPath.get(entry.path) : undefined;
-    let state = OBSERVATION.UNKNOWN;
-    if (observed && OBSERVATION_STATES.has(observed.state)) state = observed.state;
-    // A host file that is also a source path was observed as a source: that
-    // observation is the better one (it was read, not merely probed).
-    if (source && source.state !== OBSERVATION.UNKNOWN) state = source.state;
+    let state = observed ? observed.state : OBSERVATION.UNKNOWN;
+    // A host file that is also a source path was observed as a source: where
+    // the two lists agree, the source's state is the one that was checked
+    // against a content (a PRESENT without text is MALFORMED there).
+    if (source && observed && !observed.conflict && source.state !== OBSERVATION.UNKNOWN) state = source.state;
     return {
       path: entry.path,
       kind: entry.kind,
@@ -1114,13 +1275,36 @@ export function describeVaultConventions({
     note = `${hiddenUnknown.length}/${hostInstructionFiles.filter((h) => h.path.startsWith('.')).length} hidden host-instruction paths were not observed, so whether this vault holds them is unknown, not "none".`;
   }
 
-  // The library texts the occurrences were compared with, by digest. Keyed by
-  // catalogue id only: a key the catalogue does not know is nobody's snippet.
+  // The library texts, by digest — of the EXACT text handed in, the one a
+  // writer will put in a file. Not of the text as two copies are compared for
+  // drift (`comparable`): that drops trailing spaces, and two trailing spaces
+  // are a line break in Markdown. Two libraries that render differently must
+  // not share an identity. Keyed by catalogue id only: a key the catalogue
+  // does not know is nobody's snippet.
   const snippetDigests = {};
   if (snippets && typeof snippets === 'object') {
     for (const entry of catalogueEntries(catalogue)) {
-      if (entry.retired !== true && typeof snippets[entry.id] === 'string') snippetDigests[entry.id] = sha256(comparable(snippets[entry.id]));
+      if (entry.retired !== true && typeof snippets[entry.id] === 'string') snippetDigests[entry.id] = sha256(snippets[entry.id]);
     }
+  }
+
+  // Backups: HOW MANY, beside which source. Not their paths — a backup's name
+  // and the folder it was found in are whatever somebody typed. One is
+  // counted when it sits in a source's directory AND is named after a source
+  // of that directory (`CLAUDE.md.bak-…`): the backup of any other file is
+  // not a conventions backup.
+  const backupCounts = Object.fromEntries(BACKUP_DIRECTORIES.map((dir) => [dir, 0]));
+  for (const b of Array.isArray(backups) ? backups : []) {
+    if (!b || typeof b.path !== 'string') continue;
+    const segments = b.path.replace(/\\/g, '/').split('/').filter((s) => s !== '' && s !== '.');
+    const name = segments.pop();
+    if (typeof name !== 'string' || !isBackupName(name)) continue;
+    const beside = SOURCE_PRECEDENCE.find((source) => {
+      const cut = source.lastIndexOf('/');
+      const dir = cut === -1 ? '' : source.slice(0, cut);
+      return foldPath(dir) === foldPath(segments.join('/')) && foldPath(name).startsWith(`${foldPath(source.slice(cut + 1))}.`);
+    });
+    if (beside !== undefined) backupCounts[beside.includes('/') ? beside.slice(0, beside.lastIndexOf('/')) : '.'] += 1;
   }
 
   return {
@@ -1135,9 +1319,7 @@ export function describeVaultConventions({
     status,
     coverage: { hiddenPathsObserved, note },
     library: { snippetDigests },
-    backups: (Array.isArray(backups) ? backups : [])
-      .filter((b) => b && typeof b.path === 'string' && isBackupName(b.path.split(/[\\/]/).pop()))
-      .map((b) => ({ path: b.path, digest: cleanDigest(b.digest) })),
+    backups: backupCounts,
   };
 }
 
@@ -1158,10 +1340,57 @@ export const MERGE_BLOCKERS = Object.freeze([
   'members-uncertain',
 ]);
 
-/** The format of `planDigest`. Part of what is hashed: a digest of one format is never one of another. */
-export const PLAN_DIGEST_VERSION = 'v2';
+/**
+ * The format of `planDigest`. Part of what is hashed: a digest of one format
+ * is never one of another. `v3` because the library texts are now identified
+ * by the digest of their exact text (`v2` hashed them with their trailing
+ * spaces removed): the same plan does not hash to what it did.
+ */
+export const PLAN_DIGEST_VERSION = 'v3';
 
-const listOf = (value) => (Array.isArray(value) ? value : []);
+/**
+ * Refuse anything that is not PLAIN JSON: null, a boolean, a string, a finite
+ * number, an array of those, an object literal of those.
+ *
+ * `JSON.stringify` does not refuse the rest — it REWRITES it, quietly: a Map
+ * and a Set become `{}` whatever they hold, `undefined` vanishes from an
+ * object and becomes `null` in an array, `NaN` becomes `null`, a Date becomes
+ * a string. Each of those is two different plans with one digest. A digest
+ * that identifies a plan has to be computed from a value that has exactly one
+ * JSON, or not at all.
+ *
+ * The errors name the KIND of what was refused and never its content.
+ */
+function assertPlainJson(value, depth = 0) {
+  if (depth > 32) throw new TypeError('computePlanDigest: the plan is nested too deeply to be plain JSON');
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('computePlanDigest: the plan holds a number that is not finite');
+    return;
+  }
+  if (typeof value !== 'object') throw new TypeError(`computePlanDigest: the plan holds a value of type ${typeof value}`);
+  if (Array.isArray(value)) {
+    // By index, not `for…of` over entries only: a hole is an `undefined`.
+    for (let i = 0; i < value.length; i += 1) assertPlainJson(value[i], depth + 1);
+    return;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) throw new TypeError('computePlanDigest: the plan holds an object that is not a plain object');
+  if (Object.getOwnPropertySymbols(value).length > 0) throw new TypeError('computePlanDigest: the plan holds a symbol key');
+  for (const key of Object.keys(value)) assertPlainJson(value[key], depth + 1);
+}
+
+/** A field of the plan that must be a list — an absent or mistyped one is not an empty one. */
+function listField(plan, name) {
+  if (!Array.isArray(plan[name])) throw new TypeError(`computePlanDigest: the plan's ${name} is not a list`);
+  return plan[name];
+}
+function objectField(plan, name) {
+  if (plan[name] === null || typeof plan[name] !== 'object' || Array.isArray(plan[name])) {
+    throw new TypeError(`computePlanDigest: the plan's ${name} is not an object`);
+  }
+  return plan[name];
+}
 
 /**
  * The digest that IDENTIFIES a plan — recomputable from the plan alone, so
@@ -1182,7 +1411,8 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
  *   untouched          what is left alone, and why
  *   blockers           why it may not run
  *   divergentBodies    which sections differ from the library, by digest
- *   librarySnippets    the library texts of the enabled ids, by digest
+ *   librarySnippets    the library texts of the enabled ids, by the digest of
+ *                      their EXACT text
  *
  *   feasible, sources  what a later phase reads first: whether it may run, and
  *                      the files it would merge. Both follow from the above;
@@ -1191,38 +1421,50 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
  * NOT hashed: `report` (prose for a human, derived from the above) and the
  * line number of a divergent body (its digest says more).
  *
- * The hashed text is `v2:` followed by the canonical JSON (keys sorted) of
- * those fields.
+ * The hashed text is the version, a colon, and the canonical JSON (keys
+ * sorted) of those fields.
+ *
+ * THE INPUT IS VALIDATED, not coerced: the whole plan must be plain JSON
+ * (`assertPlainJson`), and each hashed field must be there with its type. A
+ * plan that has been through `JSON.parse(JSON.stringify(plan))` is accepted
+ * and hashes to the same digest.
  *
  * @param {ReturnType<typeof planConventionsMerge>} plan
  * @returns {string} sha256, hex
+ * @throws {TypeError} when the plan is not plain JSON or lacks a hashed field
  */
 export function computePlanDigest(plan) {
-  const p = plan && typeof plan === 'object' ? plan : {};
+  if (plan === null || typeof plan !== 'object' || Array.isArray(plan)) throw new TypeError('computePlanDigest: the plan is not an object');
+  assertPlainJson(plan);
+  const p = plan;
+  const languages = objectField(p, 'languages');
+  const members = objectField(p, 'members');
   const payload = canonicalJson({
     catalogueVersion: p.catalogueVersion ?? null,
     feasible: p.feasible === true,
-    sources: listOf(p.sources).map((s) => ({ path: s?.path ?? null, digest: s?.digest ?? null })),
-    observed: listOf(p.observed).map((o) => ({
+    sources: listField(p, 'sources').map((s) => ({ path: s?.path ?? null, digest: s?.digest ?? null })),
+    observed: listField(p, 'observed').map((o) => ({
       path: o?.path ?? null, state: o?.state ?? null, kind: o?.kind ?? null, digest: o?.digest ?? null,
     })),
-    enabledIds: listOf(p.enabledIds),
+    enabledIds: listField(p, 'enabledIds'),
     languages: {
-      value: p.languages?.value ?? null,
-      unresolved: p.languages?.unresolved === true,
-      contributions: listOf(p.languages?.contributions),
+      value: languages.value ?? null,
+      unresolved: languages.unresolved === true,
+      contributions: listField(languages, 'contributions'),
     },
-    members: { from: p.members?.from ?? null, count: p.members?.count ?? null, problem: p.members?.problem ?? null },
-    archive: listOf(p.archive),
-    untouched: listOf(p.untouched),
-    blockers: listOf(p.blockers),
-    divergentBodies: listOf(p.divergentBodies).map((d) => ({
+    members: { from: members.from ?? null, count: members.count ?? null, problem: members.problem ?? null },
+    archive: listField(p, 'archive'),
+    untouched: listField(p, 'untouched'),
+    blockers: listField(p, 'blockers'),
+    divergentBodies: listField(p, 'divergentBodies').map((d) => ({
       id: d?.id ?? null, path: d?.path ?? null, sectionSha256: d?.sectionSha256 ?? null,
     })),
-    librarySnippets: listOf(p.librarySnippets),
+    librarySnippets: listField(p, 'librarySnippets'),
   });
   return sha256(`${PLAN_DIGEST_VERSION}:${JSON.stringify(payload)}`);
 }
+
+const listOf = (value) => (Array.isArray(value) ? value : []);
 
 const copyDigest = (digest) => (digest ? { ...digest } : null);
 
@@ -1339,7 +1581,7 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
   const fallback = [];
   for (const s of merging) {
     for (const l of s.classification.languages) {
-      contributions.push({ path: s.path, line: l.line, source: l.source, value: l.value ? [...l.value] : null, problem: l.problem });
+      contributions.push({ path: s.path, line: l.line, source: l.source, value: l.value ? [...l.value] : null, problem: l.problem ?? null });
       if (!Array.isArray(l.value)) continue;
       const into = l.source === 'bilingual' ? fallback : explicit;
       for (const code of l.value) into.push(code);

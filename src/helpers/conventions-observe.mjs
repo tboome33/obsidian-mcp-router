@@ -43,13 +43,26 @@
  *      of a CLOSED list written in this file, plus — over REST — a numeric
  *      HTTP status, and on disk the errno name when it has the shape of one.
  *
+ * AND WHAT A SECOND REVIEW FOUND IN THE REPAIR:
+ *   4. A PATH NOBODY CHOSE, ECHOED. Either adapter observed any path it was
+ *      handed, and every observation carries its path. Both now hold their
+ *      list to `SOURCE_PRECEDENCE` and `HOST_INSTRUCTION_PATHS` and throw on
+ *      anything else, in a message that names no path (`assertKnownPaths`).
+ *   5. A ROOT THAT VANISHES MID-RUN. Once the root had been resolved, every
+ *      ENOENT below it was a confirmed absence — also the ENOENT of a share
+ *      that had just dropped. The root is verified again after the walk, and
+ *      a run whose root moved keeps none of its absences (`root-unstable`).
+ *   6. A 404 THAT IS NOT THE ERROR'S OWN. A status carried only on a nested
+ *      `response`, or beside a transport failure (`ECONNRESET`), confirmed an
+ *      absence. See `isConfirmedNotFound`.
+ *
  * NOT WIRED ANYWHERE by this file: both adapters only read.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { OBSERVATION } from './conventions-discovery.mjs';
+import { OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS } from './conventions-discovery.mjs';
 import { sha256Text } from './conventions-audit.mjs';
 
 /** Every `error.code` the REST adapter can report. */
@@ -57,28 +70,62 @@ export const REST_ERROR_CODES = Object.freeze(['not-found', 'http-error', 'netwo
 
 /** Every `error.code` the disk adapter can report. */
 export const DISK_ERROR_CODES = Object.freeze([
-  'invalid-path', 'root-unreadable', 'symlink', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
+  'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
 ]);
+
+/**
+ * Every `error.errno` the disk adapter can report: the names a filesystem
+ * call is known to fail with. A CLOSED list — the previous version echoed any
+ * string shaped like an errno name, which is a channel for whatever a
+ * provider chooses to put in `err.code`. An error whose code is not here is
+ * reported without an errno.
+ */
+export const DISK_ERRNOS = Object.freeze([
+  'ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM', 'EBUSY', 'ELOOP', 'EMFILE', 'ENFILE', 'EIO', 'EINVAL',
+  'ENAMETOOLONG', 'ENXIO', 'ENODEV', 'ESTALE', 'EAGAIN', 'ETIMEDOUT', 'ECONNRESET', 'ENETDOWN', 'ENETUNREACH',
+  'EHOSTUNREACH', 'EHOSTDOWN', 'ENOTCONN', 'EBADF', 'EROFS', 'UNKNOWN',
+]);
+const DISK_ERRNO_SET = new Set(DISK_ERRNOS);
 
 /** One leading BOM off a decoded text — what `res.text()` does to a REST body. */
 function withoutBom(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+/** Names Windows resolves to a DEVICE in any directory, with or without an extension. */
+const WINDOWS_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
+
 /**
- * A vault-relative path as the segments to join under the vault's root, or
- * null when it is not one. `..`, an absolute path and a drive letter are
- * refused: the adapter reads inside the root it was given and nowhere else,
- * whatever list of paths it is handed. This is a check on the SPELLING only —
- * the walk in `observeFromDisk` is what holds on the filesystem.
+ * A vault-relative path as the segments to join under a vault's root, or null
+ * when it is not one this code will open.
+ *
+ * Refused, on the SPELLING alone:
+ *   - an absolute path, a drive letter, `..`, a NUL character;
+ *   - a component that is a Windows device name (`NUL`, `con.txt`, `COM1`…):
+ *     opening one reads a device, not a file of the vault;
+ *   - a component ending in a dot or a space: Windows drops them, so
+ *     `CLAUDE.md.` is another spelling of `CLAUDE.md` that no comparison of
+ *     names sees;
+ *   - on Windows, a colon: `name:stream` addresses an alternate data stream.
+ *
+ * The device and trailing-character rules apply on EVERY platform: a vault is
+ * often a share served to Windows by something that is not Windows.
+ *
+ * Both adapters first hold a path to the exported lists (`assertKnownPaths`),
+ * none of whose members is refused here. This is the second lock on the same
+ * door — and the walk in `observeFromDisk` is what holds on the filesystem.
+ *
+ * @param {unknown} rel
+ * @param {string} [platform] `process.platform`, by default
+ * @returns {string[] | null}
  */
-function vaultSegments(rel) {
+export function vaultPathSegments(rel, platform = process.platform) {
   if (typeof rel !== 'string' || rel === '' || /^[\\/]/.test(rel) || /^[A-Za-z]:/.test(rel)) return null;
   if (rel.includes('\0')) return null;
-  // On Windows `name:stream` addresses an alternate data stream of `name`.
-  if (process.platform === 'win32' && rel.includes(':')) return null;
+  if (platform === 'win32' && rel.includes(':')) return null;
   const segments = rel.split(/[\\/]+/).filter((s) => s && s !== '.');
   if (segments.length === 0 || segments.includes('..')) return null;
+  if (segments.some((s) => WINDOWS_DEVICE_NAME.test(s) || /[. ]$/.test(s))) return null;
   return segments;
 }
 
@@ -88,12 +135,39 @@ function wanted(entry) {
   return { path: entry?.path, kind: entry?.kind === 'directory' ? 'directory' : 'file' };
 }
 
-/** `ENOENT`, `EACCES`… — the shape of an errno name. Anything else is not echoed. */
-const ERRNO_NAME = /^E[A-Z0-9]{2,24}$/;
+/** The only entries an adapter observes: the conventions sources, and what agent hosts load. */
+const KNOWN_ENTRIES = new Set([
+  ...SOURCE_PRECEDENCE.map((p) => `file\t${p}`),
+  ...HOST_INSTRUCTION_PATHS.map((h) => `${h.kind}\t${h.path}`),
+]);
 
-/** A disk error as it travels: a code of the closed list, and the errno name when it is one. */
+/**
+ * Hold a path list to the exported lists, or throw.
+ *
+ * An adapter that reads whatever path it is handed is a file reader with a
+ * conventions label on it — and every observation ECHOES its path, so an
+ * arbitrary one travels on into descriptions and logs. The two adapters
+ * observe members of `SOURCE_PRECEDENCE` and `HOST_INSTRUCTION_PATHS` (a
+ * host entry with its own kind), spelled exactly, and nothing else.
+ *
+ * It throws rather than answering INACCESSIBLE: a path outside the lists is a
+ * bug in the caller, not something that was observed of a vault. THE MESSAGE
+ * NAMES NO PATH — the refused one may be the secret.
+ *
+ * @returns {Array<{path: string, kind: 'file'|'directory'}>}
+ */
+function assertKnownPaths(paths) {
+  const list = (Array.isArray(paths) ? paths : []).map(wanted);
+  const unknown = list.filter((w) => typeof w.path !== 'string' || !KNOWN_ENTRIES.has(`${w.kind}\t${w.path}`)).length;
+  if (unknown > 0) {
+    throw new TypeError(`conventions-observe: ${unknown}/${list.length} requested path(s) are not members of SOURCE_PRECEDENCE or HOST_INSTRUCTION_PATHS`);
+  }
+  return list;
+}
+
+/** A disk error as it travels: a code of the closed list, and the errno when it is one of `DISK_ERRNOS`. */
 function diskError(code, err) {
-  const errno = typeof err?.code === 'string' && ERRNO_NAME.test(err.code) ? err.code : null;
+  const errno = typeof err?.code === 'string' && DISK_ERRNO_SET.has(err.code) ? err.code : null;
   return errno === null ? { code } : { code, errno };
 }
 
@@ -176,13 +250,15 @@ async function walkWithoutFollowing(realRoot, segments) {
  * before anything WRITES; this adapter only reads.
  */
 export async function observeFromDisk(vaultRoot, { paths } = {}) {
-  const list = Array.isArray(paths) ? paths : [];
+  const list = assertKnownPaths(paths);
   let realRoot = null;
+  let rootStat = null;
   let rootError = null;
   if (typeof vaultRoot === 'string' && vaultRoot !== '' && list.length > 0) {
     try {
       realRoot = await fs.realpath(vaultRoot);
-      if (!(await fs.stat(realRoot)).isDirectory()) {
+      rootStat = await fs.stat(realRoot);
+      if (!rootStat.isDirectory()) {
         realRoot = null;
         rootError = { code: 'root-unreadable' };
       }
@@ -193,11 +269,10 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   }
 
   const out = [];
-  for (const entry of list) {
-    const { path: rel, kind } = wanted(entry);
+  for (const { path: rel, kind } of list) {
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
     const inaccessible = (error) => out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error });
-    const segments = vaultSegments(rel);
+    const segments = vaultPathSegments(rel);
     if (typeof vaultRoot !== 'string' || vaultRoot === '' || segments === null) {
       inaccessible({ code: 'invalid-path' });
       continue;
@@ -279,13 +354,54 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
       await handle?.close().catch(() => {});
     }
   }
+
+  // AN ABSENCE IS ONLY AS GOOD AS THE ROOT IT WAS ASKED UNDER. A share that
+  // drops, a drive that is unmounted, a root that is renamed while the walk
+  // runs: every `lstat` below it then answers ENOENT, exactly as a missing
+  // file does, and the vault reads as complete and empty. So the root is
+  // looked at AGAIN, after the last negative answer — and when it is not the
+  // directory this run started under, NONE of the run's absences is kept.
+  if (realRoot !== null && out.some((o) => o.state === OBSERVATION.ABSENT) && !(await rootStillThere(vaultRoot, realRoot, rootStat))) {
+    return out.map((o) => (o.state === OBSERVATION.ABSENT
+      ? { path: o.path, ...(o.kind && { kind: o.kind }), state: OBSERVATION.INACCESSIBLE, error: { code: 'root-unstable' } }
+      : o));
+  }
   return out;
 }
 
-/** The fields an HTTP status may sit in, on an error or on the response it carries. */
+/**
+ * Is the root, now, the directory the run started under? It resolves to the
+ * same place, is a directory, can be listed, and — where the platform gives
+ * directories an identity — is the same one.
+ */
+async function rootStillThere(vaultRoot, realRoot, before) {
+  try {
+    if ((await fs.realpath(vaultRoot)) !== realRoot) return false;
+    const now = await fs.stat(realRoot);
+    if (!now.isDirectory()) return false;
+    if (before.ino !== 0 && now.ino !== 0 && (now.ino !== before.ino || now.dev !== before.dev)) return false;
+    await fs.readdir(realRoot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const given = (v) => v !== undefined && v !== null;
+
+/** The status an error states ITSELF. */
+function ownStatusFields(err) {
+  return [err?.status, err?.statusCode].filter(given);
+}
+
+/** The statuses it carries from elsewhere: on a `response`, on a `cause`. */
+function carriedStatusFields(err) {
+  return [err?.response?.status, err?.response?.statusCode, err?.cause?.status, err?.cause?.statusCode].filter(given);
+}
+
+/** Every field an HTTP status may sit in. */
 function statusFields(err) {
-  const candidates = [err?.status, err?.statusCode, err?.response?.status, err?.response?.statusCode];
-  return candidates.filter((v) => v !== undefined && v !== null);
+  return [...ownStatusFields(err), ...carriedStatusFields(err)];
 }
 
 /** An HTTP status as a number that can be one: an integer from 100 to 599. */
@@ -298,10 +414,15 @@ function isHttpStatus(value) {
  *
  * THE STRICT PREDICATE, and the only one this adapter consults:
  *
- *   - at least one status field is there, and EVERY status field that is
- *     there is the NUMBER 404 — `status`, `statusCode`, and the same two on a
- *     carried `response`. A 404 beside a 500 is a contradiction, and a
- *     contradiction is not a confirmation; the string "404" is not a status;
+ *   - the error states the status ITSELF: `status` or `statusCode`, at the top
+ *     level, is the NUMBER 404, and neither says anything else. A 404 that
+ *     sits only on a carried `response` is somebody's response, not this
+ *     error's verdict; the string "404" is not a status;
+ *   - no carried status (`response`, `cause`) disagrees. A 404 beside a 500
+ *     is a contradiction, and a contradiction is not a confirmation;
+ *   - NO TRANSPORT FAILURE is named, on the error or on its `cause`: a
+ *     connection that was reset did not deliver an answer, whatever status
+ *     somebody attached to the error afterwards;
  *   - when the error names its own kind (the router's REST client does), the
  *     kind is `not_found`. That client builds a 404 of kind `cf_access` when
  *     an access proxy answers in the vault's place: a 404, and nothing the
@@ -314,9 +435,16 @@ function isHttpStatus(value) {
  */
 function isConfirmedNotFound(err) {
   if (err === null || typeof err !== 'object') return false;
-  const fields = statusFields(err);
-  if (fields.length === 0 || !fields.every((v) => v === 404)) return false;
+  const own = ownStatusFields(err);
+  if (own.length === 0 || !own.every((v) => v === 404)) return false;
+  if (!carriedStatusFields(err).every((v) => v === 404)) return false;
+  if (namesTransportFailure(err.code) || namesTransportFailure(err.cause?.code)) return false;
   return err.kind === undefined || err.kind === null || err.kind === 'not_found';
+}
+
+/** Is this an error code of the transport — an errno name, or one of the names in `NETWORK_CODES`? */
+function namesTransportFailure(code) {
+  return typeof code === 'string' && (/^E[A-Z]+$/.test(code) || NETWORK_CODES.has(code));
 }
 
 /** What the router's REST client calls a failure that never reached an HTTP answer. */
@@ -371,10 +499,9 @@ function restError(err) {
 export async function observeOverRest(client, { paths } = {}) {
   const getFile = client?.getFile;
   const out = [];
-  for (const entry of Array.isArray(paths) ? paths : []) {
-    const { path: rel, kind } = wanted(entry);
+  for (const { path: rel, kind } of assertKnownPaths(paths)) {
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
-    if (kind === 'directory' || typeof getFile !== 'function' || vaultSegments(rel) === null) {
+    if (kind === 'directory' || typeof getFile !== 'function' || vaultPathSegments(rel) === null) {
       out.push({ ...base, state: OBSERVATION.UNKNOWN });
       continue;
     }

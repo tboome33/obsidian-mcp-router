@@ -18,12 +18,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { observeFromDisk, observeOverRest, REST_ERROR_CODES, DISK_ERROR_CODES } from '../src/helpers/conventions-observe.mjs';
 import {
-  OBSERVATION, SOURCE_PRECEDENCE, CANONICAL_CONVENTIONS_PATH,
+  observeFromDisk, observeOverRest, vaultPathSegments, REST_ERROR_CODES, DISK_ERROR_CODES, DISK_ERRNOS,
+} from '../src/helpers/conventions-observe.mjs';
+import {
+  OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS, CANONICAL_CONVENTIONS_PATH,
   classifyConventionsDocument, describeVaultConventions, planConventionsMerge, renderConventionsHeader,
 } from '../src/helpers/conventions-discovery.mjs';
 import { sha256Text } from '../src/helpers/conventions-audit.mjs';
@@ -112,10 +115,10 @@ test('rule 15b — disk: a BOM file gives content without the BOM and a bytes di
     const text = `## ${headingOf('source-type')}\r\n\r\nCorps accentué — é.\r\n`;
     const bytes = Buffer.concat([BOM, Buffer.from(text, 'utf8')]);
     fs.writeFileSync(path.join(root, 'CLAUDE.md'), bytes);
-    fs.writeFileSync(path.join(root, 'plain.md'), Buffer.from(text, 'utf8'));
-    fs.writeFileSync(path.join(root, 'binary.md'), Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]));
+    fs.writeFileSync(path.join(root, 'AGENTS.md'), Buffer.from(text, 'utf8'));
+    fs.writeFileSync(path.join(root, 'GEMINI.md'), Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]));
 
-    const [bom, plain, binary] = await observeFromDisk(root, { paths: ['CLAUDE.md', 'plain.md', 'binary.md'] });
+    const [bom, plain, binary] = await observeFromDisk(root, { paths: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'] });
 
     assert.equal(bom.state, OBSERVATION.PRESENT);
     assert.equal(bom.content, text, 'the BOM is gone, the CRLF line endings are kept');
@@ -136,19 +139,201 @@ test('rule 15b — disk: a BOM file gives content without the BOM and a bytes di
   });
 });
 
-test('rule 15c — disk: the adapter reads inside the root only, and probes a directory entry without reading it', async () => {
+test('F5b — both adapters observe ONLY the paths of the exported lists: anything else throws, in a message that names no path', async () => {
+  await withTempVault(async (root) => {
+    const vault = path.join(root, 'vault');
+    fs.mkdirSync(vault);
+    fs.writeFileSync(path.join(vault, 'notes.md'), 'a file of the vault that is nobody\'s conventions');
+    fs.writeFileSync(path.join(root, 'outside.md'), 'outside the vault');
+    const marker = 'zq7pathmarker9x';
+    fs.writeFileSync(path.join(vault, `${marker}.md`), 'x');
+
+    const asked = [];
+    const client = { getFile: async (p) => { asked.push(p); return { content: 'x' }; } };
+    const unknownPaths = {
+      'a file of the vault outside the lists': 'notes.md',
+      'a path that carries a name (the review input)': `${marker}/secret.md`,
+      'a file named by the marker': `${marker}.md`,
+      'a traversal': '../outside.md',
+      'an absolute path': path.join(root, 'outside.md'),
+      'an empty path': '',
+      'a number': 42,
+      'nothing': undefined,
+      'a source path in another case': 'claude.md',
+      'a source path with a trailing dot': 'CLAUDE.md.',
+      'a source path with backslashes': 'wiki-meta\\CLAUDE.md',
+      'a source path through a dot segment': './CLAUDE.md',
+      'an alternate data stream of a source': 'CLAUDE.md::$DATA',
+      'a host DIRECTORY asked as a file': '.cursor/rules',
+      'a host FILE asked as a directory': { path: 'AGENTS.md', kind: 'directory' },
+      'a source asked as a directory': { path: 'CLAUDE.md', kind: 'directory' },
+    };
+    for (const [name, entry] of Object.entries(unknownPaths)) {
+      for (const [adapter, call] of Object.entries({
+        disk: () => observeFromDisk(vault, { paths: ['CLAUDE.md', entry] }),
+        rest: () => observeOverRest(client, { paths: ['CLAUDE.md', entry] }),
+      })) {
+        await assert.rejects(call, (err) => {
+          assert.ok(err instanceof TypeError, `${adapter} / ${name}: a TypeError`);
+          assert.equal(err.message.includes(marker), false, `${adapter} / ${name}: the message names no path`);
+          assert.equal(err.message.includes('outside'), false, `${adapter} / ${name}`);
+          assert.equal(err.message.includes('notes'), false, `${adapter} / ${name}`);
+          assert.match(err.message, /1\/2 requested path/, `${adapter} / ${name}: it counts, with its denominator`);
+          return true;
+        }, `${adapter} / ${name}`);
+      }
+    }
+    assert.deepEqual(asked, [], 'a refused list reads NOTHING — not even its valid members');
+
+    // Positive control: every member of the two lists is accepted, by both.
+    const everything = [...SOURCE_PRECEDENCE, ...HOST_INSTRUCTION_PATHS.map((h) => ({ path: h.path, kind: h.kind }))];
+    const onDisk = await observeFromDisk(vault, { paths: everything });
+    const overRest = await observeOverRest(client, { paths: everything });
+    assert.equal(onDisk.length, everything.length);
+    assert.equal(overRest.length, everything.length);
+    assert.ok(onDisk.every((o) => o.state === OBSERVATION.ABSENT), 'an empty vault: every known entry is confirmed absent');
+    // And none of them is a spelling the second lock refuses.
+    for (const e of everything) {
+      const rel = typeof e === 'string' ? e : e.path;
+      for (const platform of ['win32', 'linux', 'darwin']) assert.ok(Array.isArray(vaultPathSegments(rel, platform)), `${rel} on ${platform}`);
+    }
+  });
+});
+
+test('G — the path lock refuses what Windows resolves elsewhere: device names, trailing dots and spaces, streams, traversal', () => {
+  const refusedEverywhere = [
+    '', '..', '../outside.md', 'a/../b', '/etc/passwd', '\\\\server\\share\\x', 'C:/x', 'c:\\x', 'a\0b',
+    // Device names: bare, with an extension, in any case, at any depth.
+    'NUL', 'nul', 'CON', 'con.txt', 'PRN', 'AUX', 'aux.md', 'COM1', 'com9.log', 'LPT1', 'lpt9', 'wiki-meta/NUL', 'NUL/CLAUDE.md', 'Con.tar.gz',
+    // Windows drops a trailing dot or space: another spelling of another name.
+    'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md..', 'wiki-meta./CLAUDE.md', 'wiki-meta /CLAUDE.md', 'Documentation/CLAUDE.md. ',
+  ];
+  for (const rel of refusedEverywhere) {
+    for (const platform of ['win32', 'linux', 'darwin']) assert.equal(vaultPathSegments(rel, platform), null, `${JSON.stringify(rel)} on ${platform}`);
+  }
+  for (const notAString of [undefined, null, 42, {}, ['CLAUDE.md']]) assert.equal(vaultPathSegments(notAString), null);
+  // A colon addresses an alternate data stream on Windows, and is a character elsewhere.
+  assert.equal(vaultPathSegments('CLAUDE.md::$DATA', 'win32'), null);
+  assert.equal(vaultPathSegments('CLAUDE.md:stream', 'win32'), null);
+  assert.deepEqual(vaultPathSegments('ab:c.md', 'linux'), ['ab:c.md']);
+  assert.equal(vaultPathSegments('a:b.md', 'linux'), null, 'one letter then a colon is a drive, on any platform');
+  // Positive controls: names that only LOOK like the refused ones.
+  assert.deepEqual(vaultPathSegments('CLAUDE.md'), ['CLAUDE.md']);
+  assert.deepEqual(vaultPathSegments('wiki-meta/conventions.md'), ['wiki-meta', 'conventions.md']);
+  assert.deepEqual(vaultPathSegments('./wiki-meta//CLAUDE.md'), ['wiki-meta', 'CLAUDE.md']);
+  assert.deepEqual(vaultPathSegments('CONVENTIONS.md'), ['CONVENTIONS.md'], 'CON is a device, CONVENTIONS is a word');
+  assert.deepEqual(vaultPathSegments('COM10'), ['COM10']);
+  assert.deepEqual(vaultPathSegments('nulls.md'), ['nulls.md']);
+  assert.deepEqual(vaultPathSegments('.cursor/rules'), ['.cursor', 'rules']);
+});
+
+test('G — disk: a root that vanishes during the walk confirms NOTHING: every absence of the run becomes root-unstable', async () => {
+  const realLstat = fsp.lstat;
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  /** Run `fn` with `lstat` calling `before(target)` first — the one seam a filesystem race needs. */
+  const withLstatHook = async (before, fn) => {
+    fsp.lstat = async (target, ...rest) => {
+      before(String(target));
+      return realLstat(target, ...rest);
+    };
+    try {
+      return await fn();
+    } finally {
+      fsp.lstat = realLstat;
+    }
+  };
+
+  await withTempVault(async (root) => {
+    const make = (name) => {
+      const vault = path.join(root, name);
+      fs.mkdirSync(path.join(vault, 'wiki-meta'), { recursive: true });
+      fs.writeFileSync(path.join(vault, 'wiki-meta', 'conventions.md'), text);
+      return vault;
+    };
+
+    // Positive control FIRST: the hook installed and doing nothing, the vault
+    // is read as it is — three confirmed absences.
+    const steady = make('steady');
+    let hooked = 0;
+    const calm = await withLstatHook(() => { hooked += 1; }, () => observeFromDisk(steady, { paths: SOURCE_PRECEDENCE }));
+    assert.ok(hooked > 0, 'the hook is on the path the adapter takes (else the cases below prove nothing)');
+    assert.deepEqual(calm.map((o) => o.state), ['present', 'absent', 'absent', 'absent']);
+
+    // 1. THE REVIEW INPUT: the root is resolved and verified, then goes away —
+    //    every lstat below it answers ENOENT, exactly as a missing file does.
+    const dropped = make('dropped');
+    let removed = false;
+    const afterDrop = await withLstatHook(() => {
+      if (!removed) { removed = true; fs.rmSync(dropped, { recursive: true, force: true }); }
+    }, () => observeFromDisk(dropped, { paths: SOURCE_PRECEDENCE }));
+    assert.equal(fs.existsSync(dropped), false, 'the root really went away');
+    for (const o of afterDrop) {
+      assert.equal(o.state, OBSERVATION.INACCESSIBLE, o.path);
+      assert.notEqual(o.state, OBSERVATION.ABSENT, o.path);
+      assert.deepEqual(o.error, { code: 'root-unstable' }, o.path);
+    }
+    const description = describeVaultConventions({ observations: afterDrop, catalogue });
+    assert.deepEqual([description.complete, description.status], [false, 'incomplete']);
+    assert.equal(planConventionsMerge(description, { catalogue, catalogueVersion: 't' }).feasible, false);
+
+    // 2. Mid-run: the canonical file is read, THEN the root goes. What was
+    //    read stays read; no absence after it is believed.
+    const midway = make('midway');
+    let gone = false;
+    const afterMidway = await withLstatHook((target) => {
+      if (!gone && path.basename(target) === 'CLAUDE.md') { gone = true; fs.rmSync(midway, { recursive: true, force: true }); }
+    }, () => observeFromDisk(midway, { paths: SOURCE_PRECEDENCE }));
+    assert.equal(afterMidway[0].state, OBSERVATION.PRESENT);
+    assert.deepEqual(afterMidway.slice(1).map((o) => [o.state, o.error]), Array(3).fill([OBSERVATION.INACCESSIBLE, { code: 'root-unstable' }]));
+
+    // 3. The root is REPLACED by another directory at the same path: it
+    //    resolves, it is a directory, it can be listed — and it is not the
+    //    directory the run started under.
+    const swapped = make('swapped');
+    let swappedOut = false;
+    const afterSwap = await withLstatHook(() => {
+      if (!swappedOut) { swappedOut = true; fs.renameSync(swapped, path.join(root, 'swapped-away')); fs.mkdirSync(swapped); }
+    }, () => observeFromDisk(swapped, { paths: SOURCE_PRECEDENCE }));
+    const identified = fs.statSync(swapped).ino !== 0 && fs.statSync(path.join(root, 'swapped-away')).ino !== 0;
+    if (identified) {
+      assert.ok(afterSwap.every((o) => o.state === OBSERVATION.INACCESSIBLE && o.error.code === 'root-unstable'), JSON.stringify(afterSwap));
+    }
+    assert.ok(DISK_ERROR_CODES.includes('root-unstable'));
+  });
+});
+
+test('F5c — disk: an errno travels only when it is on the closed list', async () => {
+  assert.ok(Object.isFrozen(DISK_ERRNOS));
+  for (const known of ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EIO', 'ELOOP']) assert.ok(DISK_ERRNOS.includes(known), known);
+  const realLstat = fsp.lstat;
+  await withTempVault(async (root) => {
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'x');
+    const failingWith = async (code) => {
+      fsp.lstat = async () => { throw Object.assign(new Error(`${code} happened`), { code }); };
+      try {
+        return (await observeFromDisk(root, { paths: ['CLAUDE.md'] }))[0];
+      } finally {
+        fsp.lstat = realLstat;
+      }
+    };
+    assert.deepEqual((await failingWith('EACCES')).error, { code: 'io-error', errno: 'EACCES' });
+    assert.deepEqual((await failingWith('EBUSY')).error, { code: 'io-error', errno: 'EBUSY' });
+    // The shape of an errno name is not enough: a provider's own word, upper
+    // case or not, does not travel.
+    for (const invented of ['EJANEDOE', 'EZQ7MARKER9X', 'E2BIG_BUT_NOT_LISTED', 'Jane Doe', 404, undefined]) {
+      const o = await failingWith(invented);
+      assert.deepEqual([o.state, o.error], [OBSERVATION.INACCESSIBLE, { code: 'io-error' }], String(invented));
+    }
+    // Positive control: with the real lstat back, the file is read.
+    assert.equal((await observeFromDisk(root, { paths: ['CLAUDE.md'] }))[0].state, OBSERVATION.PRESENT);
+  });
+});
+
+test('rule 15c — disk: the adapter probes a directory entry without reading it', async () => {
   await withTempVault(async (root) => {
     const vault = path.join(root, 'vault');
     fs.mkdirSync(path.join(vault, '.cursor', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(vault, '.clinerules'), 'a file, not a folder');
-    fs.writeFileSync(path.join(root, 'outside.md'), 'outside the vault');
-
-    const escaped = await observeFromDisk(vault, { paths: ['../outside.md', path.join(root, 'outside.md'), '', 42] });
-    for (const o of escaped) {
-      assert.equal(o.state, OBSERVATION.INACCESSIBLE, String(o.path));
-      assert.deepEqual(o.error, { code: 'invalid-path' }, String(o.path));
-      assert.equal('content' in o, false, String(o.path));
-    }
 
     const probed = await observeFromDisk(vault, { paths: [
       { path: '.cursor/rules', kind: 'directory' },
@@ -164,18 +349,10 @@ test('rule 15c — disk: the adapter reads inside the root only, and probes a di
     ]);
 
     assert.deepEqual(await observeFromDisk(vault, {}), []);
-
-    // On Windows a colon in a name addresses an alternate data stream of the
-    // file before it: not a path of the vault.
-    fs.writeFileSync(path.join(vault, 'CLAUDE.md'), 'the file');
-    const [stream, nul] = await observeFromDisk(vault, { paths: ['CLAUDE.md::$DATA', 'CLAUDE.md\0.txt'] });
-    assert.deepEqual([nul.state, nul.error], [OBSERVATION.INACCESSIBLE, { code: 'invalid-path' }]);
-    if (process.platform === 'win32') {
-      assert.deepEqual([stream.state, stream.error], [OBSERVATION.INACCESSIBLE, { code: 'invalid-path' }]);
-      assert.equal('content' in stream, false);
-    } else {
-      // Elsewhere a colon is an ordinary character, and no such file exists.
-      assert.equal(stream.state, OBSERVATION.ABSENT);
+    // No root to read under: nothing is observed, and nothing is absent.
+    for (const noRoot of ['', undefined, 42]) {
+      const [o] = await observeFromDisk(noRoot, { paths: ['CLAUDE.md'] });
+      assert.deepEqual([o.state, o.error], [OBSERVATION.INACCESSIBLE, { code: 'invalid-path' }], String(noRoot));
     }
   });
 });
@@ -198,10 +375,10 @@ test('F2 — disk: a directory link on the way (a junction on Windows) is INACCE
     }
     // vault/Documentation -> a target that does not exist (a dangling link)
     const dangling = tryLink(path.join(root, 'gone'), path.join(vault, 'Documentation'), DIRECTORY_LINK);
-    // vault/inner -> vault/real: a link that stays INSIDE the vault is refused too
-    fs.mkdirSync(path.join(vault, 'real'));
-    fs.writeFileSync(path.join(vault, 'real', 'CLAUDE.md'), 'inside');
-    assert.equal(tryLink(path.join(vault, 'real'), path.join(vault, 'inner'), DIRECTORY_LINK), null);
+    // vault/.windsurf -> vault/.devin: a link that stays INSIDE the vault is refused too
+    fs.mkdirSync(path.join(vault, '.devin', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(vault, '.devin', 'global_rules.md'), 'inside');
+    assert.equal(tryLink(path.join(vault, '.devin'), path.join(vault, '.windsurf'), DIRECTORY_LINK), null);
 
     // Positive control: without the adapter's refusal the link DOES lead outside.
     assert.equal(fs.readFileSync(path.join(vault, 'wiki-meta', 'CLAUDE.md'), 'utf8'), secret);
@@ -209,9 +386,9 @@ test('F2 — disk: a directory link on the way (a junction on Windows) is INACCE
     const seen = await observeFromDisk(vault, { paths: [
       'wiki-meta/conventions.md',
       'wiki-meta/CLAUDE.md',
-      { path: 'wiki-meta', kind: 'directory' },
-      'inner/CLAUDE.md',
-      'real/CLAUDE.md',
+      { path: '.windsurf/rules', kind: 'directory' },
+      '.windsurf/global_rules.md',
+      '.devin/global_rules.md',
     ] });
     for (const o of seen.slice(0, 4)) {
       assert.equal(o.state, OBSERVATION.INACCESSIBLE, o.path);
@@ -240,10 +417,12 @@ test('F2 — disk: a directory link on the way (a junction on Windows) is INACCE
 
     // The ROOT itself may be reached through a link: it is resolved once, and
     // everything below the resolved root is held to the same rule.
-    assert.equal(tryLink(path.join(vault, 'real'), path.join(root, 'alias'), DIRECTORY_LINK), null);
-    const [viaAlias] = await observeFromDisk(path.join(root, 'alias'), { paths: ['CLAUDE.md'] });
-    assert.equal(viaAlias.state, OBSERVATION.PRESENT);
-    assert.equal(viaAlias.content, 'inside');
+    fs.mkdirSync(path.join(root, 'real-vault'));
+    fs.writeFileSync(path.join(root, 'real-vault', 'CLAUDE.md'), 'inside');
+    assert.equal(tryLink(path.join(root, 'real-vault'), path.join(root, 'alias'), DIRECTORY_LINK), null);
+    const viaAlias = await observeFromDisk(path.join(root, 'alias'), { paths: SOURCE_PRECEDENCE });
+    assert.deepEqual(viaAlias.map((o) => o.state), ['absent', 'present', 'absent', 'absent'], 'a linked root is stable: its absences are kept');
+    assert.equal(viaAlias[1].content, 'inside');
   });
 });
 
@@ -260,13 +439,14 @@ test('F2 — disk: a file symlink, live or dangling, is INACCESSIBLE — never r
       t.skip(`this machine refuses a file symlink (${refused}; on Windows it needs Developer Mode or an elevated process): the file-symlink case did not run — the directory-link test covers the walk`);
       return;
     }
-    assert.equal(tryLink(path.join(root, 'gone.md'), path.join(vault, 'dangling.md'), 'file'), null);
+    assert.equal(tryLink(path.join(root, 'gone.md'), path.join(vault, 'AGENTS.md'), 'file'), null);
     fs.writeFileSync(path.join(vault, 'real.md'), 'inside');
-    assert.equal(tryLink(path.join(vault, 'real.md'), path.join(vault, 'inner.md'), 'file'), null);
+    assert.equal(tryLink(path.join(vault, 'real.md'), path.join(vault, 'GEMINI.md'), 'file'), null);
+    assert.equal(tryLink(path.join(vault, 'real.md'), path.join(vault, '.clinerules'), 'file'), null);
     // Positive control: the link does lead to the private text.
     assert.equal(fs.readFileSync(path.join(vault, 'CLAUDE.md'), 'utf8'), secret);
 
-    const seen = await observeFromDisk(vault, { paths: ['CLAUDE.md', 'dangling.md', 'inner.md', { path: 'CLAUDE.md', kind: 'directory' }] });
+    const seen = await observeFromDisk(vault, { paths: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.clinerules', { path: '.clinerules', kind: 'directory' }] });
     for (const o of seen) {
       assert.equal(o.state, OBSERVATION.INACCESSIBLE, o.path);
       assert.notEqual(o.state, OBSERVATION.ABSENT, o.path);
@@ -279,9 +459,9 @@ test('F2 — disk: a file symlink, live or dangling, is INACCESSIBLE — never r
 
 test('F2 — disk: every error is a code of the closed list', async () => {
   assert.ok(Object.isFrozen(DISK_ERROR_CODES));
-  for (const code of ['invalid-path', 'root-unreadable', 'symlink', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8']) {
-    assert.ok(DISK_ERROR_CODES.includes(code), code);
-  }
+  assert.deepEqual([...DISK_ERROR_CODES].sort(), [
+    'invalid-path', 'io-error', 'not-regular-file', 'not-utf8', 'outside-root', 'root-unreadable', 'root-unstable', 'symlink',
+  ]);
 });
 
 test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that is not text is MALFORMED', async () => {
@@ -291,12 +471,14 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
     'CLAUDE.md': () => { throw Object.assign(new Error('boom at https://vault.invalid:27124/vault/CLAUDE.md'), { status: 500 }); },
     'wiki-meta/CLAUDE.md': () => ({ content: { data: [1, 2, 3] } }),
     'Documentation/CLAUDE.md': () => ({ content: text }),
-    'null.md': () => null,
-    'number.md': () => ({ content: 0 }),
-    'bare.md': () => `\uFEFF${text}`,
-    'refused.md': () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); },
-    'statuscode.md': () => { throw Object.assign(new Error('gone'), { statusCode: 404 }); },
-    'client.md': () => { throw Object.assign(new Error('[v] HTTP 404 Not Found on /vault/client.md'), { status: 404, kind: 'not_found' }); },
+    // The adapter observes known paths only: the host files stand for the
+    // remaining answers.
+    'AGENTS.md': () => null,
+    'AGENT.md': () => ({ content: 0 }),
+    'GEMINI.md': () => `\uFEFF${text}`,
+    '.cursorrules': () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); },
+    '.windsurfrules': () => { throw Object.assign(new Error('gone'), { statusCode: 404 }); },
+    '.roorules': () => { throw Object.assign(new Error('[v] HTTP 404 Not Found on /vault/client.md'), { status: 404, kind: 'not_found' }); },
   };
   const asked = [];
   const getFile = async (p) => { asked.push(p); return answers[p](); };
@@ -307,14 +489,14 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
   assert.deepEqual(by['wiki-meta/conventions.md'], {
     path: 'wiki-meta/conventions.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 },
   });
-  assert.equal(by['statuscode.md'].state, OBSERVATION.ABSENT);
-  assert.equal(by['client.md'].state, OBSERVATION.ABSENT, 'the shape the router\'s own REST client throws');
+  assert.equal(by['.windsurfrules'].state, OBSERVATION.ABSENT);
+  assert.equal(by['.roorules'].state, OBSERVATION.ABSENT, 'the shape the router\'s own REST client throws');
 
   assert.deepEqual(by['CLAUDE.md'], { path: 'CLAUDE.md', state: OBSERVATION.INACCESSIBLE, error: { code: 'http-error', status: 500 } });
-  assert.deepEqual(by['refused.md'], { path: 'refused.md', state: OBSERVATION.INACCESSIBLE, error: { code: 'network-error' } });
+  assert.deepEqual(by['.cursorrules'], { path: '.cursorrules', state: OBSERVATION.INACCESSIBLE, error: { code: 'network-error' } });
   assert.equal(JSON.stringify(seen).includes('vault.invalid'), false, 'no error message, so no URL, leaves the adapter');
 
-  for (const p of ['wiki-meta/CLAUDE.md', 'null.md', 'number.md']) {
+  for (const p of ['wiki-meta/CLAUDE.md', 'AGENTS.md', 'AGENT.md']) {
     assert.equal(by[p].state, OBSERVATION.MALFORMED, p);
     assert.deepEqual(by[p].error, { code: 'not-text' }, p);
     assert.equal('content' in by[p], false, p);
@@ -327,13 +509,13 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
     digest: { algorithm: 'sha256', domain: 'text', value: sha256Text(text) },
   });
   // The text digest is the router's own fingerprint of the file, BOM or not.
-  assert.equal(by['bare.md'].content, text);
-  assert.equal(by['bare.md'].digest.value, contentSha256(`\uFEFF${text}`));
-  assert.equal(by['bare.md'].digest.value, by['Documentation/CLAUDE.md'].digest.value);
+  assert.equal(by['GEMINI.md'].content, text);
+  assert.equal(by['GEMINI.md'].digest.value, contentSha256(`\uFEFF${text}`));
+  assert.equal(by['GEMINI.md'].digest.value, by['Documentation/CLAUDE.md'].digest.value);
 
   // The four source paths as answered above: one unreadable, one malformed —
   // the vault is not seen, whatever the two readable answers say.
-  const description = describeVaultConventions({ observations: seen, catalogue });
+  const description = describeVaultConventions({ observations: seen.filter((o) => SOURCE_PRECEDENCE.includes(o.path)), catalogue });
   assert.equal(description.status, 'incomplete');
   assert.deepEqual(description.sources.map((s) => s.state), ['absent', 'inaccessible', 'malformed', 'present']);
 });
@@ -356,14 +538,29 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
     'a rejection with nothing': () => { throw undefined; },
     'a 404 object that is not numeric': reject({ status: { valueOf: () => 404 } }),
     'NaN': reject({ status: Number.NaN }),
+    // --- the second review -------------------------------------------------
+    // Input 1: the 404 is not the error's own — it sits on a carried response.
+    'a 404 only on the carried response (review 2)': reject({ response: { status: 404 } }),
+    'a 404 only on the carried response, as statusCode': reject({ response: { statusCode: 404 } }),
+    'a 404 only on the cause': reject({ cause: { status: 404 } }),
+    // Input 2: a 404 beside a transport failure. No answer was delivered.
+    'a 404 with a transport code (review 2)': reject({ status: 404, code: 'ECONNRESET' }),
+    'a 404 with a transport code on the cause': reject({ status: 404, cause: { code: 'ETIMEDOUT' } }),
+    'a 404 with an errno this file does not list': reject({ status: 404, code: 'ESOMETHING' }),
+    'a 404 with an undici code': reject({ status: 404, code: 'UND_ERR_SOCKET' }),
+    'a 404 with a resolver code': reject({ status: 404, cause: { code: 'EAI_AGAIN' } }),
+    'a 404 contradicted by the response statusCode': reject({ status: 404, response: { statusCode: 500 } }),
+    'a 404 contradicted by the cause': reject({ statusCode: 404, cause: { status: 503 } }),
+    'a 404 whose carried status is the string "404"': reject({ status: 404, response: { status: '404' } }),
+    'a 404 of kind timeout': reject({ status: 404, kind: 'timeout' }),
   };
-  const paths = Object.keys(notAbsent);
-  const seen = await observeOverRest({ getFile: async (p) => notAbsent[p]() }, { paths });
-  for (const o of seen) {
-    assert.equal(o.state, OBSERVATION.INACCESSIBLE, o.path);
-    assert.notEqual(o.state, OBSERVATION.ABSENT, o.path);
-    assert.ok(REST_ERROR_CODES.includes(o.error.code), `${o.path}: "${o.error.code}" is on the closed list`);
-    assert.notEqual(o.error.code, 'not-found', o.path);
+  // One call per case, on a known path: the adapter observes nothing else.
+  for (const [name, getFile] of Object.entries(notAbsent)) {
+    const [o] = await observeOverRest({ getFile: async () => getFile() }, { paths: ['CLAUDE.md'] });
+    assert.equal(o.state, OBSERVATION.INACCESSIBLE, name);
+    assert.notEqual(o.state, OBSERVATION.ABSENT, name);
+    assert.ok(REST_ERROR_CODES.includes(o.error.code), `${name}: "${o.error.code}" is on the closed list`);
+    assert.notEqual(o.error.code, 'not-found', name);
   }
 
   // The review's consequence: that rejection on EVERY source path used to
@@ -383,11 +580,22 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
   );
   assert.equal(loose[0].state, OBSERVATION.INACCESSIBLE);
 
-  // Positive control: the three structured 404s ARE absences.
-  const absent = await observeOverRest({ getFile: async (p) => {
-    throw Object.assign(new Error('500 internal'), p === 'a' ? { status: 404 } : p === 'b' ? { statusCode: 404 } : { status: 404, statusCode: 404, kind: 'not_found' });
-  } }, { paths: ['a', 'b', 'c'] });
-  assert.deepEqual(absent.map((o) => o.state), [OBSERVATION.ABSENT, OBSERVATION.ABSENT, OBSERVATION.ABSENT]);
+  // Positive control: the structured 404s ARE absences — the error's own
+  // status, alone, or with carried statuses that agree, or with a code that
+  // is not a transport's.
+  const absences = {
+    'status': { status: 404 },
+    'statusCode': { statusCode: 404 },
+    'both, and the client\'s kind': { status: 404, statusCode: 404, kind: 'not_found' },
+    'a carried response that agrees': { status: 404, response: { status: 404, statusCode: 404 } },
+    'a cause that agrees': { status: 404, cause: { status: 404 } },
+    'an application code that is not a transport\'s': { status: 404, code: 'ERR_BAD_REQUEST' },
+    'a cause with no code': { status: 404, cause: { message: 'x' } },
+  };
+  for (const [name, fields] of Object.entries(absences)) {
+    const [o] = await observeOverRest({ getFile: async () => { throw Object.assign(new Error('500 internal'), fields); } }, { paths: ['CLAUDE.md'] });
+    assert.deepEqual(o, { path: 'CLAUDE.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } }, name);
+  }
 });
 
 test('F5 — REST: an error is a code of a closed list and a numeric status — nothing an upstream wrote', async () => {
@@ -405,23 +613,25 @@ test('F5 — REST: an error is a code of a closed list and a numeric status — 
     'status-float': [{ status: 500.5 }, { code: 'unknown' }],
     'disagreeing': [{ status: 500, statusCode: 503 }, { code: 'http-error' }],
   };
-  const seen = await observeOverRest(
-    { getFile: async (p) => { throw Object.assign(new Error('Jane Doe wrote this'), cases[p][0]); } },
-    { paths: Object.keys(cases) },
-  );
-  for (const o of seen) {
-    assert.equal(o.state, OBSERVATION.INACCESSIBLE, o.path);
-    assert.deepEqual(o.error, cases[o.path][1], o.path);
+  const seen = [];
+  for (const [name, [fields, expected]] of Object.entries(cases)) {
+    const [o] = await observeOverRest(
+      { getFile: async () => { throw Object.assign(new Error('Jane Doe wrote this'), fields); } },
+      { paths: ['CLAUDE.md'] },
+    );
+    assert.equal(o.state, OBSERVATION.INACCESSIBLE, name);
+    assert.deepEqual(o.error, expected, name);
+    seen.push(o);
   }
-  assert.equal(JSON.stringify(seen.map((o) => o.error)).includes('Jane'), false);
+  assert.equal(JSON.stringify(seen).includes('Jane'), false);
 });
 
-test('rule 15e — REST: a directory entry, a path outside the vault and a missing client are UNKNOWN, never asked and never ABSENT', async () => {
+test('rule 15e — REST: a directory entry and a missing client are UNKNOWN, never asked and never ABSENT', async () => {
   const asked = [];
   const getFile = async (p) => { asked.push(p); return { content: 'x' }; };
-  const seen = await observeOverRest({ getFile }, { paths: [{ path: '.cursor/rules', kind: 'directory' }, '../secrets.md', 'ok.md'] });
+  const seen = await observeOverRest({ getFile }, { paths: [{ path: '.cursor/rules', kind: 'directory' }, { path: '.clinerules', kind: 'directory' }, 'AGENTS.md'] });
   assert.deepEqual(seen.map((o) => o.state), [OBSERVATION.UNKNOWN, OBSERVATION.UNKNOWN, OBSERVATION.PRESENT]);
-  assert.deepEqual(asked, ['ok.md']);
+  assert.deepEqual(asked, ['AGENTS.md']);
 
   const noClient = await observeOverRest({}, { paths: ['CLAUDE.md'] });
   assert.deepEqual(noClient, [{ path: 'CLAUDE.md', state: OBSERVATION.UNKNOWN }]);
@@ -460,14 +670,53 @@ async function assertNoVaultTextLeaves(marker, scenario, options = {}) {
   const classifications = Object.values(scenario)
     .filter((v) => typeof v === 'string')
     .map((text) => classifyConventionsDocument(text, catalogue, options));
-  const description = describeVaultConventions({ observations, catalogue, ...options });
-  const merged = planConventionsMerge(description, { catalogue, catalogueVersion: 'privacy-sweep' });
 
-  for (const [what, value] of Object.entries({ observations: withoutContent, classifications, description, plan: merged })) {
+  // THE CHANNELS THE SECOND REVIEW FOUND OPEN, planted on every call:
+  //   - backups, whose folder and whose own name carry the marker — beside a
+  //     real source, in a folder of their own, and under a source's name;
+  //   - a host observation whose path is the marker;
+  //   - a path REQUESTED from each adapter that is the marker.
+  const backups = [
+    { path: `${marker}/CLAUDE.md.bak-2026-09-11` },
+    { path: `${marker}.md.bak-2026-09-11` },
+    { path: `wiki-meta/${marker}.md.bak-2026-09-11` },
+    { path: `CLAUDE.md.bak-${marker}` },
+    { path: 'CLAUDE.md.bak-2026-09-11', digest: { algorithm: 'sha256', domain: 'bytes', value: marker } },
+  ];
+  const hostObservations = [
+    { path: `${marker}.md`, kind: 'file', state: OBSERVATION.PRESENT },
+    { path: `.cursor/${marker}`, kind: 'directory', state: OBSERVATION.PRESENT },
+    { path: 'AGENTS.md', kind: 'file', state: marker },
+  ];
+  const description = describeVaultConventions({ observations, catalogue, ...options, backups, hostObservations });
+  const merged = planConventionsMerge(description, { catalogue, catalogueVersion: 'privacy-sweep' });
+  // Two of the five are backups of a source, beside that source: the dated
+  // one and the one whose suffix is the marker. The channel is open — and
+  // carries a number.
+  assert.deepEqual(description.backups, { 'wiki-meta': 0, '.': 2, Documentation: 0 });
+
+  const refusals = [];
+  for (const call of [
+    () => observeOverRest({ getFile }, { paths: [`${marker}/secret.md`] }),
+    () => observeFromDisk(os.tmpdir(), { paths: [`${marker}.md`, { path: marker, kind: 'directory' }] }),
+  ]) {
+    await assert.rejects(call, (err) => { refusals.push({ name: err.name, message: err.message, stack: String(err.stack) }); return err instanceof TypeError; });
+  }
+  assert.equal(refusals.length, 2, 'both adapters refused the requested path');
+
+  // The marker itself — and its sha256, bare and as a heading would be
+  // normalised: a digest of a first name confirms the first name.
+  const digests = [marker, marker.toLowerCase(), marker.toUpperCase(), `## ${marker}`].map((t) => sha256Text(t));
+  for (const [what, value] of Object.entries({
+    observations: withoutContent, classifications, description, plan: merged, 'the refusal of a requested path': refusals,
+  })) {
     const json = JSON.stringify(value);
     assert.equal(json.includes(marker), false, `${what} must not carry vault-authored text (marker found)`);
     assert.equal(json.toLowerCase().includes(marker.toLowerCase()), false, `${what}: not even case-folded`);
+    for (const digest of digests) assert.equal(json.includes(digest), false, `${what} must not carry a digest of the marker`);
   }
+  // Positive control for the digest search: a value that does hold it is caught.
+  assert.equal(JSON.stringify({ leaked: sha256Text(marker) }).includes(digests[0]), true);
   return { observations, classifications, description, plan: merged };
 }
 
