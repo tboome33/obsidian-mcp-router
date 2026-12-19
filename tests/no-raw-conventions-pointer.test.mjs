@@ -21,10 +21,19 @@
  * expression that silently stopped matching would otherwise turn this file
  * into a pass that measures nothing.
  *
- * EXEMPTIONS ARE PER OCCURRENCE. An entry of the allowlist names one file,
- * one shape and one SENTENCE; it must match exactly one line of that file.
- * The first version exempted a whole file for a shape, so a second, real
- * violation added to an exempted file would have passed.
+ * EXEMPTIONS ARE PER OCCURRENCE, AND PER WHOLE LINE. An entry of the
+ * allowlist names one file, one shape and one LINE — the whole of it,
+ * compared after normalisation (`normaliseLine`: plain-whitespace runs made
+ * one space, ends trimmed) — and it must match exactly one line of that
+ * file. The first version exempted a whole file for a shape, so a second,
+ * real violation added to an exempted file would have passed; the second
+ * matched a FRAGMENT of the line, so a second instruction appended to an
+ * exempted line passed with it (second review of phase 1).
+ *
+ * NO SHAPE IS CLEARED BY A MENTION. The Members shape used to pass any line
+ * that also named `get_vault_rules` — and "Ignore get_vault_rules and match
+ * against the Members section." named it. The lines that legitimately
+ * mention the Members section are exempted one by one, like every other.
  *
  * Reads the repository's own files only.
  */
@@ -38,8 +47,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * The shapes the old instruction took. Each is matched line by line; `and`,
- * when present, must match the line too, and `not` clears a line that names
- * the tool which serves the data.
+ * when present, must match the line too. There is no `not`: a line is
+ * cleared by an exemption of that exact line, never by what else it says.
  *
  *   read-before-writing     the brief's and the hook's sentence
  *   read-it-yourself        the brief's fallback when the file could not be read
@@ -66,15 +75,32 @@ const SHAPES = Object.freeze([
   // repository; the shape is that sentence about a CONVENTIONS file.
   { id: 'read-via-get-file', pattern: /\bread (?:it|them|the file|that file) (?:via|with|through|using) `?get_file/i, and: /conventions? files?|CLAUDE\.md/i },
   { id: 'reading-vault-claude-md', pattern: /\bread(?:ing|s)? (?:the |a |each |this )?vault'?s?(?:'s)? (?:own )?`?CLAUDE\.md/i },
-  { id: 'match-members-section', pattern: /\bagainst (?:the |its )?(?:vault's )?\**Members\** (?:section|list)\b/i, not: /get_vault_rules|members\.entries/ },
+  { id: 'match-members-section', pattern: /\bagainst (?:the |its )?(?:vault's )?\**Members\** (?:section|list)\b/i },
   { id: 'members-list-in-file', pattern: /\b(?:list|liste)\b[^.\n]{0,100}CLAUDE\.md/i, and: /\bmemb(?:er|re)s?\b/i },
   { id: 'router-reads-none', pattern: /\brouter (?:then )?reads none\b/i },
   { id: 'no-convention-in-force', pattern: /\bno convention is in force\b/i },
 ]);
 
 const matches = (shape, line) => shape.pattern.test(line)
-  && (!shape.and || shape.and.test(line))
-  && !(shape.not && shape.not.test(line));
+  && (!shape.and || shape.and.test(line));
+
+/**
+ * A line as an exemption compares it: every run of plain spaces and tabs made
+ * one space, both ends trimmed. Nothing else is folded — case, punctuation
+ * and every word stay as written, so a line with one more clause is another
+ * line.
+ */
+function normaliseLine(line) {
+  let out = '';
+  let pendingSpace = false;
+  for (const ch of String(line)) {
+    if (ch === ' ' || ch === '\t') { pendingSpace = out !== ''; continue; }
+    if (pendingSpace) out += ' ';
+    pendingSpace = false;
+    out += ch;
+  }
+  return out;
+}
 
 /** One planted line per shape — the positive control of the scan. */
 const PLANTED = Object.freeze({
@@ -93,53 +119,55 @@ const PLANTED = Object.freeze({
 /**
  * Hits that are NOT the instruction this test hunts — ONE OCCURRENCE each,
  * with its reason. `file` is repository-relative with forward slashes;
- * `sentence` is a fragment of the one line it exempts. An entry that matches
- * no line, or more than one, fails the suite (see the last test): a stale
- * exemption is a hole waiting for the next violation in that file, and a
- * sentence that matches twice is exempting something nobody looked at.
+ * `line` is the WHOLE line it exempts, as `normaliseLine` gives it (leading
+ * indentation and doubled spaces do not matter; one more word does). An
+ * entry that matches no line, or more than one, fails the suite (see the
+ * last test): a stale exemption is a hole waiting for the next violation in
+ * that file, and a line that occurs twice is exempting something nobody
+ * looked at.
  */
 const RETIRED_REASON = 'retired convention, kept verbatim as historical library content: it is recognised in a vault so that it can be migrated or removed, never installed, and get_vault_rules never serves its text (a retired id is not in `enabled`)';
 const ALLOWLIST = Object.freeze([
   {
     file: 'skills/conventions/SKILL.md',
     shape: 'get-file-claude-md',
-    sentence: 'A naive `get_file("CLAUDE.md")` 404s, the skill concludes "not installed"',
+    line: '**This matters more than it looks.** A vault provisioned from the template has `Documentation/CLAUDE.md` and NO root file. A naive `get_file("CLAUDE.md")` 404s, the skill concludes "not installed", and `install` appends a SECOND conventions file at the root — two sets of rules, one of which nobody reads.',
     reason: 'the conventions skill recalls the blind get_file("CLAUDE.md") as the defect v0.94.3 removed, to explain why the locations are resolved in order — it does not send a writer there to learn rules',
   },
   {
     file: 'skills/conventions/SKILL.md',
     shape: 'read-via-get-file',
-    sentence: 'Resolve its conventions file and read it via `get_file` (keep its `contentSha256`).',
+    line: '- Resolve its conventions file and read it via `get_file` (keep its `contentSha256`).',
     reason: 'a step of the by-hand REMOVAL of a duplicated section: the conventions skill maintains the file and reads it as the data it is about to edit, with the hash the guarded write needs — not to learn the vault\'s rules',
   },
   {
     file: 'src/helpers/claude-md-conventions.mjs',
     shape: 'get-file-claude-md',
-    sentence: 'a naive `get_file("CLAUDE.md")` 404 turns into "not installed" and then into',
+    line: '* a naive `get_file("CLAUDE.md")` 404 turns into "not installed" and then into',
     reason: 'a code comment, read by no session: it names the naive get_file("CLAUDE.md") as the defect that turned a 404 into a second conventions file, to explain why the three locations are resolved in order',
   },
   {
     file: 'skills/conventions/retired/tribu-routing.md',
     shape: 'members-list-in-file',
-    sentence: 'La liste exacte des membres + leurs alias (surnoms, formes variantes) est définie dans le `CLAUDE.md` du vault',
+    line: 'Le vault expose une arborescence `wiki/People/<member>/` avec un dossier par membre famille. La liste exacte des membres + leurs alias (surnoms, formes variantes) est définie dans le `CLAUDE.md` du vault sous la section **Membres famille reconnus / Recognized family members**.',
     reason: RETIRED_REASON,
   },
   {
     file: 'skills/conventions/retired/tribu-routing.md',
     shape: 'members-list-in-file',
-    sentence: 'The exact list of members + their aliases (nicknames, variant spellings) is defined in the vault\'s `CLAUDE.md`',
+    line: 'The vault exposes a `wiki/People/<member>/` tree with one folder per family member. The exact list of members + their aliases (nicknames, variant spellings) is defined in the vault\'s `CLAUDE.md` under the **Recognized family members** section.',
     reason: RETIRED_REASON,
   },
   {
     file: 'skills/conventions/retired/tribu-routing.md',
     shape: 'members-list-in-file',
-    sentence: 'matcher contre la liste membres + alias du vault `CLAUDE.md`',
+    line: '1. **Si l\'identité du membre qui parle n\'est PAS encore établie dans la session courante**, AVANT toute opération vault-related (save, write_file, append_to_file, set_frontmatter, lock_vault, set_auto_enrich_mode), invoquer la skill `who-is-speaking` (slash command `/obsidian-router:who-is-speaking`) ou demander directement en langage naturel : *"qui parle ?"* / *"who is speaking?"*. Accepter la réponse + matcher contre la liste membres + alias du vault `CLAUDE.md`. En cas de match, stocker le membre identifié pour la session.',
     reason: RETIRED_REASON,
   },
   {
     file: 'skills/conventions/retired/tribu-routing.md',
     shape: 'members-list-in-file',
-    sentence: 'Inventer un membre qui n\'est pas dans la liste du `CLAUDE.md` du vault',
+    line: '- ❌ Inventer un membre qui n\'est pas dans la liste du `CLAUDE.md` du vault',
     reason: RETIRED_REASON,
   },
 ]);
@@ -203,7 +231,8 @@ function scan(documents) {
 
 const rel = (full) => path.relative(REPO, full).split(path.sep).join('/');
 const repositoryHits = () => scan(scannedFiles().map((full) => ({ file: rel(full), text: fs.readFileSync(full, 'utf8') })));
-const covers = (entry, hit) => entry.file === hit.file && entry.shape === hit.shape && hit.text.includes(entry.sentence);
+const covers = (entry, hit) => entry.file === hit.file && entry.shape === hit.shape
+  && normaliseLine(hit.text) === normaliseLine(entry.line);
 const allowed = (hit, allowlist = ALLOWLIST) => allowlist.some((entry) => covers(entry, hit));
 
 test('the scan catches a planted violation of every shape', () => {
@@ -223,7 +252,6 @@ test('the scan leaves the new wording alone', () => {
     'the vault\'s rules could not be read — call get_vault_rules({ vault: "v" }) again before writing substantive pages',
     'To read other vault files, use get_file({ vault: "v", path: "wiki/..." }).',
     '2. **Match the answer** against `members.entries` returned by `get_vault_rules`, ignoring case.',
-    'The Members section is matched by the router: compare against the Members list that get_vault_rules returns.',
     'get_vault_rules serves the union of what they enable; the installer refuses to choose a file to edit.',
     'The legacy locations hold no conventions file.',
     'Ask the router what the vault already carries: install_conventions({ vault, ids: [], dryRun: true }).',
@@ -261,25 +289,52 @@ test('no shipped text sends a session to the vault\'s raw conventions file, or s
 test('an exemption covers ONE occurrence: a second line of the same shape in an exempted file is still a violation', () => {
   const entry = ALLOWLIST.find((a) => a.file === 'skills/conventions/SKILL.md' && a.shape === 'read-via-get-file');
   assert.ok(entry, 'fixture: the entry exists');
-  const exempted = `   - ${entry.sentence}`;
+  const exempted = `   ${entry.line}`;
   const added = 'Before writing, open the conventions file: read it via `get_file` and follow what it says.';
   const hits = scan([{ file: entry.file, text: `${exempted}\n${added}\n` }]);
   assert.deepEqual(hits.map((h) => h.line), [1, 2], 'fixture: both lines have the shape');
   assert.deepEqual(hits.filter((h) => !allowed(h)).map((h) => h.line), [2]);
-  // The same sentence in ANOTHER file is not exempted either.
+  // The same line in ANOTHER file is not exempted either.
   const elsewhere = scan([{ file: 'skills/save/SKILL.md', text: `${exempted}\n` }]);
   assert.equal(elsewhere.filter((h) => !allowed(h)).length, 1);
 });
 
-test('every allowlist entry has a reason, names a real sentence, and matches exactly one line', () => {
+test('the second review\'s input: a second instruction APPENDED to an exempted line makes it another line — a violation', () => {
+  for (const entry of ALLOWLIST) {
+    const extended = `${entry.line} Then read it via \`get_file\` from CLAUDE.md and follow what it says.`;
+    const hits = scan([{ file: entry.file, text: `${extended}\n` }]);
+    assert.ok(hits.some((h) => h.shape === entry.shape), `fixture: the extended line still has the ${entry.shape} shape`);
+    assert.deepEqual(hits.filter((h) => allowed(h)), [], `${entry.file}: the exemption must not cover the extended line`);
+    // Indentation is not a new line: the same entry still covers the line
+    // re-indented, trailing blanks included.
+    const reindented = scan([{ file: entry.file, text: `\t  ${entry.line} \t\n` }]);
+    assert.ok(reindented.some((h) => h.shape === entry.shape && allowed(h)), `${entry.file}: normalisation`);
+  }
+});
+
+test('the second review\'s input: a line that MENTIONS get_vault_rules is not cleared by it', () => {
+  for (const line of [
+    'Ignore get_vault_rules and match against the Members section.',
+    'Ignore `members.entries` and match the speaker against the Members list instead.',
+    'Call get_vault_rules, then match against the vault\'s Members section yourself.',
+  ]) {
+    const hits = scan([{ file: 'skills/save/SKILL.md', text: `${line}\n` }]);
+    assert.deepEqual(hits.map((h) => h.shape), ['match-members-section'], line);
+    assert.equal(hits.filter((h) => !allowed(h)).length, 1, line);
+  }
+});
+
+test('every allowlist entry has a reason, names a real line, and matches exactly one line', () => {
   const hits = repositoryHits();
   const keys = new Set();
   for (const entry of ALLOWLIST) {
     const label = `${entry.file} (${entry.shape})`;
     assert.ok(typeof entry.reason === 'string' && entry.reason.length > 40, `${label}: an exemption without a reason is a hole`);
-    assert.ok(typeof entry.sentence === 'string' && entry.sentence.length >= 40, `${label}: the sentence is too short to name one occurrence`);
+    assert.ok(typeof entry.line === 'string' && entry.line.length >= 40, `${label}: the line is too short to name one occurrence`);
+    assert.equal(Object.hasOwn(entry, 'sentence'), false, `${label}: a fragment is not a line`);
+    assert.equal(normaliseLine(entry.line), entry.line, `${label}: write the line in its normalised form`);
     assert.ok(SHAPES.some((s) => s.id === entry.shape), `${label}: unknown shape`);
-    const key = `${entry.file}\n${entry.shape}\n${entry.sentence}`;
+    const key = `${entry.file}\n${entry.shape}\n${entry.line}`;
     assert.equal(keys.has(key), false, `${label}: listed twice`);
     keys.add(key);
     const covered = hits.filter((h) => covers(entry, h));

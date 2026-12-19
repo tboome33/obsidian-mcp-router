@@ -20,7 +20,8 @@ import assert from 'node:assert/strict';
 
 import {
   MEMBER_NAME_MAX, MEMBER_NAME_MAX_WORDS, MEMBERS_MAX, MEMBER_ALIASES_MAX, MEMBERS_SECTION_HEADING,
-  isMemberName, foldMemberName, parseMembersSection, findMembersSection,
+  MEMBERS_SECTION_MAX_CHARS, MEMBERS_LINE_MAX_CHARS,
+  isMemberName, isFolderName, foldMemberName, trimPlain, parseMembersSection, findMembersSection,
 } from '../src/helpers/conventions-members.mjs';
 import { MEMBERS_HEADING } from '../src/helpers/conventions-discovery.mjs';
 
@@ -102,10 +103,94 @@ test('grammar — the earliest separator wins: a parenthesis before a spaced hyp
   assert.deepEqual(entriesOf('- Jean-Paul (JP)'), [{ folder: 'Jean-Paul', aliases: ['JP'] }]);
 });
 
-test('grammar — prose and blank lines around the items are not items, when a blank line separates them', () => {
-  assert.deepEqual(entriesOf('One line per person.', '', '- Camille', '', 'Ask the owner to add somebody.'), [
+test('grammar — blank lines (empty, or plain spaces and tabs) between the items are allowed; trailing spaces after a name are dropped', () => {
+  assert.deepEqual(entriesOf('', '- Camille  ', '  ', '\t', '-\tLouis\t', ''), [
     { folder: 'Camille', aliases: [] },
+    { folder: 'Louis', aliases: [] },
   ]);
+});
+
+const NOT_A_MEMBER_LINE = /a line that is not a member line/;
+
+test('profile — every non-blank line under the heading is a member line: prose, a sub-heading, a second heading refuse the section', () => {
+  refused(['One line per person.', '', '- Camille'], NOT_A_MEMBER_LINE, ['Camille', 'person']);
+  refused(['- Camille', '', 'Ask the owner to add somebody.'], NOT_A_MEMBER_LINE, ['Camille', 'owner']);
+  refused(['- Camille', '', '### Note', '', '- Louis'], NOT_A_MEMBER_LINE, ['Camille', 'Note', 'Louis']);
+  // The heading is allowed once, as the first non-blank line — not again.
+  refused(['- Camille', '## Members', '- Louis'], NOT_A_MEMBER_LINE, ['Camille', 'Louis']);
+  refusedText('## Other\n\n- Camille\n', NOT_A_MEMBER_LINE, ['Camille', 'Other']);
+});
+
+test('profile — the second review\'s inputs: a quoted item, code-indented content, a glued marker, a NUL, a setext underline, a $$ block', () => {
+  const base = (suffix) => `## Members\n- Alice\n${suffix}`;
+  for (const suffix of [
+    '\n> - Bob\n',
+    '-     Bob\n',
+    '-  Bob\n',
+    '- \tBob\n',
+    '\n-Invalid\n',
+    `\n-${cp(0)}Bob\n`,
+    'Bob\n---\n- Eve\n',
+    '\n---\n',
+    '\n$$\n- Bob\n\n$$\n',
+    '\n| Bob |\n',
+    '\n[Bob]: x\n',
+    '\n- [ ] Bob\n',
+  ]) {
+    const r = parseMembersSection(base(suffix));
+    assert.equal(r.readable, false, JSON.stringify(suffix));
+    assert.equal(Object.hasOwn(r, 'entries'), false);
+    for (const secret of ['Alice', 'Bob', 'Eve', 'Invalid']) assert.equal(r.problem.includes(secret), false, r.problem);
+  }
+});
+
+// --- size and time (second review, finding 1) ---------------------------------
+
+/** Wall time of `fn`, best of three: a timing test must not fail on one slow tick. */
+function bestOfThreeMs(fn) {
+  let best = Infinity;
+  for (let i = 0; i < 3; i += 1) {
+    const t0 = performance.now();
+    fn();
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+}
+
+test('size — a section over 8,000 characters, or a line over 200, is refused before it is read', () => {
+  assert.equal(MEMBERS_SECTION_MAX_CHARS, 8000);
+  assert.equal(MEMBERS_LINE_MAX_CHARS, 200);
+  const line200 = `- ${'a'.repeat(30)}${' '.repeat(MEMBERS_LINE_MAX_CHARS - 32)}`;
+  assert.equal(line200.length, 200);
+  assert.equal(parseMembersSection(`${line200}\n`).readable, true, 'exactly 200 is read');
+  assert.equal(parseMembersSection(`${line200}\r\n`).readable, true, 'the CR of a CRLF is not part of the line');
+  refusedText(`${line200} \n`, /a line longer than 200 characters/);
+  refusedText(`- Camille${' '.repeat(300)}Louis\n`, /a line longer than 200 characters/, ['Camille', 'Louis']);
+
+  const filler = '\n'.repeat(MEMBERS_SECTION_MAX_CHARS - '- Camille'.length);
+  assert.equal(parseMembersSection(`- Camille${filler}`).readable, true, 'exactly 8,000 is read');
+  refusedText(`- Camille${filler}\n`, /longer than 8000 characters/, ['Camille']);
+});
+
+test('time — the review\'s input, five times over: 200,000 spaces inside one item are refused in under 50 ms', () => {
+  const hostile = `## Members\n- Alice\n- A${' '.repeat(200000)}B\n`;
+  const ms = bestOfThreeMs(() => {
+    assert.equal(parseMembersSection(hostile).readable, false);
+  });
+  assert.ok(ms < 50, `refused in ${ms.toFixed(1)} ms`);
+});
+
+test('time — trimming is linear on its own: 200,000 inner spaces in under 50 ms, without the size limit in front', () => {
+  // The size limit hides the cost of everything behind it. This is the
+  // function that was quadratic, measured bare: with a pattern such as
+  // /[ \t]+$/ in its place, this input takes tens of seconds.
+  const hostile = `A${' '.repeat(200000)}B`;
+  const ms = bestOfThreeMs(() => {
+    assert.equal(trimPlain(`  ${hostile}\t `), hostile);
+  });
+  assert.ok(ms < 50, `trimmed in ${ms.toFixed(1)} ms`);
+  assert.equal(trimPlain(' \t '), '');
+  assert.equal(trimPlain(`${cp(0x00A0)}a${cp(0x00A0)}`), `${cp(0x00A0)}a${cp(0x00A0)}`, 'only plain spaces and tabs');
 });
 
 test('grammar — the heading line may be absent, and CRLF line ends are read like LF', () => {
@@ -134,41 +219,48 @@ test('structure — EVERY line terminator other than LF and CRLF refuses the sec
 });
 
 test('structure — a bare marker is a malformed item: refused, never skipped', () => {
-  refused(['- Alice', '-'], /a list marker with nothing after it/, ['Alice']);
-  refused(['- Alice', '- '], /a list marker with nothing after it/, ['Alice']);
-  refused(['- Alice', '*'], /a list marker with nothing after it/, ['Alice']);
-  refused(['-', '- Alice'], /a list marker with nothing after it/, ['Alice']);
+  refused(['- Alice', '-'], NOT_A_MEMBER_LINE, ['Alice']);
+  refused(['- Alice', '- '], NOT_A_MEMBER_LINE, ['Alice']);
+  refused(['- Alice', '*'], NOT_A_MEMBER_LINE, ['Alice']);
+  refused(['-', '- Alice'], NOT_A_MEMBER_LINE, ['Alice']);
 });
 
-test('structure — a marker followed by a space that is not a plain space or tab is a malformed item: refused', () => {
+test('structure — exactly ONE plain space or tab after the marker: an exotic or invisible one, or a second one, refuses the section', () => {
   for (const point of [0x00A0, 0x3000, 0x2003, 0x200B, 0xFEFF, 0x200E]) {
-    refused(['- Alice', '', `-${cp(point)}Bob`], /malformed list item/, ['Alice', 'Bob']);
+    refused(['- Alice', '', `-${cp(point)}Bob`], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
+    refused(['- Alice', '', `- ${cp(point)}Bob`], /not a member line|the folder name is not valid/, ['Alice', 'Bob']);
   }
+  refused(['- Alice', '-  Bob'], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
+  refused(['- Alice', '-\t\tBob'], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
   // An invisible or exotic space BEFORE the marker does not hide the item either.
-  refused(['- Alice', '', `${cp(0x00A0)}- Bob`], /not a top-level|malformed list item/, ['Alice', 'Bob']);
+  refused(['- Alice', '', `${cp(0x00A0)}- Bob`], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
 });
 
 test('structure — a line that continues an item, and an indented line, refuse the section', () => {
-  refused(['- Alice', 'Bob'], /continues the item above it/, ['Alice', 'Bob']);
-  refused(['- Alice', '', '  and also Bob'], /indented line/, ['Alice', 'Bob']);
-  refused(['- Alice', '', '\tBob'], /indented line/, ['Alice', 'Bob']);
+  refused(['- Alice', 'Bob'], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
+  refused(['- Alice', '', '  and also Bob'], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
+  refused(['- Alice', '', '\tBob'], NOT_A_MEMBER_LINE, ['Alice', 'Bob']);
 });
 
 test('structure — a list item of another shape: nested, "+", numbered', () => {
-  refused(['- Jeanne', '  - mamie'], /not a top-level/, ['Jeanne', 'mamie']);
-  refused(['- Jeanne', '\t* mamie'], /not a top-level/, ['mamie']);
-  refused(['+ Jeanne'], /not a top-level/, ['Jeanne']);
-  refused(['1. Jeanne'], /not a top-level/, ['Jeanne']);
-  refused(['1) Jeanne'], /not a top-level/, ['Jeanne']);
+  refused(['- Jeanne', '  - mamie'], NOT_A_MEMBER_LINE, ['Jeanne', 'mamie']);
+  refused(['- Jeanne', '\t* mamie'], NOT_A_MEMBER_LINE, ['mamie']);
+  refused(['+ Jeanne'], NOT_A_MEMBER_LINE, ['Jeanne']);
+  refused(['1. Jeanne'], NOT_A_MEMBER_LINE, ['Jeanne']);
+  refused(['1) Jeanne'], NOT_A_MEMBER_LINE, ['Jeanne']);
 });
 
 test('structure — a hidden block refuses the section: code fence, HTML comment, HTML block, Obsidian comment', () => {
-  refused(['- Camille', '```', '- Louis', '```'], /hidden block/, ['Camille', 'Louis']);
-  refused(['- Camille', '<!-- - Louis -->'], /hidden block/, ['Louis']);
-  refused(['- Camille', '<!--', '- Louis', '-->'], /hidden block/, ['Louis']);
-  refused(['- Camille', '<div>', '- Louis', '</div>'], /HTML block/, ['Louis']);
-  refused(['- Camille', '%% - Louis %%'], /Obsidian %% comment/, ['Louis']);
-  refused(['%%', '- Camille', '%%'], /Obsidian %% comment/, ['Camille']);
+  refused(['- Camille', '```', '- Louis', '```'], NOT_A_MEMBER_LINE, ['Camille', 'Louis']);
+  refused(['- Camille', '~~~', '- Louis', '~~~'], NOT_A_MEMBER_LINE, ['Camille', 'Louis']);
+  refused(['- Camille', '<!-- - Louis -->'], NOT_A_MEMBER_LINE, ['Louis']);
+  refused(['- Camille', '<!--', '- Louis', '-->'], NOT_A_MEMBER_LINE, ['Louis']);
+  refused(['- Camille', '<div>', '- Louis', '</div>'], NOT_A_MEMBER_LINE, ['Louis']);
+  refused(['- Camille', '%% - Louis %%'], NOT_A_MEMBER_LINE, ['Louis']);
+  refused(['%%', '- Camille', '%%'], NOT_A_MEMBER_LINE, ['Camille']);
+  // Inside an item, the comment markers are simply not letters.
+  refused(['- Camille %% hidden %%'], /the folder name is not valid/, ['Camille', 'hidden']);
+  refused(['- Camille <!-- hidden -->'], /the folder name is not valid/, ['Camille', 'hidden']);
 });
 
 // --- names (review finding 2) -------------------------------------------------
@@ -238,8 +330,69 @@ test('name — one script per name: a Latin name with one Cyrillic or Greek lett
   // A whole name in one script, Latin or not, is a name.
   assert.equal(isMemberName(cp(0x041E, 0x043B, 0x044C, 0x0433, 0x0430)), true, 'Cyrillic');
   assert.equal(isMemberName(cp(0x0395, 0x03BB, 0x03AD, 0x03BD, 0x03B7)), true, 'Greek');
-  assert.equal(isMemberName(cp(0x7530, 0x4E2D, 0x3055, 0x3093)), true, 'Han + Hiragana are one "other" class');
   refused(['- Camille', `- ${CYR_A_UPPER}lice`], /item 2 of 2: the folder name is not valid/, ['Camille', 'lice']);
+});
+
+test('script — each letter\'s real script, from an explicit list: the second review\'s Hebrew + Arabic pair is two scripts', () => {
+  const hebrewAlef = cp(0x05D0);
+  const hebrewBet = cp(0x05D1);
+  const arabicBeh = cp(0x0628);
+  assert.equal(isMemberName(hebrewAlef + arabicBeh), false, 'the review\'s input');
+  assert.equal(isMemberName(hebrewAlef + hebrewBet), true, 'Hebrew alone');
+  assert.equal(isMemberName(arabicBeh + cp(0x0627)), true, 'Arabic alone');
+  // One name of each listed script.
+  const samples = {
+    Latin: 'Zoé', Greek: cp(0x0395, 0x03BB, 0x03AD, 0x03BD, 0x03B7), Cyrillic: cp(0x041E, 0x043B, 0x044C, 0x0433, 0x0430),
+    Hebrew: cp(0x05D3, 0x05D5, 0x05D3), Arabic: cp(0x0639, 0x0644, 0x064A), Devanagari: cp(0x0930, 0x093E, 0x092E),
+    Han: cp(0x7530, 0x4E2D), Hiragana: cp(0x3055, 0x304F, 0x3089), Katakana: cp(0x30B5, 0x30AF, 0x30E9),
+    Hangul: cp(0xBBFC, 0xC900), Thai: cp(0x0E2A, 0x0E21, 0x0E0A, 0x0E32, 0x0E22), Armenian: cp(0x0531, 0x0576, 0x056B),
+    Georgian: cp(0x10D2, 0x10D8, 0x10DD),
+  };
+  for (const [script, name] of Object.entries(samples)) assert.equal(isMemberName(name), true, script);
+  // The one legitimate mix: Han + Hiragana + Katakana.
+  assert.equal(isMemberName(cp(0x7530, 0x4E2D, 0x3055, 0x3093)), true, 'Han + Hiragana');
+  assert.equal(isMemberName(cp(0x7530, 0x30B5, 0x3055)), true, 'Han + Katakana + Hiragana');
+  // Every other pair is two scripts — Han with Hangul included.
+  assert.equal(isMemberName(samples.Han + samples.Hangul), false);
+  assert.equal(isMemberName(samples.Thai + samples.Devanagari), false);
+  assert.equal(isMemberName(`${samples.Armenian} ${samples.Georgian}`), false);
+  // A letter of a script that is not on the list refuses the name.
+  assert.equal(isMemberName(cp(0x13A0, 0x13A1)), false, 'Cherokee');
+  assert.equal(isMemberName(cp(0x1200, 0x1208)), false, 'Ethiopic');
+  // U+02BC is a LETTER by category (Lm) and of Script=Common: drawn like an
+  // apostrophe, belonging to no alphabet.
+  assert.equal(isMemberName(`Zo${cp(0x02BC)}e`), false, 'a modifier letter of Script=Common');
+});
+
+test('marks — a combining mark left after NFC must be of the name\'s own script, and at most two stand in a row', () => {
+  const overlay = cp(0x0338); // combining long solidus overlay, Script=Inherited
+  assert.equal(isMemberName(`A${overlay.repeat(29)}`), false, 'the review\'s input');
+  assert.equal(isMemberName(`A${overlay}`), false, 'one inherited mark is already not the name\'s script');
+  assert.equal(isMemberName(`A${cp(0x093E)}`), false, 'the review\'s input: a Devanagari vowel sign on a Latin letter');
+  assert.equal(isMemberName(`${cp(0x05D0)}${cp(0x093E)}`), false, 'the same sign on a Hebrew letter');
+  // Marks that NFC composes are not marks any more.
+  assert.equal(isMemberName(`E${cp(0x0301)}lodie`), true);
+  // A script's own marks: one or two in a row, never three.
+  const ka = cp(0x0915);
+  const sign = cp(0x093E);
+  const nukta = cp(0x093C);
+  const virama = cp(0x094D);
+  assert.equal(isMemberName(ka + sign), true);
+  assert.equal(isMemberName(ka + nukta + sign), true, 'two in a row');
+  assert.equal(isMemberName(ka + nukta + virama + sign), false, 'three in a row');
+  refused([`- A${overlay.repeat(29)}`], /the folder name is not valid/);
+});
+
+test('folder — a name Windows reserves for a device is not a folder, whatever its case; as another name it is only a name', () => {
+  for (const name of ['CON', 'con', 'Prn', 'AUX', 'nul', 'COM1', 'com9', 'LPT1', 'lpt9', `${cp(0xFF23)}ON`]) {
+    assert.equal(isFolderName(name.normalize('NFKC')), false, name);
+    refused(['- Camille', `- ${name}`], /item 2 of 2: the folder name cannot be a folder/, ['Camille']);
+  }
+  for (const name of ['COM', 'COM10', 'LPT0', 'Conrad', 'Nulle']) assert.equal(isFolderName(name), true, name);
+  assert.deepEqual(entriesOf('- Camille: Con, Aux'), [{ folder: 'Camille', aliases: ['Con', 'Aux'] }]);
+  assert.equal(isFolderName('Camille.'), false);
+  assert.equal(isFolderName('Camille '), false);
+  assert.equal(isFolderName(''), false);
 });
 
 test('name — a compatibility form is served in its NFKC form, never as typed', () => {
@@ -280,6 +433,18 @@ test('duplicate — a whole-word Cyrillic or Greek look-alike of a Latin name co
   assert.notEqual(foldMemberName('Alice'), foldMemberName('Alicia'));
 });
 
+test('duplicate — the second review\'s input: a Greek name and its own capitals are one name, final sigma or not', () => {
+  const upper = cp(0x039F, 0x03A3); // capital omicron, capital sigma
+  const lower = cp(0x03BF, 0x03C3); // small omicron, small sigma
+  const finalForm = cp(0x03BF, 0x03C2); // small omicron, FINAL small sigma
+  assert.equal(foldMemberName(upper), foldMemberName(lower), 'GREEK: a name and its capitals');
+  assert.equal(foldMemberName(finalForm), foldMemberName(lower), 'GREEK: final sigma and ordinary sigma');
+  refused([`- ${upper}`, `- ${lower}`], /item 2 of 2: its folder name is already listed/);
+  refused([`- ${lower}`, `- Camille: ${finalForm}`], /item 2 of 2: other name 1 of 1 is already listed/, ['Camille']);
+  // Upper then lower case: the sharp s and its two-letter spelling are one name.
+  assert.equal(foldMemberName(`Strau${cp(0x00DF)}`), foldMemberName('STRAUSS'), 'SHARP S: upper case, then lower case');
+});
+
 // --- refusals of the whole section ---------------------------------------------
 
 test('refusal — an empty folder name, an empty other name, a trailing comma', () => {
@@ -301,7 +466,9 @@ test('refusal — ONE invalid item refuses the whole section, valid items includ
 
 test('refusal — no item at all', () => {
   refused([], /lists no member/);
-  refused(['Nobody yet.'], /lists no member/, ['Nobody']);
+  refusedText('', /lists no member/);
+  refusedText(' \n\t\n', /lists no member/);
+  refused(['Nobody yet.'], NOT_A_MEMBER_LINE, ['Nobody']);
   assert.equal(parseMembersSection(null).readable, false);
 });
 
@@ -324,7 +491,11 @@ test('finder — exactly one Members section is returned, up to the next heading
   const found = findMembersSection(doc);
   assert.equal(found.count, 1);
   assert.equal(found.text, '## Members\n\n- Camille\n\n### Note\n\nkept\n\n');
-  assert.deepEqual(parseMembersSection(found.text).entries, [{ folder: 'Camille', aliases: [] }]);
+  // The finder cuts at level 1 or 2; what it returns is then held to the
+  // strict profile, which has no sub-heading and no prose.
+  assert.equal(parseMembersSection(found.text).readable, false);
+  const plain = findMembersSection('# Vault\n\n## Members\n\n- Camille\n\n## Other\n\n- Not a member\n');
+  assert.deepEqual(parseMembersSection(plain.text).entries, [{ folder: 'Camille', aliases: [] }]);
 });
 
 test('finder — none, or two, give no text: there is no single list of people', () => {

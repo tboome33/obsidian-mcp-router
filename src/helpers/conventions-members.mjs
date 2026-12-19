@@ -16,16 +16,30 @@
  * fully understood: a list that is half read would file a person's notes
  * under a name nobody chose, and nothing would say so.
  *
+ * A STRICT PROFILE, NOT MARKDOWN. Under its heading, the section holds blank
+ * lines and member lines, and nothing else: `- ` or `* ` at column 0, one
+ * space or one tab, then the name. The two earlier versions tried to follow
+ * Markdown — which lines are prose, which continue an item, which are hidden —
+ * and each review found another construct read differently by a renderer
+ * (a quoted list, an indented code item, a setext underline, a `$$` block).
+ * A parser that accepts one shape and refuses every other line has no such
+ * list to keep up with.
+ *
+ * LINEAR TIME, BY CONSTRUCTION. The section is refused on its SIZE before any
+ * of it is read (8,000 characters, 200 per line), and what reads it is index
+ * loops, not patterns: an unanchored `[ \t]+$` took 875 ms on one line of
+ * 40,000 spaces, and four times that on twice as many. The few regular
+ * expressions left test ONE character, or a string already bounded.
+ *
  * NAMES ARE UNTRUSTED DATA, AND STAY SO. The grammar below is narrow — thirty
  * characters, three words, one script, no punctuation beyond a hyphen and an
  * apostrophe, nothing invisible — and it still cannot tell a name from three
  * words somebody meant as an order: any alphabet that can spell `Marie Claire`
- * can spell a short imperative. An earlier version of this comment claimed
- * that an instruction could not be written in the alphabet; a review showed a
- * whole sentence passing. What the grammar does is bound what gets through
- * (short, visible, pathless, one per person); what keeps it from being
- * followed is that the caller hands the names over AS DATA TO MATCH AGAINST
- * and says so in the result itself (`RULES_PROVENANCE` in `vault-rules.mjs`).
+ * can spell a short imperative. What the grammar does is bound what gets
+ * through (short, visible, pathless, one per person); what keeps it from
+ * being followed is that the caller hands the names over AS DATA TO MATCH
+ * AGAINST and says so in the result itself (`RULES_PROVENANCE` in
+ * `vault-rules.mjs`).
  *
  * WHAT A REFUSAL NEVER CARRIES. `problem` names the rule that failed and the
  * position of the item — never the item's text. The text that failed the
@@ -39,7 +53,7 @@
  * PURE: a string in, entries or a problem out. Names are personal data: this
  * module logs nothing, and its caller returns them from one tool only.
  */
-import { classifyLines, scanHeadings, normaliseHeadingText } from './markdown-headings.mjs';
+import { scanHeadings, normaliseHeadingText } from './markdown-headings.mjs';
 
 /**
  * The heading of the section, as the discovery module names it
@@ -71,7 +85,11 @@ export function findMembersSection(content) {
   return { count: 1, text: text.slice(found[0].start, next ? next.start : text.length) };
 }
 
-/** The longest folder name or other name, in code points, after NFKC. */
+/** The longest Members section this parser reads, in UTF-16 units. */
+export const MEMBERS_SECTION_MAX_CHARS = 8000;
+/** The longest line of it. */
+export const MEMBERS_LINE_MAX_CHARS = 200;
+/** The longest folder name or other name, in code points, after normalisation. */
 export const MEMBER_NAME_MAX = 30;
 /** The most words a name holds. */
 export const MEMBER_NAME_MAX_WORDS = 3;
@@ -79,13 +97,47 @@ export const MEMBER_NAME_MAX_WORDS = 3;
 export const MEMBERS_MAX = 30;
 /** The most other names one member carries. */
 export const MEMBER_ALIASES_MAX = 5;
+/** The most combining marks in a row. */
+export const MEMBER_NAME_MAX_MARK_RUN = 2;
+
+const SPACE = 0x20;
+const TAB = 0x09;
+const isPlainBlank = (code) => code === SPACE || code === TAB;
+
+/**
+ * `value` without its leading and trailing plain spaces and tabs — by index,
+ * in one pass from each end.
+ *
+ * NOT `String.prototype.trim`, which also removes a no-break space, a BOM and
+ * the Unicode line separators and would turn a name with an invisible edge
+ * into a valid one. And NOT a regular expression: `/[ \t]+$/` restarts at
+ * every space of a run that does not reach the end of the string, which is
+ * the quadratic time a review measured.
+ */
+export function trimPlain(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isPlainBlank(value.charCodeAt(start))) start += 1;
+  while (end > start && isPlainBlank(value.charCodeAt(end - 1))) end -= 1;
+  return value.slice(start, end);
+}
+
+/** Is the line empty, or made of plain spaces and tabs only? By index. */
+function isBlankLine(line) {
+  for (let i = 0; i < line.length; i += 1) {
+    if (!isPlainBlank(line.charCodeAt(i))) return false;
+  }
+  return true;
+}
 
 const APOSTROPHE = String.fromCharCode(0x2019);
 
 /**
  * What a name may be made of: Unicode letters, combining marks, the ASCII
  * digits, the plain space, and `-`, `'`, the typographic apostrophe. No dot
- * (`..` is a path), no other punctuation, no symbol.
+ * (`..` is a path), no other punctuation, no symbol. Applied to strings of
+ * bounded length only (see `NAME_RAW_MAX`); the class has no alternative to
+ * backtrack into.
  */
 const NAME_ALPHABET = new RegExp(`^[\\p{L}\\p{M}0-9 \\-'${APOSTROPHE}]+$`, 'u');
 
@@ -97,34 +149,79 @@ const NAME_ALPHABET = new RegExp(`^[\\p{L}\\p{M}0-9 \\-'${APOSTROPHE}]+$`, 'u');
  */
 const INVISIBLE = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/u;
 
-const STARTS_WITH_LETTER = /^\p{L}/u;
-const LETTER = /\p{L}/u;
-const LATIN = /\p{Script=Latin}/u;
-const CYRILLIC = /\p{Script=Cyrillic}/u;
-const GREEK = /\p{Script=Greek}/u;
+/** A name as typed is never longer than this; longer is refused unread. */
+const NAME_RAW_MAX = MEMBERS_LINE_MAX_CHARS;
 
-/** How many of Latin / Cyrillic / Greek / anything-else the letters of `value` belong to. */
-function scriptClassCount(value) {
-  const classes = new Set();
-  for (const ch of value) {
-    if (!LETTER.test(ch)) continue;
-    if (LATIN.test(ch)) classes.add('latin');
-    else if (CYRILLIC.test(ch)) classes.add('cyrillic');
-    else if (GREEK.test(ch)) classes.add('greek');
-    else classes.add('other');
+const LETTER = /^\p{L}$/u;
+const MARK = /^\p{M}$/u;
+const WHITESPACE = /^\s$/u;
+
+/**
+ * The scripts a name may be written in. AN EXPLICIT LIST: a letter of a
+ * script that is not here refuses the name. The first version sorted letters
+ * into Latin, Cyrillic, Greek and "the rest", and "the rest" let a Hebrew
+ * letter sit beside an Arabic one as if they were one alphabet.
+ */
+const SCRIPTS = Object.freeze([
+  'Latin', 'Greek', 'Cyrillic', 'Hebrew', 'Arabic', 'Devanagari', 'Han', 'Hiragana', 'Katakana',
+  'Hangul', 'Thai', 'Armenian', 'Georgian',
+].map((name) => ({ name, pattern: new RegExp(`^\\p{Script=${name}}$`, 'u') })));
+
+/** The one legitimate mix: a Japanese name is written in up to three scripts. */
+const JAPANESE = new Set(['Han', 'Hiragana', 'Katakana']);
+
+/** The listed script of one character, or null (Common, Inherited, unlisted). */
+function scriptOf(ch) {
+  for (const script of SCRIPTS) {
+    if (script.pattern.test(ch)) return script.name;
   }
-  return classes.size;
+  return null;
 }
 
 /**
- * The form a name is SERVED in — its NFKC normalisation — or null when the
- * value is not a name.
+ * Do the letters and marks of `name` belong together?
  *
- * A NAME, after NFKC: 1 to 30 code points; at most three words separated by
- * ONE plain space; each word starts with a letter; letters, combining marks,
- * ASCII digits, `-`, `'` and the typographic apostrophe only; nothing
- * invisible; letters of ONE script class (Latin, Cyrillic, Greek, or the
- * rest taken together — a Japanese name mixes three scripts and is one name).
+ *   - every LETTER is of a listed script;
+ *   - all letters are of ONE script, or of the Japanese three;
+ *   - every combining MARK left after NFC is of a script the letters use —
+ *     which refuses `Script=Inherited` overlays (U+0338 struck through a
+ *     letter 29 times) and a Devanagari vowel sign on a Latin letter;
+ *   - at most two marks in a row.
+ */
+function scriptsHold(name) {
+  const letterScripts = new Set();
+  const marks = [];
+  let run = 0;
+  for (const ch of name) {
+    if (MARK.test(ch)) {
+      run += 1;
+      if (run > MEMBER_NAME_MAX_MARK_RUN) return false;
+      marks.push(ch);
+      continue;
+    }
+    run = 0;
+    if (!LETTER.test(ch)) continue;
+    const script = scriptOf(ch);
+    if (script === null) return false;
+    letterScripts.add(script);
+  }
+  if (letterScripts.size === 0) return false;
+  if (letterScripts.size > 1 && ![...letterScripts].every((s) => JAPANESE.has(s))) return false;
+  for (const mark of marks) {
+    const script = scriptOf(mark);
+    if (script === null || !letterScripts.has(script)) return false;
+  }
+  return true;
+}
+
+/**
+ * The form a name is SERVED in — NFKC, then NFC — or null when the value is
+ * not a name.
+ *
+ * A NAME, once normalised: 1 to 30 code points; at most three words separated
+ * by ONE plain space; each word starts with a letter; letters, combining
+ * marks, ASCII digits, `-`, `'` and the typographic apostrophe only; nothing
+ * invisible; scripts and marks as `scriptsHold` requires.
  *
  * The alphabet and the invisibility test are applied to the value AS TYPED
  * too: NFKC turns a no-break space into a space and a fullwidth digit into a
@@ -135,23 +232,51 @@ function scriptClassCount(value) {
  * @returns {string|null}
  */
 export function normaliseMemberName(value) {
-  if (typeof value !== 'string' || value === '') return null;
+  if (typeof value !== 'string' || value === '' || value.length > NAME_RAW_MAX) return null;
   if (INVISIBLE.test(value) || !NAME_ALPHABET.test(value)) return null;
-  const name = value.normalize('NFKC');
+  const name = value.normalize('NFKC').normalize('NFC');
   if (INVISIBLE.test(name) || !NAME_ALPHABET.test(name)) return null;
   const length = [...name].length;
   if (length < 1 || length > MEMBER_NAME_MAX) return null;
   const words = name.split(' ');
   if (words.length > MEMBER_NAME_MAX_WORDS) return null;
   // An empty word is a leading, trailing or doubled space.
-  if (!words.every((word) => STARTS_WITH_LETTER.test(word))) return null;
-  if (scriptClassCount(name) !== 1) return null;
+  for (const word of words) {
+    const first = word === '' ? '' : String.fromCodePoint(word.codePointAt(0));
+    if (!LETTER.test(first)) return null;
+  }
+  if (!scriptsHold(name)) return null;
   return name;
 }
 
 /** Is `value`, already trimmed, a folder name or another name? */
 export function isMemberName(value) {
   return normaliseMemberName(value) !== null;
+}
+
+/**
+ * Names Windows keeps for devices, whatever their case and whatever follows a
+ * dot: a folder called `CON` cannot be created there, and on a vault synced
+ * to a Windows machine it is a folder that half the family cannot open.
+ */
+const WINDOWS_RESERVED = new Set([
+  'CON', 'PRN', 'AUX', 'NUL',
+  ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`),
+  ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`),
+]);
+
+/**
+ * May `name` — a NORMALISED member name — be a FOLDER? Other names are only
+ * compared with what a speaker says; a folder name becomes a path segment.
+ * Refused: a Windows device name, and a name ending with a dot or a space
+ * (Windows drops both, so two names would be one folder). The grammar above
+ * already has no dot and no trailing space; this check does not rely on it.
+ */
+export function isFolderName(name) {
+  if (typeof name !== 'string' || name === '') return false;
+  if (WINDOWS_RESERVED.has(name.toUpperCase())) return false;
+  const last = name[name.length - 1];
+  return last !== '.' && last !== ' ';
 }
 
 /**
@@ -171,56 +296,79 @@ const LOOKALIKES = new Map([
   [0x03C1, 'p'], [0x03C4, 't'], [0x03C5, 'y'], [0x03C7, 'x'],
 ].map(([point, latin]) => [String.fromCodePoint(point), latin]));
 
+const FINAL_SIGMA = String.fromCodePoint(0x03C2);
+const SIGMA = String.fromCodePoint(0x03C3);
+
 /**
- * The key two names are compared by: NFKC, lowercase, then each Cyrillic or
- * Greek look-alike replaced by its Latin letter. Two names with the same key
- * are ONE name for the duplicate check — which refuses the section, since a
- * name that points at two people is the case the convention itself refuses.
+ * The key two names are compared by: NFKC; upper case then lower case (a
+ * plain lower-casing leaves `ß` and `SS` apart); the final sigma made an
+ * ordinary one (lower-casing writes the SAME capital sigma in two ways,
+ * depending on where it stands — which let a name and its own capitals sit
+ * side by side); then each Cyrillic or Greek look-alike replaced by its
+ * Latin letter. Two names with the same key are ONE name for the duplicate
+ * check — which refuses the section, since a name that points at two people
+ * is the case the convention itself refuses.
  *
  * The key is never served and never a folder: it only answers "the same?".
+ *
+ * MEASURED: after the upper-then-lower round trip, which sigma lower-casing
+ * writes depends on its position alone, so two case-variants already agree
+ * and the explicit sigma step changes no verdict on any input tried — a
+ * mutation removing it alone survives the suite, while removing the round
+ * trip is caught (by the sharp s) and removing both is caught (by the Greek
+ * pair). It stays, as decided: it is what keeps the key right if the round
+ * trip is ever replaced by a plain lower-casing.
  */
 export function foldMemberName(value) {
   let key = '';
-  for (const ch of String(value).normalize('NFKC').toLowerCase()) key += LOOKALIKES.get(ch) ?? ch;
+  for (const ch of String(value).normalize('NFKC').toUpperCase().toLowerCase()) {
+    const plain = ch === FINAL_SIGMA ? SIGMA : ch;
+    key += LOOKALIKES.get(plain) ?? plain;
+  }
   return key;
 }
 
-/**
- * Line terminators other than LF (and the CR of a CRLF). A regular
- * expression's `.` and a split on `\n` do not agree with a renderer about
- * them: U+2028 put a second "line" inside one item, and the item vanished.
- * Any of them, anywhere in the section, refuses it.
- */
+/** Line terminators other than LF (and the CR of a CRLF). */
 const EXOTIC_TERMINATORS = new Set([0x2028, 0x2029, 0x0085, 0x000B, 0x000C]);
-function hasExoticLineTerminator(text) {
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (EXOTIC_TERMINATORS.has(code)) return true;
-    if (code === 0x000D && text.charCodeAt(i + 1) !== 0x000A) return true; // a CR that is not part of CRLF
+
+/**
+ * The section cut into lines, or the reason it cannot be — in ONE pass over
+ * its characters, and before anything else reads it.
+ *
+ * Refused here: a line terminator other than LF / CRLF (a pattern's `.` and
+ * a renderer do not agree about U+2028; an item vanished that way), and a
+ * line longer than the limit.
+ *
+ * @returns {{lines: string[]}|{problem: string}}
+ */
+function splitLines(text) {
+  const lines = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i += 1) {
+    const code = i < text.length ? text.charCodeAt(i) : 0x000A;
+    if (EXOTIC_TERMINATORS.has(code) || (code === 0x000D && text.charCodeAt(i + 1) !== 0x000A)) {
+      return { problem: 'the Members section holds a line terminator other than a plain line feed (a Unicode line or paragraph separator, a vertical tab, a form feed, a lone carriage return): where its lines end cannot be told' };
+    }
+    if (code !== 0x000A) {
+      if (i - start >= MEMBERS_LINE_MAX_CHARS && code !== 0x000D) {
+        return { problem: `the Members section holds a line longer than ${MEMBERS_LINE_MAX_CHARS} characters` };
+      }
+      continue;
+    }
+    const end = i > start && text.charCodeAt(i - 1) === 0x000D ? i - 1 : i;
+    lines.push(text.slice(start, end));
+    start = i + 1;
   }
-  return false;
+  return { lines };
 }
 
-/**
- * A LIST MARKER, RECOGNISED WITHOUT LOOKING AT WHAT FOLLOWS IT. Any leading
- * white space (Unicode's, not only the space), then `-`, `*`, `+` or a
- * number with `.` or `)`, then the end of the line or something that is
- * white space or invisible. Whether the item is one this grammar READS is
- * decided afterwards — so that a marker with a no-break space, a zero-width
- * character or nothing at all after it is a malformed item, refused, and
- * never a line that silently was not an item.
- */
-const LIST_MARKER = /^(\s*)([-*+]|\d{1,9}[.)])(?=$|[\s\p{Cf}\p{Default_Ignorable_Code_Point}])/u;
-
-/**
- * A line that opens (or is) raw HTML: up to three spaces, then `<` and a tag
- * name, a closing slash, `!` or `?`. Markdown stops reading list items inside
- * an HTML block, so what follows one is not reliably a member line.
- */
-const HTML_BLOCK_LINE = /^ {0,3}<[A-Za-z/!?]/;
-
-/** An ATX heading line: it ends a list, it does not continue an item. */
-const HEADING_LINE = /^#{1,6}(?:[ \t]|$)/;
+/** Is `line` the section's own `## Members` heading? The line is bounded. */
+function isMembersHeadingLine(line) {
+  if (!line.startsWith('## ') && !line.startsWith('##\t')) return false;
+  const headings = scanHeadings(line);
+  return headings.length === 1 && headings[0].level === 2
+    && normaliseHeadingText(headings[0].text) === MEMBERS_SECTION_HEADING;
+}
 
 /** The separators between a folder name and its other names, spaced ones first. */
 const SPACED_SEPARATORS = [
@@ -233,6 +381,7 @@ const SPACED_SEPARATORS = [
  * One item's text, split into the folder and the raw list of other names.
  * The EARLIEST separator wins, whichever it is: `Jean-Paul (JP)` is cut at
  * the parenthesis, and a hyphen without spaces around it is part of a name.
+ * `indexOf` and `slice` only.
  *
  * @returns {{folder: string, names: string|null, unclosed?: true}}
  */
@@ -254,108 +403,71 @@ function splitItem(text) {
   const rest = text.slice(cut.at + cut.width);
   if (cut.kind !== 'paren') return { folder, names: rest };
   // `(` … `)`: the list is what the parentheses hold, and nothing follows.
-  const trimmed = rest.replace(/[ \t]+$/, '');
+  const trimmed = trimPlain(rest);
   if (!trimmed.endsWith(')')) return { folder, names: null, unclosed: true };
   return { folder, names: trimmed.slice(0, -1) };
-}
-
-/**
- * Plain spaces and tabs only. `String.prototype.trim` also removes a no-break
- * space, a BOM and the Unicode line separators — which would turn a name with
- * an invisible edge into a valid one.
- */
-function trimPlain(value) {
-  return value.replace(/^[ \t]+|[ \t]+$/g, '');
 }
 
 const unreadable = (problem) => ({ readable: false, problem });
 
 const NAME_RULE = `1 to ${MEMBER_NAME_MAX} characters, at most ${MEMBER_NAME_MAX_WORDS} words each starting with a letter, one alphabet, only letters, digits, single spaces, hyphens and apostrophes`;
+const LINE_RULE = 'under its heading, every line that is not blank must be a member line: "- " or "* " at the very start of the line, then the name';
 
 /**
  * Parse ONE Members section.
  *
  * @param {string} sectionText the section, its `## Members` heading line
- *   included or not — a heading is not a list item and is skipped either way
+ *   included or not
  * @returns {{readable: true, entries: Array<{folder: string, aliases: string[]}>, problem: null}
- *   | {readable: false, problem: string}} names are served in NFKC form
+ *   | {readable: false, problem: string}} names are served in NFKC + NFC form
  *
- * THE GRAMMAR, per top-level list item (`- ` or `* ` at column 0): `<folder>`,
- * optionally followed by ONE separator among `:`, ` — `, ` – `, ` - `,
- * `(` … `)` and a comma-separated list of other names.
- *
- * NO ITEM IS EVER SKIPPED. Every line is either blank, an item this grammar
- * reads in full, a line of prose separated from the items by a blank line, or
- * a reason to refuse the whole section.
+ * THE PROFILE. The first non-blank line may be the `## Members` heading.
+ * Every other line is blank (empty, or plain spaces and tabs) or a MEMBER
+ * LINE: `-` or `*` at column 0, exactly one space or one tab, then
+ * `<folder>`, optionally followed by ONE separator among `:`, ` — `, ` – `,
+ * ` - `, `(` … `)` and a comma-separated list of other names.
  *
  * REFUSED, each for the whole section:
+ *   - more than 8,000 characters, or a line of more than 200 — before
+ *     anything is read;
  *   - a line terminator other than LF / CRLF anywhere in it;
- *   - a hidden block — a code fence, an HTML comment or block, an Obsidian
- *     `%%` comment: whether a line inside one is a member is a question for
- *     the vault's owner, not for a parser;
- *   - a list marker with nothing after it, or followed by anything other than
- *     plain spaces or tabs;
- *   - a list item of another shape (nested, `+`, numbered);
- *   - an indented line, or a line right under an item: Markdown reads both as
- *     more of that item, and this grammar reads one line per person;
+ *   - ANY other non-blank line: prose, a sub-heading, a block quote, an
+ *     indented line, a nested or numbered or `+` item, a marker with nothing
+ *     or with a second space after it, `-` glued to its text, a setext
+ *     underline, a code fence, an HTML or Obsidian comment, a `$$` block;
  *   - no item at all, or more than 30;
  *   - a folder name or another name that is not a name (`normaliseMemberName`),
  *     an empty one included — `Camille:` and a trailing comma are not lists;
+ *   - a folder name that cannot be a folder (`isFolderName`);
  *   - more than 5 other names on one item;
  *   - a folder name or another name listed twice, compared by `foldMemberName`.
  */
 export function parseMembersSection(sectionText) {
   if (typeof sectionText !== 'string') return unreadable('the Members section is not text');
-  // BEFORE ANYTHING ELSE: every later step reads the section line by line,
-  // and is only as good as the agreement on what a line is.
-  if (hasExoticLineTerminator(sectionText)) {
-    return unreadable('the Members section holds a line terminator other than a plain line feed (a Unicode line or paragraph separator, a vertical tab, a form feed, a lone carriage return): where its lines end cannot be told');
+  // SIZE FIRST, then lines — before any pattern sees a character of it.
+  if (sectionText.length > MEMBERS_SECTION_MAX_CHARS) {
+    return unreadable(`the Members section is longer than ${MEMBERS_SECTION_MAX_CHARS} characters`);
   }
+  const split = splitLines(sectionText);
+  if (split.problem) return unreadable(split.problem);
 
   const items = [];
-  let underAnItem = false;
-  for (const { line, kind } of classifyLines(sectionText)) {
-    // A HIDDEN BLOCK REFUSES THE SECTION, it is not skipped. A fenced block,
-    // an HTML comment or block, an Obsidian `%%` comment: each hides lines
-    // from a reader, and a member listed inside one is either an example or a
-    // person somebody switched off. Skipping it would answer that question
-    // for the vault's owner — and a list read around a hidden block is a list
-    // nobody can check against what they see in Obsidian.
-    if (kind !== 'prose') {
-      return unreadable('the Members section holds a hidden block (code fence, HTML comment or frontmatter): which lines are in force cannot be told');
+  let headingAllowed = true;
+  for (const line of split.lines) {
+    if (isBlankLine(line)) continue;
+    if (headingAllowed) {
+      headingAllowed = false;
+      if (isMembersHeadingLine(line)) continue;
     }
-    if (line.includes('%%')) {
-      return unreadable('the Members section holds an Obsidian %% comment: which lines are in force cannot be told');
+    const marker = line.charCodeAt(0);
+    const isItem = (marker === 0x2D || marker === 0x2A) // `-` or `*`
+      && isPlainBlank(line.charCodeAt(1))
+      && line.length > 2
+      && !WHITESPACE.test(String.fromCodePoint(line.codePointAt(2)));
+    if (!isItem) {
+      return unreadable(`the Members section holds a line that is not a member line — ${LINE_RULE}, with exactly one space after the marker`);
     }
-    if (HTML_BLOCK_LINE.test(line)) {
-      return unreadable('the Members section holds an HTML block: which lines are in force cannot be told');
-    }
-    if (/^[ \t]*$/.test(line)) { underAnItem = false; continue; }
-
-    const marker = LIST_MARKER.exec(line);
-    if (marker) {
-      const rest = line.slice(marker[0].length);
-      if (rest.trim() === '') {
-        return unreadable('the Members section holds a list marker with nothing after it: an empty item is not skipped');
-      }
-      if (marker[1] !== '' || (marker[2] !== '-' && marker[2] !== '*')) {
-        return unreadable('the Members section holds a list item that is not a top-level "- " or "* " item (nested, "+" or numbered): other names go on the member\'s own line');
-      }
-      const gap = /^[ \t]+/.exec(rest);
-      if (!gap) {
-        return unreadable('the Members section holds a malformed list item (its marker is followed by a character that is not a plain space): it is not skipped');
-      }
-      items.push(rest.slice(gap[0].length).replace(/[ \t]+$/, ''));
-      underAnItem = true;
-      continue;
-    }
-    if (/^\s/u.test(line)) {
-      return unreadable('the Members section holds an indented line: Markdown reads it as part of a list item, and this list is one line per person');
-    }
-    if (HEADING_LINE.test(line)) { underAnItem = false; continue; }
-    if (underAnItem) {
-      return unreadable('the Members section holds a line that continues the item above it: one line per person, and a blank line before any other text');
-    }
+    items.push(trimPlain(line.slice(2)));
   }
   if (items.length === 0) return unreadable('the Members section lists no member');
   if (items.length > MEMBERS_MAX) return unreadable(`the Members section lists more than ${MEMBERS_MAX} members`);
@@ -374,6 +486,7 @@ export function parseMembersSection(sectionText) {
     if (unclosed) return unreadable(`${where}: the parenthesis holding the other names is not closed at the end of the line`);
     const folder = normaliseMemberName(rawFolder);
     if (folder === null) return unreadable(`${where}: the folder name is not valid (${NAME_RULE})`);
+    if (!isFolderName(folder)) return unreadable(`${where}: the folder name cannot be a folder (a name Windows reserves for a device, or one ending with a dot or a space)`);
     if (!claim(folder)) return unreadable(`${where}: its folder name is already listed in this section (case and look-alike letters ignored)`);
     const aliases = [];
     if (names !== null) {

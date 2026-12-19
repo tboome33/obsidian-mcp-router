@@ -33,6 +33,12 @@ import { auditVaultConventions, RECOMMENDED_CONVENTION_IDS } from '../src/helper
 import { compareConvention, DRIFT_STATUS } from '../src/helpers/convention-drift.mjs';
 import { checkWrittenPage } from '../src/helpers/write-time-page-checks.mjs';
 import { buildConventionsBrief, createConventionsBriefing } from '../src/tools/vault-conventions.mjs';
+import { getVaultRulesTool } from '../src/tools/vault-rules.mjs';
+import { observeOverRest } from '../src/helpers/conventions-observe.mjs';
+import { SOURCE_PRECEDENCE } from '../src/helpers/conventions-discovery.mjs';
+import {
+  effectiveConventionsConfiguration, loadConventionLibrary, restObservationClient,
+} from '../src/helpers/conventions-effective.mjs';
 import {
   findConventionSection, isConventionInstalled, removeConvention, verifyRemoval,
 } from '../src/helpers/claude-md-conventions.mjs';
@@ -290,27 +296,70 @@ describe('the audit', () => {
   });
 });
 
-describe('the brief tells the writer which language to write in', () => {
-  const brief = (content) => buildConventionsBrief(auditVaultConventions({
-    vault: 'v', candidates: [{ path: 'CLAUDE.md', content }], referenceFingerprints: null, catalogue: CATALOGUE,
-  }));
+/**
+ * The effective configuration of a vault whose root CLAUDE.md is `content` —
+ * the one `get_vault_rules` and the brief both compute — and what the tool
+ * itself says of the same vault.
+ */
+async function configAndRules(files) {
+  const deps = {
+    getFileContent: async (_v, p) => {
+      if (!(p in files)) throw Object.assign(new Error('HTTP 404'), { status: 404, kind: 'not_found' });
+      return files[p];
+    },
+    // The listing the observer confirms a 404 against: the immediate children
+    // of `dir`, a sub-directory with a trailing slash.
+    listFilesIn: async (_v, dir) => {
+      const prefix = dir ? `${dir}/` : '';
+      const names = new Set();
+      for (const p of Object.keys(files)) {
+        if (!p.startsWith(prefix)) continue;
+        const rest = p.slice(prefix.length);
+        names.add(rest.includes('/') ? `${rest.split('/')[0]}/` : rest);
+      }
+      return { files: [...names] };
+    },
+  };
+  const observations = await observeOverRest(restObservationClient({ name: 'v' }, deps), { paths: SOURCE_PRECEDENCE });
+  const config = { vault: 'v', ...effectiveConventionsConfiguration({ observations, catalogue: CATALOGUE, snippets: loadConventionLibrary().snippets, catalogueVersion: '0.0.0' }) };
+  const rules = await getVaultRulesTool({ resolveVault: (n) => ({ name: n ?? 'v' }) }, { vault: 'v' }, deps);
+  return { config, rules };
+}
 
-  test('one language', () => {
-    const b = brief(`# C\n\n${rendered(['fr'])}`);
+describe('the brief tells the writer which language to write in — the tool\'s value', () => {
+  const brief = async (content) => {
+    const { config, rules } = await configAndRules({ 'CLAUDE.md': content });
+    const b = buildConventionsBrief(config);
+    assert.deepEqual(b.languages ?? null, rules.languages, 'the brief and get_vault_rules give the same languages');
+    return b;
+  };
+
+  test('one language', async () => {
+    const b = await brief(`# C\n\n${rendered(['fr'])}`);
     assert.deepEqual(b.languages, ['fr']);
     assert.match(b.writeIn, /Write every page in `fr`, whatever the language of the conversation/);
   });
 
-  test('several languages — the order and the primary', () => {
-    const b = brief(`# C\n\n${rendered(['fr', 'en'])}`);
+  test('several languages — the order and the primary', async () => {
+    const b = await brief(`# C\n\n${rendered(['fr', 'en'])}`);
     assert.match(b.writeIn, /in this order: fr, en/);
     assert.match(b.writeIn, /`fr` is primary/);
   });
 
-  test('no declaration, no instruction — and bilingual is named as to repair', () => {
-    const b = brief(`# C\n\n${BILINGUAL}`);
-    assert.equal(b.writeIn, undefined);
+  test('the retired bilingual alone: the tool serves it as fr, en — so does the brief — and bilingual is named as to repair', async () => {
+    // The legacy audit counted no language here and the brief said nothing;
+    // get_vault_rules serves bilingual as `languages` with fr, en. The brief
+    // says what the tool says.
+    const b = await brief(`# C\n\n${BILINGUAL}`);
+    assert.deepEqual(b.languages, ['fr', 'en']);
     assert.deepEqual(b.conventionsToRepair.map((x) => x.kind), ['bilingual-to-migrate']);
+  });
+
+  test('the languages convention with no readable value: no instruction, and the value is named as to repair', async () => {
+    const b = await brief(`# C\n\n${SNIPPET}`);
+    assert.equal(b.writeIn, undefined);
+    assert.equal(b.languages, undefined);
+    assert.deepEqual(b.conventionsToRepair.map((x) => x.kind), ['languages-value-unreadable']);
   });
 });
 
@@ -411,10 +460,26 @@ describe('the write wiring passes the vault languages to the checks', () => {
     assert.ok(out.pageChecks[0].findings.some((f) => f.rule === 'language-outside-vault-list'));
   });
 
-  test('an ambiguous vault (two conventions files) checks no language', async () => {
-    const deps = fakeVault({ 'CLAUDE.md': `# C\n\n${rendered(['fr'])}`, 'wiki-meta/CLAUDE.md': '# other\n' });
+  test('two conventions files: the union is in force, so the page checks use the languages get_vault_rules serves', async () => {
+    // Before get_vault_rules, two files meant "none in force" and checked
+    // nothing. The tool serves their union; the checks follow the tool.
+    const files = { 'CLAUDE.md': `# C\n\n${rendered(['fr'])}`, 'wiki-meta/CLAUDE.md': `# Other\n\n${rendered(['en'])}` };
+    const { rules } = await configAndRules(files);
+    assert.deepEqual(rules.languages, ['fr', 'en'], 'fixture: the tool serves both');
+    const out = await createConventionsBriefing(fakeVault(files)).forWrite(reg, 'write_file',
+      { path: 'wiki/a.md', content: page({ language: 'de', words: 10 }) }, { vault: 'v' });
+    assert.deepEqual(out.vaultConventions.languages, rules.languages);
+    assert.ok(out.pageChecks[0].findings.some((f) => f.rule === 'language-outside-vault-list'), JSON.stringify(out.pageChecks));
+  });
+
+  test('a blocked vault (a damaged header at the canonical location) checks no language', async () => {
+    const deps = fakeVault({
+      'CLAUDE.md': `# C\n\n${rendered(['fr'])}`,
+      'wiki-meta/conventions.md': '---\ntype: vault-conventions\n---\n\n# damaged\n',
+    });
     const out = await createConventionsBriefing(deps).forWrite(reg, 'write_file',
       { path: 'wiki/a.md', content: page({ language: 'en', words: 10 }) }, { vault: 'v' });
+    assert.equal(out.vaultConventions.unavailableReason, 'blocked');
     assert.equal(out.pageChecks, undefined);
   });
 });
@@ -438,13 +503,25 @@ describe('review round 1 — each repair with its witness', () => {
     });
     assert.equal(a.ambiguous, true);
     assert.equal(a.languages, null);
-    assert.equal(buildConventionsBrief(a).writeIn, undefined);
+    // The AUDIT keeps that rule. The brief is no longer built from the audit
+    // (see "the brief tells the writer which language to write in").
   });
 
-  test('R1b the brief refuses to instruct beside an ambiguity even if handed a value', () => {
-    const b = buildConventionsBrief({ vault: 'v', ambiguous: true, conventionsFile: null, candidates: [], missingRecommended: [], findings: [], languages: ['de'] });
-    assert.equal(b.writeIn, undefined);
-    assert.equal(b.languages, undefined);
+  test('R1b the brief refuses to instruct from a configuration that is not established, even if handed a value', () => {
+    const base = { vault: 'v', enabledIds: ['languages'], languages: ['de'], toRepair: [], ruleSourcePaths: ['CLAUDE.md'] };
+    for (const config of [
+      { ...base, complete: false, blockers: [] },
+      { ...base, complete: true, blockers: ['invalid-header'] },
+      { ...base, complete: true },
+      // A legacy audit handed in by mistake is not a configuration either.
+      { vault: 'v', ambiguous: false, conventionsFile: 'CLAUDE.md', candidates: [], missingRecommended: [], findings: [], languages: ['de'] },
+    ]) {
+      const b = buildConventionsBrief(config);
+      assert.equal(b.writeIn, undefined, JSON.stringify(config));
+      assert.equal(b.languages, undefined);
+      assert.equal(b.installed, undefined);
+      assert.match(b.unavailable, /could not be established/);
+    }
   });
 
   test('R2 the raw snippet appended as-is is a drift, not an install', () => {

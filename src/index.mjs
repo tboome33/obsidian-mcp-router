@@ -2173,7 +2173,10 @@ const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   // sentence false: on a writable vault with stale projections, the read that
   // was promised started the repair — a write (review of phase 1 of
   // conventions.md). The repair is not lost: it runs on the session's next
-  // call of any other vault tool.
+  // call of a vault tool that is NOT in this set — the other exemptions above
+  // hold too, so a session calling only exempt tools leaves stale projections
+  // as they are until it calls one that is not (and `list_vaults` keeps its
+  // own online-default maintenance path).
   'get_vault_rules',
   'audit_vault_conventions',
 ]);

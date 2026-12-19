@@ -25,6 +25,12 @@ import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
+import { SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
+import { observeOverRest } from '../helpers/conventions-observe.mjs';
+import {
+  effectiveConventionsConfiguration, loadConventionLibrary, restObservationClient,
+} from '../helpers/conventions-effective.mjs';
+import { PKG_VERSION } from '../helpers/pkg-version.mjs';
 
 export const TOOL_DEFINITION = {
   name: 'audit_vault_conventions',
@@ -50,12 +56,17 @@ function asText(res) {
 /**
  * A 404 on a directory listing means "this folder does not exist".
  *
- * Exported so that the conventions observer (`conventions-observe.mjs`) asks
- * the SAME question of a failed read: two predicates for "is this a 404" would
- * let one reader call a file absent that the other calls unreadable.
+ * DECIDED BY THE NUMERIC STATUS, AND BY NOTHING ELSE. This used to also
+ * search the error's MESSAGE for the digits: a REST error message quotes the
+ * response body, so a status-500 answer whose body said "404" was read as
+ * "this folder does not exist" — and the vault was then reported as holding
+ * no conventions file at a location nobody had managed to read (second
+ * review of phase 1). A failure that is not a numeric 404 is a failed read.
  */
 export function isNotFound(err) {
-  return err?.status === 404 || err?.statusCode === 404 || /\b404\b/.test(String(err?.message ?? ''));
+  if (err === null || typeof err !== 'object') return false;
+  const statuses = [err.status, err.statusCode].filter((s) => s !== undefined && s !== null);
+  return statuses.length > 0 && statuses.every((s) => s === 404);
 }
 
 /** The code this module's own deadlines carry — what makes them a `timeout`. */
@@ -95,6 +106,29 @@ export function readFailureCategory(err) {
   if (kind === 'timeout' || name === 'AbortError' || name === 'TimeoutError' || (code !== null && TIMEOUT_CODES.has(code))) return 'timeout';
   if (kind === 'unreachable' || (code !== null && UNREACHABLE_CODES.has(code))) return 'unreachable';
   return 'error';
+}
+
+/** The code of the one error this module lets out of a failed vault read. */
+export const CONVENTIONS_READ_FAILED = 'ERR_CONVENTIONS_READ_FAILED';
+
+/**
+ * The error a tool of this module throws when a read of the vault failed: a
+ * sentence written HERE around a closed category, and nothing of the error it
+ * replaces — not its message, not its hint, not its `kind` as given. The
+ * dispatcher prints an error's message, kind and hint to the session
+ * (`src/index.mjs`); an upstream error thrown through it said, verbatim,
+ * whatever the answering server had put in its body.
+ *
+ * `kind` is set from the category, so the dispatcher still classes a timeout
+ * or an unreachable vault as retryable.
+ */
+export function closedReadError(err, what) {
+  const category = readFailureCategory(err);
+  const closed = new Error(`${what} could not be read (${category}). The upstream error's own text is not repeated here.`);
+  closed.code = CONVENTIONS_READ_FAILED;
+  closed.category = category;
+  if (category !== 'error') closed.kind = category;
+  return closed;
 }
 
 /**
@@ -155,7 +189,16 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   if (catalogue.length === 0) {
     throw new Error(`the convention library could not be loaded: ${errors.join('; ') || 'no snippets'}`);
   }
-  const { candidates, backups } = await readVaultConventionsOverRest(vault, deps);
+  let candidates;
+  let backups;
+  try {
+    ({ candidates, backups } = await readVaultConventionsOverRest(vault, deps));
+  } catch (err) {
+    // The PRIMARY read. Its failure used to leave this function as it came —
+    // message included — while the reference vault's, below, was already
+    // reduced to a category.
+    throw closedReadError(err, 'audit_vault_conventions: the vault\'s conventions files');
+  }
 
   let referenceFingerprints = null;
   let referenceBackups = [];
@@ -239,48 +282,91 @@ function rulesCall(vault) {
   return `get_vault_rules({ vault: ${JSON.stringify(String(vault ?? ''))} })`;
 }
 
-/** The compact brief, from an audit. Pure. */
-export function buildConventionsBrief(audit) {
-  const effective = audit.candidates.find((c) => c.path === audit.conventionsFile) ?? null;
-  const installed = effective ? effective.conventions : [];
+/** Why a vault's rules could not be established — a closed list. */
+export const UNESTABLISHED_REASONS = Object.freeze(['timeout', 'unreachable', 'error', 'blocked']);
+
+/**
+ * What the brief says when the vault's rules could not be established: the
+ * reason as one word of `UNESTABLISHED_REASONS`, the call to make, the
+ * decision-page contract — and NOTHING ELSE. No language, no list of
+ * conventions, no recommendation: each would be a statement about rules
+ * nobody managed to establish.
+ */
+export function unestablishedBrief(vaultName, reason) {
+  const word = UNESTABLISHED_REASONS.includes(reason) ? reason : 'error';
+  return {
+    vault: vaultName,
+    unavailable: `the vault's rules could not be established (${word}) — call ${rulesCall(vaultName)} before writing substantive pages`,
+    unavailableReason: word,
+    decisionPages: DECISION_CONTRACT,
+  };
+}
+
+/** What the owner should repair, by code — sentences written here, never a file's. */
+const REPAIR_MESSAGES = Object.freeze({
+  'bilingual-to-migrate': 'The retired `bilingual` convention is still present: it counts as `fr, en` after any declared language. audit_vault_conventions proposes the migration to `languages`.',
+  'languages-value-unreadable': 'The languages convention is enabled and no language is readable in this vault: ask its owner which language(s) to write in, never assume one. audit_vault_conventions proposes the repair.',
+});
+
+/**
+ * The compact brief, from the vault's EFFECTIVE CONFIGURATION — the one
+ * `get_vault_rules` computes (`effectiveConventionsConfiguration`). Pure.
+ *
+ * THE BRIEF SAYS WHAT THE TOOL SAYS, OR SAYS NOTHING. It was built from the
+ * legacy audit, which looks at the legacy locations only and picks one file:
+ * on a vault whose canonical file declared English beside a legacy file that
+ * declared French, the brief told the writer to write everything in French
+ * while the tool answered `["en","fr"]`; a convention the canonical file
+ * enabled was listed here as missing (second review of phase 1). So:
+ *
+ *   - `installed`, `missingRecommended`, `languages`, `writeIn` come from the
+ *     configuration, and from nothing else;
+ *   - when the configuration is not `established` — a location could not be
+ *     read, or something blocks the files from being read as one — none of
+ *     the four is given (`unestablishedBrief`).
+ *
+ * The LEGACY AUDIT is not an input here any more. It still answers the
+ * `audit_vault_conventions` tool, unchanged; it no longer speaks to a writer.
+ *
+ * @param {{vault: string, enabledIds: string[], languages: string[]|null,
+ *   complete: boolean, blockers: string[], established?: boolean,
+ *   toRepair?: string[], ruleSourcePaths?: string[]}} config
+ * @param {{reason?: string}} [options] the category of the read that failed,
+ *   when one did
+ */
+export function buildConventionsBrief(config, { reason } = {}) {
+  const established = config?.complete === true && Array.isArray(config?.blockers) && config.blockers.length === 0;
+  if (!established) {
+    return unestablishedBrief(config?.vault, config?.complete === true ? 'blocked' : (reason ?? 'error'));
+  }
+  const installed = [...config.enabledIds];
+  const files = Array.isArray(config.ruleSourcePaths) ? [...config.ruleSourcePaths] : [];
   const brief = {
-    vault: audit.vault,
-    conventionsFile: audit.conventionsFile,
+    vault: config.vault,
+    // The file the rules come from when there is ONE — a path, never its
+    // text, and not a file to open (`read` names the call that serves them).
+    // `null` with none, and with two: then `conventionsFiles` lists them.
+    conventionsFile: files.length === 1 ? files[0] : null,
+    conventionsFiles: files,
     installed,
-    missingRecommended: audit.missingRecommended.filter((id) => RECOMMENDED_CONVENTION_IDS.includes(id)),
+    missingRecommended: RECOMMENDED_CONVENTION_IDS.filter((id) => !installed.includes(id)),
     decisionPages: DECISION_CONTRACT,
   };
   // The one convention a writer cannot follow without its VALUE: which
   // language(s) to write in. Said in the brief itself, because the writer may
-  // not have asked for the vault's rules yet.
-  // Never beside an ambiguity: the audit this brief is built from reads no
-  // value when there are two conventions files (review finding — the audit
-  // guards this too, and the brief does not rely on it). `get_vault_rules`
-  // resolves the value across both files, and the brief points there.
-  if (!audit.ambiguous && Array.isArray(audit.languages) && audit.languages.length > 0) {
-    brief.languages = audit.languages;
-    brief.writeIn = writeInSentence(audit.languages);
+  // not have asked for the vault's rules yet — and it is the tool's value.
+  if (Array.isArray(config.languages) && config.languages.length > 0) {
+    brief.languages = [...config.languages];
+    brief.writeIn = writeInSentence(config.languages);
   }
-  const toMigrate = (audit.findings ?? []).filter((f) => f.kind === 'bilingual-to-migrate' || f.kind === 'languages-value-unreadable');
-  if (toMigrate.length > 0) brief.conventionsToRepair = toMigrate.map((f) => ({ kind: f.kind, message: f.message }));
-  // `read` keeps its name — the panel and the tests read the field — and no
-  // longer names a file: in all three branches it names the one call that
-  // serves the rules (see `rulesCall`).
-  const call = rulesCall(audit.vault);
-  if (audit.ambiguous) {
-    brief.ambiguous = audit.candidates.map((c) => ({ path: c.path, conventions: c.conventions }));
-    brief.read = `This vault has ${audit.candidates.length} conventions files; the union of their conventions is in force. Call ${call} before writing substantive pages: it names those conventions and serves their text from the router's library. audit_vault_conventions proposes the repair (one file).`;
-  } else if (audit.conventionsFile) {
-    brief.read = `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
-  } else {
-    // NO CLAIM ABOUT THE VAULT'S RULES HERE. The audit this brief is built
-    // from looks at the legacy locations only; `get_vault_rules` also reads
-    // `wiki-meta/conventions.md`. The absence of any convention was stated,
-    // from this branch, of a vault whose rules the tool served the same minute
-    // (review of phase 1). What this branch knows is what it says: nothing at
-    // the legacy locations. Whether the vault has rules is the tool's answer.
-    brief.read = `The legacy locations hold no conventions file. That does not settle which rules this vault is under: ${call} is the source of truth — call it before writing substantive pages. The decision-page contract below holds in every vault; the wiki lint enforces it.`;
-  }
+  const toRepair = (Array.isArray(config.toRepair) ? config.toRepair : []).filter((kind) => Object.hasOwn(REPAIR_MESSAGES, kind));
+  if (toRepair.length > 0) brief.conventionsToRepair = toRepair.map((kind) => ({ kind, message: REPAIR_MESSAGES[kind] }));
+  // `read` keeps its name — the tests read the field — and names no file to
+  // open: it names the one call that serves the rules (see `rulesCall`).
+  const call = rulesCall(config.vault);
+  brief.read = files.length > 1
+    ? `This vault has ${files.length} conventions files; the union of their conventions is in force. Call ${call} before writing substantive pages: it names those conventions and serves their text from the router's library. audit_vault_conventions proposes the repair (one file).`
+    : `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
   brief.shown = 'once per vault per server process — one session, for the plugin';
   return brief;
 }
@@ -338,8 +424,9 @@ function withDeadline(promise, ms, label) {
  */
 export function createConventionsBriefing(deps = {}) {
   const briefed = new Set();
-  const audits = new Map(); // vault name → the audit its brief was built from
+  const configs = new Map(); // vault name → the configuration its brief was built from
   const read = deps.getFileContent ?? getFileContent;
+  const list = deps.listFilesIn ?? listFilesIn;
   const deadlineMs = Number.isFinite(deps.deadlineMs) && deps.deadlineMs > 0 ? deps.deadlineMs : BRIEF_DEADLINE_MS;
   return {
     /** For tests and diagnostics. */
@@ -361,39 +448,62 @@ export function createConventionsBriefing(deps = {}) {
 
       if (!briefed.has(vault.name)) {
         briefed.add(vault.name);
+        // The category of the FIRST read that failed for a reason other than
+        // absence. The observer keeps such a failure as a state of the path
+        // and goes on; what the brief says of it is this one word.
+        let failure = null;
         try {
           const { catalogue } = loadConventionCatalogue();
-          // The brief needs the conventions file(s), not the backups: reading
-          // them would add one GET per backup to the session's first write.
-          const { candidates } = await withDeadline(
-            readVaultConventionsOverRest(vault, deps, { withBackups: false, deadlineAt: started + deadlineMs }), remaining(), 'reading the conventions file',
-          );
-          const fresh = auditVaultConventions({
-            vault: vault.name, candidates, backups: [], referenceFingerprints: null, catalogue,
-          });
-          audits.set(vault.name, fresh);
-          out.vaultConventions = buildConventionsBrief(fresh);
-        } catch (err) {
-          const reason = readFailureCategory(err);
-          out.vaultConventions = {
-            vault: vault.name,
-            // Not "read the file yourself": the rules are served by the router
-            // or not at all (see `rulesCall`). A second attempt is the repair.
-            // And not the error's own message: see `readFailureCategory`.
-            unavailable: `the vault's rules could not be read (${reason}) — call ${rulesCall(vault.name)} again before writing substantive pages`,
-            unavailableReason: reason,
-            decisionPages: DECISION_CONTRACT,
+          const { snippets } = loadConventionLibrary();
+          const deadlineAt = started + deadlineMs;
+          // THE SAME READ AS get_vault_rules (`restObservationClient`): the
+          // source paths, the canonical file included, one GET each — and a
+          // directory listed only to confirm a 404, never to read what it
+          // names, so no backup is ever read. Each request is gated on the
+          // deadline before it is sent: racing the whole read against a timer
+          // stops the WAITING, not the work, and a late answer would still go
+          // on to issue the next request.
+          const noted = (fn) => async (...a) => {
+            try {
+              return await fn(...a);
+            } catch (err) {
+              if (!isNotFound(err)) failure ??= readFailureCategory(err);
+              throw err;
+            }
           };
+          const client = restObservationClient(vault, {
+            getFileContent: noted(read),
+            listFilesIn: noted(list),
+            beforeRequest: () => {
+              if (Date.now() >= deadlineAt) {
+                failure ??= 'timeout';
+                throw deadlineError('deadline passed before the next request');
+              }
+            },
+          });
+          const observations = await withDeadline(
+            observeOverRest(client, { paths: SOURCE_PRECEDENCE }), remaining(), 'reading the conventions files',
+          );
+          const config = effectiveConventionsConfiguration({ observations, catalogue, snippets, catalogueVersion: PKG_VERSION });
+          const fresh = { vault: vault.name, ...config };
+          configs.set(vault.name, fresh);
+          out.vaultConventions = buildConventionsBrief(fresh, { reason: failure ?? 'error' });
+        } catch (err) {
+          // Not "read the file yourself": the rules are served by the router
+          // or not at all (see `rulesCall`). And not the error's own message:
+          // see `readFailureCategory`.
+          out.vaultConventions = unestablishedBrief(vault.name, failure ?? readFailureCategory(err));
         }
       }
 
-      const audit = audits.get(vault.name) ?? null;
-      const vaultHasSourceType = audit
-        ? (audit.ambiguous ? null : (audit.candidates.find((c) => c.path === audit.conventionsFile)?.conventions.includes('source-type') ?? false))
-        : null;
-      // Only a value the audit READ from the file in force: an ambiguous pair,
-      // an unreadable value or a vault without the convention checks nothing.
-      const vaultLanguages = audit && !audit.ambiguous && Array.isArray(audit.languages) ? audit.languages : null;
+      // The page checks take the vault's configuration from the SAME place as
+      // the brief, and only when it is established: a location that could not
+      // be read, or a blocked set of files, checks neither field — `null`
+      // means "not known", which the checker treats as no rule to apply.
+      const config = configs.get(vault.name) ?? null;
+      const established = config !== null && config.established === true;
+      const vaultHasSourceType = established ? config.enabledIds.includes('source-type') : null;
+      const vaultLanguages = established && Array.isArray(config.languages) ? config.languages : null;
       const checks = [];
       const skipped = [];
       const touched = pagesTouched(name, args);
