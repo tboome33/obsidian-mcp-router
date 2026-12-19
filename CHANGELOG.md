@@ -36,8 +36,9 @@ router reads the file itself, recognises which library conventions it enables, a
 - **No vault-authored text in diagnostics.** The audit, the page checks after a write and the
   backup report carry codes, counts and line numbers. A backup is named only when its name is in
   the router's own format — every shape the router has written: a lowercase kebab id, a date, a
-  4- or 6-digit time, or the `conventions` digest form — so a backup name can carry a short
-  kebab token chosen by whoever wrote the file, never free text. Others are counted
+  4- or 6-digit time, or the `conventions` digest form — and its id is shown only when it is a library id or a
+  registered historical one; any other id is replaced by `<unlisted>` (`idMasked: true`), the
+  backup still being read and compared. Others are counted
   (`otherBackups`); one in the router's format that could not be read is counted
   `unreadableBackups`. Backups are only fingerprinted and compared, never served, so their read
   does not require a Markdown type (a backup's name does not end in `.md`).

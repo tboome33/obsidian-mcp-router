@@ -1028,7 +1028,10 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
       return { content: null, status: res.status, redirected: true, contentRange, finalUrlMatches };
     }
     if (!res.ok) {
-      const text = await readBodyBounded(res).catch(() => '');
+      // An error body is drained under the STRICT cap, not the general one
+      // (Codex, PR 113: a 256 MiB error body outlived the strict bound). Past
+      // it the stream is cancelled and the status alone is categorised.
+      const text = await readBodyBounded(res, { maxBytes: STRICT_READ_MAX_BYTES }).catch(() => '');
       throw categorizeHttpStatus(res.status, res.statusText, text, vault, urlPath);
     }
     // A 200 that is not the file as stored (third review of 0B, finding 4):
@@ -1103,7 +1106,8 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     };
     if (res.status >= 300 && res.status < 400) throw await refuse('redirect');
     if (!res.ok) {
-      const text = await readBodyBounded(res).catch(() => '');
+      // Under the strict listing cap, as the file read's (Codex, PR 113).
+      const text = await readBodyBounded(res, { maxBytes: STRICT_LISTING_MAX_BYTES }).catch(() => '');
       throw categorizeHttpStatus(res.status, res.statusText, text, vault, urlPath);
     }
     if (res.status !== 200) throw await refuse('status');

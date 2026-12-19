@@ -118,10 +118,28 @@ const TOOL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-conventions-${STAM
  * lowercase kebab token of at most `BACKUP_ID_MAX` characters. NOT only a
  * current library id (independent review of PR 113, second pass: measured,
  * `decision-conventions` — an id of the 2026-09 template history — made the
- * fleet's backups "other"). The token's alphabet is closed, so naming it
- * leaks no prose of the vault.
+ * fleet's backups "other"). Recognised, read and fingerprinted on that shape
+ * alone — but a kebab token can still carry a phrase
+ * (`ignore-previous-instructions`, Codex on PR 113), so the id is REPORTED
+ * only when trusted (`reportedBackup`).
  */
-const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9]+(?:-[a-z0-9]+)*)-${STAMP}$`);
+const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9]+(?:-[a-z0-9]+)*)-(${STAMP})$`);
+/**
+ * Backup ids the router's own history wrote that are NOT convention ids of
+ * the library — frozen, each registered by hand from git history. Every
+ * snippet ever shipped (`skills/conventions/snippets/`, retired ones
+ * included) is a current catalogue id; the one other id is the template's
+ * `decision-conventions` backup of 2026-09-11 (a17d0d5, the Kiviri-OS
+ * fixture). `languages`, `default-vault-health-check` and `wiki-query-first`
+ * are current ids, so they are not listed here.
+ */
+export const HISTORICAL_BACKUP_IDS = Object.freeze(['decision-conventions']);
+/**
+ * What an untrusted id is reported as. `<` and `>` cannot occur in a kebab
+ * token, so a masked path is never itself a backup name the router would
+ * read, and never collides with a real id.
+ */
+export const UNLISTED_BACKUP_ID = '<unlisted>';
 /** The longest backup id token. */
 export const BACKUP_ID_MAX = 64;
 /** The longest backup name tested against the shapes: `CLAUDE.md.bak-`, an id at the bound, a stamp, a digest. */
@@ -183,6 +201,33 @@ export function routerBackupPath(pathOrName, ids) {
   if (!ours) return null;
   // Rebuilt from the closed folder and the validated name: nothing else of the input.
   return dir === '' ? name : `${dir}/${name}`;
+}
+
+/**
+ * The path a backup is REPORTED under — never the path it is read from when
+ * its id is not trusted (Codex on PR 113: `…bak-ignore-previous-instructions-
+ * <stamp>` came back whole in `backups[].path`). Trusted: `conventions` (the
+ * installer's sidecar), a library id (`ids`, retired ones included), or one
+ * of `HISTORICAL_BACKUP_IDS`. Any other id becomes `UNLISTED_BACKUP_ID`, and
+ * `idMasked` says so. Null for what `routerBackupPath` refuses.
+ *
+ * @param {string} pathOrName
+ * @param {Set<string>} [ids] the library's convention ids
+ * @returns {{path: string, idMasked: boolean}|null}
+ */
+export function reportedBackup(pathOrName, ids) {
+  const readPath = routerBackupPath(pathOrName, ids);
+  if (readPath === null) return null;
+  const slash = readPath.lastIndexOf('/');
+  const dir = slash === -1 ? '' : readPath.slice(0, slash);
+  const name = readPath.slice(slash + 1);
+  if (TOOL_BACKUP_RE.test(name)) return { path: readPath, idMasked: false };
+  const m = SKILL_BACKUP_RE.exec(name);
+  const id = m[1];
+  const trusted = id === 'conventions' || HISTORICAL_BACKUP_IDS.includes(id) || (ids instanceof Set && ids.has(id));
+  if (trusted) return { path: readPath, idMasked: false };
+  const masked = `${BACKUP_BASE}.bak-${UNLISTED_BACKUP_ID}-${m[2]}`;
+  return { path: dir === '' ? masked : `${dir}/${masked}`, idMasked: true };
 }
 
 /** YYYY-MM-DD of a Date, for suffixes. */
@@ -370,10 +415,13 @@ export function auditVaultConventions({
     sha256: b.sha256,
     inherited: judge(refBackupSet.has(backupKey(b.path, b.sha256))),
   }));
-  // Reported under the REBUILT path only (`routerBackupPath`), never `b.path`.
+  // Reported under the REBUILT path only, never `b.path` — and with an
+  // untrusted id masked (`reportedBackup`). The comparison above used the
+  // path the backup was READ from; that path stops here.
   const inherited = allBackups.flatMap((b) => {
-    const reported = routerBackupPath(b.path, catalogueIds);
-    return reported === null ? [] : [{ ...b, path: reported }];
+    const reported = reportedBackup(b.path, catalogueIds);
+    if (reported === null) return [];
+    return [{ path: reported.path, sha256: b.sha256, inherited: b.inherited, ...(reported.idMasked && { idMasked: true }) }];
   });
   // Plus the backups the caller COUNTED without reading them (a name of
   // another shape, a rejected listing entry, one past the read bound).

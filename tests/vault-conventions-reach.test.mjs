@@ -1583,6 +1583,104 @@ describe('release review — the real REST client on loopback', () => {
     }
   });
 
+  // --- Codex on 48b025f ----------------------------------------------------------
+
+  test('Codex on 48b025f, 1: a backup id that is not trusted is read and fingerprinted, and MASKED in every output; the four fleet names stay whole', async () => {
+    const PHRASE = 'ignore-previous-instructions';
+    const planted = `CLAUDE.md.bak-${PHRASE}-2026-09-11-1700`;
+    const REAL = [
+      'CLAUDE.md.bak-languages-2026-09-26-151112',
+      'Documentation/CLAUDE.md.bak-decision-conventions-2026-09-11-160724',
+      'Documentation/CLAUDE.md.bak-default-vault-health-check-2026-09-11-1700',
+      'Documentation/CLAUDE.md.bak-wiki-query-first-2026-09-11-1730',
+    ];
+    const body = (p) => `# bytes of ${p}\n`;
+    const s = await serve((req, res, url) => {
+      if (url === '/vault/') return json(res, 200, { files: ['CLAUDE.md', planted, REAL[0], 'Documentation/'] });
+      if (url === '/vault/Documentation/') return json(res, 200, { files: REAL.slice(1).map((p) => p.slice('Documentation/'.length)) });
+      if (url === '/vault/CLAUDE.md') return md(res, legacyRules('source-type'));
+      const p = url.slice('/vault/'.length);
+      if (p === planted || REAL.includes(p)) { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(body(p)); }
+      return notFound(res);
+    });
+    try {
+      // The reference is the same tree: every backup inherited — a masked one too.
+      const a = await auditVaultConventionsTool(s.registry, { vault: 'v' }, { referenceVaultName: () => 'ref' }, {});
+      assert.ok(s.seen.some((r) => r.url === `/vault/${planted}`), 'the planted backup is READ under its real name');
+      const masked = a.backups.find((b) => b.idMasked === true);
+      assert.deepEqual(masked, { path: 'CLAUDE.md.bak-<unlisted>-2026-09-11-1700', sha256: sha256Text(body(planted)), inherited: true, idMasked: true });
+      // The four fleet names: whole, unmasked.
+      assert.deepEqual(a.backups.filter((b) => !b.idMasked).map((b) => [b.path, b.sha256, b.inherited, 'idMasked' in b]), REAL.map((p) => [p, sha256Text(body(p)), true, false]));
+      const out = JSON.stringify(a);
+      for (const word of [PHRASE, 'ignore-previous', 'instructions']) assert.equal(out.includes(word), false, `${word} is in the result`);
+      // The placeholder is not a name the router would read.
+      const { routerBackupPath } = await import('../src/helpers/conventions-audit.mjs');
+      assert.equal(routerBackupPath(masked.path, new Set()), null);
+    } finally {
+      await s.close();
+    }
+  });
+
+  const BAK_IN_FLIGHT = 'CLAUDE.md.bak-conventions-2026-01-01-120000-0000000a';
+  for (const [label, heldUrl] of [['the backup', `/vault/${BAK_IN_FLIGHT}`], ['the listing', '/vault/'], ['the candidate', '/vault/CLAUDE.md']]) {
+    test(`Codex on 48b025f, 2: the deadline reaches ${label} request IN FLIGHT`, async () => {
+      const held = [];
+      const s = await serve((req, res, url) => {
+        if (url === heldUrl) { held.push(res); return undefined; } // never answered
+        if (url === '/vault/') return json(res, 200, { files: ['CLAUDE.md', BAK_IN_FLIGHT] });
+        if (url === '/vault/CLAUDE.md') return md(res, legacyRules('source-type'));
+        if (url === `/vault/${BAK_IN_FLIGHT}`) return md(res, 'x\n');
+        return notFound(res);
+      });
+      s.vault.timeoutMs = 20000; // only the deadline can stop it
+      try {
+        const t0 = Date.now();
+        const err = await readVaultConventionsOverRest(s.vault, {}, { deadlineAt: t0 + 600 }).then(() => null, (e) => e);
+        const elapsed = Date.now() - t0;
+        assert.ok(err !== null, 'the read does not complete');
+        assert.equal(held.length, 1, `${label}: the request WAS in flight`);
+        assert.ok(elapsed < 5000, `stopped by the deadline, not the REST timeout: ${elapsed} ms`);
+      } finally {
+        for (const r of held) r.destroy();
+        await s.close();
+      }
+    });
+  }
+
+  for (const [label, call, cap] of [
+    ['the strict backup read', async (v) => (await import('../src/rest-client.mjs')).getBackupContentStrict(v, 'CLAUDE.md.bak-x-2026-01-01-1200'), 'STRICT_READ_MAX_BYTES'],
+    ['the strict listing', async (v) => (await import('../src/rest-client.mjs')).listFilesInStrict(v, ''), 'STRICT_LISTING_MAX_BYTES'],
+  ]) {
+    test(`Codex on 48b025f, 3: ${label} drains an error body under its strict cap`, async () => {
+      const limit = (await import('../src/rest-client.mjs'))[cap];
+      const TOTAL = 64 * 1024 * 1024;
+      let written = 0;
+      const s = await serve((req, res) => {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        const chunk = Buffer.alloc(64 * 1024, 0x20);
+        const pump = () => {
+          while (written < TOTAL) {
+            written += chunk.length;
+            if (!res.write(chunk)) { res.once('drain', pump); return; }
+          }
+          res.end();
+        };
+        res.on('close', () => {});
+        pump();
+      });
+      try {
+        const err = await call(s.vault).then(() => null, (e) => e);
+        assert.ok(err !== null, 'a 404 is an error');
+        assert.equal(err.status ?? err.statusCode ?? 404, 404);
+        // Kernel and stream buffers sit between the two ends: the bound is
+        // generous, and still far below what the general cap would drain.
+        assert.ok(written < limit + 24 * 1024 * 1024, `${written} bytes sent before the client stopped reading (cap ${limit})`);
+      } finally {
+        await s.close();
+      }
+    });
+  }
+
   test('C: the audit takes the observer\'s evidence — a 206 candidate, a non-array files, nested objects, a duplicate key are no evidence; the reference vault too', async () => {
     let mode = 'partial-candidate';
     const s = await serve((req, res, url) => {

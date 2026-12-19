@@ -192,15 +192,19 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
   const gate = () => {
     if (Date.now() >= deadlineAt) throw deadlineError('deadline passed before the next request');
   };
-  const list = async (...a) => { gate(); return (deps.listFilesIn ?? listFilesInStrict)(...a); };
-  const read = async (...a) => { gate(); return (deps.getFileContentStrict ?? getFileContentStrict)(...a); };
+  // And the deadline is FORWARDED to each request (Codex, PR 113: a backup
+  // request in flight outlived the audit's deadline): the client aborts a
+  // request still running when it passes. All three requests: 3/3.
+  const limits = Number.isFinite(deadlineAt) ? { deadlineAt } : {};
+  const list = async (v, p) => { gate(); return (deps.listFilesIn ?? listFilesInStrict)(v, p, limits); };
+  const read = async (v, p) => { gate(); return (deps.getFileContentStrict ?? getFileContentStrict)(v, p, limits); };
   // A BACKUP is read by its own strict read — the file read's every
   // requirement but the Markdown type (`getBackupContentStrict`): it is only
   // fingerprinted, never served. A test's own fake read stands for both; the
   // production Markdown-only read never stands for a backup's.
   const backupReader = deps.getBackupContentStrict
     ?? (typeof deps.getFileContentStrict === 'function' && deps.getFileContentStrict !== getFileContentStrict ? deps.getFileContentStrict : getBackupContentStrict);
-  const readBackup = async (...a) => { gate(); return backupReader(...a); };
+  const readBackup = async (v, p) => { gate(); return backupReader(v, p, limits); };
   const candidates = [];
   const backups = [];
   let unreadBackups = 0;

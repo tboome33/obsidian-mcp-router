@@ -204,6 +204,32 @@ describe('the conventions fleet audit', () => {
     assert.equal(ref.complete, false, 'and not complete');
   });
 
+  test('Codex on 48b025f: an untrusted backup id is read, fingerprinted and MASKED in the CLI\'s JSON and text — its unreadable line too', async () => {
+    const PHRASE = 'ignore-previous-instructions';
+    const root = path.join(work, 'fleet-phrase', 'Phrase');
+    fs.mkdirSync(path.join(root, 'Documentation'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# rules\n');
+    fs.writeFileSync(path.join(root, `CLAUDE.md.bak-${PHRASE}-2026-09-11-1700`), 'old\n');
+    fs.writeFileSync(path.join(root, 'CLAUDE.md.bak-languages-2026-09-26-151112'), 'lang\n');
+    // A folder under a phrase-id backup name: listed, ours, unreadable (EISDIR).
+    fs.mkdirSync(path.join(root, 'Documentation', `CLAUDE.md.bak-${PHRASE}-x-2026-09-11-1730`));
+    const cfg = path.join(work, 'config-phrase.json');
+    fs.writeFileSync(cfg, JSON.stringify({ portRegistry: { [root]: { https: 27411 } }, vaultNames: { [root]: 'phrase' } }));
+    const json = spawnSync(process.execPath, [SCRIPT, '--config', cfg, '--json', '--vault', 'phrase'], { encoding: 'utf8', env: homeSafeEnv(path.join(work, 'home')) });
+    assert.equal(json.status, 0, json.stderr);
+    const row = JSON.parse(json.stdout).vaults[0];
+    assert.deepEqual(row.backups.map((b) => [b.path, b.idMasked === true]).sort(), [
+      ['CLAUDE.md.bak-<unlisted>-2026-09-11-1700', true],
+      ['CLAUDE.md.bak-languages-2026-09-26-151112', false],
+    ]);
+    assert.equal(row.backups.find((b) => b.idMasked).sha256, crypto.createHash('sha256').update('old\n').digest('hex'), 'fingerprinted');
+    assert.deepEqual(row.unreadable, ['Documentation/CLAUDE.md.bak-<unlisted>-2026-09-11-1730: EISDIR']);
+    const text = spawnSync(process.execPath, [SCRIPT, '--config', cfg, '--vault', 'phrase'], { encoding: 'utf8', env: homeSafeEnv(path.join(work, 'home')) });
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, /unlisted/, 'positive control: the text output does report the unreadable backup');
+    for (const out of [json.stdout, text.stdout]) for (const word of [PHRASE, 'ignore-previous', 'instructions']) assert.equal(out.includes(word), false, `${word} in the CLI output`);
+  });
+
   test('--vault narrows to one; an unknown one fails the run', () => {
     const one = run(['--json', '--vault', 'dual']);
     assert.equal(one.status, 0, one.stderr);

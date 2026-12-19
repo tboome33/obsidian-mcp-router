@@ -40,7 +40,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CLAUDE_MD_CANDIDATES } from '../src/helpers/claude-md-conventions.mjs';
-import { auditVaultConventions, backupKey, MAX_BACKUP_READS, routerBackupPath } from '../src/helpers/conventions-audit.mjs';
+import { auditVaultConventions, backupKey, MAX_BACKUP_READS, reportedBackup, routerBackupPath } from '../src/helpers/conventions-audit.mjs';
 import { validateListing } from '../src/helpers/listing-entry.mjs';
 import { loadConventionCatalogue } from '../src/helpers/convention-catalogue.mjs';
 import { isBackupName } from '../src/helpers/root-docs-filter.mjs';
@@ -129,7 +129,12 @@ export function readVaultConventionsFromDisk(vaultRoot, ids = new Set()) {
         backups.push({ path: reported, sha256: sha256Bytes(fs.readFileSync(path.join(absDir, name))) });
       } catch (err) {
         unreadableBackups += 1;
-        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') unreadable.push(`${rel}: ${err.code || err.message}`);
+        // Said under the REPORTED path (an untrusted id masked) and by its
+        // code alone — never `rel`, and never `err.message`, which repeats the
+        // path read (Codex on PR 113).
+        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') {
+          unreadable.push(`${reportedBackup(reported, ids)?.path ?? 'backup'}: ${typeof err.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(err.code) ? err.code : 'read-failed'}`);
+        }
       }
     }
   }
