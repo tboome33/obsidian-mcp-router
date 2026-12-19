@@ -37,6 +37,8 @@ import {
   HEADER_PROBLEMS,
   DOUBT_CODES,
   PROFILE_FEATURES,
+  MAX_DOCUMENT_CHARS,
+  MAX_HEADINGS,
   PLAN_DIGEST_VERSION,
   ANGLE_PLACEHOLDERS,
   renderConventionsHeader,
@@ -385,6 +387,11 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
     'inline code left open': ['inline-code-unclosed', 1, `Example \`\n\n${rules}`],
     'a setext underline': ['setext', 2, `Title\n---\n\n${rules}`],
     'a declaration glued to prose': ['declaration-not-standalone', 3, `## ${headingOf('languages')}\nnote\n**Languages of this vault: en**\n\n${members}`],
+    // --- release review: bounds on what is read -------------------------------
+    'a document past the size bound': ['document-too-large', 1, `${rules}${'x'.repeat(MAX_DOCUMENT_CHARS)}\n`],
+    // `rules` holds two heading lines (1 and 3), so the first line past the
+    // bound is heading number MAX_HEADINGS + 1, on line MAX_HEADINGS + 3.
+    'more heading lines than the bound': ['too-many-headings', MAX_HEADINGS + 3, `${rules}${'### x\n'.repeat(MAX_HEADINGS)}`],
   };
   const canonical = renderConventionsHeader() + section('source-type');
   const reached = new Set();
@@ -1845,6 +1852,23 @@ test('R5-7 — the legacy scaffold frontmatter (type: wiki-claude) is the ONE bl
     const p = plan(describe({ [ROOT]: `${fm}${R4_LANG()}` }));
     assert.deepEqual([p.feasible, p.enabledIds], [false, []], name);
   }
+  // Release review: the template's block with a quoted value is refused by
+  // its own code, on the line of the value — not `type-not-exact` and
+  // `schema-missing`, as if it tried to be our header.
+  for (const [fm, line] of [
+    ['---\ntype: wiki-claude\nmode: "personal"\ncreated: 2026-05-17\n---\n', 3],
+    ['---\ntype: "wiki-claude"\nmode: personal\n---\n', 2],
+  ]) {
+    const c = classify(`${fm}${R4_LANG()}`);
+    assert.equal(c.kind, 'invalid-header', fm);
+    assert.deepEqual(c.header.problems, [{ code: 'legacy-scalar-quoted', line }], fm);
+    const p = plan(describe({ [ROOT]: `${fm}${R4_LANG()}` }));
+    assert.deepEqual([p.feasible, p.enabledIds], [false, []], fm);
+  }
+  // Positive control: the same block unquoted is the template's, and reads.
+  assert.equal(classify(`---\ntype: wiki-claude\nmode: personal\ncreated: 2026-05-17\n---\n${R4_LANG()}`).kind, 'legacy-candidate');
+  // Another quoted block that is not the template's keeps the header codes.
+  assert.ok(classify(`---\ntype: "other"\n---\n${R4_LANG()}`).header.problems.every((p) => p.code !== 'legacy-scalar-quoted'));
   // A managed-looking block that is the template's type is still not ours.
   for (const fm of ['---\ntype: wiki-claude\nschema: 1\n---\n', `${renderConventionsHeader().replace(`type: ${CONVENTIONS_FILE_TYPE}`, 'type: wiki-claude')}`]) {
     const c = classify(`${fm}${R4_LANG()}`);
@@ -1993,4 +2017,22 @@ test('R5-6 — a Members section counts only what the Members grammar reads (par
   // hidden example in the section changing nothing.
   const m = classify(`${head}## Members\n\n- Jane (JJ, Janou)\n* Paul\n\n\`\`\`\n- Not Counted\n\`\`\`\n`).typedConfig.members;
   assert.deepEqual([m.present, m.count, m.problem, m.doubts], [true, 2, null, []]);
+});
+
+test('release review: section ends cost LINEAR work — counted boundary probes, doubling the headings doubles them', () => {
+  // The reviewer's input: repeated Members headings, under the bound.
+  const probes = (n) => {
+    const counters = {};
+    const c = classify(`${'## Members\n- Jane\n'.repeat(n)}`, { counters });
+    assert.equal(c.profile.inProfile, true, `fixture: ${n} headings are read`);
+    assert.equal(c.typedConfig.members.problem, 'duplicate', 'fixture: every section was found');
+    return counters.sectionEndProbes;
+  };
+  const small = probes(400);
+  const large = probes(800);
+  // One probe per heading: 400 and 800. The quadratic search made ~80,000
+  // and ~320,000 — a ratio of 4 and an absolute count 200 times this bound.
+  assert.ok(small <= 2 * 400 && large <= 2 * 800, `probes: ${small}, ${large}`);
+  assert.ok(large / small < 2.5, `doubling the input multiplied the work by ${large / small}`);
+  assert.ok(small > 0, 'the counter counts');
 });

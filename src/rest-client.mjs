@@ -574,7 +574,11 @@ async function readBodyBounded(res, { fatal = false } = {}) {
  * observer counts the read as inaccessible, and the reason travels as one of
  * these words, never as anything the server sent.
  */
-export const STRICT_READ_REFUSALS = Object.freeze(['final-url', 'content-encoding', 'content-type', 'not-utf8']);
+export const STRICT_READ_REFUSALS = Object.freeze([
+  'final-url', 'content-encoding', 'content-type', 'not-utf8',
+  // The strict LISTING's own (`listFilesInStrict`):
+  'redirect', 'status', 'content-range', 'not-json',
+]);
 
 /** The codings the transport (undici's fetch) decodes itself; `identity` is none at all. */
 const DECODED_ENCODINGS = new Set(['identity', 'gzip', 'x-gzip', 'br', 'deflate']);
@@ -910,8 +914,14 @@ export function listFilesIn(vault, directory = '', { deadlineAt, signal } = {}) 
   return request(vault, 'GET', `/vault/${dir}`, { deadlineAt, signal });
 }
 
-export function getFileContent(vault, filePath) {
-  return request(vault, 'GET', `/vault/${encodePath(filePath)}`, { json: false });
+/**
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] optional, off
+ *   by default, as for `listFilesIn`: checked before every request, redirect
+ *   hops included (release review: the brief's page read-back followed a
+ *   redirect after the brief's deadline).
+ */
+export function getFileContent(vault, filePath, { deadlineAt, signal } = {}) {
+  return request(vault, 'GET', `/vault/${encodePath(filePath)}`, { json: false, deadlineAt, signal });
 }
 
 /**
@@ -987,6 +997,80 @@ export async function getFileContentStrict(vault, filePath, { deadlineAt, signal
       throw categorizeBodyError(err, vault, urlPath, budget, res.status);
     }
     return { content, status: res.status, redirected: res.redirected === true, contentRange, finalUrlMatches };
+  } finally {
+    clearTimeout(timeout);
+    unlink();
+  }
+}
+
+/**
+ * A directory listing WITH THE PROVENANCE of `getFileContentStrict`, for the
+ * conventions observer, whose absences rest on listings (release review: a
+ * `206` — or a `200` with a Content-Range — of `{"files":[]}` confirmed every
+ * location absent, and both interfaces called the vault complete and empty).
+ *
+ * One request, nothing followed. The answer is the listing only when it is a
+ * `200` with no Content-Range, of the URL asked (non-empty final URL equal to
+ * it), in a coding the transport decodes, typed JSON, UTF-8 that parses. Any
+ * other answer THROWS a `RestApiError` of kind `not-authoritative` and a
+ * `reason` of `STRICT_READ_REFUSALS`, with no HTTP status — so the observer
+ * counts the listing as unavailable and confirms nothing with it. A 404, or
+ * any status of 400 or more, throws the client's usual typed error, exactly
+ * as `listFilesIn` does.
+ *
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] as for `listFilesIn`
+ * @returns {Promise<object>} the parsed body (`{ files: [...] }` from the API)
+ */
+export async function listFilesInStrict(vault, directory = '', { deadlineAt, signal } = {}) {
+  const dir = directory ? encodePath(directory) + '/' : '';
+  const urlPath = `/vault/${dir}`;
+  const requested = `${vault.baseUrl}${urlPath}`;
+  const controller = new AbortController();
+  const limit = callerLimit(vault, urlPath, vault.timeoutMs, { deadlineAt, signal });
+  limit.check();
+  const budget = limit.budget;
+  const timeout = setTimeout(() => controller.abort(), budget);
+  const unlink = limit.link(controller);
+  try {
+    let res;
+    try {
+      res = await fetch(requested, {
+        method: 'GET',
+        dispatcher: agentFor(vault),
+        headers: { ...authHeaders(vault) },
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+    } catch (err) {
+      throw categorizeFetchError(err, vault, urlPath, budget);
+    }
+    const refuse = async (reason) => {
+      await res.body?.cancel().catch(() => {});
+      return strictRefusal(vault, urlPath, reason);
+    };
+    if (res.status >= 300 && res.status < 400) throw await refuse('redirect');
+    if (!res.ok) {
+      const text = await readBodyBounded(res).catch(() => '');
+      throw categorizeHttpStatus(res.status, res.statusText, text, vault, urlPath);
+    }
+    if (res.status !== 200) throw await refuse('status');
+    if (res.headers.get('content-range') !== null) throw await refuse('content-range');
+    const refused = strictHeadersRefusal(res, requested);
+    if (refused !== null) throw await refuse(refused);
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (!/^application\/(?:[a-z0-9.+-]+\+)?json$/.test(type)) throw await refuse('content-type');
+    let text;
+    try {
+      text = await readBodyBounded(res, { fatal: true });
+    } catch (err) {
+      if (err?.name === 'NotUtf8') throw strictRefusal(vault, urlPath, 'not-utf8');
+      throw categorizeBodyError(err, vault, urlPath, budget, res.status);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw strictRefusal(vault, urlPath, 'not-json');
+    }
   } finally {
     clearTimeout(timeout);
     unlink();

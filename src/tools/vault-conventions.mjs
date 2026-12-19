@@ -18,7 +18,7 @@
  * the call that triggered it: a vault whose conventions cannot be read gets a
  * brief that says so, and the write result is otherwise untouched.
  */
-import { getFileContent, getFileContentStrict, listFilesIn } from '../rest-client.mjs';
+import { getFileContent, getFileContentStrict, listFilesIn, listFilesInStrict } from '../rest-client.mjs';
 import { CLAUDE_MD_CANDIDATES } from '../helpers/claude-md-conventions.mjs';
 import { auditVaultConventions, backupKey, RECOMMENDED_CONVENTION_IDS } from '../helpers/conventions-audit.mjs';
 import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
@@ -35,7 +35,7 @@ import { PKG_VERSION } from '../helpers/pkg-version.mjs';
 export const TOOL_DEFINITION = {
   name: 'audit_vault_conventions',
   description:
-    "READ-ONLY. Which conventions a vault is really under: the conventions file the router resolves (or the two it cannot choose between), the conventions it carries, the languages it declares (`languages`: e.g. [\"fr\",\"en\"], or null), a retired `bilingual` still to migrate, the recommended ones it lacks, which files are verbatim copies of the reference (template) vault's, and which CLAUDE.md.bak-* backups are the template's history rather than this vault's. Works on remote vaults (over REST). Each finding carries a repair step (a move_file with its ifMatch, or a conventions-skill install from the CURRENT snippet) to PROPOSE to the user — never apply one without their go-ahead. A backup that holds a convention the current file lacks is NOT evidence of a loss when the audit marks it inherited. `library` lists the ids the router's own library offers (retired ones left out), so the result alone tells, convention by convention, which are installed and which could be.",
+    "READ-ONLY. A diagnostic of a vault's legacy CLAUDE.md files — it does not establish the effective rules get_vault_rules serves: the conventions file the router resolves (or the two it cannot choose between), the conventions it carries, the languages it declares (`languages`: e.g. [\"fr\",\"en\"], or null), a retired `bilingual` still to migrate, the recommended ones it lacks, which files are verbatim copies of the reference (template) vault's, and which CLAUDE.md.bak-* backups are the template's history rather than this vault's. Works on remote vaults (over REST). Each finding carries a repair step (a move_file with its ifMatch, or a conventions-skill install from the CURRENT snippet) to PROPOSE to the user — never apply one without their go-ahead. A backup that holds a convention the current file lacks is NOT evidence of a loss when the audit marks it inherited. `library` lists the ids the router's own library offers (retired ones left out), so the result alone tells, convention by convention, which are installed and which could be. `complete: false` lists in `unreadableLocations` ({path, code}) the folders whose listing was not authoritative: a file missing there is unknown, not absent.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -132,6 +132,20 @@ export function closedReadError(err, what) {
 }
 
 /**
+ * The name of a FILE a directory listing names as its immediate child, or
+ * null: not a string, empty, `.` or `..`, a directory (one trailing `/`), or
+ * holding a `/`, a backslash, a `%` (an encoded name is not decoded) or a
+ * control character. Exported for its tests.
+ */
+export function listedFileName(entry) {
+  if (typeof entry !== 'string' || entry === '' || entry === '.' || entry === '..') return null;
+  if (entry.includes('/') || entry.includes('\\') || entry.includes('%')) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(entry)) return null;
+  return entry;
+}
+
+/**
  * Candidates, and the backups beside them, read over REST.
  * @returns {Promise<{candidates: object[], backups: object[]}>}
  */
@@ -143,11 +157,16 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { withBacku
   const gate = () => {
     if (Date.now() >= deadlineAt) throw deadlineError('deadline passed before the next request');
   };
-  const list = async (...a) => { gate(); return (deps.listFilesIn ?? listFilesIn)(...a); };
+  // The listing has the provenance of a read (release review): a 206, a
+  // ranged 200, a redirect or a body that is not whole JSON is NOT a listing,
+  // and a location it would have "shown empty" is reported unreadable — never
+  // absent.
+  const list = async (...a) => { gate(); return (deps.listFilesIn ?? listFilesInStrict)(...a); };
   const read = async (...a) => { gate(); return (deps.getFileContent ?? getFileContent)(...a); };
   const dirs = [...new Set(CLAUDE_MD_CANDIDATES.map((c) => (c.includes('/') ? c.slice(0, c.lastIndexOf('/')) : '')))];
   const candidates = [];
   const backups = [];
+  const unreadableLocations = [];
   for (const dir of dirs) {
     let files;
     try {
@@ -155,10 +174,19 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { withBacku
       files = Array.isArray(listing?.files) ? listing.files : [];
     } catch (err) {
       if (isNotFound(err)) continue;
+      if (err?.kind === 'not-authoritative') {
+        // The directory is a constant of CLAUDE_MD_CANDIDATES; the code is closed.
+        unreadableLocations.push({ path: dir === '' ? '/' : `${dir}/`, code: UNREADABLE_LISTING });
+        continue;
+      }
       throw err;
     }
-    for (const name of files) {
-      if (typeof name !== 'string' || name.endsWith('/')) continue;
+    for (const entry of files) {
+      // An IMMEDIATE CHILD's name, or nothing — judged BEFORE any fetch
+      // (release review: an entry `CLAUDE.md.bak-<prose>/CLAUDE.md.bak-…` was
+      // fetched and its whole string returned by the audit).
+      const name = listedFileName(entry);
+      if (name === null) continue;
       const rel = dir ? `${dir}/${name}` : name;
       if (CLAUDE_MD_CANDIDATES.includes(rel)) {
         const content = asText(await read(vault, rel));
@@ -172,8 +200,11 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { withBacku
   // Candidate order, not listing order: resolveClaudeMd reports `present` in
   // this order and a stable order keeps the brief stable.
   candidates.sort((a, b) => CLAUDE_MD_CANDIDATES.indexOf(a.path) - CLAUDE_MD_CANDIDATES.indexOf(b.path));
-  return { candidates, backups };
+  return { candidates, backups, unreadableLocations };
 }
+
+/** The closed code of a location whose listing was not authoritative (`listFilesInStrict` refused it). */
+export const UNREADABLE_LISTING = 'listing-not-authoritative';
 
 /**
  * The `audit_vault_conventions` tool.
@@ -191,8 +222,9 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   }
   let candidates;
   let backups;
+  let unreadableLocations;
   try {
-    ({ candidates, backups } = await readVaultConventionsOverRest(vault, deps));
+    ({ candidates, backups, unreadableLocations } = await readVaultConventionsOverRest(vault, deps));
   } catch (err) {
     // The PRIMARY read. Its failure used to leave this function as it came —
     // message included — while the reference vault's, below, was already
@@ -211,9 +243,15 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
     try {
       const refVault = registry.resolveVault(refName);
       const ref = await readVaultConventionsOverRest(refVault, deps);
-      referenceFingerprints = new Set([...ref.candidates.map((c) => c.sha256), ...ref.backups.map((b) => b.sha256)]);
-      referenceBackups = ref.backups.map((b) => backupKey(b.path, b.sha256));
-      reference = { name: refName, status: 'read' };
+      if (ref.unreadableLocations.length > 0) {
+        // A reference read only in part would call this vault's files "not
+        // copies" on the strength of what it could not see.
+        reference = { name: refName, status: 'unreadable', reason: UNREADABLE_LISTING };
+      } else {
+        referenceFingerprints = new Set([...ref.candidates.map((c) => c.sha256), ...ref.backups.map((b) => b.sha256)]);
+        referenceBackups = ref.backups.map((b) => backupKey(b.path, b.sha256));
+        reference = { name: refName, status: 'read' };
+      }
     } catch (err) {
       // A closed category, not the error's message (see `readFailureCategory`).
       reference = { name: refName, status: 'unreadable', reason: readFailureCategory(err) };
@@ -229,6 +267,10 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
     // Claude Code's auto mode refuses to a call the model did not ask for.
     library: catalogue.filter((c) => !c.retired).map((c) => c.id),
     reference,
+    // Where the audit could not see: a location here is UNKNOWN, not empty —
+    // nothing above says a file is absent from it.
+    complete: unreadableLocations.length === 0,
+    unreadableLocations,
     ...(errors.length > 0 && { libraryErrors: errors }),
     note: 'Read-only. Each finding\'s repair is a step to propose to the user and apply only on their go-ahead — never automatically.',
   };
@@ -462,7 +504,9 @@ export function createConventionsBriefing(deps = {}) {
   const configs = new Map(); // vault name → the configuration its brief was built from
   const read = deps.getFileContent ?? getFileContent;
   const strict = deps.getFileContentStrict ?? getFileContentStrict;
-  const list = deps.listFilesIn ?? listFilesIn;
+  // The STRICT listing: a listing that is not a whole, unredirected JSON 200
+  // of the route asked confirms no absence (release review, finding 2).
+  const list = deps.listFilesIn ?? listFilesInStrict;
   const deadlineMs = Number.isFinite(deps.deadlineMs) && deps.deadlineMs > 0 ? deps.deadlineMs : BRIEF_DEADLINE_MS;
   return {
     /** For tests and diagnostics. */
@@ -495,6 +539,12 @@ export function createConventionsBriefing(deps = {}) {
       try { vault = registry.resolveVault(result?.vault ?? args?.vault); } catch { return null; }
       const started = Date.now();
       const remaining = () => Math.max(1, deadlineMs - (Date.now() - started));
+      // ONE absolute deadline for every REST call this brief makes — the
+      // conventions reads and listings, and the page read-back below — handed
+      // to the REST client, which checks it before every request, redirect
+      // hops included (release review: the read-back followed a redirect
+      // 170 ms after the brief had returned).
+      const deadlineAt = started + deadlineMs;
 
       if (!briefed.has(vault.name)) {
         briefed.add(vault.name);
@@ -505,7 +555,6 @@ export function createConventionsBriefing(deps = {}) {
         try {
           const { catalogue } = loadConventionCatalogue();
           const { snippets } = loadConventionLibrary();
-          const deadlineAt = started + deadlineMs;
           // THE SAME READ AS get_vault_rules (`restObservationClient`): the
           // source paths, the canonical file included, one GET each — and a
           // directory listed only to confirm a 404, never to read what it
@@ -567,7 +616,7 @@ export function createConventionsBriefing(deps = {}) {
         let content = page.content;
         if (content === null) {
           if (Date.now() - started >= deadlineMs) { skipped.push(page.path); continue; }
-          try { content = asText(await withDeadline(read(vault, page.path), remaining(), `reading ${page.path}`)); } catch { skipped.push(page.path); continue; }
+          try { content = asText(await withDeadline(read(vault, page.path, { deadlineAt }), remaining(), `reading ${page.path}`)); } catch { skipped.push(page.path); continue; }
         }
         const r = checkWrittenPage({ path: page.path, content, vaultHasSourceType, vaultLanguages });
         if (r.checked && r.findings.length > 0) checks.push({ path: page.path, type: r.type, findings: r.findings });

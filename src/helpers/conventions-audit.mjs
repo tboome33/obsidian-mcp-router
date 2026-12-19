@@ -53,7 +53,7 @@
  */
 import crypto from 'node:crypto';
 
-import { resolveClaudeMd, detectConventions } from './claude-md-conventions.mjs';
+import { CLAUDE_MD_CANDIDATES, resolveClaudeMd, detectConventions } from './claude-md-conventions.mjs';
 import {
   BILINGUAL_EQUIVALENT, LANGUAGES_CONVENTION_ID, RETIRED_BILINGUAL_ID, readVaultLanguages,
 } from './convention-languages.mjs';
@@ -122,11 +122,38 @@ const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9][a-z0-9-
  * @param {Set<string>} ids the library's convention ids
  */
 export function isRouterBackupName(pathOrName, ids) {
-  const name = String(pathOrName ?? '').split(/[\\/]/).pop();
-  if (!name.startsWith(`${BACKUP_BASE}.bak-`)) return false;
-  if (TOOL_BACKUP_RE.test(name)) return true;
+  return routerBackupPath(pathOrName, ids) !== null;
+}
+
+/** The folders a conventions file — and so its backups — may sit in: `''` is the root. */
+const CANDIDATE_DIRS = Object.freeze([...new Set(CLAUDE_MD_CANDIDATES.map((c) => (c.includes('/') ? c.slice(0, c.lastIndexOf('/')) : '')))]);
+
+/**
+ * The path a backup may be REPORTED under, or null: REBUILT from a permitted
+ * folder (`CANDIDATE_DIRS`) and a basename of the router's own naming — never
+ * the string the caller handed in (release review: a listing entry
+ * `CLAUDE.md.bak-<prose>/CLAUDE.md.bak-languages-<stamp>` passed a basename
+ * check and came back whole in `backups[].path`). A path with a backslash, a
+ * `%`, an empty segment or more than one folder level is not a backup's.
+ *
+ * @param {string} pathOrName
+ * @param {Set<string>} ids the library's convention ids
+ * @returns {string|null}
+ */
+export function routerBackupPath(pathOrName, ids) {
+  const raw = String(pathOrName ?? '');
+  if (raw.includes('\\') || raw.includes('%')) return null;
+  const segments = raw.split('/');
+  if (segments.length > 2 || segments.some((s) => s === '')) return null;
+  const dir = segments.length === 2 ? CANDIDATE_DIRS.find((d) => d !== '' && d === segments[0]) : '';
+  if (dir === undefined) return null;
+  const name = segments[segments.length - 1];
+  if (!name.startsWith(`${BACKUP_BASE}.bak-`)) return null;
   const m = SKILL_BACKUP_RE.exec(name);
-  return m !== null && ids instanceof Set && ids.has(m[1]);
+  const ours = TOOL_BACKUP_RE.test(name) || (m !== null && ids instanceof Set && ids.has(m[1]));
+  if (!ours) return null;
+  // Rebuilt from the closed folder and the validated name: nothing else of the input.
+  return dir === '' ? name : `${dir}/${name}`;
 }
 
 /** YYYY-MM-DD of a Date, for suffixes. */
@@ -178,7 +205,13 @@ export function auditVaultConventions({
 
   // Kept aside rather than echoed: the result lists files, not their text.
   const contentOf = new Map();
-  const files = (Array.isArray(candidates) ? candidates : []).map((c) => {
+  // A candidate is one of the three locations, reported as the CONSTANT — a
+  // path of any other shape is not a conventions file (release review: the
+  // result lists paths, so none of them may be a string a listing chose).
+  const known = (Array.isArray(candidates) ? candidates : [])
+    .map((c) => ({ ...c, path: CLAUDE_MD_CANDIDATES.find((p) => p === c?.path) }))
+    .filter((c) => c.path !== undefined);
+  const files = known.map((c) => {
     contentOf.set(c.path, typeof c.content === 'string' ? c.content : '');
     const sha256 = c.sha256 || sha256Text(c.content);
     const conventions = detectConventions(c.content ?? '', catalogue ?? [])
@@ -272,7 +305,11 @@ export function auditVaultConventions({
     sha256: b.sha256,
     inherited: refKnown ? refBackupSet.has(backupKey(b.path, b.sha256)) : null,
   }));
-  const inherited = allBackups.filter((b) => isRouterBackupName(b.path, catalogueIds));
+  // Reported under the REBUILT path only (`routerBackupPath`), never `b.path`.
+  const inherited = allBackups.flatMap((b) => {
+    const reported = routerBackupPath(b.path, catalogueIds);
+    return reported === null ? [] : [{ ...b, path: reported }];
+  });
   const otherBackups = allBackups.length - inherited.length;
   const inheritedCount = allBackups.filter((b) => b.inherited === true).length;
   if (inheritedCount > 0) {

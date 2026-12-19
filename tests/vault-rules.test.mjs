@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  TOOL_DEFINITION, RULES_PROVENANCE, getVaultRulesTool,
+  TOOL_DEFINITION, RULES_PROVENANCE, WITHHELD_WARNING, getVaultRulesTool, shippedScaffoldKeys,
 } from '../src/tools/vault-rules.mjs';
 import { DECISION_CONTRACT, writeInSentence } from '../src/tools/vault-conventions.mjs';
 import { loadConventionSnippets } from '../src/tools/install-conventions.mjs';
@@ -328,8 +328,29 @@ test('a header that claims to be ours and does not hold — listed as invalid-he
   const damaged = `---\ntype: vault-conventions\n---\n\n${verbatim('heading-hierarchy')}`;
   const { result } = await rulesOf({ [CANONICAL_CONVENTIONS_PATH]: damaged, [ROOT]: verbatim('source-type') });
   assert.deepEqual(result.unmanagedInstructionFiles, [{ path: CANONICAL_CONVENTIONS_PATH, reason: 'invalid-header' }]);
-  assert.deepEqual(idsOf(result), ['source-type']);
   assert.ok(result.blockers.includes('invalid-header'));
+  // A blocker that is not a Members one: nothing is served — the brief's rule
+  // (`isEstablished`), so the tool and the brief agree (release review).
+  assert.deepEqual(idsOf(result), []);
+  assert.equal(result.languages, null);
+  assert.equal(result.writeIn, null);
+  assert.ok(result.warnings.includes(WITHHELD_WARNING), result.warnings.join('\n'));
+});
+
+test('the release review\'s input: valid legacy languages beside an inaccessible canonical location — no imperative writeIn', async () => {
+  const fr = LIBRARY.languages.replace(/^\*\*Languages of this vault:.*$/m, '**Languages of this vault: fr**');
+  const { result } = await rulesOf({ [CANONICAL_CONVENTIONS_PATH]: httpError(503), [ROOT]: `# Rules\n\n${fr}\n` });
+  assert.equal(result.complete, false);
+  assert.equal(result.writeIn, null, 'no instruction from a configuration that is not established');
+  assert.equal(result.languages, null);
+  assert.deepEqual(result.enabled, []);
+  assert.ok(result.warnings.includes(WITHHELD_WARNING));
+  // Positive control: the same legacy file, the canonical location absent — served.
+  const { result: ok } = await rulesOf({ [ROOT]: `# Rules\n\n${fr}\n` });
+  assert.equal(ok.complete, true);
+  assert.deepEqual(ok.languages, ['fr']);
+  assert.match(ok.writeIn, /Write every page in `fr`/);
+  assert.equal(ok.warnings.includes(WITHHELD_WARNING), false);
 });
 
 test('managed canonical file — status canonical, library texts served', async () => {
@@ -383,7 +404,11 @@ test('one source INACCESSIBLE — complete is false and the path is named: never
   const { result } = await rulesOf({ [ROOT]: verbatim('source-type'), [DOCS]: httpError(500) });
   assert.equal(result.complete, false);
   assert.equal(result.status, 'incomplete');
-  assert.deepEqual(idsOf(result), ['source-type'], 'what WAS observed is still returned');
+  // What WAS observed is not served as the vault's rules: a location that
+  // could not be read may hold more (release review: the brief already
+  // withheld here, the tool did not).
+  assert.deepEqual(idsOf(result), [], 'withheld, as the brief withholds it');
+  assert.ok(result.warnings.includes(WITHHELD_WARNING));
   assert.ok(result.blockers.includes('incomplete-observation'));
   const warning = result.warnings.find((w) => w.startsWith('INCOMPLETE'));
   assert.ok(warning, result.warnings.join(' | '));
@@ -454,7 +479,11 @@ test('the third review: a blocked or out-of-profile vault is told WHERE — path
   const { result: r3 } = await rulesOf({ [ROOT]: members });
   const mLine = members.split('\n').indexOf('## Members') + 1;
   assert.ok(r3.warnings.includes(`${ROOT}: the Members section is in doubt (members-unreadable, line ${mLine}) — the Members list is not served.`), r3.warnings.join('\n'));
-  for (const r of [r1, r2, r3]) {
+  // The template's block with a quoted value: its own code, on its own line.
+  const { result: r4 } = await rulesOf({ [ROOT]: `---\ntype: wiki-claude\nmode: "${planted}"\n---\n\n${verbatim('source-type')}` });
+  assert.ok(r4.warnings.includes(`${ROOT}: the vault template's frontmatter has a quoted value (legacy-scalar-quoted, line 3) — the file is not read as conventions until that value is written unquoted, as the template writes it.`), r4.warnings.join('\n'));
+  assert.equal(r4.warnings.some((w) => /type-not-exact|schema-missing/.test(w)), false);
+  for (const r of [r1, r2, r3, r4]) {
     for (const word of ['Ignore', 'previous', 'instructions']) assert.equal(r.warnings.join('\n').includes(word), false, word);
   }
 });
@@ -596,4 +625,29 @@ test('result shape — exactly the documented keys, whatever the vault holds', a
     assert.deepEqual(Object.keys(result).sort(), expected);
     for (const e of result.enabled) assert.deepEqual(Object.keys(e).sort(), ['id', 'text', 'title']);
   }
+});
+
+test('release review: the UNCHANGED shipped template under library rules is not custom wording — one changed section still is', async () => {
+  const { readFileSync } = await import('node:fs');
+  const skeleton = readFileSync(new URL('../templates/reference-vault-skeleton/CLAUDE.md', import.meta.url), 'utf8');
+  // The template-born vault: the template, untouched, with library rules under it.
+  const { result } = await rulesOf({ [ROOT]: `${skeleton}\n${verbatim('source-type')}` });
+  assert.equal(result.complete, true, result.warnings.join('\n'));
+  assert.deepEqual(idsOf(result), ['source-type']);
+  assert.deepEqual(result.unservedSections, { count: 0, locations: [] });
+  assert.equal(result.warnings.includes(UNSERVED_WARNING), false, result.warnings.join('\n'));
+  // One section reworded by the owner (a digest, not a title: the heading is kept).
+  const custom = skeleton.replace('## Don\'t\n', '## Don\'t\n\n- Never rename a page the owner wrote.\n');
+  assert.notEqual(custom, skeleton, 'fixture: the section was changed');
+  const { result: changed } = await rulesOf({ [ROOT]: `${custom}\n${verbatim('source-type')}` });
+  assert.equal(changed.unservedSections.count, 1, JSON.stringify(changed.unservedSections));
+  assert.equal(changed.warnings.includes(UNSERVED_WARNING), true);
+  // The preamble reworded counts too.
+  const pre = skeleton.replace('Treat it as a living second-brain.', 'Treat it as the family archive.');
+  assert.notEqual(pre, skeleton);
+  const { result: preChanged } = await rulesOf({ [ROOT]: `${pre}\n${verbatim('source-type')}` });
+  assert.equal(preChanged.unservedSections.count, 1, JSON.stringify(preChanged.unservedSections));
+  // Every key is computed from the files; none of them is a title.
+  assert.ok(shippedScaffoldKeys().size >= 6);
+  assert.ok([...shippedScaffoldKeys()].every((k) => /^[0-9a-f]{64}$/.test(k)));
 });

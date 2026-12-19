@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 
 import {
-  getFileContent, getFileContentStrict, listFilesIn, RestApiError, STRICT_READ_REFUSALS, strictHeadersRefusal,
+  getFileContent, getFileContentStrict, listFilesIn, listFilesInStrict, RestApiError, STRICT_READ_REFUSALS, strictHeadersRefusal,
 } from '../src/rest-client.mjs';
 
 const KEY = 'KEY-STRICT-READ';
@@ -146,7 +146,70 @@ test('strict read refuses an empty or missing final URL — said by the transpor
   assert.equal(strictHeadersRefusal(answer(asked, { 'content-encoding': 'gzip, compress' }), asked), 'content-encoding');
   assert.equal(strictHeadersRefusal(answer(asked, { 'content-type': 'application/xhtml+xml' }), asked), 'content-type');
   assert.equal(strictHeadersRefusal(answer(asked, { 'content-type': ' TEXT/HTML ;charset=x' }), asked), 'content-type');
-  assert.deepEqual([...STRICT_READ_REFUSALS].sort(), ['content-encoding', 'content-type', 'final-url', 'not-utf8']);
+  assert.deepEqual([...STRICT_READ_REFUSALS].sort(), [
+    'content-encoding', 'content-range', 'content-type', 'final-url', 'not-json', 'not-utf8', 'redirect', 'status',
+  ]);
+});
+
+// --- the release review's finding 2: a listing has the provenance of a read ---
+
+test('strict listing: a whole JSON 200 of the route asked is the listing; 206, ranged 200, redirect, HTML, bad JSON are refused', async () => {
+  const body = JSON.stringify({ files: [] });
+  const s = await serve((req, res) => {
+    const u = req.url;
+    if (u === '/vault/') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ files: ['CLAUDE.md'] })); return; }
+    if (u.startsWith('/vault/partial/')) { res.writeHead(206, { 'content-type': 'application/json', 'content-range': 'bytes 0-11/200' }); res.end(body); return; }
+    if (u.startsWith('/vault/ranged/')) { res.writeHead(200, { 'content-type': 'application/json', 'content-range': 'bytes 0-11/200' }); res.end(body); return; }
+    if (u.startsWith('/vault/moved/')) { res.writeHead(302, { location: '/vault/' }); res.end(); return; }
+    if (u.startsWith('/vault/html/')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end(body); return; }
+    if (u.startsWith('/vault/text/')) { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(body); return; }
+    if (u.startsWith('/vault/broken/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"files": ['); return; }
+    if (u.startsWith('/vault/coded/')) { res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'x-custom' }); res.end(body); return; }
+    if (u.startsWith('/vault/latin1/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d])); return; }
+    res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"errorCode":40400}');
+  });
+  try {
+    const v = vaultAt(s.port);
+    // Positive control.
+    assert.deepEqual(await listFilesInStrict(v, ''), { files: ['CLAUDE.md'] });
+    for (const [dir, reason] of [
+      ['partial', 'status'], ['ranged', 'content-range'], ['moved', 'redirect'], ['html', 'content-type'],
+      ['text', 'content-type'], ['broken', 'not-json'], ['coded', 'content-encoding'], ['latin1', 'not-utf8'],
+    ]) {
+      await assert.rejects(listFilesInStrict(v, dir), (err) => err instanceof RestApiError && err.kind === 'not-authoritative'
+        && err.reason === reason && err.status === undefined, `${dir} → ${reason}`);
+    }
+    assert.equal(s.seen.requests.filter((r) => r === '/vault/').length, 1, 'the redirect was not followed');
+    // A 404 is the client's usual not_found — so the observer can walk up.
+    await assert.rejects(listFilesInStrict(v, 'gone'), (err) => err instanceof RestApiError && err.status === 404 && err.kind === 'not_found');
+    // The non-strict listing is unchanged: it still accepts the ranged 200.
+    assert.deepEqual(await listFilesIn(v, 'ranged'), { files: [] });
+  } finally {
+    await close(s);
+  }
+});
+
+test('getFileContent takes a caller deadline too: nothing is sent once it has passed, and a slow redirect is not followed after it', async () => {
+  const s = await serve((req, res) => {
+    if (req.url === '/vault/wiki/a.md') {
+      setTimeout(() => { res.writeHead(302, { location: '/vault/wiki/b.md' }); res.end(); }, 250);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/markdown' }); res.end('# B\n');
+  });
+  try {
+    const v = vaultAt(s.port);
+    assert.equal(await getFileContent(v, 'wiki/a.md'), '# B\n', 'positive control: followed without a deadline');
+    s.seen.requests.length = 0;
+    await assert.rejects(getFileContent(v, 'wiki/a.md', { deadlineAt: Date.now() + 100 }), (err) => err.kind === 'timeout');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(s.seen.requests, ['/vault/wiki/a.md'], 'no hop after the deadline');
+    s.seen.requests.length = 0;
+    await assert.rejects(getFileContent(v, 'wiki/a.md', { deadlineAt: Date.now() - 1 }), (err) => err.kind === 'timeout');
+    assert.deepEqual(s.seen.requests, []);
+  } finally {
+    await close(s);
+  }
 });
 
 // --- the third review's decision 5: a caller's deadline, across redirect hops --

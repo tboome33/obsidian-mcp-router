@@ -140,7 +140,7 @@ if (!ctx) process.exit(0); // non-vault project, no associated vault — silent
 const rulesCall = ctx.mode === 'workspace-bound'
   ? `get_vault_rules({ vault: ${JSON.stringify(String(ctx.slug))} })`
   : 'get_vault_rules (name this vault as list_vaults does)';
-const conventionsLine = `<!-- CONVENTIONS: this vault's rules (page types, required frontmatter, the decision-page contract) are served by the router's get_vault_rules tool — NOT loaded into this session by anything else. Before writing substantive pages, call ${rulesCall}: it names the conventions the vault enables and gives their text from the router's library. -->`;
+const conventionsLine = `<!-- CONVENTIONS: this vault's rules (page types, required frontmatter, the decision-page contract) are served by the router's get_vault_rules tool — NOT loaded into this session by this hook. Before writing substantive pages, call ${rulesCall}: it names the conventions the vault enables and gives their text from the router's library. -->`;
 
 const hotPath = path.join(ctx.vaultPath, 'wiki-meta', 'hot.md');
 let hotContent;

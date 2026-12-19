@@ -227,6 +227,7 @@ export const HEADER_PROBLEMS = Object.freeze([
   'schema-missing',  // no `schema` key
   'schema-not-1',    // a `schema` that is not the integer 1
   'body-out-of-profile', // the header holds and the body is not a document this code reads (the line is the feature's)
+  'legacy-scalar-quoted', // the vault template's block (`type: wiki-claude`) with a quoted value: not the template's block, so not read (the line is the first quoted value's)
 ]);
 
 /**
@@ -386,14 +387,22 @@ function readHeader(lines) {
   // as if it had none (its lines stay hidden lines), and it is never ours.
   const grammatical = !problems.some((p) => p.code === 'not-key-value' || p.code === 'duplicate-key');
   // Every value an unquoted plain scalar, as the template writes them (sixth review).
-  const legacyScaffold = grammatical && entries.every((e) => !e.quoted)
-    && entries.some((e) => e.key === 'type' && e.value === LEGACY_SCAFFOLD_TYPE);
+  const templateType = entries.some((e) => e.key === 'type' && e.value === LEGACY_SCAFFOLD_TYPE);
+  const legacyScaffold = grammatical && entries.every((e) => !e.quoted) && templateType;
+  // THE TEMPLATE'S BLOCK WITH A QUOTED VALUE is refused like any other block,
+  // and said for what it is (release review: a quoted `mode` was reported as
+  // `type-not-exact` and `schema-missing`, as if it tried to be our header).
+  // One problem, on the line of the first quoted value.
+  const firstQuoted = entries.find((e) => e.quoted);
+  const reported = grammatical && templateType && firstQuoted
+    ? [{ code: 'legacy-scalar-quoted', line: firstQuoted.line }]
+    : problems;
   return {
     frontmatter: true,
     bodyFrom: close + 1,
     claims: problems.length === 0 || mentionsOurType(lines.slice(1, close)),
     schema,
-    problems,
+    problems: reported,
     legacyScaffold,
   };
 }
@@ -445,7 +454,20 @@ export const PROFILE_FEATURES = Object.freeze([
   'inline-code-unclosed',  // a backtick run (not escaped) with no run of the same length after it on the line: an inline code span that may run on into the next lines (`inlineCodeOf`)
   'setext',                // a line of `=` or `-` (0–3 spaces before, blanks after) right under a non-blank line: a heading this reader does not read
   'declaration-not-standalone', // a line naming the languages declaration that is not the whole-line value, alone between a heading or blank line and a blank line, a heading or the end
+  'document-too-large',    // more than MAX_DOCUMENT_CHARS characters: not read (line 1)
+  'too-many-headings',     // more than MAX_HEADINGS lines that look like an ATX heading: not read (the line of the first one past the bound)
 ]);
+
+/**
+ * Bounds on what the classifier reads. The whole shipped library and the
+ * vault template together are about 76,000 characters and 103 heading lines
+ * (measured 2026-12-19); these sit several times above, and a document past
+ * either is out of profile, by a closed code.
+ */
+export const MAX_DOCUMENT_CHARS = 256 * 1024;
+export const MAX_HEADINGS = 1000;
+/** A line that may be an ATX heading — counted for `MAX_HEADINGS`, whatever its container. */
+const HEADING_LIKE = /^[ \t>]*#{1,6}(?:[ \t]|$)/;
 
 /** Anything but `\n` and `\r\n` that some reader takes for the end of a line. */
 const EXOTIC_TERMINATOR = /[\r\u2028\u2029\u0085\v\f]/;
@@ -662,6 +684,18 @@ function holdsInlineHtml(text) {
  */
 function profileOf(lines, bodyFrom) {
   const refuse = (feature, l) => ({ feature, line: l.line });
+  // THE SIZE OF WHAT IS READ, bounded before anything else reads it
+  // (release review: discovery is synchronous, and the brief's deadline
+  // cannot interrupt it). Far above any conventions file the library makes.
+  const size = lines.length > 0 ? lines[lines.length - 1].end : 0;
+  if (size > MAX_DOCUMENT_CHARS) return refuse('document-too-large', lines[0]);
+  let headingLines = 0;
+  for (const l of lines) {
+    if (HEADING_LIKE.test(l.text)) {
+      headingLines += 1;
+      if (headingLines > MAX_HEADINGS) return refuse('too-many-headings', l);
+    }
+  }
   // The BOM is removed ONCE, at the edge, by the adapter that decoded the
   // bytes. This pass removes none: a U+FEFF still here, at the start or
   // anywhere else, is a character one reader drops and another keeps.
@@ -909,12 +943,30 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     // scanner then finds the headings among what is left.
     masked = lines.map((l) => (l.status === 'visible' ? text.slice(l.start, l.end) : text.slice(l.start, l.end).replace(/[^\r\n]/g, ' '))).join('');
     const headings = scanHeadings(masked);
-    const sectionEnd = (start) => headings.find((h) => h.start > start && h.level <= 2)?.start ?? text.length;
-    for (const h of headings) {
+    // Where each heading's section ends — the next heading of level 1 or 2,
+    // or the end — in ONE reverse pass (release review: each heading searched
+    // the array from its beginning, and 4,000 Members headings cost 8 million
+    // evaluations). `counters`, when the caller hands one, counts the
+    // boundary probes — the test's measure of the work, not a clock.
+    // `closes(h, start)`: does heading `h` end a section that starts at `start`?
+    const counters = options?.counters && typeof options.counters === 'object' ? options.counters : null;
+    const closes = (h, start) => {
+      if (counters) counters.sectionEndProbes = (counters.sectionEndProbes ?? 0) + 1;
+      return h.level <= 2 && h.start > start;
+    };
+    const ends = new Array(headings.length);
+    let nextBoundary = text.length;
+    for (let i = headings.length - 1; i >= 0; i -= 1) {
+      ends[i] = nextBoundary;
+      if (closes(headings[i], -1)) nextBoundary = headings[i].start;
+    }
+    const sectionEnd = (i) => ends[i];
+    for (let i = 0; i < headings.length; i += 1) {
+      const h = headings[i];
       const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
-      if (entry) found.push({ entry, line: h.line, start: h.start, end: sectionEnd(h.start), certain: true });
+      if (entry) found.push({ entry, line: h.line, start: h.start, end: sectionEnd(i), certain: true });
       else if (h.level !== 2) continue;
-      else if (isConventionShape(h) && normaliseHeadingText(h.text) === MEMBERS_HEADING) memberSections.push({ line: h.line, start: h.start, end: sectionEnd(h.start) });
+      else if (isConventionShape(h) && normaliseHeadingText(h.text) === MEMBERS_HEADING) memberSections.push({ line: h.line, start: h.start, end: sectionEnd(i) });
       // A line and a level. NOT a digest of the heading: a heading is often a
       // first name, and the sha256 of a first name is a first name to anybody
       // holding a list of them.

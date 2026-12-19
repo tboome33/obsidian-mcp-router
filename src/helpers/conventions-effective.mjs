@@ -34,7 +34,12 @@ import { loadConventionSnippets } from '../tools/install-conventions.mjs';
  *     redirected, contentRange, finalUrlMatches }`). The observer counts a
  *     bare string, or a `{ content }` alone, as INACCESSIBLE
  *     (`read-not-authoritative`): only a complete, unredirected 200 is text;
- *   - `listFiles(dir)` lists one directory, unwrapped to its array of names.
+ *   - `listFiles(dir)` lists one directory, unwrapped to its array of names —
+ *     in production `listFilesInStrict`, which THROWS (no HTTP status) for a
+ *     listing that is not a whole, unredirected JSON 200 of the route asked:
+ *     such a listing confirms nothing (`listing-unavailable`), and a vault
+ *     whose absences rest on it is not `complete` (release review: a `206`
+ *     of `{"files":[]}` made every location absent).
  *     The observer uses a listing ONLY to confirm that a path which answered
  *     404 is really absent (a proxy, or a REST route that is gone, answers 404
  *     for every path); it reads no file a listing names. Without it, the
