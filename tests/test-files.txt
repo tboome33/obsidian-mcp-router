@@ -214,6 +214,7 @@ tests/vault-activity.test.mjs
 tests/binding-on-file-cas.test.mjs
 tests/vault-identity-probe.test.mjs
 tests/rest-client-redirect.test.mjs
+tests/rest-client-strict-read.test.mjs
 tests/index-internals.test.mjs
 tests/also-tier-write-gate-e2e.test.mjs
 tests/set-secondary-vault-mode.test.mjs

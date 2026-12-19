@@ -41,7 +41,10 @@
  *      our header, read by a grammar that accepts what this code writes and
  *      little else; or, WITH NO FRONTMATTER AT ALL, one of our headings. A
  *      frontmatter that is not our header is never set aside to let the
- *      headings under it decide.
+ *      headings under it decide — with ONE named exception, the block the
+ *      router's own vault template writes (`type: wiki-claude`, flat grammar,
+ *      no key twice): a file under it is read as if it had no frontmatter,
+ *      and is never `managed`.
  *   4. SOMEBODY'S WORDS IN A LOG. A description and a plan are read by tools,
  *      written to reports and kept. They carry paths, catalogue ids, line
  *      numbers, digests and codes of closed lists — and no heading, key,
@@ -64,6 +67,22 @@ import {
   hasUnfilledPlaceholder, maskLanguagesValue, readVaultLanguages,
 } from './convention-languages.mjs';
 import { isBackupName } from './root-docs-filter.mjs';
+import { parseMembersSection } from './conventions-members.mjs';
+
+/**
+ * THE ONE CALL into the Members grammar of `conventions-members.mjs` (owned
+ * elsewhere, and still being tightened): a change of its signature is a fix
+ * of this function alone. The number of members the grammar reads in a
+ * section, or null when it refuses the section. The names stay there.
+ */
+function membersGrammarCount(sectionText) {
+  try {
+    const parsed = parseMembersSection(sectionText);
+    return parsed?.readable === true && Array.isArray(parsed.entries) ? parsed.entries.length : null;
+  } catch {
+    return null;
+  }
+}
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
 
@@ -220,6 +239,7 @@ export const DOUBT_CODES = Object.freeze([
   'out-of-profile',      // the line holds a convention or Members heading, in a document that is not read
   'members-layout',      // in Members: an item-looking line that is not part of ONE block of items standing alone, or a second block
   'members-not-an-item', // in Members: a thematic break, or an item with no letter and no digit, or a marker this reader does not count
+  'members-unreadable',  // in Members: the Members grammar (`parseMembersSection`) refuses the list, or counts other items than this reader
 ]);
 
 /**
@@ -359,14 +379,25 @@ function readHeader(lines) {
     if (declared.quoted || declared.value !== String(CONVENTIONS_SCHEMA)) problems.push({ code: 'schema-not-1', line: declared.line });
   }
   problems.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity));
+  // THE LEGACY SCAFFOLD FRONTMATTER (sixth decision): the block our own
+  // vault template has always written — every line of the flat grammar
+  // above, no key twice, and `type` exactly `wiki-claude`, unquoted. It is
+  // the ONE frontmatter a legacy candidate may carry: the file is then read
+  // as if it had none (its lines stay hidden lines), and it is never ours.
+  const grammatical = !problems.some((p) => p.code === 'not-key-value' || p.code === 'duplicate-key');
+  const legacyScaffold = grammatical && entries.some((e) => e.key === 'type' && !e.quoted && e.value === LEGACY_SCAFFOLD_TYPE);
   return {
     frontmatter: true,
     bodyFrom: close + 1,
     claims: problems.length === 0 || mentionsOurType(lines.slice(1, close)),
     schema,
     problems,
+    legacyScaffold,
   };
 }
+
+/** The `type` of the frontmatter the router's vault template writes (`templates/reference-vault-skeleton/CLAUDE.md`). */
+export const LEGACY_SCAFFOLD_TYPE = 'wiki-claude';
 
 // --- the document profile -----------------------------------------------------
 
@@ -403,7 +434,8 @@ export const PROFILE_FEATURES = Object.freeze([
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
   'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) — or, inside a column-0 fence, an indented closer
-  'html',                  // a line that starts (after 0–3 spaces) with `<`
+  'html',                  // a line that starts (after 0–3 spaces) with `<` (a tag in the MIDDLE of a line is not refused: the shipped snippets hold `<languages>`, `<vault>`, `<member>` as placeholders — fifth-round decision 2 is held for the coordinator)
+  'footnote',              // `[^` anywhere: a footnote, whose definition a renderer moves or drops
   'obsidian-comment',      // `%%` anywhere on a line
   'math-block',            // `$$` anywhere on a line
   'indented-rule-line',    // a line indented by 4+ spaces or a tab that reads as a heading or as a languages value
@@ -603,6 +635,7 @@ function profileOf(lines, bodyFrom) {
     if (INDENTED_CODE.test(l.text) && (l.text.trimStart().startsWith('#') || mayBeLanguagesValue(l.text))) return refuse('indented-rule-line', l);
     if (l.text.includes('<!--') || l.text.includes('-->')) return refuse('html-comment', l);
     if (backtickRuns(l.text) % 2 === 1) return refuse('inline-code-unclosed', l);
+    if (l.text.includes('[^')) return refuse('footnote', l);
     // The frontmatter's own delimiters are hidden lines, never met here.
     if (SETEXT_UNDERLINE.test(l.text) && i > 0 && !isBlank(lines[i - 1].text)) return refuse('setext', l);
     if (DECLARATION_LABEL.test(l.text) && !declarationStandsAlone(lines, i, bodyFrom)) return refuse('declaration-not-standalone', l);
@@ -908,8 +941,14 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   if (memberSections.length === 1) {
     const { start, end } = memberSections[0];
     const list = readMembersList(lines.filter((l) => l.start > start && l.start < end));
-    membersCount = list.count;
     memberDoubts.push(...list.doubts);
+    // AND THE REAL GRAMMAR (fifth review): the section as a reader sees it —
+    // hidden lines blanked — must be a list the Members parser accepts, with
+    // the same number of items this reader counted. Either refusal, or a
+    // disagreement, is a doubt; no name is kept.
+    const parsed = membersGrammarCount(masked.slice(start, end));
+    if (list.doubts.length === 0 && parsed !== list.count) memberDoubts.push({ line: memberSections[0].line, code: 'members-unreadable' });
+    membersCount = list.count;
   }
   let membersProblem = null;
   if (memberSections.length > 1) membersProblem = 'duplicate';
@@ -926,14 +965,16 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   // --- the kind -------------------------------------------------------------
   // A frontmatter is held to the header grammar when it holds, when it
   // mentions our type, or when a convention heading sits under it: with a
-  // frontmatter there is no fourth case in which the file is a candidate.
-  const held = read.frontmatter && (read.claims || certain.length > 0);
+  // frontmatter there is no fourth case in which the file is a candidate —
+  // except the legacy scaffold frontmatter, read as if it were not there.
+  const bare = !read.frontmatter || read.legacyScaffold === true;
+  const held = !bare && (read.claims || certain.length > 0);
   const problems = held ? [...read.problems] : [];
   if (held && refused) problems.push({ code: 'body-out-of-profile', line: refused.line });
   let kind;
   if (held) {
     kind = problems.length === 0 ? 'managed' : 'invalid-header';
-  } else if (!read.frontmatter && certain.length > 0) {
+  } else if (bare && certain.length > 0) {
     kind = 'legacy-candidate';
   } else if (!refused && occurrences.length === 0 && scaffolds.some((s) => typeof s?.text === 'string' && comparable(s.text) === comparable(text))) {
     kind = 'scaffold';
@@ -996,7 +1037,7 @@ export const OBSERVATION_ERROR_CODES = Object.freeze([
   'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'hard-link', 'not-regular-file',
   'outside-root', 'io-error', 'not-utf8', 'parent-not-directory',
   // REST
-  'not-found', 'http-error', 'network-error', 'not-text', 'unknown', 'listing-unavailable', 'listing-contradicts',
+  'not-found', 'http-error', 'network-error', 'not-text', 'unknown', 'listing-unavailable', 'listing-contradicts', 'read-not-authoritative',
 ]);
 
 function stateOf(observation) {

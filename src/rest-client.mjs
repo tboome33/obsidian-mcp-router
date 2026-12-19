@@ -817,6 +817,67 @@ export function getFileContent(vault, filePath) {
 }
 
 /**
+ * The same authenticated GET of a vault file as `getFileContent` — WITH ITS
+ * PROVENANCE, for a caller that must know the text is the whole file, served
+ * by the file route it asked (the conventions observer, `observeOverRest`).
+ *
+ * The difference is the redirect policy: ONE request, `redirect: 'manual'`,
+ * nothing followed. A redirected read may describe another document, so a
+ * 3xx is RETURNED (no content, `redirected: true`) for the caller to refuse,
+ * never followed. Everything else is `getFileContent`'s own: the same
+ * headers, the same timeout budget running until the body is read, the same
+ * bounded body reader (which removes ONE leading BOM), and the same typed
+ * `RestApiError` thrown for a transport failure or a status of 400 or more
+ * (`categorizeFetchError`, `categorizeHttpStatus`).
+ *
+ * @returns {Promise<{content: string|null, status: number, redirected: boolean,
+ *   contentRange: string|null, finalUrlMatches: boolean}>}
+ *   `content` is null for a 3xx; `contentRange` is the response's
+ *   `Content-Range` header, or null; `finalUrlMatches` says the response is
+ *   the answer of the URL that was requested.
+ */
+export async function getFileContentStrict(vault, filePath) {
+  const urlPath = `/vault/${encodePath(filePath)}`;
+  const requested = `${vault.baseUrl}${urlPath}`;
+  const controller = new AbortController();
+  const budget = vault.timeoutMs;
+  const timeout = setTimeout(() => controller.abort(), budget);
+  try {
+    let res;
+    try {
+      res = await fetch(requested, {
+        method: 'GET',
+        dispatcher: agentFor(vault),
+        headers: { ...authHeaders(vault) },
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+    } catch (err) {
+      throw categorizeFetchError(err, vault, urlPath, budget);
+    }
+    const finalUrlMatches = typeof res.url !== 'string' || res.url === '' || res.url === requested;
+    const contentRange = res.headers.get('content-range');
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
+      return { content: null, status: res.status, redirected: true, contentRange, finalUrlMatches };
+    }
+    if (!res.ok) {
+      const text = await readBodyBounded(res).catch(() => '');
+      throw categorizeHttpStatus(res.status, res.statusText, text, vault, urlPath);
+    }
+    let content;
+    try {
+      content = await readBodyBounded(res);
+    } catch (err) {
+      throw categorizeBodyError(err, vault, urlPath, budget, res.status);
+    }
+    return { content, status: res.status, redirected: res.redirected === true, contentRange, finalUrlMatches };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
  * Default deadline for `/smart-env/sources`. The whole vector store travels in
  * one response: 22 MB on this fleet's largest vault, 3.9 s over loopback with
  * gzip negotiated. A vault's ordinary `timeoutMs` (10 s by default) is sized

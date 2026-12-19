@@ -364,6 +364,8 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
     'a < that opens nothing': ['html', 1, `<3 this\n${rules}`],
     // --- Obsidian ---------------------------------------------------------
     'an Obsidian comment around the rules': ['obsidian-comment', 1, `%%\n${rules}%%\n`],
+    'a footnote definition above the rules (review 5, finding 1)': ['footnote', 1, `[^x]: example\n${rules}`],
+    'a footnote reference in a line': ['footnote', 5, `${rules}see[^1] here\n`],
     '%% in indented code, then <pre> (review 3, finding 1)': ['obsidian-comment', 1, `    %%\n\n<pre>\n%%\n${rules}</pre>\n`],
     'an inline %% comment': ['obsidian-comment', 5, `${rules}a %%x%% b\n`],
     '%% inside inline code': ['obsidian-comment', 1, `Write \`%%\` to comment.\n${rules}`],
@@ -428,7 +430,7 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
   // other code exists.
   assert.deepEqual([...reached].sort(), [...PROFILE_FEATURES].sort());
   assert.ok(isDeeplyFrozen(PROFILE_FEATURES));
-  assert.deepEqual([...DOUBT_CODES], ['out-of-profile', 'members-layout', 'members-not-an-item']);
+  assert.deepEqual([...DOUBT_CODES], ['out-of-profile', 'members-layout', 'members-not-an-item', 'members-unreadable']);
   assert.ok(isDeeplyFrozen(DOUBT_CODES));
 
   // POSITIVE CONTROL: the rules alone are read — a candidate, its language,
@@ -521,7 +523,7 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
   // A member quoted in a fence is not counted; one behind indentation is not
   // a top-level item.
   const managed = renderConventionsHeader() + section('family-routing');
-  const counted = classify(`${managed}## Members\n\n- Ada\n- Bob\n    - nested\n\n${F}\n- Jane\n${F}\n`);
+  const counted = classify(`${managed}## Members\n\n- Ada\n- Bob\n\n${F}\n- Jane\n${F}\n`);
   assert.deepEqual([counted.typedConfig.members.present, counted.typedConfig.members.count, counted.typedConfig.members.problem], [true, 2, null]);
   // An indented `## Members` (1–3 spaces) is a heading, and not the typed section.
   assert.equal(classify(`${managed}  ## Members\n\n- Ada\n`).typedConfig.members.present, false);
@@ -558,7 +560,9 @@ test('profile — the aligned indented fence: read only when it is hidden under 
   // level it is inside the fence. Two readings: the document is refused.
   assert.deepEqual(profile(`1. item\n   ${F}\n${lang}   ${F}\n`), out(3));
   assert.deepEqual(profile(`- item\n\n  ~~~\n${lang}  ~~~\n`), out(4));
-  assert.deepEqual(profile(`[^1]: note\n\n  ~~~\n${lang}  ~~~\n`), out(4), 'a footnote definition is a container too');
+  // A footnote definition is a container too — and, since round 5, out of
+  // profile by itself, on its own line.
+  assert.deepEqual(profile(`[^1]: note\n\n  ~~~\n${lang}  ~~~\n`), { inProfile: false, feature: 'footnote', line: 1 }, 'a footnote definition');
   // A list item ANYWHERE before the opener asks (b) — even one quoted in a
   // fence of its own: the test is on the line, not on what it means.
   assert.deepEqual(profile(`${F}\n- item\n${F}\n  ~~~\n${lang}  ~~~\n`), out(5));
@@ -728,7 +732,8 @@ test('rule 5 — retired bilingual means languages, tribu-routing means family-r
 test('rule 6 — Members: one section is present with its count, two are a duplicate, and no name leaves the module', () => {
   const names = ['Zephyrine Quillfeather', 'Bartholomew Oakenshield', 'Ottoline Marchbanks'];
   // One block of items (round 4: a second block makes the section uncertain).
-  const one = `${section('family-routing')}## Members\n\n- ${names[0]} — also "Zeph"\n* ${names[1]}\n  - a nested line, not a member\n- ${names[2]}\n\n\`\`\`\n- an example, not a member\n\`\`\`\n\n## Other\n\n- not a member either\n`;
+  // And a list the Members grammar accepts (round 5): no nested line.
+  const one = `${section('family-routing')}## Members\n\n- ${names[0]} — Zeph\n* ${names[1]}\n- ${names[2]}\n\n\`\`\`\n- an example, not a member\n\`\`\`\n\n## Other\n\n- not a member either\n`;
   const single = classify(one);
   assert.equal(single.typedConfig.members.present, true);
   assert.equal(single.typedConfig.members.count, 3);
@@ -1702,7 +1707,9 @@ test('R4-2 — a typed declaration stands alone: a languages value line and a Me
   }
   const counted = (body) => { const m = membersOf(body); return [m.present, m.count, m.problem]; };
   assert.deepEqual(counted('- Ada\n- Bob\n'), [true, 2, null], 'right under the heading');
-  assert.deepEqual(counted('\n- Ada\n- Bob\n    - nested\n  continued\n\n'), [true, 2, null], 'with indented continuations');
+  // Indented continuations pass this reader's layout rule — and the Members
+  // grammar refuses them (round 5): uncertain.
+  assert.deepEqual(counted('\n- Ada\n- Bob\n    - nested\n  continued\n\n'), [false, null, 'uncertain'], 'with indented continuations');
   assert.deepEqual(counted('\n- Ada\n\n## Next\n'), [true, 1, null], 'ended by the next section');
   assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: `${head}## Members\n\n- Ada\n` })).blockers, []);
 });
@@ -1744,8 +1751,8 @@ test('R4-5 — a thematic break is not a member, and an item needs a letter or a
     assert.deepEqual([m.present, m.count, m.problem], [false, null, 'uncertain'], name);
     assert.ok(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: text })).blockers.includes('members-uncertain'), name);
   }
-  // Positive control: digits and letters in any script are content.
-  const m = classify(`${head}## Members\n\n- 42\n- Zoé\n`).typedConfig.members;
+  // Positive control: letters in any script are content.
+  const m = classify(`${head}## Members\n\n- Zoé\n- Мария\n`).typedConfig.members;
   assert.deepEqual([m.present, m.count, m.problem], [true, 2, null]);
 });
 
@@ -1773,4 +1780,97 @@ test('R4-7 — a CR is a line ending only before an LF: a lone CR at the end of 
   // Positive control: the same CR before an LF is half of a line ending.
   assert.deepEqual(yields(classify(`${R4_LANG()}\nx\r\n`)), ['legacy-candidate', ['languages'], [['en']], null]);
   assert.deepEqual(scanStructuralVisibility('a\r\nb').map((l) => [l.start, l.end]), [[0, 3], [3, 4]]);
+});
+
+// ---------------------------------------------------------------------------
+// Round 5 — the fifth review's findings, each from its own input
+// ---------------------------------------------------------------------------
+
+test('R5-1 — a footnote anywhere is out of profile: its definition hides the rules after it', () => {
+  const review = `[^x]: example\n${R4_LANG()}## Members\n- Jane\n`;
+  const c = classify(review, { snippets: LIBRARY });
+  assert.deepEqual(c.profile, outOf('footnote', 1));
+  assert.deepEqual(yields(c), ['foreign', [], [], null]);
+  const p = plan(describe({ [ROOT]: review }));
+  assert.deepEqual([p.feasible, p.enabledIds, p.archive], [false, [], []]);
+  for (const [text, line] of [[`${R4_LANG()}\nA note.[^1]\n`, 4], [`${R4_LANG()}\n  [^a]: indented\n`, 4]]) {
+    assert.deepEqual(classify(text).profile, outOf('footnote', line), text);
+  }
+  // Positive control: a plain link is no footnote.
+  assert.deepEqual(classify(`${R4_LANG()}\nSee [the page](x.md) and [x] here.\n`).profile, IN_PROFILE);
+  assert.ok(PROFILE_FEATURES.includes('footnote'));
+});
+
+test('R5-7 — the legacy scaffold frontmatter (type: wiki-claude) is the ONE block a legacy candidate may carry', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
+  const skeleton = read('templates/reference-vault-skeleton/CLAUDE.md');
+  const kiviri = read('tests/fixtures/kiviri-os-documentation/CLAUDE.md');
+  const scaffolds = ['templates/wiki/CLAUDE.md', 'templates/reference-vault-skeleton/CLAUDE.md'].map((name) => ({ name, text: read(name) }));
+  const kindOf = (text) => {
+    const c = classify(text, { snippets: LIBRARY, scaffolds });
+    const p = plan(describe({ [ROOT]: text }, { scaffolds }));
+    return [c.kind, c.profile.inProfile, c.header.present, p.blockers];
+  };
+  // The fleet's shape: the template's block, untouched, and the template's
+  // block with library sections under it (the kiviri fixture).
+  assert.deepEqual(kindOf(skeleton), ['scaffold', true, false, []], 'the shipped skeleton');
+  assert.deepEqual(kindOf(kiviri), ['legacy-candidate', true, false, []], 'the kiviri fixture');
+  assert.ok(classify(kiviri, { snippets: LIBRARY }).enabledIds.length > 0, 'the fixture enables its rules');
+  // The template's block above our rules: a candidate, the block hidden.
+  const block = '---\ntype: wiki-claude\nmode: personal\ncreated: 2026-05-17\nupdated: 2026-05-17\n---\n';
+  assert.deepEqual(yields(classify(`${block}${R4_LANG()}`)), ['legacy-candidate', ['languages'], [['en']], null]);
+  assert.deepEqual(yields(classify(`${block.replace('mode: personal', 'languages: fr')}${R4_LANG()}`)), ['legacy-candidate', ['languages'], [['en']], null], 'a key in the block is no declaration');
+
+  // NOT ADMITTED — any other block keeps the rule: never a candidate.
+  for (const [name, fm] of Object.entries({
+    'a list': '---\ntype: wiki-claude\ntags:\n  - a\n---\n',
+    'a comment': '---\ntype: wiki-claude\n# note\n---\n',
+    'a nested key': '---\ntype: wiki-claude\nmeta:\n  owner: x\n---\n',
+    'a duplicate key': '---\ntype: wiki-claude\nmode: a\nmode: b\n---\n',
+    'type written twice': '---\ntype: wiki-claude\ntype: wiki-claude\n---\n',
+    'a quoted type': '---\ntype: "wiki-claude"\n---\n',
+    'another type': '---\ntype: wiki-claudes\n---\n',
+    'no type': '---\nmode: personal\n---\n',
+    'an inline comment': '---\ntype: wiki-claude # x\n---\n',
+  })) {
+    const c = classify(`${fm}${R4_LANG()}`);
+    assert.notEqual(c.kind, 'legacy-candidate', name);
+    assert.ok(['invalid-header', 'foreign'].includes(c.kind), name);
+    const p = plan(describe({ [ROOT]: `${fm}${R4_LANG()}` }));
+    assert.deepEqual([p.feasible, p.enabledIds], [false, []], name);
+  }
+  // A managed-looking block that is the template's type is still not ours.
+  for (const fm of ['---\ntype: wiki-claude\nschema: 1\n---\n', `${renderConventionsHeader().replace(`type: ${CONVENTIONS_FILE_TYPE}`, 'type: wiki-claude')}`]) {
+    const c = classify(`${fm}${R4_LANG()}`);
+    assert.deepEqual([c.kind, c.header.present], ['legacy-candidate', false], fm);
+  }
+  // Positive control: our own header is still managed, and an unclosed
+  // template block is still refused.
+  assert.equal(classify(`${renderConventionsHeader()}${R4_LANG()}`).kind, 'managed');
+  assert.notEqual(classify(`---\ntype: wiki-claude\n${R4_LANG()}`).kind, 'legacy-candidate');
+});
+
+test('R5-6 — a Members section counts only what the Members grammar reads (parseMembersSection)', () => {
+  const head = renderConventionsHeader() + section('family-routing');
+  // The review input: a reference definition, which renders as an empty item.
+  const review = `## ${headingOf('languages')}\n\n## Members\n- [Jane]: /x\n`;
+  for (const [name, text] of Object.entries({
+    'the review input': review,
+    'a reference definition under our header': `${head}## Members\n- [Jane]: /x\n`,
+    'a name that is not a name': `${head}## Members\n- Jane!\n`,
+    'a duplicated member': `${head}## Members\n- Jane\n- jane\n`,
+    'an empty section': `${head}## Members\n\n`,
+  })) {
+    const m = classify(text).typedConfig.members;
+    assert.deepEqual([m.present, m.count, m.problem], [false, null, 'uncertain'], name);
+    assert.ok(m.doubts.some((d) => d.code === 'members-unreadable'), name);
+    const p = plan(describe({ [CANONICAL_CONVENTIONS_PATH]: text }));
+    assert.deepEqual([p.feasible, p.members.from, p.members.count], [false, null, null], name);
+    assert.ok(p.blockers.includes('members-uncertain') && !p.blockers.includes('uncertain-occurrence'), name);
+    assert.equal(JSON.stringify([classify(text), p]).includes('Jane'), false, `${name}: no name leaves the module`);
+  }
+  // Positive control: a list the grammar reads is counted, aliases and a
+  // hidden example in the section changing nothing.
+  const m = classify(`${head}## Members\n\n- Jane (JJ, Janou)\n* Paul\n\n\`\`\`\n- Not Counted\n\`\`\`\n`).typedConfig.members;
+  assert.deepEqual([m.present, m.count, m.problem, m.doubts], [true, 2, null, []]);
 });

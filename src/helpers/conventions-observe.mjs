@@ -96,7 +96,8 @@ import { contentSha256 } from './content-hash.mjs';
 export const REST_ERROR_CODES = Object.freeze([
   'not-found', 'http-error', 'network-error', 'not-text', 'unknown',
   'listing-unavailable', // a 404 that no listing could confirm: no listing function, a listing that failed or is not a list of names
-  'listing-contradicts', // a 404 for a name the listing of its directory holds
+  'listing-contradicts', // a 404 for a name the listing of its directory holds, or listings and reads that are not one tree
+  'read-not-authoritative', // an answer without its provenance, or not a complete unredirected 200 of the route asked
 ]);
 
 /** Every `error.code` the disk adapter can report. */
@@ -466,12 +467,26 @@ async function absencesHold(vaultRoot, realRoot, before, absent) {
     if (!now.isDirectory()) return false;
     if (before.ino !== 0 && now.ino !== 0 && (now.ino !== before.ino || now.dev !== before.dev)) return false;
     const listings = new Map([[realRoot, await fs.readdir(realRoot, { withFileTypes: true })]]);
-    for (const evidence of absent) {
-      if (!evidence) return false;
-      const dir = evidence.dir.length === 0 ? realRoot : path.join(realRoot, ...evidence.dir);
+    const listingOf = async (segments) => {
+      const dir = segments.length === 0 ? realRoot : path.join(realRoot, ...segments);
       // The walk saw `dir` as a directory: it must list now. No exception.
       if (!listings.has(dir)) listings.set(dir, await fs.readdir(dir, { withFileTypes: true }));
+      return listings.get(dir);
+    };
+    for (const evidence of absent) {
+      if (!evidence) return false;
+      // EVERY PARENT THE WALK WENT THROUGH is still there, as the walk saw it
+      // (fifth review: a `wiki-meta` the final root listing showed as a file,
+      // or not at all, while its own listing still answered): its parent's
+      // final listing holds exactly one entry of its name, and a directory.
+      for (let i = 0; i < evidence.dir.length; i += 1) {
+        const own = foldName(evidence.dir[i]);
+        const named = (await listingOf(evidence.dir.slice(0, i))).filter((e) => foldName(e.name) === own);
+        if (!(named.length === 1 && named[0].isDirectory())) return false;
+      }
       const name = foldName(evidence.name);
+      const dir = evidence.dir.length === 0 ? realRoot : path.join(realRoot, ...evidence.dir);
+      await listingOf(evidence.dir);
       const entries = listings.get(dir).filter((e) => foldName(e.name) === name);
       if (evidence.expect === 'missing' && entries.length > 0) return false;
       if (evidence.expect === 'file' && !(entries.length === 1 && entries[0].isFile())) return false;
@@ -551,13 +566,28 @@ function restError(err) {
   return { code: 'unknown' };
 }
 
-/** A listed name as it compares: its last segment, without a directory's trailing `/`, case-folded. */
-const foldListed = (name) => foldName(name.replace(/\/+$/, '').split('/').at(-1));
+/** A path segment as a listing name compares to it: case-folded. */
+const foldListed = (name) => foldName(name);
+
+/**
+ * One listed entry, or null when it is not an IMMEDIATE CHILD named plainly:
+ * a name with a `/` anywhere but as its one last character (a nested path, a
+ * `//`), an empty name, or a `%` (an encoded name is not decoded here — a
+ * literal `%` in a file name is over-refused, on purpose).
+ */
+function listedEntry(raw) {
+  if (typeof raw !== 'string' || raw.includes('%')) return null;
+  const dir = raw.endsWith('/');
+  const name = dir ? raw.slice(0, -1) : raw;
+  if (name === '' || name.includes('/')) return null;
+  return { name: foldListed(name), dir };
+}
 
 /**
  * One directory listing over REST, once: `{ ok: true, names }` for a PROPER
- * answer — an array of strings — or `{ ok: false, notFound }`, where
- * `notFound` says the listing failed with the accepted 404 shape.
+ * answer — an array of immediate-child names (`listedEntry`) — with `names`
+ * a Map from the folded name to `{ dir }`, or `{ ok: false, notFound }`,
+ * where `notFound` says the listing failed with the accepted 404 shape.
  */
 async function readListing(listFiles, dir) {
   let answer;
@@ -573,11 +603,33 @@ async function readListing(listFiles, dir) {
     return { ok: false, notFound };
   }
   try {
-    if (!Array.isArray(answer) || !answer.every((n) => typeof n === 'string')) return { ok: false, notFound: false };
-    return { ok: true, names: new Set(answer.map(foldListed)) };
+    if (!Array.isArray(answer)) return { ok: false, notFound: false };
+    const names = new Map();
+    for (const raw of answer) {
+      const entry = listedEntry(raw);
+      if (entry === null) return { ok: false, notFound: false };
+      // Two entries of one folded name: a directory and a file of that name,
+      // or two spellings — either way not one answer about the name.
+      names.set(entry.name, names.has(entry.name) ? { dir: null } : { dir: entry.dir });
+    }
+    return { ok: true, names };
   } catch {
     return { ok: false, notFound: false };
   }
+}
+
+/**
+ * Is a read's answer AUTHORITATIVE — the whole file, from the route asked?
+ * Only a result that carries its provenance, as `getFileContentStrict` of
+ * `src/rest-client.mjs` returns it, and says: `status` 200, not redirected,
+ * no `Content-Range`, the final URL the one asked. A bare string, a
+ * `{ content }` without those fields, a 206, any 3xx: not authoritative
+ * (fifth review: a 206 omitted a header, a redirected 200 was another file).
+ */
+function isAuthoritativeRead(answer) {
+  if (answer === null || typeof answer !== 'object') return false;
+  for (const key of ['status', 'redirected', 'contentRange', 'finalUrlMatches']) if (!(key in answer)) return false;
+  return answer.status === 200 && answer.redirected === false && answer.contentRange === null && answer.finalUrlMatches === true;
 }
 
 /**
@@ -606,9 +658,17 @@ async function confirmAbsence(rel, list) {
 /**
  * Observe paths of a vault behind its REST API.
  *
- * @param {{getFile: (path: string) => Promise<{content: string} | string>,
+ * @param {{getFile: (path: string) => Promise<{content: string|null, status: number, redirected: boolean,
+ *     contentRange: string|null, finalUrlMatches: boolean}>,
  *   listFiles?: (directory: string) => Promise<string[]>}} client
- *   `getFile` resolves the file, or rejects. `listFiles` resolves the names
+ *   `getFile` resolves the file WITH ITS PROVENANCE, or rejects — the
+ *   production one is `getFileContentStrict` of `src/rest-client.mjs`:
+ *   `(rel) => getFileContentStrict(vault, rel)`. An answer is PRESENT only
+ *   when it is a complete, unredirected 200 of the route asked
+ *   (`isAuthoritativeRead`); any other answer, a bare string or a
+ *   `{ content }` included, is INACCESSIBLE (`read-not-authoritative`).
+ *   Every answer is then held to ONE TREE with the listings (`reconcileTree`).
+ *   `listFiles` resolves the names
  *   in a vault directory (`''` is the root; a directory's name may end in
  *   `/`), or rejects — the production one is `listFilesIn` of
  *   `src/rest-client.mjs`, unwrapped: `(dir) => listFilesIn(vault, dir).then((r) => r.files)`.
@@ -648,6 +708,7 @@ export async function observeOverRest(client, { paths } = {}) {
     if (!listings.has(dir)) listings.set(dir, readListing(listFiles, dir));
     return listings.get(dir);
   };
+  list.cache = listings;
   const out = [];
   for (const { path: rel, kind } of assertKnownPaths(paths)) {
     const base = { path: rel, ...(kind === 'directory' && { kind }) };
@@ -679,7 +740,18 @@ export async function observeOverRest(client, { paths } = {}) {
         : { ...base, state: OBSERVATION.INACCESSIBLE, error: { code: verdict } });
       continue;
     }
-    const raw = typeof answer === 'string' ? answer : answer?.content;
+    let authoritative = false;
+    let raw;
+    try {
+      authoritative = isAuthoritativeRead(answer);
+      raw = authoritative ? answer.content : undefined;
+    } catch {
+      authoritative = false;
+    }
+    if (!authoritative) {
+      out.push({ ...base, state: OBSERVATION.INACCESSIBLE, error: { code: 'read-not-authoritative' } });
+      continue;
+    }
     if (typeof raw !== 'string') {
       out.push({ ...base, state: OBSERVATION.MALFORMED, error: { code: 'not-text' } });
       continue;
@@ -691,5 +763,87 @@ export async function observeOverRest(client, { paths } = {}) {
       digest: { algorithm: 'sha256', domain: 'text', value: contentSha256(raw) },
     });
   }
-  return out;
+  return reconcileTree(out, list, listFiles !== null);
+}
+
+/**
+ * ONE COHERENT TREE across the run (fifth review: an ancestor listing 404 and
+ * a PRESENT file under that ancestor both counted; a root listing that named
+ * nothing confirmed a parent gone while a sibling was read under it).
+ *
+ *   - any absence needs a ROOT listing that succeeded;
+ *   - every directory whose listing succeeded is named, as a directory, in
+ *     its parent's listing;
+ *   - every PRESENT file's ancestors are named, as directories, in their
+ *     parents' listings; and an ancestor listed during the run listed
+ *     successfully and names the next segment.
+ *
+ * A disagreement between two listings, or between a listing and a read,
+ * makes every ABSENT of the run INACCESSIBLE (`listing-contradicts`), and
+ * the PRESENT it concerns with them; a listing these checks need and could
+ * not get makes them `listing-unavailable`.
+ */
+async function reconcileTree(out, list, canList) {
+  const absent = out.filter((o) => o.state === OBSERVATION.ABSENT);
+  const present = out.filter((o) => o.state === OBSERVATION.PRESENT && o.path.includes('/'));
+  if (absent.length === 0 && present.length === 0) return out;
+  const verdicts = new Map();
+  const flag = (o, code) => { if (verdicts.get(o) !== 'listing-contradicts') verdicts.set(o, code); };
+  const flagAbsent = (code) => { for (const o of absent) flag(o, code); };
+  const parentOf = (dir) => dir.split('/').slice(0, -1).join('/');
+
+  /** Is directory `dir` (not the root) named, as a directory, in its parent's listing? */
+  const namedInParent = async (dir) => {
+    if (!canList) return 'listing-unavailable';
+    const parent = await list(parentOf(dir));
+    if (!parent.ok) return parent.notFound ? 'listing-contradicts' : 'listing-unavailable';
+    const entry = parent.names.get(foldListed(dir.split('/').at(-1)));
+    return entry && entry.dir === true ? 'ok' : 'listing-contradicts';
+  };
+
+  if (absent.length > 0) {
+    const root = canList ? await list('') : { ok: false };
+    if (!root.ok) flagAbsent('listing-unavailable');
+  }
+  if (canList) {
+    // Every directory that listed: its parent agrees it is one. (Until no
+    // new listing is asked for: a parent's check may list its own parent.)
+    const checked = new Set();
+    for (let more = true; more;) {
+      more = false;
+      for (const [dir, pending] of [...listingsOf(list)]) {
+        if (dir === '' || checked.has(dir)) continue;
+        checked.add(dir);
+        more = true;
+        if (!(await pending).ok) continue;
+        const v = await namedInParent(dir);
+        if (v !== 'ok') flagAbsent(v);
+      }
+    }
+  }
+  for (const o of present) {
+    const segments = o.path.split('/');
+    for (let d = 1; d < segments.length; d += 1) {
+      const dir = segments.slice(0, d).join('/');
+      let v = await namedInParent(dir);
+      if (v === 'ok' && listingsOf(list).has(dir)) {
+        const own = await list(dir);
+        if (!own.ok) v = own.notFound ? 'listing-contradicts' : 'listing-unavailable';
+        else if (!own.names.has(foldListed(segments[d]))) v = 'listing-contradicts';
+      }
+      if (v !== 'ok') {
+        flag(o, v);
+        flagAbsent(v);
+      }
+    }
+  }
+  if (verdicts.size === 0) return out;
+  return out.map((o) => (verdicts.has(o)
+    ? { path: o.path, ...(o.kind && { kind: o.kind }), state: OBSERVATION.INACCESSIBLE, error: { code: verdicts.get(o) } }
+    : o));
+}
+
+/** The listings a run asked for so far, by directory (the cache `list` keeps). */
+function listingsOf(list) {
+  return list.cache;
 }
