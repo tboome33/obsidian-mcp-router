@@ -2144,6 +2144,8 @@ function makeConformanceGate({ readonly }) {
  *     resolution would land on whatever the old default was — maintaining the
  *     wrong vault at the exact moment a new one is being created.
  *   `lock_vault`, `unlock_vaults` — session routing, not vault content.
+ *   `get_vault_rules`, `audit_vault_conventions` — announced as READ-ONLY in
+ *     the description a session reads; see the entries themselves.
  */
 const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   'build_search_index',
@@ -2165,6 +2167,15 @@ const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   'set_primary_vault_mode',
   // Same nature: the workspace's search scope, a field of the binding.
   'set_search_scope_mode',
+  // READ-ONLY BY THEIR OWN DESCRIPTION. Both open with "READ-ONLY." in the
+  // text a session reads, and `get_vault_rules` is the call a session is told
+  // to make BEFORE it writes anything. Counting them as contact made that
+  // sentence false: on a writable vault with stale projections, the read that
+  // was promised started the repair — a write (review of phase 1 of
+  // conventions.md). The repair is not lost: it runs on the session's next
+  // call of any other vault tool.
+  'get_vault_rules',
+  'audit_vault_conventions',
 ]);
 
 /** Exported for tests: the trigger set, computed from the live tool catalog. */

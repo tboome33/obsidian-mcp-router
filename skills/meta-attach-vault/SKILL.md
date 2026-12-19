@@ -383,7 +383,7 @@ below is the whole job; each step's output says whether the next one is needed.
 - **Don't pretend the setup-vault.mjs script exists if it doesn't** — fall back to the manual path with a clear explanation.
 - **Don't create the vault INSIDE the workspace** — that defeats the credential-protection goal. Default vault path is `C:\VAULTS\<basename>` (or `~/VAULTS/<basename>`), never `<cwd>/vault/`.
 - **Don't skip the conventions picker silently** — even if the user looks impatient, the picker is one AskUserQuestion call. It's the cheapest way to materialize the global rules locally.
-- **Don't show the conventions picker before reading the vault's `CLAUDE.md`** — a blind picker asks the user to choose things that are already there, and turns their "no" into nothing at all. Detect first, pre-check what is installed, and treat an unchecked-but-present convention as a question, never as silence.
+- **Don't show the conventions picker before asking the router what the vault already carries** — `install_conventions({ vault, ids: [], dryRun: true })`, whose `detection` says, convention by convention, what the vault's conventions file carries: the router reads the file, do not open it yourself. A blind picker asks the user to choose things that are already there, and turns their "no" into nothing at all. Detect first, pre-check what is installed, and treat an unchecked-but-present convention as a question, never as silence.
 
 ---
 

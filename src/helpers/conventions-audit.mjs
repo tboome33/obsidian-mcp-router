@@ -14,8 +14,10 @@
  *
  * So this audit asks different questions, each with a stated repair:
  *
- *   ambiguous-conventions-file   two or more candidate files exist; the router
- *                                reads none (resolveClaudeMd refuses to pick).
+ *   ambiguous-conventions-file   two or more candidate files exist; the
+ *                                installer refuses to choose one to edit
+ *                                (resolveClaudeMd does not pick), while
+ *                                get_vault_rules serves the union of them.
  *                                When exactly one of them is a verbatim copy of
  *                                the reference vault's file, the repair is to
  *                                RENAME that copy out of the way — reversible,
@@ -187,7 +189,11 @@ export function auditVaultConventions({
       severity: 'error',
       message:
         `${files.length} conventions files (${files.map((f) => `${f.path}: ${f.conventions.length} conventions${f.templateCopy ? ', copy of the template' : ''}`).join(' · ')}). ` +
-        'With more than one, the router reads none of them: the conventions skill refuses to act, and nothing tells a session which rules apply.',
+        // TWO DIFFERENT FACTS, kept apart. A session is not left without
+        // rules: `get_vault_rules` serves the union. What stops is editing —
+        // and this message used to say that neither file was read, which the
+        // tool recommending this audit contradicted in the same answer.
+        'With more than one, the union of the conventions they enable is what get_vault_rules serves to a session. What stops is maintenance: the installer refuses to choose a file to edit, so nothing can be installed, removed or migrated until one file remains.',
       repair: renameable
         ? {
           summary: `Rename the template copy ${templateCopies[0].path} out of the way; ${own.map((f) => f.path).join(', ')} becomes the only conventions file. Reversible: renaming it back restores the current state.`,
@@ -212,7 +218,10 @@ export function auditVaultConventions({
     findings.push({
       kind: 'no-conventions-file',
       severity: 'warning',
-      message: 'No conventions file at any candidate location: no convention is in force in this vault.',
+      // This audit looks at the legacy locations; it cannot conclude that the
+      // vault is under no rule (`get_vault_rules` also reads
+      // wiki-meta/conventions.md, and is what a session is served from).
+      message: 'No conventions file at any legacy location, so the installer has no file to edit yet. Which rules this vault is under is what get_vault_rules says — this audit does not conclude that there are none.',
       repair: {
         summary: `Run the conventions picker; the first install creates ${resolved.createAt}.`,
         steps: [{ command: `/obsidian-router:conventions pick on ${vault}` }],

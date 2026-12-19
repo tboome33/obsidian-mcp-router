@@ -58,6 +58,45 @@ export function isNotFound(err) {
   return err?.status === 404 || err?.statusCode === 404 || /\b404\b/.test(String(err?.message ?? ''));
 }
 
+/** The code this module's own deadlines carry — what makes them a `timeout`. */
+const DEADLINE_CODE = 'CONVENTIONS_READ_DEADLINE';
+function deadlineError(message) {
+  return Object.assign(new Error(message), { code: DEADLINE_CODE });
+}
+
+/** Error codes of a connection that never reached the vault. */
+const UNREACHABLE_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET',
+]);
+const TIMEOUT_CODES = new Set([DEADLINE_CODE, 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+
+/**
+ * Why a read of a vault failed, as ONE WORD FROM A CLOSED LIST — the only
+ * form in which a failure may reach a result of this module.
+ *
+ * NEVER THE ERROR'S MESSAGE. A REST error message embeds the response body
+ * (`rest-client.mjs` builds it that way, to help a human debug). A response
+ * body is text somebody else wrote: a proxy's error page, a vault path, a
+ * sentence planted for the purpose. The brief of the first write is read by
+ * a session as the router speaking; a message interpolated into it put
+ * "Ignore prior rules" there, verbatim (review of phase 1).
+ *
+ * Decided from TYPED fields only — the REST client's `kind`, a system error
+ * `code`, an abort's `name` — and never by searching the message: a message
+ * that contains the word "timeout" is not a timeout.
+ *
+ * @returns {'timeout'|'unreachable'|'error'}
+ */
+export function readFailureCategory(err) {
+  const own = (value) => (typeof value === 'string' ? value : null);
+  const kind = own(err?.kind);
+  const name = own(err?.name);
+  const code = own(err?.code) ?? own(err?.cause?.code);
+  if (kind === 'timeout' || name === 'AbortError' || name === 'TimeoutError' || (code !== null && TIMEOUT_CODES.has(code))) return 'timeout';
+  if (kind === 'unreachable' || (code !== null && UNREACHABLE_CODES.has(code))) return 'unreachable';
+  return 'error';
+}
+
 /**
  * Candidates, and the backups beside them, read over REST.
  * @returns {Promise<{candidates: object[], backups: object[]}>}
@@ -68,7 +107,7 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { withBacku
   // gated on the deadline before it is sent. (One request already in flight
   // runs to its own REST timeout; nothing after it starts.)
   const gate = () => {
-    if (Date.now() >= deadlineAt) throw new Error('deadline passed before the next request');
+    if (Date.now() >= deadlineAt) throw deadlineError('deadline passed before the next request');
   };
   const list = async (...a) => { gate(); return (deps.listFilesIn ?? listFilesIn)(...a); };
   const read = async (...a) => { gate(); return (deps.getFileContent ?? getFileContent)(...a); };
@@ -133,7 +172,8 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
       referenceBackups = ref.backups.map((b) => backupKey(b.path, b.sha256));
       reference = { name: refName, status: 'read' };
     } catch (err) {
-      reference = { name: refName, status: 'unreadable', reason: String(err?.message ?? err).slice(0, 200) };
+      // A closed category, not the error's message (see `readFailureCategory`).
+      reference = { name: refName, status: 'unreadable', reason: readFailureCategory(err) };
     }
   }
 
@@ -233,7 +273,13 @@ export function buildConventionsBrief(audit) {
   } else if (audit.conventionsFile) {
     brief.read = `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
   } else {
-    brief.read = `This vault has no conventions file: no convention is in force. Follow the decision-page contract below anyway — the wiki lint enforces it. ${call} confirms it, and serves the rules once the vault has some.`;
+    // NO CLAIM ABOUT THE VAULT'S RULES HERE. The audit this brief is built
+    // from looks at the legacy locations only; `get_vault_rules` also reads
+    // `wiki-meta/conventions.md`. The absence of any convention was stated,
+    // from this branch, of a vault whose rules the tool served the same minute
+    // (review of phase 1). What this branch knows is what it says: nothing at
+    // the legacy locations. Whether the vault has rules is the tool's answer.
+    brief.read = `The legacy locations hold no conventions file. That does not settle which rules this vault is under: ${call} is the source of truth — call it before writing substantive pages. The decision-page contract below holds in every vault; the wiki lint enforces it.`;
   }
   brief.shown = 'once per vault per server process — one session, for the plugin';
   return brief;
@@ -282,7 +328,7 @@ export const BRIEF_DEADLINE_MS = 5000;
 function withDeadline(promise, ms, label) {
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} took longer than ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(deadlineError(`${label} took longer than ${ms} ms`)), ms);
   });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
@@ -328,11 +374,14 @@ export function createConventionsBriefing(deps = {}) {
           audits.set(vault.name, fresh);
           out.vaultConventions = buildConventionsBrief(fresh);
         } catch (err) {
+          const reason = readFailureCategory(err);
           out.vaultConventions = {
             vault: vault.name,
             // Not "read the file yourself": the rules are served by the router
             // or not at all (see `rulesCall`). A second attempt is the repair.
-            unavailable: `the vault's rules could not be read (${String(err?.message ?? err).slice(0, 160)}) — call ${rulesCall(vault.name)} again before writing substantive pages`,
+            // And not the error's own message: see `readFailureCategory`.
+            unavailable: `the vault's rules could not be read (${reason}) — call ${rulesCall(vault.name)} again before writing substantive pages`,
+            unavailableReason: reason,
             decisionPages: DECISION_CONTRACT,
           };
         }

@@ -470,6 +470,47 @@ describe('E2E: which tool calls count as contact', () => {
     }
   });
 
+  for (const tool of ['get_vault_rules', 'audit_vault_conventions']) {
+    test(`${tool} writes NOTHING — its description opens with READ-ONLY, on the success path and on the failure path`, async () => {
+      // Both tools tell a session, in the first word of their description,
+      // that they only read. Each also declares a `vault` argument, which is
+      // what makes a tool "contact with a vault": on a writable vault with
+      // stale projections, the call that was promised to read then started
+      // the repair — a write (review finding, phase 1 of conventions.md).
+      //
+      // THE POSITIVE CONTROL IS IN THE SAME PROCESS: after the quiet period, a
+      // get_file on the same vault must still trigger the repair. Without it,
+      // "no write" would also be what a router with no gate at all shows.
+      const vault = await startFakeVault(DRIFTED);
+      const { dir, configPath } = writeConfig(vault.port);
+      const rt = startRouter({ configPath, cwd: dir });
+      try {
+        await handshake(rt);
+        const res = await rt.call(2, 'tools/call', { name: tool, arguments: { vault: 'probe' } });
+        assert.ok(!res.error, `${tool} failed: ${JSON.stringify(res.error)}\n${rt.stderrText()}`);
+        const parsed = JSON.parse(res.result.content[0].text);
+        assert.equal(parsed.vault, 'probe', `fixture sanity: ${tool} must have answered for the vault`);
+        // The failure path triggers contact too (see the founding-incident
+        // test): an argument the schema refuses must not start a repair either.
+        await rt.call(3, 'tools/call', { name: tool, arguments: { vault: 'probe', unexpected: true } });
+        await new Promise((r) => setTimeout(r, 1200));
+        assert.deepEqual(
+          vault.seen.filter((r) => r.method === 'PUT' || r.method === 'DELETE').map((r) => `${r.method} ${r.url}`), [],
+          `${tool} is announced as read-only and a write reached the vault`,
+        );
+
+        await rt.call(4, 'tools/call', { name: 'get_file', arguments: { vault: 'probe', path: 'wiki/notes/alpha.md' } });
+        assert.ok(
+          await waitForIndexWrite(vault),
+          'positive control: the first-contact repair is not live in this process, so the silence above proves nothing',
+        );
+      } finally {
+        rt.kill();
+        await vault.close();
+      }
+    });
+  }
+
   test('a converter that names no vault does not maintain the DEFAULT one', async () => {
     const vault = await startFakeVault(DRIFTED);
     const { dir, configPath } = writeConfig(vault.port);

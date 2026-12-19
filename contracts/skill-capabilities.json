@@ -178,6 +178,7 @@
       ],
       "toolsMentionedNotCalled": [
         "append_to_file",
+        "get_vault_rules",
         "move_file"
       ],
       "writeMode": "mutating",

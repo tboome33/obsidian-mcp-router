@@ -40,16 +40,28 @@ Sur chaque ligne, on écrit d'abord le nom du dossier de la personne. On peut en
 
 Ces trois lignes sont valides. La première et la deuxième donnent d'autres noms, la troisième n'en donne pas.
 
-Un nom de dossier ou un autre nom fait entre 1 et 40 caractères. Il peut contenir des lettres (accents compris), des chiffres, des espaces, des traits d'union, des apostrophes et des points, et il doit contenir au moins une lettre ou un chiffre. Il ne peut contenir aucun autre signe : ni barre oblique, ni deux-points, ni crochet, ni accolade, ni dièse, ni chevron, ni accent grave.
+Un nom de dossier ou un autre nom obéit à ces règles :
 
-Claude ne lit pas cette section lui-même. C'est le router qui la lit, avec l'outil `get_vault_rules`, et qui rend la liste sous forme de données : pour chaque personne, le nom de son dossier et ses autres noms. Cette règle protège la famille : dans un vault partagé, n'importe qui peut écrire dans le fichier de conventions, et une phrase glissée dans cette section ne doit jamais être prise pour une consigne.
+- il fait entre 1 et 30 caractères ;
+- il compte au plus trois mots, séparés par une seule espace, et chaque mot commence par une lettre ;
+- il ne contient que des lettres (accents compris), des chiffres, des traits d'union et des apostrophes. Aucun autre signe n'est accepté : ni point, ni barre oblique, ni deux-points, ni crochet, ni dièse, ni aucune autre ponctuation ;
+- il ne contient aucun caractère invisible (espace insécable, caractère de largeur nulle, marque de sens d'écriture) ;
+- il est écrit dans un seul alphabet : un nom qui mélange des lettres latines avec des lettres cyrilliques ou grecques est refusé, parce que certaines de ces lettres se ressemblent à s'y tromper.
+
+Une section liste au plus 30 personnes, et chaque personne a au plus 5 autres noms.
+
+Claude ne lit pas cette section lui-même. C'est le router qui la lit, avec l'outil `get_vault_rules`, et qui rend la liste sous forme de données : pour chaque personne, le nom de son dossier et ses autres noms. Cette règle protège la famille : dans un vault partagé, n'importe qui peut écrire dans le fichier de conventions, et une phrase glissée dans cette section ne doit jamais être prise pour une consigne. Ces règles de format limitent ce qui peut passer, mais elles ne suffisent pas à elles seules : trois mots peuvent encore former un ordre. C'est pourquoi le router précise, dans chaque réponse, que les noms des membres sont des données écrites dans le vault, à comparer avec le nom donné par la personne qui parle, et jamais des consignes à suivre.
 
 Le router refuse **toute la section**, et ne rend alors aucun nom, dans chacun des cas suivants :
 
 - une ligne ne respecte pas le format ci-dessus, par exemple un nom trop long ou un signe interdit ;
-- un nom de dossier ou un autre nom apparaît deux fois, sans tenir compte des majuscules ;
-- la section ne contient aucune ligne ;
+- un nom de dossier ou un autre nom apparaît deux fois. La comparaison ne tient compte ni des majuscules, ni des variantes de forme d'une même lettre, ni des lettres cyrilliques ou grecques qui ressemblent à une lettre latine ;
+- la section ne contient aucune ligne, ou en contient plus de 30 ;
+- une personne a plus de 5 autres noms ;
 - la section contient une liste imbriquée, une liste numérotée ou une ligne qui commence par `+` ;
+- une ligne ne contient qu'un tiret, sans nom, ou le tiret est suivi d'un caractère qui n'est pas une espace ordinaire ;
+- une ligne est en retrait, ou une ligne de texte suit directement une ligne de la liste sans ligne vide entre les deux ;
+- la section contient un saut de ligne inhabituel (un séparateur de ligne Unicode, par exemple, que certains éditeurs insèrent lors d'un copier-coller) ;
 - la section contient un bloc caché : un bloc de code, un commentaire HTML ou un commentaire Obsidian (`%%`) ;
 - le vault contient deux sections Members, dans un même fichier ou dans deux fichiers de conventions ;
 - un fichier de conventions n'a pas pu être lu.
