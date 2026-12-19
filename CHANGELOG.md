@@ -10,6 +10,28 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+- **Vault opening → allow the router to open a closed registered local vault** (default: No).
+  Separate from the three panel click preferences. This user-level permission applies to local,
+  non-gated router sessions sharing the panel's home directory. An authorized single-vault
+  request can open Obsidian before the tool starts, only on a direct connection refusal.
+  The router requires an exact Obsidian registry ID, authenticated startup confirmation,
+  and matching UUIDs on disk, in this session and in the current registration. At startup
+  and again before the tool runs, a readable REST identity must match. Only a direct
+  marker 404 or the plugin's specific configuration-directory refusal (403, code 40321)
+  allows those local UUID checks to stand without a responding UUID. In those two cases,
+  as for an already-running vault, the same port and key do not distinguish vaults.
+  A conflicting or malformed identity, other denial, redirect or transport failure stops
+  the tool. The router never changes plugin permissions.
+  An unstamped vault must be opened manually. Same-user sessions share a launch lease
+  across temp directories. One router process sends at most one open request per
+  overlapping flight; across processes the existing lock is best effort. During rare
+  stale-lock recovery, two processes can dispatch for the same verified vault (assuming
+  its registry and filesystem identity have not independently changed). Opening sends
+  no vault write and replays no tool. Shared-lock repair is a separate change.
+  After dispatch, startup has up to 12 seconds to confirm the
+  Local REST API. Tools run normally, once: nothing relaunches or retries mid-operation.
+  Fleet searches, health checks and gated deployments never auto-open a vault.
+
 ## [0.133.0] — 2026-12-19 — `get_vault_rules`: the router serves a vault's rules from its own library; the audit concludes only on complete evidence
 
 ### Added — `get_vault_rules`: the router serves a vault's rules from its own library

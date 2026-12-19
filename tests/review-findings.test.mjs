@@ -7,6 +7,7 @@
  * wrong rather than inferring it from an assertion.
  */
 
+import './_router-fixture-home.mjs';
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -98,7 +99,7 @@ describe('finding 1 — a reused path must not serve another vault under the fir
       vaultsById: { [ID_A]: { path: vault, ports: { https: 27150, http: 27160 }, owner: null } },
     }, null, 2));
     const registry = await loadRegistry({ configPath: cfgPath });
-    assert.ok(registry.vaults.some((v) => v.path === vault));
+    assert.equal(registry.vaults.find((v) => v.path === vault)?.expectedVaultId, ID_A);
   });
 });
 

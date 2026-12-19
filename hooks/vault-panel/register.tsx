@@ -3,6 +3,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { AdminForm, CreatedVault, CreateForm, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
+import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 
 const PANE = 'vault-panel'
 const REFRESH_MS = 120_000
@@ -130,6 +131,7 @@ const navOpen = atom({ plugin: 'obsidian-router', key: 'navOpen' } as const, fal
 // store: a local vault in Obsidian, a remote one in the default browser, a
 // remote one in Claude's own browser. A way turned off draws no mark.
 const openers = atom({ plugin: 'obsidian-router', key: 'openers' } as const, { obsidian: true, browser: true, claude: true })
+const localAutoOpen = atom({ plugin: 'obsidian-router', key: 'localAutoOpen' } as const, null)
 const EMPTY_FORM: AdminForm = { kind: 'local', name: '', host: '127.0.0.1', port: '', uiPort: '', apiKey: '', scheme: 'https' }
 const adminForm = atom({ plugin: 'obsidian-router', key: 'adminForm' } as const, EMPTY_FORM)
 const confirmRemove = atom({ plugin: 'obsidian-router', key: 'confirmRemove' } as const, null)
@@ -599,12 +601,18 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
   // Bounded per session: a refusal (a router declared by hand, no plugin
   // server) is not asked again at every call. A connect a previous session
   // left pending never names this one's server.
+  const asked = generation
+  function connected(name: string) {
+    if (asked !== generation) return
+    const first = server !== SERVERS[0] && name === SERVERS[0]
+    server = name
+    if (first && !isOptedOut) void localSetting($, 'status', asked)
+  }
   if (!server && connectTries < STARTUP_TRIES) {
     connectTries += 1
-    const asked = generation
     const linked = await $.mcp.connect('router').catch(() => null)
     if (linked?.isConnected && asked === generation) {
-      server = linked.server
+      connected(linked.server)
     }
   }
   const names = server ? [server] : SERVERS
@@ -615,7 +623,7 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
   for (const name of names) {
     try {
       const result = await $.mcp.call(name, tool, args)
-      server = name
+      connected(name)
       const text = result.content.map(block => block.text ?? '').join('\n')
       if (result.isError) {
         throw new Error(text || t('error.toolFailed', { tool }))
@@ -839,6 +847,46 @@ async function startOpeners($: EngineInterface) {
       claude: stored.claude !== false,
     }))
   }
+}
+
+// The fourth row belongs to the local router user, not to the mod store.
+let localSettingQueue: Promise<void> = Promise.resolve()
+function localSetting($: EngineInterface, choice: 'status' | 'on' | 'off', session = generation) {
+  const current = () => generation === session
+  const bundled = () => current() && server === SERVERS[0]
+  const publish = (value: boolean | null) => update($, localAutoOpen, old => !current() ? old : bundled() ? value : null)
+  localSettingQueue = localSettingQueue.then(async () => {
+    if (!current()) return
+    if (choice === 'status') {
+      // Read only: opening the panel (or a new session) must not spawn a program.
+      await publish(null)
+      // A manual/remote router need not share the panel's account. An
+      // unavailable platform or OS-derived home is unknown, never a guess.
+      if (!bundled()) return
+      const family = localPreferenceHost(await $.session.info())
+      if (!family || !bundled()) return
+      // Node uses exactly one environment variable. Its fallback is an OS
+      // account lookup on BOTH platforms, not HOMEDRIVE + HOMEPATH.
+      const home = family === 'windows' ? await $.env.get('USERPROFILE') : await $.env.get('HOME')
+      if (!bundled()) return
+      const status = await readLocalOpenStatus(family, home, path => $.fs.read(path))
+      await publish(status)
+      return
+    }
+    const root = pluginRoot($)
+    if (!root) throw new Error(t('admin.openRouterError'))
+    const ran = await $.process.run(['node', `${root}/scripts/local-open-setting.mjs`, choice], { timeoutMs: 5000 })
+    const actual = ran.stdout.trim()
+    if (ran.exitCode !== 0 || actual !== choice) {
+      throw new Error(t('admin.openRouterError'))
+    }
+    const family = localPreferenceHost(await $.session.info())
+    await publish(family ? actual === 'on' : null)
+  }).catch(async () => {
+    await publish(null)
+    if (choice !== 'status') await update($, failure, old => current() ? t('admin.openRouterError') : old)
+  })
+  return localSettingQueue
 }
 
 // One way turned on or off from the console, kept for the next sessions.
@@ -3448,9 +3496,11 @@ export const register: Register = on => {
     // and the router is looked up afresh: the last session's list is not
     // this one's binding.
     lastRefresh += 1
-    await update($, snapshot, () => null)
     server = null
     connectTries = 0
+    localSettingQueue = Promise.resolve()
+    await update($, localAutoOpen, old => start === generation && !server ? null : old)
+    await update($, snapshot, () => null)
     lastFailure = null
     redialNote = null
     lastOnFile = null
@@ -4476,13 +4526,14 @@ export const register: Register = on => {
         {text}
       </Text>
     )
-    const waysOn = [open.obsidian, open.browser, open.claude].filter(Boolean).length
+    const routerOpens = await read($, localAutoOpen)
+    const waysOn = [open.obsidian, open.browser, open.claude, routerOpens].filter(Boolean).length
     const headNotes: Record<string, unknown[]> = {
       general: [
         headNote('note-general', [languageName, upd?.installed ? `v${upd.installed}` : ''].filter(Boolean).join(' · ')),
         ...(upd?.isAvailable ? [headNote('note-update', t('update.badge'), 'claude')] : []),
       ],
-      open: [headNote('note-open', t('admin.noteOpen', { on: waysOn, total: 3 }))],
+      open: [headNote('note-open', routerOpens === null ? t('admin.noteOpenUnknown', { on: waysOn }) : t('admin.noteOpen', { on: waysOn, total: 4 }))],
       create: [headNote('note-create', t('create.note'))],
       wireguard: [
         headNote('note-wg-dot', '●', wg?.state === 'active' ? 'success' : wg?.state === 'inactive' || wg?.state === 'absent' ? 'warning' : undefined),
@@ -4613,7 +4664,10 @@ export const register: Register = on => {
             {/* The chevron is part of the Button (a Text child, which a Button
                 may hold; an Svg it may not): a press on it folds or unfolds
                 too. Dim, so that the title carries the eye. */}
-            <Button key={`admin-sec-${name}`} plain dimColor={!isOpen} onPress={() => void update($, adminSection, now => (now === name ? null : name))}>
+            <Button key={`admin-sec-${name}`} plain dimColor={!isOpen} onPress={() => {
+              if (name === 'open' && !isOpen) void localSetting($, 'status')
+              void update($, adminSection, now => (now === name ? null : name))
+            }}>
               <Text dimColor>{chevron} </Text>
               <Text weight="semibold" color={isOpen ? 'claude' : undefined} dimColor={!isOpen}>
                 {title.toLocaleUpperCase()}
@@ -4635,7 +4689,7 @@ export const register: Register = on => {
       )
     }
     // Two or more choices side by side, the one in force framed and lit.
-    const toggle = <V extends string>(key: string, options: { value: V; label: string; mark?: string }[], value: V, pick: (v: V) => void) => (
+    const toggle = <V extends string>(key: string, options: { value: V; label: string; mark?: string }[], value: V | null, pick: (v: V) => void) => (
       <Box key={key} flexDirection="row" flexWrap="wrap" gap={1}>
         {options.map(o => (
           <Box
@@ -4723,7 +4777,10 @@ export const register: Register = on => {
           const glyphColor =
             name === 'wireguard' ? (wg?.state === 'active' ? 'success' : wg?.state === 'inactive' || wg?.state === 'absent' ? 'warning' : undefined) : undefined
 
-          const show = () => void update($, adminSection, () => name)
+          const show = () => {
+            if (name === 'open') void localSetting($, 'status')
+            void update($, adminSection, () => name)
+          }
           const title = (
             <Text weight={isShown ? 'bold' : undefined} dimColor={!isShown} wrap="truncate-end">
               {sectionTitles[name]}
@@ -4910,7 +4967,13 @@ export const register: Register = on => {
                     value => void setOpener($, way, value === 'on'),
                   ),
                 ),
-              ),
+              ).concat(settingRow(
+                'admin-open-router', <Text>{t('admin.openRouter')}</Text>,
+                toggle('open-router', [
+                  { value: 'on', label: t('admin.yes') }, { value: 'off', label: t('admin.no') },
+                ], routerOpens === null ? null : routerOpens ? 'on' : 'off', value => void localSetting($, value === 'on' ? 'on' : 'off')),
+                routerOpens === null ? t('admin.openRouterUnknown') : undefined,
+              )),
             ),
           ),
           card(

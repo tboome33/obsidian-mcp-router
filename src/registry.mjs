@@ -407,6 +407,7 @@ export async function loadRegistry({ configPath } = {}) {
     vaults.push({
       name,
       type: 'local',
+      expectedVaultId, // registration, not a UUID discovered at launch time
       path: vaultPath,
       baseUrl: `https://127.0.0.1:${port}`,
       apiKey,
@@ -1501,7 +1502,7 @@ function resolveDefaultVault({ vaults }) {
  *
  * @returns {{ name: string|null, origin: string, variable: string|null }}
  */
-function resolveDefaultVaultWithSource({ vaults, binding = null, reach = {} }) {
+export function resolveDefaultVaultWithSource({ vaults, binding = null, reach = {} }) {
   vaults = vaults.filter((v) => isVaultReachable(v.name, reach));
   const isActive = (name) => name && vaults.some((v) => v.name === name);
   const fromEnv = (variable) => ({ origin: envKeyOrigin(variable), variable });

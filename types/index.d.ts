@@ -182,6 +182,8 @@ declare module 'claude-code' {
        * `wireguard`, `register`, `unregister`), or null: all folded. */
       adminSection: string | null
       navOpen: boolean
+      /** null until the panel can establish the host setting. */
+      localAutoOpen: boolean | null
       openers: { obsidian: boolean; browser: boolean; claude: boolean }
       adminForm: AdminForm
       /** The vault whose removal waits for its confirming press. */

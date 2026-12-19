@@ -35,6 +35,7 @@
  */
 
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 /**
@@ -45,10 +46,7 @@ import path from 'node:path';
  */
 export function writeFileAtomicSync(absPath, content, { fsMod = fs } = {}) {
   const dir = path.dirname(absPath);
-  // Distinctive, per-call, in the same directory. `process.pid` + a counter
-  // keeps two writers in one process (and two processes) off each other's temp
-  // names; the rename itself is what makes the outcome safe either way.
-  const tmp = path.join(dir, `.${path.basename(absPath)}.${process.pid}.${nextSeq()}.tmp`);
+  const tmp = path.join(dir, `.${randomUUID()}.tmp`);
 
   // THE TARGET'S PERMISSIONS ARE CARRIED OVER, and this is a security property
   // rather than a nicety. `rename` replaces the target with the temp file
@@ -59,9 +57,8 @@ export function writeFileAtomicSync(absPath, content, { fsMod = fs } = {}) {
   // router's `config.json`, which holds every vault's API key. Found by the
   // Codex review, 2026-09-03.
   //
-  // Best effort in the honest sense: if the target does not exist yet there is
-  // nothing to copy, and if `chmod` is unsupported (Windows does almost
-  // nothing with it) the write still has to happen. What must never occur is
+  // If the target does not exist yet there is nothing to copy. If applying a
+  // known mode fails, the replacement must fail too. What must never occur is
   // silently WIDENING an existing file's POSIX permission bits, and that is
   // what the copy prevents.
   //
@@ -72,28 +69,19 @@ export function writeFileAtomicSync(absPath, content, { fsMod = fs } = {}) {
   // preserves "permissions" in general: on Windows the protection that
   // matters for this file is the profile directory it lives in.
   let mode = null;
-  try { mode = fsMod.statSync(absPath).mode & 0o777; } catch { /* new file */ }
+  try { mode = fsMod.statSync(absPath).mode & 0o777; } catch (err) { if (err.code !== 'ENOENT') throw err; }
 
+  // If exclusive creation fails, this call owns nothing and must not unlink.
+  // Open with the existing mode so private bytes never land in a wider temp.
+  const fd = fsMod.openSync(tmp, 'wx', mode ?? 0o666);
   try {
-    fsMod.writeFileSync(tmp, content, 'utf8');
-    // A chmod that FAILS aborts the write; it is not swallowed. Round 2 of the
-    // Codex review (2026-09-03): the first version caught the error and went
-    // on to rename, so on a filesystem where writing works but chmod returns
-    // EPERM/ENOTSUP the default-mode temp file replaced the 0600 config —
-    // precisely the widening this block exists to prevent, reached through
-    // the fallback meant to be harmless. Node's `chmodSync` does not throw on
-    // Windows for the modes involved, so nothing is lost there; anywhere it
-    // does throw, the caller gets the error and the old file stays as it was.
-    if (mode !== null) fsMod.chmodSync(tmp, mode);
+    try {
+      fsMod.writeFileSync(fd, content, 'utf8');
+      if (mode !== null) fsMod.fchmodSync(fd, mode); // restore bits masked by umask
+    } finally { fsMod.closeSync(fd); }
     fsMod.renameSync(tmp, absPath);
   } catch (err) {
-    try { fsMod.unlinkSync(tmp); } catch { /* the temp file never existed, or is already gone */ }
+    try { fsMod.unlinkSync(tmp); } catch { /* best effort for our own temp only */ }
     throw err;
   }
-}
-
-let seq = 0;
-function nextSeq() {
-  seq = (seq + 1) % 1_000_000;
-  return seq;
 }
