@@ -6,8 +6,9 @@
  * owner-endorsed `bilingual`), and everything else still waits.
  *
  * Tests that need the repository's release history (git blobs at the pinned
- * tags) SKIP WITH THEIR REASON when it is not here — a shallow CI checkout,
- * no git: unavailable is not green.
+ * tags) SKIP WITH THEIR REASON when it cannot be here — a shallow CI
+ * checkout, no git: unavailable is not green. In a FULL checkout a pin that
+ * does not resolve FAILS them: that is a broken catalogue, not an absence.
  */
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +28,7 @@ import {
 } from '../src/helpers/conventions-adoption.mjs';
 import { loadConventionCatalogue, RETIRED_DIR, SNIPPETS_DIR } from '../src/helpers/convention-catalogue.mjs';
 import {
-  HISTORY_PATH, HistoryBuildError, LIBRARY_DIRS, buildConventionsTextHistory, pinVerdict, verifyLibraryText,
+  HISTORY_PATH, HistoryBuildError, LIBRARY_DIRS, buildConventionsTextHistory, pinVerdict, remoteTags, verifyLibraryText,
 } from '../scripts/build-conventions-text-history.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,7 +84,7 @@ after(() => { for (const dir of COPIES) try { fs.rmSync(dir, { recursive: true, 
  * would; `repin: false` leaves the shipped pin — a file edited behind the
  * code's back. `bytes` replaces the file's bytes outright.
  */
-async function privateCopy(edit = () => {}, { repin = true, bytes, adoptionSource } = {}) {
+async function privateCopy(edit = () => {}, { repin = true, bytes, adoptionSource, snippets = SNIPPETS } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'text-history-copy-'));
   COPIES.push(dir);
   fs.cpSync(path.join(REPO, 'src'), path.join(dir, 'src'), { recursive: true });
@@ -98,8 +99,8 @@ async function privateCopy(edit = () => {}, { repin = true, bytes, adoptionSourc
   fs.writeFileSync(adoptionFile, source);
   const adp = await import(pathToFileURL(adoptionFile).href);
   const disc = await import(pathToFileURL(path.join(dir, 'src', 'helpers', 'conventions-discovery.mjs')).href);
-  const describeIn = (files) => disc.describeVaultConventions({ observations: observe(files), catalogue, snippets: SNIPPETS, scaffolds: [] });
-  const ctx = { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets: SNIPPETS };
+  const describeIn = (files) => disc.describeVaultConventions({ observations: observe(files), catalogue, snippets, scaffolds: [] });
+  const ctx = { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets };
   return {
     adp, disc, describe: describeIn,
     evaluate: (files, extra = {}) => adp.evaluateAdoption(describeIn(files), { ...ctx, ...extra }),
@@ -108,6 +109,12 @@ async function privateCopy(edit = () => {}, { repin = true, bytes, adoptionSourc
   };
 }
 const currentDigestOf = (id) => HISTORY.conventions[id].find((e) => e.transition === 'current').comparableSha256;
+/** The target a reviewed row of `id` is bound to today: the current text of its effective id (and, for bilingual, fr, en). */
+const targetFor = (id) => {
+  const effective = Object.hasOwn(RETIRED_ID_MAP, id) ? RETIRED_ID_MAP[id] : id;
+  const target = { id: effective, comparableSha256: currentDigestOf(effective) };
+  return id === 'bilingual' ? { ...target, languages: ['fr', 'en'] } : target;
+};
 
 test('Codex P1 (review of the history) — a REVOKED text is closed on every path: today\'s text too, not only an older one', async () => {
   const copy = await privateCopy((h) => { h.revoked.push({ id: 'source-type', comparableSha256: currentDigestOf('source-type'), reason: 'withdrawn: a test' }); });
@@ -125,7 +132,7 @@ test('Codex P1 (review of the history) — a REVOKED text is closed on every pat
 test('Codex P1 variant (second review) — a migration INTO a revoked current text is closed: the file written would be the withdrawn text', async () => {
   // The equivalent path: an older text, proven, whose CURRENT successor text is revoked.
   const older = handSection('source-type', 'An older wording, reviewed as equivalent.');
-  const listOlder = (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test' }); };
+  const listOlder = (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test', target: targetFor('source-type') }); };
   const revokeCurrent = (id) => (h) => { h.revoked.push({ id, comparableSha256: currentDigestOf(id), reason: 'withdrawn: a test' }); };
   const control = await privateCopy(listOlder);
   assert.equal(control.evaluate({ [ROOT]: doc(older, PAIR) }).state, 'adoptable', 'positive control: nothing revoked, the older text migrates');
@@ -172,7 +179,7 @@ test('Codex P1 variant (second review) — an ESTABLISHED canonical file holding
 
 test('Codex P1 (review of the history) — the history is PINNED in code: a file edited behind the code\'s back makes NOTHING adoptable', async () => {
   const edited = handSection('source-type', 'Edited by hand, and slipped into the history as equivalent.');
-  const smuggle = (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', edited), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a lie' }); };
+  const smuggle = (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', edited), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a lie', target: targetFor('source-type') }); };
   const tampered = await privateCopy(smuggle, { repin: false });
   const v = tampered.evaluate({ [ROOT]: doc(edited, PAIR) });
   assert.deepEqual([v.state, v.plan], ['not-eligible', null], v.reasons.join(', '));
@@ -202,42 +209,50 @@ const digestOfSection = (id, sectionText) => comparableSectionDigest(id, section
 const GIT_ENV = { ...process.env, GIT_TRACE2: '0', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
 const git = (args) => execFileSync('git', args, { cwd: REPO, env: GIT_ENV, encoding: 'buffer', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
 
-let released;
 /**
- * Every text at every pinned release, by `${id}\t${digest}` → text; or
- * `{skip}` with the reason the release history is not available here.
+ * The release history in the repository `run` reads (`run(args)` runs git
+ * there): every text at every release of `releases`, by `${id}\t${digest}`.
+ * `{skip}` with its reason when the history cannot be here — no git, or a
+ * SHALLOW checkout, which by construction holds no history. `{fail}` when it
+ * should be here and is not: a full checkout in which an enrolled pin does not
+ * resolve is a broken catalogue, never a skipped test (Dot, review of
+ * faa357b: a fresh full clone skipped six tests for that reason).
  */
-function releasedTexts() {
-  if (released) return released;
+function releaseHistoryIn(run, releases) {
   let shallow;
-  try { shallow = git(['rev-parse', '--is-shallow-repository']).toString('utf8').trim(); } catch (err) {
-    released = { skip: `git is not usable here (${err.code ?? String(err.message).split('\n')[0]}): the release history cannot be read` };
-    return released;
+  try { shallow = run(['rev-parse', '--is-shallow-repository']).toString('utf8').trim(); } catch (err) {
+    return { skip: `git is not usable here (${err.code ?? String(err.message).split('\n')[0]}): the release history cannot be read` };
   }
-  if (shallow !== 'false') { released = { skip: 'this checkout is shallow (as CI checkouts are): the release history is not here' }; return released; }
+  if (shallow !== 'false') return { skip: 'this checkout is shallow (as CI checkouts are): the release history is not here' };
   const texts = new Map();
   const blobs = new Map();
-  for (const { tag, commit } of HISTORY.releases) {
+  for (const { tag, commit } of releases) {
     let at;
-    try { at = git(['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`]).toString('utf8').trim(); } catch {
-      released = { skip: `pinned release ${tag} is not in this repository (tags not fetched)` };
-      return released;
+    try { at = run(['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`]).toString('utf8').trim(); } catch {
+      return { fail: `pinned release ${tag} does not resolve in this FULL checkout: a pin every clone of the repository must hold is missing (fetch the tags; if origin has no such tag, the pin is not a release)` };
     }
-    assert.equal(at, commit, `pinned release ${tag} moved`);
-    const listing = git(['ls-tree', '-r', '-z', commit, '--', ...LIBRARY_DIRS]).toString('utf8');
+    if (at !== commit) return { fail: `pinned release ${tag} moved: pinned at ${commit}, now ${at}` };
+    const listing = run(['ls-tree', '-r', '-z', commit, '--', ...LIBRARY_DIRS]).toString('utf8');
     for (const record of listing.split('\0').filter(Boolean)) {
       const tab = record.indexOf('\t');
       const [, type, blob] = record.slice(0, tab).split(' ');
       const file = record.slice(tab + 1);
       if (type !== 'blob' || !file.endsWith('.md')) continue;
       const id = path.posix.basename(file, '.md');
-      if (!blobs.has(blob)) blobs.set(blob, git(['cat-file', 'blob', blob]).toString('utf8'));
+      if (!blobs.has(blob)) blobs.set(blob, run(['cat-file', 'blob', blob]).toString('utf8'));
       const text = blobs.get(blob);
       const v = verifyLibraryText(id, text, catalogue, SNIPPETS);
       if (v.digest) texts.set(`${id}\t${v.digest}`, { id, text, blob });
     }
   }
-  released = { texts, blobs };
+  return { texts, blobs };
+}
+
+let released;
+/** This repository's release history, once: see `releaseHistoryIn`. */
+function releasedTexts() {
+  released ??= releaseHistoryIn(git, HISTORY.releases);
+  if (released.fail) assert.fail(released.fail);
   return released;
 }
 
@@ -480,7 +495,9 @@ test('identity isolation — an unreleased-only text is not listed and waits (fr
 /** A source-type section that is NOT the library's, and its digest. */
 const OLD_SOURCE_TYPE = handSection('source-type', 'An older wording of the provenance rule, as some release could have shipped it.');
 const OLD_DIGEST = digestOfSection('source-type', OLD_SOURCE_TYPE);
-const listUnder = (id, transition, digest = OLD_DIGEST) => (h) => { (h.conventions[id] ??= []).push({ comparableSha256: digest, first: 'v0.1.0', last: 'v0.1.0', current: false, transition, note: 'test' }); };
+const listUnder = (id, transition, digest = OLD_DIGEST) => (h) => {
+  (h.conventions[id] ??= []).push({ comparableSha256: digest, first: 'v0.1.0', last: 'v0.1.0', current: false, transition, note: 'test', target: ['equivalent', 'owner-endorsed'].includes(transition) ? targetFor(id) : null });
+};
 
 test('identity isolation — a digest proves a section only under its OWN original id: never another id, never a successor, never a pool', async () => {
   const files = { [ROOT]: doc(OLD_SOURCE_TYPE, PAIR) };
@@ -586,7 +603,7 @@ test('authority — power, fingerprint, duplicates and ambiguity survive: tribu-
   assert.deepEqual(tribu.retiredIds, [{ id: 'tribu-routing', mapsTo: 'family-routing' }]);
   // Even a history that said `equivalent`: family-routing is declared, never approved.
   const tribuDigest = verifyLibraryText('tribu-routing', RETIRED['tribu-routing'], catalogue, SNIPPETS).digest;
-  const forced = await privateCopy((h) => { h.conventions['tribu-routing'].find((e) => e.comparableSha256 === tribuDigest).transition = 'equivalent'; });
+  const forced = await privateCopy((h) => { Object.assign(h.conventions['tribu-routing'].find((e) => e.comparableSha256 === tribuDigest), { transition: 'equivalent', target: targetFor('tribu-routing') }); });
   const t2 = forced.evaluate({ [ROOT]: doc(asSection(RETIRED['tribu-routing']), PAIR) });
   if (t2.plan) {
     assert.equal(t2.plan.active.includes('family-routing'), false);
@@ -697,7 +714,7 @@ test('evidence integrity — the proof is private evidence: a copy of a descript
   const again = proven.evaluateDescription(d, { history: { canonicalEstablished: false, record: v.plan.record } });
   assert.equal(again.recordCheck.valid, true, 'positive control: the same history');
   // Another reviewed history — one more transition changed — makes the record stale.
-  const other = await privateCopy((h) => { listUnder('source-type', 'equivalent')(h); h.conventions['heading-hierarchy'][0].transition = 'equivalent'; });
+  const other = await privateCopy((h) => { listUnder('source-type', 'equivalent')(h); Object.assign(h.conventions['heading-hierarchy'][0], { transition: 'equivalent', target: targetFor('heading-hierarchy') }); });
   const changed = other.evaluate(files, { history: { canonicalEstablished: false, record: v.plan.record } });
   assert.deepEqual([changed.recordCheck.valid, changed.recordCheck.invalidatedBy], [false, ['catalogue-version']]);
   // Even a note changed: the pin covers the whole file.
@@ -819,4 +836,264 @@ test('compatibility — public discovery and merge-plan output are byte-identica
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Dot, review of faa357b
+// ---------------------------------------------------------------------------
+
+/** Is git here? `null` when it is, the reason when it is not. */
+function gitMissing() {
+  try { execFileSync('git', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); return null; } catch (err) { return `git is not installed here (${err.code ?? 'error'})`; }
+}
+
+/**
+ * A throwaway git repository under a temporary directory, with a home of its
+ * own (no global or system configuration read) and a library directory.
+ */
+function tempRepo(label) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `text-history-${label}-`));
+  COPIES.push(dir);
+  const home = path.join(dir, 'home');
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(home);
+  fs.mkdirSync(path.join(repo, ...LIBRARY_DIRS[0].split('/')), { recursive: true });
+  const env = {
+    PATH: process.env.PATH, Path: process.env.Path, SystemRoot: process.env.SystemRoot,
+    HOME: home, USERPROFILE: home, HOMEDRIVE: '', HOMEPATH: home,
+    GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE2: '0', GIT_TERMINAL_PROMPT: '0',
+  };
+  const runIn = (cwd) => (args) => execFileSync('git', args, { cwd, env, encoding: 'buffer', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = runIn(repo);
+  const who = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
+  const put = (id) => fs.writeFileSync(path.join(repo, ...LIBRARY_DIRS[0].split('/'), `${id}.md`), SNIPPETS[id]);
+  const commit = (message) => { run([...who, 'add', '.']); run([...who, 'commit', '-q', '-m', message]); return run(['rev-parse', 'HEAD']).toString('utf8').trim(); };
+  run(['init', '-q']);
+  return { dir, repo, run, runIn, put, commit };
+}
+
+test('Dot 1(a) — every pinned release is a RELEASE: its commit is on the fetched remote default branch (skips, with its reason, without that ref)', (t) => {
+  let tip;
+  try { tip = git(['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).toString('utf8').trim(); } catch {
+    t.skip('refs/remotes/origin/main is not fetched here: whether a pin shipped cannot be told'); return;
+  }
+  const r = releasedTexts();
+  if (r.skip) { t.skip(r.skip); return; }
+  const off = [];
+  for (const { tag, commit } of HISTORY.releases) {
+    try { git(['merge-base', '--is-ancestor', commit, tip]); } catch { off.push(tag); }
+  }
+  assert.deepEqual(off, [], `${HISTORY.releases.length - off.length}/${HISTORY.releases.length} pins on origin/main`);
+});
+
+test('Dot 1(b) + Codex P1 — --enrol pins a tag only when the REMOTE advertises it on the same peeled commit, on the fetched default branch: anything else is refused, said, never read', (t) => {
+  const missing = gitMissing();
+  if (missing) { t.skip(missing); return; }
+  const g = tempRepo('enrol');
+  // The REMOTE: a bare repository beside the clone, reached by path (no network).
+  const remote = path.join(g.dir, 'remote.git');
+  g.runIn(g.dir)(['init', '-q', '--bare', remote]);
+  g.run(['remote', 'add', 'origin', remote]);
+  const who = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
+  g.put('source-type');
+  const first = g.commit('first');
+  g.put('claim-citations');
+  const second = g.commit('second');
+  g.run(['push', '-q', 'origin', 'HEAD:refs/heads/main']);
+  g.run(['fetch', '-q', 'origin']);
+  // v0.0.1: a lightweight release tag, on the remote — enrolled.
+  g.run(['tag', 'v0.0.1', first]);
+  g.run(['push', '-q', 'origin', 'refs/tags/v0.0.1']);
+  // v0.0.2: a LOCAL-ONLY tag on an ancestor of origin/main (Codex) — refused.
+  g.run(['tag', 'v0.0.2', first]);
+  // v0.0.3: on the remote at `second`, here at `first` — refused: not the remote's release.
+  g.run(['tag', 'v0.0.3', second]);
+  g.run(['push', '-q', 'origin', 'refs/tags/v0.0.3']);
+  g.run(['tag', '-f', 'v0.0.3', first]);
+  // v0.0.4: an ANNOTATED tag on the remote — enrolled, on its peeled commit.
+  g.run([...who, 'tag', '-a', 'v0.0.4', '-m', 'release', second]);
+  g.run(['push', '-q', 'origin', 'refs/tags/v0.0.4']);
+  // v0.0.5: on the remote, but its commit never reached the default branch — refused.
+  g.run(['checkout', '-q', '-b', 'side']);
+  g.put('temporal-validity');
+  g.commit('a side experiment');
+  g.run(['tag', 'v0.0.5']);
+  g.run(['push', '-q', 'origin', 'refs/tags/v0.0.5']);
+  g.run(['checkout', '-q', '-']);
+  const none = { releases: [], conventions: {}, revoked: [] };
+  const { history, report } = buildConventionsTextHistory({ repo: g.repo, existing: none, enrol: true });
+  assert.deepEqual(history.releases, [{ tag: 'v0.0.1', commit: first }, { tag: 'v0.0.4', commit: second }], 'only the remote\'s releases, each on its peeled commit');
+  assert.deepEqual(report.refusedTags, ['v0.0.2', 'v0.0.3', 'v0.0.5'], 'every other tag refused, by name');
+  const tagsRead = new Set(Object.values(history.conventions).flat().flatMap((e) => [e.first, e.last]));
+  assert.equal(['v0.0.2', 'v0.0.3', 'v0.0.5'].some((t2) => tagsRead.has(t2)), false, 'nothing is read from a refused tag');
+  // Enrolment with nothing new to enrol still needs the default branch: missing, it stops (Codex).
+  g.run(['tag', '-d', 'v0.0.2', 'v0.0.3', 'v0.0.5']);
+  const pinned = { releases: history.releases, conventions: {}, revoked: [] };
+  assert.deepEqual(buildConventionsTextHistory({ repo: g.repo, existing: pinned, enrol: true }).history.releases.map((r) => r.tag), ['v0.0.1', 'v0.0.4'], 'positive control: nothing to enrol, the ref is there');
+  const tip = g.run(['rev-parse', 'refs/remotes/origin/main']).toString('utf8').trim();
+  g.run(['update-ref', '-d', 'refs/remotes/origin/main']);
+  assert.throws(() => buildConventionsTextHistory({ repo: g.repo, existing: pinned, enrol: true }), (e) => e instanceof HistoryBuildError && /origin\/main/.test(e.message));
+  // Without --enrol nothing asks the remote nor needs the branch: regeneration stays offline.
+  assert.deepEqual(buildConventionsTextHistory({ repo: g.repo, existing: pinned }).history.releases.map((r) => r.tag), ['v0.0.1', 'v0.0.4']);
+  g.run(['update-ref', 'refs/remotes/origin/main', tip]);
+  // The remote unreachable: enrolment fails loudly, never "nothing advertised".
+  g.run(['tag', 'v0.0.6', second]);
+  g.run(['remote', 'set-url', 'origin', path.join(g.dir, 'no-such-remote.git')]);
+  assert.throws(() => buildConventionsTextHistory({ repo: g.repo, existing: pinned, enrol: true }), (e) => e instanceof HistoryBuildError && /ls-remote/.test(e.message));
+});
+
+test('Codex P1 variant — a remote tag name is read EXACTLY: only the line ending is stripped, never other whitespace', () => {
+  const sha = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const nbsp = String.fromCharCode(0x00a0);
+  // Positive control: a plain line, and a CRLF line, are release tags.
+  assert.deepEqual([...remoteTags(`${sha}\trefs/tags/v1.2.3\n${other}\trefs/tags/v1.2.4\r\n`)], [['v1.2.3', sha], ['v1.2.4', other]]);
+  // A DIFFERENT tag name ending in a no-break space (legal in a git ref) is not `v1.2.3`;
+  // neither is a malformed line ending in a space or a tab.
+  for (const tail of [nbsp, ' ', '\t', `${nbsp}\r`]) {
+    assert.deepEqual([...remoteTags(`${sha}\trefs/tags/v1.2.3${tail}\n`)], [], `tail ${JSON.stringify(tail)} must not be read as v1.2.3`);
+  }
+  // Leading whitespace does not make a line a tag line either.
+  assert.deepEqual([...remoteTags(` ${sha}\trefs/tags/v1.2.3\n`)], []);
+});
+
+test('Dot 1(c) — the release history: a SHALLOW checkout skips with its reason; a FULL checkout where an enrolled pin does not resolve FAILS', (t) => {
+  const missing = gitMissing();
+  if (missing) { t.skip(missing); return; }
+  const g = tempRepo('availability');
+  g.put('source-type');
+  g.commit('first');
+  g.put('claim-citations');
+  const commit = g.commit('second');
+  g.run(['tag', 'v0.0.1']);
+  const pins = [{ tag: 'v0.0.1', commit }];
+  const full = releaseHistoryIn(g.run, pins);
+  assert.ok(full.texts instanceof Map && full.texts.size === 2, 'positive control: the pin resolves and its texts are read');
+  const unresolved = releaseHistoryIn(g.run, [...pins, { tag: 'v0.0.9', commit: '1'.repeat(40) }]);
+  assert.deepEqual(Object.keys(unresolved), ['fail'], JSON.stringify(unresolved));
+  assert.match(unresolved.fail, /v0\.0\.9/);
+  // A depth-1 clone of the same repository: shallow, and said so.
+  const shallowDir = path.join(g.dir, 'shallow');
+  g.runIn(g.dir)(['clone', '-q', '--depth', '1', pathToFileURL(g.repo).href, shallowDir]);
+  assert.equal(g.runIn(shallowDir)(['rev-parse', '--is-shallow-repository']).toString('utf8').trim(), 'true', 'positive control: the clone is shallow');
+  const shallow = releaseHistoryIn(g.runIn(shallowDir), pins);
+  assert.deepEqual(Object.keys(shallow), ['skip']);
+  assert.match(shallow.skip, /shallow/);
+});
+
+/** A source-type text released after today's: a benign new requirement (Dot's scenario). */
+const NEXT_SOURCE_TYPE = `${SNIPPETS['source-type'].replace(/\n*$/, '\n')}\nA formatting requirement added by a later release.\n`;
+const NEXT_LIBRARY = Object.freeze({ ...SNIPPETS, 'source-type': NEXT_SOURCE_TYPE });
+/** The history as that later release would list it: today's source-type text no longer current, the new one current. */
+const releaseNextSourceType = (h) => {
+  for (const e of h.conventions['source-type']) if (e.transition === 'current') Object.assign(e, { current: false, transition: 'owner-confirmation', note: null });
+  h.conventions['source-type'].push({ comparableSha256: comparableSectionDigest('source-type', NEXT_SOURCE_TYPE), first: null, last: null, current: true, transition: 'current', note: null });
+};
+
+test('Dot 2 — library texts handed in that are not CURRENT texts of the shipped history are closed: the caller\'s snippets never vouch for themselves (library-not-in-history)', async () => {
+  // Held and handed in alike: discovery and evaluation agree with each other, and with no release.
+  const files = { [ROOT]: doc(asSection(NEXT_SOURCE_TYPE), PAIR) };
+  const d = describeVaultConventions({ observations: observe(files), catalogue, snippets: NEXT_LIBRARY, scaffolds: [] });
+  assert.equal(d.sources[1].classification.occurrences.find((o) => o.id === 'source-type').bodyMatchesLibrary, true, 'positive control: discovery reads it as the library text it was handed');
+  const v = evaluateAdoption(d, { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets: NEXT_LIBRARY });
+  assert.deepEqual([v.state, v.plan, v.reasons], ['not-eligible', null, ['library-not-in-history']]);
+  // HELD and never written: a power convention is never in the file, so only the held section can say it.
+  const power = `${SNIPPETS['auto-enrichment'].replace(/\n*$/, '\n')}\nA preview line, released nowhere.\n`;
+  const powerLibrary = { ...SNIPPETS, 'auto-enrichment': power };
+  const held = { [ROOT]: doc(asSection(power), PAIR) };
+  const dp = describeVaultConventions({ observations: observe(held), catalogue, snippets: powerLibrary, scaffolds: [] });
+  assert.deepEqual(evaluateAdoption(dp, { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets: powerLibrary }).reasons, ['library-not-in-history']);
+  const shippedPower = evaluate(describe({ [ROOT]: doc(libSection('auto-enrichment'), PAIR) }));
+  assert.deepEqual([shippedPower.state, shippedPower.plan?.declaredNotApproved], ['adoptable', ['auto-enrichment']], 'positive control: the shipped power text is declared, not written');
+  // An OLDER library text handed in as today's: listed, but not as current — closed the same way.
+  const older = handSection('source-type', 'An older wording, listed as released.');
+  const listed = await privateCopy((h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'owner-confirmation', note: null }); }, { snippets: { ...SNIPPETS, 'source-type': older } });
+  assert.deepEqual(listed.evaluate({ [ROOT]: doc(older, PAIR) }).reasons, ['library-not-in-history']);
+  // WRITTEN, not held: the vault holds a proven equivalent text; the text that would be written is the unreleased one.
+  const equivalent = (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test', target: { id: 'source-type', comparableSha256: currentDigestOf('source-type') } }); };
+  const control = await privateCopy(equivalent);
+  assert.equal(control.evaluate({ [ROOT]: doc(older, PAIR) }).state, 'adoptable', 'positive control: the shipped library, the older text migrates');
+  const written = await privateCopy(equivalent, { snippets: NEXT_LIBRARY });
+  assert.deepEqual(written.evaluate({ [ROOT]: doc(older, PAIR) }).reasons, ['library-not-in-history']);
+  // Positive control: the shipped library, a vault holding it — adoptable.
+  assert.equal(evaluate(describe({ [ROOT]: doc(libSection('source-type'), PAIR) })).state, 'adoptable');
+});
+
+test('Dot 3 — a reviewed migration is bound to its TARGET: once today\'s text of the target changes, the old row waits for a new review', async () => {
+  const older = handSection('source-type', 'An older wording, reviewed as equivalent to the text of its day.');
+  const reviewedAgainst = (target) => (h) => {
+    releaseNextSourceType(h);
+    h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test', target: { id: 'source-type', comparableSha256: target } });
+  };
+  const stale = await privateCopy(reviewedAgainst(currentDigestOf('source-type')), { snippets: NEXT_LIBRARY });
+  const v = stale.evaluate({ [ROOT]: doc(older, PAIR) });
+  assert.deepEqual([v.state, v.plan, v.reasons], ['not-eligible', null, ['owner-confirmation-required', 'historical-convention-text']]);
+  // Positive control: the same row, reviewed again against the new text — adoptable.
+  const again = await privateCopy(reviewedAgainst(comparableSectionDigest('source-type', NEXT_SOURCE_TYPE)), { snippets: NEXT_LIBRARY });
+  assert.equal(again.evaluate({ [ROOT]: doc(older, PAIR) }).state, 'adoptable');
+  // The owner-endorsed bilingual rows: bound to today's languages text AND to the typed value fr, en.
+  const pristine = { [ROOT]: doc(asSection(RETIRED.bilingual), PAIR) };
+  const endorsed = (edit) => privateCopy((h) => { for (const e of h.conventions.bilingual) if (e.transition === 'owner-endorsed') edit(e); });
+  assert.equal((await endorsed(() => {})).evaluate(pristine).state, BILINGUAL_MIGRATION_AUTOMATIC ? 'adoptable' : 'not-eligible', 'positive control');
+  const waits = ['owner-confirmation-required', 'retired-convention-text'];
+  assert.deepEqual((await endorsed((e) => { e.target = { ...(e.target ?? {}), languages: ['fr'] }; })).evaluate(pristine).reasons, waits, 'another value policy');
+  assert.deepEqual((await endorsed((e) => { e.target = { ...(e.target ?? {}), comparableSha256: 'e'.repeat(64) }; })).evaluate(pristine).reasons, waits, 'another target text');
+});
+
+test('Codex P2 — the target is held to its SHAPE: a migration into languages names its typed value, every target names its row\'s effective id; anything else is an unverified history, closed', async () => {
+  const pristine = { [ROOT]: doc(asSection(RETIRED.bilingual), PAIR) };
+  const older = handSection('source-type', 'An older wording, reviewed as equivalent.');
+  const reviewedSourceType = (target) => (h) => { h.conventions['source-type'].push({ comparableSha256: digestOfSection('source-type', older), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test', target }); };
+  const endorsed = (edit) => (h) => { for (const e of h.conventions.bilingual) if (e.transition === 'owner-endorsed') edit(e); };
+  // Positive controls: the shipped rows, and a well-formed source-type row.
+  assert.equal((await privateCopy()).evaluate(pristine).state, BILINGUAL_MIGRATION_AUTOMATIC ? 'adoptable' : 'not-eligible');
+  assert.equal((await privateCopy(reviewedSourceType(targetFor('source-type')))).evaluate({ [ROOT]: doc(older, PAIR) }).state, 'adoptable');
+  const closed = ['text-history-unverified'];
+  const cases = {
+    'a migration into languages without its typed value': [endorsed((e) => { delete e.target.languages; }), pristine],
+    'a typed value that is not a list of ISO 639-1 codes': [endorsed((e) => { e.target.languages = ['fr', 'english']; }), pristine],
+    'a typed value given twice': [endorsed((e) => { e.target.languages = ['fr', 'fr']; }), pristine],
+    'a target that is not the row\'s effective id': [endorsed((e) => { e.target.id = 'source-type'; }), pristine],
+    'a typed value on a target that is not languages': [reviewedSourceType({ ...targetFor('source-type'), languages: ['fr'] }), { [ROOT]: doc(older, PAIR) }],
+    'a typed value on a languages row of its own (it keeps the vault\'s value)': [(h) => { h.conventions.languages.push({ comparableSha256: 'd'.repeat(64), first: 'v0.1.0', last: 'v0.1.0', current: false, transition: 'equivalent', note: 'Reviewed 2026-12-19: a test', target: { ...targetFor('languages'), languages: ['fr'] } }); }, pristine],
+    'a reviewed row with no target': [reviewedSourceType(undefined), { [ROOT]: doc(older, PAIR) }],
+    'an extra field in the target': [reviewedSourceType({ ...targetFor('source-type'), note: 'x' }), { [ROOT]: doc(older, PAIR) }],
+    'a target on a row that is not reviewed': [(h) => { h.conventions['source-type'].find((e) => e.transition === 'current').target = targetFor('source-type'); }, { [ROOT]: doc(libSection('source-type'), PAIR) }],
+  };
+  for (const [label, [edit, files]] of Object.entries(cases)) {
+    const v = (await privateCopy(edit)).evaluate(files);
+    assert.deepEqual([v.state, v.reasons], ['not-eligible', closed], label);
+  }
+});
+
+test('Dot 3 — Dot\'s scenario on the SHIPPED row: today\'s source-type text changed in a private copy, the released equivalent text no longer adopts on its own (skips without the release history)', async (t) => {
+  const r = releasedTexts();
+  if (r.skip) { t.skip(r.skip); return; }
+  const row = HISTORY.conventions['source-type'].find((e) => e.transition === 'equivalent');
+  const released = r.texts.get(`source-type\t${row.comparableSha256}`);
+  assert.ok(released, 'the released text of the equivalent row is in the release history');
+  const files = { [ROOT]: doc(asSection(released.text), PAIR) };
+  assert.equal(evaluate(describe(files)).state, 'adoptable', 'positive control: today, the shipped row adopts');
+  const later = await privateCopy(releaseNextSourceType, { snippets: NEXT_LIBRARY });
+  const v = later.evaluate(files);
+  assert.deepEqual([v.state, v.reasons], ['not-eligible', ['owner-confirmation-required', 'historical-convention-text']]);
+});
+
+test('Dot 3 — regeneration DEMOTES a reviewed transition whose target changed, or was never bound, and says so (skips without the release history)', (t) => {
+  const r = releasedTexts();
+  if (r.skip) { t.skip(r.skip); return; }
+  const rowOf = (h, id) => h.conventions[id].find((e) => e.transition === 'equivalent');
+  const digest = rowOf(HISTORY, 'source-type').comparableSha256;
+  const changed = withHistory((h) => { const e = rowOf(h, 'source-type'); e.target = { ...(e.target ?? {}), comparableSha256: 'e'.repeat(64) }; });
+  const a = buildConventionsTextHistory({ repo: REPO, existing: changed });
+  assert.equal(a.history.conventions['source-type'].find((e) => e.comparableSha256 === digest).transition, 'owner-confirmation');
+  assert.deepEqual(a.report.demoted?.map((d) => d.id), ['source-type']);
+  const unbound = withHistory((h) => { delete rowOf(h, 'heading-hierarchy').target; });
+  const b = buildConventionsTextHistory({ repo: REPO, existing: unbound });
+  assert.deepEqual(b.report.demoted?.map((d) => d.id), ['heading-hierarchy']);
+  // A bilingual row whose target lost its typed value: no longer the reviewed pair, demoted too.
+  const untyped = withHistory((h) => { for (const e of h.conventions.bilingual) if (e.target) delete e.target.languages; });
+  assert.deepEqual(buildConventionsTextHistory({ repo: REPO, existing: untyped }).report.demoted.map((d) => d.id), ['bilingual', 'bilingual']);
+  // Positive control: nothing changed, nothing demoted (and the bytes are the committed ones: see the regeneration test).
+  assert.deepEqual(buildConventionsTextHistory({ repo: REPO, existing: clone(HISTORY) }).report.demoted, []);
 });

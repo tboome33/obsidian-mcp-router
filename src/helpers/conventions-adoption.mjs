@@ -37,7 +37,13 @@
  *     automatically (Roland, 2026-12-19): generating would replace the
  *     owner's text by the library's, and an edited restriction would vanish.
  *     The rule is POSITIVE: adoption is automatic only when every recognised
- *     section is PROVEN to be library text (`bodyMatchesLibrary === true`);
+ *     section is PROVEN to be a RELEASED library text — identical to it under
+ *     the versioned comparator (`COMPARABLE_FORM_REVISION`: line endings and
+ *     trailing whitespace folded, the Languages value masked; not "identical
+ *     once rendered") and listed in the shipped text history: today's
+ *     (`bodyMatchesLibrary === true` AND a `current` row,
+ *     `library-not-in-history` otherwise), or an older one cleared to migrate
+ *     to exactly what is written (`proveSections`, `reviewedAgainstWritten`);
  *     edited (`divergent-convention-text`), retired (`retired-convention-text`
  *     — no library text exists to prove it against) or not compared, it is
  *     `owner-confirmation-required` with the ids as written (`divergentIds`,
@@ -78,14 +84,15 @@ import {
   catalogueIdentity, catalogueShapeHolds, classifyConventionsDocument, comparableSectionDigest, deriveDescription, descriptionEvidence, ownDataField, plainSnapshot, planConventionsMerge, snippetsShapeHolds,
   renderConventionsHeader, typedMembersDigest,
 } from './conventions-discovery.mjs';
-import { LANGUAGES_CONVENTION_ID, RETIRED_BILINGUAL_ID, renderLanguagesSection } from './convention-languages.mjs';
+import { LANGUAGES_CONVENTION_ID, RETIRED_BILINGUAL_ID, isIso6391, renderLanguagesSection } from './convention-languages.mjs';
 import { MEMBERS_SECTION_HEADING, parseMembersSection } from './conventions-members.mjs';
 
 /** The policy this module implements. Bound into every record: a record made under another policy does not hold for this one. */
 export const ADOPTION_POLICY_VERSION = 'adoption-v1';
 
 /**
- * May a vault holding the retired `bilingual` convention, UNMODIFIED — its
+ * May a vault holding the retired `bilingual` convention, UNMODIFIED (identical
+ * under the versioned comparator, `COMPARABLE_FORM_REVISION`) — its
  * comparable digest in the released text history, with the transition
  * `owner-endorsed` — be adopted AUTOMATICALLY into `languages` (fr, en)?
  *
@@ -113,7 +120,7 @@ export const TEXT_TRANSITIONS = Object.freeze(['current', 'equivalent', 'owner-e
  * the history): regenerating it is a two-file change, and
  * `npm run build:conventions-history` prints the new value.
  */
-export const TEXT_HISTORY_SHA256 = '05daabdd2c60f06b3890e1f91e3c83998460b0bd668d3645806326b126f25fc2';
+export const TEXT_HISTORY_SHA256 = '75f59fe60dbc7845d8a1d3f06b642bcff94b6fc2b51aa6be78a6d6374ef06fb2';
 
 /** The digest `TEXT_HISTORY_SHA256` pins: sha256 of the text, CRLF folded to LF. One implementation, the generator's too. */
 export function textHistoryDigest(text) {
@@ -199,6 +206,7 @@ export const ADOPTION_REASONS = Object.freeze([
   'languages-ambiguous',        // the source declares Languages more than once: which declaration is the vault's is the owner's call
   'catalogue-mismatch',         // the catalogue handed in is not the one the description was classified with
   'library-mismatch',          // the library texts handed in are not the ones the description was made with
+  'library-not-in-history',     // a library text read as today's, or one the file would be written with, is not a CURRENT text of the shipped history under its own id: the caller's library is not the released one
   'revoked-convention-text',    // a recognised library text that was WITHDRAWN (revoked in the text history): never migrated, not even on confirmation
   'no-adoptable-convention',    // every recognised convention is a power one: nothing would be active
   'blocked',                    // the merge plan has blockers (`blockers` lists them)
@@ -543,12 +551,46 @@ function readHistory(history) {
   return { ok: true, established: h.canonicalEstablished === true, record: h.record };
 }
 
+/** The transitions that are a REVIEW of a (source, target) pair: each carries the target it was reviewed against. */
+const REVIEWED = new Set(['equivalent', 'owner-endorsed']);
+
+/**
+ * The TARGET a history row of `rowId` was reviewed against (Dot, review of
+ * faa357b), held to its WHOLE shape (Codex, review of the Dot fixes): a
+ * reviewed row (`equivalent`, `owner-endorsed`) names EXACTLY
+ * `{id, comparableSha256}` — `id` the row's EFFECTIVE id (its successor when
+ * retired), the comparable digest of the text of that id it was reviewed
+ * against — plus, when it migrates INTO `languages` from another id, the
+ * typed value it writes, `languages`, REQUIRED: a non-empty list of distinct ISO 639-1
+ * codes. A typed value on any other target, a missing or extra field, or a
+ * target on a row that is not reviewed is not this shape. The target object,
+ * `null` for a row that names none, or `undefined` when the row is not of
+ * this shape — and then the whole history is unverified, closed.
+ */
+function readTarget(row, rowId) {
+  const target = Object.hasOwn(row, 'target') ? row.target : null;
+  if (!REVIEWED.has(row.transition)) return target === null ? null : undefined;
+  const effective = Object.hasOwn(RETIRED_ID_MAP, rowId) ? RETIRED_ID_MAP[rowId] : rowId;
+  // INTO languages from another id (`bilingual`): the value written is a
+  // policy of the migration, so the review names it. A `languages` row of its
+  // own keeps the value the vault declares, and names none.
+  const typed = effective === LANGUAGES_CONVENTION_ID && rowId !== effective;
+  const t = ownFields(target, typed ? ['id', 'comparableSha256', 'languages'] : ['id', 'comparableSha256'], { required: true });
+  if (!t || t.id !== effective || typeof t.comparableSha256 !== 'string' || !SHA256_HEX.test(t.comparableSha256)) return undefined;
+  if (typed) {
+    const v = t.languages;
+    if (!Array.isArray(v) || v.length === 0 || !v.every((c) => typeof c === 'string' && isIso6391(c)) || new Set(v).size !== v.length) return undefined;
+  }
+  return Object.freeze({ id: t.id, comparableSha256: t.comparableSha256, languages: typed ? Object.freeze([...t.languages]) : null });
+}
+
 /**
  * The TEXT HISTORY, held to its shape, or null: format 1; the comparable form
  * of THIS code (`COMPARABLE_FORM_REVISION` — a digest of another form proves
  * nothing); successors EQUAL to the discovery's `RETIRED_ID_MAP` (a history
  * that maps a retired id elsewhere is not this router's); per original id a
- * list of `{comparableSha256, first, last, transition}` with no digest twice;
+ * list of `{comparableSha256, first, last, transition, target}` with no digest
+ * twice, every reviewed transition bound to its target (`readTarget`);
  * a revoked list naming only listed texts. Read only once the file matched
  * `TEXT_HISTORY_SHA256` (`shippedTextHistory`): the shape is checked here,
  * the integrity there.
@@ -566,7 +608,9 @@ function readTextHistory(raw) {
     for (const e of list) {
       if (!isPlainObject(e) || typeof e.comparableSha256 !== 'string' || !SHA256_HEX.test(e.comparableSha256)) return null;
       if (!TEXT_TRANSITIONS.includes(e.transition) || !tag(e.first) || !tag(e.last) || texts.has(e.comparableSha256)) return null;
-      texts.set(e.comparableSha256, { transition: e.transition, first: e.first, last: e.last });
+      const target = readTarget(e, id);
+      if (target === undefined) return null;
+      texts.set(e.comparableSha256, { transition: e.transition, first: e.first, last: e.last, target });
     }
     byId.set(id, texts);
   }
@@ -603,33 +647,74 @@ function proveSections(source, sectionDigests, history) {
     const digest = Array.isArray(sectionDigests) && sectionDigests.length === source.classification.occurrences.length ? sectionDigests[k] : null;
     const listed = typeof digest === 'string' && history.byId.has(o.id) ? history.byId.get(o.id).get(digest) ?? null : null;
     const revision = listed ? { id: o.id, first: listed.first, last: listed.last, transition: listed.transition } : null;
+    const proof = (kind, rev = revision) => ({ o, kind, revision: rev, listed, digest });
     // Revocation FIRST, on every path — today's text included (Codex, review of the history).
-    if (listed !== null && history.revoked.has(`${o.id}\t${digest}`)) return { o, kind: 'revoked', revision: { ...revision, transition: 'revoked' } };
-    if (o.bodyMatchesLibrary === true) return { o, kind: 'current', revision: null };
-    if (listed === null) return { o, kind: 'edited', revision: null };
-    if (listed.transition === 'equivalent') return { o, kind: 'equivalent', revision };
+    if (listed !== null && history.revoked.has(`${o.id}\t${digest}`)) return proof('revoked', { ...revision, transition: 'revoked' });
+    if (o.bodyMatchesLibrary === true) return proof('current', null);
+    if (listed === null) return proof('edited', null);
+    if (listed.transition === 'equivalent') return proof('equivalent');
     if (listed.transition === 'owner-endorsed' && o.id === RETIRED_BILINGUAL_ID && o.effectiveId === LANGUAGES_CONVENTION_ID && BILINGUAL_MIGRATION_AUTOMATIC) {
-      return { o, kind: 'endorsed', revision };
+      return proof('endorsed');
     }
-    return { o, kind: 'confirmation', revision };
+    return proof('confirmation');
   });
 }
 
 const PROVEN = new Set(['current', 'equivalent', 'endorsed']);
 
 /**
- * The WITHDRAWN texts a document of OURS holds — the generated canonical text,
- * or an established canonical file — as `proveSections` reads them (one
- * implementation): each recognised section's comparable digest, under its own
- * id, against the revoked list. A migration whose OUTPUT would be a revoked
- * text is no migration (Codex, second review of the history): an older
- * `equivalent` text, or a pristine `bilingual`, adopted into today's text of
- * an id when that text is the one withdrawn. Revisions, ids and tags only.
+ * Is a `current` proof a CURRENT TEXT OF THE SHIPPED HISTORY (Dot, review of
+ * faa357b)? `bodyMatchesLibrary` says the section is the library text the
+ * CALLER handed in — to discovery and to this module alike, so the two agree
+ * with each other whatever that set is: an outdated or preview library would
+ * vouch for itself. Its comparable digest must also be listed, under the
+ * section's own id, with the transition `current`. Else
+ * `library-not-in-history`: closed.
  */
-function revokedIn(text, catalogue, snippets, history) {
+const currentInHistory = (p) => p.kind !== 'current' || p.listed?.transition === 'current';
+
+/**
+ * Was a reviewed (`equivalent`, `endorsed`) proof reviewed against what is
+ * WRITTEN in its place (Dot, review of faa357b)? A review is of a pair: the
+ * row's target names the effective id and the comparable digest of the text
+ * it was reviewed against — that id's section in the generated text must have
+ * that digest — and, when it names a typed value, the value written must be
+ * that one. A later release that changes the target text leaves the row
+ * waiting for a new review, whatever the source digest says.
+ */
+function reviewedAgainstWritten(p, written, languagesValue) {
+  const t = p.listed?.target;
+  if (!t || t.id !== (p.o.effectiveId ?? p.o.id)) return false;
+  if (written.get(t.id) !== t.comparableSha256) return false;
+  if (t.languages === null) return true;
+  return Array.isArray(languagesValue) && languagesValue.length === t.languages.length && languagesValue.every((v, i) => v === t.languages[i]);
+}
+
+/**
+ * The sections of the GENERATED canonical text, as `proveSections` reads them
+ * (one implementation): each recognised section's comparable digest, under
+ * its own id, against the history. What the output check reads:
+ *
+ *   withdrawn  the revoked texts it would hold. A migration whose OUTPUT
+ *              would be a revoked text is no migration (Codex, second review
+ *              of the history): an older `equivalent` text, or a pristine
+ *              `bilingual`, adopted into today's text of an id when that text
+ *              is the one withdrawn. Revisions, ids and tags only.
+ *   unlisted   whether a section it would WRITE is not a current text of the
+ *              shipped history (`currentInHistory`): the library handed in is
+ *              not the released one (Dot, review of faa357b).
+ *   written    the comparable digest written per id — what a reviewed
+ *              transition must have been reviewed against.
+ */
+function writtenSections(text, catalogue, snippets, history) {
   const classification = classifyConventionsDocument(text, catalogue, { snippets });
   const digests = classification.occurrences.map((o) => (o.uncertain ? null : comparableSectionDigest(o.id, text.slice(o.start, o.end))));
-  return proveSections({ classification }, digests, history).filter((p) => p.kind === 'revoked').map((p) => p.revision);
+  const proofs = proveSections({ classification }, digests, history);
+  return {
+    withdrawn: proofs.filter((p) => p.kind === 'revoked').map((p) => p.revision),
+    unlisted: proofs.some((p) => p.kind !== 'revoked' && (p.kind !== 'current' || !currentInHistory(p))),
+    written: new Map(proofs.map((p) => [p.o.id, p.digest])),
+  };
 }
 
 /** `list` with each revision once, in order. */
@@ -729,6 +814,8 @@ function adopt(description, evidence, { catalogue, catalogueVersion, boundCatalo
   let historicalRevisions = uniqueRevisions(proofs.map((p) => p.revision).filter((r) => r !== null));
   // A WITHDRAWN text is recognised and never migrated: closed, not confirmable.
   if (proofs.some((p) => p.kind === 'revoked')) reasons.add('revoked-convention-text');
+  // A section read as today's text only because the CALLER's library says so: closed.
+  if (!proofs.every(currentInHistory)) reasons.add('library-not-in-history');
 
   // The generated text, checked BEFORE anything is asked of the owner (Dot,
   // review of 9bebea3): a confirmation must never stand in front of a vault
@@ -739,15 +826,28 @@ function adopt(description, evidence, { catalogue, catalogueVersion, boundCatalo
     text = generate(powerless, snippets, languagesValue, members);
     if (text === null || !readsBack(text, catalogue, snippets, powerless, members)) reasons.add('generated-not-recognised');
   }
-  // The OUTPUT, checked against the revoked list: every section the file
-  // would hold — today's text of each active id, migration targets included.
+  // The OUTPUT: every section the file would hold — today's text of each
+  // active id, migration targets included — against the revoked list, and as
+  // a current text of the shipped history.
+  let written = new Map();
   if (reasons.size === 0) {
-    const withdrawn = revokedIn(text, catalogue, snippets, history);
-    if (withdrawn.length > 0) {
+    const out = writtenSections(text, catalogue, snippets, history);
+    written = out.written;
+    if (out.withdrawn.length > 0) {
       reasons.add('revoked-convention-text');
-      historicalRevisions = uniqueRevisions([...historicalRevisions, ...withdrawn]);
+      historicalRevisions = uniqueRevisions([...historicalRevisions, ...out.withdrawn]);
+    }
+    if (out.unlisted) reasons.add('library-not-in-history');
+  }
+  // A reviewed migration holds only for the text it was reviewed against:
+  // another target makes it the owner's call again (`target-changed`).
+  for (const p of proofs) {
+    if ((p.kind === 'equivalent' || p.kind === 'endorsed') && reasons.size === 0 && !reviewedAgainstWritten(p, written, languagesValue)) {
+      p.kind = 'confirmation';
+      p.revision = { ...p.revision, transition: 'target-changed' };
     }
   }
+  if (reasons.size === 0) historicalRevisions = uniqueRevisions(proofs.map((p) => p.revision).filter((r) => r !== null));
 
   // WHAT ONLY THE OWNER CAN DECIDE (Roland, 2026-12-19), asked only once
   // NOTHING ELSE closes the vault — every reason above (a blocker, an
@@ -887,9 +987,14 @@ function establishedVerdict(description, evidence, history, context, base) {
   if (description.complete !== true) reasons.add('incomplete-observation');
   let state = canonicalStanding(description, evidence, history.record, context);
   // A served file holding a WITHDRAWN text is not served (Codex, second review
-  // of the history) — whatever the record says, and before it is compared:
-  // `established-unverified`, the state that closes the selection, with the
-  // revocation said. The vault stays established; nothing is adopted again.
+  // of the history). ORDER: `canonicalStanding` above has already read the
+  // record and compared the file with its output digests (Codex: an earlier
+  // comment said this check came first). This check does not depend on the
+  // record — it reads the FILE alone — so whatever the record says, an
+  // `established` standing becomes `established-unverified`, the state that
+  // closes the selection, with the revocation said (a closed standing stays
+  // as it is: it closes the selection too). The vault stays established;
+  // nothing is adopted again.
   let historicalRevisions = [];
   const canonical = description.sources[0];
   if (canonical.state === OBSERVATION.PRESENT && canonical.classification) {

@@ -4,7 +4,10 @@
  * as digests: `contracts/conventions-text-history.json`.
  *
  * WHY. Automatic adoption of a vault's conventions needs every recognised
- * section to be the library's text (`src/helpers/conventions-adoption.mjs`).
+ * section to be a released library text — identical to it under the
+ * versioned comparator (`COMPARABLE_FORM_REVISION`: line endings and trailing
+ * whitespace folded), not "identical once rendered"
+ * (`src/helpers/conventions-adoption.mjs`).
  * A vault written by an OLDER router holds an older library text: not edited
  * by hand, only old. The owner decided (Roland, 2026-12-19) that the router
  * keeps its older texts, so that such a vault is recognised — while a text
@@ -44,15 +47,43 @@
  *               removes and redirects nothing), `owner-endorsed` (the owner
  *               authorised this migration; `note` says when and why), or
  *               `owner-confirmation` — the DEFAULT for anything not reviewed.
+ *   target      what a reviewed (`equivalent`, `owner-endorsed`) transition
+ *               was reviewed AGAINST: `{id, comparableSha256}` of the current
+ *               text of the effective id (the successor of a retired one) and,
+ *               for `bilingual`, the typed value `languages` it migrates to
+ *               (`BILINGUAL_EQUIVALENT`). A review is of a pair, never of a
+ *               source alone (Dot, review of faa357b): when regeneration finds
+ *               another target — today's text of that id changed, or the row
+ *               was never bound — the row is DEMOTED to `owner-confirmation`,
+ *               its note dropped, and the build says so (`demoted`): it needs
+ *               a new review, then its target written by hand.
  *   revoked     digests withdrawn (a text whose removal was a fix): still
  *               recognised, never migrated.
+ *
+ * HOW A RELEASE IS ENROLLED. After `npm run release` has pushed the tag, in a
+ * FULL clone (`git fetch origin --tags`, never shallow) whose
+ * `refs/remotes/origin/main` is fetched: run with `--enrol`, review the diff
+ * of the JSON, write the printed `TEXT_HISTORY_SHA256`, commit both. A tag is
+ * enrolled only when BOTH hold:
+ *   - the remote (`git ls-remote --tags origin`, asked at every `--enrol`)
+ *     advertises that tag name, peeled to the SAME commit as the local tag;
+ *   - that commit is reachable from `refs/remotes/origin/main` as fetched —
+ *     the released branch.
+ * Anything else — a tag that exists only in a local clone (left by two
+ * sessions bumping in parallel, an experiment, even on a commit merged since:
+ * Codex), a tag the remote points elsewhere, a tag off the branch — is
+ * REFUSED and listed (`refusedTags`), never read: a pin must resolve in every
+ * full clone of the repository (Dot, review of faa357b: two pins existed only
+ * locally). Without that ref, or with the remote unreachable, `--enrol` stops:
+ * unavailable is not "nothing to enrol". Regeneration and `--check` never ask
+ * the remote: they verify the pins against local objects only.
  *
  * The evaluator reads the JSON, never git: the shipped bundle needs no git.
  *
  * Usage:
  *   node scripts/build-conventions-text-history.mjs            regenerate (pinned tags only)
  *   node scripts/build-conventions-text-history.mjs --check    exit 1 if the file is not what regeneration gives
- *   node scripts/build-conventions-text-history.mjs --enrol    also pin and read every release tag not pinned yet
+ *   node scripts/build-conventions-text-history.mjs --enrol    also pin and read every release tag not pinned yet (on origin/main only)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,6 +94,7 @@ import { loadConventionCatalogue, RETIRED_DIR, SNIPPETS_DIR } from '../src/helpe
 import {
   COMPARABLE_FORM_REVISION, RETIRED_ID_MAP, classifyConventionsDocument, comparableSectionDigest,
 } from '../src/helpers/conventions-discovery.mjs';
+import { BILINGUAL_EQUIVALENT, RETIRED_BILINGUAL_ID } from '../src/helpers/convention-languages.mjs';
 import { subprocessOptions } from '../src/helpers/subprocess-env.mjs';
 import { TEXT_HISTORY_SHA256, textHistoryDigest } from '../src/helpers/conventions-adoption.mjs';
 
@@ -72,6 +104,26 @@ export const HISTORY_FORMAT = 1;
 /** The library directories, as the repository has always held them (measured over every release tag). */
 export const LIBRARY_DIRS = Object.freeze(['skills/conventions/snippets', 'skills/conventions/retired']);
 export const TRANSITIONS = Object.freeze(['current', 'equivalent', 'owner-endorsed', 'owner-confirmation']);
+/** The transitions that are a REVIEW of a (source, target) pair, and carry their target. */
+export const REVIEWED_TRANSITIONS = Object.freeze(['equivalent', 'owner-endorsed']);
+/** The released branch, as fetched: a tag is enrolled only when its commit is on it. */
+export const RELEASE_BRANCH_REF = 'refs/remotes/origin/main';
+/** The remote whose advertised tags are the releases. */
+export const RELEASE_REMOTE = 'origin';
+
+/**
+ * The release tags `git ls-remote --tags` advertises, each with its PEELED
+ * commit: the `^{}` line of an annotated tag wins over the tag object's own.
+ */
+export function remoteTags(listing) {
+  const direct = new Map();
+  const peeled = new Map();
+  for (const line of listing.split('\n')) {
+    const m = /^([0-9a-f]{40})\trefs\/tags\/(v\d+\.\d+\.\d+)(\^\{\})?$/.exec(line.replace(/\r$/, ''));
+    if (m) (m[3] ? peeled : direct).set(m[2], m[1]);
+  }
+  return new Map([...direct.keys()].map((tag) => [tag, peeled.get(tag) ?? direct.get(tag)]));
+}
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 /** A failure of the build: never a partial file. */
@@ -91,14 +143,42 @@ function gitRunner(repo) {
   // Read-only calls, in the repository's allowlisted git environment. What
   // they return is blob bytes and object names: no trace or lock setting a
   // config file may carry changes those, only what git writes beside them.
-  return (args) => {
+  // `answers` lists the exit statuses that are an ANSWER, not a failure
+  // (`merge-base --is-ancestor` says no with 1): the call then returns the
+  // status, a number.
+  return (args, { answers = [] } = {}) => {
     try {
       return execFileSync('git', args, subprocessOptions('git', { cwd: repo, encoding: 'buffer', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }));
     } catch (err) {
+      if (answers.includes(err.status)) return err.status;
       const why = err.code === 'ENOENT' ? 'git is not installed' : String(err.stderr ?? err.message).trim().split('\n')[0];
       return fail(`git ${args.join(' ')} failed: ${why}`);
     }
   };
+}
+
+/**
+ * The target a reviewed transition of `id` must name today: the current text
+ * of its effective id, and for `bilingual` the typed value it migrates to.
+ * `null` when the effective id has no current offered text.
+ */
+function expectedTarget(id, currentDigests) {
+  const effective = Object.hasOwn(RETIRED_ID_MAP, id) ? RETIRED_ID_MAP[id] : id;
+  const digest = currentDigests.get(effective);
+  if (typeof digest !== 'string') return null;
+  return id === RETIRED_BILINGUAL_ID
+    ? { id: effective, comparableSha256: digest, languages: [...BILINGUAL_EQUIVALENT] }
+    : { id: effective, comparableSha256: digest };
+}
+
+/** Is the reviewed target `held` exactly `expected` — the same keys, the same values? */
+function sameTarget(held, expected) {
+  if (!held || typeof held !== 'object' || Array.isArray(held) || expected === null) return false;
+  const keys = Object.keys(held).sort();
+  if (keys.join(',') !== Object.keys(expected).sort().join(',')) return false;
+  return held.id === expected.id && held.comparableSha256 === expected.comparableSha256
+    && (expected.languages === undefined || (Array.isArray(held.languages) && held.languages.length === expected.languages.length
+      && held.languages.every((v, i) => v === expected.languages[i])));
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -155,12 +235,12 @@ export function readExisting(repo) {
  * @param {{repo?: string, existing?: object|null, enrol?: boolean}} [options]
  * @returns {{text: string, history: object, report: object}}
  */
-export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readExisting(repo), enrol = false } = {}) {
+export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readExisting(repo), enrol = false, releaseRef = RELEASE_BRANCH_REF, remote = RELEASE_REMOTE } = {}) {
   const git = gitRunner(repo);
   if (git(['rev-parse', '--is-shallow-repository']).toString('utf8').trim() !== 'false') {
     fail('the repository is a shallow clone: its release history is incomplete. Fetch the full history and the tags first.');
   }
-  const tagsInRepo = git(['tag', '--list', 'v*']).toString('utf8').split('\n').map((t) => t.trim()).filter((t) => RELEASE_TAG.test(t));
+  const tagsInRepo = git(['tag', '--list', 'v*']).toString('utf8').split('\n').map((t) => t.replace(/\r$/, '')).filter((t) => RELEASE_TAG.test(t));
   const resolve = (tag) => git(['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`]).toString('utf8').trim();
 
   // --- the releases: every pinned tag must still be where it was ------------
@@ -173,7 +253,29 @@ export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readE
     pinned.set(r.tag, r.commit);
   }
   const unpinned = tagsInRepo.filter((t) => !pinned.has(t)).sort(compareReleases);
-  if (enrol) for (const t of unpinned) pinned.set(t, resolve(t));
+  // ENROLMENT: a tag is a release only when its commit is on the released
+  // branch as fetched (see "How a release is enrolled"). Refused tags are
+  // listed, never read.
+  const refusedTags = [];
+  if (enrol) {
+    // Asked whenever enrolment is requested, candidates or not (Codex): an
+    // enrolment that could not have told a release from a local tag never
+    // reports success.
+    const tip = git(['rev-parse', '--verify', '--quiet', `${releaseRef}^{commit}`], { answers: [1] });
+    if (typeof tip === 'number') fail(`--enrol needs ${releaseRef} (origin/main) fetched: a tag is enrolled only when its commit is on the released branch. Fetch origin first.`);
+    const branch = tip.toString('utf8').trim();
+    // THE REMOTE, asked (Codex, review of the Dot fixes): "an ancestor of
+    // origin/main" is not "a release" — a local tag on a merged commit is one.
+    // A release is a tag the remote ADVERTISES, on the same peeled commit as
+    // here. Unreachable, the call fails: never read as "nothing advertised".
+    const advertised = remoteTags(git(['ls-remote', '--tags', remote]).toString('utf8'));
+    for (const t of unpinned) {
+      const commit = resolve(t);
+      const onRemote = advertised.get(t) === commit;
+      if (!onRemote || git(['merge-base', '--is-ancestor', commit, branch], { answers: [1] }) === 1) refusedTags.push(t);
+      else pinned.set(t, commit);
+    }
+  }
   if (tagsInRepo.length === 0) fail('no release tag in this repository: the tags were not fetched. Fetch them first.');
   if (pinned.size === 0) fail('no release is pinned: run with --enrol to pin the release tags');
   const releases = [...pinned.keys()].sort(compareReleases);
@@ -232,16 +334,29 @@ export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readE
     for (const e of Array.isArray(list) ? list : []) reviewed.set(`${id}\t${e.comparableSha256}`, e);
   }
   const offered = new Set(catalogue.filter((c) => c.retired !== true).map((c) => c.id));
+  // Today's text of each offered id: what a reviewed transition must have been reviewed against.
+  const currentDigests = new Map([...texts.values()].filter((e) => e.current && offered.has(e.id)).map((e) => [e.id, e.digest]));
   const conventions = {};
+  const demoted = [];
   for (const e of [...texts.values()]) {
     const tags = [...new Set(e.tags)].sort(compareReleases);
     const prior = reviewed.get(`${e.id}\t${e.digest}`);
     let transition = 'owner-confirmation';
     let noteText = null;
+    let target = null;
     if (e.current && offered.has(e.id)) {
       transition = 'current';
-    } else if (prior && TRANSITIONS.includes(prior.transition) && prior.transition !== 'current') {
-      transition = prior.transition;
+    } else if (prior && REVIEWED_TRANSITIONS.includes(prior.transition)) {
+      const expected = expectedTarget(e.id, currentDigests);
+      if (sameTarget(prior.target, expected)) {
+        transition = prior.transition;
+        noteText = typeof prior.note === 'string' ? prior.note : null;
+        target = expected;
+      } else {
+        demoted.push({ id: e.id, first: tags[0] ?? null, last: tags.at(-1) ?? null, was: prior.transition, why: prior.target ? 'target-changed' : 'target-unbound' });
+      }
+    } else if (prior && prior.transition === 'owner-confirmation') {
+      // What changes towards the current text, as reviewed: kept, never a target.
       noteText = typeof prior.note === 'string' ? prior.note : null;
     }
     if (transition === 'owner-endorsed' && noteText === null) fail(`${e.id} ${e.digest}: an owner-endorsed transition needs its note (who, when, why)`);
@@ -252,6 +367,7 @@ export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readE
       current: e.current,
       transition,
       note: noteText,
+      target,
     });
   }
   const order = (a, b) => (a.first === b.first ? 0 : a.first === null ? 1 : b.first === null ? -1 : compareReleases(a.first, b.first))
@@ -276,8 +392,9 @@ export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readE
   const history = {
     $comment: [
       'GENERATED by scripts/build-conventions-text-history.mjs (npm run build:conventions-history) — the library texts the router shipped, as digests of their comparable form, per ORIGINAL convention id.',
-      'Kept on regeneration, because they are decisions: the pinned releases, each transition and its note, the revoked list. Edit those by hand, review them, then regenerate: the file must come out byte-identical.',
+      'Kept on regeneration, because they are decisions: the pinned releases, each transition with its note and target, the revoked list. Edit those by hand, review them, then regenerate: the file must come out byte-identical.',
       'transition: current | equivalent (reviewed: the current text adds, removes and redirects nothing) | owner-endorsed (note: who, when, why) | owner-confirmation (the default for anything not reviewed).',
+      'target: what an equivalent or owner-endorsed transition was reviewed against (the current text of the effective id; for bilingual, the typed value too). Another target on regeneration demotes the row to owner-confirmation: a new review, then the target written by hand.',
       'No vault text and no library text is in this file: digests, ids, release tags and commits only.',
     ],
     format: HISTORY_FORMAT,
@@ -292,7 +409,9 @@ export function buildConventionsTextHistory({ repo = REPO_ROOT, existing = readE
   const report = {
     releasesPinned: releases.length,
     releaseTagsInRepository: tagsInRepo.length,
-    unpinnedTags: enrol ? [] : unpinned,
+    unpinnedTags: enrol ? refusedTags : unpinned,
+    refusedTags,
+    demoted,
     blobsRead,
     digestsPerId: Object.fromEntries(Object.entries(sortedConventions).map(([id, list]) => [id, list.length])),
     digests: Object.values(sortedConventions).reduce((n, l) => n + l.length, 0),
@@ -324,7 +443,11 @@ async function main(argv) {
   const { text, report } = buildConventionsTextHistory({ enrol });
   console.log(`releases pinned ${report.releasesPinned}/${report.releaseTagsInRepository} release tags; ${report.blobsRead} blobs read; ${report.digests} digests over ${Object.keys(report.digestsPerId).length} ids; ${report.excluded} text(s) left out`);
   for (const [id, n] of Object.entries(report.digestsPerId)) console.log(`  ${id}: ${n}`);
-  if (report.unpinnedTags.length > 0) console.log(`not enrolled (run with --enrol to read them): ${report.unpinnedTags.join(', ')}`);
+  if (report.refusedTags.length > 0) console.error(`REFUSED, not enrolled: ${report.refusedTags.join(', ')} — not on origin/main, so not a release any full clone holds`);
+  else if (report.unpinnedTags.length > 0) console.log(`not enrolled (run with --enrol to read them): ${report.unpinnedTags.join(', ')}`);
+  for (const d of report.demoted) {
+    console.error(`DEMOTED to owner-confirmation: ${d.id} ${d.first}..${d.last} (was ${d.was}; ${d.why === 'target-changed' ? 'its target text changed' : 'it was never bound to a target'}) — it needs a NEW REVIEW against today's text, then its target written by hand`);
+  }
   // Compared with line endings folded, as the evaluator pins it: a CRLF checkout is not stale.
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n') : null;
   const verdict = pinVerdict(text);

@@ -17,7 +17,8 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 wired: no tool behaves differently. Before it can be wired: local approvals, a reviewed allowlist
 of inert conventions in place of the two-id power list, an authoritative exclusive create, and a
 migration history shared by the machines that reach a vault. Adoption is automatic only when
-every recognised section is proven to be library text, today's or an older one cleared to migrate
+every recognised section is identical, under the versioned comparator, to a released library
+text, today's or an older one cleared to migrate
 (below). A section edited by hand, an older or retired text not cleared to migrate, or a file that
 declares Languages twice, needs the owner's confirmation: the
 verdict lists the ids only (`divergentIds`, and `retiredIds` with each successor). The owner is
@@ -26,11 +27,39 @@ asked only when nothing else closes the vault; a blocker or a closed state is th
 - **Older library texts are recognised (owner's decision, 2026-12-19).** A new file,
   `contracts/conventions-text-history.json`, lists the fingerprint of every convention text the
   router has shipped, per id, with the first and last release that carried it. It holds
-  fingerprints only, never the texts. `npm run build:conventions-history` regenerates it from the
-  git history of the pinned release tags. It refuses a shallow clone, a missing tag, or a tag that
-  moved; `--check` reports whether the file is stale, and `--enrol` adds new release tags. Its
-  git calls go through the git environment allowlist, the repository's 23rd guarded spawn site
-  (41 in all).
+  fingerprints only, never the texts. A section "is" a listed text when the two are **identical
+  under the versioned comparator** (`comparable-v1`: line endings and trailing whitespace folded,
+  the Languages value masked) — not "identical once rendered": a trailing double space is a
+  Markdown hard break, and that difference is folded. `npm run build:conventions-history`
+  regenerates it from the git history of the pinned release tags. It refuses a shallow clone, a
+  missing tag, or a tag that moved; `--check` reports whether the file is stale, and `--enrol`
+  adds new release tags. Its git calls go through the git environment allowlist, the
+  repository's 23rd guarded spawn site (41 in all).
+  - **Only real releases are pinned (Dot's review of faa357b).** Two pins, `v0.118.0` and
+    `v0.131.0`, existed only in one local clone (tags left by two sessions bumping in parallel):
+    a fresh full clone could not rebuild the file, and six tests skipped for the wrong reason.
+    Both pins are removed; no fingerprint existed only through them (32 before, 32 after).
+    `--enrol` now asks the remote (`git ls-remote --tags origin`) and pins a tag only when the
+    remote advertises it on the same peeled commit, annotated tags included, and that commit is
+    on `origin/main` as fetched (Codex: a local tag on a merged commit passed the branch test
+    alone). It lists the refused tags, and stops when the remote is unreachable or the ref is not
+    fetched, even with nothing to enrol. Regeneration and `--check` stay offline. Run against
+    the real remote, it refuses exactly the two stray tags and keeps 159 pins. The tests that read the release
+    history still skip in a shallow checkout, and now FAIL in a full one where a pin does not
+    resolve.
+  - **The caller's library no longer vouches for itself (Dot's review).** Every section read as
+    today's text, and every section the file would be written with, must be a `current` text of
+    the shipped history under its own id; otherwise the vault is closed
+    (`library-not-in-history`). An outdated or preview library handed to both discovery and the
+    evaluator used to agree with itself.
+  - **A reviewed migration is bound to its target (Dot's review).** Each `equivalent` and
+    `owner-endorsed` row now records the text it was reviewed against (`target`: the effective
+    id, its digest and, for `bilingual`, the value fr, en). The evaluator accepts the migration
+    only when that is what it would write; otherwise it waits for the owner. Regeneration demotes
+    such a row to `owner-confirmation` when today's target text changed, and says so. The target
+    is held to its whole shape (Codex): its id must be the row's effective id, a migration into
+    languages from `bilingual` must name its typed value, and a missing, extra or malformed field
+    makes the history unverified (`text-history-unverified`), so nothing is adoptable.
   - **Recognising a text is not the same as migrating it.** Each older text carries a reviewed
     transition. Only two are `equivalent` (the current wording adds nothing a session must do).
     The retired `bilingual` text is `owner-endorsed`: the owner chose to adopt it as languages
