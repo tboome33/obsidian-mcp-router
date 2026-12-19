@@ -27,20 +27,21 @@
  *      disagree are no observation at all (`UNKNOWN`), in whatever order
  *      they arrive.
  *   2. A LINE THAT MAY NOT BE WHAT IT LOOKS LIKE. A convention heading inside
- *      a code block, an HTML block, an Obsidian comment or a frontmatter that
- *      never closes is an example or a switched-off rule — and so is a
- *      Members section, a member, a declared language, or the heading that
- *      would end a section. ONE pass decides what is visible
- *      (`scanStructuralVisibility`) and every reader below asks it: what is
- *      not visible establishes no ownership, supplies no value and ends no
- *      section, and where the doubt touches a rule the merge is blocked until
- *      a human settles it.
+ *      a code block, an HTML block or an Obsidian comment is an example or a
+ *      switched-off rule — and so is a Members section, a member, a declared
+ *      language. This code does NOT model how those constructs interact
+ *      (three versions that did each lost to one more interaction). It reads
+ *      a STRICT PROFILE — plain Markdown whose only hiding construct is a
+ *      code fence at column 0 — and refuses, whole, any document that shows a
+ *      sign of anything else (`PROFILE_FEATURES`): nothing in it is enabled
+ *      or supplied, and a merge is blocked until a human has looked.
  *   3. A FILE CLAIMED BECAUSE OF ITS NAME — OR OF A HEADER NOBODY CHECKED.
  *      `CLAUDE.md` at a vault root is the file Claude Code auto-loads for
  *      anybody; most of them are not ours. A document is ours when it carries
  *      our header, read by a grammar that accepts what this code writes and
- *      little else, or one of our headings where a reader certainly sees it.
- *      A header that CLAIMS to be ours and does not hold is neither.
+ *      little else; or, WITH NO FRONTMATTER AT ALL, one of our headings. A
+ *      frontmatter that is not our header is never set aside to let the
+ *      headings under it decide.
  *   4. SOMEBODY'S WORDS IN A LOG. A description and a plan are read by tools,
  *      written to reports and kept. They carry paths, catalogue ids, line
  *      numbers, digests and codes of closed lists — and no heading, key,
@@ -57,7 +58,7 @@
 import crypto from 'node:crypto';
 
 import { CLAUDE_MD_CANDIDATES } from './claude-md-conventions.mjs';
-import { scanHeadings, classifyLines, normaliseHeadingText } from './markdown-headings.mjs';
+import { scanHeadings, normaliseHeadingText } from './markdown-headings.mjs';
 import {
   BILINGUAL_EQUIVALENT, LANGUAGES_CONVENTION_ID, LANGUAGES_HEADING, RETIRED_BILINGUAL_ID,
   hasUnfilledPlaceholder, maskLanguagesValue, readVaultLanguages,
@@ -203,17 +204,19 @@ export const HEADER_PROBLEMS = Object.freeze([
   'unclosed',        // the block opens and never closes
   'not-key-value',   // a line of the block is not `key: value` as the grammar has it
   'duplicate-key',   // a key is declared a second time (the line is the second one)
-  'type-not-exact',  // the claim is there, but not as the line `type: vault-conventions`
+  'type-not-exact',  // no line of the block is `type: vault-conventions`
   'schema-missing',  // no `schema` key
   'schema-not-1',    // a `schema` that is not the integer 1
+  'body-out-of-profile', // the header holds and the body is not a document this code reads (the line is the feature's)
 ]);
 
-/** Every `code` a doubt can carry. A doubt is `{ line, code }` and nothing of the line's text. */
+/**
+ * Every `code` a doubt can carry. A doubt is `{ line, code }` and nothing of
+ * the line's text. There is one: inside the profile nothing is in doubt, and
+ * outside it everything is (`PROFILE_FEATURES` says why).
+ */
 export const DOUBT_CODES = Object.freeze([
-  'heading-ambiguous',   // nobody can vouch for whether the heading is seen
-  'boundary-ambiguous',  // a line inside the section may be the heading that ends it
-  'value-ambiguous',     // a line that may be the section's languages value
-  'item-ambiguous',      // a line that may be a member
+  'out-of-profile', // the line holds a convention or Members heading, in a document that is not read
 ]);
 
 /**
@@ -257,9 +260,7 @@ function withoutBom(text) {
 
 /**
  * Is this line blank AS MARKDOWN HAS IT: nothing, or spaces and tabs. Never
- * `trim()`, which also eats U+00A0 and a dozen other characters — a line
- * holding a no-break space is not blank to a renderer, and treating it as one
- * ended an HTML block early and showed this code a heading nobody sees.
+ * `trim()`, which also eats U+00A0 and a dozen other characters.
  */
 const isBlank = (line) => /^[ \t]*$/.test(line);
 
@@ -277,94 +278,59 @@ const PLAIN = '[A-Za-z0-9](?:[A-Za-z0-9._ -]*[A-Za-z0-9._-])?';
  *   `: `    exactly one colon and exactly one space
  *   value   a plain scalar, or the same in matching single or double quotes
  *
- * So there is no flow collection (`[`, `{`), no block scalar (`|`, `>`), no
- * inline `#` comment, no anchor, no tag, no empty value, no continuation
- * line, no trailing space — none of the characters they need is in a value.
- * The previous version accepted ANY characters after a colon, so
- * `type:vault-conventions` and an unterminated `extra: [` were both a valid
- * header of ours. What this code writes (`renderConventionsHeader`) passes;
- * so does a flat key somebody adds by hand; a YAML document does not, and is
- * not meant to.
+ * So there is no flow collection, no block scalar, no inline `#` comment, no
+ * anchor, no tag, no empty value, no continuation line, no trailing space.
+ * What this code writes (`renderConventionsHeader`) passes; so does a flat key
+ * somebody adds by hand; a YAML document does not, and is not meant to.
  */
 const HEADER_LINE = new RegExp(`^([a-z][a-z0-9_-]*): (?:(${PLAIN})|"(${PLAIN})"|'(${PLAIN})')$`);
 
-/**
- * THE CLAIM, READ LOOSELY ON PURPOSE. Whether a block says it is ours is
- * asked with a wide net, and whether it IS ours with the narrow grammar
- * above. The two are different questions: a block that claims and fails the
- * grammar is `invalid-header`, and must never be read as a stranger's
- * frontmatter and then become a `legacy-candidate` because of a heading below
- * it (the fallback two adversarial reviews reproduced).
- *
- * THE NET: a key spelled `type` — bare, quoted, in a flow mapping, as a
- * complex key (`? type`), in any case — whose VALUE REGION holds our type's
- * name. The value region is the rest of the key's line and every line after
- * it that does not start a new key: so a value on a continuation line, a
- * folded (`>`) or literal (`|`) block, an anchor or a tag in front of it, a
- * flow mapping broken over lines are all inside. It errs toward "claims": a
- * frontmatter that only looks like a claim is `invalid-header` and waits for
- * a human, which costs a question; the other error merges somebody's file.
- *
- * NOT CAUGHT, said so: a name written with escapes inside double quotes
- * (`"vault\u002dconventions"`), or produced by a YAML alias or merge key.
- */
-const TYPE_KEY = /(?:^|[\s{,[?"'])type["']?[ \t]*:(.*)$/i;
-const COMPLEX_TYPE_KEY = /^\s*\?\s*["']?type["']?\s*$/i;
-/**
- * A line that starts a new key of the block, at column 0: a word, bare or
- * quoted, then a colon. Narrow on purpose — a line this does not recognise
- * stays in the value region above it, which is the side that claims.
- */
-const NEW_KEY_LINE = /^["']?[A-Za-z0-9_][A-Za-z0-9_ .-]*["']?[ \t]*:(?:\s|$)/;
+/** The two words of our type's name: what a block that MENTIONS it holds, however it spells it. */
+const TYPE_WORDS = Object.freeze(CONVENTIONS_FILE_TYPE.split('-'));
 
-function blockClaims(lines) {
-  for (let i = 0; i < lines.length; i += 1) {
-    const key = TYPE_KEY.exec(lines[i]);
-    if (!key && !COMPLEX_TYPE_KEY.test(lines[i])) continue;
-    let region = key ? key[1] : '';
-    for (let j = i + 1; j < lines.length && !NEW_KEY_LINE.test(lines[j]); j += 1) region += `\n${lines[j]}`;
-    if (region.toLowerCase().includes(CONVENTIONS_FILE_TYPE)) return true;
-  }
-  return false;
+/**
+ * Does this block mention our type, in any loose form? NO YAML IS INTERPRETED:
+ * the block's letters, lower-cased, everything else dropped, hold both words.
+ * Three rounds of claim detection by regular expression each lost to one more
+ * legal YAML spelling (a continuation line, a commented complex key, an
+ * escape); a test that reads no syntax has no syntax to get wrong. It only
+ * chooses a LABEL — `invalid-header` rather than `foreign` — for a file that,
+ * having a frontmatter, is never a candidate either way.
+ */
+function mentionsOurType(blockLines) {
+  const letters = blockLines.join('\n').toLowerCase().replace(/[^a-z]/g, '');
+  return TYPE_WORDS.every((word) => letters.includes(word));
 }
 
 /**
- * Read the document's header.
+ * Read the document's frontmatter, if its first line is exactly `---`.
  *
  * It consults two keys only: `type` and `schema`. A header is not a place
- * this code takes paths, permissions or instructions from — whatever else a
- * file writes there is ignored, so that a file cannot widen what the router
- * does by declaring it.
+ * this code takes paths, permissions or instructions from.
  *
- * `present` means "this document CLAIMS to be a managed conventions file".
- * Only a claiming header is judged. A frontmatter that says anything else is
- * somebody's own — a note's tags, a nested list — and holding it to the flat
- * grammar would call every ordinary Obsidian page a damaged conventions file.
- *
- * For a block that never closes, the claim is looked for in the lines right
- * under the opener, up to the first blank line: a document that begins with a
- * thematic break and mentions the type somewhere in its prose is not a header.
+ * THE RULE (third review): a document that starts with a frontmatter is ours
+ * when that block passes the strict grammar above AND declares our type and
+ * schema — or it is NEVER a legacy candidate. There is no third reading in
+ * which a block this code could not parse is set aside as "somebody's own
+ * frontmatter" and the headings under it then make the file ours.
  *
  * `problems` are `{ code, line }` with a code of `HEADER_PROBLEMS`. They never
  * quote a key or a value: both are the file's author's words.
  *
- * @returns {{present: boolean, schema: number|null, problems: Array<{code: string, line: number|null}>}}
+ * @param {string[]} lines the document's lines
+ * @returns {{frontmatter: boolean, bodyFrom: number, claims: boolean, schema: number|null,
+ *   problems: Array<{code: string, line: number|null}>}} `bodyFrom` is the index of the
+ *   first line after a CLOSED block (0 when there is none); `claims` is true for a block
+ *   that holds, and for one that mentions our type
  */
-function readHeader(text) {
-  const none = { present: false, schema: null, problems: [] };
-  const lines = text.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
-  if (!/^---[ \t]*$/.test(lines[0])) return none;
-  let close = -1;
-  for (let i = 1; i < lines.length; i += 1) {
-    if (/^---[ \t]*$/.test(lines[i])) { close = i; break; }
-  }
-
+function readHeader(lines) {
+  if (lines[0] !== '---') return { frontmatter: false, bodyFrom: 0, claims: false, schema: null, problems: [] };
+  const close = lines.indexOf('---', 1);
   if (close === -1) {
     const blank = lines.findIndex((l, i) => i >= 1 && isBlank(l));
     const run = lines.slice(1, blank === -1 ? lines.length : blank).slice(0, 64);
-    return blockClaims(run) ? { present: true, schema: null, problems: [{ code: 'unclosed', line: 1 }] } : none;
+    return { frontmatter: true, bodyFrom: 0, claims: mentionsOurType(run), schema: null, problems: [{ code: 'unclosed', line: 1 }] };
   }
-  if (!blockClaims(lines.slice(1, close))) return none;
 
   const problems = [];
   const entries = [];
@@ -395,10 +361,16 @@ function readHeader(text) {
     if (declared.quoted || declared.value !== String(CONVENTIONS_SCHEMA)) problems.push({ code: 'schema-not-1', line: declared.line });
   }
   problems.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity));
-  return { present: true, schema, problems };
+  return {
+    frontmatter: true,
+    bodyFrom: close + 1,
+    claims: problems.length === 0 || mentionsOurType(lines.slice(1, close)),
+    schema,
+    problems,
+  };
 }
 
-// --- structural visibility ----------------------------------------------------
+// --- the document profile -----------------------------------------------------
 
 /** The lines of `text`: 1-based number, offsets (`end` is past the terminator), and the text without `\r`. */
 function splitLines(text) {
@@ -417,331 +389,87 @@ function splitLines(text) {
   return lines;
 }
 
-/** Columns of leading whitespace, a tab going to the next multiple of four. */
-function indentWidth(line) {
-  let width = 0;
-  for (const ch of line) {
-    if (ch === ' ') width += 1;
-    else if (ch === '\t') width += 4 - (width % 4);
-    else break;
-  }
-  return width;
-}
+/**
+ * Why a document is OUT OF PROFILE — a closed list. A classification carries
+ * one of these and a line number, and nothing of the line.
+ */
+export const PROFILE_FEATURES = Object.freeze([
+  'line-terminator',       // a lone CR, U+2028, U+2029, U+0085, VT or FF: a line break to some reader, and not to this one
+  'frontmatter-malformed', // the first line is `---` followed by spaces or tabs
+  'fence-unclosed',        // a column-0 code fence that never closes
+  'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
+  'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) — or, inside a column-0 fence, an indented closer
+  'html',                  // a line that starts (after 0–3 spaces) with `<`
+  'obsidian-comment',      // `%%` anywhere on a line
+  'math-block',            // `$$` anywhere on a line
+  'indented-rule-line',    // a line indented by 4+ spaces or a tab that reads as a heading or as a languages value
+]);
 
-/** A fence marker as CommonMark has it at the top level: up to three spaces, then the run. */
-const FENCE_TOP = /^( {0,3})(`{3,}|~{3,})(.*)$/;
-/** The same run behind anything a container may put in front: deeper indentation, `>`, a list marker. */
-const FENCE_ANYWHERE = /^((?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))*[ \t]*)(`{3,}|~{3,})(.*)$/;
+/** Anything but `\n` and `\r\n` that some reader takes for the end of a line. */
+const EXOTIC_TERMINATOR = /[\r\u2028\u2029\u0085\v\f]/;
+/** A fence marker at column 0 — the only place this code understands one. */
+const FENCE_AT_COLUMN_0 = /^(`{3,}|~{3,})(.*)$/;
+/** The same run behind indentation, or behind what a container puts in front (`>`, a list marker). */
+const FENCE_ELSEWHERE = /^(?:[ \t]+|(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))+[ \t]*)(?:`{3,}|~{3,})/;
+/** Indented by four columns or more: four spaces, or a tab within the first four. */
+const INDENTED_CODE = /^(?: {4,}| {0,3}\t)/;
 
-/** A backtick fence's info string may hold no backtick: such a line is inline code. */
-const opensFence = (run, rest) => !(run[0] === '`' && rest.includes('`'));
+/** One to three SPACES — no tab — then a fence marker: the only indented opener that is read. */
+const ALIGNED_FENCE = /^( {1,3})(`{3,}|~{3,})(.*)$/;
+/** A line that is nothing but a fence run, behind any whitespace. */
+const BARE_FENCE_RUN = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
+/**
+ * A line that may open a container an indented fence can sit in: a list item
+ * (behind any indentation or quote marker, empty or not) or a footnote
+ * definition. Deliberately wide: a match only makes the rule below stricter.
+ */
+const MAY_OPEN_CONTAINER = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]]*\]:)/;
 
 /**
- * HTML BLOCKS, BY A SUPERSET RULE — not by CommonMark's tag grammar.
+ * THE ONE INDENTED FENCE THAT IS READ — the "aligned indented fence".
  *
- * The second version implemented that grammar (seven start conditions, a tag
- * expression) and a review walked through its gap in one line: `<span
- * title="a > b">` is a complete tag to CommonMark and was not one to the
- * expression, so the block it opens showed its headings here. A grammar that
- * must agree with a renderer character for character is a grammar to lose an
- * argument with. So: ANY line whose first character, after at most three
- * spaces, is `<` MAY open a hidden region.
+ * The library's own `default-vault-health-check` snippet holds a code block
+ * inside a numbered item, opened and closed by a marker behind three spaces.
+ * Refusing it would refuse every vault that installed that snippet. So one
+ * more construct is understood, bounded so that it is hidden UNDER EVERY
+ * READING — at the top level, or inside a list item:
  *
- *   `<pre` `<script` `<style` `<textarea`, `<!--`, `<?`, `<![CDATA[`, `<!X`
- *       hidden to the line holding the matching end marker — or to the end of
- *       the file when there is none
- *   anything else
- *       hidden to the next blank line
+ *   OPENER  one to three spaces, then the marker. With at most three spaces
+ *           it is a fence whatever container it sits in.
+ *   CLOSER  (a) the first later line with EXACTLY the same leading spaces,
+ *           the same marker character, a run at least as long, and nothing
+ *           after it. Identical indentation makes it a closer in every
+ *           reading.
+ *   BETWEEN (b) every non-blank line starts with at least those spaces. A
+ *           less indented line would end a list item — and the fence with it
+ *           — in one reading, while staying inside the fence in the other.
+ *           (b) is asked only when that other reading EXISTS: when some line
+ *           before the opener may open a list item or a footnote
+ *           (`MAY_OPEN_CONTAINER`, matched on any line, hidden or not). With
+ *           no such line the opener can only be at the top level, there is
+ *           one reading, and a less indented line is inside the fence in it —
+ *           the second review's `  ~~~` / `example` / `  ~~~` is that case.
  *
- * WHAT IS CERTAIN AND WHAT IS NOT. Where the line is one of CommonMark's
- * start conditions that can interrupt a paragraph, spelled exactly (the five
- * first, and a block-level tag name), the region is hidden for certain.
- * Everywhere else — a tag this file does not know, a broken tag, a `<` that
- * starts a sentence — the line is read BOTH ways, as the start of a region
- * and as prose, and what follows is in doubt until the region would end.
+ * And one refusal more than the rule states, on the same reasoning: a bare
+ * run of that marker between the two, behind ANY OTHER indentation, closes
+ * the fence in one reading (two spaces are a closer at the top level; five
+ * are one inside an item whose content starts at column 3) and not in the
+ * other. Two readings: refused.
+ *
+ * @returns {{closer: number}|{refusedAt: number}} indexes into `lines`
  */
-const HTML_BLOCK_TAGS = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
-/** Tested on the line from its `<`. `open` is the superset, `exact` the spelling that is certain. */
-const HTML_TO_MARKER = [
-  { end: 'raw', open: /^<(?:pre|script|style|textarea)/i, exact: /^<(?:pre|script|style|textarea)(?:[ \t>]|$)/i, skip: 1 },
-  { end: 'comment', open: /^<!--/, exact: /^<!--/, skip: 4 },
-  { end: 'instruction', open: /^<\?/, exact: /^<\?/, skip: 2 },
-  { end: 'cdata', open: /^<!\[CDATA\[/, exact: /^<!\[CDATA\[/, skip: 9 },
-  { end: 'declaration', open: /^<![A-Za-z]/, exact: /^<![A-Za-z]/, skip: 2 },
-];
-const HTML_BLOCK_TAG_EXACT = new RegExp(`^</?(?:${HTML_BLOCK_TAGS})(?:[ \\t>]|/>|$)`, 'i');
-const HTML_ENDS = {
-  raw: (s) => /<\/(?:pre|script|style|textarea)>/i.test(s),
-  comment: (s) => s.includes('-->'),
-  instruction: (s) => s.includes('?>'),
-  cdata: (s) => s.includes(']]>'),
-  declaration: (s) => s.includes('>'),
-};
-
-/**
- * THE STATES A READER CAN BE IN. Each carries `cont`: MAY A CONTAINER BE OPEN
- * — a list item or a block quote. It is what decides whether an indented
- * fence is "a fence at the top level" (one reading, certain) or "perhaps a
- * fence inside a list item, which the item's end closes" (two readings).
- */
-const closed = (cont) => ({ t: 'closed', cont });
-const stateKey = (s) => [s.t, s.cont, s.ch ?? '', s.len ?? '', s.end ?? '', s.col ?? '', s.container ?? ''].join('|');
-const countObsidianMarks = (line) => line.split('%%').length - 1;
-const countMathMarks = (line) => line.split('$$').length - 1;
-
-/** A line that opens a container: a block quote mark or a list marker, at any depth. */
-const CONTAINER_MARK = /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/;
-const ATX_AT_COLUMN_0 = /^#{1,6}(?:[ \t]|$)/;
-
-/**
- * May a container be open AFTER this line, for a reader in no block?
- *
- * It errs toward yes. It answers no in the two cases CommonMark leaves no
- * room in: a heading at column 0 (never a lazy continuation: it ends every
- * list and quote), and a line at column 0 that follows a blank line and opens
- * no container itself (after a blank line there is no paragraph left to
- * continue lazily).
- */
-function containerAfter(cont, line, previousBlank) {
-  if (CONTAINER_MARK.test(line)) return true;
-  if (isBlank(line)) return cont;
-  if (ATX_AT_COLUMN_0.test(line)) return false;
-  if (previousBlank && !/^[ \t]/.test(line)) return false;
-  return cont;
-}
-
-/** What a line with no block opener on it does to a reader that is in no block. */
-function proseFromClosed(line, cont) {
-  const marks = countObsidianMarks(line);
-  // A line holding `%%` is hidden as a whole — the rule the `languages` value
-  // reader already applies. An indented line is code, or the continuation of
-  // a paragraph: in neither case a heading, a value or a member at column 0.
-  // Neither is CERTAIN (a renderer that is not Obsidian shows `%%`).
-  const hidden = marks > 0 || /^(?: {4,}| {0,3}\t)/.test(line);
-  const obsidian = { t: 'obsidian', cont };
-  let next = [closed(cont)];
-  if (marks % 2 === 1) {
-    // Inside inline code or after a backslash the marker opens nothing.
-    next = /[`\\]/.test(line) ? [obsidian, closed(cont)] : [obsidian];
+function alignedFenceEnd(lines, open) {
+  const [, indent, run, info] = ALIGNED_FENCE.exec(lines[open].text);
+  if (run[0] === '`' && info.includes('`')) return { refusedAt: open };
+  const containerPossible = lines.slice(0, open).some((l) => MAY_OPEN_CONTAINER.test(l.text));
+  for (let k = open + 1; k < lines.length; k += 1) {
+    const { text } = lines[k];
+    if (isBlank(text)) continue;
+    if (containerPossible && !text.startsWith(indent)) return { refusedAt: k };
+    const bare = BARE_FENCE_RUN.exec(text);
+    if (bare && bare[2][0] === run[0] && bare[2].length >= run.length) return bare[1] === indent ? { closer: k } : { refusedAt: k };
   }
-  // An HTML comment opened in the middle of a line and not closed on it: a
-  // comment if the paragraph runs on, plain text if it does not.
-  const opener = line.lastIndexOf('<!--');
-  if (opener !== -1 && line.indexOf('-->', opener + 4) === -1) {
-    next = [...next, { t: 'html', end: 'comment', col: 0, container: false, cont }];
-  }
-  // `$$` opens a block of mathematics in Obsidian, whose lines are not
-  // Markdown — and is also what two dollar signs in a sentence look like.
-  // Never certain, so always both.
-  if (countMathMarks(line) % 2 === 1) next = [...next, { t: 'math', cont }];
-  return next.map((state) => ({ next: state, hidden, certain: false }));
-}
-
-/** Every reading of `line` by a reader that is in no block. */
-function fromClosed(line, was, previousBlank) {
-  if (isBlank(line)) return [{ next: closed(was), hidden: false, certain: false }];
-  const cont = containerAfter(was, line, previousBlank);
-
-  const top = FENCE_TOP.exec(line);
-  if (top && opensFence(top[2], top[3])) {
-    const col = top[1].length;
-    // At column 0 a fence is a fence, and it ends any list before it. Indented,
-    // it is one for certain only when no list item or quote can be open: else
-    // it may sit in an item, whose end closes it whatever the document does
-    // about a closing marker.
-    const fence = { t: 'fence', ch: top[2][0], len: top[2].length, col, container: false, cont: col === 0 ? false : was };
-    const out = [{ next: fence, hidden: true, certain: true }];
-    if (col > 0 && was) out.push({ next: { ...fence, container: true }, hidden: true, certain: true });
-    return out;
-  }
-  const deep = top ? null : FENCE_ANYWHERE.exec(line);
-  if (deep && deep[1] !== '' && opensFence(deep[2], deep[3]) && cont) {
-    // Deeper than three spaces, or behind `>` or a list marker: a fence only
-    // if a container is open there. Both are followed. (With no container
-    // possible, four spaces of indentation are indented code: prose below.)
-    const fence = { t: 'fence', ch: deep[2][0], len: deep[2].length, col: Math.max(1, indentWidth(deep[1].replace(/[^ \t]/g, ' '))), container: true, cont };
-    return [...proseFromClosed(line, cont), { next: fence, hidden: true, certain: true }];
-  }
-
-  const html = /^( {0,3})</.exec(line);
-  if (html) {
-    const col = html[1].length;
-    const rest = line.slice(col);
-    const out = [];
-    let certain = false;
-    const region = (end, sure) => {
-      const block = { t: 'html', end, col, container: false, cont };
-      out.push({ next: block, hidden: true, certain: sure });
-      if (col > 0 && was) out.push({ next: { ...block, container: true }, hidden: true, certain: sure });
-    };
-    const marker = HTML_TO_MARKER.find((m) => m.open.test(rest));
-    if (marker) {
-      certain = marker.exact.test(rest);
-      if (HTML_ENDS[marker.end](rest.slice(marker.skip))) out.push({ next: closed(cont), hidden: true, certain });
-      else region(marker.end, certain);
-    }
-    if (!certain) {
-      const sure = !marker && HTML_BLOCK_TAG_EXACT.test(rest);
-      region('blank', sure);
-      certain = sure;
-    }
-    // Whether Obsidian opens a `%%` comment on a line that also opens an HTML
-    // block is not something to bet on: that reading is kept beside the other.
-    if (countObsidianMarks(line) % 2 === 1) out.push({ next: { t: 'obsidian', cont }, hidden: true, certain: false });
-    return certain ? out : [...out, ...proseFromClosed(line, cont)];
-  }
-
-  return proseFromClosed(line, cont);
-}
-
-/** Every reading of `line` by a reader in `state`: where it goes, whether the line is hidden from it, and for certain or not. */
-function readings(state, line, previousBlank) {
-  if (state.t === 'closed') return fromClosed(line, state.cont, previousBlank);
-  if (state.t === 'obsidian') {
-    if (countObsidianMarks(line) % 2 === 0) return [{ next: state, hidden: true, certain: false }];
-    return (/[`\\]/.test(line) ? [closed(state.cont), state] : [closed(state.cont)]).map((next) => ({ next, hidden: true, certain: false }));
-  }
-  if (state.t === 'math') {
-    return [{ next: countMathMarks(line) % 2 === 1 ? closed(state.cont) : state, hidden: true, certain: false }];
-  }
-  const blank = isBlank(line);
-  // A block opened inside a container ends with it: a line that is not blank
-  // and sits left of the opener is outside, and is read as such.
-  if (state.container && !blank && indentWidth(line) < state.col) return fromClosed(line, state.cont, previousBlank);
-  if (state.t === 'fence') {
-    const m = (state.container ? FENCE_ANYWHERE : FENCE_TOP).exec(line);
-    const run = m ? m[2] : '';
-    const closes = m !== null && run[0] === state.ch && run.length >= state.len && isBlank(m[3]);
-    return [{ next: closes ? closed(state.cont) : state, hidden: true, certain: true }];
-  }
-  const ended = state.end === 'blank' ? blank : HTML_ENDS[state.end](line);
-  return [{ next: ended ? closed(state.cont) : state, hidden: true, certain: true }];
-}
-
-/**
- * A state the end of the file may find a reader in without anything being
- * left open: no block, or an HTML block of the kind a blank line ends — the
- * end of the file ends it just as well. A fence, a `<pre>`, a comment still
- * open there were never closed.
- */
-const endsWithTheFile = (s) => s.t === 'closed' || (s.t === 'html' && s.end === 'blank');
-
-/** More simultaneous readings than this and the pass stops arguing: the rest is doubtful. */
-const MAX_READINGS = 48;
-
-/**
- * THE ONE VISIBILITY PASS: for every line, is it where a reader sees it?
- *
- * ---------------------------------------------------------------------------
- * WHY A SET OF READINGS AND NOT A PARSER
- * ---------------------------------------------------------------------------
- * The first version asked the repository's heading scanner (code fences and
- * HTML comments at column 0), plus a second reading for fences indented by up
- * to three spaces. A review then showed a `<pre>` block, a `%%` comment and a
- * fence in a list item each supplying a heading, a Members section or a
- * language that no reader of the vault sees.
- *
- * Adding one more rule per construct does not close this, and the reason is
- * worth keeping: a fence marker is a TOGGLE. A reader that opens a fence
- * where there is none takes the next real opener for a closer, and from then
- * on reads the hidden lines as visible — it fails in the unsafe direction.
- * Whether an indented marker opens a fence depends on containers (a list
- * item, a block quote) this code does not parse, so any single reading can
- * be steered wrong.
- *
- * So the pass follows EVERY reading at once. At a line that can be read two
- * ways — an indented fence that a list item's end may have closed, a marker
- * behind `>` or a bullet, a `<` that may open an HTML block, `%%` beside a
- * backtick, a comment opened mid-line — both are kept.
- *
- * ---------------------------------------------------------------------------
- * THE THREE ANSWERS, AND WHAT EACH IS WORTH (the governing rule)
- * ---------------------------------------------------------------------------
- *   visible    no reading hides the line, AND the repository's own heading
- *              scanner (`classifyLines`) reads it as prose
- *   hidden     EVERY reading hides it, each for certain: a fence at column 0;
- *              an indented fence closed at the top level; a fence in a list
- *              item, while it lasts; an HTML block spelled as CommonMark has
- *              it; a closed frontmatter
- *   ambiguous  anything else
- *
- * CERTAINLY HIDDEN TEXT HAS NO EFFECT: it enables nothing, supplies no value,
- * ends no section — and blocks nothing. An example in a code block is an
- * example. GENUINELY AMBIGUOUS TEXT BLOCKS, where it touches a rule. (The
- * previous version blocked on both, and a document that merely QUOTES a
- * convention heading in a fenced example could not be merged at all.)
- *
- * The scanner keeps a veto on "visible" because other tools of this
- * repository cut sections with it: a line it would not read as prose, and
- * this pass would, is a line nobody can vouch for.
- *
- * NEVER CERTAIN, whatever the readings say: an Obsidian `%%` comment and a
- * `$$` block (another renderer shows them), indented code (it may be the
- * continuation of a paragraph), anything the superset HTML rule catches
- * beyond CommonMark's exact spellings, and ANY construct still open at the
- * end of the file — a fence nobody closed hides the rest of the document for
- * a renderer, and is far more often a typing mistake than an intention. An
- * opening `---` that never closes makes EVERY line ambiguous.
- *
- * @param {string} content the document (a leading BOM is ignored)
- * @returns {Array<{line: number, start: number, end: number, status: 'visible'|'hidden'|'ambiguous'}>}
- *   one entry per line; offsets are into the text WITHOUT its BOM. No text is
- *   returned.
- */
-export function scanStructuralVisibility(content) {
-  return visibilityOf(withoutBom(typeof content === 'string' ? content : ''))
-    .map(({ line, start, end, status }) => ({ line, start, end, status }));
-}
-
-function visibilityOf(text) {
-  const lines = splitLines(text);
-  const shared = new Map();
-  for (const l of classifyLines(text)) shared.set(l.lineNo, l.kind);
-
-  let first = 0;
-  if (/^---[ \t]*$/.test(lines[0].text)) {
-    const close = lines.findIndex((l, i) => i >= 1 && /^---[ \t]*$/.test(l.text));
-    if (close === -1) {
-      for (const l of lines) l.status = 'ambiguous';
-      return lines;
-    }
-    for (let i = 0; i <= close; i += 1) lines[i].status = shared.get(lines[i].line) === 'frontmatter' ? 'hidden' : 'ambiguous';
-    first = close + 1;
-  }
-
-  const start = closed(false);
-  let states = new Map([[stateKey(start), start]]);
-  // The last line after which every reading was in no block: what is hidden
-  // after it, by a construct that never closes, is not hidden for certain.
-  let settled = first - 1;
-  for (let i = first; i < lines.length; i += 1) {
-    const l = lines[i];
-    if (states.size > MAX_READINGS) {
-      l.status = 'ambiguous';
-      continue;
-    }
-    const previousBlank = i === first || isBlank(lines[i - 1].text);
-    const next = new Map();
-    let hiddenBy = 0;
-    let certain = true;
-    let total = 0;
-    for (const state of states.values()) {
-      for (const reading of readings(state, l.text, previousBlank)) {
-        total += 1;
-        if (reading.hidden) hiddenBy += 1;
-        if (!reading.certain) certain = false;
-        next.set(stateKey(reading.next), reading.next);
-      }
-    }
-    if (hiddenBy === 0) l.status = shared.get(l.line) === 'prose' ? 'visible' : 'ambiguous';
-    else l.status = hiddenBy === total && certain ? 'hidden' : 'ambiguous';
-    states = next;
-    if ([...states.values()].every(endsWithTheFile)) settled = i;
-  }
-  for (let i = settled + 1; i < lines.length; i += 1) {
-    if (lines[i].status === 'hidden') lines[i].status = 'ambiguous';
-  }
-  return lines;
+  return { refusedAt: open };
 }
 
 /** The ATX heading a single line is, by the shared scanner's own rules, or null. */
@@ -750,19 +478,106 @@ function atxOf(lineText) {
   return heading && heading.style === 'atx' ? heading : null;
 }
 
-/** A setext underline, as the shared scanner has it. */
-const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
-
-/** May this line be a heading that ends a level-2 section? `previous` is the line above it. */
-function mayEndSection(l, previous) {
-  const atx = atxOf(l.text);
-  if (atx && atx.level <= 2) return true;
-  return SETEXT_UNDERLINE.test(l.text) && previous !== undefined && !isBlank(previous.text);
+/** Would this line, its indentation set aside, be read as a languages section's value line? */
+function mayBeLanguagesValue(lineText) {
+  return readVaultLanguages(`## ${LANGUAGES_HEADING}\n${lineText.trim()}`).problem !== 'missing-value';
 }
 
-/** Is this line, alone under a languages heading, read as that section's value line? */
-function mayBeLanguagesValue(lineText) {
-  return readVaultLanguages(`## ${LANGUAGES_HEADING}\n${lineText}`).problem !== 'missing-value';
+/**
+ * THE STRICT PROFILE: mark every line `visible` or `hidden`, or say why this
+ * document is not one this code reads.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A PROFILE AND NOT A PARSER
+ * ---------------------------------------------------------------------------
+ * Three versions of this pass modelled how the constructs that hide text
+ * interact — a fence in a list item, an HTML block, an Obsidian comment,
+ * indented code — and each lost, in review, to one more interaction (the
+ * last: a `%%` inside indented code that opened a comment here and not in the
+ * renderer, and swallowed the `<pre>` that hid a heading). A reader that must
+ * agree with two renderers line for line will keep losing that argument.
+ *
+ * So this pass understands the code fence in two bounded forms, and refuses
+ * every document that holds a sign of anything else:
+ *
+ *   UNDERSTOOD  a code fence whose opening AND closing markers are at column
+ *               0, and the aligned indented fence (`alignedFenceEnd`). Their
+ *               lines are hidden, for certain — and so are the lines of a
+ *               closed frontmatter.
+ *   REFUSED     see `PROFILE_FEATURES`. Outside a column-0 fence, any line
+ *               that could start an HTML block, an Obsidian comment, a math
+ *               block or a fence this code would not see, and any indented
+ *               line that could be a rule.
+ *
+ * A refused document is not read at all (see `classifyConventionsDocument`).
+ * That is over-strict on purpose: it costs a question to a human, and the
+ * other error reads a rule nobody sees.
+ *
+ * @param {Array<{line: number, text: string, status?: string}>} lines marked in place
+ * @param {number} bodyFrom index of the first line after a closed frontmatter
+ * @returns {{feature: string, line: number}|null} the FIRST disqualifying feature, or null
+ */
+function profileOf(lines, bodyFrom) {
+  const refuse = (feature, l) => ({ feature, line: l.line });
+  for (const l of lines) if (EXOTIC_TERMINATOR.test(l.text)) return refuse('line-terminator', l);
+  if (/^---[ \t]+$/.test(lines[0].text)) return refuse('frontmatter-malformed', lines[0]);
+  for (let i = 0; i < bodyFrom; i += 1) lines[i].status = 'hidden';
+
+  let fence = null;
+  for (let i = bodyFrom; i < lines.length; i += 1) {
+    const l = lines[i];
+    const marker = FENCE_AT_COLUMN_0.exec(l.text);
+    if (fence !== null) {
+      l.status = 'hidden';
+      if (marker && marker[1][0] === fence.ch && marker[1].length >= fence.len && isBlank(marker[2])) fence = null;
+      // CommonMark closes a fence on a marker indented by up to three spaces;
+      // this code does not. Past such a line the two would disagree.
+      else {
+        const bare = BARE_FENCE_RUN.exec(l.text);
+        if (bare && /^ {1,3}$/.test(bare[1]) && bare[2][0] === fence.ch && bare[2].length >= fence.len) return refuse('fence-indented', l);
+      }
+      continue;
+    }
+    if (marker) {
+      if (marker[1][0] === '`' && marker[2].includes('`')) return refuse('fence-malformed', l);
+      fence = { ch: marker[1][0], len: marker[1].length, opener: l };
+      l.status = 'hidden';
+      continue;
+    }
+    if (ALIGNED_FENCE.test(l.text)) {
+      const end = alignedFenceEnd(lines, i);
+      if (end.closer === undefined) return refuse('fence-indented', lines[end.refusedAt]);
+      for (let k = i; k <= end.closer; k += 1) lines[k].status = 'hidden';
+      i = end.closer;
+      continue;
+    }
+    if (FENCE_ELSEWHERE.test(l.text)) return refuse('fence-indented', l);
+    if (/^ {0,3}</.test(l.text)) return refuse('html', l);
+    if (l.text.includes('%%')) return refuse('obsidian-comment', l);
+    if (l.text.includes('$$')) return refuse('math-block', l);
+    if (INDENTED_CODE.test(l.text) && (l.text.trimStart().startsWith('#') || mayBeLanguagesValue(l.text))) return refuse('indented-rule-line', l);
+    l.status = 'visible';
+  }
+  return fence === null ? null : refuse('fence-unclosed', fence.opener);
+}
+
+/**
+ * For every line, is it where a reader sees it?
+ *
+ *   visible    the document is in profile, and the line is outside every
+ *              column-0 fence and the frontmatter
+ *   hidden     the document is in profile, and the line is inside one
+ *   ambiguous  the document is OUT OF PROFILE: nothing is said of any line
+ *
+ * @param {string} content the document (a leading BOM is ignored)
+ * @returns {Array<{line: number, start: number, end: number, status: 'visible'|'hidden'|'ambiguous'}>}
+ *   one entry per line; offsets are into the text WITHOUT its BOM. No text is
+ *   returned.
+ */
+export function scanStructuralVisibility(content) {
+  const lines = splitLines(withoutBom(typeof content === 'string' ? content : ''));
+  const refused = profileOf(lines, readHeader(lines.map((l) => l.text)).bodyFrom);
+  return lines.map(({ line, start, end, status }) => ({ line, start, end, status: refused ? 'ambiguous' : status }));
 }
 
 /** A top-level list item: `- ` or `* ` at column 0. */
@@ -782,37 +597,35 @@ const TOP_LEVEL_ITEM = /^[-*][ \t]/;
  *
  * WHAT `kind` MEANS, AND WHY THE ORDER OF THE TESTS IS THE RULE:
  *
- *   managed           it starts with our header, and the header holds
- *   invalid-header    it starts with a header that CLAIMS to be ours and does
- *                     not hold (see `readHeader`). Tested BEFORE the headings:
- *                     a failed claim never becomes a legacy-candidate
- *   legacy-candidate  no claim, and at least one convention heading that is
- *                     certainly a heading
- *   scaffold          no convention at all, and the text IS one of the
- *                     router's shipped templates. An EDITED scaffold is
+ *   managed           it starts with our header, the header holds, and the
+ *                     document is in profile
+ *   invalid-header    it starts with a frontmatter that does not hold as our
+ *                     header, AND either mentions our type or sits above a
+ *                     convention heading; or the header holds and the body is
+ *                     out of profile
+ *   legacy-candidate  NO FRONTMATTER AT ALL, in profile, and at least one
+ *                     convention heading
+ *   scaffold          no convention at all, in profile, and the text IS one of
+ *                     the router's shipped templates. An EDITED scaffold is
  *                     `foreign`: once somebody has written in it, it is theirs
- *   foreign           everything else, the empty document included — a file
- *                     with nothing of ours in it is not ours to claim
+ *   foreign           everything else, the empty document included
  *
- * ONE VISIBILITY PASS FEEDS EVERYTHING (`scanStructuralVisibility`):
+ * IN PROFILE (`profileOf`), a line is visible or it is inside a column-0
+ * fence or the frontmatter. A catalogue heading on a visible line is an
+ * occurrence, and its section runs to the next visible heading of its level
+ * or higher; a hidden line has no effect at all — it is not an occurrence,
+ * supplies nothing, ends nothing.
  *
- *   - a catalogue heading on a VISIBLE line is an occurrence, and its section
- *     runs to the next VISIBLE heading of its level or higher;
- *   - a catalogue heading on an AMBIGUOUS line is an occurrence too —
- *     REPORTED, `uncertain`, enabling nothing, making no candidate, and
- *     blocking the merge;
- *   - an ambiguous line inside a section that may be the heading ending it
- *     (or, in the languages section, its value) makes THAT section uncertain;
- *   - a line that is CERTAINLY hidden — a catalogue heading quoted in a
- *     fenced example included — has no effect at all: it is not an
- *     occurrence, supplies nothing, ends nothing and casts no doubt.
- *
- * The same holds for the typed Members section and its items.
+ * OUT OF PROFILE, NOTHING IS READ: no id is enabled, no language and no
+ * Members are supplied, and the file is neither `managed` nor a candidate.
+ * Every line that holds a catalogue heading or a Members heading — wherever
+ * it sits, behind whatever prefix — is REPORTED as an uncertain occurrence
+ * (doubt `out-of-profile`), which blocks a merge until a human has looked.
+ * `profile` says which feature refused the document, and on which line.
  *
  * NOTHING HERE CARRIES THE DOCUMENT'S PROSE. An occurrence's `heading` is the
  * CATALOGUE's heading it matched; everything else is ids, line numbers,
- * offsets, counts, digests and codes of closed lists. An unknown section is a
- * level, a line and the digest of its heading — the heading is its author's.
+ * offsets, counts, digests and codes of closed lists.
  */
 export function classifyConventionsDocument(content, catalogue, options = {}) {
   const text = withoutBom(typeof content === 'string' ? content : '');
@@ -820,25 +633,10 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   const snippets = options?.snippets && typeof options.snippets === 'object' ? options.snippets : {};
   const scaffolds = Array.isArray(options?.scaffolds) ? options.scaffolds : [];
 
-  const header = readHeader(text);
-  const lines = visibilityOf(text);
-  // The document as a reader certainly sees it: every line that is not
-  // visible is blanked, in place, so that offsets and line numbers are those
-  // of `text`. The shared scanner then finds the headings among what is left.
-  const masked = lines
-    .map((l) => (l.status === 'visible' ? text.slice(l.start, l.end) : text.slice(l.start, l.end).replace(/[^\r\n]/g, ' ')))
-    .join('');
-  const visibleHeadings = scanHeadings(masked);
-  // CERTAINLY HIDDEN LINES ARE NOT LOOKED AT AGAIN: they have no effect. Only
-  // the lines nobody can vouch for are asked what they might be.
-  const doubtful = lines.filter((l) => l.status === 'ambiguous');
-  /** Where the level-2 section starting at `start` ends: the next visible heading that can end it. */
-  const sectionEnd = (start) => visibleHeadings.find((h) => h.start > start && h.level <= 2)?.start ?? text.length;
-  /** The ambiguous lines strictly inside a section. */
-  const ambiguousInside = (start, end) => lines.filter((l) => l.status === 'ambiguous' && l.start > start && l.start < end);
-  const isConventionShape = (h) => h !== null && h.style === 'atx' && h.indent === 0 && h.level === 2;
+  const lines = splitLines(text);
+  const read = readHeader(lines.map((l) => l.text));
+  const refused = profileOf(lines, read.bodyFrom);
 
-  // --- occurrences of catalogue headings, in document order -----------------
   // Two catalogue entries with one heading would report the same lines twice,
   // under two ids. The first — the offered one, the loader lists those first —
   // is the one a heading denotes.
@@ -847,19 +645,46 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     const identity = identityOf(entry.heading);
     if (!byIdentity.has(identity)) byIdentity.set(identity, entry);
   }
+  const isConventionShape = (h) => h.style === 'atx' && h.indent === 0 && h.level === 2;
 
   const found = [];
-  for (const h of visibleHeadings) {
-    const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
-    if (entry) found.push({ entry, line: h.line, start: h.start, end: sectionEnd(h.start), status: 'visible' });
+  const memberSections = [];
+  const memberDoubts = [];
+  const unknownSections = [];
+  let masked = '';
+  if (refused) {
+    // Not read — searched, with the widest net: every piece of every line,
+    // cut at anything that may be a line break, behind any container prefix,
+    // at any heading level.
+    for (const l of lines) {
+      for (const piece of l.text.split(new RegExp(EXOTIC_TERMINATOR, 'g'))) {
+        const h = atxOf(piece.replace(/^[\s>*+\-\d.)]*/, ''));
+        if (h === null) continue;
+        const identity = normaliseHeadingText(h.text);
+        if (byIdentity.has(identity)) found.push({ entry: byIdentity.get(identity), line: l.line, start: l.start, end: l.end, certain: false });
+        else if (identity === MEMBERS_HEADING) memberDoubts.push({ line: l.line, code: 'out-of-profile' });
+      }
+    }
+  } else {
+    // The document as a reader sees it: every hidden line is blanked, in
+    // place, so that offsets and line numbers are those of `text`. The shared
+    // scanner then finds the headings among what is left.
+    masked = lines.map((l) => (l.status === 'visible' ? text.slice(l.start, l.end) : text.slice(l.start, l.end).replace(/[^\r\n]/g, ' '))).join('');
+    const headings = scanHeadings(masked);
+    const sectionEnd = (start) => headings.find((h) => h.start > start && h.level <= 2)?.start ?? text.length;
+    for (const h of headings) {
+      const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
+      if (entry) found.push({ entry, line: h.line, start: h.start, end: sectionEnd(h.start), certain: true });
+      else if (h.level !== 2) continue;
+      else if (isConventionShape(h) && normaliseHeadingText(h.text) === MEMBERS_HEADING) memberSections.push({ line: h.line, start: h.start, end: sectionEnd(h.start) });
+      // A line and a level. NOT a digest of the heading: a heading is often a
+      // first name, and the sha256 of a first name is a first name to anybody
+      // holding a list of them.
+      else unknownSections.push({ line: h.line, level: h.level });
+    }
   }
-  for (const l of doubtful) {
-    const h = atxOf(l.text);
-    const entry = isConventionShape(h) ? byIdentity.get(normaliseHeadingText(h.text)) : undefined;
-    if (entry) found.push({ entry, line: l.line, start: l.start, end: l.end, status: l.status });
-  }
-  found.sort((a, b) => a.start - b.start);
 
+  // --- occurrences of catalogue headings, in document order -----------------
   const totals = new Map();
   for (const f of found) totals.set(f.entry.id, (totals.get(f.entry.id) ?? 0) + 1);
   const ordinal = new Map();
@@ -872,17 +697,9 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     const nth = (ordinal.get(entry.id) ?? 0) + 1;
     ordinal.set(entry.id, nth);
 
-    const doubts = [];
     let bodyMatchesLibrary = null;
     let sectionSha256 = null;
-    if (f.status !== 'visible') {
-      doubts.push({ line: f.line, code: 'heading-ambiguous' });
-    } else {
-      const isLanguages = !retired && entry.id === LANGUAGES_CONVENTION_ID;
-      for (const l of ambiguousInside(f.start, f.end)) {
-        if (mayEndSection(l, lines[l.line - 2])) doubts.push({ line: l.line, code: 'boundary-ambiguous' });
-        else if (isLanguages && mayBeLanguagesValue(l.text)) doubts.push({ line: l.line, code: 'value-ambiguous' });
-      }
+    if (f.certain) {
       const mine = text.slice(f.start, f.end);
       // The section is identified by its digest. Its text stays in the vault.
       sectionSha256 = sha256(mine);
@@ -908,8 +725,8 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
       of: totals.get(entry.id),
       bodyMatchesLibrary,
       sectionSha256,
-      doubts,
-      uncertain: doubts.length > 0,
+      doubts: f.certain ? [] : [{ line: f.line, code: 'out-of-profile' }],
+      uncertain: !f.certain,
     };
   });
 
@@ -931,60 +748,31 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
       languages.push({ source: 'bilingual', line: o.line, value: [...BILINGUAL_EQUIVALENT], problem: null });
     } else if (!o.retired && o.id === LANGUAGES_CONVENTION_ID) {
       // THAT section only, and only what is VISIBLE in it: the reader is
-      // handed the masked text, so a value line inside any hidden block is
-      // not there for it to find. (Read on the whole document, two languages
-      // sections answer `duplicate-section` and neither value is seen —
-      // while a merge needs each of them.)
+      // handed the masked text, so a value line inside a fence is not there
+      // for it to find. (Read on the whole document, two languages sections
+      // answer `duplicate-section` and neither value is seen — while a merge
+      // needs each of them.)
       const section = masked.slice(o.start, o.end);
-      const read = readVaultLanguages(section);
-      let problem = read.problem;
-      if (!read.installed) problem = 'missing-value';
+      const declared = readVaultLanguages(section);
+      let problem = declared.problem;
+      if (!declared.installed) problem = 'missing-value';
       else if (hasUnfilledPlaceholder(section)) problem = 'unfilled-placeholder';
       languages.push({
         source: 'languages',
         line: o.line,
         // The value as PARSED — ISO 639-1 codes from a closed list — or null.
         // What the file actually wrote there is not returned.
-        value: (problem ?? null) === null && Array.isArray(read.languages) ? [...read.languages] : null,
+        value: (problem ?? null) === null && Array.isArray(declared.languages) ? [...declared.languages] : null,
         problem: problem ?? null,
       });
     }
   }
 
-  // --- level-2 sections that are not conventions ----------------------------
-  const occurrenceStarts = new Set(found.filter((f) => f.status === 'visible').map((f) => f.start));
-  const isMembersHeading = (h) => isConventionShape(h) && normaliseHeadingText(h.text) === MEMBERS_HEADING;
-  const memberSections = [];
-  const memberDoubts = [];
-  const unknownSections = [];
-  for (const h of visibleHeadings) {
-    if (h.level !== 2 || occurrenceStarts.has(h.start)) continue;
-    if (isMembersHeading(h)) {
-      memberSections.push({ line: h.line, start: h.start, end: sectionEnd(h.start) });
-    } else {
-      // A line and a level. NOT a digest of the heading: a heading is often a
-      // first name, and the sha256 of a first name is a first name to anybody
-      // holding a list of them.
-      unknownSections.push({ line: h.line, level: h.level });
-    }
-  }
-  // A Members heading nobody can vouch for is not a section — and is not
-  // nothing either: a merge must not pick its members somewhere else while
-  // this one may be the real list.
-  for (const l of doubtful) {
-    if (isMembersHeading(atxOf(l.text))) memberDoubts.push({ line: l.line, code: 'heading-ambiguous' });
-  }
-  for (const s of memberSections) {
-    for (const l of ambiguousInside(s.start, s.end)) {
-      if (mayEndSection(l, lines[l.line - 2])) memberDoubts.push({ line: l.line, code: 'boundary-ambiguous' });
-      else if (TOP_LEVEL_ITEM.test(l.text)) memberDoubts.push({ line: l.line, code: 'item-ambiguous' });
-    }
-  }
-  memberDoubts.sort((a, b) => a.line - b.line);
+  // --- the typed Members section ---------------------------------------------
   let membersProblem = null;
   if (memberSections.length > 1) membersProblem = 'duplicate';
   else if (memberDoubts.length > 0) membersProblem = 'uncertain';
-  const membersPresent = memberSections.length === 1 && membersProblem === null;
+  const membersPresent = memberSections.length === 1;
   const members = {
     present: membersPresent,
     // Top-level items on VISIBLE lines of the section. A count: a member's
@@ -998,12 +786,18 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   };
 
   // --- the kind -------------------------------------------------------------
+  // A frontmatter is held to the header grammar when it holds, when it
+  // mentions our type, or when a convention heading sits under it: with a
+  // frontmatter there is no fourth case in which the file is a candidate.
+  const held = read.frontmatter && (read.claims || certain.length > 0);
+  const problems = held ? [...read.problems] : [];
+  if (held && refused) problems.push({ code: 'body-out-of-profile', line: refused.line });
   let kind;
-  if (header.present) {
-    kind = header.problems.length === 0 ? 'managed' : 'invalid-header';
-  } else if (certain.length > 0) {
+  if (held) {
+    kind = problems.length === 0 ? 'managed' : 'invalid-header';
+  } else if (!read.frontmatter && certain.length > 0) {
     kind = 'legacy-candidate';
-  } else if (occurrences.length === 0 && scaffolds.some((s) => typeof s?.text === 'string' && comparable(withoutBom(s.text)) === comparable(text))) {
+  } else if (!refused && occurrences.length === 0 && scaffolds.some((s) => typeof s?.text === 'string' && comparable(withoutBom(s.text)) === comparable(text))) {
     kind = 'scaffold';
   } else {
     kind = 'foreign';
@@ -1011,7 +805,8 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
 
   return {
     kind,
-    header,
+    header: { present: held, schema: held ? read.schema : null, problems },
+    profile: { inProfile: refused === null, feature: refused?.feature ?? null, line: refused?.line ?? null },
     occurrences,
     enabledIds,
     languages,
@@ -1093,9 +888,11 @@ const foldPath = (p) => p.replace(/\\/g, '/').normalize('NFC').toLowerCase();
  *
  * So the two lists are reconciled TOGETHER, by folded path:
  *
- *   agreement     every observation of the entry gives the same state, and
- *                 the source observations (those that carry a content) the
- *                 same content and digest: they are one observation
+ *   agreement     every observation of the entry gives the same state; every
+ *                 one that carries a content, the same content; every one
+ *                 that carries a digest of one domain, the same digest —
+ *                 whichever list it came on. A host observation that says
+ *                 only "present" is compatible with a source that was read.
  *   anything else NOBODY is believed: the entry is UNKNOWN. Not the worse
  *                 answer, not the first, not the list that looked harder — a
  *                 caller that reports a file both present and absent has not
@@ -1117,10 +914,17 @@ function reconcileObservations(observations, hostObservations) {
     const key = `${channel === 'host' && o.kind === 'directory' ? 'directory' : 'file'}\t${foldPath(o.path)}`;
     let entry = entries.get(key);
     if (!entry) {
-      entry = { states: new Set(), fingerprints: new Set(), unreadable: false, source: null };
+      entry = {
+        states: new Set(), fingerprints: new Set(), contents: new Set(), digests: { bytes: new Set(), text: new Set() }, unreadable: false, source: null,
+      };
       entries.set(key, entry);
     }
     entry.states.add(OBSERVATION_STATES.has(o.state) ? o.state : OBSERVATION.UNKNOWN);
+    // What each observation says the file HOLDS, from either list: two
+    // contents, or two digests of one domain, are two files.
+    if (typeof o.content === 'string') entry.contents.add(o.content);
+    const digest = cleanDigest(o.digest);
+    if (digest) entry.digests[digest.domain].add(digest.value);
     if (channel !== 'source') return;
     try {
       entry.fingerprints.add(JSON.stringify(canonicalJson({
@@ -1138,7 +942,8 @@ function reconcileObservations(observations, hostObservations) {
 
   const out = new Map();
   for (const [key, entry] of entries) {
-    const conflict = entry.unreadable || entry.states.size > 1 || entry.fingerprints.size > 1;
+    const conflict = entry.unreadable || entry.states.size > 1 || entry.fingerprints.size > 1
+      || entry.contents.size > 1 || entry.digests.bytes.size > 1 || entry.digests.text.size > 1;
     out.set(key, {
       conflict,
       state: conflict ? OBSERVATION.UNKNOWN : [...entry.states][0],
@@ -1338,6 +1143,7 @@ export const MERGE_BLOCKERS = Object.freeze([
   'members-duplicate',
   'members-conflict',
   'members-uncertain',
+  'missing-library-snippet',
 ]);
 
 /**
@@ -1499,16 +1305,18 @@ const copyDigest = (digest) => (digest ? { ...digest } : null);
  *   MEMBERS COME FROM ONE PLACE. The first source, in precedence order, that
  *   holds exactly one Members section nobody doubts. Two sources each holding
  *   one is a conflict and blocks: two lists of people are not merged by a
- *   script. A Members section that may be hidden, or that holds a line that
- *   may be a hidden member, blocks too (`members-uncertain`) — it is not
- *   skipped in favour of another file's list.
+ *   script. A Members heading in a document out of profile blocks too
+ *   (`members-uncertain`) — it is not skipped in favour of another file's
+ *   list.
  *
- *   DOUBT BLOCKS. An uncertain occurrence in ANY present source — a foreign
- *   one included, since only uncertain occurrences are what made it foreign —
- *   leaves the plan not feasible until a human says which reading is right.
+ *   DOUBT BLOCKS. A convention or Members heading in ANY present source that
+ *   is out of profile (`uncertain-occurrence`) leaves the plan not feasible
+ *   until a human has looked at that file.
  *
  *   A SOURCE IS NAMED BY ITS DIGEST. One that would be merged and carries no
- *   valid digest cannot be identified later: `missing-digest`.
+ *   valid digest cannot be identified later: `missing-digest`. And so is what
+ *   would be WRITTEN: an enabled convention with no library text handed in
+ *   blocks (`missing-library-snippet`).
  *
  * `report` is for a human and quotes no vault text: paths, ids, line numbers
  * and counts only. `planDigest` identifies the plan (`computePlanDigest`).
@@ -1552,10 +1360,14 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
 
   // --- doubt, in any present source ----------------------------------------
   for (const s of present) {
-    const uncertain = s.classification.occurrences.filter((o) => o.uncertain);
-    if (uncertain.length === 0) continue;
+    const doubted = [
+      ...s.classification.occurrences.filter((o) => o.uncertain).map((o) => o.line),
+      ...listOf(s.classification.typedConfig.members.doubts).map((d) => d.line),
+    ].sort((a, b) => a - b);
+    if (doubted.length === 0) continue;
     blockers.add('uncertain-occurrence');
-    report.push(`${s.path}: ${uncertain.length} convention section(s) cannot be vouched for (line ${uncertain.map((o) => o.line).join(', ')}) — the heading, or a line that may end the section or give its value, sits in or near a code block, an HTML block, a comment or an unclosed frontmatter.`);
+    const profile = s.classification.profile;
+    report.push(`${s.path} is not a document this reader vouches for (${profile?.feature ?? 'out of profile'}, line ${profile?.line ?? '?'}), and it holds ${doubted.length} convention or Members heading(s) (line ${doubted.join(', ')}): nothing in it is read until a human has looked.`);
   }
 
   // --- the union ------------------------------------------------------------
@@ -1602,7 +1414,9 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
   const membersOf = (s) => s.classification.typedConfig.members;
   const withMembers = merging.filter((s) => membersOf(s).present);
   const duplicated = merging.filter((s) => membersOf(s).problem === 'duplicate');
-  const doubted = merging.filter((s) => membersOf(s).problem === 'uncertain');
+  // In ANY present source: a document out of profile is never one of the
+  // merged ones, and its Members heading may still be the real list.
+  const doubted = present.filter((s) => membersOf(s).problem === 'uncertain');
   const members = {
     from: withMembers[0]?.path ?? null,
     count: withMembers.length > 0 ? membersOf(withMembers[0]).count : null,
@@ -1611,7 +1425,7 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
   if (doubted.length > 0) {
     blockers.add('members-uncertain');
     members.problem = 'uncertain';
-    report.push(`${doubted.map((s) => `${s.path} (line ${listOf(membersOf(s).doubts).map((d) => d.line).join(', ')})`).join('; ')}: a Members section, or a line of one, may be hidden — it is neither read nor skipped.`);
+    report.push(`${doubted.map((s) => `${s.path} (line ${listOf(membersOf(s).doubts).map((d) => d.line).join(', ')})`).join('; ')}: a Members heading in a document that is not read — it is neither used nor skipped.`);
   }
   if (duplicated.length > 0) {
     blockers.add('members-duplicate');
@@ -1648,6 +1462,13 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
     id,
     sha256: typeof snippetDigests[id] === 'string' && SHA256_HEX.test(snippetDigests[id]) ? snippetDigests[id] : null,
   }));
+  // An enabled convention whose library text was not handed in: the plan
+  // could not say WHICH text a writer would put in the file.
+  const unidentified = librarySnippets.filter((s) => s.sha256 === null).map((s) => s.id);
+  if (unidentified.length > 0) {
+    blockers.add('missing-library-snippet');
+    report.push(`${unidentified.length}/${librarySnippets.length} enabled convention(s) came with no library text (${unidentified.join(', ')}): the plan cannot identify what a merge would write.`);
+  }
 
   report.unshift(merging.length === 0
     ? 'No conventions source to merge.'

@@ -302,6 +302,103 @@ test('G — disk: a root that vanishes during the walk confirms NOTHING: every a
   });
 });
 
+test('E — disk: an absence the final directory listing contradicts confirms NOTHING: every absence of the run becomes root-unstable', async () => {
+  const realLstat = fsp.lstat;
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  /** Run `fn` with `lstat` answering ENOENT for the entries `lie(target)` names — a file that appears after it was probed. */
+  const withBlindLstat = async (lie, fn) => {
+    let lied = 0;
+    fsp.lstat = async (target, ...rest) => {
+      if (lie(String(target))) { lied += 1; throw Object.assign(new Error('gone'), { code: 'ENOENT' }); }
+      return realLstat(target, ...rest);
+    };
+    try {
+      return [await fn(), lied];
+    } finally {
+      fsp.lstat = realLstat;
+    }
+  };
+  const unstable = [OBSERVATION.INACCESSIBLE, { code: 'root-unstable' }];
+
+  await withTempVault(async (root) => {
+    // 1. THE REVIEW INPUT: `CLAUDE.md` is there, its lstat says ENOENT, and
+    //    the root can still be listed — with the file in the listing.
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), text);
+    const [seen, lied] = await withBlindLstat((t) => path.dirname(t) === fs.realpathSync(root) && path.basename(t) === 'CLAUDE.md',
+      () => observeFromDisk(root, { paths: SOURCE_PRECEDENCE }));
+    assert.ok(lied > 0, 'the hook answered for the file (else this proves nothing)');
+    assert.deepEqual(seen.map((o) => [o.state, o.error]), Array(4).fill(unstable), '0/4 absences are believed');
+    const description = describeVaultConventions({ observations: seen, catalogue });
+    assert.deepEqual([description.complete, description.status], [false, 'incomplete']);
+    // Positive control: without the hook the same vault is read, and the
+    // three other absences hold.
+    assert.deepEqual((await observeFromDisk(root, { paths: SOURCE_PRECEDENCE })).map((o) => o.state), ['absent', 'present', 'absent', 'absent']);
+  });
+
+  await withTempVault(async (root) => {
+    // 2. The same in a PARENT directory of a source path: `wiki-meta` is
+    //    there, `wiki-meta/conventions.md` is listed in it, its lstat lies.
+    fs.mkdirSync(path.join(root, 'wiki-meta'));
+    fs.writeFileSync(path.join(root, 'wiki-meta', 'conventions.md'), text);
+    const [seen, lied] = await withBlindLstat((t) => path.basename(t) === 'conventions.md', () => observeFromDisk(root, { paths: SOURCE_PRECEDENCE }));
+    assert.ok(lied > 0);
+    assert.deepEqual(seen.map((o) => [o.state, o.error]), Array(4).fill(unstable));
+  });
+
+  await withTempVault(async (root) => {
+    // 3. The listing is compared CASE-FOLDED: `claude.md` listed, `CLAUDE.md`
+    //    observed absent. On the volumes these vaults sit on they are one entry.
+    fs.writeFileSync(path.join(root, 'claude.md'), text);
+    const [seen] = await withBlindLstat((t) => path.basename(t).toLowerCase() === 'claude.md' && path.dirname(t) === fs.realpathSync(root),
+      () => observeFromDisk(root, { paths: SOURCE_PRECEDENCE }));
+    assert.deepEqual(seen.map((o) => [o.state, o.error]), Array(4).fill(unstable));
+  });
+
+  await withTempVault(async (root) => {
+    // 4. Positive controls — a listing that contradicts nothing leaves the
+    //    absences alone: other names, a missing parent directory, and a
+    //    DIRECTORY probe that a regular file of that name does not contradict.
+    fs.writeFileSync(path.join(root, 'README.md'), 'x');
+    fs.writeFileSync(path.join(root, 'CLAUDE.md.bak'), 'x');
+    fs.writeFileSync(path.join(root, '.clinerules'), 'x');
+    const seen = await observeFromDisk(root, { paths: [...SOURCE_PRECEDENCE, { path: '.clinerules', kind: 'directory' }] });
+    assert.deepEqual(seen.slice(0, 4).map((o) => o.state), ['absent', 'absent', 'absent', 'absent']);
+    assert.deepEqual([seen[4].kind, seen[4].state], ['directory', OBSERVATION.ABSENT]);
+  });
+});
+
+test('F — disk: a regular file with a second name (a hard link) is INACCESSIBLE — never read, never ABSENT', async (t) => {
+  const text = `## ${headingOf('source-type')}\n\nBody.\n`;
+  await withTempVault(async (root) => {
+    const outside = path.join(root, 'elsewhere.md');
+    const vault = path.join(root, 'vault');
+    fs.mkdirSync(vault);
+    fs.writeFileSync(outside, text);
+    try {
+      fs.linkSync(outside, path.join(vault, 'CLAUDE.md'));
+    } catch (err) {
+      t.skip(`this machine refuses a hard link in its temporary directory (${err.code}): the hard-link refusal was NOT exercised`);
+      return;
+    }
+    if (fs.lstatSync(path.join(vault, 'CLAUDE.md')).nlink < 2) {
+      t.skip('this filesystem reports no link count: the hard-link refusal was NOT exercised');
+      return;
+    }
+    const seen = await observeFromDisk(vault, { paths: SOURCE_PRECEDENCE });
+    assert.deepEqual(seen[1], { path: 'CLAUDE.md', state: OBSERVATION.INACCESSIBLE, error: { code: 'hard-link' } });
+    assert.equal('content' in seen[1] || 'digest' in seen[1], false, 'nothing of the file is carried');
+    assert.deepEqual(seen.filter((o, i) => i !== 1).map((o) => o.state), ['absent', 'absent', 'absent']);
+    const description = describeVaultConventions({ observations: seen, catalogue });
+    assert.deepEqual([description.complete, description.status, description.candidates], [false, 'incomplete', []]);
+    assert.ok(DISK_ERROR_CODES.includes('hard-link'));
+
+    // Positive control: the second name removed, the SAME file is read.
+    fs.rmSync(outside);
+    const alone = await observeFromDisk(vault, { paths: SOURCE_PRECEDENCE });
+    assert.deepEqual([alone[1].state, alone[1].content], [OBSERVATION.PRESENT, text]);
+  });
+});
+
 test('F5c — disk: an errno travels only when it is on the closed list', async () => {
   assert.ok(Object.isFrozen(DISK_ERRNOS));
   for (const known of ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EIO', 'ELOOP']) assert.ok(DISK_ERRNOS.includes(known), known);
@@ -460,7 +557,7 @@ test('F2 — disk: a file symlink, live or dangling, is INACCESSIBLE — never r
 test('F2 — disk: every error is a code of the closed list', async () => {
   assert.ok(Object.isFrozen(DISK_ERROR_CODES));
   assert.deepEqual([...DISK_ERROR_CODES].sort(), [
-    'invalid-path', 'io-error', 'not-regular-file', 'not-utf8', 'outside-root', 'root-unreadable', 'root-unstable', 'symlink',
+    'hard-link', 'invalid-path', 'io-error', 'not-regular-file', 'not-utf8', 'outside-root', 'root-unreadable', 'root-unstable', 'symlink',
   ]);
 });
 
@@ -489,7 +586,9 @@ test('rule 15d — REST: a 404 is ABSENT, a 500 is INACCESSIBLE, a content that 
   assert.deepEqual(by['wiki-meta/conventions.md'], {
     path: 'wiki-meta/conventions.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 },
   });
-  assert.equal(by['.windsurfrules'].state, OBSERVATION.ABSENT);
+  // A `statusCode` with no `status` is not the shape the router's client
+  // throws: absence is an allowlist of shape, and this is outside it.
+  assert.deepEqual(by['.windsurfrules'], { path: '.windsurfrules', state: OBSERVATION.INACCESSIBLE, error: { code: 'http-error', status: 404 } });
   assert.equal(by['.roorules'].state, OBSERVATION.ABSENT, 'the shape the router\'s own REST client throws');
 
   assert.deepEqual(by['CLAUDE.md'], { path: 'CLAUDE.md', state: OBSERVATION.INACCESSIBLE, error: { code: 'http-error', status: 500 } });
@@ -553,6 +652,30 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
     'a 404 contradicted by the cause': reject({ statusCode: 404, cause: { status: 503 } }),
     'a 404 whose carried status is the string "404"': reject({ status: 404, response: { status: '404' } }),
     'a 404 of kind timeout': reject({ status: 404, kind: 'timeout' }),
+    // --- the third review: absence is an ALLOWLIST OF SHAPE ------------------
+    'a 404 with ERR_NETWORK (review 3)': reject({ status: 404, code: 'ERR_NETWORK' }),
+    'a 404 with UND_ERR_ABORTED (review 3)': reject({ status: 404, code: 'UND_ERR_ABORTED' }),
+    'a 404 whose cause carries a response of 503 (review 3)': reject({ status: 404, cause: { response: { status: 503 } } }),
+    'a 404 with any code at all': reject({ status: 404, code: 'ERR_BAD_REQUEST' }),
+    'a 404 with an empty code': reject({ status: 404, code: '' }),
+    'a 404 with a null code': reject({ status: 404, code: null }),
+    'a 404 with a cause that agrees': reject({ status: 404, cause: { status: 404 } }),
+    'a 404 with an empty cause': reject({ status: 404, cause: {} }),
+    'a 404 with a cause of undefined': reject({ status: 404, cause: undefined }),
+    'a 404 with a response that agrees': reject({ status: 404, response: { status: 404, statusCode: 404 } }),
+    'a 404 with a response of undefined': reject({ status: 404, response: undefined }),
+    'a statusCode of 404 with no status': reject({ statusCode: 404 }),
+    'a 404 of kind unknown (the client\'s default kind)': reject({ status: 404, kind: 'unknown' }),
+    'a 404 of every other kind the client knows': reject({ status: 404, kind: 'unreachable' }),
+    'a 404 of kind unauthorized': reject({ status: 404, kind: 'unauthorized' }),
+    'a 404 of kind forbidden': reject({ status: 404, kind: 'forbidden' }),
+    'a 404 of kind conflict': reject({ status: 404, kind: 'conflict' }),
+    'a 404 of kind server_error': reject({ status: 404, kind: 'server_error' }),
+    'a 404 of a kind in another case': reject({ status: 404, kind: 'NOT_FOUND' }),
+    'a 404 of kind null': reject({ status: 404, kind: null }),
+    'a 404 inherited from a prototype': () => { throw Object.create({ status: 404 }); },
+    'a 404 as a boxed number': reject({ status: Object(404) }),
+    'a 404.5': reject({ status: 404.5 }),
   };
   // One call per case, on a known path: the adapter observes nothing else.
   for (const [name, getFile] of Object.entries(notAbsent)) {
@@ -580,22 +703,28 @@ test('F1 — REST: absence is a structured numeric 404 and nothing else — neve
   );
   assert.equal(loose[0].state, OBSERVATION.INACCESSIBLE);
 
-  // Positive control: the structured 404s ARE absences — the error's own
-  // status, alone, or with carried statuses that agree, or with a code that
-  // is not a transport's.
+  // Positive control: THE WHOLE ALLOWLIST. The error's own numeric 404, no
+  // `cause`, no `response`, no `code`, and the not-found kind or none.
   const absences = {
     'status': { status: 404 },
-    'statusCode': { statusCode: 404 },
+    'status and statusCode': { status: 404, statusCode: 404 },
+    'the client\'s kind': { status: 404, kind: 'not_found' },
     'both, and the client\'s kind': { status: 404, statusCode: 404, kind: 'not_found' },
-    'a carried response that agrees': { status: 404, response: { status: 404, statusCode: 404 } },
-    'a cause that agrees': { status: 404, cause: { status: 404 } },
-    'an application code that is not a transport\'s': { status: 404, code: 'ERR_BAD_REQUEST' },
-    'a cause with no code': { status: 404, cause: { message: 'x' } },
+    'fields that say nothing of the transport': { status: 404, kind: 'not_found', vaultName: 'v', urlPath: '/vault/x', hint: 'h' },
   };
   for (const [name, fields] of Object.entries(absences)) {
     const [o] = await observeOverRest({ getFile: async () => { throw Object.assign(new Error('500 internal'), fields); } }, { paths: ['CLAUDE.md'] });
     assert.deepEqual(o, { path: 'CLAUDE.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } }, name);
   }
+
+  // THE PRODUCTION SHAPE, NOT A COPY OF IT: the error the router's own REST
+  // client builds for a 404 is inside the allowlist. If that class gains a
+  // `code` or a `cause`, every absence becomes INACCESSIBLE — and this fails.
+  const { RestApiError } = await import('../src/rest-client.mjs');
+  const thrown = new RestApiError('[v] HTTP 404 Not Found on /vault/CLAUDE.md', { status: 404, kind: 'not_found', vaultName: 'v', urlPath: '/vault/CLAUDE.md' });
+  assert.deepEqual([thrown.status, thrown.kind, thrown.code, 'cause' in thrown, 'response' in thrown], [404, 'not_found', undefined, false, false]);
+  const [real] = await observeOverRest({ getFile: async () => { throw thrown; } }, { paths: ['CLAUDE.md'] });
+  assert.deepEqual(real, { path: 'CLAUDE.md', state: OBSERVATION.ABSENT, error: { code: 'not-found', status: 404 } });
 });
 
 test('F5 — REST: an error is a code of a closed list and a numeric status — nothing an upstream wrote', async () => {
@@ -737,16 +866,19 @@ test('F5 — privacy: a marker planted in every vault-controlled position reache
     `## ${marker}\n\n${marker}\n`,
     `### ${marker} below\n\n${marker}\n`,
   ].join('\n');
-  // 2. A LEGACY candidate with an uncertain section, a hidden value, a
-  //    customised body the library differs from.
+  // 2. A LEGACY candidate with a customised body the library differs from,
+  //    and an example quoted in a fence.
   const legacy = [
     `# ${marker}\n`,
-    `%%\n${H('wiki-query-first')}\n${marker}\n%%\n`,
+    `~~~${marker}\n${H('wiki-query-first')}\n${marker}\n~~~\n`,
     `${H('heading-hierarchy')}\n\n${marker}\n`,
     `${marker}\n===\n`,
   ].join('\n');
-  // 3. A FOREIGN file made of nothing but the marker.
-  const foreign = `# ${marker}\n\n${marker}\n\n## ${marker}\n\n- ${marker}\n\n<pre>\n${H('languages')}\n**Languages of this vault: ${marker}**\n</pre>\n`;
+  // 3. A FOREIGN file made of nothing but the marker, OUT OF PROFILE: an
+  //    Obsidian comment, an HTML block, and headings of ours inside them —
+  //    reported as uncertain, by a line and a code.
+  const foreign = `# ${marker}\n\n${marker}\n\n## ${marker}\n\n- ${marker}\n\n%%\n${H('wiki-query-first')}\n${marker}\n%%\n\n`
+    + `<pre>\n${H('languages')}\n**Languages of this vault: ${marker}**\n## Members\n- ${marker}\n</pre>\n`;
   // 4. A read that fails, with the marker in every field an upstream controls.
   const failure = Object.assign(new Error(`${marker} at https://${marker}.invalid/vault/${marker}`), {
     code: marker, status: marker, statusCode: marker, kind: marker, name: marker, hint: marker, vaultName: marker, urlPath: `/${marker}`,
@@ -771,6 +903,10 @@ test('F5 — privacy: a marker planted in every vault-controlled position reache
   assert.deepEqual(managedClass.languages.map((l) => l.problem), ['invalid-value']);
   assert.equal(first.plan.divergentBodies.length, 1);
   assert.ok(first.plan.blockers.includes('uncertain-occurrence') && first.plan.blockers.includes('incomplete-observation'));
+  const foreignClass = first.description.sources[2].classification;
+  assert.deepEqual(foreignClass.profile, { inProfile: false, feature: 'obsidian-comment', line: 9 });
+  assert.deepEqual(foreignClass.occurrences.map((o) => [o.id, o.uncertain]), [['wiki-query-first', true], ['languages', true]]);
+  assert.equal(foreignClass.typedConfig.members.doubts.length, 1);
 
   // 5. Headers that do NOT hold, each quoting the marker where a diagnostic
   //    used to quote the vault: a duplicated key (the review input), a line

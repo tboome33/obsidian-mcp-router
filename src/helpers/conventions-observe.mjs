@@ -54,7 +54,18 @@
  *      a run whose root moved keeps none of its absences (`root-unstable`).
  *   6. A 404 THAT IS NOT THE ERROR'S OWN. A status carried only on a nested
  *      `response`, or beside a transport failure (`ECONNRESET`), confirmed an
- *      absence. See `isConfirmedNotFound`.
+ *      absence.
+ *
+ * AND A THIRD, WHICH CHANGED THE METHOD — allow one shape, refuse the rest:
+ *   7. THE REST PREDICATE LISTED WHAT DISQUALIFIES A 404, and was one entry
+ *      short each time (`ERR_NETWORK`, `cause.response`). It now accepts the
+ *      one shape the router's client gives a 404 (`isConfirmedNotFound`).
+ *   8. A LISTING THAT CONTRADICTS AN ABSENCE. The root was re-verified by
+ *      listing it, and what the listing said was thrown away. An absent path
+ *      that a final listing names keeps no absence of the run
+ *      (`absencesHold`).
+ *   9. A HARD LINK is a regular file to every check: a source with a second
+ *      name is refused (`hard-link`), before anything is written through it.
  *
  * NOT WIRED ANYWHERE by this file: both adapters only read.
  */
@@ -70,7 +81,7 @@ export const REST_ERROR_CODES = Object.freeze(['not-found', 'http-error', 'netwo
 
 /** Every `error.code` the disk adapter can report. */
 export const DISK_ERROR_CODES = Object.freeze([
-  'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
+  'invalid-path', 'root-unreadable', 'root-unstable', 'symlink', 'hard-link', 'not-regular-file', 'outside-root', 'io-error', 'not-utf8',
 ]);
 
 /**
@@ -245,7 +256,7 @@ async function walkWithoutFollowing(realRoot, segments) {
  * WHAT THIS DOES NOT CLOSE, said so that nobody reads it as closed: the walk
  * and the read are separate system calls, so an entry swapped for a link
  * between the two is a race this adapter narrows (the opened handle must be
- * the regular file that was just seen) and does not remove; and a HARD link
+ * the regular file that was just seen) and does not remove; and a hard link
  * to a file outside the vault is a regular file like any other. Both matter
  * before anything WRITES; this adapter only reads.
  */
@@ -318,11 +329,22 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
       inaccessible({ code: 'not-regular-file' });
       continue;
     }
+    // A SECOND NAME FOR THE SAME FILE. A hard link is a regular file like any
+    // other to every check above — and a write through it lands in whatever
+    // else carries those bytes, inside the vault or not. Not ABSENT, not read.
+    if (walked.stat.nlink > 1) {
+      inaccessible({ code: 'hard-link' });
+      continue;
+    }
 
     let handle;
     try {
       handle = await fs.open(walked.absolute, 'r');
       const opened = await handle.stat();
+      if (opened.nlink > 1) {
+        inaccessible({ code: 'hard-link' });
+        continue;
+      }
       // The handle must be the regular file the walk saw. Where the platform
       // gives both entries an identity, a different one is a swap.
       const identified = walked.stat.ino !== 0 && opened.ino !== 0;
@@ -361,7 +383,8 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   // file does, and the vault reads as complete and empty. So the root is
   // looked at AGAIN, after the last negative answer — and when it is not the
   // directory this run started under, NONE of the run's absences is kept.
-  if (realRoot !== null && out.some((o) => o.state === OBSERVATION.ABSENT) && !(await rootStillThere(vaultRoot, realRoot, rootStat))) {
+  const absent = out.filter((o) => o.state === OBSERVATION.ABSENT);
+  if (realRoot !== null && absent.length > 0 && !(await absencesHold(vaultRoot, realRoot, rootStat, absent))) {
     return out.map((o) => (o.state === OBSERVATION.ABSENT
       ? { path: o.path, ...(o.kind && { kind: o.kind }), state: OBSERVATION.INACCESSIBLE, error: { code: 'root-unstable' } }
       : o));
@@ -369,39 +392,60 @@ export async function observeFromDisk(vaultRoot, { paths } = {}) {
   return out;
 }
 
+/** A name as two spellings of one directory entry compare — one case, always (see `foldPath` in the discovery module). */
+const foldName = (name) => name.normalize('NFC').toLowerCase();
+
 /**
- * Is the root, now, the directory the run started under? It resolves to the
- * same place, is a directory, can be listed, and — where the platform gives
- * directories an identity — is the same one.
+ * Do the run's absences still hold, looked at from the other side?
+ *
+ *   - the root is, now, the directory the run started under: it resolves to
+ *     the same place, is a directory, and — where the platform gives
+ *     directories an identity — is the same one;
+ *   - it can be LISTED, and so can each parent directory of an absent path
+ *     that exists;
+ *   - NO LISTING NAMES AN ABSENT PATH. An `lstat` that answered ENOENT and a
+ *     listing that names the entry are two answers, and two answers are no
+ *     observation (a file created meanwhile, a provider that is not
+ *     consistent). Names are compared case-folded. An absent DIRECTORY entry
+ *     is not contradicted by a regular file of its name: that is what made it
+ *     absent.
+ *
+ * Any failure to check is a failed check.
  */
-async function rootStillThere(vaultRoot, realRoot, before) {
+async function absencesHold(vaultRoot, realRoot, before, absent) {
   try {
     if ((await fs.realpath(vaultRoot)) !== realRoot) return false;
     const now = await fs.stat(realRoot);
     if (!now.isDirectory()) return false;
     if (before.ino !== 0 && now.ino !== 0 && (now.ino !== before.ino || now.dev !== before.dev)) return false;
-    await fs.readdir(realRoot);
+    const listings = new Map([[realRoot, await fs.readdir(realRoot, { withFileTypes: true })]]);
+    for (const o of absent) {
+      const segments = vaultPathSegments(o.path);
+      const parent = segments.length === 1 ? realRoot : path.join(realRoot, ...segments.slice(0, -1));
+      if (!listings.has(parent)) {
+        let entries = null;
+        try {
+          entries = await fs.readdir(parent, { withFileTypes: true });
+        } catch (err) {
+          // No such parent: nothing can be listed in it, and the absence stands.
+          if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err;
+        }
+        listings.set(parent, entries);
+      }
+      const name = foldName(segments.at(-1));
+      const listed = listings.get(parent)?.some((e) => foldName(e.name) === name && !(o.kind === 'directory' && e.isFile()));
+      if (listed) return false;
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-const given = (v) => v !== undefined && v !== null;
-
-/** The status an error states ITSELF. */
-function ownStatusFields(err) {
-  return [err?.status, err?.statusCode].filter(given);
-}
-
-/** The statuses it carries from elsewhere: on a `response`, on a `cause`. */
-function carriedStatusFields(err) {
-  return [err?.response?.status, err?.response?.statusCode, err?.cause?.status, err?.cause?.statusCode].filter(given);
-}
-
-/** Every field an HTTP status may sit in. */
+/** Every field an HTTP status may sit in — for REPORTING a failure, never for confirming an absence. */
 function statusFields(err) {
-  return [...ownStatusFields(err), ...carriedStatusFields(err)];
+  return [err?.status, err?.statusCode, err?.response?.status, err?.response?.statusCode, err?.cause?.status, err?.cause?.statusCode]
+    .filter((v) => v !== undefined && v !== null);
 }
 
 /** An HTTP status as a number that can be one: an integer from 100 to 599. */
@@ -412,39 +456,32 @@ function isHttpStatus(value) {
 /**
  * Did the store ANSWER that the path does not exist?
  *
- * THE STRICT PREDICATE, and the only one this adapter consults:
+ * AN ALLOWLIST OF ONE SHAPE — the shape the router's REST client gives a 404
+ * (`RestApiError` in `src/rest-client.mjs`: `status: 404`, `kind:
+ * 'not_found'`, and no `code`, `cause` or `response`). Two versions listed
+ * what must NOT be on the error (a disagreeing status, a transport code) and
+ * each list was one entry short of the next review. So:
  *
- *   - the error states the status ITSELF: `status` or `statusCode`, at the top
- *     level, is the NUMBER 404, and neither says anything else. A 404 that
- *     sits only on a carried `response` is somebody's response, not this
- *     error's verdict; the string "404" is not a status;
- *   - no carried status (`response`, `cause`) disagrees. A 404 beside a 500
- *     is a contradiction, and a contradiction is not a confirmation;
- *   - NO TRANSPORT FAILURE is named, on the error or on its `cause`: a
- *     connection that was reset did not deliver an answer, whatever status
- *     somebody attached to the error afterwards;
- *   - when the error names its own kind (the router's REST client does), the
- *     kind is `not_found`. That client builds a 404 of kind `cf_access` when
- *     an access proxy answers in the vault's place: a 404, and nothing the
- *     vault said about the file;
+ *   - `status` is the NUMBER 404;
+ *   - `statusCode` is not there, or is the number 404;
+ *   - there is NO `cause` and NO `response`: an error that carries another
+ *     one is relaying somebody's verdict, and nothing here follows the chain;
+ *   - there is NO `code`: that client sets none, and every transport failure
+ *     has one;
+ *   - `kind` is not there, or is `not_found` — the client builds a 404 of
+ *     kind `cf_access` when an access proxy answers in the vault's place;
  *   - the MESSAGE IS NEVER READ. It quotes the response body.
  *
- * Deliberately NOT the `isNotFound` of `src/tools/vault-conventions.mjs`,
- * which matches the digits in a message and is left as it is for its own
- * caller.
+ * Anything else is INACCESSIBLE. Deliberately NOT the `isNotFound` of
+ * `src/tools/vault-conventions.mjs`, which matches the digits in a message
+ * and is left as it is for its own caller.
  */
 function isConfirmedNotFound(err) {
   if (err === null || typeof err !== 'object') return false;
-  const own = ownStatusFields(err);
-  if (own.length === 0 || !own.every((v) => v === 404)) return false;
-  if (!carriedStatusFields(err).every((v) => v === 404)) return false;
-  if (namesTransportFailure(err.code) || namesTransportFailure(err.cause?.code)) return false;
-  return err.kind === undefined || err.kind === null || err.kind === 'not_found';
-}
-
-/** Is this an error code of the transport — an errno name, or one of the names in `NETWORK_CODES`? */
-function namesTransportFailure(code) {
-  return typeof code === 'string' && (/^E[A-Z]+$/.test(code) || NETWORK_CODES.has(code));
+  if (!Object.hasOwn(err, 'status') || err.status !== 404) return false;
+  if (err.statusCode !== undefined && err.statusCode !== 404) return false;
+  if ('cause' in err || 'response' in err || err.code !== undefined) return false;
+  return err.kind === undefined || err.kind === 'not_found';
 }
 
 /** What the router's REST client calls a failure that never reached an HTTP answer. */
