@@ -35,7 +35,15 @@ router reads the file itself, recognises which library conventions it enables, a
   `who-is-speaking`) now call the tool.
 - **No vault-authored text in diagnostics.** The audit, the page checks after a write and the
   backup report carry codes, counts and line numbers. A backup is named only when its name is in
-  the router's own format; others are counted (`otherBackups`).
+  the router's own format — every shape the router has written: a lowercase kebab id, a date, a
+  4- or 6-digit time, or the `conventions` digest form — so a backup name can carry a short
+  kebab token chosen by whoever wrote the file, never free text. Others are counted
+  (`otherBackups`); one in the router's format that could not be read is counted
+  `unreadableBackups`. Backups are only fingerprinted and compared, never served, so their read
+  does not require a Markdown type (a backup's name does not end in `.md`).
+- **No rename advice on incomplete evidence.** When the vault's inventory or the comparison with
+  the reference vault is incomplete, `templateCopy` and `inherited` are `null` and no specific
+  rename is proposed.
 - **Evidence must be authoritative.** A file read or a directory listing counts only as a complete,
   unredirected 200 from the address asked for, in identity encoding, valid UTF-8; a listing is
   parsed by an exact-grammar reader and its entries pass one shared validator. Anything else

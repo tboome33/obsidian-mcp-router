@@ -18,7 +18,7 @@
  * the call that triggered it: a vault whose conventions cannot be read gets a
  * brief that says so, and the write result is otherwise untouched.
  */
-import { getFileContent, getFileContentStrict, listFilesIn, listFilesInStrict } from '../rest-client.mjs';
+import { getBackupContentStrict, getFileContent, getFileContentStrict, listFilesIn, listFilesInStrict } from '../rest-client.mjs';
 import { CLAUDE_MD_CANDIDATES } from '../helpers/claude-md-conventions.mjs';
 import {
   auditVaultConventions, backupKey, MAX_BACKUP_READS, RECOMMENDED_CONVENTION_IDS, routerBackupPath,
@@ -172,11 +172,16 @@ const looksLikeBackup = (raw) => typeof raw === 'string' && raw.startsWith('CLAU
  *   - only backups named the router's way (`routerBackupPath`) are READ,
  *     deduplicated, at most `MAX_BACKUP_READS`; every other backup-looking
  *     name, a rejected one included, is counted in `unreadBackups` and never
- *     requested.
+ *     requested; one of the router's own that is listed and NOT read (past
+ *     the bound, refused, gone) is counted in `unreadableBackups`;
+ *   - a backup is read by `getBackupContentStrict` — the strict read minus
+ *     the Markdown type, which the API derives from a name not ending `.md`.
  *
  * @param {{ids?: Set<string>, withBackups?: boolean, deadlineAt?: number}} [options]
- *   `ids` the library's convention ids (a skill backup names one)
+ *   `ids` the library's convention ids (kept for the signature; a backup's id
+ *   need not be one)
  * @returns {Promise<{candidates: object[], backups: object[], unreadBackups: number,
+ *   unreadableBackups: number,
  *   unreadableLocations: Array<{path: string, code: string, reason?: string}>}>}
  */
 export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new Set(), withBackups = true, deadlineAt = Infinity } = {}) {
@@ -189,9 +194,18 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
   };
   const list = async (...a) => { gate(); return (deps.listFilesIn ?? listFilesInStrict)(...a); };
   const read = async (...a) => { gate(); return (deps.getFileContentStrict ?? getFileContentStrict)(...a); };
+  // A BACKUP is read by its own strict read — the file read's every
+  // requirement but the Markdown type (`getBackupContentStrict`): it is only
+  // fingerprinted, never served. A test's own fake read stands for both; the
+  // production Markdown-only read never stands for a backup's.
+  const backupReader = deps.getBackupContentStrict
+    ?? (typeof deps.getFileContentStrict === 'function' && deps.getFileContentStrict !== getFileContentStrict ? deps.getFileContentStrict : getBackupContentStrict);
+  const readBackup = async (...a) => { gate(); return backupReader(...a); };
   const candidates = [];
   const backups = [];
   let unreadBackups = 0;
+  /** Backups named the router's way, listed, and NOT read: counted apart from "other". */
+  let unreadableBackups = 0;
   const unreadableLocations = [];
   const folder = (dir) => (dir === '' ? '/' : `${dir}/`);
   const unreadable = (path, code, reason) => unreadableLocations.push({ path, code, ...(reason && { reason }) });
@@ -253,26 +267,26 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
       if (entry.dir || !looksLikeBackup(entry.name)) continue;
       const rel = dir ? `${dir}/${entry.name}` : entry.name;
       const reported = routerBackupPath(rel, ids);
-      if (reported === null || readBackups.has(reported) || readBackups.size >= MAX_BACKUP_READS) {
-        unreadBackups += 1;
-        continue;
-      }
+      // Another name shape: "other", counted, never requested.
+      if (reported === null) { unreadBackups += 1; continue; }
+      // One of ours, not read (past the bound): unreadable, not "other".
+      if (readBackups.has(reported) || readBackups.size >= MAX_BACKUP_READS) { unreadableBackups += 1; continue; }
       readBackups.add(reported);
       let answerRead;
       try {
-        answerRead = await read(vault, reported);
+        answerRead = await readBackup(vault, reported);
       } catch (err) {
-        if (isNotFound(err) || err?.kind === 'not-authoritative') { unreadBackups += 1; continue; }
+        if (isNotFound(err) || err?.kind === 'not-authoritative') { unreadableBackups += 1; continue; }
         throw err;
       }
-      if (!isAuthoritativeRead(answerRead) || typeof answerRead.content !== 'string') { unreadBackups += 1; continue; }
+      if (!isAuthoritativeRead(answerRead) || typeof answerRead.content !== 'string') { unreadableBackups += 1; continue; }
       backups.push({ path: reported, sha256: contentSha256(answerRead.content) });
     }
   }
   // Candidate order, not listing order: resolveClaudeMd reports `present` in
   // this order and a stable order keeps the brief stable.
   candidates.sort((a, b) => CLAUDE_MD_CANDIDATES.indexOf(a.path) - CLAUDE_MD_CANDIDATES.indexOf(b.path));
-  return { candidates, backups, unreadBackups, unreadableLocations };
+  return { candidates, backups, unreadBackups, unreadableBackups, unreadableLocations };
 }
 
 /**
@@ -293,9 +307,10 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   let candidates;
   let backups;
   let unreadBackups;
+  let unreadableBackups;
   let unreadableLocations;
   try {
-    ({ candidates, backups, unreadBackups, unreadableLocations } = await readVaultConventionsOverRest(vault, deps, { ids }));
+    ({ candidates, backups, unreadBackups, unreadableBackups, unreadableLocations } = await readVaultConventionsOverRest(vault, deps, { ids }));
   } catch (err) {
     // The PRIMARY read. Its failure used to leave this function as it came —
     // message included — while the reference vault's, below, was already
@@ -322,9 +337,16 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
       } else {
         referenceFingerprints = new Set([...ref.candidates.map((c) => c.sha256), ...ref.backups.map((b) => b.sha256)]);
         referenceBackups = ref.backups.map((b) => backupKey(b.path, b.sha256));
-        // A reference backup counted but not read: a miss is unknown, not "no".
-        referenceComplete = ref.unreadBackups === 0;
-        reference = { name: refName, status: 'read', ...(!referenceComplete && { unreadBackups: ref.unreadBackups }) };
+        // A reference backup not read — of another name shape (`unreadBackups`)
+        // or one of ours that could not be (`unreadableBackups`): the
+        // comparison is incomplete, and a miss is unknown, not "no".
+        referenceComplete = ref.unreadBackups === 0 && ref.unreadableBackups === 0;
+        reference = {
+          name: refName,
+          status: 'read',
+          ...(ref.unreadBackups > 0 && { unreadBackups: ref.unreadBackups }),
+          ...(ref.unreadableBackups > 0 && { unreadableBackups: ref.unreadableBackups }),
+        };
       }
     } catch (err) {
       // A closed category, not the error's message (see `readFailureCategory`).
@@ -333,7 +355,7 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   }
 
   const audit = auditVaultConventions({
-    vault: vault.name, candidates, backups, unreadBackups, referenceFingerprints, referenceBackups, catalogue,
+    vault: vault.name, candidates, backups, unreadBackups, unreadableBackups, referenceFingerprints, referenceBackups, catalogue,
     incomplete: unreadableLocations.length > 0, referenceComplete,
   });
   return {

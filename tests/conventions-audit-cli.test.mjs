@@ -83,14 +83,13 @@ describe('the conventions fleet audit', () => {
 
     assert.equal(by.born.verdict, 'attention');
     assert.equal(by.born.candidates[0].templateCopy, true);
-    // The fixture's three backups carry names of the template's history, not
-    // the router's own naming: COUNTED, never named — a backup name is vault
-    // text (third review of phase 1) — and, since the second release review,
-    // never READ either: only the router's own backups are (MAX_BACKUP_READS),
-    // so these are not judged inherited.
-    assert.deepEqual(by.born.backups, []);
-    assert.equal(by.born.otherBackups, 3);
-    assert.deepEqual(by.born.findings.map((f) => f.kind).sort(), ['missing-recommended'], 'the template-born vault: never-installed conventions, nothing else');
+    // The fixture's three backups carry shapes the router HAS written (an id
+    // of the template's history, an HHmm stamp — independent review of
+    // PR 113, second pass): read, named, and judged inherited.
+    assert.deepEqual(by.born.backups.map((b) => [b.path, b.inherited]), BAKS.map((b) => [`Documentation/${b}`, true]));
+    assert.equal(by.born.otherBackups, 0);
+    assert.equal(by.born.unreadableBackups, 0);
+    assert.deepEqual(by.born.findings.map((f) => f.kind).sort(), ['inherited-backups', 'missing-recommended'], 'the template-born vault: inherited history and never-installed conventions, nothing else');
 
     assert.equal(by.dual.verdict, 'broken');
     assert.equal(by.dual.ambiguous, true);
@@ -119,7 +118,9 @@ describe('the conventions fleet audit', () => {
     const out = JSON.parse(r.stdout);
     assert.equal(out.referenceKnown, false);
     assert.equal(out.vaults[0].candidates[0].templateCopy, null);
-    assert.equal(out.vaults[0].otherBackups, 3, 'the backups are still seen — counted');
+    // The three are of shapes the router wrote: named, and seen — inherited unknown.
+    assert.equal(out.vaults[0].backups.length, 3, 'the backups are still seen');
+    assert.equal(out.vaults[0].otherBackups, 0);
     assert.ok(out.vaults[0].backups.every((b) => b.inherited === null));
     assert.equal(out.vaults[0].findings.some((f) => f.kind === 'inherited-backups'), false, 'without the reference, none is called inherited');
   });
@@ -168,6 +169,39 @@ describe('the conventions fleet audit', () => {
     fs.writeFileSync(path.join(plain, '100% done.md'), 'x');
     assert.deepEqual(readVaultConventionsFromDisk(plain).unreadable, []);
     assert.notEqual(referenceFromDisk(plain), null);
+  });
+
+  test('PR 113 second pass: a backup of the router\'s shape that is listed and cannot be read is UNREADABLE, never "other", and makes a reference incomplete', async () => {
+    const { readVaultConventionsFromDisk, referenceFromDisk } = await import('../scripts/conventions-audit.mjs');
+    const root = path.join(work, 'unreadable-backup');
+    fs.mkdirSync(path.join(root, 'Documentation'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# rules\n');
+    fs.writeFileSync(path.join(root, 'CLAUDE.md.bak-languages-2026-09-26-151112'), 'old\n');
+    // Positive control: readable — read, nothing unreadable, a complete reference.
+    const ok = readVaultConventionsFromDisk(root);
+    assert.deepEqual(ok.backups.map((b) => b.path), ['CLAUDE.md.bak-languages-2026-09-26-151112']);
+    assert.equal(ok.unreadableBackups, 0);
+    assert.equal(referenceFromDisk(root)?.complete, true);
+    // A folder under a backup's name: listed, ours, and the read fails (EISDIR).
+    fs.mkdirSync(path.join(root, 'CLAUDE.md.bak-wiki-query-first-2026-09-11-1730'));
+    const r = readVaultConventionsFromDisk(root);
+    assert.equal(r.unreadableBackups, 1);
+    assert.equal(r.unreadBackups, 0, 'never "other"');
+    assert.equal(referenceFromDisk(root)?.complete ?? false, false, 'a reference with one unread is not complete');
+    // Past the read bound: ours, listed, not read — with NO unreadable
+    // location, so the reference stays known and only `complete` says it.
+    const { MAX_BACKUP_READS } = await import('../src/helpers/conventions-audit.mjs');
+    const many = path.join(work, 'bound-backup');
+    fs.mkdirSync(many, { recursive: true });
+    fs.writeFileSync(path.join(many, 'CLAUDE.md'), '# rules\n');
+    for (let i = 0; i <= MAX_BACKUP_READS; i += 1) fs.writeFileSync(path.join(many, `CLAUDE.md.bak-conventions-2026-01-01-1200${String(i).padStart(2, '0')}`), `${i}\n`);
+    const b = readVaultConventionsFromDisk(many);
+    assert.deepEqual(b.unreadable, []);
+    assert.equal(b.backups.length, MAX_BACKUP_READS);
+    assert.equal(b.unreadableBackups, 1);
+    const ref = referenceFromDisk(many);
+    assert.notEqual(ref, null, 'known');
+    assert.equal(ref.complete, false, 'and not complete');
   });
 
   test('--vault narrows to one; an unknown one fails the run', () => {

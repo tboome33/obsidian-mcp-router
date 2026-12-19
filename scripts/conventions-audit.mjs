@@ -78,6 +78,7 @@ export function readVaultConventionsFromDisk(vaultRoot, ids = new Set()) {
   const backups = [];
   const unreadable = [];
   let unreadBackups = 0;
+  let unreadableBackups = 0;
   const readBackups = new Set();
   for (const rel of CLAUDE_MD_CANDIDATES) {
     const abs = path.join(vaultRoot, ...rel.split('/'));
@@ -117,20 +118,22 @@ export function readVaultConventionsFromDisk(vaultRoot, ids = new Set()) {
       if (!looksLikeBackup(name)) continue;
       const rel = dir === '.' ? name : `${dir}/${name}`;
       const reported = routerBackupPath(rel, ids);
-      if (reported === null || readBackups.has(reported) || readBackups.size >= MAX_BACKUP_READS) {
-        unreadBackups += 1;
-        continue;
-      }
+      // As in the REST audit: another name shape is "other"; one of ours
+      // that is not read — past the bound, or gone between the listing and
+      // the read — is UNREADABLE, never "other" (independent review of
+      // PR 113, second pass).
+      if (reported === null) { unreadBackups += 1; continue; }
+      if (readBackups.has(reported) || readBackups.size >= MAX_BACKUP_READS) { unreadableBackups += 1; continue; }
       readBackups.add(reported);
       try {
         backups.push({ path: reported, sha256: sha256Bytes(fs.readFileSync(path.join(absDir, name))) });
       } catch (err) {
-        // Vanished between listing and reading = absent, same policy as above.
+        unreadableBackups += 1;
         if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') unreadable.push(`${rel}: ${err.code || err.message}`);
       }
     }
   }
-  return { candidates, backups, unreadBackups, unreadable };
+  return { candidates, backups, unreadBackups, unreadableBackups, unreadable };
 }
 
 /** A name that looks like a conventions-file backup: counted, and read only when it is the router's own. */
@@ -149,7 +152,7 @@ export function referenceFromDisk(referenceRoot, ids = new Set()) {
   let isDir = false;
   try { isDir = Boolean(referenceRoot) && fs.statSync(referenceRoot).isDirectory(); } catch { isDir = false; }
   if (!isDir) return null;
-  const { candidates, backups, unreadable, unreadBackups } = readVaultConventionsFromDisk(referenceRoot, ids);
+  const { candidates, backups, unreadable, unreadBackups, unreadableBackups } = readVaultConventionsFromDisk(referenceRoot, ids);
   // A PARTIAL reference is an unknown one: a template file that could not be
   // read would make every copy of it look like a vault's own file.
   if (unreadable.length > 0) return null;
@@ -158,7 +161,7 @@ export function referenceFromDisk(referenceRoot, ids = new Set()) {
     backups: new Set(backups.map((b) => backupKey(b.path, b.sha256))),
     // A backup counted but not read: a miss against this reference is
     // unknown, as in the REST audit (`referenceComplete`).
-    complete: unreadBackups === 0,
+    complete: unreadBackups === 0 && unreadableBackups === 0,
   };
 }
 
@@ -243,6 +246,7 @@ function main() {
       candidates: read.candidates,
       backups: read.backups,
       unreadBackups: read.unreadBackups,
+      unreadableBackups: read.unreadableBackups,
       // A location that could not be read is unknown, not empty: as in the
       // REST audit, no "no conventions file" is concluded from it.
       incomplete: read.unreadable.length > 0,

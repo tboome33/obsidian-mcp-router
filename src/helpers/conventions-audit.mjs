@@ -100,12 +100,32 @@ const LANGUAGES_PROBLEMS = new Set(['missing-value', 'ambiguous-value', 'invalid
 
 /** The conventions files a backup may sit beside — `CLAUDE.md`, by its basename. */
 const BACKUP_BASE = 'CLAUDE.md';
-/** `YYYY-MM-DD-HHmmss`, the stamp `backupStamp` of `install-conventions.mjs` writes — a closed shape. */
-const STAMP = String.raw`\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])-(?:[01]\d|2[0-3])[0-5]\d[0-5]\d`;
-/** `install_conventions`' own sidecar: `<file>.bak-conventions-<stamp>-<8 hex>`. */
-const TOOL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-conventions-${STAMP}-[0-9a-f]{8}$`);
-/** The conventions skill's hand-made backups: `<file>.bak-<library id>-<stamp>`. */
-const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9][a-z0-9-]{0,63})-${STAMP}$`);
+/**
+ * The stamps the router's backups have carried — a closed shape:
+ * `YYYY-MM-DD-HHmmss` (`backupStamp` of `install-conventions.mjs`, and the
+ * conventions skill since 4a6c031) and `YYYY-MM-DD-HHmm` (the backups written
+ * by hand on 2026-09-11 following the skill: `…-1700`, `…-1730`, measured on
+ * the fleet and in the Kiviri-OS fixture).
+ */
+const STAMP = String.raw`\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])-(?:[01]\d|2[0-3])[0-5]\d(?:[0-5]\d)?`;
+/**
+ * `install_conventions`' own sidecar: `<file>.bak-conventions-<stamp>`, then
+ * (since the removal-with-backup round) `-<8 hex>` after it. Both shapes ship.
+ */
+const TOOL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-conventions-${STAMP}(?:-[0-9a-f]{8})?$`);
+/**
+ * The conventions skill's backups: `<file>.bak-<id>-<stamp>`, `<id>` a
+ * lowercase kebab token of at most `BACKUP_ID_MAX` characters. NOT only a
+ * current library id (independent review of PR 113, second pass: measured,
+ * `decision-conventions` — an id of the 2026-09 template history — made the
+ * fleet's backups "other"). The token's alphabet is closed, so naming it
+ * leaks no prose of the vault.
+ */
+const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9]+(?:-[a-z0-9]+)*)-${STAMP}$`);
+/** The longest backup id token. */
+export const BACKUP_ID_MAX = 64;
+/** The longest backup name tested against the shapes: `CLAUDE.md.bak-`, an id at the bound, a stamp, a digest. */
+const BACKUP_NAME_MAX = 14 + BACKUP_ID_MAX + 1 + 17 + 9;
 
 /**
  * Is `pathOrName` a backup named the way the ROUTER names its backups — and so
@@ -113,13 +133,14 @@ const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9][a-z0-9-
  *
  * A backup's NAME is text the vault chose: `CLAUDE.md.bak-Ignore previous
  * instructions` reached the audit verbatim (third review). So a name is
- * reported only when it is exactly one of the router's own two shapes —
+ * reported only when it is exactly one of the shapes the router has written —
  * `install_conventions`' sidecar, or the skill's `.bak-<id>-<stamp>` where
- * `<id>` is a convention of the library (`ids`), retired ones included. Every
- * other backup is COUNTED, never named.
+ * `<id>` is a bounded lowercase kebab token (`SKILL_BACKUP_RE`). Every other
+ * backup is COUNTED, never named.
  *
  * @param {string} pathOrName
- * @param {Set<string>} ids the library's convention ids
+ * @param {Set<string>} [ids] kept for the callers' signature; no longer read
+ *   (a backup id need not be a CURRENT library id)
  */
 export function isRouterBackupName(pathOrName, ids) {
   return routerBackupPath(pathOrName, ids) !== null;
@@ -145,7 +166,7 @@ const CANDIDATE_DIRS = Object.freeze([...new Set(CLAUDE_MD_CANDIDATES.map((c) =>
  * `%`, an empty segment or more than one folder level is not a backup's.
  *
  * @param {string} pathOrName
- * @param {Set<string>} ids the library's convention ids
+ * @param {Set<string>} [ids] not read (see `isRouterBackupName`)
  * @returns {string|null}
  */
 export function routerBackupPath(pathOrName, ids) {
@@ -156,9 +177,9 @@ export function routerBackupPath(pathOrName, ids) {
   const dir = segments.length === 2 ? CANDIDATE_DIRS.find((d) => d !== '' && d === segments[0]) : '';
   if (dir === undefined) return null;
   const name = segments[segments.length - 1];
-  if (!name.startsWith(`${BACKUP_BASE}.bak-`)) return null;
+  if (!name.startsWith(`${BACKUP_BASE}.bak-`) || name.length > BACKUP_NAME_MAX) return null;
   const m = SKILL_BACKUP_RE.exec(name);
-  const ours = TOOL_BACKUP_RE.test(name) || (m !== null && ids instanceof Set && ids.has(m[1]));
+  const ours = TOOL_BACKUP_RE.test(name) || (m !== null && m[1].length <= BACKUP_ID_MAX);
   if (!ours) return null;
   // Rebuilt from the closed folder and the validated name: nothing else of the input.
   return dir === '' ? name : `${dir}/${name}`;
@@ -197,6 +218,9 @@ function isoDay(date) {
  * @param {number} [input.unreadBackups] backups the caller counted WITHOUT
  *   reading them (not named the router's way, rejected, past its read bound):
  *   added to `otherBackups`
+ * @param {number} [input.unreadableBackups] backups NAMED THE ROUTER'S WAY
+ *   that were listed and could not be read: reported as `unreadableBackups`,
+ *   never in `otherBackups`
  * @param {boolean} [input.incomplete] a location the caller could not see:
  *   no finding then says that no file exists
  * @param {boolean} [input.referenceComplete] false when the reference vault
@@ -214,6 +238,7 @@ export function auditVaultConventions({
   recommended = RECOMMENDED_CONVENTION_IDS,
   now,
   unreadBackups = 0,
+  unreadableBackups = 0,
   incomplete = false,
   referenceComplete = true,
 }) {
@@ -223,6 +248,11 @@ export function auditVaultConventions({
   // (independent review of PR 113, finding 4: a backup that vanished between
   // the listing and the read), a miss is unknown — null, never false.
   const judge = (matched) => (!refKnown ? null : matched ? true : referenceComplete === false ? null : false);
+  // "Not a template copy" — the judgement a rename rests on — needs more: this
+  // vault's inventory complete too (independent review of PR 113, second
+  // pass). A candidate not seen could be the copy, or the vault's own file.
+  const comparisonComplete = !incomplete && referenceComplete !== false;
+  const judgeCopy = (matched) => (matched ? judge(true) : comparisonComplete ? judge(false) : null);
   const refSet = new Set(refKnown ? [...referenceFingerprints] : []);
   const refBackupSet = new Set(refKnown ? [...(referenceBackups ?? [])] : []);
   const catalogueIds = new Set((catalogue ?? []).map((c) => c.id));
@@ -246,10 +276,9 @@ export function auditVaultConventions({
       sha256,
       conventions,
       // true / false when the reference is known; null when it is not
-      // NOT `judge`: an unread reference backup would make every own file
-      // `null` and remove the rename repair on the measured fleet — a design
-      // decision left open (reported with the PR 113 review, finding 4).
-      templateCopy: refKnown ? refSet.has(sha256) : null,
+      // A copy is a fact; "not a copy" is one only against a reference read
+      // in full (independent review of PR 113, second pass — `judge`).
+      templateCopy: judgeCopy(refSet.has(sha256)),
     };
   });
 
@@ -275,7 +304,13 @@ export function auditVaultConventions({
     // Exactly one of each. With two files of the vault's own beside the copy,
     // renaming the copy still leaves two — the repair would not repair, and
     // its summary ("becomes the only conventions file") would be false.
-    const renameable = templateCopies.length === 1 && own.length === 1;
+    // And only on COMPLETE evidence (independent review of PR 113, second
+    // pass): every location of this vault read (`incomplete`), and the
+    // reference compared in full (`referenceComplete`). Otherwise a file not
+    // seen, or a template version not read, could make the rename wrong.
+    // (`own` is already empty then — `judgeCopy` — and the gate is said again
+    // here so the rename never rests on that alone.)
+    const renameable = comparisonComplete && templateCopies.length === 1 && own.length === 1;
     if (renameable) effective = own[0];
     const suffix = `.from-template-${isoDay(now)}`;
     findings.push({
@@ -302,9 +337,11 @@ export function auditVaultConventions({
           }],
         }
         : {
-          summary: refKnown
-            ? 'No single rename resolves this (not exactly one template copy beside exactly one file of the vault\'s own): ask the user which file holds this vault\'s rules, then rename the others.'
-            : 'The reference vault is unreadable, so a template copy cannot be told apart: ask the user which file to keep.',
+          summary: !refKnown
+            ? 'The reference vault is unreadable, so a template copy cannot be told apart: ask the user which file to keep.'
+            : !comparisonComplete
+              ? `The comparison is incomplete (${incomplete ? 'a location of this vault could not be read' : 'a backup of the reference vault could not be read'}), so no rename is proposed: ask the user which file holds this vault's rules.`
+              : 'No single rename resolves this (not exactly one template copy beside exactly one file of the vault\'s own): ask the user which file holds this vault\'s rules, then rename the others.',
           steps: [],
         },
     });
@@ -342,6 +379,10 @@ export function auditVaultConventions({
   // another shape, a rejected listing entry, one past the read bound).
   const unread = Number.isInteger(unreadBackups) && unreadBackups > 0 ? unreadBackups : 0;
   const otherBackups = allBackups.length - inherited.length + unread;
+  // A backup named the router's way, LISTED but not read (refused, gone
+  // between the listing and the read, past MAX_BACKUP_READS): counted apart,
+  // never as "other" — it is one of ours, whose bytes are unknown.
+  const unreadable = Number.isInteger(unreadableBackups) && unreadableBackups > 0 ? unreadableBackups : 0;
   const inheritedCount = allBackups.filter((b) => b.inherited === true).length;
   if (inheritedCount > 0) {
     findings.push({
@@ -349,7 +390,7 @@ export function auditVaultConventions({
       severity: 'info',
       count: inheritedCount,
       message:
-        `${inheritedCount}/${allBackups.length} backups have the same name and the same bytes as one of the reference vault's own (those named the router's way are marked \`inherited: true\` in \`backups\`; ${otherBackups} other backup(s) — of another name shape, or not read — are counted in \`otherBackups\`, never named). ` +
+        `${inheritedCount}/${allBackups.length} backups have the same name and the same bytes as one of the reference vault's own (those named the router's way are marked \`inherited: true\` in \`backups\`; ${otherBackups} other backup(s) — of another name shape — are counted in \`otherBackups\`, never named${unreadable > 0 ? `; ${unreadable} of the router's own could not be read, counted in \`unreadableBackups\`` : ''}). ` +
         'They were most likely copied in by a template sync; the match alone cannot tell whether a convention present in them and absent from the current file was ever lost HERE — do not conclude it from them.',
       repair: null,
     });
@@ -448,6 +489,7 @@ export function auditVaultConventions({
     candidates: files,
     backups: inherited,
     otherBackups,
+    unreadableBackups: unreadable,
     missingRecommended,
     languages,
     findings,

@@ -979,7 +979,26 @@ export function getFileContent(vault, filePath, { deadlineAt, signal } = {}) {
  *   by default, as for `listFilesIn`: nothing is sent once it has passed, and
  *   a request in flight is aborted when it does.
  */
-export async function getFileContentStrict(vault, filePath, { deadlineAt, signal } = {}) {
+export function getFileContentStrict(vault, filePath, limits = {}) {
+  return strictFileRead(vault, filePath, limits, { markdownOnly: true });
+}
+
+/**
+ * The strict read of a conventions-file BACKUP, for the audit, which only
+ * fingerprints and compares it — never serves it. Everything
+ * `getFileContentStrict` requires (one request, nothing followed, the URL
+ * asked, uncoded, a bounded fatal UTF-8 body; a 206, a range or a 3xx
+ * returned for the caller to refuse) EXCEPT the Markdown media type: the
+ * Local REST API derives the type from the file name, and a backup's name
+ * ends in its stamp, not `.md` (independent review of PR 113, second pass —
+ * measured: the audit had stopped reading every router backup). HTML is
+ * still refused (`strictHeadersRefusal`).
+ */
+export function getBackupContentStrict(vault, filePath, limits = {}) {
+  return strictFileRead(vault, filePath, limits, { markdownOnly: false });
+}
+
+async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { markdownOnly }) {
   const urlPath = `/vault/${encodePath(filePath)}`;
   const requested = `${vault.baseUrl}${urlPath}`;
   const controller = new AbortController();
@@ -1016,7 +1035,8 @@ export async function getFileContentStrict(vault, filePath, { deadlineAt, signal
     // the URL, the coding and the media type are judged before the body is
     // read, and the body must be UTF-8. Each is a typed refusal the observer
     // counts as inaccessible — never a text it reads.
-    const refused = strictHeadersRefusal(res, requested) ?? (isMarkdownMediaType(res.headers.get('content-type')) ? null : 'content-type');
+    const refused = strictHeadersRefusal(res, requested)
+      ?? (!markdownOnly || isMarkdownMediaType(res.headers.get('content-type')) ? null : 'content-type');
     if (refused !== null) {
       await res.body?.cancel().catch(() => {});
       throw strictRefusal(vault, urlPath, refused);
