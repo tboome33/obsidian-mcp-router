@@ -53,6 +53,7 @@ describe('writeFileAtomicSync', () => {
     // touching anything would pass whether or not the write was atomic — it is
     // the truncation that has to be aimed somewhere harmless.
     const fsMod = {
+      ...fs,
       writeFileSync: (p, c) => {
         fs.writeFileSync(p, String(c).slice(0, 8), 'utf8'); // truncate + partial
         throw new Error('disk full');
@@ -74,7 +75,8 @@ describe('writeFileAtomicSync', () => {
     fs.writeFileSync(target, 'old', 'utf8');
     let tmpPath = null;
     const fsMod = {
-      writeFileSync: (p, c) => { tmpPath = p; fs.writeFileSync(p, c, 'utf8'); },
+      ...fs,
+      openSync: (p, ...args) => { tmpPath = p; return fs.openSync(p, ...args); },
       renameSync: () => { throw new Error('rename failed'); },
       unlinkSync: fs.unlinkSync,
     };
@@ -99,9 +101,10 @@ describe('writeFileAtomicSync', () => {
     // runs where modes are real.
     const calls = [];
     const fsMod = {
+      ...fs,
       statSync: (p) => { calls.push(['stat', p]); return { mode: 0o100600 }; },
       writeFileSync: (p, c) => { calls.push(['write', p]); fs.writeFileSync(p, c, 'utf8'); },
-      chmodSync: (p, m) => { calls.push(['chmod', p, m]); },
+      fchmodSync: (p, m) => { calls.push(['chmod', p, m]); },
       renameSync: (a, b) => { calls.push(['rename', a, b]); fs.renameSync(a, b); },
       unlinkSync: fs.unlinkSync,
     };
@@ -111,7 +114,7 @@ describe('writeFileAtomicSync', () => {
     assert.deepEqual(order, ['stat', 'write', 'chmod', 'rename'],
       'the mode is read from the TARGET and applied to the TEMP before it replaces it');
     assert.equal(calls[2][2], 0o600, 'the file type bits are masked off; the permission bits are not');
-    assert.equal(calls[2][1], calls[1][1], 'chmod applies to the temp file, not the target');
+    assert.equal(calls[2][1], calls[1][1], 'fchmod applies to the same opened temp descriptor');
   });
 
   test('a chmod that FAILS aborts the write — the target is never silently widened', () => {
@@ -122,9 +125,10 @@ describe('writeFileAtomicSync', () => {
     fs.writeFileSync(target, 'old', 'utf8');
     let tmpPath = null;
     const fsMod = {
+      ...fs,
       statSync: () => ({ mode: 0o100600 }),
-      writeFileSync: (p, c) => { tmpPath = p; fs.writeFileSync(p, c, 'utf8'); },
-      chmodSync: () => { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; },
+      openSync: (p, ...args) => { tmpPath = p; return fs.openSync(p, ...args); },
+      fchmodSync: () => { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; },
       renameSync: () => { throw new Error('rename must not be reached'); },
       unlinkSync: fs.unlinkSync,
     };
@@ -137,9 +141,10 @@ describe('writeFileAtomicSync', () => {
     const fresh = path.join(dir, 'brand-new.json');
     let chmodded = false;
     const fsMod = {
+      ...fs,
       statSync: fs.statSync,
       writeFileSync: (p, c) => fs.writeFileSync(p, c, 'utf8'),
-      chmodSync: () => { chmodded = true; },
+      fchmodSync: () => { chmodded = true; },
       renameSync: fs.renameSync,
       unlinkSync: fs.unlinkSync,
     };
@@ -156,10 +161,35 @@ describe('writeFileAtomicSync', () => {
     assert.equal(fs.statSync(secret).mode & 0o777, 0o600);
   });
 
+  test('a 220-character basename works within a 255-character component limit', () => {
+    const long = path.join(dir, 'n'.repeat(220));
+    const fsMod = { ...fs, openSync(p, ...args) {
+      assert.ok(path.basename(p).length <= 255);
+      return fs.openSync(p, ...args);
+    } };
+    writeFileAtomicSync(long, 'ok', { fsMod });
+    assert.equal(fs.readFileSync(long, 'utf8'), 'ok');
+    assert.ok(!fs.readdirSync(dir).some(n => n.endsWith('.tmp')));
+  });
+
+  test('an occupied temp name is neither overwritten nor removed', () => {
+    fs.writeFileSync(target, 'previous');
+    const occupied = path.join(dir, 'occupied');
+    fs.writeFileSync(occupied, 'leave alone');
+    const fsMod = { ...fs,
+      openSync: (_p, flags, mode) => { assert.equal(flags, 'wx'); return fs.openSync(occupied, flags, mode); },
+      unlinkSync: () => assert.fail('an unsuccessful open owns no file'),
+    };
+    assert.throws(() => writeFileAtomicSync(target, 'next', { fsMod }), { code: 'EEXIST' });
+    assert.equal(fs.readFileSync(occupied, 'utf8'), 'leave alone');
+    assert.equal(fs.readFileSync(target, 'utf8'), 'previous');
+  });
+
   test('the temp file is a SIBLING (rename is only atomic within one filesystem)', () => {
     let tmpPath = null;
     const fsMod = {
-      writeFileSync: (p, c) => { tmpPath = p; fs.writeFileSync(p, c, 'utf8'); },
+      ...fs,
+      openSync: (p, ...args) => { tmpPath = p; return fs.openSync(p, ...args); },
       renameSync: fs.renameSync,
       unlinkSync: fs.unlinkSync,
     };

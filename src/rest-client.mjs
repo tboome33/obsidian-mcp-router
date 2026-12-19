@@ -17,6 +17,7 @@ import {
 import { contentSha256 } from './helpers/content-hash.mjs';
 import { applyHeadingPatch, HeadingPatchError } from './helpers/heading-patch.mjs';
 import { safeForMessage } from './helpers/sanitize.mjs';
+import { IDENTITY_RELATIVE_PATH, validateVaultIdentity } from './helpers/vault-identity.mjs';
 import { LISTING_MAX_ENTRIES } from './helpers/listing-entry.mjs';
 
 const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
@@ -441,7 +442,7 @@ function callerLimit(vault, urlPath, budget, { deadlineAt, signal } = {}) {
   return { check, budget: Math.min(budget, left), link, active: hasDeadline || hasSignal };
 }
 
-async function request(vault, method, urlPath, { headers = {}, body, json = true, timeoutMs, deadlineAt, signal } = {}) {
+async function request(vault, method, urlPath, { headers = {}, body, json = true, timeoutMs, deadlineAt, signal, reportDirectRefusal } = {}) {
   const controller = new AbortController();
   // Per-request override, for the rare endpoint whose payload is not on the
   // scale the vault's default was chosen for. `/smart-env/sources` returns the
@@ -481,6 +482,9 @@ async function request(vault, method, urlPath, { headers = {}, body, json = true
       // A hop that failed AFTER a redirect had answered keeps that status:
       // the endpoint is not absent, it sent us somewhere that then failed.
       if (Number.isInteger(err?.answeredStatus)) categorized.status = err.answeredStatus;
+      else if (reportDirectRefusal && categorized.kind === 'unreachable' && (err?.code || err?.cause?.code) === 'ECONNREFUSED') {
+        categorized.directRefusal = true;
+      }
       throw categorized;
     }
 
@@ -761,10 +765,10 @@ function categorizeBodyError(err, vault, urlPath, budget, status) {
  * @returns {Promise<{online: boolean, identity: 'confirmed'|'rejected'|'unverified'|'unreachable',
  *                    latencyMs: number, info?: unknown, error?: string}>}
  */
-export async function pingVault(vault) {
+export async function pingVault(vault, { deadlineAt, reportDirectRefusal = false } = {}) {
   const start = Date.now();
   try {
-    const info = await request(vault, 'GET', '/');
+    const info = await request(vault, 'GET', '/', { deadlineAt, reportDirectRefusal });
     const latencyMs = Date.now() - start;
     // Free information: the root lists the routes the bridge actually got, so
     // every ping (list_vaults pings the fleet) refreshes the click-to-open
@@ -818,7 +822,7 @@ export async function pingVault(vault) {
       let refusalConfirmed = false;
       try {
         await request(vault, 'GET', `/vault/${IDENTITY_PROBE_PATH}`, {
-          timeoutMs: identityConfirmTimeout(vault),
+          timeoutMs: identityConfirmTimeout(vault), deadlineAt,
         });
       } catch (err) {
         refusalConfirmed = err?.kind === 'unauthorized';
@@ -921,7 +925,7 @@ export async function pingVault(vault) {
     const message = safeForMessage(err?.message ?? String(err), 400);
     const answered = Number.isInteger(err?.status);
     if (!answered && (err?.kind === 'unreachable' || err?.kind === 'timeout')) {
-      return { online: false, identity: 'unreachable', latencyMs, error: message };
+      return { online: false, identity: 'unreachable', latencyMs, error: message, ...(err.directRefusal === true ? { directRefusal: true } : {}) };
     }
     return {
       online: false,
@@ -998,7 +1002,29 @@ export function getBackupContentStrict(vault, filePath, limits = {}) {
   return strictFileRead(vault, filePath, limits, { markdownOnly: false });
 }
 
-async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { markdownOnly }) {
+// Distinct from a UUID and from null (unusable or contradictory evidence).
+export const REST_MARKER_UNAVAILABLE = Symbol('REST marker unavailable');
+
+// One authenticated GET of the existing marker; never change config-directory
+// permissions. Only its direct 404 or Local REST API's typed config-dir refusal
+// means unavailable. Everything else must supply a valid UUID or fail closed.
+export async function readRestVaultId(vault, limits = {}) {
+  try {
+    const r = await strictFileRead(vault, IDENTITY_RELATIVE_PATH.join('/'), limits,
+      { markdownOnly: false, markerRead: true });
+    if (r.redirected || !r.finalUrlMatches || r.contentRange !== null) return null;
+    if (r.status === 404) return REST_MARKER_UNAVAILABLE;
+    if (r.status === 403) {
+      // Upstream ErrorCode.ConfigDirAccessNotAllowed, not a generic 403 or
+      // message substring. The strict reader requires JSON media for this case.
+      return JSON.parse(r.content)?.errorCode === 40321 ? REST_MARKER_UNAVAILABLE : null;
+    }
+    if (r.status !== 200) return null;
+    return validateVaultIdentity(JSON.parse(r.content)).identity?.vaultId ?? null;
+  } catch { return null; } // never accept a timeout/reset, even after 403/404 headers
+}
+
+async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { markdownOnly, markerRead = false }) {
   const urlPath = `/vault/${encodePath(filePath)}`;
   const requested = `${vault.baseUrl}${urlPath}`;
   const controller = new AbortController();
@@ -1027,7 +1053,10 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
       await res.body?.cancel().catch(() => {});
       return { content: null, status: res.status, redirected: true, contentRange, finalUrlMatches };
     }
-    if (!res.ok) {
+    // Marker-only exceptions still pass provenance, full bounded-body and UTF-8
+    // checks below; never infer unavailability from a thrown transport error.
+    const markerStatus = markerRead && (res.status === 403 || res.status === 404);
+    if (!res.ok && !markerStatus) {
       // An error body is drained under the STRICT cap, not the general one
       // (Codex, PR 113: a 256 MiB error body outlived the strict bound). Past
       // it the stream is cancelled and the status alone is categorised.
@@ -1038,7 +1067,12 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
     // the URL, the coding and the media type are judged before the body is
     // read, and the body must be UTF-8. Each is a typed refusal the observer
     // counts as inaccessible — never a text it reads.
-    const refused = strictHeadersRefusal(res, requested)
+    const headerRefusal = strictHeadersRefusal(res, requested);
+    // A direct 404 is a status decision, not a document to parse. Its error
+    // page need not have the same media type as a stored vault file.
+    const refused = (markerRead && res.status === 404 && headerRefusal === 'content-type' ? null : headerRefusal)
+      ?? (markerRead && res.status === 403 &&
+          (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json' ? 'content-type' : null)
       ?? (!markdownOnly || isMarkdownMediaType(res.headers.get('content-type')) ? null : 'content-type');
     if (refused !== null) {
       await res.body?.cancel().catch(() => {});

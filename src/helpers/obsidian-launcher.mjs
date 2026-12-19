@@ -107,11 +107,11 @@ export function isVaultKnownToObsidian(vaultPath, opts = {}) {
     return { known: false, state: isMissing && platform !== 'linux' ? 'absent' : 'unreadable', registryPath, reason: why };
   }
   const vaults = parsed && typeof parsed === 'object' ? parsed.vaults : null;
-  if (!vaults || typeof vaults !== 'object') {
+  if (!vaults || typeof vaults !== 'object' || Array.isArray(vaults)) {
     return { known: false, state: 'unreadable', registryPath, reason: 'the registry has no `vaults` map' };
   }
   const wanted = path.resolve(vaultPath);
-  for (const entry of Object.values(vaults)) {
+  for (const [id, entry] of Object.entries(vaults)) {
     if (!entry || typeof entry.path !== 'string') continue;
     // Windows is case-insensitive. Linux is not. macOS is usually not either,
     // but APFS can be formatted case-SENSITIVE, so folding there can match two
@@ -119,10 +119,13 @@ export function isVaultKnownToObsidian(vaultPath, opts = {}) {
     // where the strict one would be wrong more often (a vault the user opened
     // as `/Users/x/Vaults/Notes` and we resolved as `/users/x/vaults/notes`).
     const known = path.resolve(entry.path);
+    // Automatic opening asks for an ID, not a best-effort name match. Do
+    // not fold case here: even Windows/macOS can have case-sensitive trees.
+    if (opts.includeId && (!path.isAbsolute(entry.path) || !path.isAbsolute(vaultPath) || known !== wanted)) continue;
     const same = platform === 'linux'
       ? known === wanted
       : known.toLowerCase() === wanted.toLowerCase();
-    if (same) return { known: true, state: 'known', registryPath, reason: null };
+    if (same) return { ...(opts.includeId ? { id } : {}), known: true, state: 'known', registryPath, reason: null };
   }
   return { known: false, state: 'absent', registryPath, reason: 'this vault has never been opened in Obsidian' };
 }
@@ -194,10 +197,10 @@ export function launcherEnv(env = process.env) {
  * @param {{ platform?: string, env?: object }} [opts]
  * @returns {{ command: string, args: string[], options: object, uri: string }|null}
  */
-export function launchPlan(obsidianName, { platform = process.platform, env = process.env } = {}) {
+export function launchPlan(obsidianName, { platform = process.platform, env = process.env, timeoutMs } = {}) {
   if (typeof obsidianName !== 'string' || obsidianName.trim() === '') return null;
   const uri = obsidianOpenUri(obsidianName);
-  const options = { stdio: 'ignore', env: launcherEnv(env) };
+  const options = { stdio: 'ignore', env: launcherEnv(env), ...(timeoutMs > 0 ? { timeout: timeoutMs } : {}) };
   if (platform === 'win32') {
     // `cmd /c start "" <uri>` dispatches the protocol handler. This is cmd.exe
     // with /c, not the spawning of a .cmd file, which the repo bans. The empty
@@ -228,8 +231,8 @@ export function launchPlan(obsidianName, { platform = process.platform, env = pr
  * @param {{ platform?: string, spawn?: Function, env?: object }} [opts] test seams
  * @returns {{ launched: boolean, uri: string, command: string|null, reason: string|null }}
  */
-export function launchObsidianVault(obsidianName, { platform = process.platform, env = process.env } = {}) {
-  const plan = launchPlan(obsidianName, { platform, env });
+export function launchObsidianVault(obsidianName, { platform = process.platform, env = process.env, timeoutMs } = {}) {
+  const plan = launchPlan(obsidianName, { platform, env, timeoutMs });
   if (!plan) return { launched: false, uri: '', command: null, reason: 'no vault name given' };
   const { uri, args, options } = plan;
   // THE THREE COMMAND NAMES ARE WRITTEN OUT, ONE PER BRANCH, ON PURPOSE.
@@ -248,6 +251,7 @@ export function launchObsidianVault(obsidianName, { platform = process.platform,
     else if (platform === 'darwin') r = spawnSync('open', args, options);
     else r = spawnSync('xdg-open', args, options);
     if (r?.error) return { launched: false, uri, command, reason: String(r.error.message || r.error) };
+    if (timeoutMs > 0 && r.status !== 0) return { launched: false, uri, command, reason: r.signal || 'launcher exited ' + r.status };
     return { launched: true, uri, command, reason: null };
   } catch (e) {
     return { launched: false, uri, command, reason: String(e?.message || e) };

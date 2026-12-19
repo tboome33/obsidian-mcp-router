@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { readLocalOpenStatus } from '../hooks/vault-panel/local-open-status'
 import type { TestBody } from 'claude-code/testing'
 
 const PANE = {
@@ -4611,7 +4612,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
         .map(n => textOf(n))
         .join(' ')
     expect(noteOf(first, 'general')).toBe('Français')
-    expect(noteOf(first, 'open')).toBe('3 sur 3')
+    expect(noteOf(first, 'open')).toBe('3 sur 3 · routeur : ?')
     expect(noteOf(first, 'create')).toBe('un vault neuf, ses conventions')
     expect(noteOf(first, 'wireguard')).toBe('● actif (wg0)')
     expect(nodesOf(nodesOf(first).find(n => keyOf(n) === 'admin-sec-wireguard-note') as never).find(n => n.type === 'Text')?.props?.color).toBe('success')
@@ -4745,7 +4746,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'admin-sec-open' })
     const second = await ui.drawn()
     expect(accordionOf(second).open).toEqual(['open'])
-    for (const way of ['obsidian', 'browser', 'claude']) {
+    for (const way of ['obsidian', 'browser', 'claude', 'router']) {
       const row = nodesOf(second).find(n => keyOf(n) === `admin-open-${way}`)
       expect(row?.props?.justifyContent).toBe('space-between')
       expect(nodesOf(row as never).some(n => keyOf(n) === `open-${way}-on`)).toBe(true)
@@ -5122,6 +5123,240 @@ test('under the menu, a legend says what each mark and each badge means: one wra
   await ui.unmount()
 })
 
+// The plugin test kit has no native filesystem backend. Capture the worker-facing
+// error measured on a real missing file in Claude Code 2.1.353 (no .code property).
+test('the panel reader distinguishes a missing marker from other native or policy errors', async () => {
+  const marker = '/fixture/.obsidian-mcp-router-open-local'
+  const native = (msg: string) => Object.assign(new Error(msg), { name: 'HooksError' })
+  const failed = (err: Error) => async () => { throw err }
+  expect(await readLocalOpenStatus('posix', '/fixture', failed(native(`obsidian-router: $.fs.read(${marker}) failed: ENOENT`)))).toBe(false)
+  for (const msg of [
+    `obsidian-router: $.fs.read(${marker}) failed: EACCES`,
+    'obsidian-router: $.fs.read(other-file) failed: ENOENT',
+    `obsidian-router: $.fs.read: refused: $.fs.read(${marker}) failed: ENOENT`,
+  ]) expect(await readLocalOpenStatus('posix', '/fixture', failed(native(msg)))).toBe(null)
+  expect(await readLocalOpenStatus('posix', undefined, async () => { throw new Error('must not read') })).toBe(null)
+})
+
+test('the panel reads the literal POSIX home and trims a backslash only on Windows-form homes', async () => {
+  const name = '/.obsidian-mcp-router-open-local'
+  const posix = '/fixture/home\\'
+  // Distinct simulated homes carry opposite settings: a false No is detectable.
+  for (const [home, expected] of [
+    [posix, posix + name], [posix + '/', posix + name],
+    ['/fixture/a\\b', '/fixture/a\\b' + name], ['/fixture/home/', '/fixture/home' + name],
+    ['/', name], ['C:\\Fixture\\Home\\', 'C:\\Fixture\\Home' + name],
+    ['\\\\server\\share\\Fixture\\', '\\\\server\\share\\Fixture' + name],
+  ]) {
+    const reads: string[] = []
+    const family = home.startsWith('/') ? 'posix' : 'windows'
+    const marker = family === 'windows' ? expected.replace(/\//g, '\\') : expected
+    const result = await readLocalOpenStatus(family, home, async p => {
+      reads.push(p)
+      return p === marker ? 'yes\n' : 'no\n'
+    })
+    expect(reads).toEqual([marker])
+    expect(result).toBe(true)
+  }
+  const missing = (p: string) => async () => {
+    throw Object.assign(new Error('obsidian-router: $.fs.read(' + p + ') failed: ENOENT'), { name: 'HooksError' })
+  }
+  expect(await readLocalOpenStatus('posix', posix, missing(posix + name))).toBe(false)
+  expect(await readLocalOpenStatus('posix', posix, missing('/fixture/home' + name))).toBe(null)
+})
+
+// The host resolves /fixture on the current drive when running on Windows.
+const isFixtureMarker = (p: string) => p.replace(/\\/g, '/').endsWith('/fixture/.obsidian-mcp-router-open-local')
+
+test('Windows native missing-marker errors tolerate only equivalent path spellings', async () => {
+  // Portability of the mounted mocks is independently testable on a POSIX host.
+  expect(isFixtureMarker('D:\\fixture\\.obsidian-mcp-router-open-local')).toBe(true)
+  expect(isFixtureMarker('/fixture/.obsidian-mcp-router-open-local')).toBe(true)
+  expect(isFixtureMarker('D:\\fixture\\.obsidian-mcp-router-open-local.other')).toBe(false)
+  const name = '.obsidian-mcp-router-open-local'
+  const home = 'C:/Fixture/Home'
+  const readFailure = (path: string, code = 'ENOENT', errorName = 'HooksError') => async () => {
+    throw Object.assign(new Error('obsidian-router: $.fs.read(' + path + ') failed: ' + code), { name: errorName })
+  }
+  for (const path of ['C:\\Fixture\\Home\\' + name, 'c:/Fixture/Home/' + name,
+    'c:\\Fixture\\\\.\\Home\\' + name + '\\', 'C://Fixture/./Home//' + name]) {
+    expect(await readLocalOpenStatus('windows', home, readFailure(path))).toBe(false)
+  }
+  for (const path of ['D:/Fixture/Home/' + name, 'C:/Fixture/Other/' + name,
+    'C:/Fixture/Home/' + name + '.other', 'C:/Fixture/Temp/../Home/' + name]) {
+    expect(await readLocalOpenStatus('windows', home, readFailure(path))).toBe(null)
+  }
+  expect(await readLocalOpenStatus('windows', home, readFailure('c:\\Fixture\\Home\\' + name, 'EISDIR'))).toBe(null)
+  expect(await readLocalOpenStatus('windows', home, readFailure('c:\\Fixture\\Home\\' + name, 'ENOENT', 'Error'))).toBe(null)
+  expect(await readLocalOpenStatus('posix', '/Fixture', readFailure('/fixture/' + name))).toBe(null)
+  expect(await readLocalOpenStatus('windows', '\\\\server\\share\\Fixture', readFailure('//server/share//./Fixture/' + name))).toBe(false)
+  expect(await readLocalOpenStatus('windows', '\\\\server\\share\\Fixture', readFailure('//server/other/Fixture/' + name))).toBe(null)
+})
+
+test('the preference reader only accepts paths whose native absolute marker it can establish', async () => {
+  const marker = '.obsidian-mcp-router-open-local'
+  for (const [family, home, path] of [
+    ['posix', '//fixture//./home/', '/fixture/home/' + marker],
+    ['posix', '/fixture/A:\\temp\\', '/fixture/A:\\temp\\/' + marker],
+    ['windows', 'C:/Fixture//./home/', 'C:\\Fixture\\home\\' + marker],
+    ['windows', '//server/share//./home/', '\\\\server\\share\\home\\' + marker],
+  ] as const) {
+    const reads: string[] = []
+    expect(await readLocalOpenStatus(family, home, async p => { reads.push(p); return 'yes\n' })).toBe(true)
+    expect(reads).toEqual([path])
+  }
+  for (const [family, homes] of [
+    ['posix', [undefined, '', 'relative', 'x\0y', '/a/../b', 'C:/Win']],
+    ['windows', [undefined, '', 'x\0y', 'relative', 'C:relative', '/from-current-drive', '\\\\server',
+      '\\\\?\\C:\\data', '\\\\.\\device', 'C:/a/../b']],
+  ] as const) for (const home of homes) {
+    let calls = 0
+    expect(await readLocalOpenStatus(family, home, async () => { calls++; return 'no\n' })).toBe(null)
+    expect(calls).toBe(0)
+  }
+})
+
+// The real session.info on 2.1.353 reports the engine OS, not the UI OS.
+// Give the two possible homes *opposite* contents and record which is read.
+for (const [label, platform, home, profile, expected] of [
+  ['absent remote flag Windows', 'windows', '/fixture-home', 'C:/fixture-profile', 'fixture-profile'],
+  ['absent hosted flag', 'windows', '/fixture-home', 'C:/fixture-profile', null],
+  ['Linux conflict', 'linux', '/fixture-home', 'C:/fixture-profile', 'fixture-home'],
+  ['macOS conflict', 'macos', '/fixture-home', 'C:/fixture-profile', 'fixture-home'],
+  ['WSL conflict', 'wsl', '/fixture-home', 'C:/fixture-profile', 'fixture-home'],
+  ['Windows conflict', 'windows', '/fixture-home', 'C:/fixture-profile', 'fixture-profile'],
+  ['POSIX OS fallback', 'linux', undefined, 'C:/fixture-profile', null],
+  ['Windows OS fallback despite drive + path', 'windows', '/fixture-home', undefined, null],
+  ['unknown platform', 'unknown', '/fixture-home', 'C:/fixture-profile', null],
+  ['no platform', undefined, '/fixture-home', 'C:/fixture-profile', null],
+  ['remote workspace', 'linux', '/fixture-home', 'C:/fixture-profile', null],
+  ['hosted engine', 'windows', '/fixture-home', 'C:/fixture-profile', null],
+] as const) {
+  test('fourth open row resolves the router preference: ' + label, async ($, on) => {
+    const env: Record<string, string> = { HOMEDRIVE: 'D:', HOMEPATH: '\\fixture-fallback' }
+    if (home !== undefined) env.HOME = home
+    if (profile !== undefined) env.USERPROFILE = profile
+    wire(on, { list: LIST, env })
+    on('session.info', () => ({ value: { platform, ...(label === 'absent hosted flag' ? {} : { isHosted: label === 'hosted engine' }), ...(label === 'absent remote flag Windows' ? {} : { isWorkspaceRemote: label === 'remote workspace' }) } }))
+    const observed: string[] = []
+    on('fs.read', (_, e) => {
+      const file = e.path.replace(/\\/g, '/')
+      if (!file.endsWith('/.obsidian-mcp-router-open-local')) return { value: '{}' }
+      const root = file.split('/').at(-2) || ''
+      observed.push(root)
+      return { value: root === expected ? 'yes\n' : 'no\n' }
+    })
+    await begin($)
+    const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+    await ui.press({ key: 'nav-admin' })
+    await ui.press({ key: 'admin-sec-open' })
+    expect((await ui.find({ key: 'open-router-on' }))?.props?.dimColor).toBe(expected === null)
+    expect((await ui.find({ key: 'open-router-off' }))?.props?.dimColor).toBe(true)
+    expect(Boolean(await ui.find({ type: 'Text', text: 'État inconnu : impossible de lire le réglage.' }))).toBe(expected === null)
+    expect([...new Set(observed)]).toEqual(expected === null ? [] : [expected])
+    await ui.unmount()
+  })
+}
+
+test('first bundled connection updates the collapsed summary, ignoring a prior session read', async ($, on) => {
+  wire(on, { list: LIST, env: { HOME: '/fixture' } })
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false } }))
+  let release!: () => void, observed!: () => void, finished!: () => void
+  const pending = new Promise<void>(r => { release = r })
+  const started = new Promise<void>(r => { observed = r })
+  const done = new Promise<void>(r => { finished = r })
+  let reads = 0
+  on('fs.read', async (_, e) => {
+    if (!isFixtureMarker(e.path)) return { value: '{}' }
+    if (++reads === 1) { observed(); await pending; finished(); return { value: 'no\n' } }
+    return { value: 'yes\n' }
+  })
+  await begin($)
+  await started
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  try {
+    await ui.press({ key: 'nav-admin' })
+    const summary = () => ui.find({ type: 'Text', text: '4 sur 4' })
+    expect(await eventually(summary)).toBeTruthy()
+    expect(reads).toBe(2)
+    release(); await done
+    // Allow the obsolete hook continuation and store update to settle.
+    for (let n = 0; n < 8; n++) await ui.drawn()
+    expect(await summary()).toBeTruthy()
+  } finally { release(); await ui.unmount() }
+})
+
+for (const mode of ['yes', 'other', 'refused', 'no-home'] as const) {
+  test(`fourth open row: ${mode} status, warning, both highlights, and explicit choices`, async ($, on) => {
+    on('session.info', () => ({ value: { platform: 'linux', isHosted: false, isWorkspaceRemote: false } }))
+    wire(on, { list: LIST, env: mode === 'no-home' ? {} : { HOME: '/fixture' } })
+    const saves: string[] = []
+    const reads: string[] = []
+    on('fs.read', (_, e) => {
+      if (!isFixtureMarker(e.path)) return { value: '{}' }
+      reads.push(e.path)
+      if (mode === 'refused') return { deny: 'policy refuses this read' }
+      return { value: mode === 'yes' ? 'yes\n' : 'yes' }
+    })
+    on('process.run', (_, e) => {
+      const argv = e.argv
+      if (argv[0] === 'node' && argv[1].endsWith('/scripts/local-open-setting.mjs')) saves.push(argv[2])
+      return { value: { exitCode: 0, stdout: argv[2] || '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+    await begin($)
+    const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+    await ui.press({ key: 'nav-admin' })
+    await ui.press({ key: 'admin-sec-open' })
+    const dim = async (choice: string) => (await ui.find({ type: 'Button', key: `open-router-${choice}` }))?.props?.dimColor
+    const warning = () => ui.find({ type: 'Text', text: 'État inconnu : impossible de lire le réglage.' })
+    expect(await dim('on')).toBe(mode !== 'yes')
+    expect(await dim('off')).toBe(mode !== 'other')
+    expect(Boolean(await warning())).toBe(mode === 'refused' || mode === 'no-home')
+    expect(Boolean(reads.length)).toBe(mode !== 'no-home')
+    expect(saves).toEqual([]) // status never spawns the helper
+    if (mode === 'refused' || mode === 'no-home') {
+      // Exercise both possible first actions from an unknown starting state.
+      const first = mode === 'refused' ? 'on' : 'off'
+      await ui.press({ key: `open-router-${first}` })
+      expect(saves).toEqual([first])
+      expect(await dim(first)).toBe(false)
+      expect(await warning()).toBeFalsy()
+    }
+    await ui.unmount()
+  })
+}
+
+test('the fourth open row reads host permission and saves independently of the panel click choices', async ($, on) => {
+  on('session.info', () => ({ value: { platform: 'linux', isHosted: false, isWorkspaceRemote: false } }))
+  const calls = wire(on, { list: LIST, env: { HOME: '/fixture' } })
+  let marker = 'no\n'
+  const saves: string[] = []
+  on('fs.read', (_, e) => ({ value: isFixtureMarker(e.path) ? marker : '{}' }))
+  on('process.run', (_, e) => {
+    const argv = e.argv
+    const choice = argv[2]
+    if (argv[0] === 'node' && argv[1].endsWith('/scripts/local-open-setting.mjs')) {
+      saves.push(choice)
+      marker = choice === 'on' ? 'yes\n' : 'no\n'
+    }
+    return { value: { exitCode: 0, stdout: choice || '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  await ui.press({ key: 'nav-admin' })
+  await ui.press({ key: 'admin-sec-open' })
+  const off = () => ui.find({ type: 'Button', key: 'open-router-off' })
+  expect((await off())?.props?.dimColor).toBe(false)
+  await ui.press({ key: 'open-router-on' })
+  expect((await off())?.props?.dimColor).toBe(true)
+  await ui.press({ key: 'open-router-off' })
+  expect((await off())?.props?.dimColor).toBe(false)
+  expect(saves).toEqual(['on', 'off'])
+  expect(calls.some(c => c.tool !== 'list_vaults')).toBe(false)
+  await ui.unmount()
+})
+
 test('the console turns each way of opening a vault on or off: its mark, its legend and the band follow, kept for the next session', async ($, on) => {
   const stored: Record<string, unknown> = {}
   on('store.get', (_, e) => ({ value: stored[e.key] }))
@@ -5143,7 +5378,7 @@ test('the console turns each way of opening a vault on or off: its mark, its leg
   await ui.press({ key: 'open-browser-off' })
   expect(stored.openers).toEqual({ obsidian: true, browser: false, claude: true })
   // The section's state line follows (under the page's title, in a wide pane).
-  expect(nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'admin-page-note') as never).some(n => n.type === 'Text' && textOf(n) === '2 sur 3')).toBe(true)
+  expect(nodesOf(nodesOf(await ui.drawn()).find(n => keyOf(n) === 'admin-page-note') as never).some(n => n.type === 'Text' && textOf(n) === '2 sur 3 · routeur : ?')).toBe(true)
   await ui.press({ key: 'nav-vaults' })
   expect(await ui.find({ type: 'Button', key: 'web-extra' })).toBeFalsy()
   expect(await ui.find({ type: 'Button', key: 'ui-extra' })).toBeTruthy()

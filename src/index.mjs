@@ -17,14 +17,15 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // The audit line's truncation notice carries a digest of the ORIGINAL path, so
 // two long paths sharing a prefix and a length cannot collapse to one line.
 import { createHash } from 'node:crypto';
-import { loadRegistry, resolveConfigPath } from './registry.mjs';
-import { authoritativeLockedVault } from './helpers/workspace-bindings.mjs';
+import { loadRegistry, resolveConfigPath, resolveDefaultVaultWithSource } from './registry.mjs';
+import { authoritativeLockedVault, readBinding } from './helpers/workspace-bindings.mjs';
 import { realPathWithMissingTail } from './helpers/real-path.mjs';
 import { classifyError } from './error-classify.mjs';
 import { registerResourceHandlers } from './resources.mjs';
@@ -35,8 +36,11 @@ import {
   writeFile as restWriteFile,
   deleteFile as restDeleteFile,
   attemptAtomicCas as restAttemptAtomicCas,
-  resolveVaultOpenPrefix,
+  resolveVaultOpenPrefix, pingVault,
 } from './rest-client.mjs';
+import { makeLocalPreflight } from './helpers/auto-open-local.mjs';
+import { localOpenAllowed } from './helpers/local-open-setting.mjs';
+import { canOpenLocally } from './helpers/binding-proposal.mjs';
 import { resolveInsecurePort } from './helpers/click-to-open.mjs';
 import { strictReservedCasEnabled } from './helpers/reserved-path-write.mjs';
 import { scaffoldCandidates, shouldTryLegacyScaffold } from './helpers/wiki-meta-scaffolds.mjs';
@@ -144,7 +148,11 @@ import {
   TOOL_DEFINITION as GET_VAULT_RULES_TOOL_DEFINITION,
   getVaultRulesTool,
 } from './tools/vault-rules.mjs';
-import { referenceVaultPath } from './helpers/vault-slug.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { sameVaultPath, stripExtendedPathPrefix } from './helpers/vault-path-identity.mjs';
+import { isValidUuid, sameUuid } from './helpers/vault-identity.mjs';
+import { referenceVaultPath, disabledVaultNames, registeredVaultPaths, vaultRecordsOf, vaultSlug,
+  vaultReachMode, openVaultEntries, alsoLockedEntries, alsoWritableEntries } from './helpers/vault-slug.mjs';
 // The vault paths three write tools target without ever naming them in an
 // argument — see FIXED_AUDIT_TARGETS.
 import { SEARCH_INDEX_PATH } from './helpers/bm25-index.mjs';
@@ -191,7 +199,7 @@ import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './h
 import { writeTargets, isRecoveryCall } from './helpers/write-targets.mjs';
 import { activityPaths, recordActivity } from './helpers/vault-activity.mjs';
 import {
-  alsoWriteTierFor, writeTierFor, assertVaultWritable, isVaultReachable, vaultsContainingPath, CONFIRM_SECONDARY_WRITE_PROP,
+  alsoWriteTierFor, writeTierFor, assertVaultWritable, isVaultReachable, isPausedSecondary, vaultsContainingPath, CONFIRM_SECONDARY_WRITE_PROP,
   unreachableReason,
 } from './helpers/vault-reach.mjs';
 import { renderProposalLines } from './helpers/binding-proposal.mjs';
@@ -1452,6 +1460,99 @@ const TOOL_HANDLERS = {
   unregister_vault: (reg, args) => unregisterVaultTool(reg, args),
 };
 
+// Explicitly opt in only tools with one vault target. Setup, binding, links,
+// inventory and audits which may consult a second vault never start an app.
+const LOCAL_PREFLIGHT_TOOLS = new Set([
+  'list_files', 'get_file', 'search', 'search_smart', 'write_file', 'append_to_file',
+  'delete_file', 'patch_file', 'execute_template', 'move_file', 'get_frontmatter',
+  'set_frontmatter', 'merge_frontmatter', 'open_in_obsidian', 'get_wiki_context_pack',
+  'build_wiki_graph', 'build_search_index', 'record_source', 'audit_sources',
+  'install_conventions', 'get_vault_rules', 'write_bundle', 'refresh_okf_projections',
+  'build_wiki_tour', 'get_page_neighbors', 'wiki_path', 'find_boundary_pages', 'find_twin_pages',
+]);
+
+export async function preflightLocalTool(name, args, { gated, registryRef, reg, preflight, signal,
+  enabled = localOpenAllowed, readConfig = r => JSON.parse(fs.readFileSync(r.configPath, 'utf8')),
+}) {
+  if (gated || !LOCAL_PREFLIGHT_TOOLS.has(name) || isScopedSearchCall(name, args) || !enabled()) return;
+  const target = reg.resolveVault(args.vault); // existing lock/reach/paused/key guards
+  if (target.type !== 'local' || !canOpenLocally(target) || !isValidUuid(target.expectedVaultId)) return;
+  const authorize = ({ startup = false, diskId } = {}) => {
+    signal?.throwIfAborted();
+    if (!enabled() || registryRef.current !== reg || reg.resolveVault(args.vault) !== target) {
+      throw new Error('Vault access or auto-open permission changed; retry the tool.');
+    }
+    const cfg = readConfig(reg);
+    const disabled = disabledVaultNames(cfg);
+    const paths = registeredVaultPaths(cfg);
+    if (!paths.includes(target.path) || disabled.has(target.name) || disabled.has(target.path)) {
+      throw new Error('Vault is no longer registered or is disabled; no automatic open.');
+    }
+    if (vaultSlug(cfg, target.path) !== target.name ||
+        paths.filter(p => vaultSlug(cfg, p) === target.name).length !== 1) {
+      throw new Error('Registered vault name or target changed; reload before automatic open.');
+    }
+    const binding = readBinding(cfg, reg.workspaceKey || process.cwd());
+    // Read only routing data. A full registry load performs fleet I/O and can
+    // import a binding. Neither is appropriate on a tool's authorization path.
+    const live = { workspaceBinding: binding, vaultReach: vaultReachMode(cfg),
+      openVaults: openVaultEntries(cfg), alsoWritable: alsoWritableEntries(cfg),
+      alsoLocked: alsoLockedEntries(cfg), lockedVault: reg.lockedVault };
+    if ((binding?.locked && binding.vault !== target.name) ||
+        isPausedSecondary(target.name, live) || !isVaultReachable(target.name, live)) {
+      throw new Error('Vault is locked, paused, or no longer reachable under current workspace permissions.');
+    }
+    if (!args.vault && !reg.lockedVault) {
+      // The cascade needs the current *active* catalogue. If its membership
+      // inputs changed, wait for a reload instead of guessing at new defaults.
+      const catalogue = c => [registeredVaultPaths(c).map(p => [p, vaultSlug(c, p)]),
+        // A UUID edit can admit a previously skipped vault without changing
+        // names, paths or their order. The cached active list is then stale.
+        vaultRecordsOf(c)?.map(r => [r.path, r.vaultId.toLowerCase()]),
+        [...disabledVaultNames(c)].sort(), c?.remoteVaults, c?.wireguard];
+      if (!reg.config || !isDeepStrictEqual(catalogue(cfg), catalogue(reg.config)) ||
+          resolveDefaultVaultWithSource({ vaults: reg.vaults, binding, reach: live }).name !== target.name) {
+        throw new Error('Default vault selection changed; reload before automatic open.');
+      }
+    }
+    // Both authorities must allow this exact call. A fresh grant cannot
+    // override a session restriction; a cached grant cannot override revocation.
+    for (const authority of [reg, live]) {
+      const outside = forbiddenNamedSearch(name, authority === reg ? args : { ...args, vault: target.name }, authority);
+      if (outside) throw namedSearchForbidden(name, outside, authority);
+      if (requiresAlsoTierCheck(name, args)) {
+        assertVaultWritable(target, authority, { confirmed: args.confirmSecondaryWrite === true, toolName: name });
+      }
+    }
+    // This guard already takes the union of cached and fresh sharing state.
+    if (requiresAlsoTierCheck(name, args)) assertSharedVaultPrecondition(target, reg, name, args, cfg);
+    // A cached UUID is never interchangeable with a new registration at the
+    // same path. Legacy unstamped vaults may use ordinary healthy dispatch,
+    // but neither a leader nor a follower may authorize startup without a UUID.
+    if (target.expectedVaultId || startup) {
+      const key = stripExtendedPathPrefix(target.path);
+      const records = (vaultRecordsOf(cfg) || []).filter(r => sameVaultPath(stripExtendedPathPrefix(r.path), key));
+      if (records.length !== 1 || !sameUuid(records[0].vaultId, target.expectedVaultId) ||
+          (diskId !== undefined && !sameUuid(records[0].vaultId, diskId))) {
+        throw new Error('No unique current registered vault UUID matches the session and supplied identity; tool not dispatched.');
+      }
+    }
+    return live;
+  };
+  authorize();
+  const verifyStartup = await preflight(target, authorize);
+  authorize({ startup: !!verifyStartup }); // also checks after releasing the lease
+  if (!verifyStartup) return;
+  // This guard exists only for a call that actually joined a startup. Reading
+  // a locked primary remains legal; an incidental repair is a separate write.
+  return Object.assign(verifyStartup, { maintenanceAllowed(confirmed = false) {
+    try {
+      const current = authorize({ startup: true });
+      return [reg, current].every(r => automaticWriteAllowed(target.name, r, { confirmed }));
+    } catch { return false; }
+  } });
+}
+
 // LOCAL-ONLY tools: HIDDEN from the tool list — and refused at CallTool — on
 // any gated/multi-tenant deployment (OBSIDIAN_ROUTER_USER_ID set). Same spirit
 // as the MD_ALLOWED_PATHS sandbox gate. Two different reasons land a tool
@@ -1978,15 +2079,29 @@ const projectionsOff = PROJECTIONS_OPTOUT.has(
  * see helpers/vault-conformance.mjs for why both live in the same window, and
  * helpers/vault-maintenance-lock.mjs for what the lock protects.
  */
+// Only maintenance scheduled by this particular invocation inherits its guard
+// across a debounce, a per-vault queue, or I/O between reads and writes.
+const joinedUpkeep = new AsyncLocalStorage();
+function withUpkeepAuthority(verify, confirmed, work) {
+  if (!verify) return work();
+  const allowed = () => verify.maintenanceAllowed(confirmed);
+  if (allowed()) return joinedUpkeep.run(allowed, work);
+}
+function guardUpkeepWrite(write) {
+  return (...args) => {
+    if (joinedUpkeep.getStore()?.() === false) throw new Error('Startup maintenance write no longer authorized.');
+    return write(...args);
+  };
+}
 const maintainVault = createMaintenancePass({
   refreshProjections: projectionsOff ? null : (vault) => refreshProjectionsForVault(
     vault,
     {
       listFilesIn: restListFilesIn,
       getFileContent: restGetFileContent,
-      writeFile: restWriteFile,
-      deleteFile: restDeleteFile,
-      attemptAtomicCas: restAttemptAtomicCas,
+      writeFile: guardUpkeepWrite(restWriteFile),
+      deleteFile: guardUpkeepWrite(restDeleteFile),
+      attemptAtomicCas: guardUpkeepWrite(restAttemptAtomicCas),
     },
     // `requireScaffold`: the opt-in signal is the private `wiki-meta/` scaffold
     // the provisioner writes, NOT a marked `wiki/index.md`. Gating on the latter
@@ -2012,8 +2127,8 @@ const maintainVault = createMaintenancePass({
     {
       listFilesIn: restListFilesIn,
       getFileContent: restGetFileContent,
-      writeFile: restWriteFile,
-      attemptAtomicCas: restAttemptAtomicCas,
+      writeFile: guardUpkeepWrite(restWriteFile),
+      attemptAtomicCas: guardUpkeepWrite(restAttemptAtomicCas),
     },
     // `requireScaffold` for the same reason as the projections half. F3-b:
     // conditional write so a foreign file on the index path is preserved.
@@ -2026,7 +2141,7 @@ const maintainVault = createMaintenancePass({
   // when the pass actually runs — `liveRegistryRef` is assigned in
   // startServer(), long before any pass can be requested; the closure only
   // reads it at run time.
-  shouldSkip: (vault, context) => (liveRegistryRef?.current
+  shouldSkip: (vault, context) => joinedUpkeep.getStore()?.() === false || (liveRegistryRef?.current
     ? queuedMaintenanceBlocked(vault.name, liveRegistryRef.current, context)
     : false),
 });
@@ -3083,7 +3198,7 @@ export function assertSandboxConsistent(env = process.env) {
   );
 }
 
-export async function startServer({ configPath, watch = true } = {}) {
+export async function startServer({ configPath, watch = true, preflight = makeLocalPreflight({ ping: pingVault }) } = {}) {
   // Multi-tenant sandbox consistency — refuse to start a "read-only" or
   // user-scoped deployment that would silently expose the host filesystem
   // through the new file-input conversion tools. bug_015 from /ultrareview
@@ -3465,7 +3580,8 @@ export async function startServer({ configPath, watch = true } = {}) {
     if (blocking) await pass;
   }
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    let preflightFailed = false, verifyStartup;
     const { name, arguments: args = {} } = request.params;
 
     try {
@@ -3524,15 +3640,6 @@ export async function startServer({ configPath, watch = true } = {}) {
         throw new Error(`Unknown tool: ${name}`);
       }
 
-      // FIRST CONTACT, BLOCKING BRANCH. `search_smart` is the one call that must
-      // not run before the repair: on a vault without Smart Connections and
-      // without a BM25 index it has no tier at all, so a post-call repair would
-      // leave the session's first semantic search failing — the very symptom
-      // this feature exists to remove.
-      if (CONFORMANCE_BLOCKING_TOOLS.has(name)) {
-        await noteVaultContact(reg, name, args, { blocking: true });
-      }
-
       // The also-tier write gate (decision portee-et-mode-ecriture-des-vaults
       // §2, Phase 3 of portee-ergonomie-refus-roadmap) — ONE choke point,
       // deliberately here rather than inside each of the ~13 write-tool
@@ -3573,12 +3680,33 @@ export async function startServer({ configPath, watch = true } = {}) {
         if (refusal) throw refusal;
       }
 
+      // No vault I/O until this optional pre-flight has returned. There are no
+      // transport hooks, replays or post-handler recovery paths.
+      try {
+        verifyStartup = await preflightLocalTool(name, args, { gated, reg, registryRef, preflight, signal: extra?.signal });
+      } catch (error) { preflightFailed = true; throw error; }
+
+      // FIRST CONTACT, BLOCKING BRANCH. `search_smart` is the one call that must
+      // not run before the repair: on a vault without Smart Connections and
+      // without a BM25 index it has no tier at all, so a post-call repair would
+      // leave the session's first semantic search failing — the very symptom
+      // this feature exists to remove.
+      if (CONFORMANCE_BLOCKING_TOOLS.has(name)) {
+        await withUpkeepAuthority(verifyStartup, false, () => noteVaultContact(reg, name, args, { blocking: true }));
+      }
+
       // Which prefix the bridge serves click-to-open under — asked BEFORE the
       // handler, because the link builder is synchronous (see OPEN_LINK_TOOLS).
       if (OPEN_LINK_TOOLS.has(name)) {
         await warmOpenPrefix(reg, args, undefined, name);
       }
 
+      // A blocking repair or prefix warm-up may itself have awaited I/O since
+      // confirmation. Rebind the disk UUID to this call at the handler boundary.
+      if (verifyStartup) {
+        try { await verifyStartup(); }
+        catch (error) { preflightFailed = true; throw error; }
+      }
       const result = await handler(reg, args, handlerContext);
 
       // `list_vaults` IS the session health check, and it is the one tool that
@@ -3698,7 +3826,7 @@ export async function startServer({ configPath, watch = true } = {}) {
           // write on a secondary the gate never looked at.
           const target = reg.resolveVault(args.vault);
           if (automaticWriteAllowed(target.name, reg, { confirmed: args.confirmSecondaryWrite === true })) {
-            projectionsScheduler.noteWrite(target, name, args);
+            withUpkeepAuthority(verifyStartup, args.confirmSecondaryWrite === true, () => projectionsScheduler.noteWrite(target, name, args));
           }
         } catch { /* nav upkeep must never block or fail a user write */ }
       }
@@ -3724,7 +3852,7 @@ export async function startServer({ configPath, watch = true } = {}) {
       // `get_file` would tax every session start to save one call's worth of
       // degradation. The consequence is stated rather than hidden — for those
       // tools the repair lands for the SECOND call on that vault.
-      void noteVaultContact(reg, name, args);
+      void withUpkeepAuthority(verifyStartup, false, () => noteVaultContact(reg, name, args));
 
       // v0.29.0 — DETERMINISTIC ephemeral view-link on note writes (Option B).
       // After a successful note write, ask the view-agent for a read link and attach it
@@ -3811,7 +3939,7 @@ export async function startServer({ configPath, watch = true } = {}) {
       // Wrapped so a repair problem can never replace the error the user is
       // actually being shown.
       try {
-        void noteVaultContact(registryRef.current, name, args);
+        if (!preflightFailed) void withUpkeepAuthority(verifyStartup, false, () => noteVaultContact(registryRef.current, name, args));
       } catch { /* never let upkeep rewrite the user's error */ }
 
       // THE ERROR CHANNEL, SANITISED ONCE, HERE.
