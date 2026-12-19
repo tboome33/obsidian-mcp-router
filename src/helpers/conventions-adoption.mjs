@@ -33,8 +33,19 @@
  *     text. The canonical text is GENERATED from the library and those typed
  *     values alone; the sources are left untouched, and adoption grants no
  *     right to modify, move or delete them.
- *   - Recognised ids are adopted whatever their body says (a divergent body
- *     stays a diagnostic); unknown sections stay where they are, unserved.
+ *   - A recognised id whose text was EDITED BY HAND is not adopted
+ *     automatically (Roland, 2026-12-19): generating would replace the
+ *     owner's text by the library's, and an edited restriction would vanish.
+ *     The rule is POSITIVE: adoption is automatic only when every recognised
+ *     section is PROVEN to be library text (`bodyMatchesLibrary === true`);
+ *     edited (`divergent-convention-text`), retired (`retired-convention-text`
+ *     — no library text exists to prove it against) or not compared, it is
+ *     `owner-confirmation-required` with the ids as written (`divergentIds`,
+ *     and `retiredIds` with their successors). An adoptable plan therefore
+ *     never carries such a body (`diagnostics.divergent` stays, and is
+ *     empty). Unknown sections stay where they are, unserved.
+ *   - The owner is asked only when NOTHING ELSE closes the vault: a blocker
+ *     or a closed state is the verdict alone.
  *   - Conventions that grant POWER (`POWER_CONVENTION_IDS`) are never in the
  *     adopted active set: they are listed as `declaredNotApproved`, inert
  *     until a local approval this module does not implement.
@@ -105,7 +116,8 @@ export const POWER_CONVENTION_IDS = Object.freeze(['auto-enrichment', 'family-ro
  * own files, as shipped and as measured on the fleet, carry four or more. A
  * source with exactly one is not refused outright: it needs the owner's
  * explicit confirmation (`owner-confirmation-required`), which this module
- * does not take.
+ * does not take — and which is asked only when no other reason closes the
+ * vault (a blocker or a closed state is the verdict alone).
  */
 export const LEGACY_FINGERPRINT_MIN_IDS = 2;
 
@@ -122,8 +134,11 @@ export const ADOPTION_REASONS = Object.freeze([
   'ambiguous-sources',          // more than one source of ours: which one is the vault's is a human's call
   'no-source',                  // nothing to adopt
   'no-library-identity',        // the source carries no library convention on a certain heading
-  'owner-confirmation-required', // the source carries ONE library convention: adopting it is the owner's explicit call
-  'library-mismatch',           // the library texts handed in are not the ones the description was made with
+  'owner-confirmation-required', // adopting is the owner's explicit call: ONE library convention, a section not proven to be library text, or two Languages sections — asked only when no other reason applies
+  'divergent-convention-text',  // a recognised convention's text was edited by hand (`divergentIds` lists them): the library text would replace the owner's
+  'retired-convention-text',    // a RETIRED convention's section is present: there is no library text to prove it against (`retiredIds` names its successor)
+  'languages-ambiguous',        // the source declares Languages more than once: which declaration is the vault's is the owner's call
+  'library-mismatch',          // the library texts handed in are not the ones the description was made with
   'no-adoptable-convention',    // every recognised convention is a power one: nothing would be active
   'blocked',                    // the merge plan has blockers (`blockers` lists them)
   'languages-unresolved',       // languages is enabled and no value is readable: the policy never invents one
@@ -476,6 +491,10 @@ function verdict(fields) {
     eligible: fields.state === 'adoptable',
     reasons,
     blockers: fields.blockers ?? [],
+    // The recognised ids, AS WRITTEN, whose text is not proven to be the library's (edited by hand, or retired), when that is what the owner must confirm — ids only.
+    divergentIds: fields.divergentIds ?? [],
+    // Of those, the retired ones and the id each maps to (`{ id, mapsTo }`).
+    retiredIds: fields.retiredIds ?? [],
     plan: fields.plan ?? null,
     recordCheck: fields.recordCheck ?? null,
   });
@@ -507,12 +526,15 @@ function adopt(description, evidence, { catalogue, catalogueVersion, policyVersi
     }
   });
   const mergeable = present.filter((s) => MERGEABLE.has(s.classification.kind));
+  // One library convention only: the owner's call — asked below, and only if
+  // nothing closes the vault first (round 8: it was added before the blockers).
+  let singleConvention = false;
   if (mergeable.length === 0) reasons.add('no-source');
   else if (mergeable.length > 1) reasons.add('ambiguous-sources');
   else {
     const n = certainIds(mergeable[0]).size;
     if (n === 0) reasons.add('no-library-identity');
-    else if (n < LEGACY_FINGERPRINT_MIN_IDS) reasons.add('owner-confirmation-required');
+    else if (n < LEGACY_FINGERPRINT_MIN_IDS) singleConvention = true;
   }
 
   // The merge planner's union, blockers, languages and Members — on a GENUINE
@@ -538,7 +560,44 @@ function adopt(description, evidence, { catalogue, catalogueVersion, policyVersi
     if (members === null) reasons.add('members-unverified');
   }
 
-  if (reasons.size > 0) return { reasons, blockers: merge.blockers, plan: null };
+  // WHAT ONLY THE OWNER CAN DECIDE (Roland, 2026-12-19), asked only once
+  // NOTHING ELSE closes the vault — every reason above (a blocker, an
+  // incomplete observation, an occupied canonical path, two sources, another
+  // library, unverified Members, …) wins, and there is nothing to confirm yet
+  // (round 8: a single convention was asked for beside a blocker).
+  //   - ONE library convention only (`LEGACY_FINGERPRINT_MIN_IDS`).
+  //   - A recognised section NOT PROVEN to be the library's text. The rule is
+  //     POSITIVE (round 8): adoption is automatic only when EVERY recognised
+  //     section of the source has `bodyMatchesLibrary === true` — compared as
+  //     `classifyConventionsDocument` compares it: line endings, trailing
+  //     whitespace and the languages value do not count; a BOM is removed by
+  //     the observer before. Anything else waits for the owner: `false` (the
+  //     text was edited by hand: `divergent-convention-text`), and `null` or
+  //     absent — a RETIRED id, which has no library text to compare with
+  //     (`retired-convention-text`, `retiredIds` names its successor), or a
+  //     section nothing compared. Adopting would write the LIBRARY text in
+  //     its place, and an owner's "ask first" would be dropped in silence.
+  //     Ids only, as written, never the text. The library keeps no older
+  //     shipped version of a snippet, so a section copied from one reads as
+  //     edited too; and EVERY vault carrying a retired section waits.
+  //   - Languages declared MORE THAN ONCE in the source (Dot): the planner
+  //     would union them into one declaration nobody wrote.
+  let divergentIds = [];
+  let retiredIds = [];
+  if (reasons.size === 0) {
+    const order = (Array.isArray(catalogue) ? catalogue : catalogue.catalogue).map((e) => e.id);
+    const byOrder = (a, b) => order.indexOf(a) - order.indexOf(b);
+    const unproven = mergeable[0].classification.occurrences.filter((o) => o.bodyMatchesLibrary !== true);
+    divergentIds = [...new Set(unproven.map((o) => o.id))].sort(byOrder);
+    retiredIds = [...new Set(unproven.filter((o) => o.retired === true).map((o) => o.id))].sort(byOrder)
+      .map((id) => ({ id, mapsTo: unproven.find((o) => o.id === id).effectiveId ?? null }));
+    if (singleConvention) reasons.add('owner-confirmation-required');
+    if (unproven.some((o) => o.retired !== true)) reasons.add('owner-confirmation-required').add('divergent-convention-text');
+    if (retiredIds.length > 0) reasons.add('owner-confirmation-required').add('retired-convention-text');
+    if (merge.languages.contributions.length > 1) reasons.add('owner-confirmation-required').add('languages-ambiguous');
+  }
+
+  if (reasons.size > 0) return { reasons, blockers: merge.blockers, plan: null, divergentIds, retiredIds };
 
   const languagesValue = powerless.includes(LANGUAGES_CONVENTION_ID) ? merge.languages.value : null;
   const text = generate(powerless, snippets, languagesValue, members);
@@ -742,8 +801,8 @@ function evaluateFrom(description, { values, unreadable }) {
   // MONOTONIC: an established vault is never adopted again — from anything.
   if (h.established) return establishedVerdict(description, evidence, h, context, base);
 
-  const { reasons, blockers, plan } = adopt(description, evidence, context, givenMembers);
-  if (plan === null) return verdict({ ...base, state: 'not-eligible', reasons, blockers });
+  const { reasons, blockers, plan, divergentIds, retiredIds } = adopt(description, evidence, context, givenMembers);
+  if (plan === null) return verdict({ ...base, state: 'not-eligible', reasons, blockers, divergentIds, retiredIds });
   const recordCheck = h.record !== undefined
     ? compareRecord(h.record, plan.record, { sources: plan.record.sources, catalogueVersion, policyVersion })
     : null;
@@ -765,8 +824,10 @@ const SELECTIONS = new WeakMap();
  *                 verified.
  *   not yet       today's behaviour, unchanged: the union of every source of
  *                 ours, in precedence order (`legacy-union`).
- *   malformed     a history, a context or a description that is not
- *                 genuine: `closed`.
+ *   malformed     a history or a description that is not genuine: `closed`.
+ *   no library    a context `evaluateAdoption` would refuse (`invalid-context`):
+ *                 `closed` — on the not-established path too, where no
+ *                 evaluation runs.
  *
  * @param context the same as `evaluateAdoption`'s (catalogue, versions, snippets)
  * @returns frozen `{mode, sources, suppressed, legacyUnion, standing}`
@@ -787,10 +848,18 @@ export function selectConventionsSource(description, history, context = {}) {
   const h = readHistory(snapshot.value);
   if (!h.ok) return closed([], 'history-malformed');
   if (evidence === null) return closed([], 'description-unverified');
+  // THE CONTEXT, validated on BOTH paths, as `evaluateAdoption` validates it
+  // (Dot): a legacy union served from a context nobody could read would be
+  // the one answer the policy gives without its library. `invalid-context`.
+  const read = readOptions(context, CONTEXT_NAMES);
+  const { catalogue, catalogueVersion, snippets } = read.values;
+  const policyVersion = read.values.policyVersion === undefined ? ADOPTION_POLICY_VERSION : read.values.policyVersion;
+  if (CONTEXT_NAMES.some((n) => read.unreadable.has(n)) || !validContext({ catalogue, catalogueVersion, policyVersion, snippets })) {
+    return closed([], 'invalid-context');
+  }
   const ours = (s) => s.state === OBSERVATION.PRESENT && MERGEABLE.has(s.classification.kind);
   if (h.established) {
     const suppressed = description.sources.slice(1).filter(ours).map((s) => s.path);
-    const read = readOptions(context, CONTEXT_NAMES);
     const v = evaluateFrom(description, { values: { ...read.values, history: snapshot.value }, unreadable: read.unreadable });
     if (v.state !== 'established') return closed(suppressed, v.state);
     return done({ mode: 'canonical', sources: [CANONICAL_CONVENTIONS_PATH], suppressed, legacyUnion: false, standing: 'established' });

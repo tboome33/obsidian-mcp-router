@@ -25,7 +25,7 @@ import {
 import { observeFromDisk, observeOverRest } from '../src/helpers/conventions-observe.mjs';
 import { loadConventionCatalogue, SNIPPETS_DIR } from '../src/helpers/convention-catalogue.mjs';
 import { parseMembersSection } from '../src/helpers/conventions-members.mjs';
-import { readVaultLanguages } from '../src/helpers/convention-languages.mjs';
+import { LANGUAGES_CONVENTION_ID as LANGUAGES_ID, readVaultLanguages } from '../src/helpers/convention-languages.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { catalogue } = loadConventionCatalogue();
@@ -41,8 +41,20 @@ const headingOf = (id) => {
   return entry.heading;
 };
 const SECRET = 'Zorblax quarterly cipher';
-const section = (id, body = `A body written by hand. ${SECRET}.`) => `## ${headingOf(id)}\n\n${body}\n\n`;
-const languagesSection = (value) => `## ${headingOf('languages')}\n\n**Languages of this vault: ${value}**\n\n`;
+/** A section exactly as the library ships it (what the generator writes), followed by one blank line. */
+const libSection = (id) => `${SNIPPETS[id]}\n`;
+/** The library's languages section with this vault's value. */
+const libLanguages = (value) => `${SNIPPETS.languages.replace('<languages>', value)}\n`;
+/**
+ * A section of `id`: the LIBRARY text by default — since 2026-12-19 a text
+ * edited by hand is not adopted automatically, so the fixtures that must be
+ * adoptable carry the library's —, or `body` under the catalogue heading,
+ * which is a hand edit (`handSection`).
+ */
+const section = (id, body) => (body === undefined ? libSection(id) : `## ${headingOf(id)}\n\n${body}\n\n`);
+/** A section of `id` edited by hand: the catalogue heading, a body the library does not have. */
+const handSection = (id) => section(id, `A body written by hand. ${SECRET}.`);
+const languagesSection = (value) => libLanguages(value);
 const unknownSection = `## Our build\n\nRun make. ${SECRET} lives here.\n\n`;
 const membersSection = (lines) => `## Members\n\n${lines.map((l) => `- ${l}`).join('\n')}\n\n`;
 
@@ -83,12 +95,17 @@ test('Codex 1 — divergent and unknown sections preserve recognised ids without
   const v = evaluate(describe({ [ROOT]: LEGACY }));
   assert.equal(v.state, 'adoptable');
   assert.deepEqual([...v.plan.active].sort(), ['heading-hierarchy', 'languages', 'source-type', 'wiki-query-first']);
-  // Divergence and unserved content stay diagnostics, by digest and line only.
-  // Every section written by hand diverges — the languages one too (its rule
-  // text is not the library's) — and each is adopted all the same.
-  assert.deepEqual(v.plan.diagnostics.divergent.map((d) => d.id).sort(), ['heading-hierarchy', 'languages', 'source-type', 'wiki-query-first']);
-  assert.ok(v.plan.diagnostics.divergent.every((d) => /^[0-9a-f]{64}$/.test(d.sectionSha256)));
+  // Unserved content stays a diagnostic, by line only. A section written BY
+  // HAND is no longer adopted all the same (Roland, 2026-12-19): the vault
+  // waits for its owner, the ids listed and no text — so an adoptable plan
+  // never carries a divergent body.
+  assert.deepEqual(v.plan.diagnostics.divergent, []);
   assert.deepEqual(v.plan.diagnostics.unserved.map((u) => [u.path, u.level]), [[ROOT, 2]]);
+  const byHand = `# Rules\n\n${handSection('source-type')}${handSection('heading-hierarchy')}${languagesSection('fr')}${unknownSection}${handSection('wiki-query-first')}`;
+  const waiting = evaluate(describe({ [ROOT]: byHand }));
+  assert.deepEqual([waiting.state, waiting.plan, waiting.reasons], ['not-eligible', null, ['owner-confirmation-required', 'divergent-convention-text']]);
+  assert.deepEqual([...waiting.divergentIds].sort(), ['heading-hierarchy', 'source-type', 'wiki-query-first']);
+  assert.equal(JSON.stringify(waiting).includes(SECRET), false, 'the verdict carries ids, never the text');
   // No byte of the vault's prose reaches the plan, the generated text included.
   const out = JSON.stringify(v);
   assert.equal(out.includes(SECRET), false);
@@ -737,7 +754,7 @@ test('finding 2 — an incoherent description is refused by restrictToSelection,
   // Downstream, refused is nothing to plan from — never the unrestricted input.
   assert.deepEqual(planConventionsMerge(restrictToSelection(reversed, s), { catalogue, catalogueVersion: CATALOGUE_VERSION }).enabledIds, []);
   // Positive control: a genuine description and its own selection.
-  const restricted = restrictToSelection(powered, selectConventionsSource(powered, undefined));
+  const restricted = restrictToSelection(powered, select(powered, undefined));
   assert.equal(restricted.sources.length, SOURCE_PRECEDENCE.length);
   assert.ok(planConventionsMerge(restricted, { catalogue, catalogueVersion: CATALOGUE_VERSION }).enabledIds.includes('auto-enrichment'), 'the legacy union is today\'s behaviour');
 });
@@ -1301,8 +1318,11 @@ test(`structural fingerprint — a source needs ${LEGACY_FINGERPRINT_MIN_IDS} di
     for (const head of ['', renderConventionsHeader()]) {
       const v = evaluate(describe({ [ROOT]: `${head}${SNIPPETS[id]}` }));
       // A power snippet alone carries no countable convention; any other, one.
-      const expected = POWER_CONVENTION_IDS.includes(id) ? 'no-library-identity' : 'owner-confirmation-required';
-      if (v.plan === null && v.reasons.includes(expected)) refused += 1;
+      // The languages snippet holds the library's placeholder, no value: it is
+      // closed as unresolved, and a closed vault asks the owner nothing (round 8).
+      const expected = POWER_CONVENTION_IDS.includes(id) ? 'no-library-identity' : id === LANGUAGES_ID ? 'languages-unresolved' : 'owner-confirmation-required';
+      const asksOwner = v.reasons.includes('owner-confirmation-required');
+      if (v.plan === null && v.reasons.includes(expected) && asksOwner === (expected === 'owner-confirmation-required')) refused += 1;
     }
   }
   assert.equal(refused, ids.length * 2, `${refused}/${ids.length * 2} shipped snippets refused alone (bare and headed)`);
@@ -1313,22 +1333,36 @@ test(`structural fingerprint — a source needs ${LEGACY_FINGERPRINT_MIN_IDS} di
 test('fleet shapes — each real shape is adoptable, or refused for its exact reason', () => {
   const fx = 'tests/fixtures/kiviri-os-documentation';
   const real = fs.readdirSync(path.join(REPO, fx)).filter((f) => f.startsWith('CLAUDE.md')).sort();
+  // Since 2026-12-19 a text edited by hand waits for the owner — and on this
+  // fleet fixture EVERY recognised section differs from today's library text
+  // (measured: 19 of the 20 sections the four shapes hold; the twentieth is
+  // the retired `bilingual`, which has no library text to be proven against
+  // and waits for the owner too — round 8). The library keeps no older
+  // shipped version of a snippet, so the four shapes all wait for the owner,
+  // each with its exact ids, as written.
+  const four = ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'];
+  const edited = ['owner-confirmation-required', 'divergent-convention-text'];
   const expected = {
-    'CLAUDE.md': ['adoptable', ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'], []],
-    'CLAUDE.md.bak-decision-conventions-2026-09-11-160724': ['adoptable', ['default-vault-health-check', 'heading-hierarchy', 'languages', 'path-disambiguation', 'roadmap-discipline', 'source-type', 'wiki-query-first'], ['auto-enrichment']],
-    'CLAUDE.md.bak-default-vault-health-check-2026-09-11-1700': ['adoptable', ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'], []],
-    'CLAUDE.md.bak-wiki-query-first-2026-09-11-1730': ['adoptable', ['default-vault-health-check', 'path-disambiguation', 'roadmap-discipline', 'wiki-query-first'], []],
+    'CLAUDE.md': [four, edited, []],
+    'CLAUDE.md.bak-decision-conventions-2026-09-11-160724': [
+      ['auto-enrichment', 'bilingual', 'default-vault-health-check', 'heading-hierarchy', 'path-disambiguation', 'roadmap-discipline', 'source-type', 'wiki-query-first'],
+      [...edited, 'retired-convention-text'],
+      [{ id: 'bilingual', mapsTo: 'languages' }],
+    ],
+    'CLAUDE.md.bak-default-vault-health-check-2026-09-11-1700': [four, edited, []],
+    'CLAUDE.md.bak-wiki-query-first-2026-09-11-1730': [four, edited, []],
   };
   assert.deepEqual(real, Object.keys(expected).sort(), 'the fixture holds the shapes this test names');
-  let adoptable = 0;
+  let waiting = 0;
   for (const name of real) {
     const v = evaluate(describe({ [DOCS]: readLf(`${fx}/${name}`) }));
-    assert.equal(v.state, expected[name][0], `${name}: ${v.reasons.join(', ')}`);
-    assert.deepEqual([...v.plan.active].sort(), expected[name][1], name);
-    assert.deepEqual(v.plan.declaredNotApproved, expected[name][2], name);
-    adoptable += 1;
+    const [ids, reasons, retired] = expected[name];
+    assert.deepEqual([v.state, v.plan, v.reasons], ['not-eligible', null, reasons], name);
+    assert.deepEqual([...v.divergentIds].sort(), ids, name);
+    assert.deepEqual(v.retiredIds, retired, name);
+    waiting += 1;
   }
-  assert.equal(adoptable, real.length, `${adoptable}/${real.length} real shapes adoptable`);
+  assert.equal(waiting, real.length, `${waiting}/${real.length} real shapes wait for the owner`);
   // The other shapes measured on the fleet, each with its exact reason.
   const kiviri = readLf(`${fx}/CLAUDE.md`);
   for (const [label, files, reasons] of [
@@ -1338,8 +1372,8 @@ test('fleet shapes — each real shape is adoptable, or refused for its exact re
   ]) {
     assert.deepEqual(evaluate(describe(files)).reasons, reasons, label);
   }
-  // A project CLAUDE.md at the root beside the conventions: ignored, reported, adopted beside.
-  const project = evaluate(describe({ [ROOT]: '# Project\n\nmake test\n', [DOCS]: kiviri }));
+  // A project CLAUDE.md at the root beside the conventions (library text): ignored, reported, adopted beside.
+  const project = evaluate(describe({ [ROOT]: '# Project\n\nmake test\n', [DOCS]: PRISTINE }));
   assert.equal(project.state, 'adoptable', project.reasons.join(', '));
   assert.deepEqual(project.plan.ignored.map((i) => [i.path, i.kind]), [[ROOT, 'foreign']]);
 });
@@ -1528,6 +1562,170 @@ test('probe 23 — a bytes digest holds only for the bytes the disk observer can
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// --- 2026-12-19, Roland's decision: an owner-edited convention text waits for the owner ---
+
+/** A legacy file made of library text only: nothing in it was edited by hand. */
+const PRISTINE = `# Rules\n\n${libSection('source-type')}${libSection('heading-hierarchy')}${libLanguages('fr')}${unknownSection}${libSection('wiki-query-first')}`;
+
+test('probe 24 — a recognised convention whose text was edited by hand: not adopted, the owner confirms; ids only', () => {
+  assert.equal(evaluate(describe({ [ROOT]: PRISTINE })).state, 'adoptable', 'positive control: library text only');
+  const edited = PRISTINE.replace(SNIPPETS['wiki-query-first'], `## ${headingOf('wiki-query-first')}\n\nAsk first. ${SECRET}.\n`);
+  assert.notEqual(edited, PRISTINE, 'fixture: one section edited');
+  const v = evaluate(describe({ [ROOT]: edited }));
+  assert.deepEqual([v.state, v.eligible, v.plan], ['not-eligible', false, null]);
+  assert.deepEqual(v.reasons, ['owner-confirmation-required', 'divergent-convention-text']);
+  assert.deepEqual(v.divergentIds, ['wiki-query-first']);
+  assert.equal(JSON.stringify(v).includes(SECRET), false, 'no vault prose in the verdict');
+  assert.equal(JSON.stringify(v).includes('Ask first'), false, 'no vault prose in the verdict');
+  // Two edited, one of them a POWER id: every divergent id is listed, in catalogue order.
+  const twice = `${edited}## ${headingOf('auto-enrichment')}\n\nOnly ever ClaudeAsk.\n\n`;
+  const w = evaluate(describe({ [ROOT]: twice }));
+  assert.deepEqual([w.state, w.plan], ['not-eligible', null]);
+  const order = catalogue.map((e) => e.id);
+  assert.deepEqual(w.divergentIds, ['wiki-query-first', 'auto-enrichment'].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+  // Only the languages VALUE differs from vault to vault: a value is not an edit.
+  assert.equal(evaluate(describe({ [ROOT]: PRISTINE.replace(libLanguages('fr'), libLanguages('en, fr')) })).state, 'adoptable', 'another languages value');
+});
+
+test('probe 25 — line endings, trailing spaces and a BOM are not hand edits (positive controls, through the real disk observer)', async () => {
+  const variants = {
+    'CRLF': PRISTINE.replace(/\n/g, '\r\n'),
+    'trailing spaces and tabs': PRISTINE.split('\n').map((l, i) => (i % 3 === 0 && l !== '' ? `${l}  \t` : l)).join('\n'),
+    'no final newline': PRISTINE.replace(/\n+$/, ''),
+  };
+  for (const [label, text] of Object.entries(variants)) {
+    const v = evaluate(describe({ [ROOT]: text }));
+    assert.deepEqual([v.state, v.divergentIds], ['adoptable', []], `${label}: ${v.reasons.join(', ')}`);
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-bom-edit-'));
+  try {
+    fs.writeFileSync(path.join(root, ROOT), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(PRISTINE.replace(/\n/g, '\r\n'), 'utf8')]));
+    const observations = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+    const v = evaluate(describeObs(observations));
+    assert.deepEqual([v.state, v.divergentIds], ['adoptable', []], `a BOM and CRLF on disk: ${v.reasons.join(', ')}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('probe 26 — a divergent text never outranks a blocker or a closed state', () => {
+  const edited = PRISTINE.replace(SNIPPETS['source-type'], `## ${headingOf('source-type')}\n\nOnly my sources.\n`);
+  for (const [label, files, reason] of [
+    ['incomplete', { [ROOT]: edited, [DOCS]: { state: OBSERVATION.UNKNOWN } }, 'incomplete-observation'],
+    ['ambiguous', { [ROOT]: edited, [DOCS]: PRISTINE }, 'ambiguous-sources'],
+    ['canonical occupied', { [CANONICAL_CONVENTIONS_PATH]: FOREIGN, [ROOT]: edited }, 'canonical-present'],
+    ['an invalid header beside', { [ROOT]: edited, [DOCS]: `---\ntype: vault-conventions\nschema: 99\n---\n\n${PRISTINE}` }, 'blocked'],
+  ]) {
+    const v = evaluate(describe(files));
+    assert.deepEqual([v.state, v.plan], ['not-eligible', null], label);
+    assert.ok(v.reasons.includes(reason), `${label}: ${v.reasons.join(', ')}`);
+    assert.equal(v.reasons.includes('divergent-convention-text'), false, `${label}: the closing reason wins — ${v.reasons.join(', ')}`);
+    assert.equal(v.reasons.includes('owner-confirmation-required'), false, `${label}: nothing for the owner to confirm yet`);
+  }
+  // History states are decided before the description is: still history-malformed.
+  assert.equal(evaluate(describe({ [ROOT]: edited }), { history: {} }).state, 'history-malformed');
+});
+
+test('probe 27 — Dot (a): two Languages sections in one file are not unioned into one declaration', () => {
+  const two = `${PRISTINE}${libLanguages('en')}`;
+  const v = evaluate(describe({ [ROOT]: two }));
+  assert.deepEqual([v.state, v.eligible, v.plan], ['not-eligible', false, null], v.reasons.join(', '));
+  assert.ok(v.reasons.includes('languages-ambiguous'), v.reasons.join(', '));
+  assert.ok(v.reasons.includes('owner-confirmation-required'), v.reasons.join(', '));
+  // Positive control: one section, the same two codes, declared once.
+  assert.equal(evaluate(describe({ [ROOT]: PRISTINE.replace(libLanguages('fr'), libLanguages('fr, en')) })).state, 'adoptable');
+});
+
+test('probe 28 — Dot (b): the not-established selection validates its context exactly as the established one', () => {
+  const d = describe({ [ROOT]: PRISTINE });
+  const ctx = { catalogue, catalogueVersion: CATALOGUE_VERSION, snippets: SNIPPETS };
+  assert.equal(selectConventionsSource(d, undefined, ctx).mode, 'legacy-union', 'positive control');
+  for (const [label, context] of Object.entries({
+    'no context': undefined,
+    'an empty context': {},
+    'no catalogue version': { catalogue, snippets: SNIPPETS },
+    'snippets {}': { ...ctx, snippets: {} },
+    'a context that is not data': throwingProxy({ ...ctx }),
+  })) {
+    for (const history of [undefined, { canonicalEstablished: false }]) {
+      let s;
+      assert.doesNotThrow(() => { s = selectConventionsSource(d, history, context); }, label);
+      assert.deepEqual([s.mode, s.sources, s.standing], ['closed', [], 'invalid-context'], `${label}, ${JSON.stringify(history)}`);
+    }
+  }
+});
+
+// --- round 8 (Codex): adoption is automatic only on PROOF that every section is the library's ---
+
+/** A retired `bilingual` section carrying an owner's restriction: discovery cannot compare it to any library text. */
+const RETIRED_RESTRICTION = 'Never translate without permission.';
+const retiredSection = (body = RETIRED_RESTRICTION) => `## ${headingOf('bilingual')}\n\n${body}\n\n`;
+
+test('probe 29 — a retired section is never proven to be library text: the owner confirms; the id as written and its successor, ids only', () => {
+  const file = `# Rules\n\n${libSection('source-type')}${retiredSection()}`;
+  const d = describe({ [ROOT]: file });
+  const occ = d.sources.find((s) => s.path === ROOT).classification.occurrences.find((o) => o.id === 'bilingual');
+  assert.deepEqual([occ.uncertain, occ.retired, occ.effectiveId, occ.bodyMatchesLibrary], [false, true, 'languages', null], 'fixture: certain, retired, mapped, not comparable');
+  const v = evaluate(d);
+  assert.deepEqual([v.state, v.eligible, v.plan], ['not-eligible', false, null], v.reasons.join(', '));
+  assert.deepEqual(v.reasons, ['owner-confirmation-required', 'retired-convention-text']);
+  assert.deepEqual(v.divergentIds, ['bilingual']);
+  assert.deepEqual(v.retiredIds, [{ id: 'bilingual', mapsTo: 'languages' }]);
+  assert.equal(JSON.stringify(v).includes(RETIRED_RESTRICTION), false, 'no vault prose in the verdict');
+  // Beside a file that is otherwise library text, an UNEDITED-looking retired section waits too: it has no library text to be proven against.
+  const w = evaluate(describe({ [ROOT]: `${PRISTINE}${retiredSection('Answer in both languages.')}` }));
+  assert.deepEqual([w.state, w.plan, w.divergentIds], ['not-eligible', null, ['bilingual']], w.reasons.join(', '));
+  assert.ok(w.reasons.includes('retired-convention-text'), w.reasons.join(', '));
+  // Positive control: the same file without the retired section is adoptable.
+  assert.equal(evaluate(describe({ [ROOT]: PRISTINE })).state, 'adoptable');
+});
+
+/**
+ * Each base file yields exactly ONE kind of owner confirmation on its own;
+ * each closer, added around it, closes the vault for a reason the owner cannot
+ * confirm away. The closer must win, alone.
+ */
+const CONFIRMATIONS = {
+  'one library convention': [`# Rules\n\n${libSection('source-type')}`, []],
+  'a hand-edited text': [PRISTINE.replace(SNIPPETS['source-type'], `## ${headingOf('source-type')}\n\nOnly my sources.\n`), ['divergent-convention-text']],
+  'a retired section': [`# Rules\n\n${libSection('source-type')}${retiredSection()}`, ['retired-convention-text']],
+  'Languages declared twice': [`${PRISTINE}${libLanguages('en')}`, ['languages-ambiguous']],
+};
+const CONFIRMATION_REASONS = ['owner-confirmation-required', 'divergent-convention-text', 'retired-convention-text', 'languages-ambiguous'];
+const CLOSERS = {
+  'incomplete': (b) => [{ [ROOT]: b, [DOCS]: { state: OBSERVATION.UNKNOWN } }, {}, 'incomplete-observation'],
+  'ambiguous': (b) => [{ [ROOT]: b, [DOCS]: PRISTINE }, {}, 'ambiguous-sources'],
+  'canonical occupied': (b) => [{ [CANONICAL_CONVENTIONS_PATH]: FOREIGN, [ROOT]: b }, {}, 'canonical-present'],
+  'out of profile beside': (b) => [{ [ROOT]: b, [DOCS]: `prefix <div hidden>\n${PRISTINE}\nend </div>\n` }, {}, 'source-out-of-profile'],
+  'two Members sections': (b) => [{ [ROOT]: `${b}${membersSection(['Jane'])}${membersSection(['Paul'])}` }, {}, 'blocked'],
+  'an unverified Members list': (b) => [{ [ROOT]: `${b}${membersSection(['Jane'])}` }, {}, 'members-unverified'],
+  'another library': (b) => [{ [ROOT]: b }, { snippets: { ...SNIPPETS, 'source-type': `${SNIPPETS['source-type']}\nAn extra line.\n` } }, 'library-mismatch'],
+};
+
+test('probe 30 — no owner confirmation is ever asked while a blocker or a closed state applies (every closer x every confirmation)', () => {
+  let cells = 0;
+  for (const [cLabel, [base, alone]] of Object.entries(CONFIRMATIONS)) {
+    // Positive control: alone, the base asks the owner, for its own reason.
+    const own = evaluate(describe({ [ROOT]: base }));
+    assert.deepEqual([own.state, own.reasons], ['not-eligible', ['owner-confirmation-required', ...alone]], `${cLabel} alone`);
+    for (const [kLabel, make] of Object.entries(CLOSERS)) {
+      const [files, extra, reason] = make(base);
+      const v = evaluate(describe(files), extra);
+      assert.deepEqual([v.state, v.plan], ['not-eligible', null], `${cLabel} x ${kLabel}`);
+      assert.ok(v.reasons.includes(reason), `${cLabel} x ${kLabel}: ${v.reasons.join(', ')}`);
+      const asked = v.reasons.filter((r) => CONFIRMATION_REASONS.includes(r));
+      assert.deepEqual(asked, [], `${cLabel} x ${kLabel}: nothing for the owner to confirm while ${reason} applies — ${v.reasons.join(', ')}`);
+      assert.deepEqual(v.divergentIds, [], `${cLabel} x ${kLabel}: no ids are listed for a confirmation that is not asked`);
+      cells += 1;
+    }
+  }
+  assert.equal(cells, Object.keys(CONFIRMATIONS).length * Object.keys(CLOSERS).length);
+  // Codex's reproduction, verbatim: an edited source-type ALONE beside two Members sections is blocked, and only blocked.
+  const codex = evaluate(describe({ [ROOT]: `# Rules\n\n## ${headingOf('source-type')}\n\nOnly my sources.\n\n${membersSection(['Jane'])}${membersSection(['Paul'])}` }));
+  assert.ok(codex.reasons.includes('blocked'), codex.reasons.join(', '));
+  assert.equal(codex.reasons.includes('owner-confirmation-required'), false, codex.reasons.join(', '));
 });
 
 test('selection — not wired: get_vault_rules does not import the adoption module', () => {

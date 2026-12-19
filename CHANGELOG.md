@@ -16,7 +16,12 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 `wiki-meta/conventions.md` and what the generated file would be. It writes nothing and is not
 wired: no tool behaves differently. Before it can be wired: local approvals, a reviewed allowlist
 of inert conventions in place of the two-id power list, an authoritative exclusive create, and a
-migration history shared by the machines that reach a vault.
+migration history shared by the machines that reach a vault. Adoption is automatic only when
+every recognised section is proven to be the library's text. A section edited by hand, a retired
+section such as `bilingual` (no library text exists to compare it with, so every vault that still
+carries one waits), or a file that declares Languages twice, needs the owner's confirmation: the
+verdict lists the ids only (`divergentIds`, and `retiredIds` with each successor). The owner is
+asked only when nothing else closes the vault; a blocker or a closed state is the verdict alone.
 
 - **Changed in the reader, for callers only.** `describeVaultConventions` now copies its inputs
   once, freezes its result, and treats a digest that contradicts the content it accompanies as a
