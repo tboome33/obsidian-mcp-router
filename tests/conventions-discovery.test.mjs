@@ -1651,7 +1651,10 @@ test('R4-2 — a typed declaration stands alone: a languages value line and a Me
   const refused = {
     'an HTML comment opened on the line before (review input 1)': [`${H}\nExample <!--\n${V}\nend -->\n`, outOf('html-comment', 2)],
     'inline code left open on the line before (review input 2)': [`${H}\nExample \`\n${V}\nend\`\n`, outOf('inline-code-unclosed', 2)],
-    'an attribute left open on the line before (review input 3)': [`${H}\nExample <span title="\n${V}\nend">\n`, outOf('declaration-not-standalone', 3)],
+    // Since round 6 the `<span` on line 2 is refused first, as mid-line HTML.
+    'an attribute left open on the line before (review input 3)': [`${H}\nExample <span title="\n${V}\nend">\n`, outOf('html', 2)],
+    'an attribute left open, unknown name (round 6: a tag cut at the line end)': [`${H}\nExample <x title\n${V}\nend">\n`, outOf('html', 2)],
+    'a paragraph line glued above the value': [`${H}\nExample text\n${V}\nend\n`, outOf('declaration-not-standalone', 3)],
     'a link title left open on the line before (review input 4)': [`${H}\n[x]: /example "\n${V}\nend"\n`, outOf('declaration-not-standalone', 3)],
     'prose glued after the value': [`${H}\n\n${V}\nmore words\n`, outOf('declaration-not-standalone', 3)],
     'prose glued before the value': [`${H}\n\nwords\n${V}\n\n`, outOf('declaration-not-standalone', 4)],
@@ -1690,7 +1693,9 @@ test('R4-2 — a typed declaration stands alone: a languages value line and a Me
     'an item behind one space': '\n - Ada\n',
     'an item with a plus': '\n+ Ada\n',
     'an ordered item': '\n1. Ada\n',
-    'an item after an attribute left open (review input 3, as Members)': 'Example <span title="\n- Jane\nend">\n',
+    // Round 6: the review's `<span title="` line is now mid-line HTML (see
+    // R6-1); a paragraph line glued above keeps the case this table is about.
+    'an item glued under a paragraph line (review input 3, as Members)': 'Example text\n- Jane\nend\n',
   };
   for (const [name, body] of Object.entries(uncertain)) {
     const text = `${head}## Members\n${body}`;
@@ -1848,6 +1853,60 @@ test('R5-7 — the legacy scaffold frontmatter (type: wiki-claude) is the ONE bl
   // template block is still refused.
   assert.equal(classify(`${renderConventionsHeader()}${R4_LANG()}`).kind, 'managed');
   assert.notEqual(classify(`---\ntype: wiki-claude\n${R4_LANG()}`).kind, 'legacy-candidate');
+});
+
+test('R6-1 — mid-line HTML is out of profile; a placeholder in angle brackets is text', () => {
+  const rules = `${R4_LANG()}## Members\n- Jane\n`;
+  // The review input: a container opened mid-line around the rules.
+  const review = `prefix <div hidden>\n${rules}\nend </div>\n`;
+  assert.deepEqual(classify(review, { snippets: LIBRARY }).profile, outOf('html', 1));
+  assert.deepEqual(yields(classify(review)), ['foreign', [], [], null]);
+  for (const [name, line] of Object.entries({
+    'an unknown element, hidden': 'a <x hidden> b',
+    'inert, upper case': 'a <x INERT> b',
+    'hidden, self-closing': 'a <x hidden/> b',
+    'an attribute': 'a <x style="display:none"> b',
+    'a closing tag': 'a </x> b',
+    'a custom element': 'a <my-el> b',
+    'a known element': 'a <SPAN> b',
+    'a known element, no attribute': 'a <details> b',
+    'a declaration': 'a <!DOCTYPE html> b',
+    'a processing instruction': 'a <?php ?> b',
+    'a tag beside inline code': 'a `x` <b>bold</b>',
+  })) {
+    assert.deepEqual(classify(`${rules}\n${line}\n`).profile, outOf('html', 6), name);
+  }
+  // In profile: placeholders, a comparison, a tag INSIDE inline code.
+  for (const [name, line] of Object.entries({
+    'the auto-enrichment placeholder': '("track this in <vault>", "file it")',
+    'the languages placeholder': 'Write <languages> here.',
+    'the tribu-routing heading placeholder': 'route saves to wiki/People/<member>/',
+    'a placeholder of two words': '*"c\'est <autre membre> qui parle"*',
+    'a comparison': 'if a < b and c <= d',
+    'a tag inside inline code': 'use `<div hidden>` with care, or ``<span a="1">``',
+    'an arrow': 'a <- b',
+  })) {
+    assert.deepEqual(classify(`${rules}\n${line}\n`).profile, IN_PROFILE, name);
+  }
+  // A tag that runs on into the next line: refused on its first line.
+  for (const [name, text] of Object.entries({
+    'hidden on the next line': `${rules}\na <x\nhidden> b\n`,
+    'an attribute spanning lines': `${rules}\na <x title="\nmore"> b\n`,
+    'a tag cut at the end of the line': `${rules}\na <b\n`,
+  })) {
+    assert.deepEqual(classify(text).profile, outOf('html', 6), name);
+  }
+  for (const line of ['a < b', 'x <- y', 'a <3 b', 'use `<x` here']) {
+    assert.deepEqual(classify(`${rules}\n${line}\n`).profile, IN_PROFILE, line);
+  }
+  // The four shipped lines, as they are in the library.
+  const shipped = { 'snippets/auto-enrichment.md': 20, 'snippets/languages.md': 3, 'retired/tribu-routing.md': 1, 'retired/tribu-routing.md#34': 34 };
+  for (const [where, n] of Object.entries(shipped)) {
+    const file = path.join(REPO, 'skills/conventions', where.split('#')[0]);
+    const line = fs.readFileSync(file, 'utf8').split('\n')[n - 1];
+    assert.ok(line.includes('<'), `${where}:${n} still holds its placeholder`);
+    assert.deepEqual(classify(`${rules}\n${line}\n`).profile.inProfile, true, `${where}:${n}`);
+  }
 });
 
 test('R5-6 — a Members section counts only what the Members grammar reads (parseMembersSection)', () => {
