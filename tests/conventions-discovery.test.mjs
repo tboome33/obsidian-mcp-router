@@ -49,6 +49,7 @@ import {
   computePlanDigest,
 } from '../src/helpers/conventions-discovery.mjs';
 import { CLAUDE_MD_CANDIDATES } from '../src/helpers/claude-md-conventions.mjs';
+import { contentSha256 } from '../src/helpers/content-hash.mjs';
 import { loadConventionCatalogue, SNIPPETS_DIR, RETIRED_DIR } from '../src/helpers/convention-catalogue.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -69,8 +70,9 @@ const bilingualSection = () => section('bilingual');
 const membersSection = (items) => `## Members\n\n${items.map((i) => `- ${i}`).join('\n')}\n\n`;
 
 const sha = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+/** A PRESENT file as the REST observer hands it on: its text digest is the router's `contentSha256` (one leading BOM ignored). */
 const present = (p, content) => ({
-  path: p, state: OBSERVATION.PRESENT, content, digest: { algorithm: 'sha256', domain: 'text', value: sha(content) },
+  path: p, state: OBSERVATION.PRESENT, content, digest: { algorithm: 'sha256', domain: 'text', value: contentSha256(content) },
 });
 
 /** One observation per source path: a string is a PRESENT file, an object is used as given, the rest is ABSENT. */
@@ -1093,6 +1095,15 @@ test('F8b — evidence is reconciled ACROSS the two lists and across the case of
     'another digest of the same domain (the review input)': [{ content: text, digest: digest('text', text) }, { digest: digest('text', other) }],
     'another bytes digest': [{ content: text, digest: digest('bytes', text) }, { digest: digest('bytes', other) }],
     'the same content, another digest': [{ content: text, digest: digest('text', text) }, { content: text, digest: digest('text', other) }],
+    // Fourth adoption review: a digest that is not one is no longer dropped in
+    // silence — the host observation that carries it is MALFORMED, and so
+    // contradicts the PRESENT source.
+    'a digest that is not one': [{ content: text, digest: digest('text', text) }, { digest: { algorithm: 'sha256', domain: 'text', value: 'nope' } }],
+    // Fifth adoption review: a digest of the OTHER domain is verified too —
+    // against the content the entry holds. A bytes digest of another file
+    // beside the source's text is two files.
+    'a digest of another domain, of another file': [{ content: text, digest: digest('text', text) }, { digest: digest('bytes', other) }],
+    'the same content, a bytes digest of another file (Codex)': [{ content: text, digest: digest('text', text) }, { content: text, digest: digest('bytes', other) }],
   };
   for (const [name, [source, host]] of Object.entries(conflicts)) {
     const d = crossPresent(source, host);
@@ -1102,13 +1113,14 @@ test('F8b — evidence is reconciled ACROSS the two lists and across the case of
     assert.deepEqual(plan(d).blockers, ['incomplete-observation'], name);
   }
   // Compatible evidence is one observation: presence alone, the same content,
-  // the same digest, or digests of two DOMAINS (bytes and text are not compared).
+  // the same digest, or digests of two DOMAINS — each holding for the content
+  // in its own domain (bytes and text values are never compared to each other).
   const compatible = {
     'presence only': [{ content: text, digest: digest('text', text) }, {}],
     'the same content': [{ content: text, digest: digest('text', text) }, { content: text }],
     'the same digest': [{ content: text, digest: digest('text', text) }, { digest: digest('text', text) }],
-    'a digest of another domain': [{ content: text, digest: digest('text', text) }, { digest: digest('bytes', other) }],
-    'a digest that is not one': [{ content: text, digest: digest('text', text) }, { digest: { algorithm: 'sha256', domain: 'text', value: 'nope' } }],
+    'a digest of another domain, of the same text': [{ content: text, digest: digest('text', text) }, { digest: digest('bytes', text) }],
+    'the same content with its bytes digest': [{ content: text, digest: digest('text', text) }, { content: text, digest: digest('bytes', text) }],
   };
   for (const [name, [source, host]] of Object.entries(compatible)) {
     const d = crossPresent(source, host);
@@ -1348,10 +1360,19 @@ test('rule 13 — planDigest is the same for the same inputs and changes with on
   assert.equal(first.planDigest, second.planDigest);
   assert.deepEqual(first, second);
 
-  const observations = observe(files).map((o) => (o.path === DOCS ? { ...o, digest: { ...o.digest, value: sha('other bytes') } } : o));
+  // Only the digest moves: the same text read from disk, its file with a BOM —
+  // a bytes digest that holds for the text, and is another digest.
+  const withBom = crypto.createHash('sha256').update(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(files[DOCS], 'utf8')])).digest('hex');
+  const observations = observe(files).map((o) => (o.path === DOCS ? { ...o, digest: { algorithm: 'sha256', domain: 'bytes', value: withBom } } : o));
   const changed = plan(describeVaultConventions({ observations, catalogue, snippets: LIBRARY }));
   assert.deepEqual(changed.enabledIds, first.enabledIds, 'only the digest moved');
   assert.notEqual(changed.planDigest, first.planDigest);
+  // A digest that does NOT hold for the text it came with is not "another
+  // digest": the source is MALFORMED, and nothing is planned from it.
+  const lying = observe(files).map((o) => (o.path === DOCS ? { ...o, digest: { ...o.digest, value: sha('other bytes') } } : o));
+  const refused = describeVaultConventions({ observations: lying, catalogue, snippets: LIBRARY });
+  assert.deepEqual([refused.sources.find((s) => s.path === DOCS).state, refused.complete], [OBSERVATION.MALFORMED, false]);
+  assert.ok(plan(refused).blockers.includes('incomplete-observation'));
 
   const otherLibrary = planConventionsMerge(describe(files), { catalogue, catalogueVersion: 'test-catalogue-2' });
   assert.notEqual(otherLibrary.planDigest, first.planDigest);
@@ -1411,7 +1432,7 @@ test('F7 — planDigest identifies the EFFECTIVE plan: the three descriptions of
 
   // A source that would be merged and carries no digest cannot be identified:
   // the plan says so and is not feasible.
-  for (const digest of [undefined, null, {}, { algorithm: 'sha256', domain: 'text', value: 'not-a-digest' }, { algorithm: 'md5', domain: 'text', value: sha('x') }]) {
+  for (const digest of [undefined, null]) {
     const d = describeVaultConventions({
       observations: observe({ [ROOT]: { state: OBSERVATION.PRESENT, content: section('source-type'), digest } }), catalogue, snippets: LIBRARY,
     });
@@ -1419,6 +1440,20 @@ test('F7 — planDigest identifies the EFFECTIVE plan: the three descriptions of
     assert.deepEqual(p.blockers, ['missing-digest'], JSON.stringify(digest));
     assert.equal(p.feasible, false);
     assert.deepEqual(p.sources, [{ path: ROOT, digest: null }]);
+  }
+  // Something where a digest goes that is NOT one is no longer read as "no
+  // digest" (fourth adoption review): the observation contradicts itself, the
+  // source is MALFORMED and the vault incomplete — blocked all the same, and
+  // never merged.
+  for (const digest of [{}, { algorithm: 'sha256', domain: 'text', value: 'not-a-digest' }, { algorithm: 'md5', domain: 'text', value: sha('x') }]) {
+    const d = describeVaultConventions({
+      observations: observe({ [ROOT]: { state: OBSERVATION.PRESENT, content: section('source-type'), digest } }), catalogue, snippets: LIBRARY,
+    });
+    assert.equal(d.sources.find((s) => s.path === ROOT).state, OBSERVATION.MALFORMED, JSON.stringify(digest));
+    const p = plan(d);
+    assert.deepEqual(p.blockers, ['incomplete-observation'], JSON.stringify(digest));
+    assert.equal(p.feasible, false);
+    assert.deepEqual(p.sources, []);
   }
   // A FOREIGN file without a digest blocks nothing: it is not merged.
   const foreignNoDigest = plan(describeVaultConventions({
@@ -1757,7 +1792,9 @@ test('privacy — backups are COUNTED per known directory, never listed, never r
     null,
   ] });
   for (const s of d.sources) assert.equal('content' in s, false);
-  assert.deepEqual(d.backups, { 'wiki-meta': 0, '.': 2, Documentation: 2 });
+  // The first entry carries a digest with no content to verify it against:
+  // since the fifth adoption review that item is MALFORMED, and not counted.
+  assert.deepEqual(d.backups, { 'wiki-meta': 0, '.': 1, Documentation: 2 });
   assert.equal(JSON.stringify(d).includes('Jane'), false);
   assert.equal(JSON.stringify(d).includes('.bak'), false, 'no backup name reaches the description');
   assert.equal(JSON.stringify(d).includes(sha('old')), false);

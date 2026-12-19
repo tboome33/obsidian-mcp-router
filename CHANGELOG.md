@@ -10,6 +10,19 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Internal — the automatic adoption rule, as a pure evaluator that nothing calls yet
+
+`src/helpers/conventions-adoption.mjs` decides whether a vault's conventions can be adopted into
+`wiki-meta/conventions.md` and what the generated file would be. It writes nothing and is not
+wired: no tool behaves differently. Before it can be wired: local approvals, a reviewed allowlist
+of inert conventions in place of the two-id power list, an authoritative exclusive create, and a
+migration history shared by the machines that reach a vault.
+
+- **Changed in the reader, for callers only.** `describeVaultConventions` now copies its inputs
+  once, freezes its result, and treats a digest that contradicts the content it accompanies as a
+  malformed observation instead of ignoring it. The REST and disk observers are unaffected
+  (compared against v0.133.0 on 84 fixtures and 16 BOM × line-ending × channel combinations).
+
 ## [0.133.0] — 2026-12-19 — `get_vault_rules`: the router serves a vault's rules from its own library; the audit concludes only on complete evidence
 
 ### Added — `get_vault_rules`: the router serves a vault's rules from its own library

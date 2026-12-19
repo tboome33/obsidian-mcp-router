@@ -871,10 +871,12 @@ async function assertNoVaultTextLeaves(marker, scenario, options = {}) {
   ];
   const description = describeVaultConventions({ observations, catalogue, ...options, backups, hostObservations });
   const merged = planConventionsMerge(description, { catalogue, catalogueVersion: 'privacy-sweep' });
-  // Two of the five are backups of a source, beside that source: the dated
-  // one and the one whose suffix is the marker. The channel is open — and
-  // carries a number.
-  assert.deepEqual(description.backups, { 'wiki-meta': 0, '.': 2, Documentation: 0 });
+  // Two of the five name a backup of a source, beside that source: the dated
+  // one and the one whose suffix is the marker. The dated one carries a
+  // digest (the marker) with no content to verify it against: since the fifth
+  // adoption review that item is malformed and not counted. The channel is
+  // open — and carries a number.
+  assert.deepEqual(description.backups, { 'wiki-meta': 0, '.': 1, Documentation: 0 });
 
   const refusals = [];
   for (const call of [

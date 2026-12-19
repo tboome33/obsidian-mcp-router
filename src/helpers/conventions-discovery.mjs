@@ -55,12 +55,15 @@
  *      versioned format (`computePlanDigest`).
  *
  * PURE: strings in, plans out. No filesystem, no network — the observations
- * come from `conventions-observe.mjs`, the catalogue from the caller. The one
- * built-in used is `node:crypto`, for digests.
+ * come from `conventions-observe.mjs`, the catalogue from the caller. The
+ * built-ins used are `node:crypto`, for digests, and `node:util`, to tell a
+ * proxy from an object without running any of its code (`plainSnapshot`).
  */
 import crypto from 'node:crypto';
+import { types as utilTypes } from 'node:util';
 
 import { CLAUDE_MD_CANDIDATES } from './claude-md-conventions.mjs';
+import { contentSha256 } from './content-hash.mjs';
 import { scanHeadings, normaliseHeadingText } from './markdown-headings.mjs';
 import {
   BILINGUAL_EQUIVALENT, LANGUAGES_CONVENTION_ID, LANGUAGES_HEADING, RETIRED_BILINGUAL_ID,
@@ -72,19 +75,352 @@ import { parseMembersSection } from './conventions-members.mjs';
 /**
  * THE ONE CALL into the Members grammar of `conventions-members.mjs` (owned
  * elsewhere, and still being tightened): a change of its signature is a fix
- * of this function alone. The number of members the grammar reads in a
- * section, or null when it refuses the section. The names stay there.
+ * of this function alone. The entries the grammar reads in a section, or null
+ * when it refuses the section.
  */
-function membersGrammarCount(sectionText) {
+function membersGrammarEntries(sectionText) {
   try {
     const parsed = parseMembersSection(sectionText);
-    return parsed?.readable === true && Array.isArray(parsed.entries) ? parsed.entries.length : null;
+    return parsed?.readable === true && Array.isArray(parsed.entries) ? parsed.entries : null;
   } catch {
     return null;
   }
 }
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
+
+/**
+ * The digest of a TYPED Members list: of its entries, in order, as canonical
+ * JSON (`[[folder, [alias, ...]], ...]`) under a versioned prefix. Two lists
+ * have the same digest exactly when they hold the same names in the same
+ * order. Null for anything that is not a list of `{folder, aliases}` strings.
+ */
+export function typedMembersDigest(entries) {
+  if (!Array.isArray(entries)) return null;
+  const rows = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const e = Object.hasOwn(entries, i) ? entries[i] : undefined;
+    if (!e || typeof e.folder !== 'string' || !Array.isArray(e.aliases) || !e.aliases.every((a) => typeof a === 'string')) return null;
+    rows.push([e.folder, [...e.aliases]]);
+  }
+  return sha256(`typed-members-v1\n${JSON.stringify(rows)}`);
+}
+
+/**
+ * The names a classification's Members section holds, kept BESIDE its record,
+ * never in it: a member's name is personal data and a classification ends up
+ * in plans and logs; the record keeps a count, and a digest of a short list of
+ * first names is as good as the names to anyone with a dictionary. PRIVATE to
+ * this module: the only reader is `describeVaultConventions`, which moves them
+ * into the description's own binding (`DESCRIPTION_BINDINGS`) at the moment it
+ * classifies — so a Members record cannot be carried into another
+ * description with its names.
+ */
+const MEMBERS_BINDINGS = new WeakMap();
+const membersEntriesOf = (membersRecord) => MEMBERS_BINDINGS.get(membersRecord) ?? null;
+
+/**
+ * THE PROVENANCE of a description: every description `describeVaultConventions`
+ * (or `deriveDescription`) returns is deep-frozen at creation and registered
+ * here, keyed by the description object, with the evidence a consumer that
+ * must not trust a caller's object needs — per source path the verified
+ * digests and the typed Members. An object that is not a key here (a copy, a
+ * clone, a JSON round trip, one assembled by hand) was not produced by this
+ * module in this process; a frozen one cannot have been changed since.
+ */
+const DESCRIPTION_BINDINGS = new WeakMap();
+
+function freezeDeep(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const key of Object.keys(value)) freezeDeep(value[key]);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * The evidence bound to a GENUINE description, or null for any other object:
+ * `{derived, from, sources: [{path, textSha256, observedDigest, typedMembers}]}`,
+ * frozen. `textSha256` is the sha256 of the UTF-8 text this module classified
+ * — computed here, never taken from the observer; `observedDigest` is the
+ * observer's digest, VERIFIED here against that text (see
+ * `verifyObservedDigest`), and `typedMembers` the names the source's Members
+ * section holds, with their `typedMembersDigest`. `derived` is true for a
+ * description `deriveDescription` built: it is not an observation of a vault,
+ * and `from` is the description it was derived from.
+ */
+export function descriptionEvidence(description) {
+  return description !== null && typeof description === 'object' ? DESCRIPTION_BINDINGS.get(description) ?? null : null;
+}
+
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+/**
+ * Does an observer's digest hold for the text it came with? Each domain is
+ * checked against the contract of the observer that emits it — exactly that
+ * contract, or an honest observation is refused:
+ *
+ *   text    the REST observer hands on the text as the client decoded it (a
+ *           default `TextDecoder`, which removed ONE leading BOM) and digests
+ *           it with the router's `contentSha256`, which ignores one more
+ *           leading BOM. So the value must be `contentSha256` of the text — not
+ *           the sha256 of its UTF-8: a file that starts with two BOMs arrives
+ *           with one, and is digested without it (fourth review: the literal
+ *           hash made that honest file MALFORMED, where v0.133.0 read it).
+ *   bytes   the disk observer (`observeFromDisk`) reads the raw bytes B,
+ *           decodes them with a FATAL UTF-8 decoder that KEEPS a BOM
+ *           (`ignoreBOM: true`) into D, and hands over T = D without ONE
+ *           leading U+FEFF, if D starts with one. A fatal decode round-trips
+ *           exactly (B is the UTF-8 of D), so the pairs (B, T) it can produce
+ *           are exactly:
+ *             - B = BOM + utf8(T), for every T (D started with a BOM);
+ *             - B = utf8(T), ONLY when T does not start with U+FEFF — had D
+ *               started with one, the observer would have removed it, and T
+ *               would not start with it (sixth review: the digest of ONE BOM
+ *               beside a text still starting with a BOM was accepted, a pair
+ *               no observer produces).
+ *           The value must be the sha256 of a candidate of that list. A bytes
+ *           digest from an observer under another contract fails, and is
+ *           refused like any digest that disagrees.
+ */
+function verifyObservedDigest(digest, text) {
+  if (digest.domain === 'text') return digest.value === contentSha256(text);
+  return producibleBytes(text).some((bytes) => digest.value === crypto.createHash('sha256').update(bytes).digest('hex'));
+}
+
+/** The byte sequences the disk observer can have read for the text it handed over (see `verifyObservedDigest`). */
+function producibleBytes(text) {
+  const utf8 = Buffer.from(text, 'utf8');
+  const withBom = Buffer.concat([UTF8_BOM, utf8]);
+  return text.charCodeAt(0) === 0xfeff ? [withBom] : [utf8, withBom];
+}
+
+/**
+ * THE LIMITS of `plainSnapshot`: how deep a value may nest and how many values
+ * it may hold in all. A caller's list of observations is a handful of objects;
+ * a value past either bound is not one a description is made from. Module
+ * constants: no caller can raise them (fifth review: raised limits turned a
+ * cyclic input into a stack overflow). The depth bound is what ends a cycle —
+ * after `depth` levels, whatever the shape.
+ */
+export const SNAPSHOT_LIMITS = Object.freeze({ depth: 32, values: 200000 });
+const SNAPSHOT_DEPTH = SNAPSHOT_LIMITS.depth;
+const SNAPSHOT_VALUES = SNAPSHOT_LIMITS.values;
+
+const NOT_PLAIN = Symbol('not-plain');
+
+// THE INTRINSICS the snapshot reads with, CAPTURED AT MODULE LOAD: a caller
+// that replaces `Reflect.ownKeys`, or puts a getter on `Object.prototype` or a
+// setter on `Array.prototype`, changes nothing below.
+//
+// AN ALLOWLIST (sixth review). The fifth version refused exotic objects by
+// asking `util.types` for their class; `util.types.isKeyObject` READS A
+// PROPERTY of its argument — a symbol, through the prototype chain — so a
+// getter planted under that symbol ran six times during a snapshot and
+// emptied an occupied canonical observation, and a Proxy used as a PROTOTYPE
+// had its traps run. A blocklist of classes cannot converge. So a caller's
+// value is touched through these six and nothing else — `typeof`, and:
+//
+//   isProxy                    reads an internal slot of V8's; runs no code.
+//                              Asked FIRST of every object: the four below
+//                              would run a proxy's traps.
+//   isArray                    on a non-proxy, the [[Class]] of the object;
+//                              runs no code.
+//   getPrototypeOf             on a non-proxy, the ordinary [[GetPrototypeOf]]
+//                              (module namespace objects answer null): reads a
+//                              slot, runs no code. Its answer is only ever
+//                              COMPARED, by identity, with the two prototypes
+//                              captured here — a Proxy prototype is refused by
+//                              that comparison, and nothing is asked of it.
+//   ownKeys,                   on a non-proxy whose prototype is one of the
+//   getOwnPropertyDescriptor   three accepted, the ordinary or array internal
+//                              methods: they list keys and copy a descriptor
+//                              without calling a getter, a setter or a trap —
+//                              for ORDINARY objects. A host-exotic object (the
+//                              global of a `node:vm` context over a proxy
+//                              sandbox) runs traps here and is outside the
+//                              contract: see `plainSnapshot`.
+//                              (A module namespace object can THROW here, for a
+//                              binding not yet initialised: the walk is wrapped,
+//                              and a throw is a refusal, never caller code.)
+//
+// No other `util.types` call, no `instanceof`, no `in`, no
+// `Object.prototype.toString`, no property read of a caller's value: a
+// descriptor's own `value` and `enumerable` are read from the DESCRIPTOR,
+// which this engine made. A test scans this function's source for any call
+// outside the list (`tests/conventions-adoption.test.mjs`, probe 21).
+//
+// The other four entries touch only what this module made: a descriptor
+// (`hasOwn`), a copy (`defineProperty`, `create`), a number (`isFinite`).
+// Descriptors written here have no prototype, so a polluted `get` or `value`
+// is not read from them; copies are built with `defineProperty`, never by
+// assignment, so no inherited setter runs.
+const captured = Object.freeze({
+  isProxy: utilTypes.isProxy,
+  isArray: Array.isArray,
+  getPrototypeOf: Reflect.getPrototypeOf,
+  ownKeys: Reflect.ownKeys,
+  getOwnPropertyDescriptor: Reflect.getOwnPropertyDescriptor,
+  hasOwn: Object.hasOwn,
+  defineProperty: Object.defineProperty,
+  create: Object.create,
+  isFinite: Number.isFinite,
+  objectPrototype: Object.prototype,
+  arrayPrototype: Array.prototype,
+});
+const ownValue = (descriptor) => descriptor !== undefined && captured.hasOwn(descriptor, 'value') && descriptor.enumerable === true;
+const dataDescriptor = (value) => ({ __proto__: null, value, enumerable: true, writable: true, configurable: true });
+
+/**
+ * Is `s` WELL-FORMED UTF-16 — no lone surrogate? A lone surrogate encodes to
+ * UTF-8 as U+FFFD, so two different strings would share one digest (fifth
+ * review). `String.prototype.isWellFormed`, captured, where the runtime has it.
+ */
+const isWellFormed = typeof String.prototype.isWellFormed === 'function'
+  ? Function.prototype.call.bind(String.prototype.isWellFormed)
+  : (s) => {
+    for (let i = 0; i < s.length; i += 1) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = s.charCodeAt(i + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+        i += 1;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+/**
+ * A PLAIN DEEP COPY of a caller's value, made by reading it ONCE and only as
+ * data — or `{ ok: false }`, never an exception.
+ *
+ * Every entry point that takes caller data snapshots it first and reads the
+ * copy only (fourth review: a `content` getter answered one text to the
+ * classifier and another to the digest check; a custom `Symbol.iterator` on a
+ * validated list yielded a power id to the code that copied it). So the walk
+ * reads OWN DATA PROPERTY DESCRIPTORS and nothing else, through intrinsics
+ * captured at load: no getter is called, no iterator is run, no inherited
+ * property is seen, and a proxy is refused before any of its traps could run
+ * (`util.types.isProxy`). A copy cannot change after it was checked: it is new
+ * objects — with NO prototype, so a key the input lacked reads as absent and
+ * never through a polluted `Object.prototype` — holding well-formed strings,
+ * booleans, finite numbers and null, and nobody else holds a reference to it.
+ *
+ * Accepted: null, a WELL-FORMED string (no lone surrogate), a boolean, a
+ * finite number; an array (`Array.isArray`) whose prototype IS the captured
+ * `Array.prototype` and whose own keys are exactly `length` and its
+ * contiguous indices, each an enumerable data property (copied by index, from
+ * its descriptor); an object whose prototype IS the captured
+ * `Object.prototype`, or null, whose own keys are well-formed strings, each
+ * an enumerable data property. An object property whose value is `undefined`
+ * is left out, as JSON leaves it out. EVERYTHING else refuses the whole
+ * value, and is never asked anything more: a proxy, any other prototype (a
+ * class instance, an array subclass, a prototype that is a Proxy), a symbol
+ * key, an accessor, a non-enumerable key, a hole, an extra property on an
+ * array, a number that is not finite, `undefined` in an array, a function, a
+ * bigint, a symbol, a lone surrogate — and a value nested deeper, or larger,
+ * than `SNAPSHOT_LIMITS`, which no caller can change.
+ *
+ * NO CLASS IS ASKED. An exotic object whose prototype was stripped (a Date, a
+ * Map, a WeakRef, a URL…) holds no own enumerable data, and copies as `{}`:
+ * that is why `{}` means nothing anywhere a copy is read — every reader holds
+ * its value to REQUIRED keys (sixth review: "a closed verdict by shape, not by
+ * class").
+ *
+ * WHAT THIS IS A DEFENCE AGAINST, AND WHAT IT IS NOT. It defends against
+ * malformed, corrupted or carelessly built caller DATA: a value read twice, an
+ * accessor, an iterator, a proxy, a class instance. It is NOT a sandbox
+ * against hostile code running in this process. Such code shares the heap and
+ * needs no help from this function; and a host-exotic object can run code
+ * without being a proxy the engine reports — seventh review: the global of a
+ * `node:vm` context backed by a proxy sandbox answers `false` to
+ * `util.types.isProxy` and still runs the sandbox's traps on
+ * `Reflect.ownKeys`. Host-exotic objects able to invoke caller code are
+ * outside this contract; no source scan could prove otherwise. Nothing a vault
+ * holds can produce one: vault content reaches this code as strings.
+ *
+ * @returns {{ok: true, value: unknown} | {ok: false}}
+ */
+export function plainSnapshot(value) {
+  let budget = SNAPSHOT_VALUES;
+  const walk = (v, level) => {
+    budget -= 1;
+    if (budget < 0) return NOT_PLAIN;
+    if (v === null || typeof v === 'boolean') return v;
+    if (typeof v === 'string') return isWellFormed(v) ? v : NOT_PLAIN;
+    if (typeof v === 'number') return captured.isFinite(v) ? v : NOT_PLAIN;
+    if (typeof v !== 'object' || level >= SNAPSHOT_DEPTH) return NOT_PLAIN;
+    // A proxy, before anything else: every call below would run its traps.
+    if (captured.isProxy(v)) return NOT_PLAIN;
+    const isList = captured.isArray(v);
+    // The prototype, compared by identity — before any key is read.
+    const proto = captured.getPrototypeOf(v);
+    if (isList ? proto !== captured.arrayPrototype : proto !== captured.objectPrototype && proto !== null) return NOT_PLAIN;
+    const keys = captured.ownKeys(v);
+    for (let k = 0; k < keys.length; k += 1) {
+      if (typeof keys[k] !== 'string' || !isWellFormed(keys[k])) return NOT_PLAIN;
+    }
+    if (isList) {
+      const length = captured.getOwnPropertyDescriptor(v, 'length').value;
+      if (keys.length !== length + 1) return NOT_PLAIN;
+      const out = [];
+      for (let i = 0; i < length; i += 1) {
+        const d = captured.getOwnPropertyDescriptor(v, String(i));
+        if (!ownValue(d)) return NOT_PLAIN;
+        const copy = walk(d.value, level + 1);
+        if (copy === NOT_PLAIN || copy === undefined) return NOT_PLAIN;
+        captured.defineProperty(out, String(i), dataDescriptor(copy));
+      }
+      return out;
+    }
+    const out = captured.create(null);
+    for (let k = 0; k < keys.length; k += 1) {
+      const d = captured.getOwnPropertyDescriptor(v, keys[k]);
+      if (!ownValue(d)) return NOT_PLAIN;
+      if (d.value === undefined) continue;
+      const copy = walk(d.value, level + 1);
+      if (copy === NOT_PLAIN) return NOT_PLAIN;
+      captured.defineProperty(out, keys[k], dataDescriptor(copy));
+    }
+    return out;
+  };
+  let copy;
+  try {
+    copy = walk(value, 0);
+  } catch {
+    // Only an engine refusal reaches here (a module namespace binding not yet
+    // initialised): no caller code ran — the allowlist above calls none.
+    copy = NOT_PLAIN;
+  }
+  return copy === NOT_PLAIN || copy === undefined ? { ok: false } : { ok: true, value: copy };
+}
+
+/**
+ * The own DATA property `name` of a caller's options object, read once from
+ * its descriptor: `{ ok: true, value }` (undefined when there is none), or
+ * `{ ok: false }` when it is an accessor or not enumerable, or the object is a
+ * proxy or not a plain object at all — asked through the same allowlist as
+ * `plainSnapshot`, in the same order, and within the same contract (ordinary
+ * objects; a host-exotic object that throws is refused). The value itself is
+ * not copied — `plainSnapshot` it.
+ */
+export function ownDataField(object, name) {
+  if (object === undefined || object === null) return { ok: true, value: undefined };
+  if (typeof object !== 'object' || captured.isProxy(object) || captured.isArray(object)) return { ok: false };
+  // A host-exotic object can throw from these calls (seventh review): that is
+  // a refusal, never an exception.
+  try {
+    const proto = captured.getPrototypeOf(object);
+    if (proto !== captured.objectPrototype && proto !== null) return { ok: false };
+    const d = captured.getOwnPropertyDescriptor(object, name);
+    if (d === undefined) return { ok: true, value: undefined };
+    return ownValue(d) ? { ok: true, value: d.value } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 1a. Path lists — four exports, never mixed
@@ -250,6 +586,42 @@ export const DOUBT_CODES = Object.freeze([
  */
 export function renderConventionsHeader() {
   return `---\ntype: ${CONVENTIONS_FILE_TYPE}\nschema: ${CONVENTIONS_SCHEMA}\n---\n\n`;
+}
+
+// ---------------------------------------------------------------------------
+// The SHAPES a copy is held to. `plainSnapshot` copies an exotic object whose
+// prototype was stripped as `{}`; so `{}` must mean nothing — every reader of
+// a copy requires its keys (sixth review). Each answers true or false, on a
+// SNAPSHOT, and runs nothing.
+// ---------------------------------------------------------------------------
+
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * A catalogue as the library gives it: the list, or the loader's
+ * `{catalogue: list, …}`; NOT EMPTY (the library never is), and every entry
+ * a record with a text `id` and a text `heading`. A shapeless entry refuses
+ * the whole — it is not skipped.
+ */
+export function catalogueShapeHolds(catalogue) {
+  const list = Array.isArray(catalogue) ? catalogue : (isRecord(catalogue) && Array.isArray(catalogue.catalogue) ? catalogue.catalogue : null);
+  return list !== null && list.length > 0 && list.every((e) => isRecord(e) && isText(e.id) && isText(e.heading));
+}
+
+/** The library texts, by id: a record, NOT EMPTY, every value a text. */
+export function snippetsShapeHolds(snippets) {
+  return isRecord(snippets) && Object.keys(snippets).length > 0 && Object.values(snippets).every((t) => typeof t === 'string');
+}
+
+/** The router's shipped templates: a list (it may be empty), every entry `{name, text}`, both texts. */
+function scaffoldsShapeHolds(scaffolds) {
+  return Array.isArray(scaffolds) && scaffolds.every((s) => isRecord(s) && typeof s.name === 'string' && typeof s.text === 'string');
+}
+
+/** A list of observations: every entry a record with a text `path` and a text `state` (which one is `normaliseObservation`'s question). */
+function observationsShapeHold(list) {
+  return Array.isArray(list) && list.every((o) => isRecord(o) && typeof o.path === 'string' && typeof o.state === 'string');
 }
 
 /** The catalogue as a clean list, from the array or from the loader's result. */
@@ -1275,6 +1647,7 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   // A count: a member's name is personal data, and a classification ends up
   // in plans and logs.
   let membersCount = null;
+  let membersEntries = null;
   if (memberSections.length === 1) {
     const { start, end } = memberSections[0];
     const list = readMembersList(lines.filter((l) => l.start > start && l.start < end));
@@ -1282,8 +1655,9 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     // AND THE REAL GRAMMAR (fifth review): the section as a reader sees it —
     // hidden lines blanked — must be a list the Members parser accepts, with
     // the same number of items this reader counted. Either refusal, or a
-    // disagreement, is a doubt; no name is kept.
-    const parsed = membersGrammarCount(masked.slice(start, end));
+    // disagreement, is a doubt; no name is kept in the record.
+    membersEntries = membersGrammarEntries(masked.slice(start, end));
+    const parsed = membersEntries === null ? null : membersEntries.length;
     if (list.doubts.length === 0 && parsed !== list.count) memberDoubts.push({ line: memberSections[0].line, code: 'members-unreadable' });
     membersCount = list.count;
   }
@@ -1298,6 +1672,12 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
     problem: membersProblem,
     doubts: memberDoubts,
   };
+  // The names, bound BESIDE the record (`MEMBERS_BINDINGS`): only for a list
+  // this reader vouches for, with the count it measured.
+  if (membersPresent && Array.isArray(membersEntries) && membersEntries.length === membersCount) {
+    const entries = membersEntries.map((e) => ({ folder: e.folder, aliases: [...e.aliases] }));
+    MEMBERS_BINDINGS.set(members, freezeDeep({ digest: typedMembersDigest(entries), entries }));
+  }
 
   // --- the kind -------------------------------------------------------------
   // A frontmatter is held to the header grammar when it holds, when it
@@ -1388,6 +1768,87 @@ function stateOf(observation) {
   return observation.state;
 }
 
+const DIGEST_KEYS = ['algorithm', 'domain', 'value'];
+
+/**
+ * An observation's digest, held to its shape EXACTLY: `{ ok: true, digest }`
+ * — `digest` null when the observation carries none — or `{ ok: false }` for
+ * anything else that sits where a digest goes (fourth review: `value: "xxx"`,
+ * a wrong length, an unknown algorithm or domain were silently discarded, and
+ * the source read as if undigested). Reads a SNAPSHOT (`plainSnapshot`).
+ */
+function readDigest(digest) {
+  if (digest === undefined || digest === null) return { ok: true, digest: null };
+  if (typeof digest !== 'object' || Array.isArray(digest)) return { ok: false };
+  const keys = Object.keys(digest);
+  if (keys.length !== DIGEST_KEYS.length || !DIGEST_KEYS.every((k) => keys.includes(k))) return { ok: false };
+  const clean = cleanDigest(digest);
+  return clean === null ? { ok: false } : { ok: true, digest: clean };
+}
+
+/**
+ * Does a backup the caller listed carry only what can be checked? A backup is
+ * counted by its path and never read; but one that carries a digest must
+ * carry the content it is the digest of, and the digest must hold for it in
+ * its own domain (fifth review: "every digest supplied anywhere"). A digest
+ * with nothing to verify it against, one that does not hold, a content that
+ * is not text: the item is MALFORMED — not counted, like any item that is not
+ * a backup's.
+ */
+function backupHolds(b) {
+  const hasContent = Object.hasOwn(b, 'content');
+  if (hasContent && typeof b.content !== 'string') return false;
+  if (!Object.hasOwn(b, 'digest')) return true;
+  const read = readDigest(b.digest);
+  return read.ok && read.digest !== null && hasContent && verifyObservedDigest(read.digest, b.content);
+}
+
+/**
+ * ONE OBSERVATION as this module reads it, from a SNAPSHOT: a fresh object of
+ * the fields it may carry — or MALFORMED when its parts contradict each other.
+ * A contradictory observation is not read on the strength of either half
+ * (fourth review: a canonical path observed ABSENT while it carried occupied
+ * content and its digest let a plan create over that file):
+ *
+ *   - a state that is not one of `OBSERVATION`, or none;
+ *   - a digest that is not one (`readDigest`);
+ *   - a content on anything but PRESENT, or a content that is not text;
+ *   - a digest on anything but PRESENT or MALFORMED (a disk read that was not
+ *     UTF-8 is MALFORMED and keeps the digest of its bytes);
+ *   - a digest that does not hold, in its own domain, for the content beside
+ *     it (`verifyObservedDigest`), on either list;
+ *   - on the source list, PRESENT without a content. A HOST observation that
+ *     says only "present" is not a contradiction: host files are probed, not
+ *     read.
+ *
+ * A contradictory observation keeps its path and kind, and nothing else.
+ * An entry with no path is no observation (null).
+ */
+function normaliseObservation(o, channel) {
+  if (o === null || typeof o !== 'object' || Array.isArray(o) || typeof o.path !== 'string') return null;
+  const out = { path: o.path, ...(o.kind !== undefined && { kind: o.kind }) };
+  const state = OBSERVATION_STATES.has(o.state) ? o.state : null;
+  const read = readDigest(o.digest);
+  const hasContent = Object.hasOwn(o, 'content');
+  const contradicts = state === null
+    || !read.ok
+    || (hasContent && (state !== OBSERVATION.PRESENT || typeof o.content !== 'string'))
+    || (read.digest !== null && state !== OBSERVATION.PRESENT && state !== OBSERVATION.MALFORMED)
+    || (channel === 'source' && state === OBSERVATION.PRESENT && !hasContent)
+    // A digest is verified against the content it travels with, in its own
+    // domain — on EITHER list (fifth review: a host observation with the
+    // source's content and a bytes digest of another file was believed).
+    || (hasContent && read.digest !== null && !verifyObservedDigest(read.digest, o.content));
+  if (contradicts) return { ...out, state: OBSERVATION.MALFORMED };
+  return {
+    ...out,
+    state,
+    ...(hasContent && { content: o.content }),
+    ...(read.digest !== null && { digest: read.digest }),
+    ...(o.error !== undefined && { error: o.error }),
+  };
+}
+
 /** `value` with every object's keys sorted, so that one content has one JSON. */
 function canonicalJson(value) {
   if (Array.isArray(value)) return value.map(canonicalJson);
@@ -1437,14 +1898,19 @@ const foldPath = (p) => p.replace(/\\/g, '/').normalize('NFC').toLowerCase();
  *
  * The outcome does not depend on the order, nor on which list said what.
  *
+ * Every observation is first read by `normaliseObservation`: a contradictory
+ * one is MALFORMED before it is compared with anything.
+ *
  * @returns {Map<string, {conflict: boolean, state: string|null, source: object|null}>}
  *   by key (`file` or `directory`, a tab, the folded path). `source` is the
- *   observation of the source list, when there is one and nothing conflicts.
+ *   normalised observation of the source list, when there is one and nothing
+ *   conflicts.
  */
 function reconcileObservations(observations, hostObservations) {
   const entries = new Map();
-  const add = (o, channel) => {
-    if (!o || typeof o.path !== 'string') return;
+  const add = (given, channel) => {
+    const o = normaliseObservation(given, channel);
+    if (o === null) return;
     const key = `${channel === 'host' && o.kind === 'directory' ? 'directory' : 'file'}\t${foldPath(o.path)}`;
     let entry = entries.get(key);
     if (!entry) {
@@ -1476,7 +1942,14 @@ function reconcileObservations(observations, hostObservations) {
 
   const out = new Map();
   for (const [key, entry] of entries) {
-    const conflict = entry.unreadable || entry.states.size > 1 || entry.fingerprints.size > 1
+    // Every digest of the entry, from either list — one that came WITHOUT a
+    // content included — must hold for the entry's content, in its own
+    // domain: a host's bytes digest of another file beside the source's text
+    // is two files, not one observed twice.
+    const [content] = entry.contents;
+    const unverified = entry.contents.size === 1 && ['bytes', 'text'].some((domain) => [...entry.digests[domain]]
+      .some((value) => !verifyObservedDigest({ algorithm: 'sha256', domain, value }, content)));
+    const conflict = entry.unreadable || unverified || entry.states.size > 1 || entry.fingerprints.size > 1
       || entry.contents.size > 1 || entry.digests.bytes.size > 1 || entry.digests.text.size > 1;
     out.set(key, {
       conflict,
@@ -1498,7 +1971,11 @@ const MERGEABLE_KINDS = new Set(['managed', 'legacy-candidate']);
  *   one per path of `SOURCE_PRECEDENCE`. A path with no observation is
  *   UNKNOWN — "nobody looked" — and never ABSENT. A path observed twice with
  *   two answers is UNKNOWN as well — whichever list each answer came on, and
- *   whatever the case of its spelling (see `reconcileObservations`).
+ *   whatever the case of its spelling (see `reconcileObservations`). An
+ *   observation whose parts contradict each other — ABSENT with a content or
+ *   a digest, PRESENT without a content, a state or a digest that is not one
+ *   — is MALFORMED (`normaliseObservation`). The lists are read through
+ *   `plainSnapshot`: a list that is not plain data observes nothing.
  * @param {Array<{path: string, kind?: 'file'|'directory', state: string}>} [input.hostObservations]
  *   what was observed of `HOST_INSTRUCTION_PATHS`. `kind` tells the two
  *   `.clinerules` entries apart; without it an observation is a file's. An
@@ -1535,55 +2012,72 @@ const MERGEABLE_KINDS = new Set(['managed', 'legacy-candidate']);
  * library texts the classification compared against — the repository's own,
  * not the vault's — so that a plan can say which library it was made with.
  */
-export function describeVaultConventions({
-  observations, hostObservations, backups, catalogue, snippets, scaffolds,
-} = {}) {
+export function describeVaultConventions(input = {}) {
+  // READ ONCE, AS DATA. Every field of the input from its own data descriptor,
+  // each value — the three lists a caller assembles AND the library (catalogue,
+  // snippets, scaffolds: fifth review, a throwing proxy escaped for all three)
+  // — as a PLAIN SNAPSHOT: all later code reads the copies, so nothing a
+  // getter, an iterator or a proxy would answer can differ between two reads,
+  // and nothing reads an original. 6/6 fields. Each copy GIVEN is then held to
+  // its SHAPE (sixth review: a stripped exotic copies as `{}`, so `{}` must
+  // mean nothing): observations a list of `{path, state, …}`, backups a list,
+  // the catalogue and the snippets non-empty and well formed, the scaffolds a
+  // list of `{name, text}`. Any of them unreadable or shapeless: nothing was
+  // observed — every source path is UNKNOWN, and the vault incomplete.
+  const FIELDS = ['observations', 'hostObservations', 'backups', 'catalogue', 'snippets', 'scaffolds'];
+  const SHAPES = [observationsShapeHold, observationsShapeHold, Array.isArray, catalogueShapeHolds, snippetsShapeHolds, scaffoldsShapeHolds];
+  const copies = FIELDS.map((name, i) => {
+    const field = ownDataField(input, name);
+    if (!field.ok || field.value === undefined) return field;
+    const copy = plainSnapshot(field.value);
+    return copy.ok && SHAPES[i](copy.value) ? copy : { ok: false };
+  });
+  const readable = copies.every((c) => c.ok);
+  const [observations, hostObservations, backups, catalogue, snippets, scaffolds] = readable
+    ? copies.map((c) => c.value)
+    : [[], undefined, [], undefined, undefined, undefined];
+
   const hostSupplied = Array.isArray(hostObservations);
   const reconciled = reconcileObservations(observations, hostSupplied ? hostObservations : []);
 
+  const evidence = [];
   const sources = SOURCE_PRECEDENCE.map((path) => {
     const entry = reconciled.get(`file\t${foldPath(path)}`);
     // Contradicted evidence is no evidence; and an entry only the host list
     // observed was probed, not read: as a SOURCE nobody looked at it.
     const observation = entry?.source ?? undefined;
-    const state = stateOf(observation);
+    let state = stateOf(observation);
+    let digest = observation?.digest ?? null;
+    // THE DIGEST IS BOUND TO THE CONTENT: a digest that does not hold for the
+    // text it came with is two observations of two files — the source is
+    // MALFORMED, never read on the strength of either.
+    if (state === OBSERVATION.PRESENT && digest !== null && !verifyObservedDigest(digest, observation.content)) {
+      state = OBSERVATION.MALFORMED;
+      digest = null;
+    }
+    const classification = state === OBSERVATION.PRESENT
+      ? classifyConventionsDocument(observation.content, catalogue, { snippets, scaffolds })
+      : null;
+    const typedMembers = classification ? membersEntriesOf(classification.typedConfig.members) : null;
+    evidence.push({
+      path,
+      textSha256: state === OBSERVATION.PRESENT ? sha256(observation.content) : null,
+      observedDigest: state === OBSERVATION.PRESENT && digest !== null ? { ...digest, verified: true } : null,
+      typedMembers,
+    });
     return {
       path,
       role: path === CANONICAL_CONVENTIONS_PATH ? 'canonical' : 'legacy',
       state,
-      digest: cleanDigest(observation?.digest),
+      digest,
       // The adapter's error code, when it is one of the closed list — never
       // a word the vault or an upstream wrote.
       errorCode: state !== OBSERVATION.PRESENT && OBSERVATION_ERROR_CODES.includes(observation?.error?.code) ? observation.error.code : null,
-      classification: state === OBSERVATION.PRESENT
-        ? classifyConventionsDocument(observation.content, catalogue, { snippets, scaffolds })
-        : null,
+      classification,
     };
   });
 
-  const complete = sources.every((s) => s.state === OBSERVATION.PRESENT || s.state === OBSERVATION.ABSENT);
-  const ofKind = (kind) => sources.filter((s) => s.classification?.kind === kind).map((s) => s.path);
-  const managed = ofKind('managed');
-  const candidates = ofKind('legacy-candidate');
-  const scaffoldPaths = ofKind('scaffold');
-  const foreign = ofKind('foreign');
-  const invalid = ofKind('invalid-header');
-
-  const canonical = sources[0];
-  const canonicalKind = canonical.classification?.kind ?? null;
-  const canonicalManaged = canonicalKind === 'managed';
-  const others = sources.filter((s) => s !== canonical && MERGEABLE_KINDS.has(s.classification?.kind));
-  // A file of ours WITHOUT its header sitting at the canonical path is a
-  // source like any other: it is read, and a later phase gives it its header.
-  const mergeable = sources.filter((s) => MERGEABLE_KINDS.has(s.classification?.kind));
-
-  let status;
-  if (!complete) status = 'incomplete';
-  else if (canonical.state === OBSERVATION.PRESENT && !MERGEABLE_KINDS.has(canonicalKind)) status = 'canonical-occupied';
-  else if (canonicalManaged) status = others.length > 0 ? 'mixed' : 'canonical';
-  else if (mergeable.length > 1) status = 'legacy-multiple';
-  else if (mergeable.length === 1) status = 'legacy-single';
-  else status = 'none';
+  const { complete, managed, candidates, scaffolds: scaffoldPaths, foreign, invalid, status } = summariseSources(sources);
 
   // --- what agent hosts load by themselves ----------------------------------
   const sourceByPath = new Map(sources.map((s) => [s.path, s]));
@@ -1637,7 +2131,7 @@ export function describeVaultConventions({
   // not a conventions backup.
   const backupCounts = Object.fromEntries(BACKUP_DIRECTORIES.map((dir) => [dir, 0]));
   for (const b of Array.isArray(backups) ? backups : []) {
-    if (!b || typeof b.path !== 'string') continue;
+    if (!b || typeof b !== 'object' || typeof b.path !== 'string' || !backupHolds(b)) continue;
     const segments = b.path.replace(/\\/g, '/').split('/').filter((s) => s !== '' && s !== '.');
     const name = segments.pop();
     if (typeof name !== 'string' || !isBackupName(name)) continue;
@@ -1649,7 +2143,7 @@ export function describeVaultConventions({
     if (beside !== undefined) backupCounts[beside.includes('/') ? beside.slice(0, beside.lastIndexOf('/')) : '.'] += 1;
   }
 
-  return {
+  return brand({
     complete,
     sources,
     managed,
@@ -1662,7 +2156,79 @@ export function describeVaultConventions({
     coverage: { hiddenPathsObserved, note },
     library: { snippetDigests },
     backups: backupCounts,
+  }, { derived: false, from: null, sources: evidence });
+}
+
+/** Freeze a description and its evidence, deeply, and register the pair. */
+function brand(description, evidence) {
+  freezeDeep(description);
+  DESCRIPTION_BINDINGS.set(description, freezeDeep(evidence));
+  return description;
+}
+
+/**
+ * What a description's sources add up to: completeness, the paths of each
+ * kind and the `status` (`describeVaultConventions` documents it). One
+ * function for an observed description and a derived one.
+ */
+function summariseSources(sources) {
+  const complete = sources.every((s) => s.state === OBSERVATION.PRESENT || s.state === OBSERVATION.ABSENT);
+  const ofKind = (kind) => sources.filter((s) => s.classification?.kind === kind).map((s) => s.path);
+  const canonical = sources[0];
+  const canonicalKind = canonical.classification?.kind ?? null;
+  const canonicalManaged = canonicalKind === 'managed';
+  const others = sources.filter((s) => s !== canonical && MERGEABLE_KINDS.has(s.classification?.kind));
+  // A file of ours WITHOUT its header sitting at the canonical path is a
+  // source like any other: it is read, and a later phase gives it its header.
+  const mergeable = sources.filter((s) => MERGEABLE_KINDS.has(s.classification?.kind));
+
+  let status;
+  if (!complete) status = 'incomplete';
+  else if (canonical.state === OBSERVATION.PRESENT && !MERGEABLE_KINDS.has(canonicalKind)) status = 'canonical-occupied';
+  else if (canonicalManaged) status = others.length > 0 ? 'mixed' : 'canonical';
+  else if (mergeable.length > 1) status = 'legacy-multiple';
+  else if (mergeable.length === 1) status = 'legacy-single';
+  else status = 'none';
+  return {
+    complete,
+    managed: ofKind('managed'),
+    candidates: ofKind('legacy-candidate'),
+    scaffolds: ofKind('scaffold'),
+    foreign: ofKind('foreign'),
+    invalid: ofKind('invalid-header'),
+    status,
   };
+}
+
+/**
+ * A GENUINE description of the same observation with some source paths read
+ * as ABSENT — for a consumer that must plan from fewer sources than were
+ * observed (a source ignored, a selection served) without building a
+ * description by hand. Built here, from the frozen original, and branded
+ * `derived`: it is not an observation of a vault, and a consumer that needs
+ * one (`descriptionEvidence(...).derived === false`) refuses it.
+ *
+ * @param {object} description a genuine description
+ * @param {{absentPaths: string[]}} options source paths (of `SOURCE_PRECEDENCE`) to read as ABSENT
+ * @returns the derived description, or null when `description` is not
+ *   genuine or a path is not a source path
+ */
+export function deriveDescription(description, options) {
+  const evidence = descriptionEvidence(description);
+  if (evidence === null) return null;
+  // READ ONCE, AS DATA, like every other caller input.
+  const field = ownDataField(options, 'absentPaths');
+  const copy = field.ok && field.value !== undefined ? plainSnapshot(field.value) : { ok: false };
+  const absentPaths = copy.ok ? copy.value : null;
+  if (!Array.isArray(absentPaths) || !absentPaths.every((p) => SOURCE_PRECEDENCE.includes(p))) return null;
+  const absent = new Set(absentPaths);
+  const sources = description.sources.map((s) => (absent.has(s.path) && s.state === OBSERVATION.PRESENT
+    ? { path: s.path, role: s.role, state: OBSERVATION.ABSENT, digest: null, errorCode: null, classification: null }
+    : s));
+  const sourceEvidence = evidence.sources.map((e) => (absent.has(e.path) && description.sources.find((s) => s.path === e.path).state === OBSERVATION.PRESENT
+    ? { path: e.path, textSha256: null, observedDigest: null, typedMembers: null }
+    : e));
+  return brand({ ...description, sources, ...summariseSources(sources) }, { derived: true, from: description, sources: sourceEvidence });
 }
 
 // ---------------------------------------------------------------------------
