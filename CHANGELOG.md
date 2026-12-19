@@ -10,11 +10,16 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.133.0] — 2026-12-19 — `get_vault_rules`: the router serves a vault's rules from its own library; the audit concludes only on complete evidence
+
 ### Added — `get_vault_rules`: the router serves a vault's rules from its own library
 
-**What changes is how rules reach a session, and nothing else.** Installation, provisioning, file
+**What changes is how rules reach a session, and nothing else.** Installation paths, file
 names, the legacy locations and every existing vault file are unchanged. No migration is required
-and none is performed. The conventions file is not renamed by this release.
+and none is performed. The conventions file is not renamed by this release. One generated text
+does change: the workspace instructions block written by setup, and the `family-routing` snippet,
+now name the tool instead of telling a session to open the conventions file; a block generated
+before this release keeps the old sentence until setup is run again on that workspace.
 
 Until now a session was pointed at the vault's raw conventions file and read whatever it held. A
 vault is data: anyone who can write to it could put instructions there. From this release the
