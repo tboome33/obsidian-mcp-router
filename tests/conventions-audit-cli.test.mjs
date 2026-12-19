@@ -138,6 +138,38 @@ describe('the conventions fleet audit', () => {
     assert.equal(out.vaults[0].candidates[0].templateCopy, null);
   });
 
+  test('release review 3: a REFUSED disk listing is said by its closed code, invalidates the reference and makes the audit incomplete', async () => {
+    const { readVaultConventionsFromDisk, referenceFromDisk } = await import('../scripts/conventions-audit.mjs');
+    const mk = (label) => { const root = path.join(work, 'refused', label); fs.mkdirSync(path.join(root, 'Documentation'), { recursive: true }); return root; };
+    // A rejected name (an encoded watched name) at the root.
+    const rejected = mk('rejected');
+    fs.writeFileSync(path.join(rejected, 'CLAUDE%2Emd'), 'x');
+    const r1 = readVaultConventionsFromDisk(rejected);
+    assert.deepEqual(r1.unreadable, ['./: listing-rejected (entry-rejected)']);
+    assert.equal(referenceFromDisk(rejected), null, 'a reference with a refused listing is unknown');
+    // 2,001 backup-looking entries in Documentation/.
+    const many = mk('many');
+    for (let i = 0; i <= 2000; i += 1) fs.writeFileSync(path.join(many, 'Documentation', `CLAUDE.md.bak-x${i}`), '');
+    const r2 = readVaultConventionsFromDisk(many);
+    assert.deepEqual(r2.unreadable, ['Documentation/: listing-rejected (too-many-entries)']);
+    assert.equal(r2.unreadBackups, 2001, 'every one counted, none read');
+    assert.deepEqual(r2.backups, []);
+    assert.equal(referenceFromDisk(many), null);
+    // Through the CLI: incomplete — no "no-conventions-file" finding is concluded.
+    const cfg4 = path.join(work, 'config-refused.json');
+    fs.writeFileSync(cfg4, JSON.stringify({ portRegistry: { [rejected]: { https: 27409 } }, vaultNames: { [rejected]: 'rej' } }));
+    const r = spawnSync(process.execPath, [SCRIPT, '--config', cfg4, '--json', '--vault', 'rej'], { encoding: 'utf8', env: homeSafeEnv(path.join(work, 'home')) });
+    assert.equal(r.status, 0, r.stderr);
+    const row = JSON.parse(r.stdout).vaults[0];
+    assert.deepEqual(row.unreadable, ['./: listing-rejected (entry-rejected)']);
+    assert.equal(row.findings.some((f) => f.kind === 'no-conventions-file'), false);
+    // Positive control: the same vault without the refused name — clean listings.
+    const plain = mk('plain');
+    fs.writeFileSync(path.join(plain, '100% done.md'), 'x');
+    assert.deepEqual(readVaultConventionsFromDisk(plain).unreadable, []);
+    assert.notEqual(referenceFromDisk(plain), null);
+  });
+
   test('--vault narrows to one; an unknown one fails the run', () => {
     const one = run(['--json', '--vault', 'dual']);
     assert.equal(one.status, 0, one.stderr);

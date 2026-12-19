@@ -610,6 +610,32 @@ test('profile — the blockquote fence (real-vault probe): a callout holding a f
   }
 });
 
+test('release review 3: opener scanning is linear — a long marker run then a backtick is scanned once; repeated aligned fences test each earlier line once', () => {
+  const work = (n, prefix) => {
+    const counters = {};
+    const c = classify(`${prefix}${'~'.repeat(n)}\`\n\n${section('source-type')}`, { counters });
+    assert.deepEqual([c.profile.inProfile, c.profile.feature], [false, 'fence-indented'], `${prefix === '\t' ? 'tab' : 'quote'} ${n}: still refused`);
+    return counters.markerChars;
+  };
+  for (const prefix of ['\t', '>', '> ']) {
+    const [a, b, c] = [5000, 10000, 20000].map((n) => work(n, prefix));
+    assert.equal(a, 5000, 'the run is scanned exactly once');
+    assert.deepEqual([b / a, c / b], [2, 2], `doubling the run doubles the scan (${a}, ${b}, ${c})`);
+  }
+  // The space-aligned fence's container check: K fences and NO line that may
+  // open a container — the worst case, where a rescan reads every line before
+  // each opener.
+  const fences = (k) => {
+    const counters = {};
+    const text = `intro\n\n${'   ~~~\n   x\n   ~~~\n'.repeat(k)}\n${section('source-type')}`;
+    assert.equal(classify(text, { counters }).profile.inProfile, true, 'fixture: in profile');
+    return counters.containerProbes;
+  };
+  const [p1, p2] = [200, 400].map(fences);
+  assert.ok(p2 / p1 <= 2.05, `doubling the fences doubled the probes at most (${p1} → ${p2})`);
+  assert.ok(p2 <= 3 * 400 + 2, `each line before an opener tested once (${p2})`);
+});
+
 test('profile — the tab-aligned fence (real-vault probe): the shipped list-item example with its indent turned into one tab is read; every other tab form stays out', () => {
   const F = '```';
   const lang = `## ${headingOf('languages')}\n**Languages of this vault: en**\n`;

@@ -444,7 +444,7 @@ export const PROFILE_FEATURES = Object.freeze([
   'frontmatter-malformed', // the first line is `---` followed by spaces or tabs
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
-  'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) nor a tab-aligned fence (`TAB_ALIGNED_FENCE`) nor a blockquote fence (`blockquoteFenceEnd`) — or, inside a column-0 fence, an indented closer
+  'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) nor a tab-aligned fence (`tabOpener`) nor a blockquote fence (`blockquoteFenceEnd`) — or, inside a column-0 fence, an indented closer
   'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, any `<` then a letter, `/`, `!` or `?` that is not exactly one of `ANGLE_PLACEHOLDERS`
   'footnote',              // `[^` anywhere: a footnote, whose definition a renderer moves or drops
   'obsidian-comment',      // `%%` anywhere on a line
@@ -478,15 +478,56 @@ const FENCE_ELSEWHERE = /^(?:[ \t]+|(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))+[ \t]*)(?:
 /** Indented by four columns or more: four spaces, or a tab within the first four. */
 const INDENTED_CODE = /^(?: {4,}| {0,3}\t)/;
 
-/** One to three SPACES — no tab — then a fence marker: an indented opener that is read. */
-const ALIGNED_FENCE = /^( {1,3})(`{3,}|~{3,})(.*)$/;
 /**
- * EXACTLY ONE TAB, then a fence marker, an info string without backticks: the
- * other indented opener that is read (real-vault probe: the shipped
- * `default-vault-health-check` example, its three spaces turned into one tab
- * by an editor). Judged by `alignedFenceEnd`, under its strict rule.
+ * The marker run of a fence opener that starts at `at`: a run of three or
+ * more backticks or tildes, SCANNED BY A LOOP, and the rest of the line as its
+ * info string — or null. (Release review 3: `(~{3,})[^`]*$` backtracked
+ * quadratically on a long run followed by a backtick.) `counters.markerChars`
+ * counts the characters scanned — the tests' measure, not a clock.
  */
-const TAB_ALIGNED_FENCE = /^(\t)(`{3,}|~{3,})([^`]*)$/;
+function fenceRunAt(text, at, counters) {
+  const ch = text[at];
+  if (ch !== '`' && ch !== '~') return null;
+  let end = at;
+  while (text[end] === ch) end += 1;
+  if (counters) counters.markerChars = (counters.markerChars ?? 0) + (end - at);
+  if (end - at < 3) return null;
+  return { run: text.slice(at, end), info: text.slice(end) };
+}
+
+/**
+ * The three indented or quoted openers that are read, each `{indent, run,
+ * info}` or null — the prefix checked by position, the run by `fenceRunAt`,
+ * the info string separately:
+ *
+ *   ALIGNED   one to three SPACES — no tab — then the marker (any info string;
+ *             `alignedFenceEnd` refuses a backtick in a backtick run's);
+ *   TAB       EXACTLY ONE TAB, then the marker, an info string without
+ *             backticks (real-vault probe: the shipped
+ *             `default-vault-health-check` example, its three spaces turned
+ *             into one tab by an editor) — judged by `alignedFenceEnd`, under
+ *             its strict rule;
+ *   QUOTE     a single `>` at column 0, at most one space, the marker, an info
+ *             string without backticks (`blockquoteFenceEnd`).
+ */
+function alignedOpener(text, counters) {
+  let n = 0;
+  while (text[n] === ' ') n += 1;
+  if (n < 1 || n > 3) return null;
+  const r = fenceRunAt(text, n, counters);
+  return r && { indent: text.slice(0, n), ...r };
+}
+function tabOpener(text, counters) {
+  if (text[0] !== '\t') return null;
+  const r = fenceRunAt(text, 1, counters);
+  return r && !r.info.includes('`') ? { indent: '\t', ...r } : null;
+}
+function quoteOpener(text, counters) {
+  if (text[0] !== '>') return null;
+  const at = text[1] === ' ' ? 2 : 1;
+  const r = fenceRunAt(text, at, counters);
+  return r && !r.info.includes('`') ? { indent: text.slice(0, at), ...r } : null;
+}
 /** A line that is nothing but a fence run, behind any whitespace. */
 const BARE_FENCE_RUN = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
 /**
@@ -502,8 +543,9 @@ const MAY_OPEN_CONTAINER = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]|
  * The library's own `default-vault-health-check` snippet holds a code block
  * inside a numbered item, opened and closed by a marker behind three spaces.
  * Refusing it would refuse every vault that installed that snippet. So one
- * more construct is understood, bounded so that it is hidden UNDER EVERY
- * READING — at the top level, or inside a list item:
+ * more construct is admitted, bounded so that it ends at the same line
+ * whether it sits at the top level or inside a list item (see the note on the
+ * supported grammar below):
  *
  *   OPENER  one to three spaces, then the marker. With at most three spaces
  *           it is a fence whatever container it sits in.
@@ -527,22 +569,31 @@ const MAY_OPEN_CONTAINER = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]|
  * are one inside an item whose content starts at column 3) and not in the
  * other. Two readings: refused.
  *
- * THE TAB-ALIGNED FENCE (`TAB_ALIGNED_FENCE`) is judged here too, under the
- * strict form of (b) ALWAYS — whether or not a container is possible: one tab
- * is four columns, so the opener is a fence inside a list item in one reading
- * and an indented code block in the other. Every non-blank line up to the
- * closer starts with a tab, so neither reading sees a heading, a languages
- * value line or a Members item in it, and both end the region before the next
- * column-0 line. A non-blank line without a tab before the closer: refused,
- * at the opener.
+ * THE TAB-ALIGNED FENCE (`tabOpener`) is judged here too, under the
+ * strict form of (b) ALWAYS — whether or not a container is possible. Every
+ * non-blank line up to the closer starts with a tab, and the region ends
+ * before the next column-0 line. A non-blank line without a tab before the
+ * closer: refused, at the opener.
  *
+ * THIS IS A SUPPORTED GRAMMAR, NOT A MODEL OF A RENDERER (release review 3).
+ * The text of an admitted region — space-aligned, tab-aligned or quoted —
+ * is NEVER read as a heading, a languages declaration or a Members item,
+ * whatever a renderer displays. A renderer may show some of it (Markdig showed
+ * a tab-indented `## Members` inside a list item as a heading): such text is
+ * omitted, never served. What the bounds guarantee is the other direction —
+ * no line OUTSIDE a region, at column 0, is hidden by it.
+ *
+ * @param {object} opener `alignedOpener` or `tabOpener` of the opener line
+ * @param {boolean} tab whether it is the tab-aligned form
+ * @param {boolean} containerBefore whether a line before the opener may open a
+ *   container (`MAY_OPEN_CONTAINER`) — kept by the caller INCREMENTALLY
+ *   (release review 3: each fence rescanned every line before it)
  * @returns {{closer: number}|{refusedAt: number}} indexes into `lines`
  */
-function alignedFenceEnd(lines, open) {
-  const tab = TAB_ALIGNED_FENCE.exec(lines[open].text);
-  const [, indent, run, info] = tab ?? ALIGNED_FENCE.exec(lines[open].text);
+function alignedFenceEnd(lines, open, opener, tab, containerBefore) {
+  const { indent, run, info } = opener;
   if (run[0] === '`' && info.includes('`')) return { refusedAt: open };
-  const containerPossible = tab !== null || lines.slice(0, open).some((l) => MAY_OPEN_CONTAINER.test(l.text));
+  const containerPossible = tab || containerBefore;
   for (let k = open + 1; k < lines.length; k += 1) {
     const { text } = lines[k];
     if (isBlank(text)) continue;
@@ -553,8 +604,6 @@ function alignedFenceEnd(lines, open) {
   return { refusedAt: open };
 }
 
-/** A blockquote fence opener: ONE `>` at column 0, at most one space, the marker, an info string without backticks. */
-const BLOCKQUOTE_FENCE = /^(> ?)(`{3,}|~{3,})[^`]*$/;
 /** Inside a blockquote, a line that is nothing but a fence run, behind any `>`-and-whitespace prefix. */
 const QUOTED_BARE_RUN = /^(>[ \t>]*)(`{3,}|~{3,})[ \t]*$/;
 
@@ -562,16 +611,16 @@ const QUOTED_BARE_RUN = /^(>[ \t>]*)(`{3,}|~{3,})[ \t]*$/;
  * THE ONE QUOTED FENCE THAT IS READ — the "blockquote fence" (real-vault
  * probe: 2/12 vaults were refused for a hand-written callout holding a fenced
  * example, `> [!important] …` / `> ```yaml` / `> key: "value"` / `> ```` ).
- * Bounded so that it hides nothing this code reads, under every reading:
+ * A supported form, not a model of a renderer (see `alignedFenceEnd`): its
+ * text is never read as a rule, whatever a renderer displays.
  *
- *   OPENER  `BLOCKQUOTE_FENCE`: a single `>` at column 0, at most one space,
+ *   OPENER  `quoteOpener`: a single `>` at column 0, at most one space,
  *           the marker. No nesting, no list marker, no second space.
  *   CLOSER  the first later line with the SAME prefix (`>` or `> `), the same
  *           marker character, a run at least as long, nothing after it but
  *           spaces — found BEFORE any line that does not start with `>`.
- *   BETWEEN every line starts with `>`, so none of them can be a heading, a
- *           languages value line or a Members item; and whatever a renderer
- *           does, the region ends inside the blockquote. A bare run of the
+ *   BETWEEN every line starts with `>`, and the region ends inside the
+ *           blockquote, before any line that does not. A bare run of the
  *           same marker behind ANOTHER `>` prefix (`>  ````, `> > ````) is a
  *           closer in one reading and not in the other: refused.
  *
@@ -579,8 +628,8 @@ const QUOTED_BARE_RUN = /^(>[ \t>]*)(`{3,}|~{3,})[ \t]*$/;
  *
  * @returns {{closer: number}|{refusedAt: number}} indexes into `lines`
  */
-function blockquoteFenceEnd(lines, open) {
-  const [, prefix, run] = BLOCKQUOTE_FENCE.exec(lines[open].text);
+function blockquoteFenceEnd(lines, open, opener) {
+  const { indent: prefix, run } = opener;
   for (let k = open + 1; k < lines.length; k += 1) {
     const { text } = lines[k];
     // The blockquote ends before a closer: the opener is what the owner must look at.
@@ -737,9 +786,10 @@ function holdsInlineHtml(text) {
  *
  * @param {Array<{line: number, text: string, status?: string}>} lines marked in place
  * @param {number} bodyFrom index of the first line after a closed frontmatter
+ * @param {object|null} [counters] `markerChars`, `containerProbes`: the work, counted
  * @returns {{feature: string, line: number}|null} the FIRST disqualifying feature, or null
  */
-function profileOf(lines, bodyFrom) {
+function profileOf(lines, bodyFrom, counters = null) {
   const refuse = (feature, l) => ({ feature, line: l.line });
   // THE SIZE is bounded before this pass, and before any line is split
   // (`classifyConventionsDocument`). The NUMBER OF HEADINGS here: the lines
@@ -762,6 +812,19 @@ function profileOf(lines, bodyFrom) {
   if (/^---[ \t]+$/.test(lines[0].text)) return refuse('frontmatter-malformed', lines[0]);
   for (let i = 0; i < bodyFrom; i += 1) lines[i].status = 'hidden';
 
+  // Has any line before index `open` — hidden or not, frontmatter included —
+  // possibly opened a container (`MAY_OPEN_CONTAINER`)? Kept INCREMENTALLY:
+  // the openers come in document order, so each line is tested once.
+  // `counters.containerProbes` counts the lines tested.
+  let containerScanned = 0;
+  let containerSeen = false;
+  const containerBefore = (open) => {
+    for (; containerScanned < open; containerScanned += 1) {
+      if (counters) counters.containerProbes = (counters.containerProbes ?? 0) + 1;
+      if (!containerSeen && MAY_OPEN_CONTAINER.test(lines[containerScanned].text)) containerSeen = true;
+    }
+    return containerSeen;
+  };
   let fence = null;
   for (let i = bodyFrom; i < lines.length; i += 1) {
     const l = lines[i];
@@ -783,8 +846,10 @@ function profileOf(lines, bodyFrom) {
       l.status = 'hidden';
       continue;
     }
-    if (ALIGNED_FENCE.test(l.text) || TAB_ALIGNED_FENCE.test(l.text)) {
-      const end = alignedFenceEnd(lines, i);
+    const tabbed = tabOpener(l.text, counters);
+    const aligned = tabbed ?? alignedOpener(l.text, counters);
+    if (aligned) {
+      const end = alignedFenceEnd(lines, i, aligned, tabbed !== null, containerBefore(i));
       if (end.closer === undefined) return refuse('fence-indented', lines[end.refusedAt]);
       for (let k = i; k <= end.closer; k += 1) lines[k].status = 'hidden';
       i = end.closer;
@@ -792,8 +857,9 @@ function profileOf(lines, bodyFrom) {
     }
     // The blockquote fence: hidden from opener to closer, exactly as an
     // aligned fence is — the same exemption from the line checks, no other.
-    if (BLOCKQUOTE_FENCE.test(l.text)) {
-      const end = blockquoteFenceEnd(lines, i);
+    const quoted = quoteOpener(l.text, counters);
+    if (quoted) {
+      const end = blockquoteFenceEnd(lines, i, quoted);
       if (end.closer === undefined) return refuse('fence-indented', lines[end.refusedAt]);
       for (let k = i; k <= end.closer; k += 1) lines[k].status = 'hidden';
       i = end.closer;
@@ -1010,7 +1076,7 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   // that an oversized document reached no split.
   if (options?.counters && typeof options.counters === 'object') options.counters.linesSplit = lines.length;
   const read = readHeader(lines.map((l) => l.text));
-  const refused = profileOf(lines, read.bodyFrom);
+  const refused = profileOf(lines, read.bodyFrom, options?.counters && typeof options.counters === 'object' ? options.counters : null);
 
   // Two catalogue entries with one heading would report the same lines twice,
   // under two ids. The first — the offered one, the loader lists those first —

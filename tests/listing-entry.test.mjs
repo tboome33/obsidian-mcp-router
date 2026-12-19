@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import {
   ENTRY_MAX_LENGTH, LISTING_MAX_ENTRIES, LISTING_REFUSALS, immediateChildEntry, validateListing,
-  WATCHED_NAMES, WATCHED_PREFIXES,
+  WATCHED_NAMES, WATCHED_PREFIXES, MAX_DECODE_ROUNDS,
 } from '../src/helpers/listing-entry.mjs';
 import { getVaultRulesTool } from '../src/tools/vault-rules.mjs';
 import { loadConventionSnippets } from '../src/tools/install-conventions.mjs';
@@ -79,6 +79,37 @@ test('`%` is an ordinary character unless decoding it gives another reading — 
   // The watched list is built from SOURCE_PRECEDENCE, folded.
   assert.deepEqual([...WATCHED_NAMES].sort(), ['claude.md', 'conventions.md', 'documentation', 'wiki-meta']);
   assert.deepEqual([...WATCHED_PREFIXES].sort(), ['claude.md.bak-', 'conventions.md.bak-']);
+});
+
+test('release review 3: percent decoding is bounded — at most MAX_DECODE_ROUNDS rounds, linear in the listing\'s characters; a lone surrogate is refused', () => {
+  assert.equal(MAX_DECODE_ROUNDS, 2);
+  // Two rounds still judge a double encoding; a third level is refused unread.
+  assert.equal(immediateChildEntry('CLAUDE%252Emd'), null, 'two rounds: decoded, judged');
+  assert.equal(immediateChildEntry('notes%25252Ex.md'), null, 'still a %XX pair after two rounds: ambiguous');
+  assert.deepEqual(immediateChildEntry('a%2525b.md'), { name: 'a%2525b.md', dir: false }, 'two rounds leave `a%b.md`: no pair, a name');
+  // The reviewer's shape: 2,000 distinct names, each as deeply encoded as the
+  // length allows. Counted work, not a clock.
+  const deep = (i) => {
+    let s = `n${i}%2E`;
+    while (s.replace('%', '%25').length <= 250) s = s.replace('%', '%25');
+    return s;
+  };
+  const deepCounters = {};
+  const names = Array.from({ length: LISTING_MAX_ENTRIES }, (_, i) => deep(i));
+  assert.ok(names.every((n) => (n.match(/25/g) ?? []).length > 70), 'fixture: deeply nested');
+  const judged = validateListing(names, { counters: deepCounters });
+  assert.equal(judged.code, 'entry-rejected');
+  assert.equal(judged.rejected.length, LISTING_MAX_ENTRIES);
+  const totalChars = names.reduce((n, s) => n + s.length, 0);
+  assert.ok(deepCounters.decodeRounds <= MAX_DECODE_ROUNDS * names.length, `rounds ${deepCounters.decodeRounds}`);
+  assert.ok(deepCounters.decodedChars <= MAX_DECODE_ROUNDS * totalChars, `decoded ${deepCounters.decodedChars} of ${totalChars}`);
+  // Doubling the listing doubles the work, never more.
+  const half = {};
+  validateListing(names.slice(0, LISTING_MAX_ENTRIES / 2), { counters: half });
+  assert.equal(deepCounters.decodeRounds, 2 * half.decodeRounds);
+  // A lone surrogate, high or low; a pair is fine.
+  for (const raw of [`a${String.fromCharCode(0xd800)}b`, `a${String.fromCharCode(0xdc00)}`, `${String.fromCharCode(0xdbff)}`]) assert.equal(immediateChildEntry(raw), null, 'lone surrogate');
+  assert.deepEqual(immediateChildEntry('note-\u{1F600}.md'), { name: 'note-\u{1F600}.md', dir: false }, 'a surrogate pair is a character');
 });
 
 test('validateListing: a rejected entry, a duplicate, too many entries or a non-list is a refusal by a closed code — the passing entries are kept apart', () => {

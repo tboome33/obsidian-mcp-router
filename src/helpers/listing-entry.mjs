@@ -70,8 +70,17 @@ export const WATCHED_NAMES = Object.freeze([...new Set(SOURCE_SEGMENTS.flat().ma
 export const WATCHED_PREFIXES = Object.freeze([...new Set(SOURCE_SEGMENTS.map((s) => foldName(`${s[s.length - 1]}.bak-`)))]);
 
 const HEX = /^[0-9a-fA-F]{2}$/;
+const ENCODED_PAIR = /%[0-9a-fA-F]{2}/;
 const utf8 = new TextEncoder();
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * At most this many percent-decoding rounds per entry (release review 3: a
+ * listing of 2,000 names nested 123 encodings deep took 12 s, synchronously).
+ * A name still holding a decodable `%XX` pair after them is AMBIGUOUS. With
+ * the length bound, the whole check is linear in the listing's characters.
+ */
+export const MAX_DECODE_ROUNDS = 2;
 
 /**
  * A name holding `%` is an ordinary name unless it is AMBIGUOUS — unless a
@@ -83,40 +92,51 @@ const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
  * `wiki-meta%2Fconventions.md`, `CLAUDE.md%2Ebak-x` are not.
  *
  * @param {string} name a name without its directory slash
+ * @param {number} round the decoding rounds already done (`MAX_DECODE_ROUNDS`)
+ * @param {object|null} counters `decodeRounds` and `decodedChars` are counted
+ *   there: the tests' measure of the work, not a clock
  * @returns {boolean}
  */
-function percentAmbiguous(name) {
-  if (!/%[0-9a-fA-F]{2}/.test(name)) return false;
+function percentAmbiguous(name, round, counters) {
+  if (!ENCODED_PAIR.test(name)) return false;
+  if (round >= MAX_DECODE_ROUNDS) return true;
+  if (counters) {
+    counters.decodeRounds = (counters.decodeRounds ?? 0) + 1;
+    counters.decodedChars = (counters.decodedChars ?? 0) + name.length;
+  }
   const bytes = [];
+  let literal = '';
+  const flush = () => { if (literal !== '') { for (const b of utf8.encode(literal)) bytes.push(b); literal = ''; } };
   for (let i = 0; i < name.length;) {
     if (name[i] === '%' && HEX.test(name.slice(i + 1, i + 3))) {
+      flush();
       bytes.push(Number.parseInt(name.slice(i + 1, i + 3), 16));
       i += 3;
       continue;
     }
-    // One code point of literal text, as its UTF-8 bytes.
-    const cp = name.codePointAt(i);
-    const ch = String.fromCodePoint(cp);
-    bytes.push(...utf8.encode(ch));
-    i += ch.length;
+    literal += name[i];
+    i += 1;
   }
+  flush();
   let decoded;
   try { decoded = strictUtf8.decode(Uint8Array.from(bytes)); } catch { return true; }
-  // (a) the decoded name fails the rules — recursively, so `%252e` is judged
-  // as `%2e` would be; each step is shorter, so it ends.
-  if (!plainName(decoded)) return true;
+  // (a) the decoded name fails the rules — one round deeper, so `%252e` is
+  // judged as `%2e` would be, at most `MAX_DECODE_ROUNDS` deep.
+  if (!plainName(decoded, round + 1, counters)) return true;
   // (b) the decoded name is one the run watches.
   const folded = foldName(decoded);
   return WATCHED_NAMES.includes(folded) || WATCHED_PREFIXES.some((p) => folded.startsWith(p));
 }
 
 /** The rules on a NAME (no directory slash): see `immediateChildEntry`. */
-function plainName(name) {
+function plainName(name, round = 0, counters = null) {
   if (name === '' || name === '.' || name === '..') return false;
   if (name.length > ENTRY_MAX_LENGTH) return false;
+  // An unpaired UTF-16 surrogate is no name any file system writes.
+  if (!name.isWellFormed()) return false;
   if (name.endsWith('.') || name.endsWith(' ')) return false;
   if (FORBIDDEN.test(name)) return false;
-  if (name.includes('%') && percentAmbiguous(name)) return false;
+  if (name.includes('%') && percentAmbiguous(name, round, counters)) return false;
   return true;
 }
 
@@ -129,14 +149,17 @@ function plainName(name) {
  * anywhere else, `\`, controls, line terminators, separator look-alikes —
  * and a `%` name that percent-decodes to another reading (`percentAmbiguous`).
  *
+ * And a name holding an unpaired UTF-16 surrogate.
+ *
  * @param {unknown} raw
+ * @param {object|null} [counters] see `percentAmbiguous`
  * @returns {{name: string, dir: boolean} | null}
  */
-export function immediateChildEntry(raw) {
+export function immediateChildEntry(raw, counters = null) {
   if (typeof raw !== 'string') return null;
   const dir = raw.endsWith('/');
   const name = dir ? raw.slice(0, -1) : raw;
-  return plainName(name) ? { name, dir } : null;
+  return plainName(name, 0, counters) ? { name, dir } : null;
 }
 
 /**
@@ -144,6 +167,7 @@ export function immediateChildEntry(raw) {
  * entry is looked at.
  *
  * @param {unknown} files the listing's array of names
+ * @param {{counters?: object}} [options] the work, counted (`percentAmbiguous`)
  * @returns {{ok: true, entries: Array<{raw: string, name: string, dir: boolean}>}
  *   | {ok: false, code: string, entries: Array<{raw: string, name: string, dir: boolean}>,
  *      rejected: string[]}}
@@ -151,7 +175,7 @@ export function immediateChildEntry(raw) {
  *   still read a file it names, never conclude an absence from the listing)
  *   and `rejected` the raw strings that did not — to be counted, never echoed.
  */
-export function validateListing(files) {
+export function validateListing(files, { counters = null } = {}) {
   if (!Array.isArray(files)) return { ok: false, code: 'not-a-list', entries: [], rejected: [] };
   if (files.length > LISTING_MAX_ENTRIES) return { ok: false, code: 'too-many-entries', entries: [], rejected: [] };
   const entries = [];
@@ -159,7 +183,7 @@ export function validateListing(files) {
   const seen = new Set();
   let code = null;
   for (const raw of files) {
-    const entry = immediateChildEntry(raw);
+    const entry = immediateChildEntry(raw, counters);
     if (entry === null) {
       code ??= 'entry-rejected';
       rejected.push(typeof raw === 'string' ? raw : '');

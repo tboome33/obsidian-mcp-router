@@ -106,6 +106,12 @@ export function readVaultConventionsFromDisk(vaultRoot, ids = new Set()) {
     // are read — deduplicated, at most MAX_BACKUP_READS — and every other
     // backup-looking name, a rejected one included, is counted unread.
     const judged = validateListing(names);
+    // A REFUSED listing is no evidence (release review 3: the CLI ignored
+    // `judged.ok`): said, by its closed code — which also makes a reference
+    // vault unknown (`referenceFromDisk`) and the vault's audit incomplete.
+    if (!judged.ok) unreadable.push(`${dir}/: listing-rejected (${judged.code})`);
+    // Past the entry bound nothing is judged: every backup-looking name counts unread.
+    if (judged.code === 'too-many-entries') for (const raw of names) if (looksLikeBackup(raw)) unreadBackups += 1;
     for (const raw of judged.rejected ?? []) if (looksLikeBackup(raw)) unreadBackups += 1;
     for (const { name } of judged.entries) {
       if (!looksLikeBackup(name)) continue;
@@ -234,6 +240,9 @@ function main() {
       candidates: read.candidates,
       backups: read.backups,
       unreadBackups: read.unreadBackups,
+      // A location that could not be read is unknown, not empty: as in the
+      // REST audit, no "no conventions file" is concluded from it.
+      incomplete: read.unreadable.length > 0,
       // The reference vault audited against itself would call its own file a
       // "template copy" and its own backups "inherited": both true and useless.
       referenceFingerprints: isReference ? new Set() : (referenceData?.fingerprints ?? null),

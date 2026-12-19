@@ -617,7 +617,7 @@ describe('the first write into a vault carries its conventions', () => {
     assert.deepEqual(out.vaultConventions.installed, ['source-type', 'wiki-query-first'], 'the union');
     assert.match(out.vaultConventions.read, /has 2 conventions files; the union of their conventions is in force/);
     assert.match(out.vaultConventions.read, /get_vault_rules\(\{ vault: "v" \}\)/);
-    assert.match(out.vaultConventions.read, /audit_vault_conventions proposes a rename only when one of them is an unchanged copy of the template/);
+    assert.match(out.vaultConventions.read, /audit_vault_conventions reads only the legacy CLAUDE\.md files among them; of those, it proposes a rename only when one is an unchanged copy of the template/);
     assertNoRawConventionsPointer(out.vaultConventions);
   });
 

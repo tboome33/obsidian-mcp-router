@@ -463,6 +463,15 @@ test('a body that is not text — malformed, so incomplete: not an empty convent
   assert.ok(result.warnings.some((w) => /CLAUDE\.md: (malformed|inaccessible)/.test(w)), result.warnings.join('\n'));
 });
 
+test('release review 3: a canonical-only vault with an unreadable languages value is not promised a repair the legacy audit cannot see', async () => {
+  const content = `${renderConventionsHeader()}${verbatim('languages').replace('<languages>', 'klingon')}`;
+  const { result } = await rulesOf({ [CANONICAL_CONVENTIONS_PATH]: content });
+  const w = result.warnings.find((x) => x.startsWith('The languages convention is enabled'));
+  assert.ok(w, result.warnings.join('\n'));
+  assert.match(w, /audit_vault_conventions reads only the legacy CLAUDE\.md files: it describes a repair only when the one file in force is one of them — never for wiki-meta\/conventions\.md/);
+  assert.doesNotMatch(w, /audit_vault_conventions (describes|proposes) the repair/);
+});
+
 test('second release review: a document past a bound is told its NUMBERS and the remedy that fits — not "rewrite a construct"', async () => {
   const { MAX_DOCUMENT_CHARS, MAX_HEADINGS } = await import('../src/helpers/conventions-discovery.mjs');
   const big = `${verbatim('source-type')}${'x'.repeat(MAX_DOCUMENT_CHARS)}\n`;

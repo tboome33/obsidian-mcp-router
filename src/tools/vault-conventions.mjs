@@ -407,8 +407,8 @@ export function unestablishedBrief(vaultName, reason) {
 
 /** What the owner should repair, by code — sentences written here, never a file's. */
 const REPAIR_MESSAGES = Object.freeze({
-  'bilingual-to-migrate': 'The retired `bilingual` convention is still present: it counts as `fr, en` after any declared language. When one conventions file is in force, audit_vault_conventions proposes the migration to `languages` (none while two files are).',
-  'languages-value-unreadable': 'The languages convention is enabled and no language is readable in this vault: ask its owner which language(s) to write in, never assume one. When one conventions file is in force, audit_vault_conventions describes the repair (none while two files are).',
+  'bilingual-to-migrate': 'The retired `bilingual` convention is still present: it counts as `fr, en` after any declared language. audit_vault_conventions reads only the legacy CLAUDE.md files: it proposes the migration to `languages` only when the one file in force is one of them.',
+  'languages-value-unreadable': 'The languages convention is enabled and no language is readable in this vault: ask its owner which language(s) to write in, never assume one. audit_vault_conventions reads only the legacy CLAUDE.md files: it describes a repair only when the one file in force is one of them — never for wiki-meta/conventions.md, nor while two files are in force.',
 });
 
 /**
@@ -478,7 +478,7 @@ export function buildConventionsBrief(config, { reason } = {}) {
   // open: it names the one call that serves the rules (see `rulesCall`).
   const call = rulesCall(config.vault);
   brief.read = files.length > 1
-    ? `This vault has ${files.length} conventions files; the union of their conventions is in force. Call ${call} before writing substantive pages: it names those conventions and serves their text from the router's library. audit_vault_conventions proposes a rename only when one of them is an unchanged copy of the template; otherwise it says to ask the owner which file to keep.`
+    ? `This vault has ${files.length} conventions files; the union of their conventions is in force. Call ${call} before writing substantive pages: it names those conventions and serves their text from the router's library. audit_vault_conventions reads only the legacy CLAUDE.md files among them; of those, it proposes a rename only when one is an unchanged copy of the template, and otherwise says to ask the owner which file to keep.`
     : `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
   brief.shown = 'once per vault per server process — one session, for the plugin';
   return brief;
