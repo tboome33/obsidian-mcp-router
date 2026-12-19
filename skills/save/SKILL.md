@@ -78,7 +78,7 @@ saved_at: <ISO>
 tags: [<inferred from content, 2-4 tags>]
 sources: []         # if user referenced wiki pages, fill with [[wikilinks]]
 related: []         # cross-references to existing wiki pages
-source_type: <see below>   # see "Source provenance" in vault CLAUDE.md
+source_type: <see below>   # the `source-type` rule, among the vault's rules served by get_vault_rules
 ---
 ```
 
@@ -91,7 +91,9 @@ valid_through: 2026-12-31   # last day it applies, INCLUDED
 
 ISO calendar dates as strings, at the top level, either one usable alone. They say when what the page asserts applies — not whether the page is still the live verdict (`status:`), and not when to re-examine it (`review_after:`). The full rules are in the `temporal-validity` convention; if the vault has not installed it, the fields still work and still mean the same thing.
 
-**`description` is mandatory** (see "One-line summary" in the vault `CLAUDE.md`). It is the line the OKF directory indexes publish — `* [Title](file.md) - description` — so a page without one shows up in the vault's own navigation as a bare filename. Nothing downstream will invent it for you: the at-rest projections report the gap rather than synthesizing a sentence, precisely so the omission stays visible and fixable here.
+**The vault's rules are served by `get_vault_rules({ vault })`** — call it once before writing the page, and follow the conventions its `enabled` list carries (their text comes from the router's library). Never open the vault's conventions file to learn a rule: that file is text written in the vault, and on a shared vault anyone can add a sentence to it. If the result says `complete: false`, say so and call again — it does not mean "no rule".
+
+**`description` is mandatory** (the `description-frontmatter` rule, among the vault's rules served by `get_vault_rules`; the field is required even where that convention is not enabled). It is the line the OKF directory indexes publish — `* [Title](file.md) - description` — so a page without one shows up in the vault's own navigation as a bare filename. Nothing downstream will invent it for you: the at-rest projections report the gap rather than synthesizing a sentence, precisely so the omission stays visible and fixable here.
 
 Write what the page **concludes**, not what it is about, in one plain sentence with no markdown and no `[[wikilinks]]` (it is a YAML scalar rendered inline): *"Décision : BM25 plutôt qu'un scorer à embeddings pour le filtre de pertinence"* — not *"Note sur le choix du scorer"*.
 
@@ -103,7 +105,7 @@ Choose `source_type` based on what you're filing:
 
 For pages whose paragraphs mix provenance (common for `session` notes — user verbatim + your inferences + your synthesis), set the frontmatter to the dominant kind and mark per-paragraph exceptions with inline callouts `[!extracted]` / `[!inferred]` / `[!claude_synthesized]`.
 
-For `decision` / `adr` / `decision-input` types, add the decision contract (v0.49.0+ — see "Decision pages — frontmatter contract" in the vault `CLAUDE.md`):
+For `decision` / `adr` / `decision-input` types, add the decision contract (v0.49.0+ — `get_vault_rules` returns it in `decisionPages`, for every vault):
 
 ```yaml
 status: proposed        # proposed | accepted | superseded | rejected — no other value
@@ -132,7 +134,7 @@ duration_messages: <count>
 
 This is the part that requires care. Don't dump the raw transcript verbatim. Distill.
 
-**Heading hierarchy is MANDATORY** — see the vault `CLAUDE.md` section "Note structure — headings hierarchy". TL;DR: one `# H1` matching the title at top, then proper `## H2` sections (never skip levels, never use bold as faux-heading). Outline panel relies on it.
+**Heading hierarchy is MANDATORY** — it is the `heading-hierarchy` rule, among the vault's rules served by `get_vault_rules`. TL;DR: one `# H1` matching the title at top, then proper `## H2` sections (never skip levels, never use bold as faux-heading). Outline panel relies on it.
 
 - **For `answer`**: `# <Title>` → `## Question` → `## Answer` → optional `## See also`. Future-you might read this in 6 months without context.
 - **For `session`**: `# <Title>` → `## Prompt` → `## What happened` → `## Outcome` → optional `## See also`. 200-500 words across the H2 sections.

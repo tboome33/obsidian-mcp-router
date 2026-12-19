@@ -207,6 +207,36 @@ describe('hot-cache-load — workspace-bound mode (v0.11.6)', () => {
     assert.match(r.stdout, /my-vault/);       // vault path/slug in marker
   });
 
+  test('the vault\'s conventions are announced as SERVED by get_vault_rules, with the bound vault\'s name — no file to read', () => {
+    // The line used to give `get_file({ vault, path: "<conventions file>" })`.
+    // That sent the session to read raw text written in the vault; the router
+    // now serves the rules, and the line names that call only.
+    const conventions = path.join(vaultDir, 'Documentation', 'CLAUDE.md');
+    fs.mkdirSync(path.dirname(conventions), { recursive: true });
+    fs.writeFileSync(conventions, '# conv\n');
+    try {
+      const r = runHook({ cwd: codeWorkspace, binding: { vault: 'my-vault' } });
+      assert.equal(r.status, 0, r.stderr);
+      const line = r.stdout.split('\n').find((l) => l.startsWith('<!-- CONVENTIONS:')) ?? '';
+      assert.match(line, /get_vault_rules\(\{ vault: "my-vault" \}\)/);
+      assert.doesNotMatch(line, /CLAUDE\.md|get_file\(|[Rr]ead it/, 'no file named, no read asked');
+    } finally {
+      fs.rmSync(path.dirname(conventions), { recursive: true, force: true });
+    }
+  });
+
+  test('the same line goes out when the bound vault holds NO legacy conventions file — the hook does not decide what the vault holds', () => {
+    // It used to depend on a legacy CLAUDE.md existing on disk, and stayed
+    // silent for a vault whose rules get_vault_rules already served.
+    assert.equal(fs.existsSync(path.join(vaultDir, 'Documentation', 'CLAUDE.md')), false, 'fixture: no legacy file');
+    assert.equal(fs.existsSync(path.join(vaultDir, 'CLAUDE.md')), false, 'fixture: no legacy file');
+    const r = runHook({ cwd: codeWorkspace, binding: { vault: 'my-vault' } });
+    assert.equal(r.status, 0, r.stderr);
+    const line = r.stdout.split('\n').find((l) => l.startsWith('<!-- CONVENTIONS:')) ?? '';
+    assert.match(line, /served by the router's get_vault_rules tool/);
+    assert.match(line, /get_vault_rules\(\{ vault: "my-vault" \}\)/);
+  });
+
   test('marker tells Claude to use mcp__obsidian-router__get_file for other vault files', () => {
     const r = runHook({ cwd: codeWorkspace, binding: { vault: 'my-vault' } });
     assert.equal(r.status, 0);
@@ -338,10 +368,15 @@ describe('hot-cache-load — size discipline (v0.44.0)', () => {
     // Bounded: banner + excerpt together fit the injection budget
     // (absoluteCapTokens×4 ≈ 7200 B) — the banner's bytes come OUT of the
     // budget since the codex review fix, they no longer ride on top of it.
-    // The only bytes outside the budget are the short provenance frame
-    // (≈300 B in cwd-is-vault mode), hence the small allowance.
+    // The only bytes outside the budget are the provenance frame: ≈300 B in
+    // cwd-is-vault mode, plus the conventions pointer (≈450 B), which every
+    // vault now gets whatever files it holds — hence the allowance. The frame
+    // is measured rather than assumed, so that a frame that grows again shows
+    // here instead of hiding in the allowance.
     const outBytes = Buffer.byteLength(r.stdout, 'utf8');
-    assert.ok(outBytes <= 7200 + 500, `output ${outBytes} bytes exceeds budget+frame allowance`);
+    const frameBytes = Buffer.byteLength(r.stdout.slice(0, r.stdout.indexOf('HORS LIMITE')), 'utf8');
+    assert.ok(frameBytes <= 1000, `the frame alone is ${frameBytes} bytes`);
+    assert.ok(outBytes <= 7200 + 1000, `output ${outBytes} bytes exceeds budget+frame allowance`);
   });
 
   test('within-limits hot is injected verbatim without banner (regression)', () => {

@@ -42,6 +42,11 @@ tests/claude-md-conventions.test.mjs
 tests/convention-languages.test.mjs
 tests/convention-drift.test.mjs
 tests/conventions-fleet-exclusions.test.mjs
+tests/conventions-discovery.test.mjs
+tests/conventions-observe.test.mjs
+tests/conventions-members.test.mjs
+tests/vault-rules.test.mjs
+tests/no-raw-conventions-pointer.test.mjs
 tests/source-control-bytes.test.mjs
 tests/vault-birth-conformance.test.mjs
 tests/migrate-sessions-to-wiki-meta.test.mjs
@@ -209,6 +214,8 @@ tests/vault-activity.test.mjs
 tests/binding-on-file-cas.test.mjs
 tests/vault-identity-probe.test.mjs
 tests/rest-client-redirect.test.mjs
+tests/rest-client-strict-read.test.mjs
+tests/listing-entry.test.mjs
 tests/index-internals.test.mjs
 tests/also-tier-write-gate-e2e.test.mjs
 tests/set-secondary-vault-mode.test.mjs

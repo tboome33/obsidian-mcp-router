@@ -178,6 +178,7 @@
       ],
       "toolsMentionedNotCalled": [
         "append_to_file",
+        "get_vault_rules",
         "move_file"
       ],
       "writeMode": "mutating",
@@ -788,7 +789,8 @@
         "set_frontmatter",
         "write_file",
         "execute_template",
-        "move_file"
+        "move_file",
+        "get_vault_rules"
       ],
       "toolsMentionedNotCalled": [],
       "writeMode": "destructive",
@@ -888,7 +890,7 @@
       }
     },
     "who-is-speaking": {
-      "summary": "Identifies which member of a shared family vault is speaking, from the vault's Members section; offers the vault lock only on a yes and never changes the saving mode.",
+      "summary": "Identifies which member of a shared family vault is speaking, from the vault's members as get_vault_rules returns them; offers the vault lock only on a yes and never changes the saving mode.",
       "reads": [
         "vault:content"
       ],
@@ -896,6 +898,7 @@
         "router:config"
       ],
       "tools": [
+        "get_vault_rules",
         "lock_vault"
       ],
       "toolsMentionedNotCalled": [],
@@ -1084,6 +1087,7 @@
         "extract_page_metadata",
         "filter_relevant_blocks",
         "get_file",
+        "get_vault_rules",
         "list_files",
         "list_vaults",
         "merge_frontmatter",
@@ -1139,6 +1143,7 @@
         "find_twin_pages",
         "get_file",
         "get_frontmatter",
+        "get_vault_rules",
         "list_files",
         "list_vaults",
         "refresh_okf_projections",
@@ -1286,6 +1291,7 @@
       ],
       "tools": [
         "build_wiki_tour",
+        "get_vault_rules",
         "get_wiki_context_pack"
       ],
       "toolsMentionedNotCalled": [],

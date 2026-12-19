@@ -140,6 +140,10 @@ import {
   auditVaultConventionsTool,
   createConventionsBriefing,
 } from './tools/vault-conventions.mjs';
+import {
+  TOOL_DEFINITION as GET_VAULT_RULES_TOOL_DEFINITION,
+  getVaultRulesTool,
+} from './tools/vault-rules.mjs';
 import { referenceVaultPath } from './helpers/vault-slug.mjs';
 // The vault paths three write tools target without ever naming them in an
 // argument — see FIXED_AUDIT_TARGETS.
@@ -1141,6 +1145,10 @@ const TOOLS = [
   // Which conventions a vault is really under — read-only, over REST, so it
   // reaches remote vaults too. Excluded from WRITE_TOOL_NAMES.
   AUDIT_VAULT_CONVENTIONS_TOOL_DEFINITION,
+  // The rules a vault is under, with their TEXT from the router's own library
+  // — the call sessions are pointed at instead of the raw conventions file.
+  // Read-only, over REST. Excluded from WRITE_TOOL_NAMES.
+  GET_VAULT_RULES_TOOL_DEFINITION,
   // C2 — journaled multi-file bundle with rollback. WRITES (it runs the other
   // write tools, plus its own journal under wiki-meta/) → WRITE_TOOL_NAMES.
   WRITE_BUNDLE_TOOL_DEFINITION,
@@ -1415,6 +1423,7 @@ const TOOL_HANDLERS = {
   audit_vault_conventions: (reg, args) => auditVaultConventionsTool(reg, args, {
     referenceVaultName: () => referenceVaultNameIn(reg, sharedVaultConfig()),
   }),
+  get_vault_rules: (reg, args) => getVaultRulesTool(reg, args),
   // C2 — journaled multi-file bundle (all-or-nothing apply + rollback).
   write_bundle: (reg, args) => writeBundleTool(reg, args),
   refresh_okf_projections: (reg, args) => refreshOkfProjectionsTool(reg, args),
@@ -2135,6 +2144,8 @@ function makeConformanceGate({ readonly }) {
  *     resolution would land on whatever the old default was — maintaining the
  *     wrong vault at the exact moment a new one is being created.
  *   `lock_vault`, `unlock_vaults` — session routing, not vault content.
+ *   `get_vault_rules`, `audit_vault_conventions` — announced as READ-ONLY in
+ *     the description a session reads; see the entries themselves.
  */
 const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   'build_search_index',
@@ -2156,6 +2167,18 @@ const CONFORMANCE_TRIGGER_EXEMPT = new Set([
   'set_primary_vault_mode',
   // Same nature: the workspace's search scope, a field of the binding.
   'set_search_scope_mode',
+  // READ-ONLY BY THEIR OWN DESCRIPTION. Both open with "READ-ONLY." in the
+  // text a session reads, and `get_vault_rules` is the call a session is told
+  // to make BEFORE it writes anything. Counting them as contact made that
+  // sentence false: on a writable vault with stale projections, the read that
+  // was promised started the repair — a write (review of phase 1 of
+  // conventions.md). The repair is not lost: it runs on the session's next
+  // call of a vault tool that is NOT in this set — the other exemptions above
+  // hold too, so a session calling only exempt tools leaves stale projections
+  // as they are until it calls one that is not (and `list_vaults` keeps its
+  // own online-default maintenance path).
+  'get_vault_rules',
+  'audit_vault_conventions',
 ]);
 
 /** Exported for tests: the trigger set, computed from the live tool catalog. */

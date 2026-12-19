@@ -832,7 +832,7 @@ function main() {
     if (multiFile.length > 0) {
       console.log('');
       console.log(c('bold', 'Two conventions files in one vault'));
-      console.log(c('gray', '  Both are reported above. Only one of them is being read at session start, and'));
+      console.log(c('gray', '  Both are reported above. get_vault_rules serves the union of what they enable;'));
       console.log(c('gray', '  the conventions skill refuses to install or remove anything while both exist.'));
       for (const m of multiFile) console.log(c('yellow', `  ${m.vault} — ${m.files.join(' + ')}`));
     }

@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— référence rapide</span></h1>
-  <div class="meta">v0.132.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 59 outils MCP · 49 skills)<br>
+  <div class="meta">v0.133.0 · serveur MCP Obsidian multi-vault + plugin Claude Code qui embarque <strong>et lance</strong> le serveur (54 slash commands · 60 outils MCP · 49 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -440,7 +440,7 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
 
 <div class="page-break"></div>
 
-<h2>Les 59 outils MCP <span class="count">— ce que Claude appelle réellement, et à quoi chacun sert</span></h2>
+<h2>Les 60 outils MCP <span class="count">— ce que Claude appelle réellement, et à quoi chacun sert</span></h2>
 
 <p>Vous n'appelez pas ces outils vous-même : les commandes et les skills le font. Cette table sert à comprendre ce qui se passe, et à lire les réponses. Chaque outil accepte <code>vault</code> ; les écritures acceptent <code>ifMatch</code> (voir « Écritures »).</p>
 
@@ -511,7 +511,11 @@ PLUGIN CLAUDE CODE (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>audit_vault_conventions</td>
-    <td><strong>Audit des conventions.</strong> Sous quelles conventions un vault est réellement : le fichier que le routeur retient (ou les deux entre lesquels il ne peut pas choisir), les recommandées absentes, les copies du modèle, les sauvegardes héritées — chaque constat avec une réparation à approuver, jamais appliquée seule.</td>
+    <td><strong>Audit des conventions.</strong> Un diagnostic des anciens fichiers CLAUDE.md d'un vault, pas ses règles effectives (celles-là, c'est <code>get_vault_rules</code>) : le fichier que le routeur retient (ou les deux entre lesquels il ne peut pas choisir), les recommandées absentes, les copies du modèle, les sauvegardes héritées — certains constats avec une réparation à approuver, jamais appliquée seule.</td>
+  </tr>
+  <tr>
+    <td>get_vault_rules</td>
+    <td><strong>Les règles du vault, servies par le routeur.</strong> Quelles conventions le vault active, avec pour chacune le texte de la bibliothèque du routeur — jamais celui du fichier du vault, qu'une session n'est plus envoyée lire. Donne aussi les langues du vault, la liste typée des membres d'un vault familial, les sections qui diffèrent de la bibliothèque et les fichiers qui ne sont pas ceux du routeur (chemins seulement). Lecture seule.</td>
   </tr>
   <tr>
     <td>install_conventions</td>

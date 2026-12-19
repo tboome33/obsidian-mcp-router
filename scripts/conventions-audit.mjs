@@ -40,7 +40,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CLAUDE_MD_CANDIDATES } from '../src/helpers/claude-md-conventions.mjs';
-import { auditVaultConventions, backupKey } from '../src/helpers/conventions-audit.mjs';
+import { auditVaultConventions, backupKey, MAX_BACKUP_READS, reportedBackup, routerBackupPath } from '../src/helpers/conventions-audit.mjs';
+import { validateListing } from '../src/helpers/listing-entry.mjs';
 import { loadConventionCatalogue } from '../src/helpers/convention-catalogue.mjs';
 import { isBackupName } from '../src/helpers/root-docs-filter.mjs';
 import { configuredVaultName, referenceVaultPath, registeredVaultPaths } from '../src/helpers/vault-slug.mjs';
@@ -72,10 +73,13 @@ const sha256Bytes = (buf) => crypto.createHash('sha256').update(buf).digest('hex
  * Candidates and the backups beside them, read from one vault's disk.
  * @returns {{candidates: object[], backups: object[], unreadable: string[]}}
  */
-export function readVaultConventionsFromDisk(vaultRoot) {
+export function readVaultConventionsFromDisk(vaultRoot, ids = new Set()) {
   const candidates = [];
   const backups = [];
   const unreadable = [];
+  let unreadBackups = 0;
+  let unreadableBackups = 0;
+  const readBackups = new Set();
   for (const rel of CLAUDE_MD_CANDIDATES) {
     const abs = path.join(vaultRoot, ...rel.split('/'));
     let buf;
@@ -98,19 +102,47 @@ export function readVaultConventionsFromDisk(vaultRoot) {
       if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') unreadable.push(`${dir}/: ${err.code || err.message}`);
       continue;
     }
-    for (const name of names) {
-      if (!name.startsWith('CLAUDE.md') || !isBackupName(name)) continue;
+    // The SAME rules as the REST audit (`readVaultConventionsOverRest`): the
+    // names are judged by the shared validator, only the router's own backups
+    // are read — deduplicated, at most MAX_BACKUP_READS — and every other
+    // backup-looking name, a rejected one included, is counted unread.
+    const judged = validateListing(names);
+    // A REFUSED listing is no evidence (release review 3: the CLI ignored
+    // `judged.ok`): said, by its closed code — which also makes a reference
+    // vault unknown (`referenceFromDisk`) and the vault's audit incomplete.
+    if (!judged.ok) unreadable.push(`${dir}/: listing-rejected (${judged.code})`);
+    // Past the entry bound nothing is judged: every backup-looking name counts unread.
+    if (judged.code === 'too-many-entries') for (const raw of names) if (looksLikeBackup(raw)) unreadBackups += 1;
+    for (const raw of judged.rejected ?? []) if (looksLikeBackup(raw)) unreadBackups += 1;
+    for (const { name } of judged.entries) {
+      if (!looksLikeBackup(name)) continue;
       const rel = dir === '.' ? name : `${dir}/${name}`;
+      const reported = routerBackupPath(rel, ids);
+      // As in the REST audit: another name shape is "other"; one of ours
+      // that is not read — past the bound, or gone between the listing and
+      // the read — is UNREADABLE, never "other" (independent review of
+      // PR 113, second pass).
+      if (reported === null) { unreadBackups += 1; continue; }
+      if (readBackups.has(reported) || readBackups.size >= MAX_BACKUP_READS) { unreadableBackups += 1; continue; }
+      readBackups.add(reported);
       try {
-        backups.push({ path: rel, sha256: sha256Bytes(fs.readFileSync(path.join(absDir, name))) });
+        backups.push({ path: reported, sha256: sha256Bytes(fs.readFileSync(path.join(absDir, name))) });
       } catch (err) {
-        // Vanished between listing and reading = absent, same policy as above.
-        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') unreadable.push(`${rel}: ${err.code || err.message}`);
+        unreadableBackups += 1;
+        // Said under the REPORTED path (an untrusted id masked) and by its
+        // code alone — never `rel`, and never `err.message`, which repeats the
+        // path read (Codex on PR 113).
+        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') {
+          unreadable.push(`${reportedBackup(reported, ids)?.path ?? 'backup'}: ${typeof err.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(err.code) ? err.code : 'read-failed'}`);
+        }
       }
     }
   }
-  return { candidates, backups, unreadable };
+  return { candidates, backups, unreadBackups, unreadableBackups, unreadable };
 }
+
+/** A name that looks like a conventions-file backup: counted, and read only when it is the router's own. */
+const looksLikeBackup = (raw) => typeof raw === 'string' && raw.startsWith('CLAUDE.md') && (raw.startsWith('CLAUDE.md.bak') || isBackupName(raw));
 
 /**
  * What the reference vault holds: every conventions-file version (its file(s)
@@ -118,20 +150,23 @@ export function readVaultConventionsFromDisk(vaultRoot) {
  * reference vault is absent — the audit then says "unknown".
  * @returns {{fingerprints: Set<string>, backups: Set<string>} | null}
  */
-export function referenceFromDisk(referenceRoot) {
+export function referenceFromDisk(referenceRoot, ids = new Set()) {
   // A DIRECTORY, or unknown: a reference path that is a regular file would
   // turn every read below into a suppressed ENOTDIR and yield an empty — and
   // falsely "known" — reference (review round 3).
   let isDir = false;
   try { isDir = Boolean(referenceRoot) && fs.statSync(referenceRoot).isDirectory(); } catch { isDir = false; }
   if (!isDir) return null;
-  const { candidates, backups, unreadable } = readVaultConventionsFromDisk(referenceRoot);
+  const { candidates, backups, unreadable, unreadBackups, unreadableBackups } = readVaultConventionsFromDisk(referenceRoot, ids);
   // A PARTIAL reference is an unknown one: a template file that could not be
   // read would make every copy of it look like a vault's own file.
   if (unreadable.length > 0) return null;
   return {
     fingerprints: new Set([...candidates.map((c) => c.sha256), ...backups.map((b) => b.sha256)]),
     backups: new Set(backups.map((b) => backupKey(b.path, b.sha256))),
+    // A backup counted but not read: a miss against this reference is
+    // unknown, as in the REST audit (`referenceComplete`).
+    complete: unreadBackups === 0 && unreadableBackups === 0,
   };
 }
 
@@ -183,7 +218,8 @@ function main() {
   }
 
   const reference = referenceVaultPath(cfg);
-  const referenceData = referenceFromDisk(reference);
+  const ids = new Set(catalogue.map((c) => c.id));
+  const referenceData = referenceFromDisk(reference, ids);
   let vaultPaths = registeredVaultPaths(cfg);
   if (reference && !vaultPaths.some((p) => samePath(p, reference))) vaultPaths = [reference, ...vaultPaths];
   const remote = remoteVaultNames(cfg);
@@ -209,15 +245,21 @@ function main() {
       rows.push({ vault: name, path: vaultPath, verdict: 'skipped', skipped: 'vault folder absent on this machine' });
       continue;
     }
-    const read = readVaultConventionsFromDisk(vaultPath);
+    const read = readVaultConventionsFromDisk(vaultPath, ids);
     const audit = auditVaultConventions({
       vault: name,
       candidates: read.candidates,
       backups: read.backups,
+      unreadBackups: read.unreadBackups,
+      unreadableBackups: read.unreadableBackups,
+      // A location that could not be read is unknown, not empty: as in the
+      // REST audit, no "no conventions file" is concluded from it.
+      incomplete: read.unreadable.length > 0,
       // The reference vault audited against itself would call its own file a
       // "template copy" and its own backups "inherited": both true and useless.
       referenceFingerprints: isReference ? new Set() : (referenceData?.fingerprints ?? null),
       referenceBackups: isReference ? [] : (referenceData?.backups ?? []),
+      referenceComplete: isReference || referenceData?.complete !== false,
       catalogue,
     });
     rows.push({ ...audit, path: vaultPath, reference: isReference, unreadable: read.unreadable });

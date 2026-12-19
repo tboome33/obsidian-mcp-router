@@ -765,6 +765,9 @@ describe('GUARD: every write tool runs caller paths through the containment guar
       // Reads conventions files over REST (list + get) for the audit tool and
       // for the brief attached to a write; never issues a PUT/POST/PATCH/DELETE.
       'vault-conventions.mjs',
+      // get_vault_rules: GETs the conventions source paths (no listing) and
+      // returns rule text from the package's own library; no PUT/POST/PATCH/DELETE.
+      'vault-rules.mjs',
       'find-boundary-pages.mjs', 'filter-relevant-blocks.mjs', 'build-open-link.mjs',
       'open-in-obsidian.mjs', 'convert.mjs', 'extract-page-metadata.mjs',
       // These three were filed as writers on the strength of their names; each

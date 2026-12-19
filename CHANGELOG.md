@@ -10,6 +10,93 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.133.0] — 2026-12-19 — `get_vault_rules`: the router serves a vault's rules from its own library; the audit concludes only on complete evidence
+
+### Added — `get_vault_rules`: the router serves a vault's rules from its own library
+
+**What changes is how rules reach a session, and nothing else.** Installation paths, file
+names, the legacy locations and every existing vault file are unchanged. No migration is required
+and none is performed. The conventions file is not renamed by this release. One generated text
+does change: the workspace instructions block written by setup, and the `family-routing` snippet,
+now name the tool instead of telling a session to open the conventions file; a block generated
+before this release keeps the old sentence until setup is run again on that workspace.
+
+Until now a session was pointed at the vault's raw conventions file and read whatever it held. A
+vault is data: anyone who can write to it could put instructions there. From this release the
+router reads the file itself, recognises which library conventions it enables, and serves the
+**library's own text** for those — never the vault's wording.
+
+- **New read-only tool `get_vault_rules`** (the router now has 60 tools). It returns the enabled
+  conventions with the library text, the vault's languages and the "write in" instruction, the
+  Members list (names only, as data to match against), and what it did *not* serve: sections whose
+  wording differs from the library, custom sections, files at a conventions location that are not
+  the router's. `complete: false` means a location could not be read — not that the vault has no
+  rules.
+- **The first-write brief and the tool give the same answer.** Both go through one effective
+  configuration. When that configuration is not established, both withhold the actionable fields
+  and say where to look: path, a closed reason code and a line number, never the file's text.
+- **The session-start hook prints a pointer to the tool**, not to the raw file. Skills that told a
+  session to open the conventions file (`save`, `wiki-ingest`, `wiki-lint`, `wiki-tour`,
+  `who-is-speaking`) now call the tool.
+- **No vault-authored text in diagnostics.** The audit, the page checks after a write and the
+  backup report carry codes, counts and line numbers. A backup is named only when its name is in
+  the router's own format — every shape the router has written: a lowercase kebab id, a date, a
+  4- or 6-digit time, or the `conventions` digest form — and its id is shown only when it is a library id or a
+  registered historical one; any other id is replaced by `<unlisted>` (`idMasked: true`), the
+  backup still being read and compared. Others are counted
+  (`otherBackups`); one in the router's format that could not be read is counted
+  `unreadableBackups`. Backups are only fingerprinted and compared, never served, so their read
+  does not require a Markdown type (a backup's name does not end in `.md`).
+- **No rename advice on incomplete evidence.** When the vault's inventory or the comparison with
+  the reference vault is incomplete, `templateCopy` and `inherited` are `null` and no specific
+  rename is proposed.
+- **Evidence must be authoritative.** A file read or a directory listing counts only as a complete,
+  unredirected 200 from the address asked for, in identity encoding, valid UTF-8; a listing is
+  parsed by an exact-grammar reader and its entries pass one shared validator. Anything else
+  concludes nothing: the result is `complete: false`. `audit_vault_conventions` follows the same
+  rule and gains `complete` and `unreadableLocations`.
+- **A strict document profile, failing closed.** A conventions file holding a construct that can
+  hide a heading from one reader and not another (HTML, comments, footnotes, unusual fences,
+  unclosed inline code…) enables nothing, with the construct and its line reported. Limits:
+  262,144 characters and 1,000 heading-like lines per document, 2,000 entries per listing.
+
+Measured on 12 real vaults through the working-tree server, read-only: 10 served (5 to 14
+conventions each), 1 incomplete (one location unreadable, reported as such), 1 with no conventions.
+Two hand-made shapes found there — a fenced example inside a quoted callout, and the shipped
+health-check example whose indent an editor had turned into a tab — are admitted as closed forms.
+
+**A file may need normalizing — nothing is renamed, but not every file is read as before.** The
+previous reader matched headings anywhere; this one refuses a whole file when one construct in it
+is ambiguous, so a vault that received its language before can receive none until its owner
+rewrites that construct. `get_vault_rules` and the first-write brief name the file, a reason code
+and the line. Reasons an ordinary hand-edited file can meet: raw HTML or an HTML comment, a
+footnote, a heading underlined with dashes (setext), a line of prose glued to the languages
+declaration without a blank line, a frontmatter other than the template's, a code fence in an
+unusual container. Admitted on purpose: `<https://…>` autolinks, a fenced example inside a quoted
+callout, a tab-indented fenced example.
+
+**What the guarantee is.** Convention *text* comes from the router's library only. The hot cache
+notes printed at session start are still vault-authored, as before; they are a separate channel.
+
+**Known limits, published on the reviewers' request:**
+
+- Custom wording and custom sections are reported and **not served**. Vaults carrying an older
+  version of a library text get the current text plus a divergence warning; there is no
+  recognition of historical versions yet.
+- Sections of the shipped templates are recognised by a normalized comparison and disclosed as
+  scaffold: they are neither served nor enforced.
+- The profile is a grammar, not a renderer. Text inside an admitted quoted or tab-aligned fence is
+  never read as a heading or a declaration, whatever a renderer displays. Obsidian's own rendering
+  was not verified.
+- Inputs within the limits can still cost synchronous time the brief's deadline cannot interrupt.
+- Member names are untrusted matching data, including names that read like instructions.
+- A conventions file edited outside the router can leave the process-local brief stale until the
+  session restarts.
+- Strict validation cannot prove that an otherwise well-formed answer from an intermediary is true.
+- `audit_vault_conventions` reads the legacy files only; it does not establish the effective rules
+  and does not diagnose every blocker.
+- Host-loaded instruction files and the hot cache remain separate channels into a session.
+
 ### Added — CI runs the vault panel's suite
 
 `tests/vault-panel.test.tsx` runs under Claude Code's own runner (`claude plugin test .`), not
