@@ -407,8 +407,8 @@ export function unestablishedBrief(vaultName, reason) {
 
 /** What the owner should repair, by code — sentences written here, never a file's. */
 const REPAIR_MESSAGES = Object.freeze({
-  'bilingual-to-migrate': 'The retired `bilingual` convention is still present: it counts as `fr, en` after any declared language. audit_vault_conventions reads only the legacy CLAUDE.md files: it proposes the migration to `languages` only when the one file in force is one of them.',
-  'languages-value-unreadable': 'The languages convention is enabled and no language is readable in this vault: ask its owner which language(s) to write in, never assume one. audit_vault_conventions reads only the legacy CLAUDE.md files: it describes a repair only when the one file in force is one of them — never for wiki-meta/conventions.md, nor while two files are in force.',
+  'bilingual-to-migrate': 'The retired `bilingual` convention is still present: it counts as `fr, en` after any declared language. audit_vault_conventions reads only the legacy CLAUDE.md files: it may propose the migration to `languages` for those files, and says nothing about wiki-meta/conventions.md.',
+  'languages-value-unreadable': 'The languages convention is enabled and no language is readable in this vault: ask its owner which language(s) to write in, never assume one. audit_vault_conventions reads only the legacy CLAUDE.md files: it may describe a repair for those files, and says nothing about wiki-meta/conventions.md.',
 });
 
 /**

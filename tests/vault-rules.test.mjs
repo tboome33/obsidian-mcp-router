@@ -468,7 +468,7 @@ test('release review 3: a canonical-only vault with an unreadable languages valu
   const { result } = await rulesOf({ [CANONICAL_CONVENTIONS_PATH]: content });
   const w = result.warnings.find((x) => x.startsWith('The languages convention is enabled'));
   assert.ok(w, result.warnings.join('\n'));
-  assert.match(w, /audit_vault_conventions reads only the legacy CLAUDE\.md files: it describes a repair only when the one file in force is one of them — never for wiki-meta\/conventions\.md/);
+  assert.match(w, /audit_vault_conventions reads only the legacy CLAUDE\.md files: it may describe a repair for those files, and says nothing about wiki-meta\/conventions\.md/);
   assert.doesNotMatch(w, /audit_vault_conventions (describes|proposes) the repair/);
 });
 

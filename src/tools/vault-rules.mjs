@@ -446,7 +446,7 @@ export async function getVaultRulesTool(registry, args = {}, deps = {}) {
         text = rendered.text;
       } else {
         text = languagesTextWithoutValue(snippet);
-        warnings.push('The languages convention is enabled and this vault\'s languages are not readable: no value is given, and none must be assumed. Ask the vault\'s owner which language(s) to write in. audit_vault_conventions reads only the legacy CLAUDE.md files: it describes a repair only when the one file in force is one of them — never for wiki-meta/conventions.md, nor while two files are in force.');
+        warnings.push('The languages convention is enabled and this vault\'s languages are not readable: no value is given, and none must be assumed. Ask the vault\'s owner which language(s) to write in. audit_vault_conventions reads only the legacy CLAUDE.md files: it may describe a repair for those files, and says nothing about wiki-meta/conventions.md.');
       }
     }
     enabled.push({ id, title: titles[id] ?? id, text });
