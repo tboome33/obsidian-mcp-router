@@ -10,6 +10,15 @@ For per-version detail (architecture decisions, alternatives considered, deferre
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.134.0] — 2026-12-19 — the router can open a closed registered local vault (opt-in)
+
+A fourth row in the vault panel's **Vault opening** card lets the router open a local vault
+that is registered but closed, before the tool that needs it runs. Off by default. The
+preference belongs to the host user (`~/.obsidian-mcp-router-open-local`); a workspace or a
+tool argument cannot set it, and router and panel resolve that file through one shared rule.
+
+### Added
+
 - **Vault opening → allow the router to open a closed registered local vault** (default: No).
   Separate from the three panel click preferences. This user-level permission applies to local,
   non-gated router sessions sharing the panel's home directory. An authorized single-vault
@@ -31,6 +40,11 @@ For per-version detail (architecture decisions, alternatives considered, deferre
   After dispatch, startup has up to 12 seconds to confirm the
   Local REST API. Tools run normally, once: nothing relaunches or retries mid-operation.
   Fleet searches, health checks and gated deployments never auto-open a vault.
+- **Panel status never claims No when it is not known.** If the preference cannot be read or
+  the home directory cannot be resolved exactly as the router does, the row shows *unknown*
+  with a warning instead of a choice.
+- **`write-file-atomic` hardened**: the temporary sibling is created exclusively with a random
+  name, and the file mode is preserved.
 
 ## [0.133.0] — 2026-12-19 — `get_vault_rules`: the router serves a vault's rules from its own library; the audit concludes only on complete evidence
 
