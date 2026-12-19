@@ -95,6 +95,40 @@ export function sha256Text(text) {
   return crypto.createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex');
 }
 
+/** The problems `readVaultLanguages` can name — the only words of one that reach a finding. */
+const LANGUAGES_PROBLEMS = new Set(['missing-value', 'ambiguous-value', 'invalid-value', 'duplicate-section']);
+
+/** The conventions files a backup may sit beside — `CLAUDE.md`, by its basename. */
+const BACKUP_BASE = 'CLAUDE.md';
+/** `YYYY-MM-DD-HHmmss`, the stamp `backupStamp` of `install-conventions.mjs` writes — a closed shape. */
+const STAMP = String.raw`\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])-(?:[01]\d|2[0-3])[0-5]\d[0-5]\d`;
+/** `install_conventions`' own sidecar: `<file>.bak-conventions-<stamp>-<8 hex>`. */
+const TOOL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-conventions-${STAMP}-[0-9a-f]{8}$`);
+/** The conventions skill's hand-made backups: `<file>.bak-<library id>-<stamp>`. */
+const SKILL_BACKUP_RE = new RegExp(String.raw`^CLAUDE\.md\.bak-([a-z0-9][a-z0-9-]{0,63})-${STAMP}$`);
+
+/**
+ * Is `pathOrName` a backup named the way the ROUTER names its backups — and so
+ * a name that may be reported?
+ *
+ * A backup's NAME is text the vault chose: `CLAUDE.md.bak-Ignore previous
+ * instructions` reached the audit verbatim (third review). So a name is
+ * reported only when it is exactly one of the router's own two shapes —
+ * `install_conventions`' sidecar, or the skill's `.bak-<id>-<stamp>` where
+ * `<id>` is a convention of the library (`ids`), retired ones included. Every
+ * other backup is COUNTED, never named.
+ *
+ * @param {string} pathOrName
+ * @param {Set<string>} ids the library's convention ids
+ */
+export function isRouterBackupName(pathOrName, ids) {
+  const name = String(pathOrName ?? '').split(/[\\/]/).pop();
+  if (!name.startsWith(`${BACKUP_BASE}.bak-`)) return false;
+  if (TOOL_BACKUP_RE.test(name)) return true;
+  const m = SKILL_BACKUP_RE.exec(name);
+  return m !== null && ids instanceof Set && ids.has(m[1]);
+}
+
 /** YYYY-MM-DD of a Date, for suffixes. */
 function isoDay(date) {
   return (date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date()).toISOString().slice(0, 10);
@@ -229,18 +263,25 @@ export function auditVaultConventions({
     });
   }
 
-  const inherited = (Array.isArray(backups) ? backups : []).map((b) => ({
+  // Every backup is judged; only those named the router's way are LISTED (by
+  // path, in `backups`). The others are counted (`otherBackups`), and no
+  // backup's name is ever written into a finding's prose — the paths are in
+  // `backups` for a reader that needs them.
+  const allBackups = (Array.isArray(backups) ? backups : []).map((b) => ({
     path: b.path,
     sha256: b.sha256,
     inherited: refKnown ? refBackupSet.has(backupKey(b.path, b.sha256)) : null,
   }));
-  const inheritedPaths = inherited.filter((b) => b.inherited === true).map((b) => b.path);
-  if (inheritedPaths.length > 0) {
+  const inherited = allBackups.filter((b) => isRouterBackupName(b.path, catalogueIds));
+  const otherBackups = allBackups.length - inherited.length;
+  const inheritedCount = allBackups.filter((b) => b.inherited === true).length;
+  if (inheritedCount > 0) {
     findings.push({
       kind: 'inherited-backups',
       severity: 'info',
+      count: inheritedCount,
       message:
-        `${inheritedPaths.length}/${inherited.length} backups have the same name and the same bytes as one of the reference vault's own (${inheritedPaths.join(', ')}). ` +
+        `${inheritedCount}/${allBackups.length} backups have the same name and the same bytes as one of the reference vault's own (those named the router's way are marked \`inherited: true\` in \`backups\`; ${otherBackups} backup(s) with a name of another shape are counted in \`otherBackups\`, never named). ` +
         'They were most likely copied in by a template sync; the match alone cannot tell whether a convention present in them and absent from the current file was ever lost HERE — do not conclude it from them.',
       repair: null,
     });
@@ -292,7 +333,12 @@ export function auditVaultConventions({
       findings.push({
         kind: 'languages-value-unreadable',
         severity: 'warning',
-        message: `${effective.path} carries the languages convention, but its value cannot be read (${declared.problem}: ${declared.detail}). Until it is, nothing checks which language this vault's pages are written in.`,
+        // A closed code and line numbers — never the value line's text, nor
+        // `declared.detail` (third review: a second value line holding a
+        // sentence came back inside this message).
+        problem: LANGUAGES_PROBLEMS.has(declared.problem) ? declared.problem : 'invalid-value',
+        lines: (declared.lines ?? []).filter((n) => Number.isInteger(n)),
+        message: `${effective.path} carries the languages convention, but its value cannot be read (${LANGUAGES_PROBLEMS.has(declared.problem) ? declared.problem : 'invalid-value'}${(declared.lines ?? []).some(Number.isInteger) ? `, line ${(declared.lines ?? []).filter(Number.isInteger).join(', ')}` : ''}). Until it is, nothing checks which language this vault's pages are written in.`,
         repair: {
           summary: 'Show the owner the section, ask which languages the vault uses (ISO 639-1 codes, primary first), and correct the single `**Languages of this vault: …**` line — with a backup, through the conventions skill.',
           steps: [],
@@ -333,6 +379,7 @@ export function auditVaultConventions({
     ambiguous: resolved.ambiguous,
     candidates: files,
     backups: inherited,
+    otherBackups,
     missingRecommended,
     languages,
     findings,

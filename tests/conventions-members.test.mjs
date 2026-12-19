@@ -445,6 +445,44 @@ test('duplicate — the second review\'s input: a Greek name and its own capital
   assert.equal(foldMemberName(`Strau${cp(0x00DF)}`), foldMemberName('STRAUSS'), 'SHARP S: upper case, then lower case');
 });
 
+test('duplicate — the third review\'s input: the CAPITAL sharp s is the small one and `ss`, folder against folder and folder against alias', () => {
+  const small = `Stra${cp(0x00DF)}e`; // Straße
+  const capital = `STRA${cp(0x1E9E)}E`; // STRAẞE
+  assert.equal(isMemberName(small), true, 'fixture: both are names');
+  assert.equal(isMemberName(capital), true, 'fixture: both are names');
+  assert.equal(foldMemberName(capital), foldMemberName(small), 'CAPITAL SHARP S: STRAẞE and Straße');
+  assert.equal(foldMemberName(capital), foldMemberName('STRASSE'), 'CAPITAL SHARP S: STRAẞE and STRASSE');
+  refused([`- ${small}`, `- ${capital}`], /item 2 of 2: its folder name is already listed/, ['Stra', 'STRA']);
+  refused([`- ${small}`, `- Camille: ${capital}`], /item 2 of 2: other name 1 of 1 is already listed/, ['Stra', 'Camille']);
+  refused([`- ${capital}`, `- Camille: strasse`], /item 2 of 2: other name 1 of 1 is already listed/, ['STRA', 'Camille']);
+});
+
+test('marks — the third review\'s input: a combining mark must follow a letter or another mark, never a hyphen, an apostrophe or a digit', () => {
+  const alef = cp(0x05D0);
+  const bet = cp(0x05D1);
+  const qamats = cp(0x05B8);
+  const patah = cp(0x05B7);
+  assert.equal(isMemberName(`${alef}${qamats}${bet}`), true, 'positive control: a Hebrew mark on a Hebrew letter');
+  assert.equal(isMemberName(`${alef}-${qamats}${patah}`), false, 'the review\'s input: two Hebrew marks on a hyphen');
+  assert.equal(isMemberName(`${alef}'${qamats}`), false, 'a mark on an apostrophe');
+  assert.equal(isMemberName(`${alef}1${qamats}`), false, 'a mark on a digit');
+  const ka = cp(0x0915);
+  assert.equal(isMemberName(`${ka}-${cp(0x093E)}`), false, 'a Devanagari sign on a hyphen');
+  refused([`- ${alef}-${qamats}${patah}`], /item 1 of 1: the folder name is not valid/);
+});
+
+test('name — the third review: a character NFKC turns into a forbidden one refuses the name, though the name as typed passes the alphabet', () => {
+  // U+013F, Latin capital L with middle dot, is a letter; NFKC writes it as
+  // `L` followed by U+00B7, a middle dot, which is punctuation.
+  const lDot = cp(0x013F);
+  assert.equal(/^\p{L}$/u.test(lDot), true, 'fixture: typed, it is a letter');
+  assert.equal(lDot.normalize('NFKC'), `L${cp(0x00B7)}`, 'fixture: NFKC introduces a middle dot');
+  assert.equal(isMemberName(`${lDot}uc`), false);
+  assert.equal(isMemberName('Luc'), true, 'positive control');
+  refused([`- ${lDot}uc`], /item 1 of 1: the folder name is not valid/);
+  refused(['- Camille', `- Louis: ${lDot}ou`], /item 2 of 2: other name 1 of 1 is not valid/, ['Camille', 'Louis']);
+});
+
 // --- refusals of the whole section ---------------------------------------------
 
 test('refusal — an empty folder name, an empty other name, a trailing comma', () => {

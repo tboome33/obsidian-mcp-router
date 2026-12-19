@@ -53,6 +53,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  *   read-before-writing     the brief's and the hook's sentence
  *   read-it-yourself        the brief's fallback when the file could not be read
  *   get-file-claude-md      a `get_file(` call whose path is a `CLAUDE.md`
+ *   get-file-conventions-md the same call naming `wiki-meta/conventions.md`
  *   get-file-conventions    the same call with the path taken from a variable
  *                           named after the conventions file — how the brief
  *                           and the hook actually built it
@@ -70,12 +71,15 @@ const SHAPES = Object.freeze([
   { id: 'read-before-writing', pattern: /read it before writing substantive pages/i },
   { id: 'read-it-yourself', pattern: /read it yourself before writing/i },
   { id: 'get-file-claude-md', pattern: /get_file\([^)\n]{0,200}CLAUDE\.md/ },
+  // Third review: the canonical location named directly.
+  { id: 'get-file-conventions-md', pattern: /get_file\([^)\n]{0,200}wiki-meta\/conventions\.md/ },
   { id: 'get-file-conventions', pattern: /get_file\([^)\n]{0,200}conventionsFiles?\b/ },
   // `and`: "read it with get_file" is said of ordinary pages all over the
   // repository; the shape is that sentence about a CONVENTIONS file.
   { id: 'read-via-get-file', pattern: /\bread (?:it|them|the file|that file) (?:via|with|through|using) `?get_file/i, and: /conventions? files?|CLAUDE\.md/i },
   { id: 'reading-vault-claude-md', pattern: /\bread(?:ing|s)? (?:the |a |each |this )?vault'?s?(?:'s)? (?:own )?`?CLAUDE\.md/i },
-  { id: 'match-members-section', pattern: /\bagainst (?:the |its )?(?:vault's )?\**Members\** (?:section|list)\b/i },
+  // The heading wrapped in emphasis or, third review, in backticks.
+  { id: 'match-members-section', pattern: /\bagainst (?:the |its )?(?:vault's )?[*`]*Members[*`]* (?:section|list)\b/i },
   { id: 'members-list-in-file', pattern: /\b(?:list|liste)\b[^.\n]{0,100}CLAUDE\.md/i, and: /\bmemb(?:er|re)s?\b/i },
   { id: 'router-reads-none', pattern: /\brouter (?:then )?reads none\b/i },
   { id: 'no-convention-in-force', pattern: /\bno convention is in force\b/i },
@@ -107,6 +111,7 @@ const PLANTED = Object.freeze({
   'read-before-writing': 'Read it before writing substantive pages: the file is not loaded by anything else.',
   'read-it-yourself': 'the conventions file could not be read — read it yourself before writing substantive pages',
   'get-file-claude-md': 'Then call get_file({ vault: "v", path: "Documentation/CLAUDE.md" }) and follow it.',
+  'get-file-conventions-md': 'First call get_file({ vault: "v", path: "wiki-meta/conventions.md" }) and follow it.',
   'get-file-conventions': 'brief.read = `get_file({ vault: "${audit.vault}", path: "${audit.conventionsFile}" })`;',
   'read-via-get-file': 'Resolve its conventions file and read it via `get_file` to learn the rules.',
   'reading-vault-claude-md': 'Do this before reading the vault\'s `CLAUDE.md` for its rules.',
@@ -243,6 +248,53 @@ test('the scan catches a planted violation of every shape', () => {
       hits.filter((h) => h.shape === shape.id).map((h) => h.line), [2],
       `the scan must find the planted "${shape.id}" line — a pattern that matches nothing proves nothing`,
     );
+  }
+});
+
+test('the third review\'s planted shapes: a backtick-wrapped Members heading, and get_file naming the canonical file', () => {
+  for (const [line, shape] of [
+    ['2. **Match the answer** against the `Members` section, ignoring case.', 'match-members-section'],
+    ['Match the speaker against the vault\'s `Members` list.', 'match-members-section'],
+    ['Then call get_file({ vault, path: "wiki-meta/conventions.md" }) to learn the rules.', 'get-file-conventions-md'],
+  ]) {
+    const hits = scan([{ file: 'skills/save/SKILL.md', text: `${line}\n` }]);
+    assert.deepEqual(hits.map((h) => h.shape), [shape], line);
+    assert.equal(hits.filter((h) => !allowed(h)).length, 1, line);
+  }
+});
+
+/**
+ * The two skills that read `get_vault_rules` for a decision must check
+ * `complete` BEFORE drawing a conclusion from an absence (third review: the
+ * wording was right, nothing held its order). Each pair is located by a
+ * sentence of the page, and the check sentence must come first.
+ */
+const ORDERING = Object.freeze([
+  {
+    file: 'skills/who-is-speaking/SKILL.md',
+    check: '**`complete` first.** If it is `false`',
+    absence: 'if `family-routing` is absent from `enabled`, say so and stop',
+  },
+  {
+    file: 'skills/wiki-tour/SKILL.md',
+    check: 'Read `complete` **before** `languages`',
+    absence: 'Only with `complete: true` and `languages` null, ask the user which language to write in',
+  },
+]);
+
+const orderingHolds = (text, { check, absence }) => {
+  const c = text.indexOf(check);
+  const a = text.indexOf(absence);
+  return c !== -1 && a !== -1 && text.indexOf(check, c + 1) === -1 && text.indexOf(absence, a + 1) === -1 && c < a;
+};
+
+test('the third review: who-is-speaking and wiki-tour check `complete` before they conclude from an absence', () => {
+  for (const entry of ORDERING) {
+    const text = fs.readFileSync(path.join(REPO, entry.file), 'utf8');
+    assert.ok(orderingHolds(text, entry), `${entry.file}: the \`complete\` check must be said once, and before the absence sentence`);
+    // The assertion is itself tested: the same page with the two swapped fails it.
+    const swapped = `${entry.absence}\n${entry.check}\n`;
+    assert.equal(orderingHolds(swapped, entry), false, `${entry.file}: a swapped page must fail`);
   }
 });
 

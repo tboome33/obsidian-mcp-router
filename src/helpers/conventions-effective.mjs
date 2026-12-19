@@ -29,7 +29,11 @@ import { loadConventionSnippets } from '../tools/install-conventions.mjs';
  * differently. It does no I/O itself: it wraps the two REST functions it is
  * given, for one vault.
  *
- *   - `getFile(rel)` reads one source path;
+ *   - `getFile(rel)` reads one source path WITH ITS PROVENANCE
+ *     (`getFileContentStrict` of `src/rest-client.mjs`: `{ content, status,
+ *     redirected, contentRange, finalUrlMatches }`). The observer counts a
+ *     bare string, or a `{ content }` alone, as INACCESSIBLE
+ *     (`read-not-authoritative`): only a complete, unredirected 200 is text;
  *   - `listFiles(dir)` lists one directory, unwrapped to its array of names.
  *     The observer uses a listing ONLY to confirm that a path which answered
  *     404 is really absent (a proxy, or a REST route that is gone, answers 404
@@ -37,18 +41,43 @@ import { loadConventionSnippets } from '../tools/install-conventions.mjs';
  *     observer counts no 404 as an absence, and every vault would read as
  *     incomplete.
  *
- * `beforeRequest`, when given, runs before EVERY request and may throw — the
- * brief's deadline gate.
+ * `beforeRequest`, when given, runs before EVERY logical request and may
+ * throw — the brief's deadline gate. `deadlineAt`, when given, is handed to
+ * both REST calls, which check it again before every fetch they make, a
+ * redirect hop included (a logical request can be several HTTP requests).
  *
  * @param {object} vault
- * @param {{getFileContent: Function, listFilesIn: Function, beforeRequest?: Function}} rest
+ * @param {{getFileContentStrict: Function, listFilesIn: Function,
+ *   beforeRequest?: Function, deadlineAt?: number}} rest
  */
-export function restObservationClient(vault, { getFileContent, listFilesIn, beforeRequest } = {}) {
+export function restObservationClient(vault, { getFileContentStrict, listFilesIn, beforeRequest, deadlineAt } = {}) {
   const gate = typeof beforeRequest === 'function' ? beforeRequest : () => {};
+  const limit = Number.isFinite(deadlineAt) ? { deadlineAt } : {};
   return {
-    getFile: async (rel) => { gate(); return getFileContent(vault, rel); },
-    listFiles: async (dir) => { gate(); return (await listFilesIn(vault, dir))?.files; },
+    getFile: async (rel) => { gate(); return getFileContentStrict(vault, rel, limit); },
+    listFiles: async (dir) => { gate(); return (await listFilesIn(vault, dir, limit))?.files; },
   };
+}
+
+/**
+ * Blockers that put the MEMBERS LIST in doubt, and nothing else: which people
+ * the vault holds is unknown, while which conventions it enables and which
+ * languages it declares were read without doubt (third review: a duplicate
+ * Members section beside valid language rules withheld the languages too).
+ * They withhold the list only. A Members heading in a document that is out of
+ * profile also raises `uncertain-occurrence`, which keeps withholding all.
+ */
+export const MEMBERS_ONLY_BLOCKERS = Object.freeze(new Set(['members-uncertain', 'members-duplicate', 'members-conflict']));
+
+/**
+ * May a caller INSTRUCT a writer from `config` — languages, enabled ids, the
+ * brief's values? Every location read, and no blocker but those that only
+ * concern the Members list.
+ */
+export function isEstablished(config) {
+  return config?.complete === true
+    && Array.isArray(config?.blockers)
+    && config.blockers.every((b) => MEMBERS_ONLY_BLOCKERS.has(b));
 }
 
 /** The kinds of source a rule may be taken from — never a foreign or damaged file. */
@@ -89,9 +118,11 @@ export function loadConventionLibrary() {
  *   `complete`    false when a source path could not be read: a rule may be
  *                 missing from `enabledIds`;
  *   `blockers`    what keeps the files from being merged into one;
- *   `established` `complete` and no blocker — the only state in which a
- *                 caller may INSTRUCT a writer from this configuration
- *                 without the tool's own warnings beside it;
+ *   `established` `complete` and no blocker but a Members one
+ *                 (`isEstablished`) — the only state in which a caller may
+ *                 INSTRUCT a writer from this configuration;
+ *   `membersWithheld` the Members blockers present: the list is withheld,
+ *                 and only the list;
  *   `toRepair`    codes, from a closed list, of what the owner should repair;
  *   `description`, `plan`  the discovery module's own results, for the tool.
  */
@@ -112,7 +143,9 @@ export function effectiveConventionsConfiguration({ observations, catalogue, sni
     languages,
     complete,
     blockers,
-    established: complete && blockers.length === 0,
+    established: isEstablished({ complete, blockers }),
+    // The Members blockers present: the list is withheld, the rest is not.
+    membersWithheld: blockers.filter((b) => MEMBERS_ONLY_BLOCKERS.has(b)),
     toRepair,
     ruleSourcePaths: description.sources.filter((s) => RULE_SOURCE_KINDS.has(s.classification?.kind)).map((s) => s.path),
     description,

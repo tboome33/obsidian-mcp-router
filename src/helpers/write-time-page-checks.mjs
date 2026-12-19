@@ -35,7 +35,7 @@
  * NEVER BLOCKING. The page is already written when this runs; the findings
  * travel back in the tool's response for the writer to fix. Pure — no I/O.
  */
-import { DECISION_TYPES, lintDecisions } from './decision-lint.mjs';
+import { DECISION_TYPES, LEGACY_STATUS_MAP, VALID_STATUSES, lintDecisions } from './decision-lint.mjs';
 import { parseFrontmatter } from './llms-txt-exporter.mjs';
 import { scanAtxHeadings } from './markdown-headings.mjs';
 import { checkPageLanguages, isExemptFromLanguageChecks } from './convention-languages.mjs';
@@ -47,6 +47,38 @@ const CORPUS_RULES = new Set([
   'superseded-without-successor',
   'supersedes-cycle',
 ]);
+
+/**
+ * THE DETAIL OF A LINT FINDING, FROM A CLOSED TEMPLATE. `lintDecisions` writes
+ * its details for a human reading a lint report, and quotes the page in them
+ * (`status \`<value>\``, `review_after: <value>`, a section's heading). Here the
+ * finding travels back inside a WRITE RESULT, read by a session as the router
+ * speaking: a patched page whose frontmatter held a sentence put it there
+ * (third review). So the rule's code is kept and its detail rewritten from
+ * this table — nothing of the page's text in it. A rule without a template
+ * gets the generic one.
+ */
+const LINT_DETAIL = {
+  'status-missing': `decision page has no \`status:\` — add one of ${VALID_STATUSES.join(' | ')}`,
+  'status-invalid': `the \`status:\` value is not one of ${VALID_STATUSES.join(' | ')}`,
+  'supersedes-self': 'page supersedes itself',
+  'scope-missing': 'no `scope:` — a decision without a perimeter applies everywhere, therefore badly',
+  'review-after-invalid': 'the `review_after:` value is not an ISO date (YYYY-MM-DD)',
+  'review-after-expired': 'the `review_after:` date has passed — surface as "to re-evaluate", not as a binding constraint',
+  'evidence-missing': 'no `evidence:` — link the study, session or source that motivated the verdict',
+  'alternatives-missing': 'no "alternatives considered" / "options écartées" section — if nothing was weighed, write "No serious alternative" and why: an absent section is what is forbidden, not an honestly empty one',
+  'alternatives-empty': 'the "alternatives considered" section is present but empty — the escape hatch has to be WRITTEN ("No serious alternative" + the reason)',
+  'consolidated-invalid': 'the `consolidated:` value is not an ISO date (YYYY-MM-DD)',
+  'consolidated-proposed': 'page is `proposed` but carries `consolidated:` — a proposed page must never be consolidated',
+  'consolidated-without-history-link': 'no history section carrying a wikilink to the archive note — a consolidated page must keep the pointer to its moved deliberation',
+};
+const RULE_CODE_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+function lintDetail(f) {
+  if (f.rule === 'status-invalid' && Object.values(LEGACY_STATUS_MAP).includes(f.suggestion)) {
+    return `the \`status:\` value is not normalized — migrate to \`${f.suggestion}\``;
+  }
+  return LINT_DETAIL[f.rule] ?? 'this page fails a rule of the decision contract (see `rule`)';
+}
 
 /** Accepted spellings per required section, already folded. */
 const REQUIRED_SECTIONS = {
@@ -99,7 +131,9 @@ function h2Segments(body) {
  *   could not be read. When set, EVERY page is checked for them — not only
  *   decision pages (see `checkPageLanguages`).
  * @returns {{type: string|null, checked: boolean, findings: Array<{rule: string, severity: 'error'|'warning'|'info', detail: string}>}}
- *   `checked` is true when at least one family of rules ran.
+ *   `checked` is true when at least one family of rules ran. `type` is one of
+ *   `DECISION_TYPES` or null — never the page's own value otherwise. Every
+ *   `detail` is a closed template, with validated language codes at most.
  */
 export function checkWrittenPage({ path, content, vaultHasSourceType = null, today, vaultLanguages = null }) {
   if (typeof content !== 'string') return { type: null, checked: false, findings: [] };
@@ -113,16 +147,19 @@ export function checkWrittenPage({ path, content, vaultHasSourceType = null, tod
     ? checkPageLanguages({ path, frontmatter, body: parsed?.body ?? content, vaultLanguages })
     : [];
   if (!DECISION_TYPES.has(type)) {
-    return { type: type || null, checked: languageRules, findings: languageFindings };
+    // The page's type is returned only when it is one this checker knows: a
+    // `type:` value is text the vault wrote (third review: a patched page with
+    // `type: <a sentence>` returned the sentence here).
+    return { type: null, checked: languageRules, findings: languageFindings };
   }
 
   const findings = [...languageFindings];
   const lint = lintDecisions([{ path, content }], today ? { today } : {});
   for (const f of lint.errors) {
-    if (!CORPUS_RULES.has(f.rule)) findings.push({ rule: f.rule, severity: 'error', detail: f.detail });
+    if (!CORPUS_RULES.has(f.rule) && RULE_CODE_RE.test(f.rule)) findings.push({ rule: f.rule, severity: 'error', detail: lintDetail(f) });
   }
   for (const f of lint.warnings) {
-    if (!CORPUS_RULES.has(f.rule)) findings.push({ rule: f.rule, severity: 'warning', detail: f.detail });
+    if (!CORPUS_RULES.has(f.rule) && RULE_CODE_RE.test(f.rule)) findings.push({ rule: f.rule, severity: 'warning', detail: lintDetail(f) });
   }
 
   const headings = h2Segments(parsed?.body ?? content);

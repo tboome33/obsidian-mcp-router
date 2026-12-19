@@ -18,7 +18,7 @@
  * the call that triggered it: a vault whose conventions cannot be read gets a
  * brief that says so, and the write result is otherwise untouched.
  */
-import { getFileContent, listFilesIn } from '../rest-client.mjs';
+import { getFileContent, getFileContentStrict, listFilesIn } from '../rest-client.mjs';
 import { CLAUDE_MD_CANDIDATES } from '../helpers/claude-md-conventions.mjs';
 import { auditVaultConventions, backupKey, RECOMMENDED_CONVENTION_IDS } from '../helpers/conventions-audit.mjs';
 import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
@@ -28,7 +28,7 @@ import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
 import { SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
-  effectiveConventionsConfiguration, loadConventionLibrary, restObservationClient,
+  MEMBERS_ONLY_BLOCKERS, effectiveConventionsConfiguration, isEstablished, loadConventionLibrary, restObservationClient,
 } from '../helpers/conventions-effective.mjs';
 import { PKG_VERSION } from '../helpers/pkg-version.mjs';
 
@@ -335,7 +335,10 @@ const REPAIR_MESSAGES = Object.freeze({
  *   when one did
  */
 export function buildConventionsBrief(config, { reason } = {}) {
-  const established = config?.complete === true && Array.isArray(config?.blockers) && config.blockers.length === 0;
+  // The SAME predicate as the page checks' (`isEstablished`): a blocker that
+  // only puts the Members list in doubt withholds that list — which the brief
+  // never carries — and says so; it does not withhold the languages.
+  const established = isEstablished(config);
   if (!established) {
     return unestablishedBrief(config?.vault, config?.complete === true ? 'blocked' : (reason ?? 'error'));
   }
@@ -361,6 +364,13 @@ export function buildConventionsBrief(config, { reason } = {}) {
   }
   const toRepair = (Array.isArray(config.toRepair) ? config.toRepair : []).filter((kind) => Object.hasOwn(REPAIR_MESSAGES, kind));
   if (toRepair.length > 0) brief.conventionsToRepair = toRepair.map((kind) => ({ kind, message: REPAIR_MESSAGES[kind] }));
+  const membersBlockers = config.blockers.filter((b) => MEMBERS_ONLY_BLOCKERS.has(b));
+  if (membersBlockers.length > 0) {
+    brief.membersWithheld = {
+      blockers: membersBlockers,
+      message: `The vault's Members list could not be established (${membersBlockers.join(', ')}): file nothing under a person's folder, and tell the owner — ${rulesCall(config.vault)} says what to repair. Everything else in this brief stands.`,
+    };
+  }
   // `read` keeps its name — the tests read the field — and names no file to
   // open: it names the one call that serves the rules (see `rulesCall`).
   const call = rulesCall(config.vault);
@@ -369,6 +379,31 @@ export function buildConventionsBrief(config, { reason } = {}) {
     : `Call ${call} before writing substantive pages: it names the conventions this vault enables and serves their text from the router's library. They are not loaded into your context by anything else.`;
   brief.shown = 'once per vault per server process — one session, for the plugin';
   return brief;
+}
+
+/** Every path a call names: its own, a move's two ends, a bundle's steps'. */
+function pathsNamed(args) {
+  const out = [];
+  const take = (a) => {
+    for (const key of ['path', 'from', 'to']) if (typeof a?.[key] === 'string') out.push(a[key]);
+  };
+  take(args);
+  if (Array.isArray(args?.steps)) for (const step of args.steps) take(step);
+  return out;
+}
+
+/** A path as the conventions locations are spelled: no leading slash, `/` separators, case folded. */
+const sourceKey = (p) => String(p).replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+const SOURCE_KEYS = new Set(SOURCE_PRECEDENCE.map(sourceKey));
+
+/**
+ * Can this call, having succeeded, have changed the vault's conventions?
+ * `install_conventions` (a real run — the dispatcher calls this only for a
+ * call that wrote), and any call that names one of `SOURCE_PRECEDENCE`.
+ */
+export function changesConventions(name, args) {
+  if (name === 'install_conventions') return true;
+  return pathsNamed(args).some((p) => SOURCE_KEYS.has(sourceKey(p)));
 }
 
 /** Tools whose successful call may have written a page. */
@@ -426,6 +461,7 @@ export function createConventionsBriefing(deps = {}) {
   const briefed = new Set();
   const configs = new Map(); // vault name → the configuration its brief was built from
   const read = deps.getFileContent ?? getFileContent;
+  const strict = deps.getFileContentStrict ?? getFileContentStrict;
   const list = deps.listFilesIn ?? listFilesIn;
   const deadlineMs = Number.isFinite(deps.deadlineMs) && deps.deadlineMs > 0 ? deps.deadlineMs : BRIEF_DEADLINE_MS;
   return {
@@ -435,6 +471,20 @@ export function createConventionsBriefing(deps = {}) {
      * @returns {Promise<object|null>} fields to merge into the write result
      */
     async forWrite(registry, name, args, result) {
+      // A SUCCESSFUL CALL THAT CAN CHANGE THE VAULT'S CONVENTIONS drops what
+      // this process keeps of them, so that the next write reads them again
+      // (third review: the first write established French, the vault moved to
+      // English, get_vault_rules said English, and the next write still warned
+      // against English). The vault is briefed again on its next write: its
+      // rules may be different ones.
+      if (changesConventions(name, args)) {
+        let changed = null;
+        try { changed = registry.resolveVault(result?.vault ?? args?.vault); } catch { /* nothing to drop */ }
+        if (changed) {
+          briefed.delete(changed.name);
+          configs.delete(changed.name);
+        }
+      }
       if (!CONVENTIONS_BRIEF_TOOLS.has(name)) return null;
       // A call that wrote NOTHING this time — a patch skipped by
       // `applyIfContentPreexists`, a merge that applied no key — neither
@@ -472,8 +522,11 @@ export function createConventionsBriefing(deps = {}) {
             }
           };
           const client = restObservationClient(vault, {
-            getFileContent: noted(read),
+            getFileContentStrict: noted(strict),
             listFilesIn: noted(list),
+            // Handed to the REST client too, which checks it before every
+            // fetch — a redirect hop included.
+            deadlineAt,
             beforeRequest: () => {
               if (Date.now() >= deadlineAt) {
                 failure ??= 'timeout';
@@ -501,7 +554,7 @@ export function createConventionsBriefing(deps = {}) {
       // be read, or a blocked set of files, checks neither field — `null`
       // means "not known", which the checker treats as no rule to apply.
       const config = configs.get(vault.name) ?? null;
-      const established = config !== null && config.established === true;
+      const established = config !== null && isEstablished(config);
       const vaultHasSourceType = established ? config.enabledIds.includes('source-type') : null;
       const vaultLanguages = established && Array.isArray(config.languages) ? config.languages : null;
       const checks = [];

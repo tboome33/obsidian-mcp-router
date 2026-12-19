@@ -83,7 +83,12 @@ describe('the conventions fleet audit', () => {
 
     assert.equal(by.born.verdict, 'attention');
     assert.equal(by.born.candidates[0].templateCopy, true);
-    assert.deepEqual(by.born.backups.map((b) => b.inherited), [true, true, true]);
+    // The fixture's three backups carry names of the template's history, not
+    // the router's own naming: judged (all three inherited), COUNTED, never
+    // named — a backup name is vault text (third review of phase 1).
+    assert.deepEqual(by.born.backups, []);
+    assert.equal(by.born.otherBackups, 3);
+    assert.match(by.born.findings.find((f) => f.kind === 'inherited-backups').message, /^3\/3 backups/);
     assert.deepEqual(by.born.findings.map((f) => f.kind).sort(), ['inherited-backups', 'missing-recommended'], 'the template-born vault: inherited backups and never-installed conventions, nothing else');
 
     assert.equal(by.dual.verdict, 'broken');
@@ -113,7 +118,9 @@ describe('the conventions fleet audit', () => {
     const out = JSON.parse(r.stdout);
     assert.equal(out.referenceKnown, false);
     assert.equal(out.vaults[0].candidates[0].templateCopy, null);
+    assert.equal(out.vaults[0].otherBackups, 3, 'the backups are still seen — counted');
     assert.ok(out.vaults[0].backups.every((b) => b.inherited === null));
+    assert.equal(out.vaults[0].findings.some((f) => f.kind === 'inherited-backups'), false, 'without the reference, none is called inherited');
   });
 
   test('a reference path that is a regular FILE is unknown, not an empty known reference', () => {

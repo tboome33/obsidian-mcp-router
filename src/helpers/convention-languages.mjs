@@ -167,40 +167,52 @@ export function hasUnfilledPlaceholder(sectionText) {
  * @param {string} content the whole conventions file
  * @returns {{installed: boolean, languages: string[]|null,
  *   problem: null|'missing-value'|'ambiguous-value'|'invalid-value'|'duplicate-section',
- *   detail: string|null, raw: string|null}}
+ *   lines: number[], detail: string|null, raw: string|null}}
  *
  * `installed: false` is the ordinary absence. The four problems are the ways an
  * INSTALLED section can fail to say anything usable, and each has its own
  * repair: add the line, delete one of the two, correct the codes, or choose
  * between two sections (the state `removeConvention` already refuses on).
+ *
+ * NOTHING THE VAULT WROTE IS IN `detail` (third review: two value lines, `fr`
+ * and a sentence, came back with the sentence inside the audit's finding). It
+ * is written from a closed template, with counts and line numbers only; the
+ * file's line numbers of what is meant are in `lines` (the sections' headings
+ * for `duplicate-section`, the value lines otherwise). `raw` is the value line
+ * only when it parsed — validated codes — and null on every problem.
  */
 export function readVaultLanguages(content) {
   const found = findConventionSection(typeof content === 'string' ? content : '', LANGUAGES_HEADING);
-  if (!found.found) return { installed: false, languages: null, problem: null, detail: null, raw: null };
+  if (!found.found) return { installed: false, languages: null, problem: null, lines: [], detail: null, raw: null };
   if (found.occurrences > 1) {
     return {
-      installed: true, languages: null, problem: 'duplicate-section', raw: null,
+      installed: true, languages: null, problem: 'duplicate-section', raw: null, lines: [...found.lines],
       detail: `the languages section appears ${found.occurrences} times (lines ${found.lines.join(', ')}); there is no single value to read`,
     };
   }
   const lines = valueLines(found.text);
+  // `found.line` is the heading's line; the section's text starts on it.
+  const at = lines.map((l) => found.line + l.index);
   if (lines.length === 0) {
     return {
-      installed: true, languages: null, problem: 'missing-value', raw: null,
+      installed: true, languages: null, problem: 'missing-value', raw: null, lines: [found.line],
       detail: 'the languages section has no `**Languages of this vault: …**` line',
     };
   }
   if (lines.length > 1) {
     return {
-      installed: true, languages: null, problem: 'ambiguous-value', raw: null,
-      detail: `the languages section has ${lines.length} value lines (${lines.map((l) => l.value || '(empty)').join(' | ')}); keep one`,
+      installed: true, languages: null, problem: 'ambiguous-value', raw: null, lines: at,
+      detail: `the languages section has ${lines.length} value lines (lines ${at.join(', ')}); keep one`,
     };
   }
   const parsed = parseLanguagesValue(lines[0].value);
   if (!parsed.ok) {
-    return { installed: true, languages: null, problem: 'invalid-value', raw: lines[0].value, detail: parsed.error };
+    return {
+      installed: true, languages: null, problem: 'invalid-value', raw: null, lines: at,
+      detail: `the value line (line ${at[0]}) is not a list of distinct ISO 639-1 codes`,
+    };
   }
-  return { installed: true, languages: parsed.languages, problem: null, detail: null, raw: lines[0].value };
+  return { installed: true, languages: parsed.languages, problem: null, lines: at, detail: null, raw: lines[0].value };
 }
 
 /**
@@ -347,6 +359,11 @@ function countWords(body) {
   return words;
 }
 
+/** The shape of a language tag a finding may name (BCP-47-ish); anything else is "invalid". */
+export const LANGUAGE_TAG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+/** At most this many codes of a page's value are named in one finding. */
+const MAX_CODES_NAMED = 5;
+
 /** A frontmatter `language:` value as a list of lowercase primary subtags. */
 function pageLanguages(value) {
   if (value === undefined || value === null || value === '') return null;
@@ -363,8 +380,12 @@ function pageLanguages(value) {
  * @param {{path: string, frontmatter: object, body: string, vaultLanguages: string[]}} input
  * @returns {Array<{rule: string, severity: 'warning'|'info', detail: string}>}
  */
-export function checkPageLanguages({ path, frontmatter = {}, body = '', vaultLanguages }) {
-  if (!Array.isArray(vaultLanguages) || vaultLanguages.length === 0 || isExemptFromLanguageChecks(path)) return [];
+export function checkPageLanguages({ path, frontmatter = {}, body = '', vaultLanguages: given }) {
+  if (!Array.isArray(given) || given.length === 0 || isExemptFromLanguageChecks(path)) return [];
+  // The vault's list reaches here validated; held to the tag shape again so
+  // that no caller can put text of its own into a detail.
+  const vaultLanguages = given.filter((l) => typeof l === 'string' && LANGUAGE_TAG_RE.test(l));
+  if (vaultLanguages.length === 0) return [];
   const findings = [];
   const declared = pageLanguages(frontmatter?.language);
   const list = vaultLanguages.join(', ');
@@ -378,10 +399,21 @@ export function checkPageLanguages({ path, frontmatter = {}, body = '', vaultLan
   } else {
     const outside = declared.filter((l) => !vaultLanguages.includes(l));
     if (outside.length > 0) {
+      // THE PAGE'S VALUE IS NOT ECHOED (third review: `language:` holding a
+      // sentence came back word by word in this detail). Only tokens of the
+      // shape of a language tag are named, at most five; every other token is
+      // counted as invalid.
+      const named = [...new Set(outside.filter((l) => LANGUAGE_TAG_RE.test(l)))];
+      const shown = named.slice(0, MAX_CODES_NAMED);
+      const invalid = outside.filter((l) => !LANGUAGE_TAG_RE.test(l)).length + (named.length - shown.length);
+      const parts = [
+        ...(shown.length > 0 ? [`names ${shown.join(', ')}`] : []),
+        ...(invalid > 0 ? [`holds ${invalid} invalid value(s)`] : []),
+      ];
       findings.push({
         rule: 'language-outside-vault-list',
         severity: 'warning',
-        detail: `\`language:\` names ${outside.join(', ')}, outside this vault's declared languages (${list})`,
+        detail: `\`language:\` ${parts.join(' and ')}, outside this vault's declared languages (${list})`,
       });
     }
   }

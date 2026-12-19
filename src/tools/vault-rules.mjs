@@ -36,9 +36,11 @@
  * a source path whose read failed makes the result `complete: false`, named
  * in `warnings`.
  */
-import { getFileContent, listFilesIn } from '../rest-client.mjs';
+import { getFileContentStrict, listFilesIn } from '../rest-client.mjs';
 import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
-import { SOURCE_PRECEDENCE, OBSERVATION } from '../helpers/conventions-discovery.mjs';
+import {
+  DOUBT_CODES, HEADER_PROBLEMS, OBSERVATION, PROFILE_FEATURES, SOURCE_PRECEDENCE,
+} from '../helpers/conventions-discovery.mjs';
 import { observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
   RULE_SOURCE_KINDS, effectiveConventionsConfiguration, loadConventionLibrary, restObservationClient,
@@ -144,6 +146,35 @@ export function preambleLine(content) {
 }
 
 /**
+ * One sentence per thing an owner must look at, located: a header that does
+ * not hold (`HEADER_PROBLEMS`), a document out of profile (`PROFILE_FEATURES`),
+ * a Members section in doubt (`DOUBT_CODES`). Each is `path: <code>, line N` —
+ * the code checked against its closed list, the line an integer. A code
+ * outside its list is not said at all (the module that gave it is newer than
+ * this one), and neither is any text of the file.
+ */
+export function locatedDiagnostics(description) {
+  const out = [];
+  const at = (line) => (Number.isInteger(line) && line > 0 ? `, line ${line}` : '');
+  for (const s of Array.isArray(description?.sources) ? description.sources : []) {
+    if (!SOURCE_PRECEDENCE.includes(s?.path)) continue;
+    const c = s.classification;
+    if (!c) continue;
+    for (const p of Array.isArray(c.header?.problems) ? c.header.problems : []) {
+      if (HEADER_PROBLEMS.includes(p?.code)) out.push(`${s.path}: its conventions header does not hold (${p.code}${at(p.line)}) — whatever it enables is not served until the owner repairs it.`);
+    }
+    if (c.profile && c.profile.inProfile === false && PROFILE_FEATURES.includes(c.profile.feature)) {
+      out.push(`${s.path}: out of profile (${c.profile.feature}${at(c.profile.line)}) — nothing in this file is read as a rule until the owner removes or rewrites that construct.`);
+    }
+    const doubts = Array.isArray(c.typedConfig?.members?.doubts) ? c.typedConfig.members.doubts : [];
+    for (const d of doubts) {
+      if (DOUBT_CODES.includes(d?.code) && d.code !== 'out-of-profile') out.push(`${s.path}: the Members section is in doubt (${d.code}${at(d.line)}) — the Members list is not served.`);
+    }
+  }
+  return out;
+}
+
+/**
  * The library's `languages` text when the vault's value could not be read:
  * the placeholder is replaced by a sentence, so that nobody takes
  * `<languages>` for a value or fills it with a guess.
@@ -182,6 +213,16 @@ function readMembers({ plan, description, contentByPath }) {
   if (plan.blockers.includes('members-duplicate')) return refuse('a conventions file holds more than one Members section');
   if (plan.blockers.includes('members-conflict')) return refuse('two conventions files each hold a Members section');
   if (plan.blockers.includes('members-uncertain')) {
+    // The discovery module doubts the list because the Members grammar
+    // refused it (`members-unreadable`): the grammar's own reason is the
+    // useful one — an item number and a closed sentence, never the item.
+    const unreadable = description.sources.find((s) => RULE_SOURCE_KINDS.has(s.classification?.kind)
+      && (s.classification?.typedConfig?.members?.doubts ?? []).some((d) => d?.code === 'members-unreadable'));
+    if (unreadable) {
+      const section = findMembersSection(contentByPath.get(unreadable.path));
+      const parsed = section.count === 1 ? parseMembersSection(section.text) : null;
+      if (parsed && !parsed.readable) return refuse(parsed.problem);
+    }
     return refuse('the Members section sits beside a hidden block (a code fence, a comment) that may hide a member');
   }
   if (plan.blockers.includes('uncertain-occurrence')) {
@@ -213,8 +254,8 @@ function readMembers({ plan, description, contentByPath }) {
  *
  * @param {object} registry
  * @param {{vault?: string}} args
- * @param {{getFileContent?: Function, listFilesIn?: Function}} [deps] the
- *   REST read and listing, injectable so that tests need no network (as
+ * @param {{getFileContentStrict?: Function, listFilesIn?: Function}} [deps]
+ *   the REST read (with its provenance) and listing, injectable so that tests need no network (as
  *   `readVaultConventionsOverRest` does)
  */
 export async function getVaultRulesTool(registry, args = {}, deps = {}) {
@@ -230,7 +271,7 @@ export async function getVaultRulesTool(registry, args = {}, deps = {}) {
   // absent — no file a listing names is ever read.
   const observations = await observeOverRest(
     restObservationClient(vault, {
-      getFileContent: deps.getFileContent ?? getFileContent,
+      getFileContentStrict: deps.getFileContentStrict ?? getFileContentStrict,
       listFilesIn: deps.listFilesIn ?? listFilesIn,
     }),
     { paths: SOURCE_PRECEDENCE },
@@ -317,6 +358,11 @@ export async function getVaultRulesTool(registry, args = {}, deps = {}) {
   for (const blocker of plan.blockers) {
     if (BLOCKER_WARNINGS[blocker]) warnings.push(BLOCKER_WARNINGS[blocker]);
   }
+  // WHERE TO LOOK, for the owner of a blocked or out-of-profile vault (third
+  // review: a legacy file whose ordinary frontmatter made it `invalid-header`
+  // was withheld with nothing that said where). A path, a code of a closed
+  // list, a line number — never a word of the file.
+  warnings.push(...locatedDiagnostics(description));
 
   const members = readMembers({ plan, description, contentByPath });
 

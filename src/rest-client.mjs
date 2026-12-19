@@ -295,7 +295,7 @@ function encodePath(p) {
  *    semantics for an API client; spec-mandated 301/302→GET conversion is
  *    inappropriate when the redirect is just URL normalization).
  */
-async function fetchWithSafeRedirect(vault, urlPath, fetchOpts) {
+async function fetchWithSafeRedirect(vault, urlPath, fetchOpts, { beforeFetch } = {}) {
   let currentUrl = `${vault.baseUrl}${urlPath}`;
   let res;
   // The status of the LAST redirect we followed. A hop that then fails at the
@@ -310,6 +310,11 @@ async function fetchWithSafeRedirect(vault, urlPath, fetchOpts) {
   // call had returned. (Round-8 review, finding 3.)
   const discard = (r) => r?.body?.cancel().catch(() => {});
   for (let depth = 0; depth <= 3; depth++) {
+    // Checked before EVERY fetch, a redirect hop included: a caller's
+    // deadline governs requests, not logical operations (third review of the
+    // conventions brief: a delayed same-origin redirect sent one more request
+    // after the deadline had passed).
+    beforeFetch?.();
     try {
       res = await fetch(currentUrl, { ...fetchOpts, redirect: 'manual' });
     } catch (err) {
@@ -402,14 +407,51 @@ async function fetchWithSafeRedirect(vault, urlPath, fetchOpts) {
   return { res, currentUrl };
 }
 
-async function request(vault, method, urlPath, { headers = {}, body, json = true, timeoutMs } = {}) {
+/**
+ * A caller's own limit on a request, OFF BY DEFAULT: an absolute `deadlineAt`
+ * (epoch milliseconds) and/or an `AbortSignal`. Neither given, nothing here
+ * changes the request. Given:
+ *   - `check()` throws a `timeout` RestApiError when the deadline has passed or
+ *     the signal is aborted — called before every fetch, redirect hops included;
+ *   - `budget` is the vault's budget cut down to the time left, so a request in
+ *     flight is aborted at the deadline, not `timeoutMs` after it started;
+ *   - `link(controller)` aborts the request's controller with the signal, and
+ *     returns the function that unlinks it.
+ */
+function callerLimit(vault, urlPath, budget, { deadlineAt, signal } = {}) {
+  const hasDeadline = Number.isFinite(deadlineAt);
+  const hasSignal = signal != null && typeof signal.aborted === 'boolean';
+  const check = () => {
+    if ((hasDeadline && Date.now() >= deadlineAt) || (hasSignal && signal.aborted)) {
+      throw new RestApiError(`[${vault.name}] the caller's deadline passed before a request to ${urlPath}`, {
+        kind: 'timeout',
+        vaultName: vault.name,
+        urlPath,
+      });
+    }
+  };
+  const left = hasDeadline ? Math.max(1, deadlineAt - Date.now()) : Infinity;
+  const link = (controller) => {
+    if (!hasSignal) return () => {};
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    return () => signal.removeEventListener('abort', onAbort);
+  };
+  return { check, budget: Math.min(budget, left), link, active: hasDeadline || hasSignal };
+}
+
+async function request(vault, method, urlPath, { headers = {}, body, json = true, timeoutMs, deadlineAt, signal } = {}) {
   const controller = new AbortController();
   // Per-request override, for the rare endpoint whose payload is not on the
   // scale the vault's default was chosen for. `/smart-env/sources` returns the
   // whole vector store — 22 MB on this fleet's largest vault, 3.9 s on loopback
   // — against a default of 10 s that was sized for single-note reads.
-  const budget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : vault.timeoutMs;
+  const ownBudget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : vault.timeoutMs;
+  const limit = callerLimit(vault, urlPath, ownBudget, { deadlineAt, signal });
+  limit.check();
+  const budget = limit.budget;
   const timeout = setTimeout(() => controller.abort(), budget);
+  const unlink = limit.link(controller);
 
   // THE BUDGET RUNS UNTIL THE BODY HAS BEEN READ, not until the headers have.
   // The first version cleared the timer in a `finally` around the fetch — i.e.
@@ -429,7 +471,7 @@ async function request(vault, method, urlPath, { headers = {}, body, json = true
         headers: { ...authHeaders(vault), ...headers },
         body,
         signal: controller.signal,
-      });
+      }, limit.active ? { beforeFetch: limit.check } : {});
       res = result.res;
       finalUrl = result.currentUrl;
     } catch (err) {
@@ -476,6 +518,7 @@ async function request(vault, method, urlPath, { headers = {}, body, json = true
     return text;
   } finally {
     clearTimeout(timeout);
+    unlink();
   }
 }
 
@@ -493,7 +536,7 @@ const MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
  * Read a response body under the request's abort signal AND under a byte
  * ceiling. `res.text()` would do the first; nothing did the second.
  */
-async function readBodyBounded(res) {
+async function readBodyBounded(res, { fatal = false } = {}) {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks = [];
@@ -514,7 +557,57 @@ async function readBodyBounded(res) {
   // replaces strips a leading UTF-8 BOM, and `Buffer` keeps U+FEFF, which
   // `JSON.parse` then refuses — a BOM-prefixed healthy answer would have gone
   // from accepted to `unverified`. (Round-8 review, finding 5.)
-  return new TextDecoder('utf-8').decode(Buffer.concat(chunks));
+  // `fatal`, for the strict read only: bytes that are not UTF-8 are refused
+  // rather than replaced by U+FFFD (third review of 0B, finding 4).
+  if (!fatal) return new TextDecoder('utf-8').decode(Buffer.concat(chunks));
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    const err = new Error('response body is not valid UTF-8');
+    err.name = 'NotUtf8';
+    throw err;
+  }
+}
+
+/**
+ * Why the strict read refused an answer that was a 200 — a CLOSED list: the
+ * observer counts the read as inaccessible, and the reason travels as one of
+ * these words, never as anything the server sent.
+ */
+export const STRICT_READ_REFUSALS = Object.freeze(['final-url', 'content-encoding', 'content-type', 'not-utf8']);
+
+/** The codings the transport (undici's fetch) decodes itself; `identity` is none at all. */
+const DECODED_ENCODINGS = new Set(['identity', 'gzip', 'x-gzip', 'br', 'deflate']);
+
+function strictRefusal(vault, urlPath, reason) {
+  const err = new RestApiError(`[${vault.name}] the answer to ${urlPath} is not a file the router can take as read (${reason})`, {
+    kind: 'not-authoritative',
+    vaultName: vault.name,
+    urlPath,
+  });
+  err.reason = reason;
+  return err;
+}
+
+/**
+ * The 200 of a strict read, judged before its body is read: the URL the
+ * answer is for, its coding, its media type. Null when it stands. Exported
+ * for its tests: undici's transport always reports a final URL, so the empty
+ * and missing cases are driven directly.
+ */
+export function strictHeadersRefusal(res, requested) {
+  // The answer of the URL asked, said by the transport — an empty or missing
+  // final URL says nothing, so it is not a match.
+  if (typeof res.url !== 'string' || res.url === '' || res.url !== requested) return 'final-url';
+  const coding = res.headers.get('content-encoding');
+  if (coding !== null) {
+    const tokens = coding.split(',').map((t) => t.trim().toLowerCase()).filter((t) => t !== '');
+    if (!tokens.every((t) => DECODED_ENCODINGS.has(t))) return 'content-encoding';
+  }
+  // A login page, a proxy's error page: HTML is never a vault's markdown file.
+  const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (type === 'text/html' || type === 'application/xhtml+xml') return 'content-type';
+  return null;
 }
 
 /**
@@ -807,9 +900,14 @@ export async function pingVault(vault) {
   }
 }
 
-export function listFilesIn(vault, directory = '') {
+/**
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] optional, off
+ *   by default: no request — redirect hops included — is sent once the
+ *   deadline has passed or the signal is aborted (`callerLimit`).
+ */
+export function listFilesIn(vault, directory = '', { deadlineAt, signal } = {}) {
   const dir = directory ? encodePath(directory) + '/' : '';
-  return request(vault, 'GET', `/vault/${dir}`);
+  return request(vault, 'GET', `/vault/${dir}`, { deadlineAt, signal });
 }
 
 export function getFileContent(vault, filePath) {
@@ -835,13 +933,19 @@ export function getFileContent(vault, filePath) {
  *   `content` is null for a 3xx; `contentRange` is the response's
  *   `Content-Range` header, or null; `finalUrlMatches` says the response is
  *   the answer of the URL that was requested.
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] optional, off
+ *   by default, as for `listFilesIn`: nothing is sent once it has passed, and
+ *   a request in flight is aborted when it does.
  */
-export async function getFileContentStrict(vault, filePath) {
+export async function getFileContentStrict(vault, filePath, { deadlineAt, signal } = {}) {
   const urlPath = `/vault/${encodePath(filePath)}`;
   const requested = `${vault.baseUrl}${urlPath}`;
   const controller = new AbortController();
-  const budget = vault.timeoutMs;
+  const limit = callerLimit(vault, urlPath, vault.timeoutMs, { deadlineAt, signal });
+  limit.check();
+  const budget = limit.budget;
   const timeout = setTimeout(() => controller.abort(), budget);
+  const unlink = limit.link(controller);
   try {
     let res;
     try {
@@ -855,7 +959,8 @@ export async function getFileContentStrict(vault, filePath) {
     } catch (err) {
       throw categorizeFetchError(err, vault, urlPath, budget);
     }
-    const finalUrlMatches = typeof res.url !== 'string' || res.url === '' || res.url === requested;
+    // Only a non-empty final URL equal to the one asked is a match.
+    const finalUrlMatches = typeof res.url === 'string' && res.url !== '' && res.url === requested;
     const contentRange = res.headers.get('content-range');
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel().catch(() => {});
@@ -865,15 +970,26 @@ export async function getFileContentStrict(vault, filePath) {
       const text = await readBodyBounded(res).catch(() => '');
       throw categorizeHttpStatus(res.status, res.statusText, text, vault, urlPath);
     }
+    // A 200 that is not the file as stored (third review of 0B, finding 4):
+    // the URL, the coding and the media type are judged before the body is
+    // read, and the body must be UTF-8. Each is a typed refusal the observer
+    // counts as inaccessible — never a text it reads.
+    const refused = strictHeadersRefusal(res, requested);
+    if (refused !== null) {
+      await res.body?.cancel().catch(() => {});
+      throw strictRefusal(vault, urlPath, refused);
+    }
     let content;
     try {
-      content = await readBodyBounded(res);
+      content = await readBodyBounded(res, { fatal: true });
     } catch (err) {
+      if (err?.name === 'NotUtf8') throw strictRefusal(vault, urlPath, 'not-utf8');
       throw categorizeBodyError(err, vault, urlPath, budget, res.status);
     }
     return { content, status: res.status, redirected: res.redirected === true, contentRange, finalUrlMatches };
   } finally {
     clearTimeout(timeout);
+    unlink();
   }
 }
 

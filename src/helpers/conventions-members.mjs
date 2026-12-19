@@ -186,21 +186,27 @@ function scriptOf(ch) {
  *   - every combining MARK left after NFC is of a script the letters use —
  *     which refuses `Script=Inherited` overlays (U+0338 struck through a
  *     letter 29 times) and a Devanagari vowel sign on a Latin letter;
- *   - at most two marks in a row.
+ *   - at most two marks in a row;
+ *   - a mark follows a LETTER or another mark — never a hyphen, an
+ *     apostrophe, a digit or a space (third review: a Hebrew letter, a hyphen
+ *     and two Hebrew marks on the hyphen was accepted).
  */
 function scriptsHold(name) {
   const letterScripts = new Set();
   const marks = [];
   let run = 0;
+  let afterLetter = false;
   for (const ch of name) {
     if (MARK.test(ch)) {
+      if (!afterLetter) return false;
       run += 1;
       if (run > MEMBER_NAME_MAX_MARK_RUN) return false;
       marks.push(ch);
       continue;
     }
     run = 0;
-    if (!LETTER.test(ch)) continue;
+    afterLetter = LETTER.test(ch);
+    if (!afterLetter) continue;
     const script = scriptOf(ch);
     if (script === null) return false;
     letterScripts.add(script);
@@ -296,6 +302,8 @@ const LOOKALIKES = new Map([
   [0x03C1, 'p'], [0x03C4, 't'], [0x03C5, 'y'], [0x03C7, 'x'],
 ].map(([point, latin]) => [String.fromCodePoint(point), latin]));
 
+/** Both sharp s: U+00DF and the capital U+1E9E. */
+const SHARP_S = new RegExp(`[${String.fromCodePoint(0x00DF)}${String.fromCodePoint(0x1E9E)}]`, 'gu');
 const FINAL_SIGMA = String.fromCodePoint(0x03C2);
 const SIGMA = String.fromCodePoint(0x03C3);
 
@@ -321,7 +329,12 @@ const SIGMA = String.fromCodePoint(0x03C3);
  */
 export function foldMemberName(value) {
   let key = '';
-  for (const ch of String(value).normalize('NFKC').toUpperCase().toLowerCase()) {
+  // The sharp s, small (U+00DF) and CAPITAL (U+1E9E), is `ss` BEFORE the case
+  // round trip: the small one upper-cases to `SS`, the capital one is already
+  // upper case and lower-cases back to the small one — so `Straße` and
+  // `STRAẞE` kept two keys, `strasse` and `straße` (third review).
+  const sharpless = String(value).normalize('NFKC').replace(SHARP_S, 'ss');
+  for (const ch of sharpless.toUpperCase().toLowerCase()) {
     const plain = ch === FINAL_SIGMA ? SIGMA : ch;
     key += LOOKALIKES.get(plain) ?? plain;
   }
