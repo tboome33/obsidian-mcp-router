@@ -17,6 +17,7 @@ import {
 import { contentSha256 } from './helpers/content-hash.mjs';
 import { applyHeadingPatch, HeadingPatchError } from './helpers/heading-patch.mjs';
 import { safeForMessage } from './helpers/sanitize.mjs';
+import { LISTING_MAX_ENTRIES } from './helpers/listing-entry.mjs';
 
 const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
 const secureAgent = new Agent();
@@ -536,7 +537,7 @@ const MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
  * Read a response body under the request's abort signal AND under a byte
  * ceiling. `res.text()` would do the first; nothing did the second.
  */
-async function readBodyBounded(res, { fatal = false } = {}) {
+async function readBodyBounded(res, { fatal = false, maxBytes = MAX_RESPONSE_BYTES } = {}) {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks = [];
@@ -545,9 +546,9 @@ async function readBodyBounded(res, { fatal = false } = {}) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_RESPONSE_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel().catch(() => {});
-      const err = new Error(`response body exceeds ${MAX_RESPONSE_BYTES} bytes`);
+      const err = new Error(`response body exceeds ${maxBytes} bytes`);
       err.name = 'ResponseTooLarge';
       throw err;
     }
@@ -577,11 +578,25 @@ async function readBodyBounded(res, { fatal = false } = {}) {
 export const STRICT_READ_REFUSALS = Object.freeze([
   'final-url', 'content-encoding', 'content-type', 'not-utf8',
   // The strict LISTING's own (`listFilesInStrict`):
-  'redirect', 'status', 'content-range', 'not-json',
+  'redirect', 'status', 'content-range',
+  // Second release review: a body past the strict bound, and a listing that
+  // is not exactly `{"files":[<strings>]}` or holds too many names.
+  'too-large', 'not-listing', 'too-many-entries',
 ]);
 
-/** The codings the transport (undici's fetch) decodes itself; `identity` is none at all. */
-const DECODED_ENCODINGS = new Set(['identity', 'gzip', 'x-gzip', 'br', 'deflate']);
+/**
+ * The strict requests ask for the body UNCODED (`Accept-Encoding: identity`)
+ * and refuse any other coding (second release review: a gzip body missing its
+ * trailer was decoded to a short, well-formed listing). The Local REST API
+ * compresses only when asked: what it serves without a coding is the stored
+ * text, nothing for the transport to reassemble.
+ */
+const STRICT_REQUEST_HEADERS = Object.freeze({ 'accept-encoding': 'identity' });
+
+/** The largest strict LISTING body: directory evidence, not a store (2,000 names of 255 characters fit, unescaped). */
+export const STRICT_LISTING_MAX_BYTES = 1024 * 1024;
+/** The largest strict READ body: several times a document the classifier still reads (`MAX_DOCUMENT_CHARS`, at 3 UTF-8 bytes per code unit). */
+export const STRICT_READ_MAX_BYTES = 4 * 1024 * 1024;
 
 function strictRefusal(vault, urlPath, reason) {
   const err = new RestApiError(`[${vault.name}] the answer to ${urlPath} is not a file the router can take as read (${reason})`, {
@@ -603,10 +618,11 @@ export function strictHeadersRefusal(res, requested) {
   // The answer of the URL asked, said by the transport — an empty or missing
   // final URL says nothing, so it is not a match.
   if (typeof res.url !== 'string' || res.url === '' || res.url !== requested) return 'final-url';
+  // Uncoded, or said to be uncoded — nothing else (`STRICT_REQUEST_HEADERS`).
   const coding = res.headers.get('content-encoding');
   if (coding !== null) {
     const tokens = coding.split(',').map((t) => t.trim().toLowerCase()).filter((t) => t !== '');
-    if (!tokens.every((t) => DECODED_ENCODINGS.has(t))) return 'content-encoding';
+    if (!tokens.every((t) => t === 'identity')) return 'content-encoding';
   }
   // A login page, a proxy's error page: HTML is never a vault's markdown file.
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
@@ -962,7 +978,7 @@ export async function getFileContentStrict(vault, filePath, { deadlineAt, signal
       res = await fetch(requested, {
         method: 'GET',
         dispatcher: agentFor(vault),
-        headers: { ...authHeaders(vault) },
+        headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',
       });
@@ -991,9 +1007,10 @@ export async function getFileContentStrict(vault, filePath, { deadlineAt, signal
     }
     let content;
     try {
-      content = await readBodyBounded(res, { fatal: true });
+      content = await readBodyBounded(res, { fatal: true, maxBytes: STRICT_READ_MAX_BYTES });
     } catch (err) {
       if (err?.name === 'NotUtf8') throw strictRefusal(vault, urlPath, 'not-utf8');
+      if (err?.name === 'ResponseTooLarge') throw strictRefusal(vault, urlPath, 'too-large');
       throw categorizeBodyError(err, vault, urlPath, budget, res.status);
     }
     return { content, status: res.status, redirected: res.redirected === true, contentRange, finalUrlMatches };
@@ -1037,7 +1054,7 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
       res = await fetch(requested, {
         method: 'GET',
         dispatcher: agentFor(vault),
-        headers: { ...authHeaders(vault) },
+        headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',
       });
@@ -1061,20 +1078,111 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     if (!/^application\/(?:[a-z0-9.+-]+\+)?json$/.test(type)) throw await refuse('content-type');
     let text;
     try {
-      text = await readBodyBounded(res, { fatal: true });
+      text = await readBodyBounded(res, { fatal: true, maxBytes: STRICT_LISTING_MAX_BYTES });
     } catch (err) {
       if (err?.name === 'NotUtf8') throw strictRefusal(vault, urlPath, 'not-utf8');
+      if (err?.name === 'ResponseTooLarge') throw strictRefusal(vault, urlPath, 'too-large');
       throw categorizeBodyError(err, vault, urlPath, budget, res.status);
     }
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw strictRefusal(vault, urlPath, 'not-json');
-    }
+    // Not `JSON.parse`: it keeps the LAST of two `files` keys, accepts any
+    // other key and any element type (second release review: a duplicate key
+    // turned a populated listing into an empty one).
+    const files = parseFilesListing(text);
+    if (files === null) throw strictRefusal(vault, urlPath, 'not-listing');
+    if (files.length > LISTING_MAX_ENTRIES) throw strictRefusal(vault, urlPath, 'too-many-entries');
+    return { files };
   } finally {
     clearTimeout(timeout);
     unlink();
   }
+}
+
+/**
+ * The strict reader of a listing body: EXACTLY `{"files":[<strings>]}`, with
+ * optional JSON whitespace between tokens — one key, spelled `files` without
+ * escapes, an array of JSON strings, nothing after the closing brace. One
+ * pass over the text, no backtracking. Null for anything else: a second key
+ * (a duplicate `files` included), a non-array, a non-string element, a
+ * control character in a string, a bad escape, trailing bytes.
+ *
+ * @param {string} text
+ * @returns {string[]|null}
+ */
+export function parseFilesListing(text) {
+  if (typeof text !== 'string') return null;
+  const n = text.length;
+  let i = 0;
+  const ws = () => {
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) break;
+      i += 1;
+    }
+  };
+  const literal = (s) => {
+    if (text.startsWith(s, i)) { i += s.length; return true; }
+    return false;
+  };
+  const SIMPLE = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+  const string = () => {
+    if (text.charCodeAt(i) !== 0x22) return null;
+    i += 1;
+    let out = '';
+    let from = i;
+    while (i < n) {
+      const c = text.charCodeAt(i);
+      if (c === 0x22) {
+        out += text.slice(from, i);
+        i += 1;
+        return out;
+      }
+      if (c < 0x20) return null;
+      if (c === 0x5c) {
+        out += text.slice(from, i);
+        const e = text[i + 1];
+        if (e === 'u') {
+          const hex = text.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 6;
+        } else if (e !== undefined && Object.hasOwn(SIMPLE, e)) {
+          out += SIMPLE[e];
+          i += 2;
+        } else {
+          return null;
+        }
+        from = i;
+        continue;
+      }
+      i += 1;
+    }
+    return null;
+  };
+  ws();
+  if (!literal('{')) return null;
+  ws();
+  if (!literal('"files"')) return null;
+  ws();
+  if (!literal(':')) return null;
+  ws();
+  if (!literal('[')) return null;
+  ws();
+  const files = [];
+  if (!literal(']')) {
+    for (;;) {
+      const s = string();
+      if (s === null) return null;
+      files.push(s);
+      ws();
+      if (literal(']')) break;
+      if (!literal(',')) return null;
+      ws();
+    }
+  }
+  ws();
+  if (!literal('}')) return null;
+  ws();
+  return i === n ? files : null;
 }
 
 /**

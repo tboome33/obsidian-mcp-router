@@ -84,12 +84,13 @@ describe('the conventions fleet audit', () => {
     assert.equal(by.born.verdict, 'attention');
     assert.equal(by.born.candidates[0].templateCopy, true);
     // The fixture's three backups carry names of the template's history, not
-    // the router's own naming: judged (all three inherited), COUNTED, never
-    // named — a backup name is vault text (third review of phase 1).
+    // the router's own naming: COUNTED, never named — a backup name is vault
+    // text (third review of phase 1) — and, since the second release review,
+    // never READ either: only the router's own backups are (MAX_BACKUP_READS),
+    // so these are not judged inherited.
     assert.deepEqual(by.born.backups, []);
     assert.equal(by.born.otherBackups, 3);
-    assert.match(by.born.findings.find((f) => f.kind === 'inherited-backups').message, /^3\/3 backups/);
-    assert.deepEqual(by.born.findings.map((f) => f.kind).sort(), ['inherited-backups', 'missing-recommended'], 'the template-born vault: inherited backups and never-installed conventions, nothing else');
+    assert.deepEqual(by.born.findings.map((f) => f.kind).sort(), ['missing-recommended'], 'the template-born vault: never-installed conventions, nothing else');
 
     assert.equal(by.dual.verdict, 'broken');
     assert.equal(by.dual.ambiguous, true);

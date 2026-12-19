@@ -388,16 +388,16 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
     'a setext underline': ['setext', 2, `Title\n---\n\n${rules}`],
     'a declaration glued to prose': ['declaration-not-standalone', 3, `## ${headingOf('languages')}\nnote\n**Languages of this vault: en**\n\n${members}`],
     // --- release review: bounds on what is read -------------------------------
-    'a document past the size bound': ['document-too-large', 1, `${rules}${'x'.repeat(MAX_DOCUMENT_CHARS)}\n`],
     // `rules` holds two heading lines (1 and 3), so the first line past the
-    // bound is heading number MAX_HEADINGS + 1, on line MAX_HEADINGS + 3.
-    'more heading lines than the bound': ['too-many-headings', MAX_HEADINGS + 3, `${rules}${'### x\n'.repeat(MAX_HEADINGS)}`],
+    // bound is heading number MAX_HEADINGS + 1, on line MAX_HEADINGS + 3. The
+    // size bound has its own test: such a document is not searched at all.
+    'more heading lines than the bound': ['too-many-headings', MAX_HEADINGS + 3, `${rules}${'### x\n'.repeat(MAX_HEADINGS)}`, { limit: MAX_HEADINGS, measured: MAX_HEADINGS + 2 }],
   };
   const canonical = renderConventionsHeader() + section('source-type');
-  const reached = new Set();
-  for (const [name, [feature, line, text]] of Object.entries(refused)) {
+  const reached = new Set(['document-too-large']);
+  for (const [name, [feature, line, text, extra]] of Object.entries(refused)) {
     const c = classify(text, { snippets: LIBRARY });
-    assert.deepEqual(c.profile, { inProfile: false, feature, line }, name);
+    assert.deepEqual(c.profile, { inProfile: false, feature, line, ...(extra ?? {}) }, name);
     reached.add(feature);
     assert.equal(c.kind, 'foreign', name);
     assert.deepEqual(c.enabledIds, [], name);
@@ -463,6 +463,39 @@ test('profile — OUT: each feature refuses the WHOLE document: nothing enabled,
   // One Members heading is enough to block; so is one convention heading.
   assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: canonical, [ROOT]: `%%\n## Members\n` })).blockers, ['uncertain-occurrence', 'members-uncertain']);
   assert.deepEqual(plan(describe({ [CANONICAL_CONVENTIONS_PATH]: canonical, [ROOT]: `%%\n${lang}` })).blockers, ['uncertain-occurrence']);
+});
+
+test('second release review: a document past the size bound is refused BEFORE it is split — numbers in the profile, and it blocks, alone or beside a canonical file', () => {
+  const lang = `## ${headingOf('languages')}\n**Languages of this vault: en**\n`;
+  const rules = `${lang}## Members\n- Jane\n`;
+  const text = `${rules}${'x'.repeat(MAX_DOCUMENT_CHARS)}\n`;
+  const counters = {};
+  const c = classify(text, { snippets: LIBRARY, counters });
+  assert.equal(counters.linesSplit, undefined, 'no line of it was split');
+  assert.deepEqual(c.profile, { inProfile: false, feature: 'document-too-large', line: 1, limit: MAX_DOCUMENT_CHARS, measured: text.length });
+  assert.deepEqual([c.kind, c.enabledIds, c.languages, c.occurrences, c.unknownSections], ['foreign', [], [], [], []]);
+  assert.deepEqual(c.typedConfig.members, { present: false, count: null, sections: [], problem: 'uncertain', doubts: [{ line: 1, code: 'out-of-profile' }] });
+  // It blocks: unread is never "holds nothing".
+  const canonical = renderConventionsHeader() + section('source-type');
+  const beside = plan(describe({ [CANONICAL_CONVENTIONS_PATH]: canonical, [ROOT]: text }));
+  assert.deepEqual([beside.blockers, beside.feasible, beside.enabledIds], [['uncertain-occurrence', 'members-uncertain'], false, ['source-type']]);
+  assert.ok(beside.report.some((r) => r.includes(`${text.length} characters, limit ${MAX_DOCUMENT_CHARS}`)), 'the report states the numbers');
+  assert.equal(beside.report.some((r) => r.includes('xxxx')), false);
+  const alone = plan(describe({ [ROOT]: text }));
+  assert.deepEqual([alone.enabledIds, alone.feasible], [[], false]);
+  // Positive control: one character under the bound is read (and refused
+  // for nothing — the rules are found).
+  const under = `${rules}${'x'.repeat(MAX_DOCUMENT_CHARS - rules.length - 1)}\n`;
+  assert.equal(under.length, MAX_DOCUMENT_CHARS);
+  const underCounters = {};
+  const u = classify(under, { counters: underCounters });
+  assert.deepEqual([u.profile.inProfile, u.kind], [true, 'legacy-candidate']);
+  // Four rule lines, the long line, and the empty line after the last LF.
+  assert.equal(underCounters.linesSplit, 6, 'positive control: the counter sees a split');
+  // And a document of many lines past the bound: still no split.
+  const lines = {};
+  classify('y\n'.repeat(MAX_DOCUMENT_CHARS), { counters: lines });
+  assert.equal(lines.linesSplit, undefined);
 });
 
 test('profile — IN: a column-0 fence and a closed frontmatter hide for certain, and what they hide has no effect', () => {
@@ -537,6 +570,78 @@ test('profile — IN: a column-0 fence and a closed frontmatter hide for certain
   assert.equal(classify(`${managed}  ## Members\n\n- Ada\n`).typedConfig.members.present, false);
   // (A BOM handed to the classifier, and a lone CR at the end of the text, are
   // out of profile since round 4: R4-1 and R4-7.)
+});
+
+test('profile — the blockquote fence (real-vault probe): a callout holding a fenced example is read; every other quoted fence stays out', () => {
+  const F = '```';
+  const lang = `## ${headingOf('languages')}\n**Languages of this vault: en**\n`;
+  const out = (line) => ({ inProfile: false, feature: 'fence-indented', line });
+  const IN = { inProfile: true, feature: null, line: null };
+  // The exact shape found in two real vaults, then a catalogue heading.
+  const callout = `> [!important] Frontmatter\n> Every page starts with:\n>\n> ${F}yaml\n> key: "value"\n> ${F}\n>\n> Then the body.\n\n`;
+  const c = classify(`${callout}${section('source-type')}`, { snippets: LIBRARY });
+  assert.deepEqual(c.profile, IN);
+  assert.deepEqual([c.kind, c.enabledIds], ['legacy-candidate', ['source-type']]);
+  assert.deepEqual(scanStructuralVisibility(callout).map((l) => l.status).slice(0, 8),
+    ['visible', 'visible', 'visible', 'hidden', 'hidden', 'hidden', 'visible', 'visible'], 'opener to closer hidden, nothing else');
+  // `>` without a space, and tildes: the same form.
+  assert.deepEqual(classify(`>~~~~\n>x\n>~~~~~\n\n${section('source-type')}`).profile, IN);
+
+  // OUT: no closer before a line that does not start with `>` (here a heading).
+  assert.deepEqual(classify(`> ${F}\n> a\n${section('source-type')}> ${F}\n`).profile, out(1));
+  // OUT: the blockquote ends (a non-`>` line), then a `>` closer.
+  assert.deepEqual(classify(`> ${F}\nplain\n> ${F}\n\n${section('source-type')}`).profile, out(1));
+  // OUT: nested, a list marker after `>`, two spaces after `>`.
+  assert.deepEqual(classify(`> > ${F}\n> > x\n> > ${F}\n\n${section('source-type')}`).profile, out(1));
+  assert.deepEqual(classify(`> - ${F}\n>   x\n>   ${F}\n\n${section('source-type')}`).profile, out(1));
+  assert.deepEqual(classify(`>  ${F}\n>  x\n>  ${F}\n\n${section('source-type')}`).profile, out(1));
+  // OUT: a closer of the other marker is no closer.
+  assert.deepEqual(classify(`> ${F}\n> x\n> ~~~\n\n${section('source-type')}`).profile, out(1));
+  // OUT: a same-marker run behind another `>` prefix (a closer in one reading).
+  assert.deepEqual(classify(`> ${F}\n> x\n>  ${F}\n> ${F}\n\n${section('source-type')}`).profile, out(3));
+  // OUT: a backtick in a backtick opener's info string.
+  assert.deepEqual(classify(`> ${F}a\`b\n> ${F}\n\n${section('source-type')}`).profile, out(1));
+
+  // A heading-looking line inside the quote — in the fence or beside it —
+  // enables nothing.
+  for (const quoted of [`> ${F}\n> ${lang.split('\n')[0]}\n> ${F}\n`, `> ${lang.split('\n')[0]}\n> some words\n`]) {
+    const q = classify(`${quoted}\n${section('source-type')}`, { snippets: LIBRARY });
+    assert.deepEqual([q.profile.inProfile, q.enabledIds, q.languages], [true, ['source-type'], []], quoted);
+  }
+});
+
+test('profile — the tab-aligned fence (real-vault probe): the shipped list-item example with its indent turned into one tab is read; every other tab form stays out', () => {
+  const F = '```';
+  const lang = `## ${headingOf('languages')}\n**Languages of this vault: en**\n`;
+  const out = (line) => ({ inProfile: false, feature: 'fence-indented', line });
+  const IN = { inProfile: true, feature: null, line: null };
+  // The shipped snippet, as an editor rewrote it: every 3-space indent of its
+  // fenced example becomes one tab.
+  const shipped = LIBRARY['default-vault-health-check'];
+  const tabbed = shipped.split('\n').map((l) => l.replace(/^ {3}/, '\t')).join('\n');
+  assert.notEqual(tabbed, shipped, 'fixture: the snippet still holds 3-space lines');
+  assert.ok(tabbed.split('\n').some((l) => /^\t(?:`{3,}|~{3,})/.test(l)), 'fixture: a tab-aligned opener');
+  const c = classify(`${tabbed}\n${section('source-type')}`, { snippets: LIBRARY });
+  assert.deepEqual(c.profile, IN);
+  assert.deepEqual(c.enabledIds, ['default-vault-health-check', 'source-type'], 'both sections read, the one after the block included');
+  // The same shape, plainly: an item, the block, tab text and column-0 text after it.
+  const shape = `1. Run the check:\n\t${F}bash\n\tnode check.mjs\n\n\tmore\n\t${F}\n\tafterwards\nback at column 0\n\n`;
+  assert.deepEqual(classify(`${shape}${section('source-type')}`).profile, IN);
+  assert.deepEqual(scanStructuralVisibility(shape).map((l) => l.status).slice(0, 8),
+    ['visible', 'hidden', 'hidden', 'hidden', 'hidden', 'hidden', 'visible', 'visible'], 'opener to closer hidden, nothing else');
+
+  // OUT, at the opener: a column-0 non-blank line before the closer.
+  assert.deepEqual(classify(`1. a\n\t${F}\n\tx\n${section('source-type')}\t${F}\n`).profile, out(2));
+  // OUT: mixed space and tab, two tabs, a closer of the other marker.
+  assert.deepEqual(classify(`1. a\n \t${F}\n \tx\n \t${F}\n\n${section('source-type')}`).profile, out(2));
+  assert.deepEqual(classify(`1. a\n\t\t${F}\n\t\tx\n\t\t${F}\n\n${section('source-type')}`).profile, out(2));
+  assert.equal(classify(`1. a\n\t${F}\n\tx\n\t~~~\n\n${section('source-type')}`).profile.inProfile, false, 'the other marker closes nothing');
+  // OUT: a same-marker run behind another indent inside the region.
+  assert.equal(classify(`1. a\n\t${F}\n\tx\n\t  ${F}\n\t${F}\n\n${section('source-type')}`).profile.inProfile, false);
+
+  // A tab-indented heading-looking line inside the region enables nothing.
+  const inside = classify(`1. a\n\t${F}\n\t${lang.split('\n')[0]}\n\t**Languages of this vault: en**\n\t${F}\n\n${section('source-type')}`, { snippets: LIBRARY });
+  assert.deepEqual([inside.profile.inProfile, inside.enabledIds, inside.languages], [true, ['source-type'], []]);
 });
 
 test('profile — the aligned indented fence: read only when it is hidden under every reading', () => {
@@ -616,12 +721,17 @@ test('profile — the aligned indented fence: read only when it is hidden under 
   assert.deepEqual(profile(`  ~~~\n  ${F}\n  x\n  ${F}\n  ~~~\n${lang}`), IN);
   assert.deepEqual(profile(`  ${F}\n  x\n  ${F} not bare\n  ${F}\n${lang}`), IN);
 
-  // THE OPENER IS ONE TO THREE SPACES. A tab, four spaces, a container marker: refused.
-  assert.deepEqual(profile(`\t${F}\n\tx\n\t${F}\n${lang}`), out(1));
+  // THE OPENER IS ONE TO THREE SPACES — or exactly one tab (real-vault probe:
+  // its own test). A space and a tab, four spaces, a container marker: refused.
+  assert.deepEqual(profile(`\t${F}\n\tx\n\t${F}\n${lang}`), IN);
   assert.deepEqual(profile(` \t${F}\n \tx\n \t${F}\n${lang}`), out(1));
   assert.deepEqual(profile(`    ${F}\n    x\n    ${F}\n${lang}`), out(1));
   assert.deepEqual(profile(`- ${F}\n  x\n  ${F}\n${lang}`), out(1));
-  assert.deepEqual(profile(`> ${F}\n> x\n> ${F}\n${lang}`), out(1));
+  // (The blockquote fence, closed inside its quote, is read since the
+  // real-vault probe: its own test. Opened in a quote and closed outside it,
+  // it is not.)
+  assert.deepEqual(profile(`> ${F}\n> x\n> ${F}\n${lang}`), IN);
+  assert.deepEqual(profile(`> ${F}\nx\n> ${F}\n${lang}`), out(1));
 
   // THE SECOND REVIEW'S OVER-BLOCKING INPUT. With its body indented like the
   // fence, the document is read, and the real section after it counts.

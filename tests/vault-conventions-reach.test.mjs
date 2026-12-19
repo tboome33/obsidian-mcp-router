@@ -32,9 +32,11 @@ import { auditVaultConventions, backupKey, sha256Text, RECOMMENDED_CONVENTION_ID
 import { loadConventionCatalogue } from '../src/helpers/convention-catalogue.mjs';
 import { checkWrittenPage } from '../src/helpers/write-time-page-checks.mjs';
 import {
-  createConventionsBriefing as createConventionsBriefingOf, readVaultConventionsOverRest, buildConventionsBrief, auditVaultConventionsTool,
-  isNotFound, CONVENTIONS_READ_FAILED, changesConventions,
+  createConventionsBriefing as createConventionsBriefingOf, readVaultConventionsOverRest as readVaultConventionsOverRestOf,
+  buildConventionsBrief, auditVaultConventionsTool as auditVaultConventionsToolOf,
+  isNotFound, CONVENTIONS_READ_FAILED, changesConventions, AUDIT_UNREADABLE_CODES,
 } from '../src/tools/vault-conventions.mjs';
+import { MAX_BACKUP_READS } from '../src/helpers/conventions-audit.mjs';
 import { getVaultRulesTool as getVaultRulesToolOf } from '../src/tools/vault-rules.mjs';
 import { loadConventionSnippets } from '../src/tools/install-conventions.mjs';
 import { OBSERVATION, renderConventionsHeader, SOURCE_PRECEDENCE } from '../src/helpers/conventions-discovery.mjs';
@@ -60,6 +62,8 @@ const authoritative = (content) => ({ content, status: 200, redirected: false, c
  */
 function withStrict(deps = {}) {
   if (typeof deps.getFileContentStrict === 'function') return deps;
+  // No fake read at all: the real client (the loopback tests).
+  if (Object.keys(deps).length === 0) return deps;
   return {
     ...deps,
     getFileContentStrict: async (v, p) => {
@@ -71,6 +75,9 @@ function withStrict(deps = {}) {
 }
 const createConventionsBriefing = (deps) => createConventionsBriefingOf(withStrict(deps));
 const getVaultRulesTool = (registry, args, deps) => getVaultRulesToolOf(registry, args, withStrict(deps));
+// The audit reads strictly too, since the second release review.
+const auditVaultConventionsTool = (registry, args, ctx, deps) => auditVaultConventionsToolOf(registry, args, ctx, withStrict(deps));
+const readVaultConventionsOverRest = (vault, deps, options) => readVaultConventionsOverRestOf(vault, withStrict(deps), options);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, '..');
@@ -431,12 +438,17 @@ describe('the first write into a vault carries its conventions', () => {
     const { deps } = fakeVault({
       'Documentation/CLAUDE.md': read('CLAUDE.md'),
       [`Documentation/${BAKS[0]}`]: read(BAKS[0]),
+      'Documentation/CLAUDE.md.bak-conventions-2026-01-01-120000-0123abcd': read(BAKS[0]),
       'Documentation/SETUP.md': 'x',
       'wiki/a.md': 'x',
     });
-    const r = await readVaultConventionsOverRest({ name: 'v' }, deps);
+    const r = await readVaultConventionsOverRest({ name: 'v' }, deps, { ids: new Set(catalogue.map((c) => c.id)) });
     assert.deepEqual(r.candidates.map((c) => c.path), ['Documentation/CLAUDE.md']);
-    assert.deepEqual(r.backups.map((b) => b.path), [`Documentation/${BAKS[0]}`]);
+    // Only the router's own backup is READ; the template-history name
+    // (`decision-conventions` is no library id) is counted unread.
+    assert.deepEqual(r.backups.map((b) => b.path), ['Documentation/CLAUDE.md.bak-conventions-2026-01-01-120000-0123abcd']);
+    assert.equal(r.unreadBackups, 1);
+    assert.deepEqual(r.unreadableLocations, []);
   });
 
   test('once per vault per session, with the call that serves the rules and the decision contract', async () => {
@@ -605,7 +617,7 @@ describe('the first write into a vault carries its conventions', () => {
     assert.deepEqual(out.vaultConventions.installed, ['source-type', 'wiki-query-first'], 'the union');
     assert.match(out.vaultConventions.read, /has 2 conventions files; the union of their conventions is in force/);
     assert.match(out.vaultConventions.read, /get_vault_rules\(\{ vault: "v" \}\)/);
-    assert.match(out.vaultConventions.read, /audit_vault_conventions proposes the repair/);
+    assert.match(out.vaultConventions.read, /audit_vault_conventions proposes a rename only when one of them is an unchanged copy of the template/);
     assertNoRawConventionsPointer(out.vaultConventions);
   });
 
@@ -1283,7 +1295,13 @@ describe('release review — the real REST client on loopback', () => {
       try {
         const a = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
         assert.equal(a.complete, false);
-        assert.deepEqual(a.unreadableLocations, [{ path: '/', code: 'listing-not-authoritative' }]);
+        // The root's listing is not evidence, so neither is a folder's 404
+        // below it (second release review: the observer's rule, in its twin).
+        assert.deepEqual(a.unreadableLocations, [
+          { path: '/', code: 'listing-not-authoritative' },
+          { path: 'wiki-meta/', code: 'listing-unconfirmed' },
+          { path: 'Documentation/', code: 'listing-unconfirmed' },
+        ]);
         // Positive control: the same vault, the whole listing — complete, and the file seen.
         partial = false;
         const whole = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
@@ -1295,6 +1313,92 @@ describe('release review — the real REST client on loopback', () => {
       }
     });
   }
+
+  // --- second release review -----------------------------------------------
+
+  const STAMP = '2026-01-01-120000';
+  const toolBackup = (i) => `CLAUDE.md.bak-conventions-${STAMP}-${i.toString(16).padStart(8, '0')}`;
+
+  test('B: fifty identical router backups cost at most ONE request; arbitrary suffixes cost none and are counted', async () => {
+    const same = toolBackup(1);
+    const arbitrary = Array.from({ length: 20 }, (_, i) => `CLAUDE.md.bak-whatever-${i}`);
+    const rejected = [`CLAUDE.md.bak-x${String.fromCharCode(0x2028)}y`, `CLAUDE.md.bak-${'z'.repeat(300)}`, 'CLAUDE.md.bak-a.'];
+    let files = [...Array(50).fill(same), 'CLAUDE.md'];
+    const s = await serve((req, res, url) => {
+      if (url === '/vault/') return json(res, 200, { files });
+      if (url === '/vault/CLAUDE.md') return md(res, legacyRules('source-type'));
+      if (url.startsWith('/vault/CLAUDE.md.bak')) return md(res, legacyRules('source-type'));
+      return notFound(res);
+    });
+    try {
+      const backupGets = () => s.seen.filter((r) => r.url.startsWith('/vault/CLAUDE.md.bak')).length;
+      const a = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+      assert.equal(backupGets(), 1, 'fifty identical names, one GET');
+      assert.deepEqual(a.backups.map((b) => b.path), [same]);
+      // Duplicates make the listing no evidence of absence.
+      assert.ok(a.unreadableLocations.some((u) => u.path === '/' && u.reason === 'duplicate-entry'));
+
+      s.seen.length = 0;
+      files = ['CLAUDE.md', ...arbitrary, ...rejected];
+      const b = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+      assert.equal(backupGets(), 0, 'no request for a name that is not the router\'s own');
+      assert.equal(b.otherBackups, arbitrary.length + rejected.length, 'every one counted, the rejected ones included');
+      assert.deepEqual(b.backups, []);
+
+      s.seen.length = 0;
+      files = ['CLAUDE.md', ...Array.from({ length: MAX_BACKUP_READS + 5 }, (_, i) => toolBackup(i))];
+      const c = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+      assert.equal(backupGets(), MAX_BACKUP_READS, `at most ${MAX_BACKUP_READS} backups read`);
+      assert.equal(c.backups.length, MAX_BACKUP_READS);
+      assert.equal(c.otherBackups, 5, 'the rest counted unread');
+      assert.equal(c.complete, true, 'positive control: a clean listing is complete');
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('C: the audit takes the observer\'s evidence — a 206 candidate, a non-array files, nested objects, a duplicate key are no evidence; the reference vault too', async () => {
+    let mode = 'partial-candidate';
+    const s = await serve((req, res, url) => {
+      if (url === '/vault/') {
+        if (mode === 'object-files') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"files":{"CLAUDE.md":1}}'); }
+        if (mode === 'nested') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"files":[{"name":"CLAUDE.md"}]}'); }
+        if (mode === 'dup-key') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"files":["CLAUDE.md"],"files":[]}'); }
+        return json(res, 200, { files: ['CLAUDE.md'] });
+      }
+      if (url === '/vault/CLAUDE.md') {
+        if (mode === 'partial-candidate') { res.writeHead(206, { 'content-type': 'text/markdown', 'content-range': 'bytes 0-20/900' }); return res.end(legacyRules('source-type')); }
+        return md(res, legacyRules('source-type'));
+      }
+      return notFound(res);
+    });
+    try {
+      const a = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+      assert.equal(a.complete, false);
+      assert.deepEqual(a.unreadableLocations, [{ path: 'CLAUDE.md', code: 'read-not-authoritative' }]);
+      assert.deepEqual(a.candidates ?? [], [], 'the 206 is not analysed');
+      // The reference vault read the same way: partial, so unknown.
+      const r = await auditVaultConventionsTool(s.registry, { vault: 'v' }, { referenceVaultName: () => 'ref' }, {});
+      assert.deepEqual(r.reference, { name: 'ref', status: 'unreadable', reason: 'incomplete' });
+      for (const m of ['object-files', 'nested', 'dup-key']) {
+        mode = m;
+        const x = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+        assert.equal(x.complete, false, m);
+        assert.deepEqual(x.unreadableLocations[0], { path: '/', code: 'listing-not-authoritative' }, m);
+      }
+      // Positive control: the whole file, a plain listing.
+      mode = 'plain';
+      const ok = await auditVaultConventionsTool(s.registry, { vault: 'v' }, {}, {});
+      assert.equal(ok.complete, true);
+      assert.deepEqual(ok.unreadableLocations, []);
+      assert.ok(JSON.stringify(ok).includes('"CLAUDE.md"'));
+      assert.deepEqual([...AUDIT_UNREADABLE_CODES].sort(), [
+        'case-collision', 'listing-contradicts', 'listing-not-authoritative', 'listing-rejected', 'listing-unconfirmed', 'read-not-authoritative',
+      ]);
+    } finally {
+      await s.close();
+    }
+  });
 
   test('finding 1: a listing entry that is not an immediate child is never fetched, and no listing string reaches the audit result', async () => {
     const valid = 'CLAUDE.md.bak-languages-2026-01-01-120000';

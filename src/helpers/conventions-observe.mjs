@@ -91,6 +91,7 @@ import path from 'node:path';
 
 import { OBSERVATION, SOURCE_PRECEDENCE, HOST_INSTRUCTION_PATHS, CANONICAL_CONVENTIONS_PATH } from './conventions-discovery.mjs';
 import { contentSha256 } from './content-hash.mjs';
+import { validateListing } from './listing-entry.mjs';
 
 /** Every `error.code` the REST adapter can report. */
 export const REST_ERROR_CODES = Object.freeze([
@@ -480,11 +481,20 @@ async function absencesHold(vaultRoot, realRoot, before, absent) {
     const now = await fs.stat(realRoot);
     if (!now.isDirectory()) return false;
     if (before.ino !== 0 && now.ino !== 0 && (now.ino !== before.ino || now.dev !== before.dev)) return false;
-    const listings = new Map([[realRoot, await fs.readdir(realRoot, { withFileTypes: true })]]);
+    // THE SAME RULE AS EVERY OTHER LISTING (`validateListing`, second release
+    // review: one validator for the REST observer, the REST audit, the disk
+    // audit — and this walk). A directory holding a name the rule refuses,
+    // or more entries than it reads, confirms no absence.
+    const judged = async (dir) => {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      if (!validateListing(entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name))).ok) throw new Error('listing-rejected');
+      return entries;
+    };
+    const listings = new Map([[realRoot, await judged(realRoot)]]);
     const listingOf = async (segments) => {
       const dir = segments.length === 0 ? realRoot : path.join(realRoot, ...segments);
       // The walk saw `dir` as a directory: it must list now. No exception.
-      if (!listings.has(dir)) listings.set(dir, await fs.readdir(dir, { withFileTypes: true }));
+      if (!listings.has(dir)) listings.set(dir, await judged(dir));
       return listings.get(dir);
     };
     for (const evidence of absent) {
@@ -586,25 +596,13 @@ function restError(err) {
 const foldListed = (name) => foldName(name);
 
 /**
- * One listed entry, or null when it is not an IMMEDIATE CHILD named plainly:
- * a name with a `/` anywhere but as its one last character (a nested path, a
- * `//`), an empty name, or a `%` (an encoded name is not decoded here — a
- * literal `%` in a file name is over-refused, on purpose).
- */
-function listedEntry(raw) {
-  // `%` (an encoded name) and `\` (a Windows separator: a nested path read as one name) are refused.
-  if (typeof raw !== 'string' || raw.includes('%') || raw.includes('\\')) return null;
-  const dir = raw.endsWith('/');
-  const name = dir ? raw.slice(0, -1) : raw;
-  if (name === '' || name.includes('/')) return null;
-  return { name: foldListed(name), dir };
-}
-
-/**
  * One directory listing over REST, once: `{ ok: true, names }` for a PROPER
- * answer — an array of immediate-child names (`listedEntry`) — with `names`
- * a Map from the folded name to `{ dir }`, or `{ ok: false, notFound }`,
- * where `notFound` says the listing failed with the accepted 404 shape.
+ * answer — a listing the shared validator accepts (`validateListing` of
+ * `listing-entry.mjs`: immediate children plainly named, none twice, at most
+ * `LISTING_MAX_ENTRIES`) — with `names` a Map from the folded name to
+ * `{ dir }`, or `{ ok: false, notFound }`, where `notFound` says the listing
+ * failed with the accepted 404 shape. ONE rejected entry, a NUL in a name
+ * included (second release review), and the listing confirms nothing.
  */
 async function readListing(listFiles, dir) {
   let answer;
@@ -620,14 +618,14 @@ async function readListing(listFiles, dir) {
     return { ok: false, notFound };
   }
   try {
-    if (!Array.isArray(answer)) return { ok: false, notFound: false };
+    const judged = validateListing(answer);
+    if (!judged.ok) return { ok: false, notFound: false };
     const names = new Map();
-    for (const raw of answer) {
-      const entry = listedEntry(raw);
-      if (entry === null) return { ok: false, notFound: false };
+    for (const { name: plain, dir } of judged.entries) {
+      const name = foldListed(plain);
       // Two entries of one folded name: a directory and a file of that name,
       // or two spellings — either way not one answer about the name.
-      names.set(entry.name, names.has(entry.name) ? { dir: null } : { dir: entry.dir });
+      names.set(name, names.has(name) ? { dir: null } : { dir });
     }
     return { ok: true, names };
   } catch {
@@ -643,7 +641,7 @@ async function readListing(listFiles, dir) {
  * `{ content }` without those fields, a 206, any 3xx: not authoritative
  * (fifth review: a 206 omitted a header, a redirected 200 was another file).
  */
-function isAuthoritativeRead(answer) {
+export function isAuthoritativeRead(answer) {
   if (answer === null || typeof answer !== 'object') return false;
   for (const key of ['status', 'redirected', 'contentRange', 'finalUrlMatches']) if (!(key in answer)) return false;
   return answer.status === 200 && answer.redirected === false && answer.contentRange === null && answer.finalUrlMatches === true;

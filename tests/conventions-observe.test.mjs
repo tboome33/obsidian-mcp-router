@@ -113,6 +113,26 @@ test('rule 15a — disk: ENOENT is ABSENT, a directory at the path is INACCESSIB
   });
 });
 
+test('second release review — disk: the SAME listing rule as REST — a refused name in a walked folder confirms no absence', async () => {
+  await withTempVault(async (root) => {
+    fs.mkdirSync(path.join(root, 'wiki-meta'));
+    // Plain names: every path is absent, and the vault complete.
+    fs.writeFileSync(path.join(root, 'notes.md'), 'x');
+    const plain = describeVaultConventions({ observations: await observeFromDisk(root, { paths: SOURCE_PRECEDENCE }), catalogue });
+    assert.deepEqual([plain.complete, plain.status], [true, 'none'], 'positive control');
+    // A literal percent is a name: still complete.
+    fs.writeFileSync(path.join(root, '100% done.md'), 'x');
+    const percent = describeVaultConventions({ observations: await observeFromDisk(root, { paths: SOURCE_PRECEDENCE }), catalogue });
+    assert.equal(percent.complete, true, 'a literal % is an ordinary character');
+    // A name the validator refuses, that any file system accepts: an encoded
+    // spelling of a watched name.
+    fs.writeFileSync(path.join(root, 'CLAUDE%2Emd'), 'x');
+    const seen = await observeFromDisk(root, { paths: SOURCE_PRECEDENCE });
+    assert.equal(seen.some((o) => o.state === OBSERVATION.ABSENT), false, JSON.stringify(seen.map((o) => o.state)));
+    assert.equal(describeVaultConventions({ observations: seen, catalogue }).complete, false);
+  });
+});
+
 test('rule 15b — disk: a BOM file gives content without the BOM and a bytes digest that is not the text digest', async () => {
   await withTempVault(async (root) => {
     const text = `## ${headingOf('source-type')}\r\n\r\nCorps accentué — é.\r\n`;

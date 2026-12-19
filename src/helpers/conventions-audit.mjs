@@ -125,6 +125,14 @@ export function isRouterBackupName(pathOrName, ids) {
   return routerBackupPath(pathOrName, ids) !== null;
 }
 
+/**
+ * The most backups one audit READS per vault — only the router's own
+ * (`routerBackupPath`), deduplicated. Every other backup-looking name, and
+ * any past this bound, is counted unread (`unreadBackups`), never requested
+ * (second release review: fifty identical names cost fifty requests).
+ */
+export const MAX_BACKUP_READS = 10;
+
 /** The folders a conventions file — and so its backups — may sit in: `''` is the root. */
 const CANDIDATE_DIRS = Object.freeze([...new Set(CLAUDE_MD_CANDIDATES.map((c) => (c.includes('/') ? c.slice(0, c.lastIndexOf('/')) : '')))]);
 
@@ -186,6 +194,11 @@ function isoDay(date) {
  * @param {Array<{id: string, heading: string}>} input.catalogue the snippet library
  * @param {string[]} [input.recommended] defaults to RECOMMENDED_CONVENTION_IDS
  * @param {Date} [input.now] for the rename suffix
+ * @param {number} [input.unreadBackups] backups the caller counted WITHOUT
+ *   reading them (not named the router's way, rejected, past its read bound):
+ *   added to `otherBackups`
+ * @param {boolean} [input.incomplete] a location the caller could not see:
+ *   no finding then says that no file exists
  * @returns {object} see the module comment; `verdict` is `ok` | `attention` | `broken`
  */
 export function auditVaultConventions({
@@ -197,6 +210,8 @@ export function auditVaultConventions({
   catalogue,
   recommended = RECOMMENDED_CONVENTION_IDS,
   now,
+  unreadBackups = 0,
+  incomplete = false,
 }) {
   const refKnown = referenceFingerprints != null;
   const refSet = new Set(refKnown ? [...referenceFingerprints] : []);
@@ -281,7 +296,8 @@ export function auditVaultConventions({
           steps: [],
         },
     });
-  } else if (files.length === 0) {
+  } else if (files.length === 0 && !incomplete) {
+    // (With a location the caller could not see, "no file" is not known.)
     findings.push({
       kind: 'no-conventions-file',
       severity: 'warning',
@@ -310,7 +326,10 @@ export function auditVaultConventions({
     const reported = routerBackupPath(b.path, catalogueIds);
     return reported === null ? [] : [{ ...b, path: reported }];
   });
-  const otherBackups = allBackups.length - inherited.length;
+  // Plus the backups the caller COUNTED without reading them (a name of
+  // another shape, a rejected listing entry, one past the read bound).
+  const unread = Number.isInteger(unreadBackups) && unreadBackups > 0 ? unreadBackups : 0;
+  const otherBackups = allBackups.length - inherited.length + unread;
   const inheritedCount = allBackups.filter((b) => b.inherited === true).length;
   if (inheritedCount > 0) {
     findings.push({
@@ -318,14 +337,14 @@ export function auditVaultConventions({
       severity: 'info',
       count: inheritedCount,
       message:
-        `${inheritedCount}/${allBackups.length} backups have the same name and the same bytes as one of the reference vault's own (those named the router's way are marked \`inherited: true\` in \`backups\`; ${otherBackups} backup(s) with a name of another shape are counted in \`otherBackups\`, never named). ` +
+        `${inheritedCount}/${allBackups.length} backups have the same name and the same bytes as one of the reference vault's own (those named the router's way are marked \`inherited: true\` in \`backups\`; ${otherBackups} other backup(s) — of another name shape, or not read — are counted in \`otherBackups\`, never named). ` +
         'They were most likely copied in by a template sync; the match alone cannot tell whether a convention present in them and absent from the current file was ever lost HERE — do not conclude it from them.',
       repair: null,
     });
   }
 
   let missingRecommended = [];
-  if (files.length === 0) {
+  if (files.length === 0 && !incomplete) {
     missingRecommended = recommended.filter((id) => catalogueIds.has(id));
   } else if (effective) {
     const have = new Set(effective.conventions);

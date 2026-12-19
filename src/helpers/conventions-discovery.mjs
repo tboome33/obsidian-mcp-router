@@ -444,7 +444,7 @@ export const PROFILE_FEATURES = Object.freeze([
   'frontmatter-malformed', // the first line is `---` followed by spaces or tabs
   'fence-unclosed',        // a column-0 code fence that never closes
   'fence-malformed',       // a column-0 backtick run whose info string holds a backtick
-  'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) — or, inside a column-0 fence, an indented closer
+  'fence-indented',        // a fence marker behind indentation, `>` or a list marker that is not an aligned indented fence (`alignedFenceEnd`) nor a tab-aligned fence (`TAB_ALIGNED_FENCE`) nor a blockquote fence (`blockquoteFenceEnd`) — or, inside a column-0 fence, an indented closer
   'html',                  // a line that starts (after 0–3 spaces) with `<`; or, mid-line outside inline code, any `<` then a letter, `/`, `!` or `?` that is not exactly one of `ANGLE_PLACEHOLDERS`
   'footnote',              // `[^` anywhere: a footnote, whose definition a renderer moves or drops
   'obsidian-comment',      // `%%` anywhere on a line
@@ -478,8 +478,15 @@ const FENCE_ELSEWHERE = /^(?:[ \t]+|(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))+[ \t]*)(?:
 /** Indented by four columns or more: four spaces, or a tab within the first four. */
 const INDENTED_CODE = /^(?: {4,}| {0,3}\t)/;
 
-/** One to three SPACES — no tab — then a fence marker: the only indented opener that is read. */
+/** One to three SPACES — no tab — then a fence marker: an indented opener that is read. */
 const ALIGNED_FENCE = /^( {1,3})(`{3,}|~{3,})(.*)$/;
+/**
+ * EXACTLY ONE TAB, then a fence marker, an info string without backticks: the
+ * other indented opener that is read (real-vault probe: the shipped
+ * `default-vault-health-check` example, its three spaces turned into one tab
+ * by an editor). Judged by `alignedFenceEnd`, under its strict rule.
+ */
+const TAB_ALIGNED_FENCE = /^(\t)(`{3,}|~{3,})([^`]*)$/;
 /** A line that is nothing but a fence run, behind any whitespace. */
 const BARE_FENCE_RUN = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
 /**
@@ -520,18 +527,66 @@ const MAY_OPEN_CONTAINER = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]|
  * are one inside an item whose content starts at column 3) and not in the
  * other. Two readings: refused.
  *
+ * THE TAB-ALIGNED FENCE (`TAB_ALIGNED_FENCE`) is judged here too, under the
+ * strict form of (b) ALWAYS — whether or not a container is possible: one tab
+ * is four columns, so the opener is a fence inside a list item in one reading
+ * and an indented code block in the other. Every non-blank line up to the
+ * closer starts with a tab, so neither reading sees a heading, a languages
+ * value line or a Members item in it, and both end the region before the next
+ * column-0 line. A non-blank line without a tab before the closer: refused,
+ * at the opener.
+ *
  * @returns {{closer: number}|{refusedAt: number}} indexes into `lines`
  */
 function alignedFenceEnd(lines, open) {
-  const [, indent, run, info] = ALIGNED_FENCE.exec(lines[open].text);
+  const tab = TAB_ALIGNED_FENCE.exec(lines[open].text);
+  const [, indent, run, info] = tab ?? ALIGNED_FENCE.exec(lines[open].text);
   if (run[0] === '`' && info.includes('`')) return { refusedAt: open };
-  const containerPossible = lines.slice(0, open).some((l) => MAY_OPEN_CONTAINER.test(l.text));
+  const containerPossible = tab !== null || lines.slice(0, open).some((l) => MAY_OPEN_CONTAINER.test(l.text));
   for (let k = open + 1; k < lines.length; k += 1) {
     const { text } = lines[k];
     if (isBlank(text)) continue;
-    if (containerPossible && !text.startsWith(indent)) return { refusedAt: k };
+    if (containerPossible && !text.startsWith(indent)) return { refusedAt: tab ? open : k };
     const bare = BARE_FENCE_RUN.exec(text);
     if (bare && bare[2][0] === run[0] && bare[2].length >= run.length) return bare[1] === indent ? { closer: k } : { refusedAt: k };
+  }
+  return { refusedAt: open };
+}
+
+/** A blockquote fence opener: ONE `>` at column 0, at most one space, the marker, an info string without backticks. */
+const BLOCKQUOTE_FENCE = /^(> ?)(`{3,}|~{3,})[^`]*$/;
+/** Inside a blockquote, a line that is nothing but a fence run, behind any `>`-and-whitespace prefix. */
+const QUOTED_BARE_RUN = /^(>[ \t>]*)(`{3,}|~{3,})[ \t]*$/;
+
+/**
+ * THE ONE QUOTED FENCE THAT IS READ — the "blockquote fence" (real-vault
+ * probe: 2/12 vaults were refused for a hand-written callout holding a fenced
+ * example, `> [!important] …` / `> ```yaml` / `> key: "value"` / `> ```` ).
+ * Bounded so that it hides nothing this code reads, under every reading:
+ *
+ *   OPENER  `BLOCKQUOTE_FENCE`: a single `>` at column 0, at most one space,
+ *           the marker. No nesting, no list marker, no second space.
+ *   CLOSER  the first later line with the SAME prefix (`>` or `> `), the same
+ *           marker character, a run at least as long, nothing after it but
+ *           spaces — found BEFORE any line that does not start with `>`.
+ *   BETWEEN every line starts with `>`, so none of them can be a heading, a
+ *           languages value line or a Members item; and whatever a renderer
+ *           does, the region ends inside the blockquote. A bare run of the
+ *           same marker behind ANOTHER `>` prefix (`>  ````, `> > ````) is a
+ *           closer in one reading and not in the other: refused.
+ *
+ * Every other quoted fence stays `fence-indented` (`FENCE_ELSEWHERE`).
+ *
+ * @returns {{closer: number}|{refusedAt: number}} indexes into `lines`
+ */
+function blockquoteFenceEnd(lines, open) {
+  const [, prefix, run] = BLOCKQUOTE_FENCE.exec(lines[open].text);
+  for (let k = open + 1; k < lines.length; k += 1) {
+    const { text } = lines[k];
+    // The blockquote ends before a closer: the opener is what the owner must look at.
+    if (!text.startsWith('>')) return { refusedAt: open };
+    const bare = QUOTED_BARE_RUN.exec(text);
+    if (bare && bare[2][0] === run[0] && bare[2].length >= run.length) return bare[1] === prefix ? { closer: k } : { refusedAt: k };
   }
   return { refusedAt: open };
 }
@@ -666,7 +721,9 @@ function holdsInlineHtml(text) {
  * every document that holds a sign of anything else:
  *
  *   UNDERSTOOD  a code fence whose opening AND closing markers are at column
- *               0, and the aligned indented fence (`alignedFenceEnd`). Their
+ *               0, the aligned indented fence (`alignedFenceEnd`, three
+ *               spaces or one tab) and the blockquote fence
+ *               (`blockquoteFenceEnd`). Their
  *               lines are hidden, for certain — and so are the lines of a
  *               closed frontmatter.
  *   REFUSED     see `PROFILE_FEATURES`. Outside a column-0 fence, any line
@@ -684,18 +741,19 @@ function holdsInlineHtml(text) {
  */
 function profileOf(lines, bodyFrom) {
   const refuse = (feature, l) => ({ feature, line: l.line });
-  // THE SIZE OF WHAT IS READ, bounded before anything else reads it
-  // (release review: discovery is synchronous, and the brief's deadline
-  // cannot interrupt it). Far above any conventions file the library makes.
-  const size = lines.length > 0 ? lines[lines.length - 1].end : 0;
-  if (size > MAX_DOCUMENT_CHARS) return refuse('document-too-large', lines[0]);
+  // THE SIZE is bounded before this pass, and before any line is split
+  // (`classifyConventionsDocument`). The NUMBER OF HEADINGS here: the lines
+  // are already bounded by the size, and every heading-like line is counted,
+  // so that the refusal states the measured number.
   let headingLines = 0;
+  let firstPast = null;
   for (const l of lines) {
     if (HEADING_LIKE.test(l.text)) {
       headingLines += 1;
-      if (headingLines > MAX_HEADINGS) return refuse('too-many-headings', l);
+      if (headingLines === MAX_HEADINGS + 1) firstPast = l;
     }
   }
+  if (firstPast) return { ...refuse('too-many-headings', firstPast), limit: MAX_HEADINGS, measured: headingLines };
   // The BOM is removed ONCE, at the edge, by the adapter that decoded the
   // bytes. This pass removes none: a U+FEFF still here, at the start or
   // anywhere else, is a character one reader drops and another keeps.
@@ -725,8 +783,17 @@ function profileOf(lines, bodyFrom) {
       l.status = 'hidden';
       continue;
     }
-    if (ALIGNED_FENCE.test(l.text)) {
+    if (ALIGNED_FENCE.test(l.text) || TAB_ALIGNED_FENCE.test(l.text)) {
       const end = alignedFenceEnd(lines, i);
+      if (end.closer === undefined) return refuse('fence-indented', lines[end.refusedAt]);
+      for (let k = i; k <= end.closer; k += 1) lines[k].status = 'hidden';
+      i = end.closer;
+      continue;
+    }
+    // The blockquote fence: hidden from opener to closer, exactly as an
+    // aligned fence is — the same exemption from the line checks, no other.
+    if (BLOCKQUOTE_FENCE.test(l.text)) {
+      const end = blockquoteFenceEnd(lines, i);
       if (end.closer === undefined) return refuse('fence-indented', lines[end.refusedAt]);
       for (let k = i; k <= end.closer; k += 1) lines[k].status = 'hidden';
       i = end.closer;
@@ -855,6 +922,30 @@ function readMembersList(body) {
 }
 
 /**
+ * The classification of a document past `MAX_DOCUMENT_CHARS`, built from its
+ * LENGTH alone: nothing of it is split, parsed or searched. Out of profile
+ * (`document-too-large`, line 1, with the limit and the measured size) and
+ * `foreign`, like any refused document; and, since no heading of it can be
+ * reported, ONE doubt on line 1 (`out-of-profile`, in the Members doubts) —
+ * which the planner turns into `uncertain-occurrence` and
+ * `members-uncertain`, as for any refused document that holds headings of
+ * ours. Unread is never "holds nothing".
+ */
+function tooLargeClassification(length) {
+  return {
+    kind: 'foreign',
+    header: { present: false, schema: null, problems: [] },
+    profile: { inProfile: false, feature: 'document-too-large', line: 1, limit: MAX_DOCUMENT_CHARS, measured: length },
+    occurrences: [],
+    enabledIds: [],
+    languages: [],
+    typedConfig: { members: { present: false, count: null, sections: [], problem: 'uncertain', doubts: [{ line: 1, code: 'out-of-profile' }] } },
+    unknownSections: [],
+    retiredUnmapped: [],
+  };
+}
+
+/**
  * Describe ONE document: is it ours, what does it enable, what else is in it.
  *
  * @param {string} content the document's text, as an adapter decoded it. No
@@ -905,7 +996,19 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   const snippets = options?.snippets && typeof options.snippets === 'object' ? options.snippets : {};
   const scaffolds = Array.isArray(options?.scaffolds) ? options.scaffolds : [];
 
+  // THE SIZE OF WHAT IS READ, bounded BEFORE anything reads it — no line is
+  // split, no header is parsed (second release review: the bound used to be
+  // checked after both). Discovery is synchronous, and the brief's deadline
+  // cannot interrupt it. Nothing of such a document is searched either, so
+  // no heading of it can be reported: it BLOCKS instead, by a doubt on its
+  // first line (`out-of-profile`) — it may hold conventions and a Members
+  // section that nobody has read.
+  if (text.length > MAX_DOCUMENT_CHARS) return tooLargeClassification(text.length);
+
   const lines = splitLines(text);
+  // `counters`, when handed in, records the lines split: the tests' proof
+  // that an oversized document reached no split.
+  if (options?.counters && typeof options.counters === 'object') options.counters.linesSplit = lines.length;
   const read = readHeader(lines.map((l) => l.text));
   const refused = profileOf(lines, read.bodyFrom);
 
@@ -1109,7 +1212,12 @@ export function classifyConventionsDocument(content, catalogue, options = {}) {
   return {
     kind,
     header: { present: held, schema: held ? read.schema : null, problems },
-    profile: { inProfile: refused === null, feature: refused?.feature ?? null, line: refused?.line ?? null },
+    profile: {
+      inProfile: refused === null,
+      feature: refused?.feature ?? null,
+      line: refused?.line ?? null,
+      ...(Number.isInteger(refused?.limit) ? { limit: refused.limit, measured: refused.measured } : {}),
+    },
     occurrences,
     enabledIds,
     languages,
@@ -1691,6 +1799,10 @@ export function planConventionsMerge(description, { catalogue, catalogueVersion 
     if (doubted.length === 0) continue;
     blockers.add('uncertain-occurrence');
     const profile = s.classification.profile;
+    if (profile?.feature === 'document-too-large') {
+      report.push(`${s.path} is larger than this reader reads (${profile.measured} characters, limit ${profile.limit}): it was not read at all, so it may hold conventions or a Members section — nothing in it is read until it is made smaller.`);
+      continue;
+    }
     report.push(`${s.path} is not a document this reader vouches for (${profile?.feature ?? 'out of profile'}, line ${profile?.line ?? '?'}), and it holds ${doubted.length} convention or Members heading(s) (line ${doubted.join(', ')}): nothing in it is read until a human has looked.`);
   }
 
