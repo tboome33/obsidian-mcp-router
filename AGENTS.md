@@ -131,7 +131,8 @@ that only changes what is displayed goes in `screenOnly` with its reason.
 The check sees the actions that hand the engine (`$`) to a function; a purely visual control needs
 no line. It cannot trace:
 
-- an unlisted indirect helper, or server code shared by several tools;
+- an unlisted indirect helper;
+- server code shared by several tools, or the rules that decide which tools are offered;
 - a value prepared outside the callback that makes the call, such as a constant address;
 - a condition that shows a button, or a button that calls an action already on the panel through a
   local callback;

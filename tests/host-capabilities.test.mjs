@@ -42,7 +42,8 @@ const files = {
   'src/tools/use.mjs': 'export function use(r,a) {\n return a;\n}',
   'tests/panel.tsx':
     "import { test } from 'claude-code/testing'\ntest(\"one tap\", () => {}); // test(\"phantom\", () => {})",
-  'tests/node.test.js': "import test from 'node:test'\ntest(\"one tap\", () => {})",
+  'tests/node.test.js':
+    "import test from 'node:test'\n/*\nimport { test } from 'claude-code/testing'\n*/\ntest(\"one tap\", () => {})",
 };
 const read = (p) => {
   if (!Object.hasOwn(files, p)) throw Error('missing ' + p);
@@ -380,6 +381,15 @@ test('the local callback that prepares a call belongs to its fingerprint', () =>
   const wrap = (names) =>
     `  const move = (n: number) => {\n    const names = ${names}\n    if (n) {\n      tap($, names)\n    }\n  }`;
   assert.notEqual(hash(wrap('picked')), hash(wrap('all')));
+  for (const at of [
+    (guard) => `  radios([1], "x", n => ${guard} && void tap($, n))`,
+    (guard) => `  const pick = <B onPress={() =>\n    ${guard} &&\n    void tap($, 1)} />`,
+    (guard) => `  const pick = (n: number) => ${guard} && void tap($, n)`,
+    (guard) => `  const pick = () => { if (${guard}) ready().then(() => tap($, 1)) }`,
+  ])
+    assert.notEqual(hash(at('ready')), hash(at('!ready')), at('ready'));
+  const beside = (other) => `  const text = () => ${other}\n  tap($, 1)\n  list(n => ${other}, tap($, 1))`;
+  assert.equal(hash(beside('1')), hash(beside('2')));
   const component = (color) =>
     `  on(async ($) => {\n    const color = "${color}"\n    tap($, 1)\n  })`;
   assert.equal(hash(component('red')), hash(component('blue')));
@@ -393,6 +403,13 @@ test('a dispatcher branch written for a tool belongs to its fingerprint', () => 
   assert.notEqual(before, facts().toolFingerprints.get('tool:use'));
   const lines = (body) => branch(`if (\n  name === "use" &&\n  args\n) {\n  ${body}\n}`);
   assert.notEqual(lines('throw 1;'), lines('return {};'));
+  const bare = (label) =>
+    branch(`if (name === 'use') return rows.map((r) => { const x = r; return ${label}; });\nother();`);
+  assert.notEqual(bare('1'), bare('2'));
+  assert.equal(
+    branch("if (args /* name === 'use' */) {\n  throw 1;\n}"),
+    facts().toolFingerprints.get('tool:use'),
+  );
   assert.equal(branch("if (name === 'gone') {\n  throw 1;\n}"), facts().toolFingerprints.get('tool:use'));
   assert.notEqual(branch("if (toolName === 'use' && args.dry) return false;"), branch("if (toolName === 'use' && args.dry) return true;"));
 });

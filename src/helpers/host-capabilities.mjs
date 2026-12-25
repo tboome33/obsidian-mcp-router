@@ -132,24 +132,50 @@ function closing(m, start, left, right) {
   }
   throw Error('unclosed ' + left + ' at offset ' + start);
 }
-// The local callback (`(…) => { … }`) around an offset, or null. A JSX expression ends the search,
-// and so does a callback that receives the engine (a whole component) or `register` itself.
+// The end of the statement or expression that contains `at`: past its brackets, at the first
+// character of `stops` or unmatched bracket.
+function expressionEnd(m, at, stops) {
+  for (let i = at, n = 0; i < m.length; i++) {
+    if ('([{'.includes(m[i])) n++;
+    else if (')]}'.includes(m[i]) && n-- === 0) return i;
+    else if (n === 0 && stops.includes(m[i]) && !/^\n\s*[.?:&|]/.test(m.slice(i, i + 80))) return i;
+  }
+  return m.length;
+}
+// The outermost local callback, `(…) => { … }` or `(…) => …`, around an offset, or null. A JSX
+// expression ends the search, and so does a callback that receives the engine (a whole component)
+// or `register` itself.
 function callbackAround(m, at) {
-  for (let i = at - 1, n = 0; i >= 0; i--) {
-    if (m[i] === '}') n++;
-    else if (m[i] === '{' && n-- === 0) {
-      n = 0;
-      const before = m.slice(0, i).trimEnd();
-      if (before.endsWith('=>')) {
-        const params = /(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|\w+)\s*(?::[^=()]*)?=>$/.exec(before);
-        return !params || !before.includes('{') || /(?<![\w$])\$(?![\w$])/.test(params[0])
-          ? null
-          : [i, closing(m, i, '{', '}') + 1];
+  let best = null;
+  for (let i = at - 1, n = 0, cut = false; i >= 0; i--) {
+    const c = m[i],
+      opens = '([{'.includes(c);
+    if (')]}'.includes(c)) n++;
+    else if (opens && n > 0) n--;
+    else if (n > 0 || !(opens || ',;'.includes(c) || (c === '>' && m[i - 1] === '='))) continue;
+    else if (',;'.includes(c)) cut = true;
+    else if (c === '(' || c === '[') cut = false;
+    else {
+      const before = m.slice(0, c === '{' ? i : i + 1).trimEnd();
+      if (c === '{') cut = false;
+      else if (cut || /^>\s*\{/.test(m.slice(i, i + 80))) continue;
+      if (!before.endsWith('=>')) {
+        if (/(?:\)|\belse|\btry|\bfinally)$/.test(before)) continue;
+        return best;
       }
-      if (!/(?:\)|\belse|\btry|\bfinally)$/.test(before)) return null;
+      const params = /(?:async\s*)?(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|\b\w+)\s*(?::[^=()]*)?=>$/.exec(before);
+      if (!params || !before.includes('{') || /(?<![\w$])\$(?![\w$])/.test(params[0])) return best;
+      if (c === '{') {
+        best = [i, closing(m, i, '{', '}') + 1];
+        continue;
+      }
+      const lead = before.slice(0, params.index).trimEnd().at(-1),
+        assigned = lead === '=' && !m.slice(i, at).includes('\n');
+      if (assigned || '(,{:?['.includes(lead))
+        best = [params.index, expressionEnd(m, at, assigned ? ',;\n' : ',;')];
     }
   }
-  return null;
+  return best;
 }
 /** Collect tool fingerprints, panel entries and unsupported drawing constructs. */
 export function collect({ index, panel, tools, read }) {
@@ -311,14 +337,14 @@ export function collect({ index, panel, tools, read }) {
   for (const d of indexMask.matchAll(/\bif\s*\(/g)) {
     const open = d.index + d[0].length - 1,
       after = closing(indexMask, open, '(', ')') + 1,
-      names = [
-        ...index.slice(open, after).matchAll(/\b(?:name|toolName)\s*===\s*(['"])(\w+)\1/g),
-      ].map((x) => x[2]);
+      names = [...indexMask.slice(open, after).matchAll(/\b(?:name|toolName)\s*===\s*@/g)]
+        .map((x) => /^(['"])(\w+)\1/.exec(index.slice(open + x.index + x[0].length - 1))?.[2])
+        .filter(Boolean);
     if (!names.length) continue;
     const block = /^\s*\{/.exec(indexMask.slice(after)),
       end = block
         ? closing(indexMask, after + block[0].length - 1, '{', '}')
-        : indexMask.indexOf(';', after),
+        : expressionEnd(indexMask, after, ';'),
       text = index.slice(d.index, end + 1);
     for (const name of new Set(names)) branches.set(name, [...(branches.get(name) || []), text]);
   }
@@ -471,12 +497,14 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
           continue;
         }
         // The only host with a test engine here is Claude; elsewhere, observe the host itself.
-        if (h !== 'claude' || !/^import\b[^;\n]*\bfrom 'claude-code\/testing'/m.test(src)) {
+        const code = mask(src),
+          engine = /^import\b[^;\n]*\btest\b[^;\n]*\bfrom 'claude-code\/testing'/gm;
+        if (h !== 'claude' || ![...src.matchAll(engine)].some((x) => code[x.index] === 'i')) {
           bad('this test does not run on this host: use its own test engine, or observed evidence');
           continue;
         }
         if (
-          ![...mask(src).matchAll(/\b(?:it|test)\s*\(\s*(@)/g)].some((m) => {
+          ![...code.matchAll(/\b(?:it|test)\s*\(\s*(@)/g)].some((m) => {
             const off = m.index + m[0].length - 1,
               q = src[off];
             if (!['"', "'"].includes(q)) return false;
