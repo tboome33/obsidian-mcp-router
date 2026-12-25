@@ -192,8 +192,8 @@ export type Snapshot = {
 export type Opening = {
   /** Asked for, not answering yet. */
   waiting: string[]
-  /** Not opened: no answer in time, a folder Obsidian does not list, or not launched by the router. */
-  failed: { name: string; why: 'late' | 'unlisted' | 'refused' }[]
+  /** Not opened: no answer in time, a folder Obsidian does not list, a port that answers without being shown to be this vault, or not launched by the router. */
+  failed: { name: string; why: 'late' | 'unlisted' | 'answered' | 'refused' }[]
 }
 
 declare module 'claude-code' {

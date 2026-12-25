@@ -992,6 +992,7 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
   if (!row.path) {
     return
   }
+  const session = generation
   // Obsidian would start where nobody sees it, if at all: said, not tried.
   if (await isFarFromScreen($)) {
     await update($, failure, () => t('error.farObsidian', { name: row.name }))
@@ -1015,7 +1016,7 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
       // Closed when pressed: its dot turns green when it answers, not at the
       // next periodic read.
       if (row.online === false) {
-        void watchOpening($, [row.name]).catch(() => undefined)
+        void watchOpening($, session, [row.name]).catch(() => undefined)
       }
 
       return
@@ -1317,32 +1318,58 @@ function settleOpening(now: Opening, snap: Snapshot): Opening {
 
 // Follows vaults until they answer; one that never does is named, not left as
 // a button that seems to do nothing. `failed`: what the router did not launch.
-async function watchOpening($: EngineInterface, names: string[], failed: Opening['failed'] = []) {
-  const start = generation
+// `session`: the generation of the press. Its launch may answer after a new
+// session took the pane over, and that pane never asked for these vaults.
+async function watchOpening($: EngineInterface, session: number, names: string[], failed: Opening['failed'] = []) {
+  if (session !== generation) {
+    return
+  }
   const mine = ++openingWatch
-  const isCurrent = () => start === generation && mine === openingWatch
+  const isCurrent = () => session === generation && mine === openingWatch
   const settled = (f: Opening['failed'][number]) => !names.some(n => sameName(n, f.name)) && !failed.some(g => sameName(g.name, f.name))
   // A vault an earlier press is still waiting for stays waited for.
-  await update($, opening, now => ({
-    waiting: [...now.waiting.filter(n => !names.some(m => sameName(m, n)) && !failed.some(f => sameName(f.name, n))), ...names],
-    failed: [...now.failed.filter(settled), ...failed],
-  }))
-  for (const waitMs of OPENING_WAITS_MS) {
-    if ((await read($, opening)).waiting.length === 0) {
-      return
-    }
-    await $.clock.sleep(waitMs)
-    if (!isCurrent()) {
-      return
-    }
-    await refresh($)
-    if (!isCurrent()) {
-      return
-    }
-  }
   await update($, opening, now =>
-    isCurrent() ? { waiting: [], failed: [...now.failed, ...now.waiting.map(name => ({ name, why: 'late' as const }))] } : now,
+    isCurrent()
+      ? {
+          waiting: [...now.waiting.filter(n => !names.some(m => sameName(m, n)) && !failed.some(f => sameName(f.name, n))), ...names],
+          failed: [...now.failed.filter(settled), ...failed],
+        }
+      : now,
   )
+  try {
+    for (const waitMs of OPENING_WAITS_MS) {
+      if ((await read($, opening)).waiting.length === 0) {
+        return
+      }
+      await $.clock.sleep(waitMs)
+      if (!isCurrent()) {
+        return
+      }
+      await refresh($)
+      if (!isCurrent()) {
+        return
+      }
+    }
+  } finally {
+    // Also when a wait or a read throws: "opening" never stays on screen with
+    // nobody left to follow it.
+    await update($, opening, now =>
+      isCurrent() && now.waiting.length > 0
+        ? { waiting: [], failed: [...now.failed, ...now.waiting.map(name => ({ name, why: 'late' as const }))] }
+        : now,
+    )
+  }
+}
+
+// Why the router left a closed vault alone, in the panel's words. A vault whose
+// port answers without being shown to be it (key refused, identity not
+// established) is not one to open in Obsidian: a window fixes neither.
+function whyNotOpened(reason: unknown): Opening['failed'][number]['why'] {
+  if (reason === 'not-in-obsidian') {
+    return 'unlisted'
+  }
+
+  return reason === 'key-refused' || reason === 'identity-unverified' ? 'answered' : 'refused'
 }
 
 // The press on "Ouvrir les vaults fermés". Re-confirming the binding as it
@@ -1350,6 +1377,7 @@ async function watchOpening($: EngineInterface, names: string[], failed: Opening
 // router's own way. Its answer says, vault by vault, what it launched: only
 // those are waited for, and the closed ones it left are named with the reason.
 async function openClosedVaults($: EngineInterface, primary: string, closed: string[]) {
+  const session = generation
   let launched = closed
   let failed: Opening['failed'] = []
   const outcome = await rebind(
@@ -1378,12 +1406,12 @@ async function openClosedVaults($: EngineInterface, primary: string, closed: str
         launched = closed.filter(name => answerFor(name)?.launched !== false)
         failed = closed
           .filter(name => answerFor(name)?.launched === false)
-          .map(name => ({ name, why: answerFor(name)?.reason === 'not-in-obsidian' ? ('unlisted' as const) : ('refused' as const) }))
+          .map(name => ({ name, why: whyNotOpened(answerFor(name)?.reason) }))
       },
     },
   )
   if (outcome === 'done') {
-    await watchOpening($, launched, failed)
+    await watchOpening($, session, launched, failed)
   }
 }
 
