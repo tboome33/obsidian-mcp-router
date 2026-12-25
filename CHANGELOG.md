@@ -63,6 +63,12 @@ on a schedule and on pushes. See "One history only" in `CONTRIBUTING.md`. The ho
 when Node is not found. `npm run hooks:install` enables the Git hooks; `npm run bump` does it again. The push
 hook no longer disappears when an older version is checked out.
 
+### Fixed — `npm test` fails when a group of tests crashes before it starts
+
+Node exits with success when the body of a `describe` throws, although none of its tests ran. `npm test`
+now fails in that case and names the group. One group did crash that way on Windows when `sh` was not
+on the PATH; it no longer does.
+
 ### Added — a local check for private names
 
 `npm run check:private-names` and the Git hooks refuse names and domains listed in a file kept outside

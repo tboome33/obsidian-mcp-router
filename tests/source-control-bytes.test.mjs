@@ -1831,7 +1831,12 @@ describe('the lazy-fetch guard is chosen by asking git, not by its version', () 
   // fail here, not turn the scan into a skip.
   const dirs = [];
   after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
-  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: gitEnv() }).stdout.trim();
+  // Not asked on Windows, where `sh` may be absent (PowerShell, without Git Bash)
+  // and these tests are skipped anyway. `stdout` is undefined when `sh` cannot start:
+  // a throw here would lose the whole suite.
+  const realGit = process.platform === 'win32'
+    ? ''
+    : (spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: gitEnv() }).stdout ?? '').trim();
   const standIn = (body) => {
     const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-stand-in-'));
     dirs.push(binDir);
