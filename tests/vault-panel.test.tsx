@@ -8969,3 +8969,44 @@ test('a vault that does not open is named, with the button back, until a read fi
   expect(await ui.find({ type: 'Text', text: /ne répond toujours pas|n’a pas été ouvert/ })).toBeFalsy()
   await ui.unmount()
 })
+
+test('a vault whose port already answers is not one to open in Obsidian: the panel says what to check instead', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = {
+    list: listWithClosed('docs', 'notes'),
+    writeAnswer: { opened: [{ vault: 'docs', launched: false, reason: 'key-refused' }, { vault: 'notes', launched: false, reason: 'ping-failed' }] },
+  }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-closed' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^docs n’a pas été ouvert : quelque chose répond déjà sur son port/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^docs .*Ouvre-le dans Obsidian/ })).toBeFalsy()
+  // Nothing known about its port: opening it by hand is the thing to try.
+  expect(await ui.find({ type: 'Text', text: /^notes n’a pas pu être ouvert par le router/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a press answered after a new session took the pane over leaves that pane alone', async ($, on) => {
+  let answerPress = () => {}
+  const pressed = new Promise<unknown>(resolve => {
+    answerPress = () => resolve({ opened: [{ vault: 'docs', launched: true }, { vault: 'notes', launched: false, reason: 'not-in-obsidian' }] })
+  })
+  const state: Parameters<typeof wire>[1] = { list: listWithClosed('docs', 'notes'), answers: { confirm_workspace_binding: () => pressed } }
+  const calls = wire(on, state)
+  on('tool.call', () => ({ result: 'ok' }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const press = ui.press({ key: 'open-closed' })
+  expect(await eventually(async () => calls.some(c => c.tool === 'confirm_workspace_binding') || undefined)).toBe(true)
+  await $.session.start(START)
+  answerPress()
+  await press
+  await settle($)
+  expect(await eventually(() => ui.find({ type: 'Button', key: 'open-closed' }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Ouverture en cours|n’a pas été ouvert/ })).toBeFalsy()
+  // Nor is it followed: no read before the periodic one.
+  const before = reads(calls)
+  await state.clock!.advance(20_000)
+  expect(reads(calls)).toBe(before)
+  await ui.unmount()
+})

@@ -57,6 +57,7 @@ export const FR: Record<string, string> = {
   "status.opening": "Ouverture en cours : {names}…",
   "opening.late": "{name} ne répond toujours pas. Regarde si Obsidian est ouvert et s’il demande quelque chose, puis ↻.",
   "opening.unlisted": "{name} n’a pas été ouvert : Obsidian ne connaît pas encore ce dossier. Dans Obsidian, choisis une fois « Ouvrir un dossier comme coffre ».",
+  "opening.answered": "{name} n’a pas été ouvert : quelque chose répond déjà sur son port, mais le router ne peut pas confirmer que c’est ce vault. Vérifie sa clé d’API, et si un autre vault utilise le même port.",
   "opening.refused": "{name} n’a pas pu être ouvert par le router. Ouvre-le dans Obsidian, puis ↻.",
   "action.confirm.doing": "Confirmation de la liaison",
   "action.confirm.done": "Liaison confirmée",

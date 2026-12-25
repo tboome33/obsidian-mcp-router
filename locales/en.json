@@ -63,6 +63,7 @@
   "status.opening": "Opening: {names}…",
   "opening.late": "{name} still does not answer. Check whether Obsidian is open and asking for something, then ↻.",
   "opening.unlisted": "{name} was not opened: Obsidian does not know this folder yet. In Obsidian, choose \"Open folder as vault\" once.",
+  "opening.answered": "{name} was not opened: something already answers on its port, but the router cannot confirm it is this vault. Check its API key, and whether another vault uses the same port.",
   "opening.refused": "{name} could not be opened by the router. Open it in Obsidian, then ↻.",
   "action.confirm.doing": "Confirming the binding",
   "action.confirm.done": "Binding confirmed",
