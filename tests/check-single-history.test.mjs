@@ -223,7 +223,9 @@ test('a remote that moved on is read from its address: a new branch, a fork, a s
   const refs = git(['for-each-ref'], pair.repo);
   commit(pair.repo, 'my work');
   assert.match(assertSent(pair, [pair.bare, 'main:refs/heads/mine']), /the same as the remote/);
-  assert.equal(git(['for-each-ref'], pair.repo), refs.replace(/^\S+/, git(['rev-parse', 'HEAD'], pair.repo)), 'no reference written');
+  // The push itself may record what it sent (Git 2.56 does, 2.51 does not): that one is not the check's doing.
+  const now = git(['for-each-ref'], pair.repo).split('\n').filter((line) => !line.endsWith('refs/remotes/origin/mine')).join('\n');
+  assert.equal(now, refs.replace(/^\S+/, git(['rev-parse', 'HEAD'], pair.repo)), 'no reference written');
 
   // A documentation branch with its own start is no reason to refuse work that comes from main.
   git(['checkout', '-q', '--orphan', 'pages'], pair.repo);
