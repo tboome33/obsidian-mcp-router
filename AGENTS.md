@@ -128,14 +128,15 @@ function to the `code` of the line whose result it serves, or a new `panel:<name
 `code`, `"fingerprint": "PENDING"`, the four hosts at `unverified`), then run `--review`. A function
 that only changes what is displayed goes in `screenOnly` with its reason.
 
-The check sees the actions that hand the engine (`$`) to a function; a purely visual control needs
-no line. It cannot trace:
+The check reads the text of each action that hands the engine (`$`) to a function, with the callback
+around it; a purely visual control needs no line. It is a reminder, not a proof. It cannot trace:
 
 - an unlisted indirect helper;
 - server code shared by several tools, or the rules that decide which tools are offered;
 - a value prepared outside the callback that makes the call, such as a constant address;
-- a condition that shows a button, or a button that calls an action already on the panel through a
-  local callback;
+- a condition written in the drawing itself (`ui.render`): what shows a button, or what starts a
+  read while drawing;
+- a button that calls an action already on the panel through a local callback;
 - the removal of a panel line whose functions also serve another line.
 
 Describe these impacts (or why none changed), the affected hosts and remaining gaps in the PR.

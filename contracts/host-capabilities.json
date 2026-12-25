@@ -44,7 +44,7 @@
           "result": "The store records on and off; enabling starts the marketplace command.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "b2a4e6297eaed17f",
+        "for": "d54d3080517caf8d",
         "state": "done"
       },
       "code": [
@@ -53,7 +53,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "b2a4e6297eaed17f",
+      "fingerprint": "d54d3080517caf8d",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -88,7 +88,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "7222596910c9ac74",
+      "fingerprint": "085744102f00d8fe",
       "hermes-desktop": "unverified",
       "what": "Check whether a newer plugin version is available."
     },
@@ -103,7 +103,7 @@
         "readLocale"
       ],
       "codex": "unverified",
-      "fingerprint": "bbc4da35673980c2",
+      "fingerprint": "dbfde240d85d137f",
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
@@ -150,7 +150,7 @@
           "result": "No install while unavailable; later one install targets the expected vault and convention.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "f8f6ce4ec7d23e66",
+        "for": "51011d9527c5ed1d",
         "state": "done"
       },
       "code": [
@@ -160,7 +160,7 @@
         "settleCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "f8f6ce4ec7d23e66",
+      "fingerprint": "51011d9527c5ed1d",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -195,7 +195,7 @@
           "result": "The activate command names the expected vault and workspace.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "bcf70c9de517698f",
+        "for": "a246fd893e905fb6",
         "state": "done"
       },
       "code": [
@@ -203,7 +203,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "bcf70c9de517698f",
+      "fingerprint": "a246fd893e905fb6",
       "hermes-desktop": "unverified",
       "what": "Activate the permitted family vault in this workspace."
     },
@@ -217,7 +217,7 @@
           "result": "The command includes the selection, expected previous vault and workspace.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "cb184574d386aa82",
+        "for": "e5d31481e9b44c69",
         "state": "done"
       },
       "code": [
@@ -225,7 +225,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "cb184574d386aa82",
+      "fingerprint": "e5d31481e9b44c69",
       "hermes-desktop": "unverified",
       "what": "Submit a family vault selection conditional on the displayed previous vault."
     },
@@ -239,7 +239,7 @@
           "result": "Both journal on and off requests are checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "7d6018f589e9ff5e",
+        "for": "daeba40c7c4d4607",
         "state": "done"
       },
       "code": [
@@ -247,7 +247,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "7d6018f589e9ff5e",
+      "fingerprint": "daeba40c7c4d4607",
       "hermes-desktop": "unverified",
       "what": "Enable or disable the family vault session journal."
     },
@@ -261,7 +261,7 @@
           "result": "The allow command targets the expected vault and the simulated permission changes.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "9b74fc6c1b8643a4",
+        "for": "a31fa7cb9edfaad3",
         "state": "done"
       },
       "code": [
@@ -269,7 +269,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "9b74fc6c1b8643a4",
+      "fingerprint": "a31fa7cb9edfaad3",
       "hermes-desktop": "unverified",
       "what": "Allow workspaces to activate the designated family vault."
     },
@@ -353,7 +353,7 @@
           "result": "preview_start precedes show_pane for preview.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "85cf039f1af21ae5",
+        "for": "6c82cc14bfaa55c9",
         "state": "done"
       },
       "code": [
@@ -361,7 +361,7 @@
         "openInClaude"
       ],
       "codex": "unverified",
-      "fingerprint": "85cf039f1af21ae5",
+      "fingerprint": "6c82cc14bfaa55c9",
       "hermes-desktop": "unverified",
       "what": "Start the integrated preview and show its pane."
     },
@@ -375,7 +375,7 @@
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "80652d9dc236e429",
+        "for": "8ddf6340cdd02064",
         "state": "done"
       },
       "code": [
@@ -383,7 +383,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "80652d9dc236e429",
+      "fingerprint": "8ddf6340cdd02064",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -418,7 +418,7 @@
           "result": "The open command names the selected vault and the fixture list gains it.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "e62ff16e84a15420",
+        "for": "bbe2145f8a8bf48b",
         "state": "done"
       },
       "code": [
@@ -426,7 +426,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "e62ff16e84a15420",
+      "fingerprint": "bbe2145f8a8bf48b",
       "hermes-desktop": "unverified",
       "what": "Add a vault to the accessible open-vault list."
     },
@@ -440,7 +440,7 @@
           "result": "Without a view agent, the simulated Windows launcher receives the vault's own address.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "27bfb2c2e94407f5",
+        "for": "d79690f10189106f",
         "state": "done"
       },
       "code": [
@@ -448,7 +448,7 @@
         "uiTarget"
       ],
       "codex": "unverified",
-      "fingerprint": "27bfb2c2e94407f5",
+      "fingerprint": "d79690f10189106f",
       "hermes-desktop": "unverified",
       "what": "Launch the external browser with the remote vault web address."
     },
@@ -462,7 +462,7 @@
           "result": "The store records separate Obsidian, browser and integrated-preview settings.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "99239be87c5967a6",
+        "for": "5f62c5b45fa49722",
         "state": "done"
       },
       "code": [
@@ -470,7 +470,7 @@
         "setOpener"
       ],
       "codex": "unverified",
-      "fingerprint": "99239be87c5967a6",
+      "fingerprint": "5f62c5b45fa49722",
       "hermes-desktop": "unverified",
       "what": "Save the available opening destinations."
     },
@@ -488,7 +488,7 @@
         "registerCommands"
       ],
       "codex": "unverified",
-      "fingerprint": "5ec8c9380f15d898",
+      "fingerprint": "ac3fb89fe2046e43",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },
@@ -545,7 +545,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "e5f042b1ac48d216",
+      "fingerprint": "c60f53dbe229eb72",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -582,7 +582,7 @@
           "result": "The status command is absent before Configuration opens and present afterwards.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "f7e0baecea55d40b",
+        "for": "8ed784bdfd8b4a74",
         "state": "done"
       },
       "code": [
@@ -591,7 +591,7 @@
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "f7e0baecea55d40b",
+      "fingerprint": "8ed784bdfd8b4a74",
       "hermes-desktop": "unverified",
       "what": "Request hook status when Configuration opens."
     },
@@ -604,7 +604,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "c8f31f604873c895",
+      "fingerprint": "7584a923be1f9df2",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -704,7 +704,7 @@
         "traceScroll"
       ],
       "codex": "unverified",
-      "fingerprint": "e3c271cf326f385d",
+      "fingerprint": "3fcccbfb088a0c8d",
       "hermes-desktop": "unverified",
       "what": "Write the panel scroll trace to a diagnostic file."
     },
@@ -760,7 +760,7 @@
           "result": "The fixture checks the script requests and enabled-hook list.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "402e882d052ecd39",
+        "for": "600739602540dc95",
         "state": "done"
       },
       "code": [
@@ -768,7 +768,7 @@
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "402e882d052ecd39",
+      "fingerprint": "600739602540dc95",
       "hermes-desktop": "unverified",
       "what": "Switch an optional workspace hook."
     },
@@ -844,7 +844,7 @@
         "detectWireguard"
       ],
       "codex": "unverified",
-      "fingerprint": "5251ffa5bf4aeab0",
+      "fingerprint": "c886172ab06a4395",
       "hermes-desktop": "unverified",
       "what": "Check local WireGuard and tunnel availability."
     },

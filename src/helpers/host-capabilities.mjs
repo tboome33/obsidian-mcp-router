@@ -132,47 +132,52 @@ function closing(m, start, left, right) {
   }
   throw Error('unclosed ' + left + ' at offset ' + start);
 }
-// The end of the statement or expression that contains `at`: past its brackets, at the first
-// character of `stops` or unmatched bracket.
-function expressionEnd(m, at, stops) {
-  for (let i = at, n = 0; i < m.length; i++) {
+// The end of the statement or expression that starts at `from`: the first character of `stops`
+// outside its brackets, or an unmatched bracket. A line that an operator continues does not end it.
+function expressionEnd(m, from, stops) {
+  for (let i = from, n = 0; i < m.length; i++) {
     if ('([{'.includes(m[i])) n++;
     else if (')]}'.includes(m[i]) && n-- === 0) return i;
-    else if (n === 0 && stops.includes(m[i]) && !/^\n\s*[.?:&|]/.test(m.slice(i, i + 80))) return i;
+    else if (n === 0 && stops.includes(m[i])) {
+      const goesOn =
+        m[i] === '\n' &&
+        (/^\s*[.?:&|=!<>+*/%-]/.test(m.slice(i, i + 200)) ||
+          /[?:&|=!<>+*/%-]\s*$/.test(m.slice(from, i)));
+      if (!goesOn) return i;
+    }
   }
   return m.length;
 }
-// The outermost local callback, `(…) => { … }` or `(…) => …`, around an offset, or null. A JSX
-// expression ends the search, and so does a callback that receives the engine (a whole component)
-// or `register` itself.
-function callbackAround(m, at) {
+// The outermost callback, `(…) => { … }` or `(…) => …`, around an offset, or null. A JSX expression
+// ends the search, and so do an `on('ui.render')` handler (a whole drawing) and `register` itself.
+function callbackAround(m, raw, at) {
   let best = null;
-  for (let i = at - 1, n = 0, cut = false; i >= 0; i--) {
-    const c = m[i],
-      opens = '([{'.includes(c);
+  for (let i = at - 1, n = 0; i >= 0; i--) {
+    const c = m[i];
     if (')]}'.includes(c)) n++;
-    else if (opens && n > 0) n--;
-    else if (n > 0 || !(opens || ',;'.includes(c) || (c === '>' && m[i - 1] === '='))) continue;
-    else if (',;'.includes(c)) cut = true;
-    else if (c === '(' || c === '[') cut = false;
-    else {
-      const before = m.slice(0, c === '{' ? i : i + 1).trimEnd();
-      if (c === '{') cut = false;
-      else if (cut || /^>\s*\{/.test(m.slice(i, i + 80))) continue;
+    else if ('([{'.includes(c) && n > 0) n--;
+    else if (n === 0 && (c === '{' || (c === '>' && m[i - 1] === '='))) {
+      const block = c === '{',
+        before = m.slice(0, block ? i : i + 1).trimEnd();
       if (!before.endsWith('=>')) {
         if (/(?:\)|\belse|\btry|\bfinally)$/.test(before)) continue;
         return best;
       }
-      const params = /(?:async\s*)?(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|\b\w+)\s*(?::[^=()]*)?=>$/.exec(before);
-      if (!params || !before.includes('{') || /(?<![\w$])\$(?![\w$])/.test(params[0])) return best;
-      if (c === '{') {
+      const params =
+        /(?:async\s*)?(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|(?<![\w$])[\w$]+)\s*(?::[^=()]*)?=>$/.exec(before);
+      if (!params || !before.includes('{')) return best;
+      const handler = /(?<![\w$.])on\(\s*(['"])([\w.]+)\1(?:(?!\bon\()[\s\S])*$/.exec(
+        raw.slice(Math.max(0, params.index - 300), params.index),
+      );
+      if (/(?<![\w$])\$(?![\w$])/.test(params[0]) && handler?.[2] === 'ui.render') return best;
+      if (block) {
         best = [i, closing(m, i, '{', '}') + 1];
         continue;
       }
-      const lead = before.slice(0, params.index).trimEnd().at(-1),
-        assigned = lead === '=' && !m.slice(i, at).includes('\n');
-      if (assigned || '(,{:?['.includes(lead))
-        best = [params.index, expressionEnd(m, at, assigned ? ',;\n' : ',;')];
+      const body = i + 1 + /^\s*/.exec(m.slice(i + 1, i + 400))[0].length,
+        assigned = before.slice(0, params.index).trimEnd().endsWith('='),
+        end = expressionEnd(m, body, assigned ? ',;\n' : ',;');
+      if (m[body] !== '{' && end > at) best = [params.index, end];
     }
   }
   return best;
@@ -241,7 +246,7 @@ export function collect({ index, panel, tools, read }) {
         continue;
       }
       const op = before.lastIndexOf('('), end = closing(m, op, '(', ')');
-      const body = callbackAround(m, direct.index);
+      const body = callbackAround(m, raw, direct.index);
       const call = body ? raw.slice(...body) : raw.slice(direct.index, end + 1);
       if (name !== 'act') {
         add(name, call);
@@ -498,8 +503,14 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
         }
         // The only host with a test engine here is Claude; elsewhere, observe the host itself.
         const code = mask(src),
-          engine = /^import\b[^;\n]*\btest\b[^;\n]*\bfrom 'claude-code\/testing'/gm;
-        if (h !== 'claude' || ![...src.matchAll(engine)].some((x) => code[x.index] === 'i')) {
+          engine = [...src.matchAll(/^import\s*\{[^}]*\}\s*from\s*(['"])claude-code\/testing\1/gm)];
+        // Read in the code view, where a comment is blank: `test` under its own name, not a type.
+        if (
+          h !== 'claude' ||
+          !engine.some((x) =>
+            /^import\s*\{(?:[^}]*,)?\s*test\s*[,}]/.test(code.slice(x.index, x.index + x[0].length)),
+          )
+        ) {
           bad('this test does not run on this host: use its own test engine, or observed evidence');
           continue;
         }

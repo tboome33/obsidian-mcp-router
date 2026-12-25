@@ -344,6 +344,18 @@ test('a test proves only the host whose engine runs it', () => {
   const node = base();
   node.capabilities['panel:tap'].claude.evidence.ref = 'tests/node.test.js::one tap';
   assert.ok(refused(node));
+  for (const head of [
+    "import { test } from 'node:test'\nimport { test as panelTest } from 'claude-code/testing'",
+    "import { type test } from 'claude-code/testing'",
+    "import type { test } from 'claude-code/testing'",
+    "import { expect /* test */ } from 'claude-code/testing'",
+  ])
+    assert.ok(
+      validate(node, facts(), () => head + "\ntest('one tap', () => {})", '2026-01-01').some((i) =>
+        i.message.includes('does not run on this host'),
+      ),
+      head,
+    );
   const copied = base();
   copied.capabilities['panel:tap'].codex = copied.capabilities['panel:tap'].claude;
   assert.ok(refused(copied));
@@ -385,13 +397,16 @@ test('the local callback that prepares a call belongs to its fingerprint', () =>
     (guard) => `  radios([1], "x", n => ${guard} && void tap($, n))`,
     (guard) => `  const pick = <B onPress={() =>\n    ${guard} &&\n    void tap($, 1)} />`,
     (guard) => `  const pick = (n: number) => ${guard} && void tap($, n)`,
+    (guard) => `  const pick = (n: number) =>\n    ${guard} && void tap($, n)\n  const z = 1`,
+    (guard) => `  const pick = (n: number) =>\n    ${guard}\n      ? void tap($, n)\n      : null`,
+    (guard) => `  on('session.start', async ($, e) => {\n    if (${guard}) tap($, 1)\n  })`,
     (guard) => `  const pick = () => { if (${guard}) ready().then(() => tap($, 1)) }`,
   ])
     assert.notEqual(hash(at('ready')), hash(at('!ready')), at('ready'));
-  const beside = (other) => `  const text = () => ${other}\n  tap($, 1)\n  list(n => ${other}, tap($, 1))`;
+  const beside = (other) => `  const text = () =>\n    ${other}\n  tap($, 1)\n  list(n => ${other}, tap($, 1))`;
   assert.equal(hash(beside('1')), hash(beside('2')));
   const component = (color) =>
-    `  on(async ($) => {\n    const color = "${color}"\n    tap($, 1)\n  })`;
+    `  on('ui.render', { component: 'P' }, async ($, e) => {\n    const color = "${color}"\n    tap($, 1)\n  })`;
   assert.equal(hash(component('red')), hash(component('blue')));
   const jsx = (label) => `  const row = () => {\n    const x = "${label}"\n    return <B onPress={() => tap($, 1)} />\n  }`;
   assert.equal(hash(jsx('a')), hash(jsx('b')));
