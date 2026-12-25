@@ -213,7 +213,9 @@ export const contract = {
             "en": "Opening the closed vault is offered."
           },
           "fr": "Ouvrir le vault local fermé",
-          "en": "Open the closed local vault"
+          "en": "Open the closed local vault",
+          "key": "open-closed",
+          "kind": "button"
         },
         {
           "id": "closed-name",
@@ -430,7 +432,8 @@ export const contract = {
           },
           "fr": "albums",
           "en": "albums",
-          "absent": true
+          "absent": true,
+          "kind": "fragment"
         },
         {
           "id": "family-off",

@@ -286,6 +286,19 @@ export function collect({ index, panel, tools, read }) {
       else if (')]}'.includes(c)) depth--;
     }
   }
+  // A dispatcher branch written for one tool by name belongs to that tool.
+  const branches = new Map();
+  for (const d of indexMask.matchAll(/\bif\s*\((?=[^\n]*\b(?:name|toolName)\s*===\s*@)/g)) {
+    const open = d.index + d[0].length - 1,
+      after = closing(indexMask, open, '(', ')') + 1,
+      block = /^\s*\{/.exec(indexMask.slice(after)),
+      end = block
+        ? closing(indexMask, after + block[0].length - 1, '{', '}')
+        : indexMask.indexOf(';', after),
+      text = index.slice(d.index, end + 1);
+    for (const [, name] of index.slice(open, after).matchAll(/\b(?:name|toolName)\s*===\s*'(\w+)'/g))
+      branches.set(name, [...(branches.get(name) || []), text]);
+  }
   for (const t of tools) {
     const h = handlers.get(t.name);
     if (!h) {
@@ -294,7 +307,12 @@ export function collect({ index, panel, tools, read }) {
     }
     toolFingerprints.set(
       'tool:' + t.name,
-      contentHash([t, h[0], h[1].map(([p, s]) => [p + '#' + s, lf(read(p))])]),
+      contentHash([
+        t,
+        h[0],
+        h[1].map(([p, s]) => [p + '#' + s, lf(read(p))]),
+        branches.get(t.name) || [],
+      ]),
     );
   }
   return { defs, calls, toolFingerprints, issues };
@@ -331,6 +349,10 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
     return [...issues, err('format', 'contract', 'provide capabilities and screenOnly objects')];
   const classified = new Set();
   for (const [name, reason] of Object.entries(c.screenOnly)) {
+    // It may hand the engine to the panel's own state (read, update) and to nothing else.
+    const body = mask(f.defs.get(name) || '').replace(/\(\s*\$(?=\s*[:,)])/, '(');
+    if (/(?<![\w$])\$(?![\w$])/.test(body.replace(/(?<![\w$.])(?:read|update)\s*\(\s*\$(?=\s*[,)])/g, '')))
+      issue('screen', name, 'this function now reaches the engine: give it a capability line');
     if (!f.calls.has(name) || !words(reason))
       issue('screen', name, 'restore live screen-only entry and reason or remove exception');
     classified.add(name);
@@ -418,15 +440,16 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
           bad('use a repository-relative file::exact test title');
           continue;
         }
-        if (/\.test\.mjs$/i.test(p)) {
-          bad('Node suite is not host evidence');
-          continue;
-        }
         let src;
         try {
           src = lf(read(p));
         } catch {
           bad('restore referenced test file ' + p);
+          continue;
+        }
+        // The only host with a test engine here is Claude; elsewhere, observe the host itself.
+        if (h !== 'claude' || !/^import\b[^;\n]*\bfrom 'claude-code\/testing'/m.test(src)) {
+          bad('this test does not run on this host: use its own test engine, or observed evidence');
           continue;
         }
         if (
@@ -469,15 +492,11 @@ export function review(c, f, id) {
     h = fingerprint(id, r, f);
   if (!h)
     throw Error('cannot fingerprint ' + id + ': restore its code and at least one live entry');
-  const first = id.startsWith('panel:') && r.fingerprint === 'PENDING',
-    withdrawn = [];
+  const withdrawn = [];
   for (const host of hosts)
     if (['done', 'no-equivalent'].includes(r[host]?.state)) {
-      if (first && r[host].for === 'PENDING') r[host].for = h;
-      else {
-        withdrawn.push(host + ': ' + r[host].state);
-        r[host] = 'unverified';
-      }
+      withdrawn.push(host + ': ' + r[host].state);
+      r[host] = 'unverified';
     }
   r.fingerprint = h;
   return { contract: copy, withdrawn };

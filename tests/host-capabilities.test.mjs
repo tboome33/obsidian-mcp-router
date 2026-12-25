@@ -40,7 +40,9 @@ const panel = [
 const tools = [{ name: 'use', description: 'Use item', inputSchema: { type: 'object' } }];
 const files = {
   'src/tools/use.mjs': 'export function use(r,a) {\n return a;\n}',
-  'tests/panel.tsx': 'test("one tap", () => {}); // test("phantom", () => {})',
+  'tests/panel.tsx':
+    "import { test } from 'claude-code/testing'\ntest(\"one tap\", () => {}); // test(\"phantom\", () => {})",
+  'tests/node.test.js': "import test from 'node:test'\ntest(\"one tap\", () => {})",
 };
 const read = (p) => {
   if (!Object.hasOwn(files, p)) throw Error('missing ' + p);
@@ -64,8 +66,10 @@ function base() {
     fingerprint: 'PENDING',
     ...Object.fromEntries(hosts.map((h) => [h, 'unverified'])),
   };
-  c.capabilities['panel:tap'].claude = { state: 'done', for: 'PENDING', evidence: ev() };
-  return review(c, f, 'panel:tap').contract;
+  c = review(c, f, 'panel:tap').contract;
+  const r = c.capabilities['panel:tap'];
+  r.claude = { state: 'done', for: r.fingerprint, evidence: ev() };
+  return c;
 }
 const checks = (c, f = facts()) => validate(c, f, read, '2026-01-01');
 test('valid isolated starting point and done/total breakdown', () => {
@@ -255,7 +259,7 @@ test('CRLF, LF and schema property order agree', () => {
     [],
   );
 });
-test('CLI review fills only dual PENDING and withdraws old claims even for unchanged code', (t) => {
+test('CLI review withdraws every claim, even a PENDING one or for unchanged code', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-hosts-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const put = (p, s) => {
@@ -283,13 +287,11 @@ test('CLI review fills only dual PENDING and withdraws old claims even for uncha
   const log = [];
   const runIt = (a) => run(root, tools, a, (s) => log.push(s));
   assert.equal(runIt(['--review', 'panel:tap']), 0);
-  assert.match(log.at(-1), /codex: no-equivalent/);
+  assert.match(log.at(-1), /claude: done, codex: no-equivalent/);
   const get = () =>
     parseContract(fs.readFileSync(path.join(root, contractPath), 'utf8')).capabilities['panel:tap'];
-  assert.equal(get().claude.for, get().fingerprint);
-  assert.equal(get().codex, 'unverified');
-  assert.equal(runIt(['--review', 'panel:tap']), 0);
   assert.equal(get().claude, 'unverified');
+  assert.equal(get().codex, 'unverified');
   assert.equal(get()['hermes-desktop'].state, 'planned');
   assert.equal(runIt([]), 0);
   assert.match(log.at(-1), /claude 0\/2 done/);
@@ -336,11 +338,40 @@ test('both literal tool alternatives are classified', () => {
   assert.deepEqual(result.issues, []);
   for (const key of ['act:lock_vault', 'act:unlock_vaults']) assert.ok(result.calls.has(key), key);
 });
-test('Node suite does not prove a host surface', () => {
-  const contract = base();
-  contract.capabilities['panel:tap'].claude.evidence.ref = 'tests/drawing.test.mjs::one tap';
-  const issues = validate(contract, facts(), () => files['tests/panel.tsx'], '2026-01-01');
-  assert.ok(issues.some((i) => i.message.includes('Node suite is not host evidence')));
+test('a test proves only the host whose engine runs it', () => {
+  const refused = (c) => checks(c).some((i) => i.message.includes('does not run on this host'));
+  const node = base();
+  node.capabilities['panel:tap'].claude.evidence.ref = 'tests/node.test.js::one tap';
+  assert.ok(refused(node));
+  const copied = base();
+  copied.capabilities['panel:tap'].codex = copied.capabilities['panel:tap'].claude;
+  assert.ok(refused(copied));
+  copied.capabilities['panel:tap'].codex = {
+    ...copied.capabilities['panel:tap'].claude,
+    evidence: { ...ev(), kind: 'observed', ref: 'Session of 2020-01-01' },
+  };
+  assert.deepEqual(checks(copied), []);
+});
+test('a screen-only function that gains an effect is refused', () => {
+  const at = (body) => {
+    const source = panel
+      .replace('  return 3', '  ' + body)
+      .replace('  tap($, 1)', '  tap($, 1); other($)');
+    const c = base();
+    c.screenOnly.other = 'Shows a section.';
+    return checks(c, facts({ panel: source }));
+  };
+  assert.deepEqual(at('await update($, section, () => read($, section))'), []);
+  for (const body of ['await openUrl($, 1)', '$.store.delete(1)', 'const e = $'])
+    assert.ok(at(body).some((i) => i.code === 'host-screen'), body);
+});
+test('a dispatcher branch written for a tool belongs to its fingerprint', () => {
+  const branch = (text) => facts({ index: index + '\n' + text }).toolFingerprints.get('tool:use');
+  const before = branch("if (name === 'use') {\n  throw 1;\n}");
+  assert.notEqual(before, branch("if (name === 'use') {\n  return {};\n}"));
+  assert.notEqual(before, facts().toolFingerprints.get('tool:use'));
+  assert.equal(branch("if (name === 'gone') {\n  throw 1;\n}"), facts().toolFingerprints.get('tool:use'));
+  assert.notEqual(branch("if (toolName === 'use' && args.dry) return false;"), branch("if (toolName === 'use' && args.dry) return true;"));
 });
 
 for (const [label, examples, code] of [

@@ -779,19 +779,19 @@
           "date": "2026-12-25",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::every convention's Documentation link opens its own page on GitHub",
-          "result": "The launcher receives the documentation URL for each convention ID.",
+          "result": "The launcher receives the documentation URL of each convention; the repository, hooks guide and WireGuard addresses are asserted by their own tests in the same file.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "39ee556ffaacfd65",
+        "for": "b9e55b3e5c5df458",
         "state": "done"
       },
       "code": [
         "openUrl"
       ],
       "codex": "unverified",
-      "fingerprint": "39ee556ffaacfd65",
+      "fingerprint": "b9e55b3e5c5df458",
       "hermes-desktop": "unverified",
-      "what": "Launch a convention documentation URL."
+      "what": "Open in the browser a web address the panel offers: convention page, repository, hooks guide, WireGuard installation, guide and prompt."
     },
     "panel:unregister-vault": {
       "chatgpt-desktop": "unverified",
@@ -874,420 +874,420 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "f1be42c2085f6168",
+      "fingerprint": "0c87f789e27a5d66",
       "hermes-desktop": "unverified"
     },
     "tool:audio_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "611848824a4f4e1e",
+      "fingerprint": "f632cbaa80fafd30",
       "hermes-desktop": "unverified"
     },
     "tool:audit_sources": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "77f02ee979dd611d",
+      "fingerprint": "f11a1233e584218e",
       "hermes-desktop": "unverified"
     },
     "tool:audit_vault_conventions": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "521220464677f544",
+      "fingerprint": "91f6e2613f131b0b",
       "hermes-desktop": "unverified"
     },
     "tool:bing_search_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "6fc35ed009cce6fa",
+      "fingerprint": "1effd9647e5f2671",
       "hermes-desktop": "unverified"
     },
     "tool:build_open_link": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "36bbd8bd9f01cc87",
+      "fingerprint": "df35b830b47b3b00",
       "hermes-desktop": "unverified"
     },
     "tool:build_search_index": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "be5e1f89e650dabe",
+      "fingerprint": "82a099c21b99fd81",
       "hermes-desktop": "unverified"
     },
     "tool:build_wiki_graph": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "9537451b18b224b4",
+      "fingerprint": "141b1945cdfafd0d",
       "hermes-desktop": "unverified"
     },
     "tool:build_wiki_tour": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "3c1b0b0f53e6fa11",
+      "fingerprint": "425a42b4c5a3c36e",
       "hermes-desktop": "unverified"
     },
     "tool:confirm_workspace_binding": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "a84b067897869ab8",
+      "fingerprint": "5037f5fefdc2b4ac",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "a47613e21c70af4c",
+      "fingerprint": "2af2a54516165ee1",
       "hermes-desktop": "unverified"
     },
     "tool:docx_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "2f25fd18d35dc224",
+      "fingerprint": "3de37a51eba8f064",
       "hermes-desktop": "unverified"
     },
     "tool:download_page_assets": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "ccd68507793ff9d0",
+      "fingerprint": "a5f0f5c735272e79",
       "hermes-desktop": "unverified"
     },
     "tool:execute_template": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "35da59a302199ba6",
+      "fingerprint": "a1ccacad2b12627f",
       "hermes-desktop": "unverified"
     },
     "tool:extract_page_metadata": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "425d11618547353d",
+      "fingerprint": "e6eaf6cb951628d6",
       "hermes-desktop": "unverified"
     },
     "tool:filter_relevant_blocks": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "376b3ba7312b62b3",
+      "fingerprint": "40bfafe01dd47adc",
       "hermes-desktop": "unverified"
     },
     "tool:find_boundary_pages": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "775c9139a6648663",
+      "fingerprint": "5e1254479ce2584e",
       "hermes-desktop": "unverified"
     },
     "tool:find_twin_pages": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "91f27101253b449e",
+      "fingerprint": "869e0026336d67a1",
       "hermes-desktop": "unverified"
     },
     "tool:get_file": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "0c5d937965ed467e",
+      "fingerprint": "28d4c7d525437a14",
       "hermes-desktop": "unverified"
     },
     "tool:get_frontmatter": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "719a7efc31c67b52",
+      "fingerprint": "33657301fa93b199",
       "hermes-desktop": "unverified"
     },
     "tool:get_page_neighbors": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "2963d7afd07f6eea",
+      "fingerprint": "a7c040ad75219164",
       "hermes-desktop": "unverified"
     },
     "tool:get_vault_rules": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5b5465f0ebf05a4e",
+      "fingerprint": "aa21a7e89d12a3b8",
       "hermes-desktop": "unverified"
     },
     "tool:get_view_link": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "29655419706f1cf8",
+      "fingerprint": "e2daf1fc1f976929",
       "hermes-desktop": "unverified"
     },
     "tool:get_wiki_context_pack": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "9237d613e244af06",
+      "fingerprint": "0f68d7b3246de0da",
       "hermes-desktop": "unverified"
     },
     "tool:git_repo_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "f9650c00abdb4945",
+      "fingerprint": "a0dca99459ffff66",
       "hermes-desktop": "unverified"
     },
     "tool:image_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "d3117dee81244a45",
+      "fingerprint": "9a7b0177b158728f",
       "hermes-desktop": "unverified"
     },
     "tool:install_conventions": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5e4780dad759d472",
+      "fingerprint": "0a957a7c280f0760",
       "hermes-desktop": "unverified"
     },
     "tool:list_files": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "7491e2b562f42569",
+      "fingerprint": "7347bfd729953230",
       "hermes-desktop": "unverified"
     },
     "tool:list_vaults": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "e1f7354d89c7e0b6",
+      "fingerprint": "8a8d58fc66d403a6",
       "hermes-desktop": "unverified"
     },
     "tool:lock_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "3b14ec1787c1847e",
+      "fingerprint": "1a8adbd906d94fe5",
       "hermes-desktop": "unverified"
     },
     "tool:merge_frontmatter": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "54385689e876d208",
+      "fingerprint": "4843c4e68f4c8c1e",
       "hermes-desktop": "unverified"
     },
     "tool:move_file": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "d43f8376f7f37ef9",
+      "fingerprint": "731bc09b883fe19b",
       "hermes-desktop": "unverified"
     },
     "tool:open_in_obsidian": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "bc248b5c9925599f",
+      "fingerprint": "0fcf1b06e6d5ed28",
       "hermes-desktop": "unverified"
     },
     "tool:patch_file": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "8e9c89a4db828e46",
+      "fingerprint": "a05c3100981f3307",
       "hermes-desktop": "unverified"
     },
     "tool:pdf_to_images": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "156df79ef0cbe969",
+      "fingerprint": "5d3a4dfdff2e9b4a",
       "hermes-desktop": "unverified"
     },
     "tool:pdf_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "ec9c34f56bff1c7c",
+      "fingerprint": "3d559558283ea1cc",
       "hermes-desktop": "unverified"
     },
     "tool:pdf_to_markdown_docling": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "89a9e21368f5c7ee",
+      "fingerprint": "ffaf07a0e9bd476b",
       "hermes-desktop": "unverified"
     },
     "tool:plan_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "68500c971a2e8419",
+      "fingerprint": "48ae98d1060972eb",
       "hermes-desktop": "unverified"
     },
     "tool:pptx_extract_assets": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "dccd886ad40e0736",
+      "fingerprint": "d7e1fb34779d4d00",
       "hermes-desktop": "unverified"
     },
     "tool:pptx_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "471e30f1c060fc8b",
+      "fingerprint": "42b69d086f171715",
       "hermes-desktop": "unverified"
     },
     "tool:propose_linked_sources": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "d92a67824d2abdb1",
+      "fingerprint": "ea663622aa0d1d1d",
       "hermes-desktop": "unverified"
     },
     "tool:provision_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "d2fdfb25e2d3e9d0",
+      "fingerprint": "b32edba2acb4f0ca",
       "hermes-desktop": "unverified"
     },
     "tool:record_source": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "446e2725506da088",
+      "fingerprint": "8ea537c2771159fa",
       "hermes-desktop": "unverified"
     },
     "tool:refresh_okf_projections": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "c8465a41a29a60f3",
+      "fingerprint": "da3a08593088c5b1",
       "hermes-desktop": "unverified"
     },
     "tool:register_remote_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "abdf50b57ffa9e67",
+      "fingerprint": "62db6504a5e52fc8",
       "hermes-desktop": "unverified"
     },
     "tool:search": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "218b281ce25882c3",
+      "fingerprint": "735971db4ae66c69",
       "hermes-desktop": "unverified"
     },
     "tool:search_smart": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "26adc6829754d5a7",
+      "fingerprint": "3f1c8d53805f21aa",
       "hermes-desktop": "unverified"
     },
     "tool:set_auto_enrich_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "8657a59dc4a04b0b",
+      "fingerprint": "7c54c04eaff5006e",
       "hermes-desktop": "unverified"
     },
     "tool:set_frontmatter": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "ea8a50e3b03e54c0",
+      "fingerprint": "354ec9984a2c4d99",
       "hermes-desktop": "unverified"
     },
     "tool:set_primary_vault_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "e53a4975cdd86efd",
+      "fingerprint": "08c38bc65efc5198",
       "hermes-desktop": "unverified"
     },
     "tool:set_search_scope_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "0702c6c1729b33dd",
+      "fingerprint": "56bcb7364a5cdb12",
       "hermes-desktop": "unverified"
     },
     "tool:set_secondary_vault_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "857ac4e690a12f9f",
+      "fingerprint": "58e5f845b6822d64",
       "hermes-desktop": "unverified"
     },
     "tool:unlock_vaults": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5147865b61e7dade",
+      "fingerprint": "75b5550475955dd2",
       "hermes-desktop": "unverified"
     },
     "tool:unregister_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "72da51a3e372a6de",
+      "fingerprint": "2476f5cc6ad26b8d",
       "hermes-desktop": "unverified"
     },
     "tool:webpage_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "1814adef557fc947",
+      "fingerprint": "d0be83f658103e3d",
       "hermes-desktop": "unverified"
     },
     "tool:wiki_path": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "fae587098bfb9472",
+      "fingerprint": "ed10da2465edf2ba",
       "hermes-desktop": "unverified"
     },
     "tool:write_bundle": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "e217bda26bb95331",
+      "fingerprint": "d687cbdda9c93a18",
       "hermes-desktop": "unverified"
     },
     "tool:write_file": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "85655ece1beec3d1",
+      "fingerprint": "e16f257764c40a5d",
       "hermes-desktop": "unverified"
     },
     "tool:xlsx_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "8e93196b84111d71",
+      "fingerprint": "f23119559a14866b",
       "hermes-desktop": "unverified"
     },
     "tool:youtube_to_markdown": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "e0b53a0c62d8192c",
+      "fingerprint": "056a3a2703b83b49",
       "hermes-desktop": "unverified"
     }
   },

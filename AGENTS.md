@@ -129,8 +129,14 @@ function to the `code` of the line whose result it serves, or a new `panel:<name
 that only changes what is displayed goes in `screenOnly` with its reason.
 
 The check sees the actions that hand the engine (`$`) to a function; a purely visual control needs
-no line. It cannot trace an unlisted indirect helper or a condition that shows a button.
-Describe both impacts (or why neither changed), the affected hosts and remaining gaps in the PR.
+no line. It cannot trace:
+
+- an unlisted indirect helper, or server code shared by several tools;
+- a condition that shows a button, or a button that calls an action already on the panel through a
+  local callback;
+- the removal of a panel line whose functions also serve another line.
+
+Describe these impacts (or why none changed), the affected hosts and remaining gaps in the PR.
 
 **Changing or adding a skill.** Edit `skills/<name>/SKILL.md`, declare it in
 `contracts/skill-capabilities.json` (an undeclared skill fails `npm run validate`), and keep the
