@@ -425,17 +425,6 @@ export const contract = {
       },
       "facts": [
         {
-          "id": "private-view",
-          "meaning": {
-            "fr": "Le coffre familial n’est pas dans la vue des coffres liés.",
-            "en": "The family vault is absent from the bound vaults view."
-          },
-          "fr": "albums",
-          "en": "albums",
-          "absent": true,
-          "kind": "fragment"
-        },
-        {
           "id": "family-off",
           "meaning": {
             "fr": "Configuration nomme le coffre et le dit désactivé ici.",
@@ -481,6 +470,18 @@ export const contract = {
           "scope": "config-family",
           "absent": true,
           "kind": "fragment"
+        },
+        {
+          "id": "private-view",
+          "meaning": {
+            "fr": "Le coffre familial n’est pas dans la vue des coffres liés.",
+            "en": "The family vault is absent from the bound vaults view."
+          },
+          "fr": "albums",
+          "en": "albums",
+          "absent": true,
+          "kind": "fragment",
+          "view": "vaults"
         }
       ],
       "familyStatus": {

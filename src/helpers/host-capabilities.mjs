@@ -132,6 +132,25 @@ function closing(m, start, left, right) {
   }
   throw Error('unclosed ' + left + ' at offset ' + start);
 }
+// The local callback (`(…) => { … }`) around an offset, or null. A JSX expression ends the search,
+// and so does a callback that receives the engine (a whole component) or `register` itself.
+function callbackAround(m, at) {
+  for (let i = at - 1, n = 0; i >= 0; i--) {
+    if (m[i] === '}') n++;
+    else if (m[i] === '{' && n-- === 0) {
+      n = 0;
+      const before = m.slice(0, i).trimEnd();
+      if (before.endsWith('=>')) {
+        const params = /(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|\w+)\s*(?::[^=()]*)?=>$/.exec(before);
+        return !params || !before.includes('{') || /(?<![\w$])\$(?![\w$])/.test(params[0])
+          ? null
+          : [i, closing(m, i, '{', '}') + 1];
+      }
+      if (!/(?:\)|\belse|\btry|\bfinally)$/.test(before)) return null;
+    }
+  }
+  return null;
+}
 /** Collect tool fingerprints, panel entries and unsupported drawing constructs. */
 export function collect({ index, panel, tools, read }) {
   index = lf(index);
@@ -196,7 +215,8 @@ export function collect({ index, panel, tools, read }) {
         continue;
       }
       const op = before.lastIndexOf('('), end = closing(m, op, '(', ')');
-      const call = raw.slice(direct.index, end + 1);
+      const body = callbackAround(m, direct.index);
+      const call = body ? raw.slice(...body) : raw.slice(direct.index, end + 1);
       if (name !== 'act') {
         add(name, call);
         continue;
@@ -288,16 +308,19 @@ export function collect({ index, panel, tools, read }) {
   }
   // A dispatcher branch written for one tool by name belongs to that tool.
   const branches = new Map();
-  for (const d of indexMask.matchAll(/\bif\s*\((?=[^\n]*\b(?:name|toolName)\s*===\s*@)/g)) {
+  for (const d of indexMask.matchAll(/\bif\s*\(/g)) {
     const open = d.index + d[0].length - 1,
       after = closing(indexMask, open, '(', ')') + 1,
-      block = /^\s*\{/.exec(indexMask.slice(after)),
+      names = [
+        ...index.slice(open, after).matchAll(/\b(?:name|toolName)\s*===\s*(['"])(\w+)\1/g),
+      ].map((x) => x[2]);
+    if (!names.length) continue;
+    const block = /^\s*\{/.exec(indexMask.slice(after)),
       end = block
         ? closing(indexMask, after + block[0].length - 1, '{', '}')
         : indexMask.indexOf(';', after),
       text = index.slice(d.index, end + 1);
-    for (const [, name] of index.slice(open, after).matchAll(/\b(?:name|toolName)\s*===\s*'(\w+)'/g))
-      branches.set(name, [...(branches.get(name) || []), text]);
+    for (const name of new Set(names)) branches.set(name, [...(branches.get(name) || []), text]);
   }
   for (const t of tools) {
     const h = handlers.get(t.name);
@@ -353,8 +376,8 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
     const body = mask(f.defs.get(name) || '').replace(/\(\s*\$(?=\s*[:,)])/, '(');
     if (/(?<![\w$])\$(?![\w$])/.test(body.replace(/(?<![\w$.])(?:read|update)\s*\(\s*\$(?=\s*[,)])/g, '')))
       issue('screen', name, 'this function now reaches the engine: give it a capability line');
-    if (!f.calls.has(name) || !words(reason))
-      issue('screen', name, 'restore live screen-only entry and reason or remove exception');
+    if (!f.calls.has(name) || !f.defs.has(name) || !words(reason))
+      issue('screen', name, 'name a live screen-only function and its reason or remove exception');
     classified.add(name);
   }
   for (const id of f.toolFingerprints.keys())

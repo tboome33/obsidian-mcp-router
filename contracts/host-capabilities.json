@@ -67,7 +67,7 @@
           "result": "The binding calls name the primary and resulting secondary list.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "26feb5c2b4536d56",
+        "for": "2420305272bf53b6",
         "state": "done"
       },
       "code": [
@@ -76,7 +76,7 @@
         "act"
       ],
       "codex": "unverified",
-      "fingerprint": "26feb5c2b4536d56",
+      "fingerprint": "2420305272bf53b6",
       "hermes-desktop": "unverified",
       "what": "Submit changes to the workspace binding and its secondary vaults."
     },
@@ -195,7 +195,7 @@
           "result": "The activate command names the expected vault and workspace.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "a46b1b75983ac317",
+        "for": "0934d35898e1faa3",
         "state": "done"
       },
       "code": [
@@ -203,7 +203,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "a46b1b75983ac317",
+      "fingerprint": "0934d35898e1faa3",
       "hermes-desktop": "unverified",
       "what": "Activate the permitted family vault in this workspace."
     },
@@ -217,7 +217,7 @@
           "result": "The command includes the selection, expected previous vault and workspace.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "3baaff2e6e3d0dd5",
+        "for": "4e3a658b519ca36a",
         "state": "done"
       },
       "code": [
@@ -225,7 +225,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "3baaff2e6e3d0dd5",
+      "fingerprint": "4e3a658b519ca36a",
       "hermes-desktop": "unverified",
       "what": "Submit a family vault selection conditional on the displayed previous vault."
     },
@@ -239,7 +239,7 @@
           "result": "Both journal on and off requests are checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "dd0c0c276a0bff55",
+        "for": "79a593b42beb5b13",
         "state": "done"
       },
       "code": [
@@ -247,7 +247,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "dd0c0c276a0bff55",
+      "fingerprint": "79a593b42beb5b13",
       "hermes-desktop": "unverified",
       "what": "Enable or disable the family vault session journal."
     },
@@ -261,7 +261,7 @@
           "result": "The allow command targets the expected vault and the simulated permission changes.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "1c63bef6efd8fb89",
+        "for": "9a4ed9bc9181ed71",
         "state": "done"
       },
       "code": [
@@ -269,7 +269,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "1c63bef6efd8fb89",
+      "fingerprint": "9a4ed9bc9181ed71",
       "hermes-desktop": "unverified",
       "what": "Allow workspaces to activate the designated family vault."
     },
@@ -306,14 +306,14 @@
           "result": "The fixture records on and off saves independently of panel opener choices.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "5dd8ed2f9ba9b44e",
+        "for": "d95a4b8d88df9f78",
         "state": "done"
       },
       "code": [
         "localSetting"
       ],
       "codex": "unverified",
-      "fingerprint": "5dd8ed2f9ba9b44e",
+      "fingerprint": "d95a4b8d88df9f78",
       "hermes-desktop": "unverified",
       "what": "Read and save local router auto-open permission."
     },
@@ -327,7 +327,7 @@
         "watchOpening"
       ],
       "codex": "unverified",
-      "fingerprint": "47924397d2623503",
+      "fingerprint": "7aab06c7e2b81513",
       "hermes-desktop": "unverified",
       "what": "Request opening closed local vaults and track startup."
     },
@@ -353,7 +353,7 @@
           "result": "preview_start precedes show_pane for preview.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "912b5c7398d708ad",
+        "for": "fe0db64ee138828b",
         "state": "done"
       },
       "code": [
@@ -361,7 +361,7 @@
         "openInClaude"
       ],
       "codex": "unverified",
-      "fingerprint": "912b5c7398d708ad",
+      "fingerprint": "fe0db64ee138828b",
       "hermes-desktop": "unverified",
       "what": "Start the integrated preview and show its pane."
     },
@@ -375,7 +375,7 @@
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "0e4ac0e02ca4d2ff",
+        "for": "c991d3ea85681ac3",
         "state": "done"
       },
       "code": [
@@ -383,7 +383,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "0e4ac0e02ca4d2ff",
+      "fingerprint": "c991d3ea85681ac3",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -418,7 +418,7 @@
           "result": "The open command names the selected vault and the fixture list gains it.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "fca7a6de26a56837",
+        "for": "1243412cad92e551",
         "state": "done"
       },
       "code": [
@@ -426,7 +426,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "fca7a6de26a56837",
+      "fingerprint": "1243412cad92e551",
       "hermes-desktop": "unverified",
       "what": "Add a vault to the accessible open-vault list."
     },
@@ -440,7 +440,7 @@
           "result": "Without a view agent, the simulated Windows launcher receives the vault's own address.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "d3fba8b6c9e513f5",
+        "for": "de1a7918704ad119",
         "state": "done"
       },
       "code": [
@@ -448,7 +448,7 @@
         "uiTarget"
       ],
       "codex": "unverified",
-      "fingerprint": "d3fba8b6c9e513f5",
+      "fingerprint": "de1a7918704ad119",
       "hermes-desktop": "unverified",
       "what": "Launch the external browser with the remote vault web address."
     },
@@ -502,14 +502,14 @@
           "result": "The requests set paused true and false for the same vault without changing its binding.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "678312da3580a363",
+        "for": "30b6399e6e8a9bfe",
         "state": "done"
       },
       "code": [
         "setPaused"
       ],
       "codex": "unverified",
-      "fingerprint": "678312da3580a363",
+      "fingerprint": "30b6399e6e8a9bfe",
       "hermes-desktop": "unverified",
       "what": "Pause or resume a secondary without rebinding it."
     },
@@ -523,14 +523,14 @@
           "result": "The request targets main with mode locked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "bbf5a1a0e0e2957b",
+        "for": "663dbfb8fedfa888",
         "state": "done"
       },
       "code": [
         "act:set_primary_vault_mode"
       ],
       "codex": "unverified",
-      "fingerprint": "bbf5a1a0e0e2957b",
+      "fingerprint": "663dbfb8fedfa888",
       "hermes-desktop": "unverified",
       "what": "Set the primary vault access tier."
     },
@@ -559,7 +559,7 @@
           "result": "The initial status command names the displayed workspace.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "482c0ee341600f89",
+        "for": "1e56eecfacc855fe",
         "state": "done"
       },
       "code": [
@@ -568,7 +568,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "482c0ee341600f89",
+      "fingerprint": "1e56eecfacc855fe",
       "hermes-desktop": "unverified",
       "what": "Request family status for this workspace."
     },
@@ -604,7 +604,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "5e8e1805e9fdc754",
+      "fingerprint": "9a1b55d8d99118e8",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -739,14 +739,14 @@
           "result": "The request targets notes with mode writable.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "9a531a883596962a",
+        "for": "9ded8f6d07b848d5",
         "state": "done"
       },
       "code": [
         "act:set_secondary_vault_mode"
       ],
       "codex": "unverified",
-      "fingerprint": "9a531a883596962a",
+      "fingerprint": "9ded8f6d07b848d5",
       "hermes-desktop": "unverified",
       "what": "Set a secondary vault access tier."
     },

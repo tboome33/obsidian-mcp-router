@@ -21,12 +21,22 @@ function words(tree: unknown): string {
   return tree && typeof tree === 'object' ? words((tree as Node).children) : ''
 }
 
+// Every string a person can read or hear: texts, button labels, choices, alternative texts.
+function shown(all: Node[]): string[] {
+  return all.flatMap(n => {
+    const p = n.props ?? {}
+    return [n.type === 'Text' ? words(n.children) : null, p.label, p.alt, p.placeholder, p.title,
+      ...(Array.isArray(p.options) ? p.options.map((o: any) => o.label) : [])].filter(s => typeof s === 'string')
+  })
+}
+
 function observed(tree: unknown, fact: any, lang: 'fr' | 'en'): boolean {
   const all = nodes(tree)
   const keyed = (n: Node, key: string) => (n.key ?? n.props?.key) === key
   const scope = fact.scope ? all.find(n => keyed(n, fact.scope)) : null
   if (fact.scope && !scope) throw new Error('Missing scope: ' + fact.scope)
   const list = scope ? nodes(scope) : all
+  if (fact.kind === 'fragment') return shown(list).some(s => s.toLowerCase().includes(fact[lang].toLowerCase()))
   return list.some(n => {
     if (fact.key && !keyed(n, fact.key)) return false
     const p = n.props ?? {}
@@ -38,7 +48,6 @@ function observed(tree: unknown, fact: any, lang: 'fr' | 'en'): boolean {
     const label = n.type === 'Button' ? p.label : n.type === 'Text' ? words(n.children) : null
     if (typeof label !== 'string') return false
     if (fact.kind === 'count') return (lang === 'fr' ? /(?:^|\s)\d+\s+liés?(?:$|\s|·)/u : /\b\d+\s+bound\b/u).test(label)
-    if (fact.kind === 'fragment') return label.toLowerCase().includes(expected.toLowerCase())
     return label === expected
   })
 }
@@ -90,8 +99,15 @@ for (const scenario of contract.scenarios) {
         let view = 'vaults'
         for (const fact of scenario.facts) {
           if (fact.view && view !== fact.view) {
-            await ui.press({ key: 'nav-config' })
+            await ui.press({ key: fact.view === 'configuration' ? 'nav-config' : 'nav-vaults' })
             view = fact.view
+            // The view is there before its absences are read.
+            const landmark = view === 'configuration' ? 'config-family' : 'primary-row'
+            let arrived = false
+            for (let attempt = 0; !arrived && attempt < 30; attempt++) {
+              arrived = nodes(await ui.drawn()).some(n => (n.key ?? n.props?.key) === landmark)
+            }
+            expect(arrived).toBe(true)
           }
           let visible = observed(await ui.drawn(), fact, lang)
           for (let attempt = 0; !fact.absent && !visible && attempt < 30; attempt++) {

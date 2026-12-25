@@ -365,11 +365,34 @@ test('a screen-only function that gains an effect is refused', () => {
   for (const body of ['await openUrl($, 1)', '$.store.delete(1)', 'const e = $'])
     assert.ok(at(body).some((i) => i.code === 'host-screen'), body);
 });
+test('an inline action is never screen-only', () => {
+  const c = base();
+  c.capabilities['panel:tap'].code = ['tap'];
+  c.screenOnly['act:use'] = 'Just display.';
+  assert.ok(checks(c).some((i) => i.code === 'host-screen'));
+});
+test('the local callback that prepares a call belongs to its fingerprint', () => {
+  const hash = (source) => {
+    const f = facts({ panel: panel.replace('  tap($, 1)', source) });
+    assert.deepEqual(f.issues, []);
+    return review(base(), f, 'panel:tap').contract.capabilities['panel:tap'].fingerprint;
+  };
+  const wrap = (names) =>
+    `  const move = (n: number) => {\n    const names = ${names}\n    if (n) {\n      tap($, names)\n    }\n  }`;
+  assert.notEqual(hash(wrap('picked')), hash(wrap('all')));
+  const component = (color) =>
+    `  on(async ($) => {\n    const color = "${color}"\n    tap($, 1)\n  })`;
+  assert.equal(hash(component('red')), hash(component('blue')));
+  const jsx = (label) => `  const row = () => {\n    const x = "${label}"\n    return <B onPress={() => tap($, 1)} />\n  }`;
+  assert.equal(hash(jsx('a')), hash(jsx('b')));
+});
 test('a dispatcher branch written for a tool belongs to its fingerprint', () => {
   const branch = (text) => facts({ index: index + '\n' + text }).toolFingerprints.get('tool:use');
   const before = branch("if (name === 'use') {\n  throw 1;\n}");
   assert.notEqual(before, branch("if (name === 'use') {\n  return {};\n}"));
   assert.notEqual(before, facts().toolFingerprints.get('tool:use'));
+  const lines = (body) => branch(`if (\n  name === "use" &&\n  args\n) {\n  ${body}\n}`);
+  assert.notEqual(lines('throw 1;'), lines('return {};'));
   assert.equal(branch("if (name === 'gone') {\n  throw 1;\n}"), facts().toolFingerprints.get('tool:use'));
   assert.notEqual(branch("if (toolName === 'use' && args.dry) return false;"), branch("if (toolName === 'use' && args.dry) return true;"));
 });

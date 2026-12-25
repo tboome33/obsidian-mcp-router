@@ -132,6 +132,7 @@ The check sees the actions that hand the engine (`$`) to a function; a purely vi
 no line. It cannot trace:
 
 - an unlisted indirect helper, or server code shared by several tools;
+- a value prepared outside the callback that makes the call, such as a constant address;
 - a condition that shows a button, or a button that calls an action already on the panel through a
   local callback;
 - the removal of a panel line whose functions also serve another line.
