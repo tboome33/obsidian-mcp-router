@@ -188,6 +188,14 @@ export type Snapshot = {
   fetchedAt: number
 }
 
+/** The closed local vaults Obsidian was asked to open. */
+export type Opening = {
+  /** Asked for, not answering yet. */
+  waiting: string[]
+  /** Not opened: no answer in time, a folder Obsidian does not list, or not launched by the router. */
+  failed: { name: string; why: 'late' | 'unlisted' | 'refused' }[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'obsidian-router': {
@@ -197,6 +205,7 @@ declare module 'claude-code' {
       error: string | null
       /** Why the last button's change was refused; cleared by the next action only. */
       failure: string | null
+      opening: Opening
       filter: string
       tab: Tab
       /** The closed secondaries are listed (folded by default). */
