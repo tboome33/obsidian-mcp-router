@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runCapabilityValidation, renderIssues } from '../src/helpers/skill-capabilities.mjs';
+import { repositoryIssues } from '../src/helpers/host-capabilities.mjs';
 import { _internals } from '../src/index.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,6 +31,8 @@ const asJson = process.argv.includes('--json');
 const toolNames = new Set(_internals.TOOLS.map((t) => t.name));
 const writeToolNames = _internals.WRITE_TOOL_NAMES;
 const { issues, counts, skillCount } = runCapabilityValidation(REPO_ROOT, { toolNames, writeToolNames });
+
+issues.push(...repositoryIssues(REPO_ROOT, _internals.TOOLS));
 
 if (asJson) {
   console.log(JSON.stringify({ ok: issues.length === 0, counts, skillCount, issues }, null, 2));

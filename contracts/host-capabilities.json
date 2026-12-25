@@ -1,0 +1,1307 @@
+{
+  "$comment": "What the router and its Claude panel offer, and the state of each capability on each host. Checked against the code by `npm run validate`; `npm run hosts:gaps` prints what is missing. A claim (done, no-equivalent) holds for one fingerprint of the code only. The rule is in AGENTS.md.",
+  "capabilities": {
+    "panel:abandon-creation-followup": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "dismissCreated",
+        "stopCreateWatch"
+      ],
+      "codex": "unverified",
+      "fingerprint": "1cac6f93dabf02a4",
+      "hermes-desktop": "unverified",
+      "what": "Stop tracking a pending creation without deleting the vault."
+    },
+    "panel:apply-update": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::v0.136.0: with only the user install, only the user scope is updated — no failing project call",
+          "result": "The recorded sequence is marketplace update, list, user-scope update, list.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "fdf1db9b356a790b",
+        "state": "done"
+      },
+      "code": [
+        "updatePlugin"
+      ],
+      "codex": "unverified",
+      "fingerprint": "fdf1db9b356a790b",
+      "hermes-desktop": "unverified",
+      "what": "Request an update for the installed plugin scope and reread the plugin list."
+    },
+    "panel:auto-update": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the footer switch turns the automatic update on: kept in the store, applied at once while a newer version waits",
+          "result": "The store records on and off; enabling starts the marketplace command.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "ffb97d3ffdd7b879",
+        "state": "done"
+      },
+      "code": [
+        "setAutoUpdate",
+        "startAutoUpdate",
+        "checkUpdateOnce"
+      ],
+      "codex": "unverified",
+      "fingerprint": "ffb97d3ffdd7b879",
+      "hermes-desktop": "unverified",
+      "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
+    },
+    "panel:bind-workspace": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the panel lists the binding and changes it through the router",
+          "result": "The binding calls name the primary and resulting secondary list.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "26feb5c2b4536d56",
+        "state": "done"
+      },
+      "code": [
+        "choosePrimary",
+        "rebind",
+        "act"
+      ],
+      "codex": "unverified",
+      "fingerprint": "26feb5c2b4536d56",
+      "hermes-desktop": "unverified",
+      "what": "Submit changes to the workspace binding and its secondary vaults."
+    },
+    "panel:check-update": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "checkUpdate",
+        "checkUpdateOnce"
+      ],
+      "codex": "unverified",
+      "fingerprint": "2026e43723a13640",
+      "hermes-desktop": "unverified",
+      "what": "Check whether a newer plugin version is available."
+    },
+    "panel:choose-language": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "availableLanguages",
+        "startLanguage",
+        "setLanguage",
+        "loadLanguage",
+        "readLocale"
+      ],
+      "codex": "unverified",
+      "fingerprint": "fce2336170c556be",
+      "hermes-desktop": "unverified",
+      "what": "List, select and restore the panel language."
+    },
+    "panel:copy-path": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "copyVaultPath"
+      ],
+      "codex": "unverified",
+      "fingerprint": "3a5702efd005d581",
+      "hermes-desktop": "unverified",
+      "what": "Copy the vault path to the clipboard."
+    },
+    "panel:create-vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::/vault-setup opens the pane on the console, where a vault is created with its conventions",
+          "result": "The test checks plan before provision and the fixture plan hash in the provisioning arguments.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "9e3d8f1235654688",
+        "state": "done"
+      },
+      "code": [
+        "createVault",
+        "act"
+      ],
+      "codex": "unverified",
+      "fingerprint": "9e3d8f1235654688",
+      "hermes-desktop": "unverified",
+      "what": "Submit a plan followed by provisioning with the approved plan hash."
+    },
+    "panel:creation-followup": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers",
+          "result": "No install while unavailable; later one install targets the expected vault and convention.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "c23542c91faf0809",
+        "state": "done"
+      },
+      "code": [
+        "resumeCreated",
+        "retryCreated",
+        "watchCreated",
+        "settleCreated"
+      ],
+      "codex": "unverified",
+      "fingerprint": "c23542c91faf0809",
+      "hermes-desktop": "unverified",
+      "what": "Request pending convention installation once a newly created vault responds."
+    },
+    "panel:enrichment": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the enrichment mode, the primary rights, the lock and the conventions, for this workspace",
+          "result": "The request sends Hybrid with persist true.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "83a7ad47f80174c2",
+        "state": "done"
+      },
+      "code": [
+        "act:set_auto_enrich_mode"
+      ],
+      "codex": "unverified",
+      "fingerprint": "83a7ad47f80174c2",
+      "hermes-desktop": "unverified",
+      "what": "Select a persistent enrichment mode."
+    },
+    "panel:family-activation": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the Configuration tab activates the family vault in this workspace only once the console allows it",
+          "result": "The activate command names the expected vault and workspace.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "a46b1b75983ac317",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "a46b1b75983ac317",
+      "hermes-desktop": "unverified",
+      "what": "Activate the permitted family vault in this workspace."
+    },
+    "panel:family-designation": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the family choice carries the family vault the console showed, so a changed config refuses it",
+          "result": "The command includes the selection, expected previous vault and workspace.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "3baaff2e6e3d0dd5",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "3baaff2e6e3d0dd5",
+      "hermes-desktop": "unverified",
+      "what": "Submit a family vault selection conditional on the displayed previous vault."
+    },
+    "panel:family-journal": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the session journal of the family vault is off by default and set by the script, from the Administration",
+          "result": "Both journal on and off requests are checked.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "dd0c0c276a0bff55",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "dd0c0c276a0bff55",
+      "hermes-desktop": "unverified",
+      "what": "Enable or disable the family vault session journal."
+    },
+    "panel:family-permission": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
+          "result": "The allow command targets the expected vault and the simulated permission changes.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "1c63bef6efd8fb89",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "1c63bef6efd8fb89",
+      "hermes-desktop": "unverified",
+      "what": "Allow workspaces to activate the designated family vault."
+    },
+    "panel:list-conventions": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the enrichment mode, the primary rights, the lock and the conventions, for this workspace",
+          "result": "The audit targets main and the installed source-type choice is checked.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "c07a8cf75806cf31",
+        "state": "done"
+      },
+      "code": [
+        "conventionIds",
+        "readConventions",
+        "readConventionsOnce"
+      ],
+      "codex": "unverified",
+      "fingerprint": "c07a8cf75806cf31",
+      "hermes-desktop": "unverified",
+      "what": "Read the primary vault convention audit and display installed selections."
+    },
+    "panel:local-auto-open": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the fourth open row reads host permission and saves independently of the panel click choices",
+          "result": "The fixture records on and off saves independently of panel opener choices.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "5dd8ed2f9ba9b44e",
+        "state": "done"
+      },
+      "code": [
+        "localSetting"
+      ],
+      "codex": "unverified",
+      "fingerprint": "5dd8ed2f9ba9b44e",
+      "hermes-desktop": "unverified",
+      "what": "Read and save local router auto-open permission."
+    },
+    "panel:open-closed": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "openClosedVaults",
+        "rebind",
+        "settleOpening",
+        "watchOpening"
+      ],
+      "codex": "unverified",
+      "fingerprint": "47924397d2623503",
+      "hermes-desktop": "unverified",
+      "what": "Request opening closed local vaults and track startup."
+    },
+    "panel:open-folder": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "openVaultFolder",
+        "launch"
+      ],
+      "codex": "unverified",
+      "fingerprint": "dfae4892c71bb0fb",
+      "hermes-desktop": "unverified",
+      "what": "Open the vault folder in the file manager."
+    },
+    "panel:open-in-app": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::🪟 opens the vault in the app browser, and brings the browser pane into view",
+          "result": "preview_start precedes show_pane for preview.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "912b5c7398d708ad",
+        "state": "done"
+      },
+      "code": [
+        "openUi",
+        "openInClaude"
+      ],
+      "codex": "unverified",
+      "fingerprint": "912b5c7398d708ad",
+      "hermes-desktop": "unverified",
+      "what": "Start the integrated preview and show its pane."
+    },
+    "panel:open-local": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::a closed local vault Obsidian knows gets its own 💎, which launches it; one it does not know says so instead",
+          "result": "One launch carries the registered Obsidian vault ID.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "0e4ac0e02ca4d2ff",
+        "state": "done"
+      },
+      "code": [
+        "openVault",
+        "openInObsidian"
+      ],
+      "codex": "unverified",
+      "fingerprint": "0e4ac0e02ca4d2ff",
+      "hermes-desktop": "unverified",
+      "what": "Ask Obsidian to open a registered local vault."
+    },
+    "panel:open-note": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::a tile says when its vault was last written through the router and lists its last files, each opening that note: a remote one in the default browser (never in Claude's pane), a local one in Obsidian",
+          "result": "The browser receives the remote note URL and the Obsidian handler receives the local note URI.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "6d7f0f07ca058587",
+        "state": "done"
+      },
+      "code": [
+        "openNote"
+      ],
+      "codex": "unverified",
+      "fingerprint": "6d7f0f07ca058587",
+      "hermes-desktop": "unverified",
+      "what": "Launch the selected recent note for its vault."
+    },
+    "panel:open-vault-reach": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
+          "result": "The open command names the selected vault and the fixture list gains it.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "fca7a6de26a56837",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "fca7a6de26a56837",
+      "hermes-desktop": "unverified",
+      "what": "Add a vault to the accessible open-vault list."
+    },
+    "panel:open-web": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::a remote vault with a web UI, no view agent: 🌐 and 🪟 open its own address",
+          "result": "Without a view agent, the simulated Windows launcher receives the vault's own address.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "d3fba8b6c9e513f5",
+        "state": "done"
+      },
+      "code": [
+        "openInBrowser",
+        "uiTarget"
+      ],
+      "codex": "unverified",
+      "fingerprint": "d3fba8b6c9e513f5",
+      "hermes-desktop": "unverified",
+      "what": "Launch the external browser with the remote vault web address."
+    },
+    "panel:opener-preferences": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the console turns each way of opening a vault on or off: its mark, its legend and the band follow, kept for the next session",
+          "result": "The store records separate Obsidian, browser and integrated-preview settings.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "54a78caa9bc71abd",
+        "state": "done"
+      },
+      "code": [
+        "startOpeners",
+        "setOpener"
+      ],
+      "codex": "unverified",
+      "fingerprint": "54a78caa9bc71abd",
+      "hermes-desktop": "unverified",
+      "what": "Save the available opening destinations."
+    },
+    "panel:panel-session": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "adoptPane",
+        "openPane",
+        "markClosed",
+        "togglePane",
+        "closeUnshown",
+        "startApp",
+        "detectHost",
+        "registerCommands"
+      ],
+      "codex": "unverified",
+      "fingerprint": "97fa6d030ffa3200",
+      "hermes-desktop": "unverified",
+      "what": "Manage opening and closing the panel across the session lifecycle."
+    },
+    "panel:pause-secondary": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::❚❚ Pause pauses a secondary through the router, which keeps it in place with its tier; ▶ Actif resumes it",
+          "result": "The requests set paused true and false for the same vault without changing its binding.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "678312da3580a363",
+        "state": "done"
+      },
+      "code": [
+        "setPaused"
+      ],
+      "codex": "unverified",
+      "fingerprint": "678312da3580a363",
+      "hermes-desktop": "unverified",
+      "what": "Pause or resume a secondary without rebinding it."
+    },
+    "panel:primary-mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the primary's rights are keys where the router keeps a tier for it: a press sets it, the tile follows at once",
+          "result": "The request targets main with mode locked.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "bbf5a1a0e0e2957b",
+        "state": "done"
+      },
+      "code": [
+        "act:set_primary_vault_mode"
+      ],
+      "codex": "unverified",
+      "fingerprint": "bbf5a1a0e0e2957b",
+      "hermes-desktop": "unverified",
+      "what": "Set the primary vault access tier."
+    },
+    "panel:probe-availability": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "refresh",
+        "readRouter",
+        "fillUnknown",
+        "probe",
+        "markObsidianKnown"
+      ],
+      "codex": "unverified",
+      "fingerprint": "e5f042b1ac48d216",
+      "hermes-desktop": "unverified",
+      "what": "Probe unknown vault availability and local Obsidian registration."
+    },
+    "panel:read-family": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
+          "result": "The initial status command names the displayed workspace.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "482c0ee341600f89",
+        "state": "done"
+      },
+      "code": [
+        "readFamily",
+        "readFamilyNow",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "482c0ee341600f89",
+      "hermes-desktop": "unverified",
+      "what": "Request family status for this workspace."
+    },
+    "panel:read-hooks": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the hooks are the Configuration tab’s, read when it opens; the ⚙ console has none",
+          "result": "The status command is absent before Configuration opens and present afterwards.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "b58af1036e9cfb35",
+        "state": "done"
+      },
+      "code": [
+        "showView",
+        "readHooks",
+        "hooksCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "b58af1036e9cfb35",
+      "hermes-desktop": "unverified",
+      "what": "Request hook status when Configuration opens."
+    },
+    "panel:read-inventory": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "refresh",
+        "readRouter",
+        "background"
+      ],
+      "codex": "unverified",
+      "fingerprint": "5e8e1805e9fdc754",
+      "hermes-desktop": "unverified",
+      "what": "Read the router inventory and workspace binding."
+    },
+    "panel:reconnect": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::↻ on a router whose server is not connected asks the app to dial it again, then fills the pane",
+          "result": "A redial is requested once and the primary heading appears.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "6bf45c7fb0945544",
+        "state": "done"
+      },
+      "code": [
+        "refreshOrRedial"
+      ],
+      "codex": "unverified",
+      "fingerprint": "6bf45c7fb0945544",
+      "hermes-desktop": "unverified",
+      "what": "Reconnect the unavailable router and reload the panel."
+    },
+    "panel:register-family": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::\"Ceci est un vault familial\": the link ticks it, and the vault is registered and designated by the script, its key on stdin only",
+          "result": "The test checks register-family arguments, the key on stdin only and no ordinary registration tool call.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "a82777306072f578",
+        "state": "done"
+      },
+      "code": [
+        "registerVault",
+        "registerFamilyVault",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "a82777306072f578",
+      "hermes-desktop": "unverified",
+      "what": "Submit registration and family designation through the family script."
+    },
+    "panel:register-vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::a local vault is registered by its REST address, and the key does not stay in the form",
+          "result": "Registration arguments and the empty key field are checked.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "81cddcbb7f649cd9",
+        "state": "done"
+      },
+      "code": [
+        "registerVault",
+        "act"
+      ],
+      "codex": "unverified",
+      "fingerprint": "81cddcbb7f649cd9",
+      "hermes-desktop": "unverified",
+      "what": "Submit REST registration for a local vault and clear the entered key."
+    },
+    "panel:save-conventions": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::Enregistrer sends exactly the draft in ONE call — the ticked to install, the unticked to remove — then reads again and drops the draft",
+          "result": "The test checks one save with both lists and an increased read count.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "e0beba59b4ee710c",
+        "state": "done"
+      },
+      "code": [
+        "saveConventions",
+        "sendConventions",
+        "readConventions"
+      ],
+      "codex": "unverified",
+      "fingerprint": "e0beba59b4ee710c",
+      "hermes-desktop": "unverified",
+      "what": "Submit convention additions and removals together, then reread."
+    },
+    "panel:scroll-diagnostics": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "traceScroll"
+      ],
+      "codex": "unverified",
+      "fingerprint": "e3c271cf326f385d",
+      "hermes-desktop": "unverified",
+      "what": "Write the panel scroll trace to a diagnostic file."
+    },
+    "panel:search-scope": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the search scope: three choices, one per line, the one in force ticked (router v0.124.0+)",
+          "result": "The request sends never and the panel-origin flag.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "ed020b8e62adb349",
+        "state": "done"
+      },
+      "code": [
+        "act:set_search_scope_mode"
+      ],
+      "codex": "unverified",
+      "fingerprint": "ed020b8e62adb349",
+      "hermes-desktop": "unverified",
+      "what": "Select the workspace search scope."
+    },
+    "panel:secondary-mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the panel lists the binding and changes it through the router",
+          "result": "The request targets notes with mode writable.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "9a531a883596962a",
+        "state": "done"
+      },
+      "code": [
+        "act:set_secondary_vault_mode"
+      ],
+      "codex": "unverified",
+      "fingerprint": "9a531a883596962a",
+      "hermes-desktop": "unverified",
+      "what": "Set a secondary vault access tier."
+    },
+    "panel:set-hook": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the console shows the read-only hooks always on and switches the others for this workspace",
+          "result": "The fixture checks the script requests and enabled-hook list.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "573a7cb53ff81254",
+        "state": "done"
+      },
+      "code": [
+        "setHook",
+        "hooksCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "573a7cb53ff81254",
+      "hermes-desktop": "unverified",
+      "what": "Switch an optional workspace hook."
+    },
+    "panel:system-link": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::every convention's Documentation link opens its own page on GitHub",
+          "result": "The launcher receives the documentation URL for each convention ID.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "39ee556ffaacfd65",
+        "state": "done"
+      },
+      "code": [
+        "openUrl"
+      ],
+      "codex": "unverified",
+      "fingerprint": "39ee556ffaacfd65",
+      "hermes-desktop": "unverified",
+      "what": "Launch a convention documentation URL."
+    },
+    "panel:unregister-vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::removing a vault from the router: one menu, one button, a confirming second press",
+          "result": "The first press sends no removal; confirmation sends the vault name.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "c62cb5c8ca50f013",
+        "state": "done"
+      },
+      "code": [
+        "unregisterVault",
+        "act"
+      ],
+      "codex": "unverified",
+      "fingerprint": "c62cb5c8ca50f013",
+      "hermes-desktop": "unverified",
+      "what": "Request removal of a registered vault after confirmation."
+    },
+    "panel:wireguard-client": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::WireGuard installed but off, remote vaults silent: the banner says so and opens the client",
+          "result": "The mock records the Windows WireGuard launch command.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "be3e7d4bd3ea3b8e",
+        "state": "done"
+      },
+      "code": [
+        "openWireguard"
+      ],
+      "codex": "unverified",
+      "fingerprint": "be3e7d4bd3ea3b8e",
+      "hermes-desktop": "unverified",
+      "what": "Launch the local WireGuard client."
+    },
+    "panel:wireguard-status": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "checkWireguard",
+        "detectWireguard"
+      ],
+      "codex": "unverified",
+      "fingerprint": "d6812f577145f7fd",
+      "hermes-desktop": "unverified",
+      "what": "Check local WireGuard and tunnel availability."
+    },
+    "panel:workspace-lock": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-25",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the enrichment mode, the primary rights, the lock and the conventions, for this workspace",
+          "result": "Both the persistent lock and unlock calls are checked.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "322c94cfd8ff1e65",
+        "state": "done"
+      },
+      "code": [
+        "act:lock_vault",
+        "act:unlock_vaults"
+      ],
+      "codex": "unverified",
+      "fingerprint": "322c94cfd8ff1e65",
+      "hermes-desktop": "unverified",
+      "what": "Lock the workspace to its primary vault or unlock it."
+    },
+    "tool:append_to_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "f1be42c2085f6168",
+      "hermes-desktop": "unverified"
+    },
+    "tool:audio_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "611848824a4f4e1e",
+      "hermes-desktop": "unverified"
+    },
+    "tool:audit_sources": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "77f02ee979dd611d",
+      "hermes-desktop": "unverified"
+    },
+    "tool:audit_vault_conventions": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "521220464677f544",
+      "hermes-desktop": "unverified"
+    },
+    "tool:bing_search_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "6fc35ed009cce6fa",
+      "hermes-desktop": "unverified"
+    },
+    "tool:build_open_link": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "36bbd8bd9f01cc87",
+      "hermes-desktop": "unverified"
+    },
+    "tool:build_search_index": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "be5e1f89e650dabe",
+      "hermes-desktop": "unverified"
+    },
+    "tool:build_wiki_graph": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "9537451b18b224b4",
+      "hermes-desktop": "unverified"
+    },
+    "tool:build_wiki_tour": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "3c1b0b0f53e6fa11",
+      "hermes-desktop": "unverified"
+    },
+    "tool:confirm_workspace_binding": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "a84b067897869ab8",
+      "hermes-desktop": "unverified"
+    },
+    "tool:delete_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "a47613e21c70af4c",
+      "hermes-desktop": "unverified"
+    },
+    "tool:docx_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "2f25fd18d35dc224",
+      "hermes-desktop": "unverified"
+    },
+    "tool:download_page_assets": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "ccd68507793ff9d0",
+      "hermes-desktop": "unverified"
+    },
+    "tool:execute_template": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "35da59a302199ba6",
+      "hermes-desktop": "unverified"
+    },
+    "tool:extract_page_metadata": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "425d11618547353d",
+      "hermes-desktop": "unverified"
+    },
+    "tool:filter_relevant_blocks": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "376b3ba7312b62b3",
+      "hermes-desktop": "unverified"
+    },
+    "tool:find_boundary_pages": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "775c9139a6648663",
+      "hermes-desktop": "unverified"
+    },
+    "tool:find_twin_pages": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "91f27101253b449e",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "0c5d937965ed467e",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_frontmatter": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "719a7efc31c67b52",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_page_neighbors": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "2963d7afd07f6eea",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_vault_rules": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "5b5465f0ebf05a4e",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_view_link": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "29655419706f1cf8",
+      "hermes-desktop": "unverified"
+    },
+    "tool:get_wiki_context_pack": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "9237d613e244af06",
+      "hermes-desktop": "unverified"
+    },
+    "tool:git_repo_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "f9650c00abdb4945",
+      "hermes-desktop": "unverified"
+    },
+    "tool:image_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "d3117dee81244a45",
+      "hermes-desktop": "unverified"
+    },
+    "tool:install_conventions": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "5e4780dad759d472",
+      "hermes-desktop": "unverified"
+    },
+    "tool:list_files": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "7491e2b562f42569",
+      "hermes-desktop": "unverified"
+    },
+    "tool:list_vaults": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "e1f7354d89c7e0b6",
+      "hermes-desktop": "unverified"
+    },
+    "tool:lock_vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "3b14ec1787c1847e",
+      "hermes-desktop": "unverified"
+    },
+    "tool:merge_frontmatter": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "54385689e876d208",
+      "hermes-desktop": "unverified"
+    },
+    "tool:move_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "d43f8376f7f37ef9",
+      "hermes-desktop": "unverified"
+    },
+    "tool:open_in_obsidian": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "bc248b5c9925599f",
+      "hermes-desktop": "unverified"
+    },
+    "tool:patch_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "8e9c89a4db828e46",
+      "hermes-desktop": "unverified"
+    },
+    "tool:pdf_to_images": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "156df79ef0cbe969",
+      "hermes-desktop": "unverified"
+    },
+    "tool:pdf_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "ec9c34f56bff1c7c",
+      "hermes-desktop": "unverified"
+    },
+    "tool:pdf_to_markdown_docling": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "89a9e21368f5c7ee",
+      "hermes-desktop": "unverified"
+    },
+    "tool:plan_vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "68500c971a2e8419",
+      "hermes-desktop": "unverified"
+    },
+    "tool:pptx_extract_assets": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "dccd886ad40e0736",
+      "hermes-desktop": "unverified"
+    },
+    "tool:pptx_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "471e30f1c060fc8b",
+      "hermes-desktop": "unverified"
+    },
+    "tool:propose_linked_sources": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "d92a67824d2abdb1",
+      "hermes-desktop": "unverified"
+    },
+    "tool:provision_vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "d2fdfb25e2d3e9d0",
+      "hermes-desktop": "unverified"
+    },
+    "tool:record_source": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "446e2725506da088",
+      "hermes-desktop": "unverified"
+    },
+    "tool:refresh_okf_projections": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "c8465a41a29a60f3",
+      "hermes-desktop": "unverified"
+    },
+    "tool:register_remote_vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "abdf50b57ffa9e67",
+      "hermes-desktop": "unverified"
+    },
+    "tool:search": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "218b281ce25882c3",
+      "hermes-desktop": "unverified"
+    },
+    "tool:search_smart": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "26adc6829754d5a7",
+      "hermes-desktop": "unverified"
+    },
+    "tool:set_auto_enrich_mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "8657a59dc4a04b0b",
+      "hermes-desktop": "unverified"
+    },
+    "tool:set_frontmatter": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "ea8a50e3b03e54c0",
+      "hermes-desktop": "unverified"
+    },
+    "tool:set_primary_vault_mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "e53a4975cdd86efd",
+      "hermes-desktop": "unverified"
+    },
+    "tool:set_search_scope_mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "0702c6c1729b33dd",
+      "hermes-desktop": "unverified"
+    },
+    "tool:set_secondary_vault_mode": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "857ac4e690a12f9f",
+      "hermes-desktop": "unverified"
+    },
+    "tool:unlock_vaults": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "5147865b61e7dade",
+      "hermes-desktop": "unverified"
+    },
+    "tool:unregister_vault": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "72da51a3e372a6de",
+      "hermes-desktop": "unverified"
+    },
+    "tool:webpage_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "1814adef557fc947",
+      "hermes-desktop": "unverified"
+    },
+    "tool:wiki_path": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "fae587098bfb9472",
+      "hermes-desktop": "unverified"
+    },
+    "tool:write_bundle": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "e217bda26bb95331",
+      "hermes-desktop": "unverified"
+    },
+    "tool:write_file": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "85655ece1beec3d1",
+      "hermes-desktop": "unverified"
+    },
+    "tool:xlsx_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "8e93196b84111d71",
+      "hermes-desktop": "unverified"
+    },
+    "tool:youtube_to_markdown": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "e0b53a0c62d8192c",
+      "hermes-desktop": "unverified"
+    }
+  },
+  "hosts": [
+    "claude",
+    "chatgpt-desktop",
+    "codex",
+    "hermes-desktop"
+  ],
+  "schemaVersion": 1,
+  "screenOnly": {
+    "cancelConventions": "Discards local draft choices without uninstalling anything.",
+    "editDraft": "Changes only the pending selection, not the router binding.",
+    "showAdminSection": "Selects the displayed administration section and view state.",
+    "toggleConvention": "Toggles a draft choice without installing a convention."
+  }
+}

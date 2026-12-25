@@ -1,0 +1,361 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  hosts,
+  collect,
+  parseContract,
+  review,
+  renderGaps,
+  validate,
+  repositoryIssues,
+  contractPath,
+  serialize,
+} from '../src/helpers/host-capabilities.mjs';
+import { run } from '../scripts/host-capabilities.mjs';
+import { _internals } from '../src/index.mjs';
+
+const index =
+  "import { use as action } from './tools/use.mjs';\nconst TOOL_HANDLERS = {\n use: (r,a)=>action(r,a),\n};";
+const panel = [
+  'function tap($: EngineInterface, n: number) {',
+  '  return n',
+  '}',
+  'function other($: EngineInterface) {',
+  '  return 3',
+  '}',
+  'function act($: EngineInterface, a: unknown) {',
+  '  return a',
+  '}',
+  'export const register = () => {',
+  '  tap($, 1)',
+  '  act($, {tool: "use", args: {}})',
+  '  // other($); $.mcp.call(1)',
+  '  const text = "other($); $.fs.write(1)"',
+  '}',
+].join('\n');
+const tools = [{ name: 'use', description: 'Use item', inputSchema: { type: 'object' } }];
+const files = {
+  'src/tools/use.mjs': 'export function use(r,a) {\n return a;\n}',
+  'tests/panel.tsx': 'test("one tap", () => {}); // test("phantom", () => {})',
+};
+const read = (p) => {
+  if (!Object.hasOwn(files, p)) throw Error('missing ' + p);
+  return files[p];
+};
+const facts = (patch = {}) => collect({ index, panel, tools, read, ...patch });
+const ev = () => ({
+  kind: 'test',
+  date: '2020-01-01',
+  surface: 'fixture engine',
+  ref: 'tests/panel.tsx::one tap',
+  result: 'one operation',
+});
+function base() {
+  let c = { schemaVersion: 1, hosts: [...hosts], capabilities: {}, screenOnly: {} };
+  const f = facts();
+  c = review(c, f, 'tool:use').contract;
+  c.capabilities['panel:tap'] = {
+    what: 'Tap',
+    code: ['tap', 'act:use'],
+    fingerprint: 'PENDING',
+    ...Object.fromEntries(hosts.map((h) => [h, 'unverified'])),
+  };
+  c.capabilities['panel:tap'].claude = { state: 'done', for: 'PENDING', evidence: ev() };
+  return review(c, f, 'panel:tap').contract;
+}
+const checks = (c, f = facts()) => validate(c, f, read, '2026-01-01');
+test('valid isolated starting point and done/total breakdown', () => {
+  const c = base();
+  assert.deepEqual(checks(c), []);
+  assert.match(renderGaps(c), /claude 1\/2 done \(test 1, observed 0\)/);
+});
+const cases = [
+  [
+    'added tool',
+    'host-missing',
+    () => {},
+    {
+      index: index.replace(' use:', ' added: (r,a)=>action(r,a),\n use:'),
+      tools: [...tools, { name: 'added' }],
+    },
+  ],
+  ['removed tool line', 'host-missing', (c) => delete c.capabilities['tool:use']],
+  [
+    'extra tool line',
+    'host-gone',
+    (c) => {
+      c.capabilities['tool:gone'] = c.capabilities['tool:use'];
+    },
+  ],
+  ['removed panel line', 'host-unclassified', (c) => delete c.capabilities['panel:tap']],
+  ['missing host', 'host-cell', (_c, r) => delete r.codex],
+  [
+    'unknown state',
+    'host-cell',
+    (_c, r) => {
+      r.codex = { state: 'guess' };
+    },
+  ],
+  ['missing evidence', 'host-cell', (_c, r) => delete r.claude.evidence],
+  ['incomplete evidence', 'host-cell', (_c, r) => delete r.claude.evidence.surface],
+  [
+    'future evidence',
+    'host-cell',
+    (_c, r) => {
+      r.claude.evidence.date = '2030-01-01';
+    },
+  ],
+  [
+    'impossible date',
+    'host-cell',
+    (_c, r) => {
+      r.claude.evidence.date = '2023-02-29';
+    },
+  ],
+  [
+    'missing file',
+    'host-cell',
+    (_c, r) => {
+      r.claude.evidence.ref = 'absent::x';
+    },
+  ],
+  [
+    'nonexistent title in comment',
+    'host-cell',
+    (_c, r) => {
+      r.claude.evidence.ref = 'tests/panel.tsx::phantom';
+    },
+  ],
+  ['source drift', 'host-fingerprint', () => {}, { read: (p) => read(p) + '\n// changed' }],
+  [
+    'description drift',
+    'host-fingerprint',
+    () => {},
+    { tools: [{ ...tools[0], description: 'Changed' }] },
+  ],
+  [
+    'schema drift',
+    'host-fingerprint',
+    () => {},
+    { tools: [{ ...tools[0], inputSchema: { type: 'number' } }] },
+  ],
+  [
+    'handler drift',
+    'host-fingerprint',
+    () => {},
+    { index: index.replace('action(r,a)', 'action(r,3)') },
+  ],
+  [
+    'panel definition drift',
+    'host-fingerprint',
+    () => {},
+    { panel: panel.replace('return n', 'return 2') },
+  ],
+  ['new button', 'host-fingerprint', () => {}, { panel: panel + '\ntap($, 1)' }],
+  [
+    'new argument',
+    'host-fingerprint',
+    () => {},
+    { panel: panel.replace('tap($, 1)', 'tap($, (2+3))') },
+  ],
+  [
+    'new promise',
+    'host-fingerprint',
+    (_c, r) => {
+      r.what += ' twice';
+    },
+  ],
+  ['new function call', 'host-unclassified', () => {}, { panel: panel + '\nother($)' }],
+  ['new inline tool', 'host-unclassified', () => {}, { panel: panel + '\nact($,{tool:"new"})' }],
+  [
+    'inline arguments drift',
+    'host-fingerprint',
+    () => {},
+    { panel: panel.replace('args: {}', 'args: {value:1}') },
+  ],
+  [
+    'dynamic inline tool',
+    'host-inline',
+    () => {},
+    { panel: panel.replace('"use", args', 'flag?"use":other, args') },
+  ],
+  [
+    'orphan helper',
+    'host-orphan',
+    (_c, r) => {
+      r.code = ['other'];
+    },
+  ],
+  ['direct effect', 'host-effect', () => {}, { panel: panel + '\n$.process.run([])' }],
+  [
+    'stale claim',
+    'host-cell',
+    (_c, r) => {
+      r.claude.for = 'deadbeefdeadbeef';
+    },
+  ],
+  [
+    'unsupported key',
+    'host-key',
+    (_c, r) => {
+      r.sources = [];
+    },
+  ],
+  [
+    'screen and capability',
+    'host-overlap',
+    (c) => {
+      c.screenOnly.tap = 'Presentation';
+    },
+  ],
+  [
+    'no drawing region',
+    'host-region',
+    () => {},
+    { panel: panel.split('export const register')[0] },
+  ],
+  [
+    'empty drawing region',
+    'host-entries',
+    () => {},
+    { panel: panel.split('export const register')[0] + 'export const register = () => {}' },
+  ],
+];
+for (const [name, code, mutate, patch] of cases)
+  test(name, () => {
+    const c = base();
+    assert.deepEqual(checks(c), []);
+    mutate(c, c.capabilities['panel:tap']);
+    const issues = checks(c, facts(patch));
+    assert.ok(
+      issues.some((i) => i.code === code),
+      JSON.stringify(issues),
+    );
+  });
+test('duplicate keys at depth including escaped spelling', () => {
+  assert.throws(() => parseContract('{"outer":{"a":1,"\\u0061":2}}'), /duplicate key: a/);
+});
+test('CRLF, LF and schema property order agree', () => {
+  const c = base(),
+    cr = (s) => s.replaceAll('\n', '\r\n');
+  assert.deepEqual(
+    checks(
+      c,
+      facts({
+        index: cr(index),
+        panel: cr(panel),
+        read: (p) => cr(read(p)),
+        tools: [{ inputSchema: tools[0].inputSchema, description: 'Use item', name: 'use' }],
+      }),
+    ),
+    [],
+  );
+});
+test('CLI review fills only dual PENDING and withdraws old claims even for unchanged code', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-hosts-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (p, s) => {
+    const dest = path.join(root, p);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, s);
+  };
+  for (const [p, s] of Object.entries({
+    ...files,
+    'src/index.mjs': index,
+    'hooks/vault-panel/register.tsx': panel,
+  }))
+    put(p, s);
+  const c = base(),
+    r = c.capabilities['panel:tap'];
+  r.fingerprint = r.claude.for = 'PENDING';
+  r.codex = {
+    state: 'no-equivalent',
+    for: '0123456789abcdef',
+    reason: 'No pane',
+    instead: 'Use text',
+  };
+  r['hermes-desktop'] = { state: 'planned', next: 'Check pane' };
+  put(contractPath, serialize(c));
+  const log = [];
+  const runIt = (a) => run(root, tools, a, (s) => log.push(s));
+  assert.equal(runIt(['--review', 'panel:tap']), 0);
+  assert.match(log.at(-1), /codex: no-equivalent/);
+  const get = () =>
+    parseContract(fs.readFileSync(path.join(root, contractPath), 'utf8')).capabilities['panel:tap'];
+  assert.equal(get().claude.for, get().fingerprint);
+  assert.equal(get().codex, 'unverified');
+  assert.equal(runIt(['--review', 'panel:tap']), 0);
+  assert.equal(get().claude, 'unverified');
+  assert.equal(get()['hermes-desktop'].state, 'planned');
+  assert.equal(runIt([]), 0);
+  assert.match(log.at(-1), /claude 0\/2 done/);
+});
+test('live repository has no contract drift; absence is not a skip', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  assert.deepEqual(repositoryIssues(root, _internals.TOOLS), []);
+});
+
+test('unknown drawing callback is refused', () => {
+  assert.ok(
+    facts({ panel: panel + '\npaintTile($)' }).issues.some((i) => i.code === 'host-unknown-call'),
+  );
+});
+test('only approved drawing members are permitted', () => {
+  for (const sample of [
+    '$.sample.color()',
+    '$.sample?.color()',
+    '$["sample"]()',
+    '$.ui.close.extra()',
+  ]) {
+    assert.ok(
+      facts({ panel: panel + '\n' + sample }).issues.some((i) => i.code === 'host-effect'),
+      sample,
+    );
+  }
+  assert.deepEqual(
+    facts({
+      panel:
+        panel + '\n$.env.get(); $.ui.resolve(); $.ui.close(); $.clock.after(); read($); update($)',
+    }).issues,
+    [],
+  );
+});
+test('engine argument comes first', () => {
+  assert.ok(
+    facts({ panel: panel + '\npaintTile(row, $)' }).issues.some((i) => i.code === 'host-position'),
+  );
+});
+test('both literal tool alternatives are classified', () => {
+  const result = facts({
+    panel: panel + '\nact($,{tool: value === "primary" ? "lock_vault" : "unlock_vaults"})',
+  });
+  assert.deepEqual(result.issues, []);
+  for (const key of ['act:lock_vault', 'act:unlock_vaults']) assert.ok(result.calls.has(key), key);
+});
+test('Node suite does not prove a host surface', () => {
+  const contract = base();
+  contract.capabilities['panel:tap'].claude.evidence.ref = 'tests/drawing.test.mjs::one tap';
+  const issues = validate(contract, facts(), () => files['tests/panel.tsx'], '2026-01-01');
+  assert.ok(issues.some((i) => i.message.includes('Node suite is not host evidence')));
+});
+
+for (const [label, examples, code] of [
+  ['qualified call', ['kit.sample($)'], 'position'],
+  ['optional call', ['sample?.($)'], 'position'],
+  ['object shorthand', ['sample({ $ })'], 'position'],
+  ['alias', ['const local = $'], 'position'],
+  ['destructuring', ['const { color } = $'], 'position'],
+  ['named reference', ['run(other)', 'onPress={other}'], 'reference'],
+  ['URL in JSX text', ['<Text>http://a.b {void sample($)}</Text>'], 'unknown-call'],
+]) test(label, () => {
+  for (const sample of examples) {
+    const source = panel + '\n' + sample, line = source.split('\n').length;
+    const issue = facts({panel: source}).issues.find(i => i.code === 'host-' + code);
+    assert.ok(issue && JSON.stringify(issue).includes('register.tsx:' + line));
+    assert.ok(issue.message.includes(sample));
+  }
+});

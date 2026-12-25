@@ -59,6 +59,8 @@ repository.
 
 ## Contracts — the parts that fail loudly on drift
 
+- `contracts/host-capabilities.json` — `npm run validate` fails on missing capabilities, stale fingerprints, unsupported drawing forms or invalid host evidence.
+- `contracts/panel-scenarios.mjs` — the shared scenario tests fail on missing or inconsistent reference outcomes.
 - `contracts/skill-capabilities.json` — what each skill reads, writes and calls. Adding a skill,
   a tool or an agent without declaring it here makes `npm run validate` exit non-zero.
 - `contracts/export-allowlist.json` — an allowlist, not a deny list. A file ships because it is
@@ -106,6 +108,21 @@ the generated one is stale by construction.
 **Changing an MCP tool.** Update the implementation in `src/`, then its entry in
 `contracts/skill-capabilities.json`, then any `SKILL.md` that calls it. `npm run validate` fails
 when code, documentation and manifest disagree — that failure is the feature, not an obstacle.
+
+**Changing the server or the panel.** Every change to the server or panel considers four hosts: Claude, ChatGPT Desktop, Codex and
+Hermes Desktop. State each gap; never pass it over.
+
+- `unverified`: no host evidence yet.
+- `planned`: name the next step.
+- `no-equivalent`: explain why and give the alternative.
+- `done`: provide dated evidence on this host's own surface.
+
+When `npm run validate` names a capability, inspect it on the other hosts, then run
+`node scripts/host-capabilities.mjs --review <id>`. Restore a withdrawn claim only with new
+host evidence. Use `npm run hosts:gaps` to see what remains.
+
+The check cannot trace an unlisted indirect helper or a condition that shows a button.
+Describe both impacts (or why neither changed), the affected hosts and remaining gaps in the PR.
 
 **Changing or adding a skill.** Edit `skills/<name>/SKILL.md`, declare it in
 `contracts/skill-capabilities.json` (an undeclared skill fails `npm run validate`), and keep the

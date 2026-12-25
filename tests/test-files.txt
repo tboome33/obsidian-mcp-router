@@ -1,3 +1,4 @@
+tests/panel-scenarios.test.mjs
 tests/lot-remainder.test.mjs
 tests/registry.test.mjs
 tests/rest-endpoint-state.test.mjs
@@ -270,3 +271,4 @@ tests/slow-runner.test.mjs
 tests/update-notice-commands.test.mjs
 tests/check-private-names.test.mjs
 tests/check-single-history.test.mjs
+tests/host-capabilities.test.mjs

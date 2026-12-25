@@ -31,6 +31,7 @@
   "scripts": {
     "start": "node bin/obsidian-mcp-router.mjs",
     "test": "node tests/_run-all.mjs",
+    "hosts:gaps": "node scripts/host-capabilities.mjs",
     "validate": "node scripts/validate-capabilities.mjs",
     "test:view-agent": "cd view-agent && python -m unittest discover -s tests -t .",
     "docs:quick-reference": "node scripts/render-quick-reference.mjs",
