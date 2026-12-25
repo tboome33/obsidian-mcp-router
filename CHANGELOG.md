@@ -11,6 +11,14 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed — the panel follows the vaults it opens
+
+After a press on "Open the closed local vaults" the button stayed for up to two minutes, although the
+vaults had opened: the panel read the router once, before Obsidian had started, then waited for its next
+periodic read. It now shows which vaults are opening, reads the router again for about a minute until they
+answer, and names a vault that did not open, with the reason. The same goes for a closed vault opened
+from its own icon.
+
 ## [0.141.0] — 2026-12-24 — the PolyForm Shield licence; the rules of `list_vaults` reach the model again
 
 ### Before updating — from v0.140.1 or earlier, reinstall once

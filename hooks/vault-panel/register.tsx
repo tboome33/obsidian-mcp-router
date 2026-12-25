@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 
@@ -40,6 +40,11 @@ const snapshot = atom({ plugin: 'obsidian-router', key: 'snapshot' } as const, n
 const busy = atom({ plugin: 'obsidian-router', key: 'busy' } as const, null)
 const error = atom({ plugin: 'obsidian-router', key: 'error' } as const, null)
 const failure = atom({ plugin: 'obsidian-router', key: 'failure' } as const, null)
+// The closed local vaults Obsidian was asked to open: those not answering yet
+// (`waiting`), and those that did not open, with why. A name leaves both as
+// soon as a read finds its vault up, or no longer bound.
+const NOTHING_OPENING: Opening = { waiting: [], failed: [] }
+const opening = atom({ plugin: 'obsidian-router', key: 'opening' } as const, NOTHING_OPENING)
 const filter = atom({ plugin: 'obsidian-router', key: 'filter' } as const, '')
 // The two folded parts of the pane: the closed secondaries, and adding one.
 const showClosed = atom({ plugin: 'obsidian-router', key: 'showClosed' } as const, false)
@@ -1007,6 +1012,11 @@ async function openInObsidian($: EngineInterface, row: VaultRow) {
       }
       $.ui.toast(t('toast.openingObsidian', { name: row.name }))
       await update($, failure, () => null)
+      // Closed when pressed: its dot turns green when it answers, not at the
+      // next periodic read.
+      if (row.online === false) {
+        void watchOpening($, [row.name]).catch(() => undefined)
+      }
 
       return
     } catch (err) {
@@ -1284,6 +1294,99 @@ const plainly = (text: string) => (STALE.test(text) ? t('error.stale') : SPELLIN
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+// Obsidian takes a few seconds to start, and its vault answers only then: the
+// read that follows a press finds it still closed, and the next periodic one is
+// two minutes away — the button stayed, as if the press had done nothing
+// (seen in v0.140.0). So the router is read again after each of these waits,
+// about a minute in all, until every vault asked for answers.
+const OPENING_WAITS_MS = [2_000, 3_000, 5_000, 5_000, 10_000, 15_000, 20_000]
+// The newest watch: a second press takes over from the one under way.
+let openingWatch = 0
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+// What a fresh read says of the vaults being opened.
+function settleOpening(now: Opening, snap: Snapshot): Opening {
+  const rows = [snap.primary, ...snap.secondaries, ...snap.available].filter((r): r is VaultRow => r !== null)
+  const isStillClosed = (name: string) => rows.some(r => sameName(r.name, name) && r.online !== true)
+  const waiting = now.waiting.filter(isStillClosed)
+  const failed = now.failed.filter(f => isStillClosed(f.name))
+
+  return waiting.length === now.waiting.length && failed.length === now.failed.length ? now : { waiting, failed }
+}
+
+// Follows vaults until they answer; one that never does is named, not left as
+// a button that seems to do nothing. `failed`: what the router did not launch.
+async function watchOpening($: EngineInterface, names: string[], failed: Opening['failed'] = []) {
+  const start = generation
+  const mine = ++openingWatch
+  const isCurrent = () => start === generation && mine === openingWatch
+  const settled = (f: Opening['failed'][number]) => !names.some(n => sameName(n, f.name)) && !failed.some(g => sameName(g.name, f.name))
+  // A vault an earlier press is still waiting for stays waited for.
+  await update($, opening, now => ({
+    waiting: [...now.waiting.filter(n => !names.some(m => sameName(m, n)) && !failed.some(f => sameName(f.name, n))), ...names],
+    failed: [...now.failed.filter(settled), ...failed],
+  }))
+  for (const waitMs of OPENING_WAITS_MS) {
+    if ((await read($, opening)).waiting.length === 0) {
+      return
+    }
+    await $.clock.sleep(waitMs)
+    if (!isCurrent()) {
+      return
+    }
+    await refresh($)
+    if (!isCurrent()) {
+      return
+    }
+  }
+  await update($, opening, now =>
+    isCurrent() ? { waiting: [], failed: [...now.failed, ...now.waiting.map(name => ({ name, why: 'late' as const }))] } : now,
+  )
+}
+
+// The press on "Ouvrir les vaults fermés". Re-confirming the binding as it
+// stands opens EVERY bound local vault whose Obsidian does not answer — the
+// router's own way. Its answer says, vault by vault, what it launched: only
+// those are waited for, and the closed ones it left are named with the reason.
+async function openClosedVaults($: EngineInterface, primary: string, closed: string[]) {
+  let launched = closed
+  let failed: Opening['failed'] = []
+  const outcome = await rebind(
+    $,
+    { doing: t('action.openClosed.doing'), done: null },
+    primary,
+    current => current,
+    {
+      isOpening: true,
+      answer: text => {
+        let opened: unknown
+        try {
+          opened = (JSON.parse(text) as { opened?: unknown }).opened
+        } catch {
+          return
+        }
+        // An older router says nothing of what it opened: every one is awaited.
+        if (!Array.isArray(opened)) {
+          return
+        }
+        const said = opened.filter(
+          (o): o is { vault: string; launched?: unknown; reason?: unknown } => !!o && typeof (o as { vault?: unknown }).vault === 'string',
+        )
+        const answerFor = (name: string) => said.find(o => sameName(o.vault, name))
+        // Not in the answer: found open by the router, so the next read draws it.
+        launched = closed.filter(name => answerFor(name)?.launched !== false)
+        failed = closed
+          .filter(name => answerFor(name)?.launched === false)
+          .map(name => ({ name, why: answerFor(name)?.reason === 'not-in-obsidian' ? ('unlisted' as const) : ('refused' as const) }))
+      },
+    },
+  )
+  if (outcome === 'done') {
+    await watchOpening($, launched, failed)
+  }
+}
+
 // Reads the state back and draws it. Only the newest refresh writes, checked
 // before EACH write: an older answer landing late never overwrites a newer one.
 // A read that never answers (a router call made while the server was still
@@ -1347,6 +1450,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       if (isNewlyBound) {
         await update($, addQuery, () => '')
       }
+      await update($, opening, now => (id === lastRefresh ? settleOpening(now, next) : now))
       // Checked again inside the write: a read overtaken while the snapshot
       // was being written must not prune the draft of the newer one.
       await editDraft($, now => (id === lastRefresh ? pruneDraft(now, next) : now))
@@ -1517,7 +1621,8 @@ type Precondition = { ifBindingDigest?: string; ifNoOtherSpellings?: true }
 // read afresh (`fresh`) — and how the pane may show the result at once.
 type Action = {
   doing: string
-  done: string
+  /** Null: nothing is said, the caller words the result itself. */
+  done: string | null
   tool: string
   args: (fresh: boolean) => Promise<Record<string, unknown>> | Record<string, unknown>
   shows?: (snap: Snapshot) => Snapshot
@@ -1594,7 +1699,9 @@ async function act($: EngineInterface, action: Action): Promise<'busy' | 'done' 
     if (action.isCurrent && !action.isCurrent()) {
       throw OVERTAKEN
     }
-    $.ui.toast(action.done)
+    if (action.done !== null) {
+      $.ui.toast(action.done)
+    }
   } catch (err) {
     if (err === OVERTAKEN || (action.isCurrent && !action.isCurrent())) {
       // The new session's pane is not this press's: its hold was dropped by
@@ -1688,15 +1795,16 @@ function fromOnFile(onFile: OnFile) {
 // (`isOpening`).
 async function rebind(
   $: EngineInterface,
-  words: { doing: string; done: string },
+  words: { doing: string; done: string | null },
   shown: string,
   change: (also: string[]) => string[],
-  options: { isOpening?: boolean; shows?: (snap: Snapshot) => Snapshot } = {},
+  options: { isOpening?: boolean; shows?: (snap: Snapshot) => Snapshot; answer?: (text: string) => void } = {},
 ) {
   return act($, {
     ...words,
     tool: 'confirm_workspace_binding',
     shows: options.shows,
+    answer: options.answer,
     args: async fresh => {
       const now = await bindingNow($, fresh)
       if (now.vault !== shown) {
@@ -3791,6 +3899,7 @@ export const register: Register = on => {
     localSettingQueue = Promise.resolve()
     await update($, localAutoOpen, old => start === generation && !server ? null : old)
     await update($, snapshot, () => null)
+    await update($, opening, () => NOTHING_OPENING)
     lastFailure = null
     redialNote = null
     lastOnFile = null
@@ -4059,6 +4168,7 @@ export const register: Register = on => {
     const working = await read($, busy)
     const err = await read($, error)
     const failed = await read($, failure)
+    const underWay = await read($, opening)
     // A pane the app drew on its own (restored from the last session's layout)
     // is this module's pane all the same: it gets the polling and the redraws
     // after the model's binding calls. And drawn with nothing to show and no
@@ -4265,7 +4375,10 @@ export const register: Register = on => {
     // are the active ones that do not answer (or whose state is not known).
     const boundCount = bound.length + (snap?.paused ?? []).length
     const toCheck = bound.filter(r => r.online !== true).length
-    const closedLocal = bound.filter(r => r.online === false && r.type !== 'remote').length
+    // Not those already asked for: the button is for what is left to open.
+    const closedLocal = bound
+      .filter(r => r.online === false && r.type !== 'remote' && !underWay.waiting.some(n => sameName(n, r.name)))
+      .map(r => r.name)
     const headline = snap
       ? boundCount === 0
         ? // Nothing bound: "all open" would be said of no vault.
@@ -4303,23 +4416,17 @@ export const register: Register = on => {
           </Box>
         </Box>
         <Box flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
-          {closedLocal > 0 && (
-            // Re-confirming the binding as it stands opens EVERY bound local
-            // vault whose Obsidian does not answer — the router's own way, which
-            // also opens one Obsidian has never listed.
+          {underWay.waiting.length > 0 && (
+            <Text key={`${prefix}opening`} size="caption" color="warning">
+              {t('status.opening', { names: underWay.waiting.join(', ') })}
+            </Text>
+          )}
+          {closedLocal.length > 0 && (
             <Button
               key={`${prefix}open-closed`}
-              label={closedLocal > 1 ? t('secondaries.openAll', { count: closedLocal }) : t('secondaries.openOne')}
+              label={closedLocal.length > 1 ? t('secondaries.openAll', { count: closedLocal.length }) : t('secondaries.openOne')}
               variant="secondary"
-              onPress={() =>
-                void rebind(
-                  $,
-                  { doing: t('action.openClosed.doing'), done: t('action.openClosed.done') },
-                  snap?.primary?.name ?? '',
-                  current => current,
-                  { isOpening: true },
-                )
-              }
+              onPress={() => void openClosedVaults($, snap?.primary?.name ?? '', closedLocal).catch(() => undefined)}
             />
           )}
           <Button key={`${prefix}refresh`} label={t('refresh')} variant="secondary" onPress={() => void refreshOrRedial($).catch(() => undefined)} />
@@ -4742,6 +4849,11 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {!!err && <Text color="error">{snap || isRefusal(err) ? err : t('error.unreachable', { error: err })}</Text>}
         {!!failed && failed !== err && <Text color="error">{failed}</Text>}
+        {underWay.failed.map(f => (
+          <Text key={`not-opened-${f.name}`} color="error">
+            {t(`opening.${f.why}`, { name: f.name })}
+          </Text>
+        ))}
       </Box>
     )
 

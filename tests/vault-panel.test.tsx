@@ -8908,3 +8908,64 @@ test("an older terminal start whose close lands after a newer Claude Desktop sta
   expect(toggle?.props?.label).toBe('◧ Masquer le panneau')
   await band.unmount()
 })
+
+// The list with some of its vaults closed local ones, the others answering.
+const listWithClosed = (...closed: string[]) => ({
+  ...LIST,
+  vaults: LIST.vaults.map(v => (closed.includes(v.name) ? { name: v.name, type: 'local', online: false } : { ...v, online: true })),
+})
+
+test('opening the closed vaults: the button gives way to their names, and the panel reads again until they answer', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = {
+    list: listWithClosed('docs', 'notes'),
+    writeAnswer: { opened: [{ vault: 'docs', launched: true }, { vault: 'notes', launched: true }] },
+  }
+  const calls = wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-closed' })
+  // Obsidian is starting: the read right after the press finds them closed.
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Ouverture en cours : docs, notes…$/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeFalsy()
+  // One answers first, then the other: no press, no two minutes.
+  state.list = listWithClosed('notes')
+  await state.clock!.advance(2_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^Ouverture en cours : notes…$/ }))).toBeTruthy()
+  state.list = listWithClosed()
+  await state.clock!.advance(3_000)
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tous ouverts/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Ouverture en cours/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeFalsy()
+  // Everything answered: no further read before the periodic one.
+  const before = reads(calls)
+  await state.clock!.advance(20_000)
+  expect(reads(calls)).toBe(before)
+  await ui.unmount()
+})
+
+test('a vault that does not open is named, with the button back, until a read finds it up', async ($, on) => {
+  const state: Parameters<typeof wire>[1] = {
+    list: listWithClosed('docs', 'notes'),
+    writeAnswer: { opened: [{ vault: 'docs', launched: false, reason: 'not-in-obsidian' }, { vault: 'notes', launched: true }] },
+  }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open-closed' })
+  // Never launched: said at once, and not waited for.
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^docs n’a pas été ouvert : Obsidian ne connaît pas/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Ouverture en cours : notes…$/ })).toBeTruthy()
+  for (const waitMs of [2_000, 3_000, 5_000, 5_000, 10_000, 15_000, 20_000]) {
+    expect(await ui.find({ type: 'Text', text: /^notes ne répond toujours pas/ })).toBeFalsy()
+    await state.clock!.advance(waitMs)
+  }
+  expect(await eventually(() => ui.find({ type: 'Text', text: /^notes ne répond toujours pas/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Ouverture en cours/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'open-closed' })).toBeTruthy()
+  // Opened by hand since: the next read takes both lines away.
+  state.list = listWithClosed()
+  await ui.press({ key: 'refresh' })
+  expect(await eventually(() => ui.find({ type: 'Text', text: /tous ouverts/ }))).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /ne répond toujours pas|n’a pas été ouvert/ })).toBeFalsy()
+  await ui.unmount()
+})
