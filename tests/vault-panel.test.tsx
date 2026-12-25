@@ -5813,7 +5813,7 @@ test('a tile says when its vault was last written through the router and lists i
   // A local one's note: Obsidian at that file, the address handed over whole.
   await ui.press({ key: 'note-0-notes' })
   expect(launched.at(-1)?.[0]).toBe('rundll32')
-  expect(launched.at(-1)?.[2]).toMatch(/^obsidian:\/\/open\?vault=.+&file=x%20y\.md$/)
+  expect(launched.at(-1)?.[2]).toBe('obsidian://open?vault=Notes&file=x%20y.md')
   await ui.unmount()
 })
 

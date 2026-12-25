@@ -109,8 +109,9 @@ the generated one is stale by construction.
 `contracts/skill-capabilities.json`, then any `SKILL.md` that calls it. `npm run validate` fails
 when code, documentation and manifest disagree — that failure is the feature, not an obstacle.
 
-**Changing the server or the panel.** Every change to the server or panel considers four hosts: Claude, ChatGPT Desktop, Codex and
-Hermes Desktop. State each gap; never pass it over.
+**Changing the server or the panel.** Every change to the server or panel considers four hosts:
+Claude, ChatGPT Desktop, Codex and Hermes Desktop. State each gap; never pass it over. One line of
+`contracts/host-capabilities.json` per tool and per result a person gets from the panel:
 
 - `unverified`: no host evidence yet.
 - `planned`: name the next step.
@@ -119,9 +120,16 @@ Hermes Desktop. State each gap; never pass it over.
 
 When `npm run validate` names a capability, inspect it on the other hosts, then run
 `node scripts/host-capabilities.mjs --review <id>`. Restore a withdrawn claim only with new
-host evidence. Use `npm run hosts:gaps` to see what remains.
+host evidence: `--review` withdraws the claims of its line even when the code did not change.
+Use `npm run hosts:gaps` to see what remains.
 
-The check cannot trace an unlisted indirect helper or a condition that shows a button.
+`--review` creates the line of a new tool. For a new panel action, first add by hand either the
+function to the `code` of the line whose result it serves, or a new `panel:<name>` line (`what`,
+`code`, `"fingerprint": "PENDING"`, the four hosts at `unverified`), then run `--review`. A function
+that only changes what is displayed goes in `screenOnly` with its reason.
+
+The check sees the actions that hand the engine (`$`) to a function; a purely visual control needs
+no line. It cannot trace an unlisted indirect helper or a condition that shows a button.
 Describe both impacts (or why neither changed), the affected hosts and remaining gaps in the PR.
 
 **Changing or adding a skill.** Edit `skills/<name>/SKILL.md`, declare it in
