@@ -1,0 +1,264 @@
+/** Write tier of a secondary, as the router's set_secondary_vault_mode names it. */
+export type SecondaryMode = 'locked' | 'soft' | 'writable'
+/** The workspace's search scope (router v0.124.0+): may an agent search vaults outside the binding? */
+export type SearchScope = 'auto' | 'ask' | 'never'
+
+/** The panel tabs. */
+export type Tab = 'tous' | 'locaux' | 'distants'
+
+export type VaultRow = {
+  name: string
+  /** null: the router did not ping it (not loaded by this session). */
+  online: boolean | null
+  type: string | null
+  description: string | null
+  /** A remote vault's web UI, from the router's description; null when unknown. */
+  uiUrl: string | null
+  /** A local vault's folder, as the router has it; null (or absent, in a
+   * snapshot an older panel kept) for a remote one. */
+  path?: string | null
+  /** Whether Obsidian on this machine lists that folder among its vaults (its
+   * own `obsidian.json`): only then can `obsidian://open` open it. null: not
+   * known (a remote vault, or the file could not be read). */
+  isKnownToObsidian?: boolean | null
+  /** Obsidian's own id for that folder, from the same list: what the 💎 opens
+   * it by, so two vaults whose folders share a name stay apart. */
+  obsidianId?: string | null
+}
+
+export type Secondary = VaultRow & { mode: SecondaryMode }
+
+/** WireGuard on this machine, as the administration console last read it. */
+export type WireguardState = {
+  /** `checking` while the read runs; `unknown` where the system does not say. */
+  state: 'checking' | 'active' | 'inactive' | 'absent' | 'unknown'
+  /** The tunnels that are up, by name. */
+  tunnels: string[]
+}
+
+/** The router's hooks as they stand in this session's workspace. */
+/** The family vault's own route and the open vaults, as
+ * scripts/family-access.mjs reports them from the router config. */
+export type FamilyAccess = {
+  /** The family vault's router name; null when none is declared. */
+  familyVault: string | null
+  /** The config's familyAccess block is there but malformed: shown, never repaired. */
+  invalid: boolean
+  /** The router-wide option: workspaces may activate the family vault. */
+  allowWorkspaceActivation: boolean
+  /** The session journal (a copy of people's requests) writes in the family vault. Off unless turned on. */
+  sessionJournal: boolean
+  /** This workspace's activation is saved (it applies only with the option on). */
+  savedHere: boolean
+  /** The family vault is active in this workspace. */
+  activeHere: boolean
+  /** Vaults reachable from every workspace (`openVaults`). */
+  openVaults: string[]
+  /** Every vault the config registers, by router name. */
+  vaults: string[]
+  familyNames?: string[]
+  /** How many workspaces saved an activation of the family vault. */
+  activeWorkspaceCount?: number
+  /** Where each vault is: a folder or the loopback of this machine, or another address. */
+  places?: Record<string, 'thisMachine' | 'byAddress'>
+  /** What the REST plugin of each vault whose folder is here listens on. */
+  listen?: Record<string, { kind: 'loopback' | 'all' | 'one' | 'unknown'; address?: string }>
+  /** The folder and the session generation this state was read in: a control drawn from it acts there or not at all. */
+  readFor?: string
+  session?: number
+}
+
+export type WorkspaceHooks = {
+  /** The workspace the choices are kept for (the session's folder). */
+  workspace: string
+  /** The read-only hooks the plugin runs everywhere. */
+  alwaysOn: string[]
+  /** The others, each switched on or off for this workspace; `global`: still
+   * wired machine-wide in ~/.claude/settings.json, so it runs everywhere. */
+  optIn: { name: string; enabled: boolean; global: boolean }[]
+}
+
+/** The administration console's form: a vault to register by its REST address. */
+export type AdminForm = {
+  /** Local: this machine's Obsidian (127.0.0.1); remote: over WireGuard. */
+  kind: 'local' | 'remote'
+  name: string
+  host: string
+  port: string
+  /** A remote vault's web UI port, written into its description. */
+  uiPort: string
+  /** Kept only until the call is sent: cleared right after, sent or refused. */
+  apiKey: string
+  scheme: 'https' | 'http'
+  /** "Ceci est un vault familial": registered and designated in one write. */
+  family?: boolean
+  /** The person accepts the plugin's self-signed certificate at a private address. */
+  acceptSelfSigned?: boolean
+}
+
+/** The plugin's version against GitHub's, and an update under way. */
+export type UpdateState = {
+  installed: string | null
+  /** null: GitHub did not answer. */
+  latest: string | null
+  isAvailable: boolean
+  isRunning: boolean
+  /** What the last update said, in words. */
+  log: string | null
+}
+
+/** The console's form for a NEW local vault. */
+export type CreateForm = {
+  name: string
+  /** The folder; empty: the default root plus the name. */
+  path: string
+  mode: 'personal' | 'research' | 'business' | 'code'
+  conventions: string[]
+  /** Comma-separated codes, for the `languages` convention. */
+  languages: string
+  /** Bind this project to the new vault. */
+  bind: boolean
+}
+
+/** A vault the console just created, from its creation until the person moves on.
+ * A new vault is in no Obsidian yet: the person opens its folder there once and
+ * trusts its plugins, which is the next step and no failure. */
+export type CreatedVault = {
+  /** The name the router registered it under (its slug): where the conventions go. */
+  vault: string
+  /** The name as typed, for the texts. */
+  name: string
+  /** Its folder, whole; null when the router gave none. */
+  path: string | null
+  /** Its Local REST API on the loopback, asked until it answers; null: unknown. */
+  url: string | null
+  /** The conventions chosen, installed once it answers; none: nothing to install. */
+  ids: string[]
+  languages: string[]
+  /** `waiting`: asked every few seconds; `installing`; `ready`: all done;
+   * `timedOut`: it never answered in the time given; `failed`: it answered and
+   * the conventions were refused. */
+  phase: 'waiting' | 'installing' | 'ready' | 'timedOut' | 'failed'
+  /** The router's own words for the last failure: shown folded, and only once
+   * the wait is over (`timedOut`, `failed`). */
+  detail: string | null
+  showDetail: boolean
+}
+
+/** A vault's writes through the router: when, and its last files, newest first. */
+export type VaultActivity = { lastWriteAt?: string; recent?: { path: string; at: string }[] }
+
+export type Snapshot = {
+  primary: VaultRow | null
+  /** The primary's own write tier, when the router keeps one (v0.117.0+). */
+  primaryMode?: SecondaryMode
+  /** May an agent search vaults outside the binding? (router v0.124.0+, set_search_scope_mode) */
+  searchScope?: SearchScope
+  /** The binding restricts the session to the primary. */
+  isLocked: boolean
+  /** The wiki's auto-enrichment mode in force (list_vaults.autoEnrichMode). */
+  autoEnrichMode?: string | null
+  /** A session lock from lock_vault: runtime only, never written to the binding. */
+  lockedTo: string | null
+  /** The binding came from the one-time .env import, nobody confirmed it. */
+  isImported: boolean
+  /** The main checkout this git worktree inherits its binding from (router v0.123.0+), or null. */
+  inheritedFrom?: string | null
+  secondaries: Secondary[]
+  available: VaultRow[]
+  /** Unbound only: the vaults this session reaches WITHOUT a binding
+   * (list_vaults.openVaults, router v0.126.0+), callable by name only, never a
+   * default. Empty when bound, or from an older router. */
+  openReach?: string[]
+  /** Unbound only: the default the HOST named (list_vaults.defaultVault with no
+   * binding — OBSIDIAN_ROUTER_DEFAULT_VAULT, or the cwd being a vault), or null. */
+  unboundDefault?: string | null
+  /** Secondaries paused from the pane: out of the binding, kept here with
+   * their write tier until resumed. Absent in a snapshot an older panel kept. */
+  paused?: Secondary[]
+  /** Where a new vault goes by default: the config's vaultsRoot, else the
+   * folder most registered vaults sit in. */
+  defaultRoot?: string | null
+  /** The version the router of this session reports (list_vaults.routerBuild). */
+  routerVersion?: string | null
+  /** When each vault was last written through the router, and its last files. */
+  activity?: Record<string, VaultActivity>
+  /** The secondaries in the binding's own order, paused ones included. */
+  order?: string[]
+  fetchedAt: number
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'obsidian-router': {
+      snapshot: Snapshot | null
+      /** The action in flight, drawn in the header; null when idle. */
+      busy: string | null
+      error: string | null
+      /** Why the last button's change was refused; cleared by the next action only. */
+      failure: string | null
+      filter: string
+      tab: Tab
+      /** The closed secondaries are listed (folded by default). */
+      showClosed: boolean
+      /** The add list is shown (folded by default, unless there is no primary). */
+      showAdd: boolean
+      /** The search of the left column ("Ajouter un vault", the setup form). */
+      addQuery: string
+      /** Bumped at every open and close of the Vaults pane: the band reads it
+       * to be drawn again. What it shows comes from the module, never from a
+       * write made while drawing. */
+      paneVersion: number
+      /** The language the texts are drawn in (a locales/<code>.json). */
+      language: string
+      /** The administration console is unfolded. */
+      showAdmin: boolean
+      /** The administration's section unfolded (`general`, `open`, `create`,
+       * `wireguard`, `register`, `unregister`), or null: all folded. */
+      adminSection: string | null
+      navOpen: boolean
+      /** null until the panel can establish the host setting. */
+      localAutoOpen: boolean | null
+      openers: { obsidian: boolean; browser: boolean; claude: boolean }
+      adminForm: AdminForm
+      /** The vault whose removal waits for its confirming press. */
+      confirmRemove: string | null
+      /** The vault chosen in the removal menu; null: the first one. */
+      removePick: string | null
+      update: UpdateState | null
+      createForm: CreateForm
+      /** The secondary picked in the band's menu, whose controls stand on the line; null: the first one. */
+      bandPick: string | null
+      /** The vault just created and where its first opening stands; null: the form. */
+      createdVault: CreatedVault | null
+      /** The creation form's field that stops it, and why: said beside that field. */
+      createProblem: { field: 'name' | 'languages'; text: string } | null
+      /** WireGuard as last detected; null before the first read. */
+      wireguard: WireguardState | null
+      /** This workspace's hooks as last read; null before the first read. */
+      workspaceHooks: WorkspaceHooks | null
+      /** The family vault and open vaults as last read; null before the first read. */
+      familyAccess: FamilyAccess | null
+      /** The Configuration tab is in sight (this workspace's hooks and settings). */
+      showConfig: boolean
+      /** The names picked in each column of "Ajouter un vault". */
+      addPick: { left: string[]; right: string[] }
+      /** The binding composed in the setup form of a workspace with no primary:
+       * the primary picked in the menu, the secondaries staged in the right
+       * column (`also`), the names ticked in each column, the offered list
+       * unfolded (`all`; `allRadios` for the primary's radios), the secondaries' part opened where it is folded
+       * (`more`). Bound by "Lier ce workspace", in one write; nothing before. */
+      setupDraft: { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; allRadios: boolean; more: boolean }
+      /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
+      primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
+      /** The Configuration tab's unsaved change to those conventions: for each
+       * box the person ticked or unticked, the state they want. Nothing is
+       * written before "Enregistrer"; "Annuler" drops it. Null: no change. */
+      conventionsDraft: { vault: string; want: Record<string, boolean> } | null
+      /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */
+      readFailures: { hooks: string | null; conventions: string | null; family?: string | null }
+      /** The footer's automatic update switch, as stored across sessions. */
+      autoUpdate: boolean
+    }
+  }
+}

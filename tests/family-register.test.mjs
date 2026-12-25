@@ -1,0 +1,364 @@
+// The family vault section (rubrique-vault-familial-conception, 2026-12-21):
+// scripts/family-access.mjs `register-family` registers a vault by its REST
+// address and designates it as the family vault in ONE write; its key comes
+// from stdin only; the panel's transport rule (helpers/remote-vault-entry.mjs);
+// and `status`'s per-vault place and listening address.
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { run, readListen, vaultPlaces, Refusal } from '../scripts/family-access.mjs';
+import { hostPlace, transportProblem, remoteVaultEntryFromArgs } from '../src/helpers/remote-vault-entry.mjs';
+
+// A made-up key, built in parts so that no secret scanner reads it as one.
+const KEY = ['FIXTURE', 'KEY', '123'].join('-');
+
+function fresh(body = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-reg-'));
+  const configPath = path.join(home, 'config.json');
+  const vaultDir = path.join(home, 'notes');
+  const text = `${JSON.stringify({ portRegistry: { [vaultDir]: 27995 }, vaultNames: { [vaultDir]: 'notes' }, ...body }, null, 4)}\n`;
+  fs.writeFileSync(configPath, text, { mode: 0o600 });
+  return { home, configPath, text, vaultDir };
+}
+const readCfg = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const backups = (home) => fs.readdirSync(home).filter((f) => f.includes('.bak-family-'));
+const register = (configPath, extra = [], key = KEY) =>
+  run(['register-family', '--name', 'fam', ...extra], configPath, { stdin: () => `${key}\n` });
+
+describe('the transport rule (panel and register-family)', () => {
+  // One row of the design's table per case.
+  const rows = [
+    ['http://127.0.0.1:27123', null],
+    ['https://127.0.0.1:27124', null],
+    ['http://localhost:27123', null],
+    ['https://[::1]:27124', null],
+    ['https://10.8.0.10:27124', null],
+    ['https://192.168.1.20:27124', null],
+    ['https://172.16.0.5:27124', null],
+    ['https://100.64.1.2:27124', null],
+    ['http://10.8.0.10:27123', 'http-off-loopback'],
+    ['http://192.168.1.20:27123', 'http-off-loopback'],
+    ['https://8.8.8.8:27124', 'public'],
+    ['https://172.32.0.1:27124', 'public'],
+    ['https://vault.example.com', 'public'],
+    ['not a url', 'invalid'],
+  ];
+  for (const [url, want] of rows) {
+    test(`${url} → ${want ?? 'accepted'}`, () => assert.equal(transportProblem(url), want));
+  }
+  test('an octal-looking host is never private or loopback', () => {
+    // The URL parser reads 010.0.0.1 as 8.0.0.1: judged on what it keeps.
+    assert.equal(hostPlace('https://010.0.0.1:1'), 'public');
+  });
+});
+
+describe('register-family', () => {
+  test('registers AND designates in one write, with one backup of the prior bytes', () => {
+    const { home, configPath, text } = fresh({ familyAccess: { vault: 'notes', allowWorkspaceActivation: true, activeWorkspaces: ['x'] } });
+    const out = register(configPath, ['--base-url', 'https://10.8.0.10:27124', '--tls-insecure', '--expect-vault', 'notes']);
+    const cfg = readCfg(configPath);
+    assert.deepEqual(cfg.remoteVaults, [{ name: 'fam', baseUrl: 'https://10.8.0.10:27124', apiKey: KEY, tlsInsecure: true }]);
+    assert.equal(cfg.familyAccess.vault, 'fam');
+    // A new family vault: the activations given to the old one are gone.
+    assert.deepEqual(cfg.familyAccess.activeWorkspaces, []);
+    assert.equal(out.familyVault, 'fam');
+    assert.equal(fs.readFileSync(out.backup, 'utf8'), text);
+    assert.equal(backups(home).length, 1);
+    // The answer never carries the key or the address.
+    assert.ok(!JSON.stringify(out).includes(KEY));
+    assert.ok(!JSON.stringify(out).includes('10.8.0.10'));
+    assert.equal(out.places.fam, 'byAddress');
+  });
+
+  test('on this machine\'s loopback, HTTPS takes the plugin\'s certificate without the flag', () => {
+    const { configPath } = fresh();
+    register(configPath, ['--base-url', 'https://127.0.0.1:27124']);
+    assert.equal(readCfg(configPath).remoteVaults[0].tlsInsecure, true);
+  });
+
+  test('--expect-vault and --expect-none together are refused, never one of them dropped', () => {
+    const { configPath, text } = fresh();
+    assert.throws(
+      () => register(configPath, ['--base-url', 'https://10.8.0.10:27124', '--expect-vault', 'old', '--expect-none']),
+      /cannot both be given/,
+    );
+    assert.equal(fs.readFileSync(configPath, 'utf8'), text);
+  });
+
+  test('the certificate is verified unless --tls-insecure is given', () => {
+    const { configPath } = fresh();
+    register(configPath, ['--base-url', 'https://192.168.1.20:27124']);
+    assert.equal(readCfg(configPath).remoteVaults[0].tlsInsecure, false);
+  });
+
+  test('a refusal writes nothing at all: no entry, no designation, no backup', () => {
+    const cases = [
+      [['--base-url', 'http://10.8.0.10:27123'], /plain HTTP is accepted only on this machine/],
+      [['--base-url', 'https://8.8.8.8:27124'], /private network/],
+      [['--base-url', 'https://10.8.0.10:27124', '--expect-vault', 'other'], /changed since this was shown/],
+    ];
+    for (const [extra, why] of cases) {
+      const { home, configPath, text } = fresh();
+      assert.throws(() => register(configPath, extra), (err) => err instanceof Refusal && why.test(err.message));
+      assert.equal(fs.readFileSync(configPath, 'utf8'), text);
+      assert.equal(backups(home).length, 0);
+    }
+  });
+
+  test('a name already registered, or designated, is refused and nothing is written', () => {
+    for (const body of [
+      { remoteVaults: [{ name: 'FAM', baseUrl: 'https://10.8.0.9:1', apiKey: 'other' }] },
+      { familyAccess: { vault: 'fam', allowWorkspaceActivation: false, activeWorkspaces: [] } },
+      { disabledVaults: ['fam'] },
+    ]) {
+      const { home, configPath, text } = fresh(body);
+      assert.throws(() => register(configPath, ['--base-url', 'https://10.8.0.10:27124']), Refusal);
+      assert.equal(fs.readFileSync(configPath, 'utf8'), text);
+      assert.equal(backups(home).length, 0);
+    }
+  });
+
+  test('the key comes from stdin only: an empty stdin is refused, and no option takes a key', () => {
+    const { configPath, text } = fresh();
+    assert.throws(() => register(configPath, ['--base-url', 'https://10.8.0.10:27124'], ''), /apiKey/);
+    assert.throws(
+      () => run(['register-family', '--name', 'fam', '--base-url', 'https://10.8.0.10:27124', '--api-key', KEY], configPath),
+      /unknown option/,
+    );
+    assert.equal(fs.readFileSync(configPath, 'utf8'), text);
+  });
+
+  test('a refusal message never quotes the key', () => {
+    const { configPath } = fresh({ remoteVaults: [{ name: 'fam', baseUrl: 'https://10.8.0.9:1', apiKey: 'x' }] });
+    assert.throws(() => register(configPath, ['--base-url', 'https://10.8.0.10:27124']), (err) => !err.message.includes(KEY));
+  });
+
+  test('the CLI reads the key from stdin', async () => {
+    const { configPath } = fresh();
+    const { spawnSync } = await import('node:child_process');
+    const script = path.resolve('scripts/family-access.mjs');
+    const ran = spawnSync(process.execPath, [script, 'register-family', '--name', 'fam', '--base-url', 'https://10.8.0.10:27124'], {
+      input: `${KEY}\n`,
+      encoding: 'utf8',
+      env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: configPath, OBSIDIAN_ROUTER_CONFIG_PATH: configPath },
+    });
+    const out = JSON.parse(ran.stdout.trim());
+    // Run against the config the environment names: when the script's config
+    // resolution ignores both names, it says so rather than passing.
+    if (out.error && /cannot read the router config/.test(out.error)) {
+      assert.fail(`the script did not read the test config: ${out.error}`);
+    }
+    assert.equal(ran.status, 0, ran.stdout);
+    assert.equal(readCfg(configPath).remoteVaults[0].apiKey, KEY);
+  });
+});
+
+describe('status: where each vault is, and what it listens on', () => {
+  const file = (bindingHost) => () => JSON.stringify(bindingHost === undefined ? { apiKey: 'S' } : { apiKey: 'S', bindingHost });
+  test('the four listening summaries, and nothing else of the file', () => {
+    assert.deepEqual(readListen('/v', file('127.0.0.1')), { kind: 'loopback' });
+    assert.deepEqual(readListen('/v', file('0.0.0.0')), { kind: 'all' });
+    assert.deepEqual(readListen('/v', file('10.8.0.10')), { kind: 'one', address: '10.8.0.10' });
+    assert.deepEqual(readListen('/v', file(undefined)), { kind: 'unknown' });
+    assert.deepEqual(readListen('/v', file('my-host; rm')), { kind: 'unknown' });
+    assert.deepEqual(readListen('/v', () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); }), { kind: 'unknown' });
+    assert.deepEqual(readListen('/v', () => '{not json'), { kind: 'unknown' });
+  });
+  test('folders and loopback addresses are on this machine; other addresses are by address', () => {
+    const cfg = {
+      portRegistry: { '/vaults/a': 27124, '/vaults/b': 27125 },
+      vaultNames: { '/vaults/a': 'a', '/vaults/b': 'b' },
+      remoteVaults: [
+        { name: 'loop', baseUrl: 'https://127.0.0.1:27130', apiKey: 'k' },
+        { name: 'far', baseUrl: 'https://10.8.0.1:27180', apiKey: 'k' },
+      ],
+      familyAccess: { vault: 'a', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    };
+    const reads = [];
+    const { places, listen } = vaultPlaces(cfg, (p) => { reads.push(p); return file('0.0.0.0')(); });
+    assert.deepEqual({ ...places }, { a: 'thisMachine', b: 'thisMachine', loop: 'thisMachine', far: 'byAddress' });
+    // Only the family vault's settings file is read, and only its summary kept.
+    assert.deepEqual({ ...listen }, { a: { kind: 'all' } });
+    assert.equal(reads.length, 1);
+  });
+
+  test('a vault named like an Object property is classed like any other', () => {
+    const cfg = {
+      remoteVaults: [
+        { name: 'constructor', baseUrl: 'https://127.0.0.1:27130', apiKey: 'k' },
+        { name: '__proto__', baseUrl: 'https://10.8.0.1:27180', apiKey: 'k' },
+        { name: 'toString', baseUrl: 'https://10.8.0.2:27180', apiKey: 'k' },
+      ],
+    };
+    const { places } = vaultPlaces(cfg);
+    assert.equal(places.constructor, 'thisMachine');
+    assert.equal(places.toString, 'byAddress');
+    assert.ok(Object.hasOwn(places, '__proto__'));
+    assert.equal(Object.getOwnPropertyDescriptor(places, '__proto__').value, 'byAddress');
+  });
+});
+
+describe('the shared entry rule', () => {
+  test('the MCP tool and register-family build the same entry', () => {
+    const a = remoteVaultEntryFromArgs({ name: 'x', baseUrl: 'https://10.8.0.1:1/', apiKey: 'k', tlsInsecure: true }).entry;
+    const b = remoteVaultEntryFromArgs({ name: 'x', baseUrl: 'https://10.8.0.1:1', apiKey: 'k', tlsInsecure: true }, 'register-family').entry;
+    assert.deepEqual(a, b);
+    assert.deepEqual(a, { name: 'x', baseUrl: 'https://10.8.0.1:1', apiKey: 'k', tlsInsecure: true });
+  });
+  test('the deployment check comes before the optional fields, as it did in the tool', () => {
+    const before = process.env.OBSIDIAN_ROUTER_ENFORCE_WG_OR_LOOPBACK;
+    process.env.OBSIDIAN_ROUTER_ENFORCE_WG_OR_LOOPBACK = '1';
+    try {
+      assert.throws(
+        () => remoteVaultEntryFromArgs({ name: 'x', baseUrl: 'https://8.8.8.8:1', apiKey: 'k', insecurePort: 0 }),
+        /OBSIDIAN_ROUTER_ENFORCE_WG_OR_LOOPBACK is enabled/,
+      );
+    } finally {
+      if (before === undefined) delete process.env.OBSIDIAN_ROUTER_ENFORCE_WG_OR_LOOPBACK;
+      else process.env.OBSIDIAN_ROUTER_ENFORCE_WG_OR_LOOPBACK = before;
+    }
+  });
+});
+
+describe('status never resolves another vault folder on disk', () => {
+  test('only the family vault folders are resolved; its other names are still found', async () => {
+    const { familyNamesInConfig, withOpenVault } = await import('../src/helpers/family-access.mjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'omr-family-walk-'));
+    const fam = path.join(root, 'fam');
+    const other = path.join(root, 'other');
+    fs.mkdirSync(fam);
+    fs.mkdirSync(other);
+    const cfg = {
+      portRegistry: { [fam]: 27124, [other]: 27125 },
+      vaultNames: { [fam]: 'fam', [other]: 'other' },
+      remoteVaults: [
+        // Another name of the family vault: its folder written as the family's.
+        { name: 'fam-remote', baseUrl: 'https://10.8.0.10:27124', apiKey: 'k', localPath: fam },
+        { name: 'far', baseUrl: 'https://10.8.0.11:27124', apiKey: 'k' },
+      ],
+      familyAccess: { vault: 'fam', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    };
+    const real = fs.realpathSync.native;
+    const resolved = [];
+    fs.realpathSync.native = (p, ...rest) => { resolved.push(path.resolve(p)); return real(p, ...rest); };
+    let names;
+    try {
+      names = familyNamesInConfig(cfg, ['fam', 'other', 'fam-remote', 'far']);
+    } finally {
+      fs.realpathSync.native = real;
+    }
+    assert.deepEqual(names, ['fam', 'fam-remote']);
+    assert.ok(resolved.length > 0, 'the family folder is resolved');
+    assert.deepEqual([...new Set(resolved)], [path.resolve(fam)]);
+    // The writer keeps the full check: the other name is refused as an open vault.
+    assert.throws(() => withOpenVault(cfg, 'fam-remote', true), /family vault cannot be an open vault/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test('the script status resolves only the family folder, and names its other names', async () => {
+    const { status } = await import('../scripts/family-access.mjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'omr-family-status-'));
+    const fam = path.join(root, 'fam');
+    const others = ['b', 'c', 'd'].map((n) => path.join(root, n));
+    for (const d of [fam, ...others]) fs.mkdirSync(d);
+    const cfg = {
+      portRegistry: Object.fromEntries([fam, ...others].map((d, i) => [d, 27124 + i])),
+      vaultNames: Object.fromEntries([[fam, 'fam'], ...others.map((d) => [d, path.basename(d)])]),
+      remoteVaults: [{ name: 'fam-remote', baseUrl: 'https://10.8.0.10:27124', apiKey: 'k', localPath: fam }],
+      familyAccess: { vault: 'fam', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    };
+    const real = fs.realpathSync.native;
+    const resolved = [];
+    fs.realpathSync.native = (q, ...rest) => { resolved.push(path.resolve(q)); return real(q, ...rest); };
+    let out;
+    try {
+      out = status(cfg, null, () => '{}');
+    } finally {
+      fs.realpathSync.native = real;
+    }
+    assert.deepEqual(out.familyNames, ['fam', 'fam-remote']);
+    assert.deepEqual([...new Set(resolved)], [path.resolve(fam)]);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // The cases Codex asked for (2026-12-22): written vs resolved identity.
+  async function counted(fn) {
+    const real = fs.realpathSync.native;
+    const resolved = [];
+    fs.realpathSync.native = (q, ...rest) => { resolved.push(path.resolve(q)); return real(q, ...rest); };
+    try { return { value: await fn(), resolved: [...new Set(resolved)] }; } finally { fs.realpathSync.native = real; }
+  }
+  function tree() {
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'omr-family-id-')));
+    const dir = (n) => { const d = path.join(root, n); fs.mkdirSync(d); return d; };
+    return { root, dir, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+  }
+  const access = { vault: 'fam', allowWorkspaceActivation: false, activeWorkspaces: [] };
+
+  test('a family folder that is a link: a name written as its target is found', async () => {
+    const { familyNamesInConfig } = await import('../src/helpers/family-access.mjs');
+    const t = tree();
+    const target = t.dir('target');
+    const link = path.join(t.root, 'fam-link');
+    fs.symlinkSync(target, link, 'junction');
+    const cfg = {
+      portRegistry: { [link]: 27124 },
+      vaultNames: { [link]: 'fam' },
+      remoteVaults: [{ name: 'by-target', baseUrl: 'https://10.8.0.10:27199', apiKey: 'k', localPath: target }],
+      familyAccess: access,
+    };
+    const { value } = await counted(() => familyNamesInConfig(cfg, ['fam', 'by-target']));
+    assert.deepEqual(value, ['by-target', 'fam']);
+    t.done();
+  });
+
+  test('another name whose folder is a link to the family folder: not shown, but refused and closed', async () => {
+    const { familyNamesInConfig, withOpenVault, familyVaultBlocked } = await import('../src/helpers/family-access.mjs');
+    const t = tree();
+    const fam = t.dir('fam');
+    const link = path.join(t.root, 'alias-link');
+    fs.symlinkSync(fam, link, 'junction');
+    const cfg = {
+      portRegistry: { [fam]: 27124 },
+      vaultNames: { [fam]: 'fam' },
+      remoteVaults: [{ name: 'alias', baseUrl: 'https://10.8.0.10:27199', apiKey: 'k', localPath: link }],
+      familyAccess: access,
+    };
+    const { value, resolved } = await counted(() => familyNamesInConfig(cfg, ['fam', 'alias']));
+    assert.deepEqual(value, ['fam']);
+    assert.ok(!resolved.includes(path.resolve(link)));
+    assert.throws(() => withOpenVault(cfg, 'alias', true), /family vault cannot be an open vault/);
+    assert.equal(familyVaultBlocked(cfg, t.root, { vaultName: 'alias' }), true);
+    t.done();
+  });
+
+  test('a name sharing only the REST address is found, with no folder resolved for it', async () => {
+    const { familyNamesInConfig } = await import('../src/helpers/family-access.mjs');
+    const cfg = {
+      remoteVaults: [
+        { name: 'fam', baseUrl: 'https://10.8.0.10:27124', apiKey: 'k' },
+        { name: 'same-address', baseUrl: 'https://10.8.0.10:27124/', apiKey: 'k' },
+        { name: 'unrelated', baseUrl: 'https://10.8.0.11:27124', apiKey: 'k', localPath: path.join(os.tmpdir(), 'omr-unrelated-folder') },
+      ],
+      familyAccess: access,
+    };
+    const { value, resolved } = await counted(() => familyNamesInConfig(cfg, ['fam', 'same-address', 'unrelated']));
+    assert.deepEqual(value, ['fam', 'same-address']);
+    assert.deepEqual(resolved, []);
+  });
+
+  test('a config whose only name is the family vault resolves nothing', async () => {
+    const { familyNamesInConfig } = await import('../src/helpers/family-access.mjs');
+    const cfg = {
+      remoteVaults: [{ name: 'fam', baseUrl: 'https://10.8.0.10:27124', apiKey: 'k', localPath: path.join(os.tmpdir(), 'omr-fam-folder') }],
+      familyAccess: access,
+    };
+    const { value, resolved } = await counted(() => familyNamesInConfig(cfg, ['fam']));
+    assert.deepEqual(value, ['fam']);
+    assert.deepEqual(resolved, []);
+  });
+});

@@ -1,0 +1,8 @@
+{
+  "cssTheme": "Blue Topaz",
+  "theme": "moonstone",
+  "accentColor": "",
+  "enabledCssSnippets": [
+    "no-task-strikethrough"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": [
+    "Divergences between a convention snippet and a copy of it that this repository ships, which a",
+    "human has looked at and accepted. Checked by `npm run conventions:drift` and by",
+    "tests/convention-drift.test.mjs, which both fail on any drift that is NOT listed here.",
+    "",
+    "AN ENTRY PINS BOTH SIDES. `snippetSha256` and `targetSha256` are sha256 over the section's",
+    "lines with line terminators and trailing blank lines normalised away — so a CRLF checkout",
+    "cannot move them, and editing EITHER text breaks the match and turns the check red. That is",
+    "the mechanism: an entry accepts two specific texts, never a convention's name. An exemption",
+    "keyed on the name alone would keep passing while the text underneath it rotted, which is the",
+    "failure this whole check exists to end.",
+    "",
+    "`reason` is mandatory and must say WHY the two are allowed to differ, in a sentence a reader",
+    "who was not there can act on. An accepted divergence with no stated reason is indistinguishable",
+    "from one nobody ever looked at.",
+    "",
+    "TO CHANGE ONE OF THESE TEXTS: make the edit, run `npm run conventions:drift`, read the new",
+    "fingerprints it prints, and update the entry — or delete the entry if you reconciled the two.",
+    "A stale entry is reported as an error, never ignored."
+  ],
+  "$resolved": [
+    "2026-09-11 — the one entry this file held is GONE because the divergence is gone, not because it was",
+    "waved through. It accepted auto-enrichment differing between its snippet and templates/wiki/CLAUDE.md,",
+    "and said the reconciliation was 'a content decision, open'. The decision was taken that day",
+    "(`conventions-livrees-par-le-modele`): the templates stop shipping the stylistic conventions, so that",
+    "target section no longer exists. Deleting the section alone would have destroyed the NEWER of the two",
+    "texts — the entry itself recorded that the snippet was the stale side — and left the picker installing",
+    "the binding model this router abandoned. So the corrected binding paragraph was ported INTO the snippet",
+    "first, and only then was the section removed. An empty list here is now the honest state."
+  ],
+  "entries": []
+}

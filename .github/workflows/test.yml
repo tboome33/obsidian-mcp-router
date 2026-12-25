@@ -1,0 +1,230 @@
+# Run the test suite on every push to main and on every PR.
+# Tests are pure Node (no external services) — should pass anywhere
+# Node 20.19.0+ is available.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Avoid wasting CI minutes on doc-only edits.
+# Anything in src/, tests/, scripts/, bin/, package*.json, or the
+# workflow file itself triggers a run; pure README / docs
+# changes are skipped.
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cover the published engines.node range and one extra LTS.
+        # Windows + Linux because the project has Windows-specific path
+        # logic (case-insensitive samePath, UNC, etc.) that should be
+        # exercised on actual Windows runners.
+        os: [ubuntu-latest, windows-latest]
+        # The low leg is the published engines.node floor, exactly — pinning it
+        # is the point: a floor nothing runs at is a claim, not a guarantee.
+        # 20.19.0 rather than 20.18.1 because Node renamed
+        # `--experimental-permission` to `--permission` in 20.19.0, and
+        # tests/no-vault-disk.test.mjs measures the HTTP-only claim by taking
+        # the vault's disk away with that flag. On 20.18.1 the flag was refused,
+        # the four OS-level suites skipped, and the security property this repo
+        # advertises went unmeasured on a leg that reported green.
+        node: ['20.19.0', '22']
+
+    steps:
+      # v5: GitHub is retiring the Node 20 runtime these actions target, and
+      # every leg was already annotated "being forced to run on Node.js 24".
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node ${{ matrix.node }}
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      # C8 — capability contracts. `npm test` already fails on the same drift
+      # (tests/skill-capabilities.test.mjs asserts the live repo is clean), but
+      # a dedicated step makes the failure name itself instead of hiding inside
+      # a 3000-test run, and prints the actionable fix for each finding.
+      # Runs on one matrix leg only: the check reads files, so every leg would
+      # report the identical result.
+      - name: Validate skill capability contracts
+        if: ${{ !cancelled() }}
+        run: npm run validate
+
+      # Conventions drift. `npm test` already fails on the same finding
+      # (tests/convention-drift.test.mjs runs this exact CLI against the live
+      # repo), and the dedicated step exists for the same reason the capability
+      # one does: so the failure names itself instead of hiding inside a
+      # 6000-test run, and prints which convention diverged and where.
+      #
+      # Every leg, not one. The comparison normalises line terminators
+      # precisely so a CRLF checkout and an LF one agree — and a claim like that
+      # is worth nothing unless both platforms actually run it. This repository
+      # shipped a conventions fixture that assumed LF one commit ago: red on
+      # Windows, vacuous everywhere else.
+      - name: Conventions drift — snippets vs the CLAUDE.md copies we ship
+        if: ${{ !cancelled() }}
+        run: npm run conventions:drift
+
+      # C9 — the export gate. Runs on EVERY leg, and behind `!cancelled()`
+      # rather than the default "previous step succeeded".
+      #
+      # Both details are the v0.67.0 lesson paid for in full: that release
+      # shipped a capability gate pinned to one matrix leg, the tests on that
+      # leg went red, and the gate step reported `skipped` — so the guard
+      # advertised in the release notes never executed in CI even once. A check
+      # that only runs when everything already passes is not a check.
+      #
+      # Every leg, not one, because this gate is about PATHS — separators,
+      # case-collisions, symlinks — and those are exactly what differs between
+      # a Windows and a Linux runner. One leg would prove the least
+      # interesting half.
+      - name: Export gate — leak scan over the shipping surface
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/export-gate.mjs scan release
+          node scripts/export-gate.mjs scan mcpb
+
+      # Byte-reproducibility, end to end, on the platform the bundle is built
+      # on. Two full builds — each with its own `npm ci` — must produce the
+      # same sha256. Windows-only because that is where the bundle is
+      # released from; the Linux path is exercised by the scan above.
+      - name: Bundle is byte-reproducible (two full builds)
+        if: ${{ !cancelled() && matrix.os == 'windows-latest' && matrix.node == '22' }}
+        shell: bash
+        run: |
+          # The exact filename, not a glob: a checkout has no .mcpb (they are
+          # gitignored), but a glob would silently audit the wrong bundle on
+          # any machine that has an older one lying around.
+          BUNDLE="obsidian-mcp-router-v$(node -p "require('./package.json').version").mcpb"
+          node scripts/build-mcpb.mjs --verify-writer-idempotent
+          first=$(cut -d' ' -f1 < "$BUNDLE.sha256")
+          node scripts/build-mcpb.mjs
+          second=$(cut -d' ' -f1 < "$BUNDLE.sha256")
+          echo "build 1: $first"
+          echo "build 2: $second"
+          if [ "$first" != "$second" ]; then
+            echo "::error::two builds of the same commit produced different bytes"
+            exit 1
+          fi
+          node scripts/export-gate.mjs audit "$BUNDLE" --sha256 "$second"
+
+  # The vault panel's suite (tests/vault-panel.test.tsx). It is a mod test, run
+  # by Claude Code's own runner (`claude plugin test`), not by `npm test` — so
+  # until this job, reverting a panel fix left CI green.
+  #
+  # The CLI is pinned: the runner is the engine the panel is tested against,
+  # and a new release can change what it draws. Raise the pin on purpose, with
+  # the suite green on the new version. The runner needs no login (measured on
+  # 2.1.351 and 2.1.352 with an empty HOME and an emptied environment).
+  #
+  # Both systems, because the suite has already been red on one only: a Windows
+  # path in a fixture is not absolute on Linux, and the engine joins it to the
+  # mod's folder there.
+  panel:
+    name: vault panel (claude plugin test) on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      CLAUDE_CODE_VERSION: '2.1.352'
+      DISABLE_AUTOUPDATER: '1'
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install the pinned Claude Code CLI
+        run: |
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          got=$(claude --version | cut -d' ' -f1)
+          echo "claude ${got}"
+          if [ "$got" != "$CLAUDE_CODE_VERSION" ]; then
+            echo "::error::expected Claude Code ${CLAUDE_CODE_VERSION}, got ${got}"
+            exit 1
+          fi
+
+      # A run that finds no test is not a pass: the summary must name at least
+      # one test and no failure, on top of the runner's own exit code.
+      - name: Run the panel suite
+        run: |
+          set -o pipefail
+          claude plugin test . 2>&1 | tee panel-test.log
+          ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} across.*/\1/p' panel-test.log | tail -1)
+          failed=$(sed -n 's/^ *\([0-9][0-9]*\) fail$/\1/p' panel-test.log | tail -1)
+          echo "ran=${ran:-none} failed=${failed:-none}"
+          if [ -z "$ran" ] || [ "$ran" -lt 1 ]; then
+            echo "::error::claude plugin test ran no test"
+            exit 1
+          fi
+          if [ "$failed" != "0" ]; then
+            echo "::error::claude plugin test reported ${failed:-an unknown number of} failures"
+            exit 1
+          fi
+
+  # The view-agent's suite (view-agent/tests, stdlib unittest). `npm test` does
+  # not run it, so until this job a red test there went unseen.
+  #
+  # 3.8 is the floor the view-agent documents, 3.12 what its production host
+  # runs, 3.13 a release whose URL parser is stricter: the versions disagree on
+  # malformed IPv6 addresses, which one leg alone cannot show. Linux only: the
+  # agent is a service for a Linux host.
+  #
+  # Ubuntu is pinned: 24.04 is the newest runner image setup-python still offers
+  # 3.8 for (`ubuntu-latest`, 26.04 on 2026-12-23, has none).
+  view-agent:
+    name: view-agent (python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.8', '3.12', '3.13']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Python ${{ matrix.python }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      # A run that finds no test is not a pass, and unittest only says so
+      # itself since Python 3.12.
+      - name: Run the view-agent suite
+        working-directory: view-agent
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/view-agent-test.log"
+          ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$RUNNER_TEMP/view-agent-test.log" | tail -1)
+          echo "ran=${ran:-none}"
+          if [ -z "$ran" ] || [ "$ran" -lt 1 ]; then
+            echo "::error::unittest ran no view-agent test"
+            exit 1
+          fi

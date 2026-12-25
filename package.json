@@ -1,0 +1,80 @@
+{
+  "name": "obsidian-mcp-router",
+  "version": "0.141.0",
+  "description": "MCP server that routes tool calls to multiple Obsidian vaults (local or remote) over the Local REST API plugin.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "bin": {
+    "obsidian-mcp-router": "./bin/obsidian-mcp-router.mjs"
+  },
+  "files": [
+    ".mcp.json",
+    "bin/",
+    "src/",
+    "scripts/",
+    "examples/",
+    "skills/",
+    "commands/",
+    "agents/",
+    "hooks/",
+    "types/",
+    "locales/",
+    "templates/",
+    "contracts/",
+    ".claude-plugin/",
+    "AGENTS.md",
+    "README.md",
+    "LICENSE",
+    "LICENSE-COMMERCIAL.md",
+    "NOTICE"
+  ],
+  "scripts": {
+    "start": "node bin/obsidian-mcp-router.mjs",
+    "test": "node tests/_run-all.mjs",
+    "validate": "node scripts/validate-capabilities.mjs",
+    "test:view-agent": "cd view-agent && python -m unittest discover -s tests -t .",
+    "docs:quick-reference": "node scripts/render-quick-reference.mjs",
+    "gate": "node scripts/export-gate.mjs scan",
+    "hooks:install": "node scripts/install-git-hooks.mjs",
+    "check:private-names": "node scripts/check-private-names.mjs",
+    "check:single-history": "node scripts/check-single-history.mjs --all",
+    "conventions:drift": "node scripts/conventions-drift.mjs --check",
+    "conventions:drift:fleet": "node scripts/conventions-drift.mjs --fleet",
+    "audit:skills-portability": "node scripts/skills-portability-audit.mjs",
+    "install:agent-rules": "node scripts/install-agent-rules.mjs",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
+    "capabilities:bootstrap": "node scripts/bootstrap-skill-capabilities.mjs",
+    "purge:plugin-cache": "node scripts/purge-plugin-cache.mjs",
+    "setup-vault": "node scripts/setup-vault.mjs",
+    "bump": "node scripts/bump-version.mjs",
+    "release": "node scripts/create-release.mjs",
+    "status": "node scripts/setup-vault.mjs --status",
+    "gen:remote-config": "node scripts/gen-remote-config.mjs",
+    "audit:bridge-readiness": "node scripts/meta-audit-bridge-readiness.mjs",
+    "update:bridge-fleet": "node scripts/bridge-fleet-update.mjs",
+    "backfill-log": "node scripts/backfill-log-from-sessions.mjs",
+    "install-markitdown": "node scripts/install-markitdown.mjs",
+    "install-docling": "node scripts/install-docling.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "router",
+    "rest-api"
+  ],
+  "author": "tboome33",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "defuddle": "^0.19.5",
+    "koffi": "3.3.1",
+    "mathml-to-latex": "^1.5.0",
+    "repomix": "^1.6.0",
+    "undici": "^7.0.0"
+  }
+}

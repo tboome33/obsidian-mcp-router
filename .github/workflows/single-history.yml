@@ -1,0 +1,44 @@
+# Alarm: a second history in this repository (scripts/check-single-history.mjs).
+#
+# It cannot refuse anything: GitHub runs it once the commits are already here. The
+# refusal is the pre-push hook, which only protects a clone that has it.
+#
+# `schedule` is what catches a push from an old clone. GitHub runs a push with the
+# workflow files of the branch that was pushed, and an old branch does not have this
+# one. A scheduled run always uses the default branch, and reads every branch and tag.
+#
+# So main must not be overwritten: an old main forced over it would remove this file,
+# and the alarm with it. The repository settings must refuse forced pushes to main and
+# its deletion. A branch pushed then deleted between two scheduled runs is not seen.
+#
+# If it goes red: CONTRIBUTING.md, "One history only".
+name: single history
+
+on:
+  push:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  single-history:
+    name: one history only
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 0: every branch and tag, from the first commit. A shallow clone is refused by the check.
+      - name: Checkout every branch and tag
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Every branch and tag starts from the same first commit
+        run: node scripts/check-single-history.mjs --all

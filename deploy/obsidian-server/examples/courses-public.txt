@@ -1,0 +1,85 @@
+# === Deployment plan: vault "courses" (mode: public) ===
+
+## docker-compose service
+
+services:
+  obsidian-courses:
+    image: lscr.io/linuxserver/obsidian:latest
+    container_name: obsidian-courses
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Paris
+      - "TITLE=Obsidian — courses"
+      - CUSTOM_USER=obsidian
+      - "PASSWORD=<password>"
+      - DISABLE_TERMINAL=true
+      - DISABLE_ROOT=true
+    volumes:
+      - /srv/vaults/courses:/config
+    ports:
+      - 127.0.0.1:28161:3001
+      - 127.0.0.1:27161:27161
+    shm_size: 1gb
+    restart: unless-stopped
+
+## nginx — REST API reverse proxy
+
+server {
+    listen 443 ssl http2;
+    ssl_certificate     /etc/letsencrypt/live/courses.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/courses.example.com/privkey.pem;
+    server_name courses.example.com;
+
+    # Self-heal on container IP-shuffle: re-resolve via Docker DNS every 10s
+    resolver 127.0.0.11 valid=10s;
+    set $upstream_courses_api obsidian-courses;
+
+    location / {
+        # public REST API: no IP restriction — auth is the gate (bearer apiKey / basic auth)
+        proxy_pass http://$upstream_courses_api:27161;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+## nginx — Selkies GUI (web viewer) reverse proxy
+
+server {
+    listen 443 ssl http2;
+    ssl_certificate     /etc/letsencrypt/live/courses-gui.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/courses-gui.example.com/privkey.pem;
+    server_name courses-gui.example.com;
+
+    # Self-heal on container IP-shuffle: re-resolve via Docker DNS every 10s
+    resolver 127.0.0.11 valid=10s;
+    set $upstream_courses_gui obsidian-courses;
+
+    location / {
+        # public GUI: no IP restriction — auth is the gate (bearer apiKey / basic auth)
+        # the container serves the GUI over HTTPS on 3001 (self-signed)
+        proxy_pass https://$upstream_courses_gui:3001;
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;
+    }
+}
+
+## router VAULT_* env line (add to the MCPHub instance env)
+
+VAULT_COURSES={"name":"courses","baseUrl":"https://courses.example.com","apiKey":"<token>","tlsInsecure":false,"timeoutMs":15000}
+
+## notes
+
+  - Vault "courses" → mode public; router reaches it at https://courses.example.com.
+  - apiKey is a PLACEHOLDER — replace <token> with the vault's real Local REST API key before use.
+  - GUI PASSWORD is a PLACEHOLDER — set a real one before exposing the GUI.
+  - PUBLIC mode: REST bound to 127.0.0.1; nginx (Let's Encrypt) terminates TLS + bearer apiKey is the gate — never use for sensitive/medical vaults.
+  - GUI port published on 127.0.0.1:28161 (unique per vault → no collision); nginx terminates TLS for the browser.
+  - GUI viewer at https://courses-gui.example.com (nginx → container :3001).
+  - tlsInsecure:false (verify TLS).

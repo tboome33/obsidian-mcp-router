@@ -1,0 +1,253 @@
+obsidian-mcp-router
+Copyright 2026 tboome33
+
+This product includes software developed at:
+  https://github.com/tboome33/obsidian-mcp-router
+
+Licensed under the PolyForm Shield License 1.0.0. See the LICENSE file, or:
+
+    https://polyformproject.org/licenses/shield/1.0.0
+
+LICENSE-COMMERCIAL.md adds a separate permission for resale and hosting.
+
+Releases up to and including v0.140.1, and commits published before this
+licence change, were released under the Apache License, Version 2.0 and stay
+available under it:
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+The third-party components listed below keep their own licences.
+
+---
+
+Third-party dependencies (declared in package.json):
+
+  @modelcontextprotocol/sdk  — MIT License
+  defuddle                   — MIT License
+  koffi                      — MIT License
+  mathml-to-latex            — MIT License
+  undici                     — MIT License
+  repomix                    — MIT License (used by the git_repo_to_markdown
+                               tool to bundle a repo into a single markdown
+                               document — see vendor credit below)
+
+This product talks to the Obsidian Local REST API plugin
+(https://github.com/coddingtonbear/obsidian-local-rest-api), which is an
+independent third-party project under its own license.
+
+---
+
+Vendor credit (conversion tools, v0.11+):
+
+The `*_to_markdown` tool family (pdf_to_markdown, docx_to_markdown,
+xlsx_to_markdown, pptx_to_markdown, image_to_markdown, audio_to_markdown,
+youtube_to_markdown, bing_search_to_markdown, webpage_to_markdown,
+git_repo_to_markdown) is a JavaScript/ESM port of the TypeScript
+implementation in:
+
+  markdownify-mcp by Zach Caceres
+  https://github.com/zcaceres/markdownify-mcp
+  Licensed under the MIT License.
+
+The port lives at:
+  - src/markdownify/utils.mjs       (port of utils.ts)
+  - src/markdownify/markitdown.mjs  (port of Markdownify.ts)
+  - src/tools/convert.mjs           (port of tools.ts + server.ts dispatch)
+  - scripts/install-markitdown.mjs  (opt-in venv setup, `npm run install-markitdown`,
+                                     equivalent to the upstream preinstall.sh)
+
+Tool naming was adapted from kebab-case to snake_case for consistency with
+the rest of the router's tool surface, and the `get-markdown-file` tool was
+intentionally NOT ported (redundant with the router's `get_file`).
+
+The actual file/URL → markdown conversion is performed by Microsoft's
+`markitdown` Python CLI (https://github.com/microsoft/markitdown, MIT-licensed),
+which the router invokes as a subprocess. Audio transcription, image OCR, and
+some other extras require the `[all]` install (handled by `npm run install-markitdown`).
+
+  MIT License
+
+  Copyright (c) 2024 Zach Caceres
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+---
+
+Vendor credit (obsidian-clipper port, v0.13.0+):
+
+The filter library and metadata-extractor pattern in:
+
+  - src/helpers/filters/safe_name.mjs    (port of safe_name.ts)
+  - src/helpers/filters/kebab.mjs        (port of kebab.ts)
+  - src/helpers/filters/wikilink.mjs     (port of wikilink.ts, simplified)
+  - src/helpers/filters/date.mjs         (port of date.ts, dayjs-free)
+  - src/helpers/meta-extractor.mjs       (inspired by src/utils/variables/schema.ts;
+                                           pure-regex Node implementation, no DOMParser dep,
+                                           with hardenings — SSRF guards, injection
+                                           neutralization, calendar validation — that are
+                                           original to obsidian-mcp-router)
+
+are JavaScript/ESM ports of the TypeScript implementation in:
+
+  obsidian-clipper by the Obsidian team
+  https://github.com/obsidianmd/obsidian-clipper
+  Licensed under the MIT License.
+
+The slug filter (`src/helpers/filters/slug.mjs`) is NOT a port — it's an
+original implementation since Clipper has no `slug` filter (it relies on
+chaining `safe_name | kebab` in templates).
+
+  MIT License
+
+  Copyright (c) 2024 Dynamic Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+---
+
+Vendor credit (graph and search helpers):
+
+  graphify — https://github.com/Graphify-Labs/graphify
+    MIT License at the time of the port (May 2026).
+    Ported in src/helpers/idf-score.mjs; patterns reused in
+    src/helpers/sanitize.mjs and src/helpers/wiki-fingerprint.mjs.
+
+  MIT License
+
+  Copyright (c) 2026 Safi Shamsi
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  Understand-Anything — https://github.com/Lum1104/Understand-Anything
+    MIT License. src/helpers/wiki-tour-topology.mjs is adapted from its
+    tour-builder script, and the wiki graph follows its JSON schema.
+
+  MIT License
+
+  Copyright (c) 2026 Yuxiang Lin
+  Copyright (c) 2026 Infinite Universe, Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+---
+
+Vendored third-party components shipped in templates/reference-vault-skeleton/
+(each keeps its upstream LICENSE file next to the vendored code, so provisioned
+vaults work offline):
+
+  Blue Topaz (Obsidian theme) — MIT License
+    Copyright (c) 2020 whyt-byte (authors: WhyI & Pkmer)
+    https://github.com/whyt-byte/Blue-Topaz_Obsidian-css
+    Vendored at: templates/reference-vault-skeleton/.obsidian/themes/Blue Topaz/
+    Modified: five icons (the info, up, down and spiral checkboxes, and the
+    copy button) were replaced by shapes drawn for this repository, and the embedded
+    copy of the "Lucida Handwriting" font was removed (the theme uses the
+    system's, if any).
+    Seven background photographs of unstated origin were replaced by colour
+    gradients.
+    Includes two icons from Atomicons Free 1.00, Copyright 2021 Atomicons,
+    CC BY 4.0 — https://atomicons.com/license/
+    Includes a few icons from the free set of Boxicons — https://boxicons.com
+
+  BRAT — obsidian42-brat (Obsidian plugin) — MIT License
+    Copyright (c) 2024 TfTHacker
+    https://github.com/TfTHacker/obsidian42-brat
+    Vendored at: templates/reference-vault-skeleton/.obsidian/plugins/obsidian42-brat/
+
+---
+
+Methodology credit (knowledge-management skills, v0.6+):
+
+The wiki / wiki-ingest / wiki-query / wiki-lint / wiki-fold / save /
+autoresearch skill family implements the "LLM wiki" architectural
+pattern proposed by Andrej Karpathy in a public gist:
+
+  https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
+
+The pattern itself — LLM as continuous wiki maintainer over structured
+markdown files (catalog index, append-only log, recent-context cache,
+overview) — is an architectural idea documented publicly. The
+implementation in this repo is original to obsidian-mcp-router, written
+against the router's MCP tool surface; no source code was reused from
+any prior implementation.
+
+A prior independent implementation of the same pattern exists at
+https://github.com/AgriciDaniel/claude-obsidian (MIT-licensed).
+Conventions and slash command names overlap by necessity (both target
+the Karpathy pattern), but no source code was reused.
+
+---
+
+Icons in the vault panel (hooks/vault-panel/register.tsx):
+
+  Obsidian mark (obsidian-color.svg) — from LobeHub Icons,
+    @lobehub/icons-static-svg 1.98.0, MIT License
+    (https://github.com/lobehub/lobe-icons). Obsidian and its logo are
+    trademarks of Dynalist Inc.; the mark only labels the button that opens
+    a vault in Obsidian.
+  GitHub mark (octicon "mark-github") — from GitHub Primer Octicons,
+    MIT License (https://github.com/primer/octicons).

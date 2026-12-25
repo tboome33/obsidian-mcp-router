@@ -1,0 +1,68 @@
+node_modules/
+*.log
+.env
+.env.*
+!.env.example
+
+# Bundled Python venv for the `markitdown` CLI used by the *_to_markdown tools.
+# Created by scripts/install-markitdown.mjs (`npm run install-markitdown`; opt-in since v0.56.0).
+.venv/
+
+# Opt-in Python venv for the `docling` CLI (pdf_to_markdown_docling).
+.venv-docling/
+
+# MCPHub bundle build artifacts (scripts/build-mcpb.ps1). The staging dir holds
+# a full copy of source + node_modules; the .mcpb is the zipped output. Both are
+# regenerable and large (~36 MB) — never committed.
+mcpb-staging/
+*.mcpb
+# The C9 gate writes these two next to the bundle. They were untracked AND
+# unignored, so the first build dirtied the worktree that the second build
+# hashed — flipping `source.dirty` inside export-manifest.json, inside the
+# archive, and failing the very CI step that exists to prove reproducibility.
+*.mcpb.sha256
+*.mcpb.manifest.json
+
+# Personal config — must never be committed (contains API keys)
+config.json
+config.local.json
+
+# Claude Code machine-local state — must never be committed.
+# `.claude/settings.local.json` can contain ALLOWED Bash commands that include
+# plaintext credentials (SSH passwords in -pw flags, etc.). `.claude/worktrees/`
+# are scratch git worktrees created by sub-agent isolation — they have their
+# own .git and would be picked up by git as embedded repositories.
+# `.claude/scheduled_tasks.lock` is a per-machine lock for the scheduled-tasks
+# MCP (PID + sessionId + acquired-at) — committing it would have other
+# checkouts inherit a stale lock; flagged by codex /review+ pass 2 on v0.14.7.
+# `.vault-meta/doc-drift-startup-fingerprint` is per-checkout dedup state
+# written by `hooks/vault-doc-startup-check.mjs`; if committed, other
+# checkouts inherit it and skip the startup doc-drift nudge for the same
+# unresolved drift state. Flagged by codex /review+ pass 5 on v0.14.7.
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock
+.vault-meta/doc-drift-startup-fingerprint
+
+# Codex CLI machine-local config — `.codex/config.toml` holds a live MCP
+# Authorization bearer token + private endpoint. Must NEVER be committed.
+# Flagged by codex /review+ pass 2 on the vault-wizard W1 work.
+.codex/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Scratch corner for tests that must create files under the repository root
+# (a relative executable override in tests/subprocess-env.test.mjs). Never committed.
+tests/fixtures/.tmp/
+
+# Written by Claude Code beside a function-hooks plugin loaded from a folder it
+# owns (`--plugin-dir`): the API declarations for the editor. Regenerated per
+# build, never source. The plugin's own contract is `types/index.d.ts`.
+.claude-plugin/types/

@@ -1,0 +1,32 @@
+#!/bin/sh
+# pre-push — refuse to send a private name or domain, or a second history.
+#
+# History: everything sent must come from the same first commit as the remote, and
+# never from the history this project had before v0.141.0. A public repository does
+# not forget, so what cannot be checked is refused too.
+#   details: scripts/check-single-history.mjs
+#
+# Names: reads every commit the remote does not have yet: files, messages and authors.
+# The list lives on the maintainer's machine, never in the repository. Without a
+# list the check says it was skipped, and the push goes on.
+#   details: scripts/check-private-names.mjs
+#
+# Enable: npm run hooks:install (it copies this file and both checks out of the
+# working folder, so that checking out an older version does not remove them).
+
+HERE=$(dirname "$0")
+[ -f "$HERE/check-single-history.mjs" ] || HERE="$HERE/../scripts"
+
+if ! command -v node >/dev/null 2>&1; then
+  printf '[pre-push] BLOCKED: nothing was sent. node not found: the history could not be checked.\n' >&2
+  exit 1
+fi
+
+# Git gives the references once, on stdin, and both checks read them. The history first: it is quick, and
+# the other check would read every file of every commit of a history that must not leave anyway.
+REFS=$(cat)
+printf '%s\n' "$REFS" | node "$HERE/check-single-history.mjs" --pre-push "$2" \
+  && printf '%s\n' "$REFS" | node "$HERE/check-private-names.mjs" --pre-push "$2" \
+  && exit 0
+printf '[pre-push] BLOCKED: nothing was sent.\n' >&2
+exit 1

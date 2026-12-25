@@ -1,0 +1,113 @@
+# Changelog
+
+All notable changes to `obsidian-mcp-router` (the npm package + Claude Code plugin) are documented here. Format roughly follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning is [SemVer](https://semver.org/).
+
+This file starts at v0.140.1. Earlier versions were developed in a repository that is no longer
+public; their entries are not reproduced here.
+
+## [Unreleased]
+
+> Promote this section by hand at the next `npm run bump`: the script inserts the new version
+> stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
+> the way v0.36.1's entry was filed under Docling for a month.
+
+## [0.141.0] — 2026-12-24 — the PolyForm Shield licence; the rules of `list_vaults` reach the model again
+
+### Before updating — from v0.140.1 or earlier, reinstall once
+
+This version starts a new history under the same address, so Claude Code refuses the usual update
+("this GitHub address may belong to somebody else now"). Run these four commands once, in this order;
+vaults, configuration, panel settings and plugin data are kept. Details, and installs from a clone:
+`docs/how-to-update.md`.
+
+```
+claude plugin uninstall obsidian-router@obsidian-mcp-router-marketplace --keep-data
+claude plugin marketplace remove obsidian-mcp-router-marketplace
+claude plugin marketplace add tboome33/obsidian-mcp-router
+claude plugin install obsidian-router@obsidian-mcp-router-marketplace --scope user
+```
+
+### Changed — the licence is now PolyForm Shield 1.0.0
+
+The router leaves Apache 2.0 for PolyForm Shield 1.0.0, with an additional permission in
+`LICENSE-COMMERCIAL.md`. Using it stays free, in a company too. Reselling it or hosting it for
+clients, unmodified, is allowed as long as KivesHub stays visible and working wherever the software
+shows it. This does not cover a public service where people sign up online for a hosted vault or
+shared memory. Providing a product that competes with the router, or with a product the author
+provides using it, is not allowed. The additional permission does not cover a customised solution
+sold with AI agents made or adapted for a client's trade or needs. Releases up to v0.140.1 stay under Apache 2.0. A contribution now also gives
+the maintainer the right to use it under other terms (`CONTRIBUTING.md`). `NOTICE` now also credits
+defuddle, koffi, mathml-to-latex, graphify and Understand-Anything.
+
+### Changed — examples, comments and documentation no longer describe one person's setup
+
+Names, domains, machines and vaults in the examples, the comments and the tests are now neutral.
+`ROADMAP.md`, the internal design documents and two historical pages are gone. The server
+deployment example now lives in `deploy/obsidian-server/`. In `gen-obsidian-deploy`, the default
+address of the `lan` mode is `192.168.1.10`: pass `--lan-host` with your own. The rules of the
+conventions are unchanged, but the history notes of some of them are shorter, so an audit can report
+a copy already installed in a vault as different from the library.
+
+### Changed — the update notice gives the two commands that work
+
+The notice of `check-router-update` and `docs/how-to-update.md` now give `claude plugin marketplace
+update`, then `claude plugin update`. When Claude Code refuses the first one because the repository no
+longer holds the installed version, the vault panel's update button says so and points to the guide.
+It never reinstalls by itself.
+
+### Added — a check that keeps one single history
+
+The `pre-push` hook refuses a push that does not start from the same first commit as the remote, or that
+carries the history from before this version. A workflow looks for the same thing on every branch and tag,
+on a schedule and on pushes. See "One history only" in `CONTRIBUTING.md`. The hook now also refuses a push
+when Node is not found. `npm run hooks:install` enables the Git hooks; `npm run bump` does it again. The push
+hook no longer disappears when an older version is checked out.
+
+### Added — a local check for private names
+
+`npm run check:private-names` and the Git hooks refuse names and domains listed in a file kept outside
+the repository. Without that file, they say the check was skipped.
+
+### Fixed — commercial icons and font in the bundled theme, and two wrong links
+
+The Blue Topaz theme shipped with the reference vault carried three icons and a font under a commercial
+licence. The icons are replaced by plain shapes, and the font is no longer embedded. Its seven background
+photographs, of unstated origin, are replaced by colour gradients: the theme options still work. Two
+small bitmap icons are redrawn. The link written into OKF exports pointed to another account.
+
+### Fixed — `--regenerate` gives a registered vault new ports, and the preview says what will happen
+
+`setup-vault.mjs <vault> --regenerate` changed the API key of a vault that was already registered but
+gave it the same ports back, so the port collision it is offered for stayed. It now draws a new pair,
+and none of the vault's old ports can be drawn again. Without the flag, a vault keeps its ports.
+The key and the address in the vault's own `.env` follow, its other lines kept; a `.env` that names
+another vault is left alone. The script no longer prints the API key when it leaves a `.env` untouched.
+
+The preview (`--dry-run`, `plan_vault`) announced a fresh port and key in every case. It now says which
+will happen: the vault's own ports and key are adopted, a copy of the source vault is renumbered, the
+registered ports are kept with a new key, or everything is fresh. It never shows a key.
+
+
+### Fixed — the rules of `list_vaults` reach the model again
+
+The description of `list_vaults` had grown to 18,198 characters. Claude Code cuts a description at
+16,384 characters when it loads the tool on demand, and at 4,096 when its tool search is off, so the
+last rules, "always call this first" included, never arrived. The description now holds the rules a
+session must follow, under 4,096 characters.
+
+### Added — `list_vaults({ detail: "guide" })`
+
+The explanation of every field, which used to be in the description, is now an answer of its own: a
+fixed text, returned without contacting a vault. It also explains the fields the old text only named
+(`portDiagnostics`, `routerBuild`, `sessionHooks`, `reachability`). The `"summary"` and `"full"`
+answers are unchanged. A client that keeps an old copy of the tool list must reconnect to see the new
+value.
+
+## [0.140.1] — 2026-12-24 — no stray "." in the panel's Configuration list
+
+### Fixed — the vault panel's Configuration list no longer shows a stray "."
+
+On the desktop, a blank button lay over each name of the list at the left of the Configuration, and
+its cut label could show as a "." after the name. The icon and the name are now the button
+themselves; a click anywhere on the row still opens the section.
+
