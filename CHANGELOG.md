@@ -11,6 +11,17 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Added
+
+- **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,
+  Codex and Hermes Desktop. `contracts/host-capabilities.json` states, for each tool and each
+  panel result, what is proven on each host; what has no proof is written `unverified`.
+  `npm run validate` fails when a tool, or a panel action that reaches the engine, is missing
+  from it, or when its code changed since the line was reviewed. `npm run hosts:gaps` lists the
+  gaps. A purely visual control needs no line.
+- Six reference scenarios of the panel (`contracts/panel-scenarios.mjs`), played in French and
+  English by the panel tests, for a future panel on another host to be compared with.
+
 ## [0.141.1] — 2026-12-25 — the panel follows the vaults it opens
 
 Coming from v0.140.1 or earlier: reinstall once, with the four commands in

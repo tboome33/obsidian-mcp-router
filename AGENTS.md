@@ -59,6 +59,9 @@ repository.
 
 ## Contracts — the parts that fail loudly on drift
 
+- `contracts/host-capabilities.json` — `npm run validate` fails on missing capabilities, stale fingerprints, unsupported drawing forms or invalid host evidence.
+- `contracts/panel-scenarios.mjs` — what the panel shows in six reference situations. `npm test` checks
+  the references; only `claude plugin test .` plays them, with the panel tests the claims rest on.
 - `contracts/skill-capabilities.json` — what each skill reads, writes and calls. Adding a skill,
   a tool or an agent without declaring it here makes `npm run validate` exit non-zero.
 - `contracts/export-allowlist.json` — an allowlist, not a deny list. A file ships because it is
@@ -106,6 +109,42 @@ the generated one is stale by construction.
 **Changing an MCP tool.** Update the implementation in `src/`, then its entry in
 `contracts/skill-capabilities.json`, then any `SKILL.md` that calls it. `npm run validate` fails
 when code, documentation and manifest disagree — that failure is the feature, not an obstacle.
+
+**Changing the server or the panel.** Every change to the server or panel considers four hosts:
+Claude, ChatGPT Desktop, Codex and Hermes Desktop. State each gap; never pass it over. One line of
+`contracts/host-capabilities.json` per tool and per result a person gets from the panel:
+
+- `unverified`: no host evidence yet.
+- `planned`: name the next step.
+- `no-equivalent`: explain why and give the alternative.
+- `done`: provide dated evidence on this host's own surface.
+
+When `npm run validate` names a capability, inspect it on the other hosts, then run
+`node scripts/host-capabilities.mjs --review <id>`. Restore a withdrawn claim only with new
+host evidence: `--review` withdraws the claims of its line even when the code did not change.
+Use `npm run hosts:gaps` to see what remains.
+
+`--review` creates the line of a new tool. For a new panel action, first add by hand either the
+function to the `code` of the line whose result it serves, or a new `panel:<name>` line (`what`,
+`code`, `"fingerprint": "PENDING"`, the four hosts at `unverified`), then run `--review`. A function
+that only changes what is displayed goes in `screenOnly` with its reason.
+
+The check reads the text of each action that hands the engine (`$`) to a function, with the callback
+around it; a purely visual control needs no line. It is a reminder, not a proof. It cannot trace:
+
+- any file other than `src/index.mjs`, a tool's own module in `src/tools/` and
+  `hooks/vault-panel/register.tsx`: a helper module, or a script the panel runs, such as
+  `scripts/family-access.mjs`;
+- a function of the panel that a listed one calls and that its line does not name;
+- a cited test whose assertions change while its title stays;
+- server code shared by several tools, or the rules that decide which tools are offered;
+- a value prepared outside the callback that makes the call, such as a constant address;
+- what the drawing itself (`ui.render`) decides: which button, field or key carries an action, what
+  shows it, or what starts a read while drawing;
+- a button that calls an action already on the panel through a local callback;
+- the removal of a panel line whose functions also serve another line.
+
+Describe these impacts (or why none changed), the affected hosts and remaining gaps in the PR.
 
 **Changing or adding a skill.** Edit `skills/<name>/SKILL.md`, declare it in
 `contracts/skill-capabilities.json` (an undeclared skill fails `npm run validate`), and keep the
