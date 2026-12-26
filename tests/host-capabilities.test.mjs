@@ -368,6 +368,8 @@ test('a test proves only the host whose engine runs it', () => {
     evidence: { ...ev(), kind: 'observed', ref: 'Session of 2020-01-01' },
   };
   assert.deepEqual(checks(copied), []);
+  copied.capabilities['panel:tap'].codex.evidence.ref = 'tests/panel-scenarios.test.mjs';
+  assert.ok(checks(copied).some((i) => i.message.includes('not an observation')));
 });
 test('the referenced title is declared with the engine test itself', () => {
   for (const call of ['it', 'node.test']) {
