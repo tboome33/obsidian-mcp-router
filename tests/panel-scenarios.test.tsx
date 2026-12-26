@@ -36,8 +36,8 @@ function observed(tree: unknown, fact: any, lang: 'fr' | 'en'): boolean {
   const scope = fact.scope ? all.find(n => keyed(n, fact.scope)) : null
   if (fact.scope && !scope) throw new Error('Missing scope: ' + fact.scope)
   const list = scope ? nodes(scope) : all
-  // An absence is judged on the element, whatever its words.
-  if (fact.kind === 'node') return list.some(n => keyed(n, fact.key))
+  // An absence is judged on the element, whatever its words; a presence on both.
+  if (fact.kind === 'node') return list.some(n => keyed(n, fact.key) && (fact.absent || shown(nodes(n)).includes(fact[lang])))
   if (fact.kind === 'fragment') return shown(list).some(s => s.toLowerCase().includes(fact[lang].toLowerCase()))
   return list.some(n => {
     if (fact.key && !keyed(n, fact.key)) return false

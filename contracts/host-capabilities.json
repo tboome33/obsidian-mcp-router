@@ -107,6 +107,18 @@
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
+    "panel:confirm-binding": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "rebind",
+        "act"
+      ],
+      "codex": "unverified",
+      "fingerprint": "fa11d8a58ce0a3c1",
+      "hermes-desktop": "unverified",
+      "what": "Confirm an imported workspace binding."
+    },
     "panel:copy-path": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
@@ -207,6 +219,18 @@
       "hermes-desktop": "unverified",
       "what": "Activate the permitted family vault in this workspace."
     },
+    "panel:family-deactivation": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "2132428c5d4a29fb",
+      "hermes-desktop": "unverified",
+      "what": "Deactivate the family vault in this workspace."
+    },
     "panel:family-designation": {
       "chatgpt-desktop": "unverified",
       "claude": {
@@ -261,7 +285,7 @@
           "result": "The allow command targets the expected vault and the simulated permission changes.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "a31fa7cb9edfaad3",
+        "for": "5bc05bfb8b61261b",
         "state": "done"
       },
       "code": [
@@ -269,9 +293,53 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "a31fa7cb9edfaad3",
+      "fingerprint": "5bc05bfb8b61261b",
       "hermes-desktop": "unverified",
-      "what": "Allow workspaces to activate the designated family vault."
+      "what": "Allow or stop allowing workspaces to activate the designated family vault."
+    },
+    "panel:family-removal": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-26",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the family section: two lists by where each vault is, the option greyed without a family vault, the listening address said",
+          "result": "The command names no vault, and the previous one it expects.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "d8e316d5eb053339",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "d8e316d5eb053339",
+      "hermes-desktop": "unverified",
+      "what": "Stop designating a family vault."
+    },
+    "panel:family-repair": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-26",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::a malformed setting offers a repair that keeps the designation, and hides the switches until then",
+          "result": "The command writes the designation again and the switches come back.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "f7bf539a0bbfe440",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "f7bf539a0bbfe440",
+      "hermes-desktop": "unverified",
+      "what": "Rewrite a malformed family setting and keep its designation."
     },
     "panel:list-conventions": {
       "chatgpt-desktop": "unverified",
@@ -674,6 +742,28 @@
       "fingerprint": "de73c09d3f9599aa",
       "hermes-desktop": "unverified",
       "what": "Submit REST registration for a local vault and clear the entered key."
+    },
+    "panel:remove-vault-reach": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-26",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::an open-vault entry the router no longer registers is shown so that it can be taken out",
+          "result": "The command names the vault with --off and the fixture list loses it.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "616036a7a6515be0",
+        "state": "done"
+      },
+      "code": [
+        "setFamily",
+        "familyCli"
+      ],
+      "codex": "unverified",
+      "fingerprint": "616036a7a6515be0",
+      "hermes-desktop": "unverified",
+      "what": "Take a vault out of the accessible open-vault list, even one no longer registered."
     },
     "panel:save-conventions": {
       "chatgpt-desktop": "unverified",
