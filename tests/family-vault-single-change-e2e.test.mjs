@@ -119,6 +119,10 @@ describe('with a hidden entry, one change leaves all the rest as it was', () => 
       assert.match(s.owner('forget-link', '--primary', 'garden').error, /read-only or paused/);
       assert.equal(s.state(), was);
     }
+    const off = await start({ binding: own({ vault: FAMILY, also: ['garden'] }), extra: { disabledVaults: ['garden'] } });
+    const was = off.state();
+    assert.match(off.owner('forget-link', '--primary', 'garden').error, /disabled/);
+    assert.equal(off.state(), was);
   });
 
   test('that command refuses a click made for another family vault, and a malformed setting', async () => {

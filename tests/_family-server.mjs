@@ -23,7 +23,7 @@ after(async () => { for (const c of cleanups.reverse()) await c(); });
 
 export const own = (extra = {}) => ({ vault: 'work', also: [FAMILY, 'garden'], locked: false, confirmedAt: '2026-01-01', confirmedVia: 'test', ...extra });
 
-export async function start({ binding = own(), active = false, second = null, dotenv = null, access, refusals = null, extra = {}, env = {} } = {}) {
+export async function start({ binding = own(), active = false, second = null, dotenv = null, access, refusals = null, extra = {}, env = {}, arrange = null } = {}) {
   const hits = Object.create(null);
   const names = ['work', 'garden', 'extra', FAMILY];
   const remoteVaults = [];
@@ -49,13 +49,16 @@ export async function start({ binding = own(), active = false, second = null, do
   if (dotenv) fs.writeFileSync(envPath, dotenv);
   const bindings = binding ? { [key]: binding } : {};
   if (second) bindings[`${key}${path.sep}`] = second;
-  fs.writeFileSync(configPath, JSON.stringify({
+  const cfg = {
     portRegistry: {}, vaultNames: {}, remoteVaults, vaultReach: 'declared', openVaults: [],
     familyAccess: access ?? { vault: FAMILY, allowWorkspaceActivation: active, activeWorkspaces: active ? [key] : [] },
     workspaceBindings: bindings,
     ...extra,
     ...(refusals ? { workspaceRefusals: { [key]: refusals } } : {}),
-  }, null, 2));
+  };
+  // Last word on the files and the config, before the server starts.
+  arrange?.({ dir, ws, key, cfg });
+  fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2));
   const child = spawn(process.execPath, [BIN, '--config', configPath], {
     cwd: ws,
     env: homeSafeEnv(path.join(dir, 'home'), {

@@ -1593,8 +1593,8 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   if (role !== 'primary' && primary !== null) throw refuse('The primary vault of this project changed since this was shown.');
   if (role === null) return cfg;
   const isHidden = (n) => hiddenBindingName(cfg, cwd, n);
-  if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary))) {
-    throw refuse('This vault cannot be the primary: it is not registered.');
+  if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary) || disabledVaultNames(cfg).has(primary))) {
+    throw refuse('This vault cannot be the primary: it is not registered, or it is disabled.');
   }
   const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
   for (const [key, raw] of entriesFor(cfg, cwd)) {
