@@ -6992,6 +6992,11 @@ test('the console sets the family vault, its workspace option and the open vault
   expect(fam.runs.at(-1)?.slice(2)).toEqual(['allow', '--on', '--expect-vault', 'family', '--workspace', '/work/project'])
   expect(fam.allow).toBe(true)
   expect(toasts).toContain('Les workspaces peuvent activer le vault familial.')
+  // And taken back.
+  expect(await eventually(async () => (await ui.find({ type: 'Button', key: 'access-allow-off' }))?.props?.dimColor === true)).toBeTruthy()
+  await ui.press({ key: 'access-allow-off' })
+  expect(fam.runs.at(-1)?.slice(2)).toEqual(['allow', '--off', '--expect-vault', 'family', '--workspace', '/work/project'])
+  expect(fam.allow).toBe(false)
   // The open vaults are in their own section. The family vault has no
   // open-vault switch; the others have one.
   await ui.press({ key: 'admin-sec-access' })

@@ -216,6 +216,7 @@ export const contract = {
           },
           "fr": "Par défaut",
           "en": "Default",
+          "scope": "primary-row",
           "key": "primary-badge",
           "kind": "node"
         },

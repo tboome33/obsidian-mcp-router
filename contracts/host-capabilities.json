@@ -279,10 +279,10 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-26",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
-          "result": "The allow command targets the expected vault and the simulated permission changes.",
+          "result": "The allow command targets the expected vault with --on, then --off, and the simulated permission follows.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
         "for": "5bc05bfb8b61261b",
