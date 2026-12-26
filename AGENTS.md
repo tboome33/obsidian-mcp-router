@@ -134,8 +134,8 @@ around it; a purely visual control needs no line. It is a reminder, not a proof.
 - an unlisted indirect helper;
 - server code shared by several tools, or the rules that decide which tools are offered;
 - a value prepared outside the callback that makes the call, such as a constant address;
-- a condition written in the drawing itself (`ui.render`): what shows a button, or what starts a
-  read while drawing;
+- what the drawing itself (`ui.render`) decides: which button, field or key carries an action, what
+  shows it, or what starts a read while drawing;
 - a button that calls an action already on the panel through a local callback;
 - the removal of a panel line whose functions also serve another line.
 

@@ -166,12 +166,15 @@ function callbackAround(m, raw, at) {
       const params =
         /(?:async\s*)?(?:\(([^()]*(?:\([^()]*\)[^()]*)*)\)|(?<![\w$])[\w$]+)\s*(?::[^=()]*)?=>$/.exec(before);
       if (!params || !before.includes('{')) return best;
-      const handler = /(?<![\w$.])on\(\s*(['"])([\w.]+)\1(?:(?!\bon\()[\s\S])*$/.exec(
-        raw.slice(Math.max(0, params.index - 300), params.index),
-      );
-      if (/(?<![\w$])\$(?![\w$])/.test(params[0]) && handler?.[2] === 'ui.render') return best;
+      const handler =
+        /(?<![\w$])\$(?![\w$])/.test(params[0]) &&
+        /(?<![\w$.])on\(\s*(['"])([\w.]+)\1(?:(?!\bon\()[\s\S])*$/.exec(
+          raw.slice(Math.max(0, params.index - 300), params.index),
+        );
+      if (handler && handler[2] === 'ui.render') return best;
       if (block) {
-        best = [i, closing(m, i, '{', '}') + 1];
+        // A handler comes with its registration: the event and its filter.
+        best = [handler ? params.index - handler[0].length : i, closing(m, i, '{', '}') + 1];
         continue;
       }
       const body = i + 1 + /^\s*/.exec(m.slice(i + 1, i + 400))[0].length,
@@ -515,7 +518,7 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
           continue;
         }
         if (
-          ![...code.matchAll(/\b(?:it|test)\s*\(\s*(@)/g)].some((m) => {
+          ![...code.matchAll(/(?<![\w$.])test\s*\(\s*(@)/g)].some((m) => {
             const off = m.index + m[0].length - 1,
               q = src[off];
             if (!['"', "'"].includes(q)) return false;

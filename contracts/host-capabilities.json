@@ -44,7 +44,7 @@
           "result": "The store records on and off; enabling starts the marketplace command.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "d54d3080517caf8d",
+        "for": "89a03879397570cf",
         "state": "done"
       },
       "code": [
@@ -53,7 +53,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "d54d3080517caf8d",
+      "fingerprint": "89a03879397570cf",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -88,7 +88,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "085744102f00d8fe",
+      "fingerprint": "d73c1d6d545ed48e",
       "hermes-desktop": "unverified",
       "what": "Check whether a newer plugin version is available."
     },
@@ -103,7 +103,7 @@
         "readLocale"
       ],
       "codex": "unverified",
-      "fingerprint": "dbfde240d85d137f",
+      "fingerprint": "34ac3595bda4e75a",
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
@@ -150,7 +150,7 @@
           "result": "No install while unavailable; later one install targets the expected vault and convention.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "51011d9527c5ed1d",
+        "for": "56e88f7f1ce0f145",
         "state": "done"
       },
       "code": [
@@ -160,7 +160,7 @@
         "settleCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "51011d9527c5ed1d",
+      "fingerprint": "56e88f7f1ce0f145",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -462,7 +462,7 @@
           "result": "The store records separate Obsidian, browser and integrated-preview settings.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "5f62c5b45fa49722",
+        "for": "14eb13b340acc379",
         "state": "done"
       },
       "code": [
@@ -470,7 +470,7 @@
         "setOpener"
       ],
       "codex": "unverified",
-      "fingerprint": "5f62c5b45fa49722",
+      "fingerprint": "14eb13b340acc379",
       "hermes-desktop": "unverified",
       "what": "Save the available opening destinations."
     },
@@ -488,7 +488,7 @@
         "registerCommands"
       ],
       "codex": "unverified",
-      "fingerprint": "ac3fb89fe2046e43",
+      "fingerprint": "18a7675ed96c1faf",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },
@@ -545,7 +545,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "c60f53dbe229eb72",
+      "fingerprint": "620117f9fbbe44d0",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -604,7 +604,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "7584a923be1f9df2",
+      "fingerprint": "632b2ed54dd7182a",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -704,7 +704,7 @@
         "traceScroll"
       ],
       "codex": "unverified",
-      "fingerprint": "3fcccbfb088a0c8d",
+      "fingerprint": "f87b52e37431ec17",
       "hermes-desktop": "unverified",
       "what": "Write the panel scroll trace to a diagnostic file."
     },
@@ -844,7 +844,7 @@
         "detectWireguard"
       ],
       "codex": "unverified",
-      "fingerprint": "c886172ab06a4395",
+      "fingerprint": "78e086e8665f041b",
       "hermes-desktop": "unverified",
       "what": "Check local WireGuard and tunnel availability."
     },

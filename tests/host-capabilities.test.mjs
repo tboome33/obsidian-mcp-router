@@ -365,6 +365,17 @@ test('a test proves only the host whose engine runs it', () => {
   };
   assert.deepEqual(checks(copied), []);
 });
+test('the referenced title is declared with the engine test itself', () => {
+  for (const call of ['it', 'node.test']) {
+    const source = `import { test } from 'claude-code/testing'\n${call}('one tap', () => {})`;
+    assert.ok(
+      validate(base(), facts(), () => source, '2026-01-01').some((i) =>
+        i.message.includes('exact runnable test title'),
+      ),
+      call,
+    );
+  }
+});
 test('a screen-only function that gains an effect is refused', () => {
   const at = (body) => {
     const source = panel
@@ -403,6 +414,9 @@ test('the local callback that prepares a call belongs to its fingerprint', () =>
     (guard) => `  const pick = () => { if (${guard}) ready().then(() => tap($, 1)) }`,
   ])
     assert.notEqual(hash(at('ready')), hash(at('!ready')), at('ready'));
+  const command = (name) =>
+    `  on('command.run', { command: '${name}' }, async $ => {\n    tap($, 1)\n  })`;
+  assert.notEqual(hash(command('one')), hash(command('two')));
   const beside = (other) => `  const text = () =>\n    ${other}\n  tap($, 1)\n  list(n => ${other}, tap($, 1))`;
   assert.equal(hash(beside('1')), hash(beside('2')));
   const component = (color) =>
