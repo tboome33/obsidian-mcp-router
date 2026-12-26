@@ -14,6 +14,7 @@ test('six bilingual panel references agree with the shipping English dictionary'
     'silent-router': 'unreachable primary-default name count refresh',
     'family-not-activated': 'family-off activate no-member no-notes private-view',
   }
+  assert.equal(contract.scenarios.length, Object.keys(expected).length)
   assert.deepEqual(Object.fromEntries(contract.scenarios.map(s => [s.id, s.facts.map(f => f.id).join(' ')])), expected)
   assert.ok(Object.keys(contract.englishTexts).length > 0)
   for (const [key, value] of Object.entries(contract.englishTexts)) {

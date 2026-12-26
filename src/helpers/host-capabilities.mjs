@@ -497,7 +497,7 @@ export function validate(c, f, read, today = new Date().toISOString().slice(0, 1
         e.date > today
       )
         bad('use a real, non-future evidence date');
-      if (e.kind === 'observed' && /\.test\.\w+/.test(e.ref))
+      if (e.kind === 'observed' && /\.test\.\w+/i.test(e.ref))
         bad('a test file is not an observation: say where the host itself was seen');
       if (e.kind === 'test') {
         const [p, title, ...extra] = e.ref.split('::');
