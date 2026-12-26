@@ -51,6 +51,8 @@ import {
   readBinding,
   boundVaults,
   canonicalWorkspaceKey,
+  guardFamilyBinding,
+  hiddenBindingName,
   updateConfigBindings,
   withMigrationState,
   refreshRegistryBindingHint,
@@ -289,6 +291,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // removing the worktree's own entry hands it back to inheritance (v0.123.0).
     let after = null;
     updateConfigBindings(configPath, (cfg) => {
+      guardFamilyBinding(cfg, cwd);
       had = readBinding(cfg, cwd);
       const raw = rawBindingEntry(cfg, cwd);
       hadRawEntry = raw !== undefined;
@@ -712,6 +715,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // (Codex, rounds 2 and 3 — two halves of one loop.)
   const accepted = args.accept === undefined ? null : (() => {
     const fresh = readConfig();
+    guardFamilyBinding(fresh, cwd);
     // READ TO DECIDE, INSTALL ALMOST NOTHING — and the distinction is round
     // seven's repair. The binding is passed to `resolveAcceptance` as a LOCAL
     // value and never assigned to the registry, because
@@ -862,7 +866,11 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       && typeof rawEntryHere.vault === 'string' && rawEntryHere.vault.trim() !== '') {
       keptFromEntry.add(rawEntryHere.vault);
     }
-    const unknown = requested.filter((n, i) => typeof n !== 'string'
+    // THE FAMILY VAULT, WHERE IT IS NOT ACTIVE, IS A NAME NOBODY REGISTERED: it
+    // gets the answer of an unknown name, whatever the entry holds, and it is
+    // not in the list of the vaults that can be bound.
+    const hidden = (n) => hiddenBindingName(cfg, cwd, n);
+    const unknown = requested.filter((n, i) => typeof n !== 'string' || hidden(n)
       || !((known.has(n) && bindable.has(n)) || (i > 0 && keptFromEntry.has(n))));
     if (!unknown.length) return;
     // TWO DIFFERENT ABSENCES, said apart (round 13, scenario S2): a name the
@@ -876,8 +884,8 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // lifts).
     const quoted = (list) => list.map((n) => `"${safeForMessage(String(n), 60)}"`).join(', ');
     const disabled = disabledVaultNames(cfg);
-    const notLoaded = unknown.filter((n) => typeof n === 'string' && bindable.has(n) && !known.has(n));
-    const off = unknown.filter((n) => typeof n === 'string' && !bindable.has(n) && disabled.has(n));
+    const notLoaded = unknown.filter((n) => typeof n === 'string' && !hidden(n) && bindable.has(n) && !known.has(n));
+    const off = unknown.filter((n) => typeof n === 'string' && !hidden(n) && !bindable.has(n) && disabled.has(n));
     const unregistered = unknown.filter((n) => !notLoaded.includes(n) && !off.includes(n));
     // THE CATALOGUE IS SANITISED TOO. These names come from `vaultNames`, from
     // `remoteVaults[].name` and from vault paths — all hand-editable — so a
@@ -886,7 +894,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // guard reads as a guard. Found in the final review, 2026-09-03.
     // AND IT LISTS WHAT CAN BE BOUND, not what this session knows: the first
     // list could cite the very name it was refusing. (Codex, round 13.)
-    const available = [...known.keys()].filter((n) => bindable.has(n))
+    const available = [...known.keys()].filter((n) => bindable.has(n) && !hidden(n))
       .map((n) => safeForMessage(String(n), 60)).join(', ') || '(none)';
     const parts = [];
     if (notLoaded.length) {
@@ -1161,11 +1169,23 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // A ping costs a round trip to loopback and this is an explicit user action,
   // so the cost is proportionate — unlike in the session-start hook, where the
   // same question is deliberately left to `list_vaults`.
+  //
+  // ASKED AGAIN BEFORE EACH EFFECT (the ping, the look into Obsidian's own list,
+  // the launch), from the file: a vault paused or no longer allowed here since
+  // the confirmation is not contacted. A file that cannot be read allows nothing.
+  const mayContact = (name) => {
+    try {
+      const cfg = readConfig();
+      const current = readBinding(cfg, cwd);
+      return Boolean(current) && boundVaults(current).includes(name)
+        && !current.alsoPaused?.includes(name) && !hiddenBindingName(cfg, cwd, name);
+    } catch { return false; }
+  };
   const opened = [];
   if (args.open !== false) {
     for (const name of boundVaults(binding)) {
       const v = known.get(name);
-      if (!v) continue;
+      if (!v || !mayContact(name)) continue;
       // A ping that THROWS is not evidence of anything — `pingVault` catches
       // its own errors, so a throw here is a defect, and a defect must not
       // authorise a launch: it is reported as unverified, with the message.
@@ -1233,11 +1253,13 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       // recorded binding into a failed call, nor silence a vault Obsidian may
       // know perfectly well.
       let listed = null;
+      if (!mayContact(name)) continue;
       try { listed = knownToObsidian(v.path); } catch { listed = null; }
       if (listed?.state === 'absent') {
         opened.push({ vault: name, launched: false, uri: null, reason: 'not-in-obsidian', path: v.path });
         continue;
       }
+      if (!mayContact(name)) continue;
       const r = launch(label);
       opened.push({ vault: name, launched: r.launched, uri: r.uri, reason: r.reason });
     }

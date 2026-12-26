@@ -101,7 +101,7 @@ function seams({ config = ON_DISK(), launch, openVaults = ['notes'], rejectedVau
         return knownToObsidian ? knownToObsidian(p) : { known: true, state: 'known', registryPath: null, reason: null };
       },
       readFile: () => JSON.stringify(config),
-      writeFile: (p, c) => written.push({ path: p, config: JSON.parse(c) }),
+      writeFile: (p, c) => { config = JSON.parse(c); written.push({ path: p, config }); },
       ping: async (v) => {
         pinged.push(v.name);
         // Each list reproduces one shape pingVault actually returns (see
@@ -1651,4 +1651,15 @@ describe('confirm_workspace_binding — refuse: the PORTABLE half, written only 
       assert.doesNotMatch(fs.readFileSync(path.join(ws, '.env'), 'utf8'), /READONLY/);
     });
   });
+});
+
+for (const paused of [false,true]) test('R10/R11 active secondary, paused='+paused, async()=>{
+  const cfg=ON_DISK(), key=canonicalWorkspaceKey(CWD);
+  cfg.familyAccess={vault:'work',allowWorkspaceActivation:true,activeWorkspaces:[key]};
+  cfg.workspaceBindings={[key]:{vault:'notes',also:['work'],...(paused?{alsoPaused:['work']}:{})}};
+  const h=seams({config:cfg});
+  await confirmWorkspaceBinding(registryOf(),{vault:'notes',also:['work']},h.seam);
+  assert.equal(h.pinged.includes('work'),!paused);
+  assert.equal(h.asked.includes('/v/Work'),!paused);
+  assert.equal(h.launched.includes('Work'),!paused);
 });

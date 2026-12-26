@@ -57,7 +57,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalWorkspaceKey } from './workspace-bindings.mjs';
+import { canonicalWorkspaceKey } from './workspace-key.mjs';
 import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, openVaultEntries } from './vault-slug.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';

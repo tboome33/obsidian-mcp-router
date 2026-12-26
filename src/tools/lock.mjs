@@ -35,6 +35,7 @@ import { isFamilyVault } from '../helpers/family-access.mjs';
 import { _internals as registryInternals } from '../registry.mjs';
 import {
   updateConfigBindings,
+  FAMILY_BINDING_CODE,
   withBinding,
   readBinding,
   readRefusals,
@@ -235,7 +236,7 @@ export async function lockVault(registry, args = {}) {
       bindingRecorded = recordLockInBinding(registry, cwd, vault);
     } catch (err) {
       if (err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
-        && err?.code !== NEVER_MEMBERSHIP_CODE) throw err;
+        && err?.code !== FAMILY_BINDING_CODE && err?.code !== NEVER_MEMBERSHIP_CODE) throw err;
       // The preflight promised "no half-state", and the stale path keeps that
       // promise by hand: the in-memory lock applied above is taken back, so a
       // refused persist:true does not degrade into a volatile lock the user
@@ -343,6 +344,7 @@ export async function lockVault(registry, args = {}) {
 export async function unlockVaults(registry, args = {}) {
   const { persist } = args;
 
+  const oldSource = registry.lockSource;
   const wasLocked = registry.lockedVault;
   // WHO IMPOSED IT, read before it is cleared. A lock the HOST set
   // (`OBSIDIAN_ROUTER_LOCKED` in the MCP declaration or the launching shell)
@@ -394,6 +396,12 @@ export async function unlockVaults(registry, args = {}) {
     try {
       bindingLifted = recordLockInBinding(registry, process.cwd(), null) !== null;
     } catch (err) {
+      // A protected binding refuses the whole call: the lock in force stays.
+      if (err?.code === FAMILY_BINDING_CODE) {
+        registry.lockedVault = wasLocked;
+        registry.lockSource = oldSource;
+        throw err;
+      }
       if (err?.code !== BINDING_REPAIR_REQUIRED_CODE) throw err;
       // The in-memory lock IS already cleared above; the recorded one is
       // not, on purpose, and the router WILL re-lock from it on restart until
@@ -820,7 +828,7 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
     // A "never" search scope refusing a new primary is refused on purpose
     // too: same path, the rollback above runs (Codex, review round 12).
     if (err?.code === PROMOTION_REFUSED_CODE || err?.code === BINDING_REPAIR_REQUIRED_CODE
-      || err?.code === NEVER_MEMBERSHIP_CODE) throw err;
+      || err?.code === FAMILY_BINDING_CODE || err?.code === NEVER_MEMBERSHIP_CODE) throw err;
     return null;
   }
 }

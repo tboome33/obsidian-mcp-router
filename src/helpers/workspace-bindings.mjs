@@ -58,7 +58,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizePathForCompare } from './vault-path-identity.mjs';
+import { canonicalWorkspaceKey } from './workspace-key.mjs';
+import { familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
@@ -137,10 +138,7 @@ export const HINT_STATUS = Object.freeze({
  * @param {string} cwd
  * @returns {string|null} the key, or null when there is no usable path
  */
-export function canonicalWorkspaceKey(cwd) {
-  if (typeof cwd !== 'string' || cwd.trim() === '') return null;
-  return normalizePathForCompare(path.resolve(cwd));
-}
+export { canonicalWorkspaceKey };
 
 /**
  * Validate one stored binding at the boundary and return it in a known shape,
@@ -1400,6 +1398,7 @@ export function withoutRefusal(config, cwd, vault) {
   if (!key || typeof vault !== 'string') return base;
   const current = readRefusals(base, cwd);
   if (!current.has(vault)) return base;
+  if (hiddenBindingName(base, cwd, vault)) throw protectedBindingError();
   current.delete(vault);
   const all = refusalsOfOtherWorkspaces(base, key);
   if (current.size) all[key] = Object.fromEntries(current);
@@ -1485,6 +1484,61 @@ export function storedSearchScope(config, cwd) {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (normalizeSearchScope(raw.searchScope).searchScope || 'ask')
     : null;
+}
+
+/** The refusal of a write on a binding that holds the family vault where it is not active. */
+export const FAMILY_BINDING_CODE = 'EFAMILYBINDING';
+
+/** One sentence for every case: no name, no role, no count. */
+export function protectedBindingError() {
+  return Object.assign(
+    new Error("This workspace's binding is protected and cannot be changed here. Use the vault panel."),
+    { code: FAMILY_BINDING_CODE },
+  );
+}
+
+/** Whether `name` is the family vault, or another name of it, where it is not active. */
+export function hiddenBindingName(cfg, cwd, name) {
+  return typeof name === 'string' && !familyActiveInConfig(cfg, cwd)
+    && (isFamilyInConfig(cfg, name) || familyNameBlocked(cfg, cwd, name));
+}
+
+/**
+ * Refuses a write that would change, drop or add the family vault in the
+ * binding of a workspace where it is not active. Called by `withBinding` and
+ * `withoutBinding`, so every writer is covered; a caller that acts before its
+ * write calls it first.
+ *
+ * Read on the RAW entries, every spelling of the workspace, or the inherited
+ * one: a normalised reading can leave out the very record being guarded.
+ *
+ * @param {object} cfg - the config being written, never an older copy
+ * @param {string} cwd
+ * @param {object|null} result - the binding to write, null for a removal
+ * @param {boolean} replace - true for a whole new binding, which is refused as
+ *   soon as a hidden vault is there; false for a change on one visible vault,
+ *   which must leave the hidden one exactly as it was
+ */
+export function guardFamilyBinding(cfg, cwd, result = null, replace = true) {
+  if (!readFamilyAccess(cfg).vault || familyActiveInConfig(cfg, cwd)) return;
+  const key = canonicalWorkspaceKey(cwd);
+  const own = Object.entries(cfg[WORKSPACE_BINDINGS_KEY] || {})
+    .filter(([k]) => canonicalWorkspaceKey(k) === key)
+    .map(([, raw]) => raw);
+  const entries = own.length ? own : [inheritedBindingSource(cfg, cwd)?.raw];
+  const fields = ['vault', 'also', 'alsoLocked', 'alsoWritable', 'alsoPaused'];
+  const hiddenIn = (raw) => fields.map((f) => [raw?.[f]].flat().filter((n) => hiddenBindingName(cfg, cwd, n)).sort());
+  const after = hiddenIn(result);
+  let isKept = false;
+  for (const raw of entries) {
+    const before = hiddenIn(raw);
+    if (!before.some((names) => names.length)) continue;
+    const isPrimary = before[0].length > 0;
+    if (replace || own.length !== 1 || isPrimary || bindingIncoherences(raw).length
+      || JSON.stringify(before) !== JSON.stringify(after)) throw protectedBindingError();
+    isKept = true;
+  }
+  if (!isKept && after.some((names) => names.length)) throw protectedBindingError();
 }
 
 export function withBinding(config, cwd, binding, { allowGrowUnderNever = false } = {}) {
@@ -1622,7 +1676,10 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // adopted would read `refused`, silently, instead of being proposed again.
   // `withoutRefusal` is identity when there is nothing to drop, so the
   // no-change rule above survives it.
-  for (const name of boundVaults(normalized)) next = withoutRefusal(next, cwd, name);
+  if (next !== base) guardFamilyBinding(base, cwd, entry, false);
+  for (const name of boundVaults(normalized)) {
+    if (!hiddenBindingName(base, cwd, name)) next = withoutRefusal(next, cwd, name);
+  }
   return next;
 }
 
@@ -1685,6 +1742,7 @@ function unchangedBindings(base, all, key) {
  * @returns {object} a new config
  */
 export function withoutBinding(config, cwd) {
+  guardFamilyBinding(config, cwd);
   const key = canonicalWorkspaceKey(cwd);
   const base = config && typeof config === 'object' && !Array.isArray(config) ? config : {};
   const existing = base[WORKSPACE_BINDINGS_KEY];

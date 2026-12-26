@@ -44,7 +44,11 @@ import {
   rawEntryDigest,
   canonicalWorkspaceKey,
   BINDING_REPAIR_REQUIRED_CODE,
+  guardFamilyBinding,
+  protectedBindingError,
+  FAMILY_BINDING_CODE,
 } from '../src/helpers/workspace-bindings.mjs';
+import { familyVaultBlocked } from '../src/helpers/family-access.mjs';
 import {
   applyBindingWrite,
   describeBindingWriteEffects,
@@ -2430,7 +2434,25 @@ function promotionRefusal(slug, source = null) {
   return err;
 }
 
+/**
+ * Stops the command before it writes anything when the binding it would change
+ * holds the family vault, or would receive it, in a workspace where that vault
+ * is not active. Asked again under the config's lock by the writers. A config
+ * that cannot be read is left to the command, which reports it itself.
+ */
+function refuseProtectedBinding(workspacePath, { result = null, vaultPath = null } = {}) {
+  const cfg = loadConfigReadOnly();
+  try {
+    if (vaultPath && familyVaultBlocked(cfg, workspacePath, { dirPath: vaultPath })) throw protectedBindingError();
+    guardFamilyBinding(cfg, workspacePath, result);
+  } catch (e) {
+    if (e?.code !== FAMILY_BINDING_CODE) throw e;
+    fail(e.message);
+  }
+}
+
 function linkWorkspaceToVault({ workspacePath, vaultPath, vaultSlug, opts = {} }) {
+  refuseProtectedBinding(workspacePath, { result: { vault: vaultSlug } });
   if (!fs.existsSync(workspacePath)) fail(`Workspace path does not exist: ${workspacePath}`);
   if (!fs.statSync(workspacePath).isDirectory()) fail(`Workspace path is not a directory: ${workspacePath}`);
 
@@ -2501,6 +2523,7 @@ function linkWorkspaceToVault({ workspacePath, vaultPath, vaultSlug, opts = {} }
         // binding and normalised the entry in silence behind "Linked
         // workspace". Refused, with the repair spelled; the .env hint above
         // is already written and says nothing on its own.
+        guardFamilyBinding(cfg, workspacePath, { vault: vaultSlug });
         refuseIncoherentEntry(cfg, workspacePath, '--link-workspace');
         // AND THE NAME IS JUDGED BY THE FILE INSIDE THE LOCK. Round 16 gave
         // this check to `--attach` and claimed it for "the writers"; this
@@ -2565,7 +2588,7 @@ function linkWorkspaceToVault({ workspacePath, vaultPath, vaultSlug, opts = {} }
     } catch (e) {
       // A REFUSAL IS A REFUSAL, said as such — not "could not record … fix
       // the permissions" (round 16).
-      if (e?.code === BINDING_REPAIR_REQUIRED_CODE || e?.code === PROMOTION_REFUSED_CODE) fail(e.message);
+      if ([BINDING_REPAIR_REQUIRED_CODE, PROMOTION_REFUSED_CODE, FAMILY_BINDING_CODE].includes(e?.code)) fail(e.message);
       // A FAILURE HERE FAILS THE COMMAND. The binding is the half that
       // decides; the `.env` line is a hint the router reports and does not
       // apply. Warning and exiting 0 printed "Linked workspace" for a command
@@ -2783,6 +2806,7 @@ export async function attachWorkspace({ workspacePath, primarySlug, alsoSlugs = 
   if (!fs.existsSync(ws)) fail(`Workspace path does not exist: ${ws}`);
   if (!fs.statSync(ws).isDirectory()) fail(`Workspace path is not a directory: ${ws}`);
 
+  refuseProtectedBinding(ws, { result: { vault: primarySlug, also: alsoSlugs } });
   const cfg = loadConfig();
   const remoteNames = remoteEntryNames(cfg);
   if (registeredVaultPaths(cfg).length === 0 && remoteNames.length === 0) {
@@ -2955,6 +2979,7 @@ export async function attachWorkspace({ workspacePath, primarySlug, alsoSlugs = 
       // the router had to repair to read — a primary-less one holding a
       // strict secondary, say — is not rewritten from `previous = null` with
       // its tiers gone. Refused, with the repair spelled.
+      guardFamilyBinding(cfg, ws, { vault: primary.slug, also: alsoSlugs });
       refuseIncoherentEntry(cfg, ws, '--attach');
       // AND THE NAMES ARE JUDGED BY THE FILE INSIDE THE LOCK, not by the
       // catalogue resolved before it: a sibling dropping or disabling a vault
@@ -3069,7 +3094,7 @@ export async function attachWorkspace({ workspacePath, primarySlug, alsoSlugs = 
       );
     }
   } catch (e) {
-    if (e?.code === BINDING_REPAIR_REQUIRED_CODE || e?.code === PROMOTION_REFUSED_CODE) fail(e.message);
+    if ([BINDING_REPAIR_REQUIRED_CODE, PROMOTION_REFUSED_CODE, FAMILY_BINDING_CODE].includes(e?.code)) fail(e.message);
     // Same as `--link-workspace`: attaching IS this command's purpose, and the
     // binding is the only part of it that decides anything now. Reporting a
     // successful attach whose binding was not written would be reporting the
@@ -4121,6 +4146,13 @@ function refuseReservedVaultName(vaultPath, customName) {
 }
 
 async function setupVault(vaultPath, opts = {}) {
+  if (opts.linkWorkspace) {
+    const vaultDir = path.resolve(vaultPath);
+    refuseProtectedBinding(path.resolve(opts.linkWorkspace), {
+      vaultPath: vaultDir,
+      result: { vault: opts.wizard?.name?.toLowerCase() || defaultNameFromPath(vaultDir) },
+    });
+  }
   refuseReservedVaultName(vaultPath, opts.wizard?.name);
   const cfg = loadConfig();
   // Reconcile the registry's shape BEFORE anything reads it to allocate. A
@@ -6705,6 +6737,8 @@ if (args[0] === '--link-workspace' || args[0] === '--unlink-workspace') {
   const envPath = path.join(wsPath, '.env');
 
   if (op === '--unlink-workspace') {
+    // Before the .env line goes: a refused unlink changes neither half.
+    refuseProtectedBinding(wsPath);
     const removed = removeEnvVarSync(envPath, 'OBSIDIAN_ROUTER_DEFAULT_VAULT');
     // THE BINDING GOES TOO, and it is the half that decides. Removing only the
     // dotenv line left the workspace bound in the user's own config while this
@@ -7261,7 +7295,7 @@ if (args[0] === '--repair-binding') {
     // A REFUSAL IS A REFUSAL, said as such — not "could not write the config,
     // check the permissions", which sends the reader to repair a file that is
     // fine. (Round 16, the same lesson as `--link-workspace`.)
-    if (e?.code === BINDING_REPAIR_REQUIRED_CODE || e?.code === PROMOTION_REFUSED_CODE) fail(e.message);
+    if ([BINDING_REPAIR_REQUIRED_CODE, PROMOTION_REFUSED_CODE, FAMILY_BINDING_CODE].includes(e?.code)) fail(e.message);
     fail(`Could not update ${CONFIG_PATH} (${e.message}). Nothing was repaired.`);
   }
 

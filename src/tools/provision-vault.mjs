@@ -24,7 +24,14 @@ import {
 import { verifyPlanSeal, isPlanSeal, PlanDriftError } from '../helpers/plan-seal.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { storedSearchScope, NEVER_MEMBERSHIP_CODE } from '../helpers/workspace-bindings.mjs';
+import { defaultNameFromPath } from '../helpers/vault-slug.mjs';
+import { familyVaultBlocked } from '../helpers/family-access.mjs';
+import {
+  guardFamilyBinding,
+  protectedBindingError,
+  storedSearchScope,
+  NEVER_MEMBERSHIP_CODE,
+} from '../helpers/workspace-bindings.mjs';
 export async function provisionVaultTool(registry, args = {}, _deps = {}) {
   const runDryRunPlan = _deps.runDryRunPlan || defaultRunDryRunPlan;
   const runProvision = _deps.runProvision || defaultRunProvision;
@@ -182,6 +189,12 @@ export async function provisionVaultTool(registry, args = {}, _deps = {}) {
     }
     // Resolved as the child resolves it, so both judge the same workspace
     // key (a relative or odd spelling found nothing here; Codex, round 15).
+    if (cfg) {
+      if (familyVaultBlocked(cfg, execInput.linkWorkspace, { dirPath: plan.path })) throw protectedBindingError();
+      guardFamilyBinding(cfg, execInput.linkWorkspace, {
+        vault: execInput.name?.toLowerCase() || defaultNameFromPath(plan.path),
+      });
+    }
     if (cfg && storedSearchScope(cfg, execInput.linkWorkspace) === 'never') {
       const err = new Error(
         'provision_vault: the workspace to bind has the search scope "never" (never search vaults outside its '

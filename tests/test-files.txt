@@ -264,6 +264,9 @@ tests/tool-response-stats.test.mjs
 tests/wire-fidelity.test.mjs
 tests/auto-open-local.test.mjs
 tests/family-access.test.mjs
+tests/family-binding-protection.test.mjs
+tests/family-vault-protected-cli.test.mjs
+tests/family-vault-protected-e2e.test.mjs
 tests/family-register.test.mjs
 tests/write-returns-hash.test.mjs
 tests/config-reload-overlap.test.mjs
