@@ -485,10 +485,11 @@
         "closeUnshown",
         "startApp",
         "detectHost",
-        "registerCommands"
+        "registerCommands",
+        "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "18a7675ed96c1faf",
+      "fingerprint": "34ef67ded3b22bab",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },

@@ -238,7 +238,13 @@ export function collect({ index, panel, tools, read }) {
       if (/\basync\s*$/.test(before) && /^\s*=>/.test(after)) continue;
       if (/\basync\s*\(\s*$/.test(before) && /^\s*[,)]/.test(after) &&
           /^\s*=>/.test(m.slice(closing(m, before.lastIndexOf('('), '(', ')')+1))) continue;
-      if (/^\s*\.\s*(?:env\s*\.\s*get|ui\s*\.\s*(?:resolve|close)|clock\s*\.\s*after)\b(?!\s*(?:\.|\?\.|\[))/.test(after)) continue;
+      if (/^\s*\.\s*ui\s*\.\s*close\s*\(/.test(after)) {
+        // The one engine call the panel makes directly: tracked as `ui.close`.
+        const end = closing(m, m.indexOf('(', i), '(', ')') + 1;
+        add('ui.close', raw.slice(...(callbackAround(m, raw, i) || [i, end])));
+        continue;
+      }
+      if (/^\s*\.\s*(?:env\s*\.\s*get|ui\s*\.\s*resolve|clock\s*\.\s*after)\b(?!\s*(?:\.|\?\.|\[))/.test(after)) continue;
       const direct = /(?<![\w$.])([A-Za-z_]\w*)\s*\(\s*$/.exec(before);
       if (!direct || /\.\s*$/.test(before.slice(0,direct.index)) || !/^\s*[,)]/.test(after)) {
         at(/^\s*(?:\.|\?\.|\[)/.test(after) ? 'effect' : 'position', i, 'pass $ first in a direct named call'); continue;
@@ -377,7 +383,7 @@ export function collect({ index, panel, tools, read }) {
 function fingerprint(id, row, f) {
   if (id.startsWith('tool:')) return f.toolFingerprints.get(id);
   if (!Array.isArray(row.code) || !words(row.what)) return;
-  if (!row.code.every((n) => f.defs.has(n) || (n.startsWith('act:') && f.calls.has(n)))) return;
+  if (!row.code.every((n) => f.defs.has(n) || f.calls.has(n))) return;
   if (!row.code.some((n) => f.calls.has(n))) return;
   return contentHash([
     row.what,

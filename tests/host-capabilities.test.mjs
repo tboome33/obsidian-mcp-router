@@ -327,6 +327,10 @@ test('only approved drawing members are permitted', () => {
     [],
   );
 });
+test('closing the panel directly is an action to classify', () => {
+  const f = facts({ panel: panel + "\n<B onPress={() => void $.ui.close({ id: PANE })} />" });
+  assert.ok(checks(base(), f).some((i) => i.message.startsWith('panel:ui.close ')));
+});
 test('engine argument comes first', () => {
   assert.ok(
     facts({ panel: panel + '\npaintTile(row, $)' }).issues.some((i) => i.code === 'host-position'),

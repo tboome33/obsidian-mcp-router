@@ -147,6 +147,8 @@ export const contract = {
           },
           "fr": "Par défaut",
           "en": "Default",
+          "key": "primary-badge",
+          "kind": "node",
           "absent": true
         },
         {
@@ -206,6 +208,17 @@ export const contract = {
         "disabled": []
       },
       "facts": [
+        {
+          "id": "primary-default",
+          "meaning": {
+            "fr": "Le principal porte le badge du vault par défaut.",
+            "en": "The primary carries the default vault badge."
+          },
+          "fr": "Par défaut",
+          "en": "Default",
+          "key": "primary-badge",
+          "kind": "node"
+        },
         {
           "id": "offer-open",
           "meaning": {
@@ -364,6 +377,8 @@ export const contract = {
           },
           "fr": "Par défaut",
           "en": "Default",
+          "key": "primary-badge",
+          "kind": "node",
           "absent": true
         },
         {
