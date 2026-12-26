@@ -1512,7 +1512,8 @@ async function refuseProposal({ registry, cwd, key, configPath, io, upsertDotenv
     // silence a proposal the user had adopted in between. Asked of the FILE,
     // inside the lock, like every decision that ends in a write here.
     const bound = readBinding(cfg, cwd);
-    if (bound && boundVaults(bound).includes(name)) {
+    // A hidden vault's role is not said: it is answered as an unknown name.
+    if (bound && boundVaults(bound).includes(name) && !hiddenBindingName(cfg, cwd, name)) {
       // THE REMEDY DEPENDS ON THE ROLE. "Clear the binding" is the right way
       // out for the primary and the wrong one for a secondary, where it would
       // throw away the primary and every other secondary to refuse one name;

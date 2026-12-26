@@ -1406,7 +1406,6 @@ export function withoutRefusal(config, cwd, vault) {
   if (!key || typeof vault !== 'string') return base;
   const current = readRefusals(base, cwd);
   if (!current.has(vault)) return base;
-  if (hiddenBindingName(base, cwd, vault)) throw protectedBindingError();
   current.delete(vault);
   const all = refusalsOfOtherWorkspaces(base, key);
   if (current.size) all[key] = Object.fromEntries(current);
@@ -1500,7 +1499,7 @@ export const FAMILY_BINDING_CODE = 'EFAMILYBINDING';
 /** One sentence for every case: no name, no role, no count. */
 export function protectedBindingError() {
   return Object.assign(
-    new Error("This workspace's binding is protected and cannot be changed here. Use the vault panel."),
+    new Error("This workspace's binding is protected and cannot be changed here. If the vault panel shows an old protected link, remove it there first."),
     { code: FAMILY_BINDING_CODE },
   );
 }
@@ -1590,7 +1589,10 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   const refuse = (why) => Object.assign(new Error(`${why} Nothing was changed.`), { code: FAMILY_REFUSAL_CODE });
   const role = hiddenLinkRole(cfg, cwd);
   if (role === 'primary' && primary === null) throw refuse('Choose the vault that becomes the primary of this project.');
-  if (role !== 'primary' && primary !== null) throw refuse('The primary vault of this project changed since this was shown.');
+  // A hand-edited entry may have no primary at all: the chosen vault takes the place.
+  const isWithoutPrimary = (raw) => typeof raw.vault !== 'string' || raw.vault.trim() === '';
+  const isVacant = role === 'secondary' && entriesFor(cfg, cwd).some(([, raw]) => isWithoutPrimary(raw));
+  if (role !== 'primary' && !isVacant && primary !== null) throw refuse('The primary vault of this project changed since this was shown.');
   if (role === null) return cfg;
   const isHidden = (n) => hiddenBindingName(cfg, cwd, n);
   if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary) || disabledVaultNames(cfg).has(primary))) {
@@ -1599,7 +1601,7 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
   for (const [key, raw] of entriesFor(cfg, cwd)) {
     const entry = { ...raw };
-    const isReplaced = isHidden(raw.vault);
+    const isReplaced = isHidden(raw.vault) || (primary !== null && isWithoutPrimary(raw));
     if (isReplaced && ['alsoLocked', 'alsoPaused'].some((f) => [raw[f]].flat().includes(primary))) {
       throw refuse('This vault is read-only or paused in this project: change that first, or choose another primary.');
     }

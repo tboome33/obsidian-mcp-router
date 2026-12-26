@@ -1051,7 +1051,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "01c4d7b3c5ae504a",
+      "fingerprint": "01801127eff84b90",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {
@@ -1296,7 +1296,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "62db6504a5e52fc8",
+      "fingerprint": "8e163dd06d76cfc4",
       "hermes-desktop": "unverified"
     },
     "tool:search": {
@@ -1359,7 +1359,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "2476f5cc6ad26b8d",
+      "fingerprint": "2388deb811e9009c",
       "hermes-desktop": "unverified"
     },
     "tool:webpage_to_markdown": {

@@ -26,7 +26,7 @@
  */
 
 import { registeredVaultPaths, vaultSlug, disabledVaultEntries, openVaultEntries } from '../helpers/vault-slug.mjs';
-import { updateConfigBindings, WORKSPACE_BINDINGS_KEY } from '../helpers/workspace-bindings.mjs';
+import { hiddenBindingName, updateConfigBindings, WORKSPACE_BINDINGS_KEY } from '../helpers/workspace-bindings.mjs';
 import { safeForMessage } from '../helpers/sanitize.mjs';
 import { readFamilyAccess } from '../helpers/family-access.mjs';
 
@@ -56,7 +56,9 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     const remoteVaults = Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : [];
     const remoteIndex = remoteVaults.findIndex((r) => r && same(r.name));
     const localName = registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(same);
-    if (remoteIndex < 0 && !localName) {
+    // A family vault that is not activated here answers as an unknown name.
+    const matched = remoteIndex >= 0 ? remoteVaults[remoteIndex].name : localName;
+    if (!matched || hiddenBindingName(cfg, process.cwd(), matched)) {
       throw new Error(
         `unregister_vault: "${safeForMessage(name, 60)}" is not a registered vault — nothing was changed. `
         + 'list_vaults lists the registered ones.',
@@ -69,7 +71,6 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     // designation in the panel's Administration tab comes first, and a vault
     // designated afresh starts with no activation.
     const family = readFamilyAccess(cfg).vault;
-    const matched = remoteIndex >= 0 ? remoteVaults[remoteIndex].name : localName;
     if (family !== null && matched === family) {
       throw new Error(
         `unregister_vault: "${safeForMessage(name, 60)}" is the family vault — nothing was changed. `

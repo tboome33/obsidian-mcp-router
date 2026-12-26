@@ -2040,12 +2040,14 @@ function assetOutputDirContext(toolName, args, reg, readSharedConfig) {
   };
 }
 
-function assertInsideTempDir(dir, toolName, field, { childIsReal = false } = {}) {
+// `isOwned`: the directory is in a vault that is not said here, so it is refused
+// in the words used for any directory outside, wherever it is.
+function assertInsideTempDir(dir, toolName, field, { childIsReal = false, isOwned = false } = {}) {
   const tmpRoot = realPathWithMissingTail(os.tmpdir());
   // A temp directory that IS a filesystem root (TMP=C:\) would make "inside
   // the temp directory" mean "anywhere on that drive".
   const isRoot = path.parse(tmpRoot).root === tmpRoot;
-  const inside = !isRoot && typeof dir === 'string' && dir.trim() !== '' && (() => {
+  const inside = !isOwned && !isRoot && typeof dir === 'string' && dir.trim() !== '' && (() => {
     const real = childIsReal ? path.resolve(dir) : realPathWithMissingTail(dir);
     const rel = path.relative(tmpRoot, real);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -2069,12 +2071,13 @@ function assertAssetOutputDirWritable(args, reg, sharedConfig = null, toolName =
   // its resolver answers the temp root for "none".
   if (typeof dir !== 'string' || dir.trim() === '') return null;
   const owners = vaultsContainingPath(dir, reg, { childIsReal });
-  if (owners.length === 0) {
+  const isOwned = owners.some((owner) => hiddenRegistryName(owner.name, reg));
+  if (owners.length === 0 || isOwned) {
     // OUTSIDE EVERY REGISTERED VAULT: only the system temporary directory
     // (maintainer, 2026-09-23). These tools exist to put files in a vault; an
     // output directory anywhere else on the disk was a general-purpose write
     // primitive, bounded only by MD_ALLOWED_PATHS when that is set at all.
-    assertInsideTempDir(dir, toolName, field, { childIsReal });
+    assertInsideTempDir(dir, toolName, field, { childIsReal, isOwned });
     return null;
   }
   // Three passes, each over every owner, in this order on purpose: a vault

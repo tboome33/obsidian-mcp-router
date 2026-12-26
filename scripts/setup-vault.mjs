@@ -178,6 +178,8 @@ import {
   resolveSourceVault,
   resolvePluginProfile,
   existingSlugs,
+  hiddenFromCaller,
+  slugTakenMessage,
   knownVaultRoots,
   sameRegisteredPath,
 } from './vault-plan.mjs';
@@ -4223,7 +4225,7 @@ async function setupVault(vaultPath, opts = {}) {
       const slugs = existingSlugs(cfg);
       // Real paths, not spellings: the registry holds what the pin resolved.
       if (slugs.has(customSlug) && !sameRegisteredPath(slugs.get(customSlug), abs)) {
-        fail(`Slug "${customSlug}" already maps to ${slugs.get(customSlug)}.\n` +
+        fail(`${slugTakenMessage(cfg, customSlug, slugs.get(customSlug))}\n` +
           `   Pass a distinct --name so the router can disambiguate the two vaults.`);
       }
     }
@@ -4474,7 +4476,7 @@ async function setupVault(vaultPath, opts = {}) {
       const holders = claimants.get(wanted);
       if (!holders || holders.length === 0) continue;
       const who = holders
-        .map((h) => `${h.vaultPath} (${h.role === 'https' ? 'HTTPS' : 'plaintext'}, per ${h.source})`)
+        .map((h) => `${hiddenFromCaller(cfg, h.vaultPath) ? 'another vault' : h.vaultPath} (${h.role === 'https' ? 'HTTPS' : 'plaintext'}${hiddenFromCaller(cfg, h.vaultPath) ? '' : `, per ${h.source}`})`)
         .join(', ');
       fail(
         `Vault has existing port ${wanted} but that port is already claimed by ${who}.\n` +
@@ -8452,6 +8454,8 @@ if (args.includes('--sync-plugins') && args.includes('--dry-run')) {
 // MCP plan_vault tool (which imports buildProvisionPlan directly).
 if (args.includes('--dry-run')) {
   const cfg = loadConfigReadOnly();
+  // Every tool call plans first, so this covers the real run too.
+  if (hiddenFromCaller(cfg, vaultArg)) fail('This folder cannot be used for a new vault here. Choose another one.');
   const plan = buildProvisionPlan({
     vaultPath: vaultArg,
     opts: { ...wizardOpts, regenerate },

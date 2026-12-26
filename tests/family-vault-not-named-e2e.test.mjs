@@ -169,6 +169,112 @@ describe('an unknown name and the hidden name get the same answer', () => {
   }
 });
 
+// The family vault as a folder of this computer, named otherwise than the vault.
+const local = ({ dir, cfg }) => {
+  const folder = path.join(dir, 'vaults', 'maison');
+  fs.mkdirSync(path.join(folder, '.obsidian'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'secret.md'), 'private');
+  fs.mkdirSync(path.join(dir, 'vaults', 'template', '.obsidian'), { recursive: true });
+  cfg.remoteVaults = cfg.remoteVaults.filter((v) => v.name !== FAMILY);
+  Object.assign(cfg, { portRegistry: { [folder]: 28100 }, vaultNames: { [folder]: FAMILY }, referenceVault: path.join(dir, 'vaults', 'template') });
+};
+const LOCAL = [
+  ['a secondary', { arrange: local }],
+  ['the primary', { arrange: local, binding: own({ vault: FAMILY, also: ['garden'] }) }],
+  ['held nowhere', { arrange: local, binding: null }],
+  ['every vault reachable', { arrange: local, extra: { vaultReach: undefined } }],
+];
+
+describe('the tools that take a vault, or a folder, under another argument', () => {
+  for (const [label, options] of [...LOCAL, ['another computer', {}], ['a second name', { arrange: alias, binding: own({ also: [SECOND, 'garden'] }) }]]) {
+    test(`the hidden name is answered as an unknown one: ${label}`, async () => {
+      const s = await start(options);
+      const name = label === 'a second name' ? SECOND : FAMILY;
+      const before = s.config().workspaceBindings;
+      const differ = [];
+      for (const [tool, args] of [
+        ['confirm_workspace_binding', (n) => ({ refuse: n })],
+        ['confirm_workspace_binding', (n) => ({ refuse: n, fromVaultPanel: true })],
+        ['confirm_workspace_binding', (n) => ({ retract: n })],
+        ['confirm_workspace_binding', (n) => ({ retract: n })],
+        ['unregister_vault', (n) => ({ name: n })],
+        ['plan_vault', (n) => ({ path: path.join(s.dir, 'vaults', 'new'), source: { kind: 'from-vault', fromVault: n } })],
+      ]) {
+        const ask = async (n) => (await s.call(tool, args(n))).text.replaceAll(n, '<name>').replace(/"approvedPlanSha256":\s*"\w+"/, '');
+        const [hidden, unknown] = [await ask(name), await ask(UNKNOWN)];
+        if (hidden !== unknown) differ.push(`${tool}\n  hidden : ${hidden.slice(0, 400)}\n  unknown: ${unknown.slice(0, 400)}`);
+      }
+      assert.deepEqual(differ, []);
+      // A name already taken cannot be given twice: answered as any other taken name.
+      const taken = async (n) => (await s.call('register_remote_vault', { name: n, baseUrl: 'http://127.0.0.1:1', apiKey: 'fictional' })).text.replaceAll(n, '<name>');
+      assert.equal(await taken(name), await taken('extra'));
+      assert.deepEqual(s.config().workspaceBindings, before);
+      assert.equal(s.hits[FAMILY], 0);
+    });
+  }
+
+  for (const [label, options] of LOCAL) {
+    test(`a new vault and an output folder say nothing of it, and do not touch it: ${label}`, async () => {
+      const s = await start(options);
+      const vaults = path.join(s.dir, 'vaults');
+      const maison = path.join(vaults, 'maison');
+      const plan = await s.call('plan_vault', { path: path.join(vaults, 'new') });
+      assert.equal(plan.refused, false, plan.text);
+      const said = [plan.text];
+      for (const [tool, args] of [
+        ['plan_vault', { path: path.join(vaults, 'new'), name: FAMILY }],
+        ['provision_vault', { path: path.join(vaults, 'new'), name: FAMILY }],
+      ]) said.push((await s.call(tool, args)).text.replaceAll(FAMILY, '<asked>'));
+      assert.match(said[2], /is not available/);
+      assert.ok(said.every((t) => !t.includes(FAMILY) && !t.includes('maison')), said.join('\n'));
+      for (const [tool, args] of [
+        ['plan_vault', { path: maison }],
+        ['provision_vault', { path: maison }],
+        ['provision_vault', { path: path.join(maison, 'inside') }],
+        ['plan_vault', { path: path.join(vaults, 'new'), source: { kind: 'from-vault', fromVault: maison } }],
+        ['download_page_assets', { assets: [], outputDir: path.join(maison, 'a') }],
+        ['pptx_extract_assets', { input: 'x.pptx', outdir: path.join(maison, 'a') }],
+      ]) {
+        const { text } = await s.call(tool, args);
+        assert.match(text, /cannot be used for a new vault here|source not found|must be inside a registered vault or inside the system temporary directory/, `${tool}: ${text}`);
+        assert.ok(!text.includes(FAMILY), text);
+      }
+      assert.deepEqual(fs.readdirSync(maison).sort(), ['.obsidian', 'secret.md']);
+      assert.deepEqual(fs.readdirSync(path.join(maison, '.obsidian')), []);
+    });
+  }
+
+  // An existing vault folder using the family vault's port: the refusal comes from the real run.
+  const samePort = (ctx) => {
+    local(ctx);
+    const vaults = path.join(ctx.dir, 'vaults');
+    for (const id of ['obsidian-local-rest-api', 'mcp-router-bridge']) {
+      const plugin = path.join(vaults, 'template', '.obsidian', 'plugins', id);
+      fs.mkdirSync(plugin, { recursive: true });
+      fs.writeFileSync(path.join(plugin, 'manifest.json'), JSON.stringify({ id, version: '1.0.0' }));
+      fs.writeFileSync(path.join(plugin, 'main.js'), '');
+    }
+    fs.writeFileSync(path.join(vaults, 'template', '.obsidian', 'community-plugins.json'), '["obsidian-local-rest-api","mcp-router-bridge"]');
+    const rest = path.join(vaults, 'old', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(rest, { recursive: true });
+    fs.writeFileSync(path.join(rest, 'data.json'), JSON.stringify({ port: 28100, insecurePort: 28101, apiKey: 'fictional-'.repeat(4) }));
+  };
+  test('a port the hidden vault uses is refused without saying whose it is', async () => {
+    for (const active of [false, true]) {
+      const s = await start({ arrange: samePort, active });
+      const { text } = await s.call('provision_vault', { path: path.join(s.dir, 'vaults', 'old') });
+      assert.match(text, /port 28100 but that port is already claimed by/);
+      assert.equal(text.includes('maison'), active, text);
+    }
+  });
+
+  test('control: active, a new vault may be copied from it, and the folder is said', async () => {
+    const s = await start({ arrange: local, active: true });
+    const { text } = await s.call('plan_vault', { path: path.join(s.dir, 'vaults', 'new') });
+    assert.ok(text.includes(FAMILY) && text.includes('maison'), text);
+  });
+});
+
 describe('what the panel is told instead', () => {
   test('a binding that holds it is marked hidden, and gives nothing to write from', async () => {
     const s = await start();

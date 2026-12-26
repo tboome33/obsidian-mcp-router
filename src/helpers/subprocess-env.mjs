@@ -328,7 +328,7 @@ export const SUBPROCESS_TOOLS = Object.freeze({
   'process-scan': { runs: 'the live-process scan (src/helpers/plugin-cache-purge.mjs)' },
   taskkill: { runs: 'taskkill /T on a timed-out npm (src/helpers/ensure-deps.mjs)' },
   // This package's own provisioning engine, run as a child of the MCP server,
-  // of the CLI (`--attach`) and of the SessionStart sync hook. It reads three
+  // of the CLI (`--attach`) and of the SessionStart sync hook. It reads four
   // OBSIDIAN_ROUTER_* variables — named, not prefixed, because the same prefix
   // carries the smart-link secret — spawns git, and fetches from GitHub.
   // With `--open` the engine ends by launching the desktop app through the OS
@@ -339,6 +339,9 @@ export const SUBPROCESS_TOOLS = Object.freeze({
     groups: ['node', 'network', 'git'],
     names: [
       'OBSIDIAN_ROUTER_CONFIG', 'OBSIDIAN_ROUTER_NO_AUTO_INSTALL_HOOKS', 'OBSIDIAN_ROUTER_PROVISION_NONCE',
+      // The workspace whose tool call it serves (scripts/vault-plan.mjs): the
+      // family vault is neither named nor touched where it is not activated. A path.
+      'OBSIDIAN_ROUTER_PLAN_FOR_WORKSPACE',
       // Claude Code's configuration directory when it is not <home>/.claude: the
       // plugin-install audit (--plugin-installs, --attach) must read the profile
       // the user runs, or it audits — and advises on — another one. A path.

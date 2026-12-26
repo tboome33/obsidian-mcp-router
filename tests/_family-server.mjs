@@ -101,6 +101,7 @@ export async function start({ binding = own(), active = false, second = null, do
     call,
     rpc,
     hits,
+    dir,
     key,
     stderr: () => err,
     /** The panel's local command, as the person's click runs it. */

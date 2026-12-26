@@ -119,6 +119,10 @@ describe('with a hidden entry, one change leaves all the rest as it was', () => 
       assert.match(s.owner('forget-link', '--primary', 'garden').error, /read-only or paused/);
       assert.equal(s.state(), was);
     }
+    // A hand-edited entry without a primary: the chosen vault takes the place.
+    const vacant = await start({ binding: { also: [FAMILY, 'garden'] } });
+    assert.equal(vacant.owner('forget-link', '--primary', 'garden').hiddenLink, null);
+    assert.deepEqual([vacant.entry().vault, vacant.entry().also], ['garden', []]);
     const off = await start({ binding: own({ vault: FAMILY, also: ['garden'] }), extra: { disabledVaults: ['garden'] } });
     const was = off.state();
     assert.match(off.owner('forget-link', '--primary', 'garden').error, /disabled/);
