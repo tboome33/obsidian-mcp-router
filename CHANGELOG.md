@@ -35,7 +35,7 @@ public; their entries are not reproduced here.
 - No tool answer, refusal or start-up line names that vault there any more: its name is answered like an unknown
   one. `list_vaults` reports `workspaceBindingOnFile.hidden: true` instead.
 - The same holds for the tools that take a vault or a folder under another argument. A new vault is not copied from
-  that vault, nor created in its folder, and nothing is saved there from its path. A name it already uses is still
+  that vault, nor created in or around its folder, and nothing is saved there from its path. A name it already uses is still
   refused for another vault, like any name already taken.
 - A binding written by hand without a primary can be repaired from the panel while it holds that link.
 - Confirming a binding no longer opens a secondary that is paused in this workspace.

@@ -231,6 +231,8 @@ describe('the tools that take a vault, or a folder, under another argument', () 
         ['plan_vault', { path: maison }],
         ['provision_vault', { path: maison }],
         ['provision_vault', { path: path.join(maison, 'inside') }],
+        ['plan_vault', { path: vaults }],
+        ['provision_vault', { path: s.dir, allowOutsideRoots: true }],
         ['plan_vault', { path: path.join(vaults, 'new'), source: { kind: 'from-vault', fromVault: maison } }],
         ['download_page_assets', { assets: [], outputDir: path.join(maison, 'a') }],
         ['pptx_extract_assets', { input: 'x.pptx', outdir: path.join(maison, 'a') }],
@@ -265,6 +267,17 @@ describe('the tools that take a vault, or a folder, under another argument', () 
       const { text } = await s.call('provision_vault', { path: path.join(s.dir, 'vaults', 'old') });
       assert.match(text, /port 28100 but that port is already claimed by/);
       assert.equal(text.includes('maison'), active, text);
+    }
+  });
+
+  test('the folder of a vault reached by its address is not enclosed either', async () => {
+    for (const active of [false, true]) {
+      const s = await start({ active, arrange: ({ dir, cfg }) => {
+        local({ dir, cfg: { ...cfg } });
+        cfg.referenceVault = path.join(dir, 'vaults', 'template');
+        cfg.remoteVaults.find((v) => v.name === FAMILY).localPath = path.join(dir, 'vaults', 'maison');
+      } });
+      assert.equal(/cannot be used for a new vault here/.test((await s.call('plan_vault', { path: path.join(s.dir, 'vaults') })).text), !active);
     }
   });
 

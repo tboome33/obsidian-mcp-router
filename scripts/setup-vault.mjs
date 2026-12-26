@@ -179,6 +179,7 @@ import {
   resolvePluginProfile,
   existingSlugs,
   hiddenFromCaller,
+  enclosesHidden,
   slugTakenMessage,
   knownVaultRoots,
   sameRegisteredPath,
@@ -8455,7 +8456,7 @@ if (args.includes('--sync-plugins') && args.includes('--dry-run')) {
 if (args.includes('--dry-run')) {
   const cfg = loadConfigReadOnly();
   // Every tool call plans first, so this covers the real run too.
-  if (hiddenFromCaller(cfg, vaultArg)) fail('This folder cannot be used for a new vault here. Choose another one.');
+  if (hiddenFromCaller(cfg, vaultArg) || enclosesHidden(cfg, vaultArg)) fail('This folder cannot be used for a new vault here. Choose another one.');
   const plan = buildProvisionPlan({
     vaultPath: vaultArg,
     opts: { ...wizardOpts, regenerate },

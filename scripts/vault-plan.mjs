@@ -78,6 +78,16 @@ export function hiddenFromCaller(cfg, dir) {
   }
 }
 
+/**
+ * Would a vault at `dir` hold the hidden vault's folder? Its notes would then be
+ * ordinary files of the new vault.
+ */
+export function enclosesHidden(cfg, dir) {
+  const declared = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).map((r) => r?.localPath);
+  return [...existingSlugs(cfg).values(), ...declared]
+    .some((p) => hiddenFromCaller(cfg, p) && isInsideRealPath(realPathWithMissingTail(p), realPathWithMissingTail(dir)));
+}
+
 /** The refusal of a name another vault has; where that vault is hidden, without its folder. */
 export function slugTakenMessage(cfg, slug, dir) {
   return hiddenFromCaller(cfg, dir) ? `Slug "${slug}" is not available.` : `Slug "${slug}" already maps to ${dir}.`;
