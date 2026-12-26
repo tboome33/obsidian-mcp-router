@@ -6876,11 +6876,12 @@ test('the hooks section links to its help: the guide of the hooks on GitHub', as
 
 // The family vault and the open vaults, as scripts/family-access.mjs answers
 // them for the session's folder. Any other node script answers nothing.
-function familyScript(on: On, state: { familyVault: string | null; allow: boolean; saved: boolean; openVaults: string[]; vaults: string[]; runs: (readonly string[])[]; fail?: string; cwd?: string; invalid?: boolean; journal?: boolean; familyNames?: string[]; places?: Record<string, string>; listen?: Record<string, unknown>; stdins?: (string | undefined)[]; noAnswer?: boolean; hiddenLink?: 'primary' | 'secondary' | null; onForget?: (primary: string | null) => void }) {
+function familyScript(on: On, state: { familyVault: string | null; allow: boolean; saved: boolean; openVaults: string[]; vaults: string[]; runs: (readonly string[])[]; fail?: string; cwd?: string; invalid?: boolean; journal?: boolean; familyNames?: string[]; places?: Record<string, string>; listen?: Record<string, unknown>; stdins?: (string | undefined)[]; noAnswer?: boolean; hiddenLink?: 'primary' | 'secondary' | null; onForget?: (primary: string | null) => void; launched?: (readonly string[])[] }) {
   on('session.cwd', () => ({ value: state.cwd ?? '/work/project' }))
   on('process.run', (_, e) => {
     const ok = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (e.argv[0] !== 'node' || !String(e.argv[1]).endsWith('/scripts/family-access.mjs')) {
+      if (e.argv[0] === 'cmd') state.launched?.push(e.argv)
       return ok('')
     }
     state.runs.push(e.argv)
@@ -7008,7 +7009,21 @@ test('where the old link is the primary, the vault chosen in the form takes its 
   expect(await ui.find({ type: 'Button', key: 'hidden-remove' })).toBeFalsy()
   await bindPrimary(ui, 'notes')
   expect(fam.runs.at(-1)?.slice(2)).toEqual(['forget-link', '--primary', 'notes', '--expect-vault', 'family', '--workspace', '/work/project'])
-  expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', fromVaultPanel: true }])
+  expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('in place of the old primary, only the vault chosen is opened, never one kept from before', async ($, on) => {
+  const list = { ...LOCAL_LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes'])
+  const launched: (readonly string[])[] = []
+  familyScript(on, family({ hiddenLink: 'primary', launched }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  expect(launched).toEqual([['cmd', '/c', 'start', '', 'obsidian://open?vault=id0']])
   await ui.unmount()
 })
 

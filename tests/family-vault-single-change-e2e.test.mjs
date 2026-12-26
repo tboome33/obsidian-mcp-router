@@ -202,6 +202,16 @@ describe('what a change refuses', () => {
     assert.equal((await change(s, { add: 'extra' }, { expectPrimary: 'work' })).refused, false);
   });
 
+  test('a primary that is no longer registered, even where the change is already in place', async () => {
+    const s = await start({ binding: own({ vault: 'gone', also: [FAMILY, 'garden'] }) });
+    const before = s.state();
+    for (const what of [{ add: 'garden' }, { add: 'extra' }, { keep: true }]) {
+      assert.equal((await change(s, what)).refused, true, JSON.stringify(what));
+      assert.equal(s.state(), before);
+    }
+    assert.equal(JSON.parse((await s.call('list_vaults', { detail: 'full' })).text).defaultVault, null);
+  });
+
   test('a workspace written under several spellings', async () => {
     const plain = own({ also: ['garden'] });
     const s = await start({ binding: plain, second: plain });

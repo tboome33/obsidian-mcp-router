@@ -1918,15 +1918,15 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
     tool: 'confirm_workspace_binding',
     args: async fresh => {
       const now = await bindingNow($, fresh)
-      const opens = { ...(also.length > 0 || isQuiet ? { open: false } : {}), [FROM_VAULT_PANEL]: true }
       if (now.isHidden) {
         // The primary is the old protected link: the person's choice takes its
         // place first (never an MCP call), then the router is told the rest —
-        // which also has it load the binding at once.
+        // which also has it load the binding at once. It opens nothing: the
+        // secondaries kept from before were not chosen here (see bindDraft).
         await forgetHiddenLink($, name)
         lastOnFile = null
 
-        return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, ...opens }
+        return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, open: false, [FROM_VAULT_PANEL]: true }
       }
       if (now.vault) {
         throw new Error(
@@ -1937,8 +1937,9 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
       return {
         vault: name,
         ...(also.length > 0 ? { also } : {}),
+        ...(also.length > 0 || isQuiet ? { open: false } : {}),
         ...now.precondition,
-        ...opens,
+        [FROM_VAULT_PANEL]: true,
       }
     },
   })
@@ -6991,7 +6992,8 @@ export const register: Register = on => {
         await update($, setupDraft, now => (isMine() ? EMPTY_DRAFT : now))
         // The search typed here is not "Ajouter un vault"'s.
         await update($, addQuery, now => (isMine() ? '' : now))
-        // With secondaries the router was told to open nothing: the primary
+        // With secondaries, or in place of an old protected link, the router
+        // was told to open nothing: the primary
         // is opened from here, it alone — on the evidence its 💎 asks for: a
         // local vault that was closed, in a folder Obsidian lists, and the
         // reader's own setting ("Ouvrir les vaults locaux dans Obsidian").
@@ -7000,7 +7002,7 @@ export const register: Register = on => {
           isMine() &&
           (await read($, openers)).obsidian &&
           isMine() &&
-          draftAlso.length > 0 &&
+          (draftAlso.length > 0 || snap.hiddenLink === 'primary') &&
           !isRemote(draftRow) &&
           draftRow.online === false &&
           draftRow.path &&

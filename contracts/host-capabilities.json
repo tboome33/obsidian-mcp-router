@@ -67,7 +67,7 @@
           "result": "The binding calls name the primary and resulting secondary list.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "74267a1709607d8f",
+        "for": "e3b19f2047a25195",
         "state": "done"
       },
       "code": [
@@ -77,7 +77,7 @@
         "forgetHiddenLink"
       ],
       "codex": "unverified",
-      "fingerprint": "74267a1709607d8f",
+      "fingerprint": "e3b19f2047a25195",
       "hermes-desktop": "unverified",
       "what": "Submit changes to the workspace binding and its secondary vaults."
     },
@@ -438,13 +438,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-26",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::a closed local vault Obsidian knows gets its own 💎, which launches it; one it does not know says so instead",
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "8ddf6340cdd02064",
+        "for": "7d6dcdd636f57afe",
         "state": "done"
       },
       "code": [
@@ -452,7 +452,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "8ddf6340cdd02064",
+      "fingerprint": "7d6dcdd636f57afe",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -1051,7 +1051,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "c57278edca5b5ca4",
+      "fingerprint": "01c4d7b3c5ae504a",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

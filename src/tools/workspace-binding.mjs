@@ -1032,7 +1032,14 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // decision explicitly declined to break that general API (Q4 — no
   // `dropSecondaries` obligation imposed on every writer).
   let writePlan = null;
-  const next = updateConfigBindings(configPath, (cfg) => (change && !resolveChange(cfg) ? cfg : applyBindingWrite(cfg, cwd, {
+  // A change already in place writes nothing, but this session adopts the
+  // binding all the same: its primary is judged like any other.
+  const isAlreadyThere = (cfg) => {
+    if (!change || resolveChange(cfg)) return false;
+    assertBindable(cfg);
+    return true;
+  };
+  const next = updateConfigBindings(configPath, (cfg) => (isAlreadyThere(cfg) ? cfg : applyBindingWrite(cfg, cwd, {
     mode: BINDING_WRITE_MODE.REPLACE,
     // Under a "never" search scope, a write that adds a vault needs the vault
     // panel's mark (withBinding holds it otherwise; the maintainer, 2026-11-22).

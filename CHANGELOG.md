@@ -34,6 +34,7 @@ public; their entries are not reproduced here.
   the vault is not contacted.
 - No tool answer, refusal or start-up line names that vault there any more: its name is answered like an unknown
   one. `list_vaults` reports `workspaceBindingOnFile.hidden: true` instead.
+- Confirming a binding no longer opens a secondary that is paused in this workspace.
 - The vault panel still adds, removes and changes every other vault of such a workspace.
 
 ## [0.141.1] — 2026-12-25 — the panel follows the vaults it opens
