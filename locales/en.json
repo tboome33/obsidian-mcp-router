@@ -347,6 +347,14 @@
 
   "setup.toast": "No primary vault for this project: type /vault-setup to create or register one.",
 
+  "hidden.title": "🔒 Old protected link",
+  "hidden.secondary": "This project keeps an old link to a protected vault, not activated here. Claude does not touch it. You can manage your other vaults as usual.",
+  "hidden.primary": "The primary vault of this project is a protected vault, not activated here. Choose another primary vault below: it takes its place. Your other links stay.",
+  "hidden.remove": "Remove this link",
+  "hidden.remove.doing": "Removing the old link…",
+  "hidden.remove.done": "Old link removed. The vault and its notes are not touched.",
+  "hidden.remove.failed": "Old link not removed: {error}",
+  "hidden.locked": "Router locked for this session on a protected vault, not activated here: no vault answers.",
   "primary.setup": "Create a vault",
 
   "create.title": "Create an Obsidian vault",

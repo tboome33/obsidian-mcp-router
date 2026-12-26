@@ -48,11 +48,13 @@ import { safeForMessage, identifierForCall } from '../helpers/sanitize.mjs';
 import {
   HINT_STATUS,
   withoutBinding,
+  protectedBindingError,
   readBinding,
   boundVaults,
   canonicalWorkspaceKey,
   guardFamilyBinding,
   hiddenBindingName,
+  hiddenLinkRole,
   updateConfigBindings,
   withMigrationState,
   refreshRegistryBindingHint,
@@ -63,7 +65,7 @@ import {
   withoutRefusal,
   rawBindingEntry,
   bindingIncoherences,
-  describeBindingRepair,
+  bindingRepairFor,
   rawEntryDigest,
   rawSecondaryTiers,
   bindingOnFileOf,
@@ -127,6 +129,37 @@ const promotionRefusal = (primary) =>
   + 'vault, or clear the binding first (confirm_workspace_binding({ clear: true })) and re-bind — '
   + 'two explicit acts, not one.';
 
+const severalSpellingsError = () => new Error(
+  'confirm_workspace_binding: the config file holds this workspace under several spellings (a hand '
+  + 'edit), and this write would collapse them all into one — so NO BINDING WAS WRITTEN. list_vaults '
+  + 'reports the count as workspaceBindingOnFile.aliases; repair the binding first.',
+);
+
+/**
+ * The one change a `change` argument asks for, or a refusal.
+ *
+ * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
+ */
+function bindingChangeOf(args) {
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings']
+    .filter((k) => args[k] !== undefined);
+  if (beside.length) {
+    throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
+      + 'Nothing was changed.');
+  }
+  const { keepOld, ...what } = args.change && typeof args.change === 'object' ? args.change : {};
+  const [kind, ...more] = Object.keys(what);
+  const names = kind === 'keep' && what.keep === true ? [] : [what[kind]].flat();
+  const isList = Array.isArray(what[kind]);
+  if (more.length || !['add', 'remove', 'primary', 'keep'].includes(kind) || (isList && (kind === 'primary' || !names.length))
+    || (kind === 'keep' && names.length) || names.some((n) => typeof n !== 'string' || n.trim() === '')
+    || (kind === 'primary' ? typeof keepOld !== 'boolean' : keepOld !== undefined)) {
+    throw new Error('confirm_workspace_binding: `change` is exactly one of { add: <vault or list> }, { remove: <vault or list> }, '
+      + '{ primary: <vault>, keepOld: true|false } or { keep: true }. Nothing was changed.');
+  }
+  return { kind, names, keepOld: keepOld === true };
+}
+
 /**
  * The name a `refuse` or a `retract` is about, validated at the boundary: a
  * plain vault name, nothing that could become a second `.env` line or a
@@ -156,7 +189,7 @@ function refusalName(arg, verb) {
  * proposal.
  *
  * @param {object} registry the live registry — used for the vault catalogue and configPath
- * @param {{ vault?: string, also?: string[], locked?: boolean, open?: boolean, clear?: boolean, refuse?: string, retract?: string }} args
+ * @param {{ vault?: string, also?: string[], locked?: boolean, open?: boolean, clear?: boolean, refuse?: string, retract?: string, change?: object, expectPrimary?: string }} args
  * @param {{ cwd?: string, readFile?: Function, writeFile?: Function, launch?: Function, knownToObsidian?: Function, upsertDotenv?: Function }} [seams] test seams
  */
 export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
@@ -209,6 +242,15 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       );
     }
   };
+
+  // ONE CHANGE AT A TIME: `change` names what to add, remove or make primary, and
+  // the rest of the binding is read from the file inside the lock, then written
+  // back as it was. It is how the vault panel edits a binding, including one that
+  // holds the family vault where it is not active and nobody may name it.
+  const change = args.change === undefined ? null : bindingChangeOf(args);
+  if (!change && args.expectPrimary !== undefined) {
+    throw new Error('confirm_workspace_binding: `expectPrimary` goes with `change`, and with nothing else.');
+  }
 
   // A REFUSAL IS ITS OWN ACT. `refuse` and `retract` answer a proposal; the
   // other arguments write a binding. One call, one act — a call that both
@@ -631,7 +673,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       throw new Error(
         'confirm_workspace_binding: the acceptance was NOT applied and NO BINDING WAS WRITTEN (this '
         + 'session\'s refusals were refreshed from the file; its binding and routing are unchanged). '
-        + describeBindingRepair(rawEntry, incoherences),
+        + bindingRepairFor(cfgForNames, cwd, rawEntry, incoherences),
       );
     }
     const target = resolveProposalId(args.accept, {
@@ -715,7 +757,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // (Codex, rounds 2 and 3 — two halves of one loop.)
   const accepted = args.accept === undefined ? null : (() => {
     const fresh = readConfig();
-    guardFamilyBinding(fresh, cwd);
+    if (hiddenLinkRole(fresh, cwd) === 'primary') throw protectedBindingError();
     // READ TO DECIDE, INSTALL ALMOST NOTHING — and the distinction is round
     // seven's repair. The binding is passed to `resolveAcceptance` as a LOCAL
     // value and never assigned to the registry, because
@@ -737,8 +779,10 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     return resolveAcceptance(readBinding(fresh, cwd), registry.workspaceRefusals, rawBindingEntry(fresh, cwd), fresh);
   })();
 
-  const primary = accepted ? accepted.primary : args.vault;
-  if (typeof primary !== 'string' || primary.trim() === '') {
+  // Under `change`, the primary, the secondaries and the names to judge are set
+  // inside the lock, from the file (`resolveChange`).
+  let primary = accepted ? accepted.primary : args.vault;
+  if (!change && (typeof primary !== 'string' || primary.trim() === '')) {
     throw new Error(
       'confirm_workspace_binding: `vault` is required (the vault this workspace should be bound to). '
       + 'Pass `clear: true` instead to remove the binding; vaultReach still determines reachability.',
@@ -781,10 +825,55 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // helper decides what a vault is CALLED, and only one of them should own
   // the second question.
   const known = new Map(registry.vaults.map((v) => [v.name, v]));
-  const requested = accepted
-    ? [accepted.primary, ...accepted.also]
+  // An acceptance brings in one name; the vaults already bound are kept.
+  let requested = accepted
+    ? [accepted.primary, accepted.target]
     : [primary, ...(Array.isArray(args.also) ? args.also : [])];
-  const also = requested.slice(1).filter((n) => n !== primary);
+  let also = (accepted ? accepted.also : requested.slice(1)).filter((n) => n !== primary);
+
+  /**
+   * The binding a `change` asks for, from the file as it is inside the lock.
+   * Only the names the change brings in are judged: a vault already bound is kept
+   * without a word, the hidden family vault included.
+   *
+   * @returns {boolean} false when the binding already says it
+   */
+  const resolveChange = (cfg) => {
+    if (bindingEntryAliases(cfg, cwd).length > 0) throw severalSpellingsError();
+    const raw = rawBindingEntry(cfg, cwd);
+    const current = readBinding(cfg, cwd);
+    if (!current) {
+      throw new Error('confirm_workspace_binding: '
+        + (bindingIncoherences(raw).length
+          ? bindingRepairFor(cfg, cwd, raw)
+          : 'this workspace has no binding to change. Bind it first with `vault`. Nothing was changed.'));
+    }
+    if (hiddenBindingName(cfg, cwd, current.vault)) throw protectedBindingError();
+    if (args.expectPrimary !== undefined && args.expectPrimary !== current.vault) {
+      throw new Error('confirm_workspace_binding: the primary vault of this workspace is now '
+        + `"${safeForMessage(current.vault, 80)}", not the one this change was made for. Nothing was changed.`);
+    }
+    const { kind, names } = change;
+    // A hidden name is never "already there": it is judged as an unknown one.
+    const isBound = (n) => current.also.includes(n) && !hiddenBindingName(cfg, cwd, n);
+    primary = kind === 'primary' ? names[0] : current.vault;
+    requested = kind === 'add' ? [primary, ...names] : [primary];
+    if (kind === 'primary') {
+      also = [...(change.keepOld ? [current.vault] : []), ...current.also].filter((n) => n !== primary);
+      return primary !== current.vault;
+    }
+    if (kind === 'add') {
+      also = [...new Set([...current.also, ...names])].filter((n) => n !== primary);
+      return names.some((n) => n !== primary && !isBound(n));
+    }
+    const stranger = kind === 'remove' ? names.find((n) => !isBound(n)) : undefined;
+    if (stranger !== undefined) {
+      throw new Error(`confirm_workspace_binding: "${safeForMessage(stranger, 80)}" is not a secondary of this workspace, `
+        + 'so it cannot be removed. Nothing was changed.');
+    }
+    also = current.also.filter((n) => !names.includes(n));
+    return true;
+  };
 
   /**
    * Refuse any name this machine will not resolve — against BOTH the live
@@ -943,7 +1032,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // decision explicitly declined to break that general API (Q4 — no
   // `dropSecondaries` obligation imposed on every writer).
   let writePlan = null;
-  const next = updateConfigBindings(configPath, (cfg) => applyBindingWrite(cfg, cwd, {
+  const next = updateConfigBindings(configPath, (cfg) => (change && !resolveChange(cfg) ? cfg : applyBindingWrite(cfg, cwd, {
     mode: BINDING_WRITE_MODE.REPLACE,
     // Under a "never" search scope, a write that adds a vault needs the vault
     // panel's mark (withBinding holds it otherwise; the maintainer, 2026-11-22).
@@ -997,12 +1086,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     }
     if (args.ifNoOtherSpellings === true && bindingEntryAliases(cfg, cwd).length > 0) {
       adoptRefusalsRead(readRefusals(cfg, cwd));
-      throw new Error(
-        'confirm_workspace_binding: the config file holds this workspace under several spellings (a hand '
-        + 'edit), and this write would collapse them all into one — so NO BINDING WAS WRITTEN '
-        + '(ifNoOtherSpellings). list_vaults reports the count as workspaceBindingOnFile.aliases; repair the '
-        + 'binding first.',
-      );
+      throw severalSpellingsError();
     }
     },
     // A refusal of any vault being bound is dropped by `withBinding` itself;
@@ -1031,6 +1115,8 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // `source` IS THAT SAME READING, computed once by the transform and shared
     // with the lock and the tiers, so the three cannot drift apart again.
     guardPromotion: ({ source }) => {
+    // A hidden name has no role to speak of: it is judged as unknown, below.
+    if (hiddenBindingName(cfg, cwd, primary)) return;
     const refusedBefore = readRefusals(cfg, cwd);
     refusalsDropped = requested.filter((n) => refusedBefore.has(n));
     if (isPromotionOfLockedSecondaryOnDisk(primary, source, cfg)) {
@@ -1125,7 +1211,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // The plan's own facts, kept for the answer: what the write DID, said
     // once, by the code that decided it. See `describeBindingWriteEffects`.
     onPlan: (plan) => { writePlan = plan; },
-  }), io);
+  })), io);
 
   // Apply to the LIVE registry too, so the session that just confirmed does
   // not have to be restarted to see its own answer.
@@ -1265,6 +1351,11 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     }
   }
 
+  // What the answer may name: a hidden vault the change kept is only `hidden: true`.
+  const onFile = bindingOnFileOf(next, cwd);
+  const isShown = (n) => !hiddenBindingName(next, cwd, n);
+  also = also.filter(isShown);
+  const rawNow = rawBindingEntry(next, cwd);
   const several = also.length > 0;
   // A KEPT SECONDARY THIS SESSION HAS NOT LOADED IS NOT "ADDRESSABLE BY NAME"
   // from here: the writer keeps it (round 13), the open loop above skipped it
@@ -1280,7 +1371,10 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // three facts are told apart, by the same function the lock's success
   // uses, from the config just written. (Codex, round 15, both passes.)
   const notLoadedNote = describeUnresolvedSecondaries(
-    unresolvedSecondaryFacts(rawBindingEntry(next, cwd), registryFactsFor(next, registry.vaults)),
+    unresolvedSecondaryFacts(
+      onFile.hidden ? { ...rawNow, also } : rawNow,
+      registryFactsFor(next, registry.vaults),
+    ),
     { locked: binding.locked },
   );
   // THE TWO CONSEQUENCES THAT READ BACKWARDS IF THEY ARE NOT SAID (decision
@@ -1303,7 +1397,8 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // The entry as THIS write left it, with its digest (v0.102.2): a caller
     // chaining edits (the vault panel) passes it as the next ifBindingDigest
     // without a list_vaults round trip — the same shape list_vaults returns.
-    workspaceBindingOnFile: bindingOnFileOf(next, cwd),
+    workspaceBindingOnFile: onFile,
+    ...(onFile.hidden ? { hidden: true } : {}),
     // The secondaries above that this session cannot resolve: declared, kept,
     // not answering from here. Empty in the ordinary case.
     notLoadedHere,

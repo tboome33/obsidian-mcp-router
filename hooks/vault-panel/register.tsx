@@ -435,7 +435,10 @@ function isLoopbackUrl(url: string | undefined) {
   }
 }
 
-type OnFile = { digest: string; vault: string | null; also: string[]; aliases?: number }
+// `hidden`: the entry holds a link to the family vault, not activated here. The
+// router then gives neither its content nor a digest: a click names the ONE
+// change it makes (`change`), and the router keeps that link as it is.
+type OnFile = { digest: string | null; vault: string | null; also: string[]; aliases?: number; hidden?: boolean }
 
 type ListVaults = {
   workspaceBinding: Binding | null
@@ -444,6 +447,8 @@ type ListVaults = {
   configPath?: string
   /** A session lock set by lock_vault: runtime only, not in the binding. */
   lockedTo?: string | null
+  /** It is locked to a vault this workspace may not be told the name of. */
+  lockedHidden?: boolean
   /** The wiki's auto-enrichment mode in force for this session. */
   autoEnrichMode?: string
   /** The router's own version, as it reports it. */
@@ -1085,6 +1090,9 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     ...(b && SEARCH_SCOPES.includes(b.searchScope as SearchScope) ? { searchScope: b.searchScope as SearchScope } : {}),
     isLocked: b?.locked ?? false,
     lockedTo: data.lockedTo ?? null,
+    isLockedHidden: data.lockedHidden === true,
+    // The router shows no primary when it is the hidden one.
+    hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
     autoEnrichMode: data.autoEnrichMode ?? null,
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
@@ -1291,7 +1299,15 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
 const STALE = /binding entry now differs/
 // And its refusal when a hand edit stored this workspace twice (ifNoOtherSpellings).
 const SPELLINGS = /several spellings/
-const plainly = (text: string) => (STALE.test(text) ? t('error.stale') : SPELLINGS.test(text) ? t('error.spellings') : text)
+// And its refusal of a `change` made for another primary (expectPrimary).
+const OTHER_PRIMARY = /is now "([^"]*)", not the one this change was made for/
+const plainly = (text: string) => {
+  const primary = OTHER_PRIMARY.exec(text)?.[1]
+
+  return primary !== undefined
+    ? t('error.primaryChanged', { primary })
+    : STALE.test(text) ? t('error.stale') : SPELLINGS.test(text) ? t('error.spellings') : text
+}
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -1384,7 +1400,7 @@ async function openClosedVaults($: EngineInterface, primary: string, closed: str
     $,
     { doing: t('action.openClosed.doing'), done: null },
     primary,
-    current => current,
+    { keep: true },
     {
       isOpening: true,
       answer: text => {
@@ -1789,7 +1805,7 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
     if (mine === generation) {
       lastOnFile = onFile
     }
-    if (!onFile || typeof onFile.digest !== 'string') {
+    if (!onFile || (!onFile.hidden && typeof onFile.digest !== 'string')) {
       throw new Error(t('error.configUnread'))
     }
 
@@ -1798,16 +1814,17 @@ async function bindingNow($: EngineInterface, fresh: boolean) {
   const live = data.workspaceBinding
   const precondition: Precondition = {}
 
-  return { vault: live?.vault ?? null, also: live?.also ?? [], precondition }
+  return { vault: live?.vault ?? null, also: live?.also ?? [], precondition, isHidden: false }
 }
 
 function fromOnFile(onFile: OnFile) {
   if ((onFile.aliases ?? 0) > 0) {
     throw new Error(t('error.spellings'))
   }
-  const precondition: Precondition = { ifBindingDigest: onFile.digest, ifNoOtherSpellings: true }
+  const isHidden = onFile.hidden === true
+  const precondition: Precondition = isHidden ? {} : { ifBindingDigest: onFile.digest!, ifNoOtherSpellings: true }
 
-  return { vault: onFile.vault, also: onFile.also ?? [], precondition }
+  return { vault: onFile.vault, also: onFile.also ?? [], precondition, isHidden }
 }
 
 // Re-confirms the binding with a new list of secondaries, computed from the
@@ -1821,11 +1838,22 @@ function fromOnFile(onFile: OnFile) {
 // launch Obsidian on all the closed ones (a closed vault Obsidian does not
 // know by that name pops an error up). Only the open-all asks for that
 // (`isOpening`).
+//
+// Where the entry holds a hidden link (`OnFile.hidden`), the click cannot send
+// the list back: it sends its one change, and the router checks the primary.
+type BindingChange = { add: string[] } | { remove: string[] } | { keep: true }
+
+function changed(also: string[], change: BindingChange) {
+  return 'add' in change
+    ? [...also, ...change.add.filter(n => !also.includes(n))]
+    : 'remove' in change ? also.filter(n => !change.remove.includes(n)) : also
+}
+
 async function rebind(
   $: EngineInterface,
   words: { doing: string; done: string | null },
   shown: string,
-  change: (also: string[]) => string[],
+  change: BindingChange,
   options: { isOpening?: boolean; shows?: (snap: Snapshot) => Snapshot; answer?: (text: string) => void } = {},
 ) {
   return act($, {
@@ -1835,13 +1863,17 @@ async function rebind(
     answer: options.answer,
     args: async fresh => {
       const now = await bindingNow($, fresh)
+      const opens = { ...(options.isOpening ? {} : { open: false }), [FROM_VAULT_PANEL]: true }
+      if (now.isHidden) {
+        return { change, expectPrimary: shown, ...opens }
+      }
       if (now.vault !== shown) {
         throw new Error(
           t('error.primaryChanged', { primary: now.vault ?? t('band.none') }),
         )
       }
 
-      return { vault: now.vault, also: change(now.also), ...now.precondition, ...(options.isOpening ? {} : { open: false }), [FROM_VAULT_PANEL]: true }
+      return { vault: now.vault, also: changed(now.also, change), ...now.precondition, ...opens }
     },
   })
 }
@@ -1886,6 +1918,16 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
     tool: 'confirm_workspace_binding',
     args: async fresh => {
       const now = await bindingNow($, fresh)
+      const opens = { ...(also.length > 0 || isQuiet ? { open: false } : {}), [FROM_VAULT_PANEL]: true }
+      if (now.isHidden) {
+        // The primary is the old protected link: the person's choice takes its
+        // place first (never an MCP call), then the router is told the rest —
+        // which also has it load the binding at once.
+        await forgetHiddenLink($, name)
+        lastOnFile = null
+
+        return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, ...opens }
+      }
       if (now.vault) {
         throw new Error(
           t('error.primaryChosen', { primary: now.vault }),
@@ -1895,9 +1937,8 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
       return {
         vault: name,
         ...(also.length > 0 ? { also } : {}),
-        ...(also.length > 0 || isQuiet ? { open: false } : {}),
         ...now.precondition,
-        [FROM_VAULT_PANEL]: true,
+        ...opens,
       }
     },
   })
@@ -2399,6 +2440,58 @@ function setFamily($: EngineInterface, shown: FamilyAccess, args: string[], done
       await readFamilyNow($)
     }
   }).then(() => outcome)
+}
+
+// Removes the old protected link of this workspace: the family vault, bound
+// here while it is not activated. Only the person's click does it, through the
+// script; `primary` is the vault that takes its place where it is the primary.
+// The rest of the binding stays as it is. Throws the reason of a refusal.
+async function forgetHiddenLink($: EngineInterface, primary: string | null) {
+  const session = generation
+  let error: unknown = new Error(t('access.stale'))
+  await familyStep($, async () => {
+    try {
+      const { cwd, ...now } = await familyCli($, ['status'], session)
+      const { cwd: _, ...found } = await familyCli(
+        $,
+        ['forget-link', ...(primary === null ? [] : ['--primary', primary]), ...expecting(now)],
+        session,
+        cwd,
+      )
+      error = null
+      if (generation === session) {
+        await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
+      }
+    } catch (err) {
+      error = err
+    }
+  })
+  if (error) {
+    throw error
+  }
+}
+
+// The press on "Retirer ce lien", where the link is a secondary.
+async function removeHiddenLink($: EngineInterface) {
+  if (await read($, busy)) {
+    return
+  }
+  const session = generation
+  const held = await holdPane($, t('hidden.remove.doing'))
+  await update($, failure, () => null)
+  try {
+    await forgetHiddenLink($, null)
+    if (generation === session) {
+      lastOnFile = null
+      $.ui.toast(t('hidden.remove.done'))
+    }
+  } catch (err) {
+    if (generation === session) {
+      await update($, failure, () => t('hidden.remove.failed', { error: message(err) }))
+    }
+  }
+  await releasePane($, held)
+  background($)
 }
 
 // The family vault the click was drawn for, for `--expect-vault`.
@@ -6411,7 +6504,7 @@ export const register: Register = on => {
               $,
               { doing: t('action.remove.doing', { name: s.name }), done: t('action.remove.done', { name: s.name }) },
               shown,
-              current => current.filter(n => n !== s.name),
+              { remove: [s.name] },
               {
                 shows: snap => ({
                   ...snap,
@@ -6478,7 +6571,7 @@ export const register: Register = on => {
               label={t('primary.confirm')}
               plain
               onPress={() =>
-                void rebind($, { doing: t('action.confirm.doing'), done: t('action.confirm.done') }, shown, current => current)
+                void rebind($, { doing: t('action.confirm.doing'), done: t('action.confirm.done') }, shown, { keep: true })
               }
             />
           </Box>
@@ -6493,8 +6586,28 @@ export const register: Register = on => {
             {t('primary.routerLocked', { vault: snap.lockedTo })}
           </Text>
         )}
+        {snap.isLockedHidden && (
+          <Text key="locked-hidden" size="caption" color="warning">
+            {t('hidden.locked')}
+          </Text>
+        )}
       </Box>
     )
+
+    // The old protected link: said without its name, with what to do about it.
+    // As a secondary it has its button; as the primary, the vault chosen in the
+    // form below takes its place.
+    const hiddenLink = snap.hiddenLink ? (
+      <Box key="hidden-link" flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
+        <Text weight="semibold">{t('hidden.title')}</Text>
+        <Text size="caption" dimColor>
+          {t(snap.hiddenLink === 'primary' ? 'hidden.primary' : 'hidden.secondary')}
+        </Text>
+        {snap.hiddenLink === 'secondary' && (
+          <Button key="hidden-remove" label={t('hidden.remove')} plain onPress={() => void removeHiddenLink($)} />
+        )}
+      </Box>
+    ) : null
 
     // What an unbound workspace is told beside its setup form, under it (the
     // form comes first: it is what the pane is for there). The vaults
@@ -6504,7 +6617,7 @@ export const register: Register = on => {
     const reachNames = snap.lockedTo ? [] : (snap.openReach ?? [])
     const hasOpenReach = reachNames.length > 0 || (snap.unboundDefault !== undefined && !snap.lockedTo)
     const unboundNotes =
-      !snap.primary && (hasOpenReach || snap.isLocked || snap.lockedTo) ? (
+      !snap.primary && (hasOpenReach || snap.isLocked || snap.lockedTo || snap.isLockedHidden) ? (
         <Box key="primary-none" flexDirection="column">
           {hasOpenReach && (
             <Box key="open-reach" flexDirection="column">
@@ -6530,6 +6643,11 @@ export const register: Register = on => {
           {snap.lockedTo && (
             <Text size="caption" color="warning">
               {t('primary.routerLocked', { vault: snap.lockedTo })}
+            </Text>
+          )}
+          {snap.isLockedHidden && (
+            <Text key="locked-hidden" size="caption" color="warning">
+              {t('hidden.locked')}
             </Text>
           )}
         </Box>
@@ -6618,7 +6736,7 @@ export const register: Register = on => {
           done: tn('action.addMany.done', names.length, { names: names.join(', ') }),
         },
         shown,
-        current => [...current, ...names.filter(n => !current.includes(n))],
+        { add: names },
         {
           shows: now => ({
             ...now,
@@ -6647,7 +6765,7 @@ export const register: Register = on => {
           done: tn('action.removeMany.done', names.length, { names: names.join(', ') }),
         },
         shown,
-        current => current.filter(n => !names.includes(n)),
+        { remove: names },
         {
           shows: now => ({
             ...now,
@@ -7370,6 +7488,7 @@ export const register: Register = on => {
         )}
         {snap.primary && primary}
         {snap.primary && secondaries}
+        {hiddenLink}
         {setup}
         {unboundNotes}
         {footer}

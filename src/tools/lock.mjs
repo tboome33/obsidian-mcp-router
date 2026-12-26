@@ -31,7 +31,7 @@ import fsSync from 'node:fs';
 import { upsertDotenvVar, removeDotenvVar } from '../helpers/dotenv-writer.mjs';
 import { assertDotenvScalar } from '../helpers/dotenv-scalar.mjs';
 import { safeForMessage } from '../helpers/sanitize.mjs';
-import { isFamilyVault } from '../helpers/family-access.mjs';
+import { hiddenRegistryName } from '../helpers/family-access.mjs';
 import { _internals as registryInternals } from '../registry.mjs';
 import {
   updateConfigBindings,
@@ -42,7 +42,8 @@ import {
   refreshRegistryBindingHint,
   rawBindingEntry,
   bindingIncoherences,
-  describeBindingRepair,
+  bindingRepairFor,
+  hiddenBindingName,
   BINDING_REPAIR_REQUIRED_CODE,
   NEVER_MEMBERSHIP_CODE,
   registryIncoherences,
@@ -98,10 +99,11 @@ export async function lockVault(registry, args = {}) {
 
   // Verify the target is a real, active vault. Locking to a disabled or
   // unknown vault would brick every tool call until unlock.
+  const isHidden = hiddenRegistryName(vault, registry);
   const target = registry.vaults.find((v) => v.name === vault);
-  if (!target) {
+  if (!target || isHidden) {
     // Without an inactive family vault: an error is read like any answer.
-    const known = registry.vaults.filter((v) => !(isFamilyVault(v.name, registry) && !isVaultReachable(v.name, registry)))
+    const known = registry.vaults.filter((v) => !hiddenRegistryName(v.name, registry))
       .map((v) => v.name).join(', ') || '(none)';
     // A VAULT THE LOADER SKIPPED AS DISABLED is not "not in the active set"
     // for the reader: the loader said why (Codex, round 16, R103). AND THE
@@ -110,7 +112,7 @@ export async function lockVault(registry, args = {}) {
     // start-up verdict alone, so a vault re-enabled under `--no-watch` was
     // allowed by two doors and "remove it from `disabledVaults` first" by
     // this one (Codex, round 17).
-    const verdict = disabledSinceStart(registry, vault, fsSync.readFileSync);
+    const verdict = isHidden ? null : disabledSinceStart(registry, vault, fsSync.readFileSync);
     throw new Error(
       verdict === DISABLED_SINCE_START.STILL
         ? `lock_vault: cannot lock to "${vault}" — it is DISABLED by \`disabledVaults\` in the config file, so this `
@@ -403,6 +405,8 @@ export async function unlockVaults(registry, args = {}) {
         throw err;
       }
       if (err?.code !== BINDING_REPAIR_REQUIRED_CODE) throw err;
+      const recorded = err.recordedLock ?? wasLocked;
+      const relock = hiddenRegistryName(recorded, registry) ? '' : ` — to "${safeForMessage(recorded, 80)}"`;
       // The in-memory lock IS already cleared above; the recorded one is
       // not, on purpose, and the router WILL re-lock from it on restart until
       // the entry is repaired. Said in full, the dotenv line left alone.
@@ -416,7 +420,7 @@ export async function unlockVaults(registry, args = {}) {
         // recorded today: a repair whose diagnostic hands out the placeholder
         // ends with whichever primary the user chooses, and the lock follows
         // it. (Codex, round 14 — the round-13 sentence promised the old name.)
-        + `The router WILL re-lock — to "${safeForMessage(err.recordedLock ?? wasLocked, 80)}" at the next restart `
+        + `The router WILL re-lock${relock} at the next restart `
         + 'if the entry is left as it is, and in this session as soon as the repair spelled above succeeds, to '
         + 'the PRIMARY THAT REPAIR NAMES (the same vault, or the one you choose in place of the placeholder), '
         + 'because that repair KEEPS the lock (locked: true). After repairing, run unlock_vaults({ persist: true }) '
@@ -610,7 +614,7 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
             const err = new Error(
               'lock_vault --persist: the lock was NOT recorded and NO BINDING WAS WRITTEN; the lock in force '
               + 'before this call, if any, stays as it was. '
-              + describeBindingRepair(raw, incoherences),
+              + bindingRepairFor(cfg, cwd, raw, incoherences),
             );
             // Coded, so the catch below lets it through as a refusal on
             // purpose instead of folding it into "the config could not be
@@ -672,7 +676,7 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
         // call even when the file dropped or disabled it (kept, by the
         // round-13 rule; never named, until round 15). Read here, inside the
         // lock, for the sentence `lockVault` adds to its success.
-        carriedFacts = unresolvedSecondaryFacts({ vault, also: carried }, registryFactsFor(cfg, registry.vaults));
+        carriedFacts = unresolvedSecondaryFacts({ vault, also: carried.filter((n) => !hiddenBindingName(cfg, cwd, n)) }, registryFactsFor(cfg, registry.vaults));
         // The tier of each secondary that STAYS a secondary survives; the
         // previous primary joins `also` with no tier (soft), like any newly
         // declared secondary. Same rule as confirm_workspace_binding.
@@ -712,8 +716,9 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
         if (incoherences.length) {
           incoherences.push(...registryIncoherences(raw, registryFactsFor(cfg, registry.vaults)));
           const err = new Error(
-            `unlock_vaults --persist: the lock recorded on the binding (to "${safeForMessage(existing.vault, 80)}") `
-            + `was NOT lifted and NO BINDING WAS WRITTEN. ${describeBindingRepair(raw, incoherences)}`,
+            `unlock_vaults --persist: the lock recorded on the binding`
+            + `${hiddenBindingName(cfg, cwd, existing.vault) ? '' : ` (to "${safeForMessage(existing.vault, 80)}")`} `
+            + `was NOT lifted and NO BINDING WAS WRITTEN. ${bindingRepairFor(cfg, cwd, raw, incoherences)}`,
           );
           err.code = BINDING_REPAIR_REQUIRED_CODE;
           // WHAT THE FILE WILL RE-LOCK TO — the binding's primary, not
@@ -808,7 +813,7 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
     // The hint is a statement ABOUT the binding, so it is re-read whenever the
     // binding changes.
     refreshRegistryBindingHint(registry);
-    if (b) return { vault: b.vault, locked: b.locked, also: b.also, carriedFacts };
+    if (b) return { vault: b.vault, locked: b.locked, also: b.also.filter((n) => !hiddenBindingName(next, cwd, n)), carriedFacts };
     // NO BINDING, AND WHICH OPERATION THIS WAS DECIDES THE ANSWER. Lifting a
     // lock on a workspace that has none is a SUCCESS — there is nothing to
     // lift and nothing will come back — and `unlock_vaults` turns it into

@@ -21,6 +21,20 @@ public; their entries are not reproduced here.
   gaps. A purely visual control needs no line.
 - Six reference scenarios of the panel (`contracts/panel-scenarios.mjs`), played in French and
   English by the panel tests, for a future panel on another host to be compared with.
+- `confirm_workspace_binding` takes one targeted change: `change: { add }`, `{ remove }` (one name or a
+  list), `{ primary, keepOld }` or `{ keep: true }`, with `expectPrimary` to refuse it if the primary changed
+  meanwhile. The rest of the binding stays as it is.
+- `scripts/family-access.mjs forget-link` removes a leftover link to the family vault from a workspace where it
+  is not activated. The vault panel shows such a link as "old protected link", with a button.
+
+### Fixed — a family vault that is not activated here
+
+- Where a workspace was still bound to the family vault without having activated it, a change made there could
+  drop that link, or contact the vault. The link now stays as it is until the user removes it in the panel, and
+  the vault is not contacted.
+- No tool answer, refusal or start-up line names that vault there any more: its name is answered like an unknown
+  one. `list_vaults` reports `workspaceBindingOnFile.hidden: true` instead.
+- The vault panel still adds, removes and changes every other vault of such a workspace.
 
 ## [0.141.1] — 2026-12-25 — the panel follows the vaults it opens
 

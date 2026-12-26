@@ -59,7 +59,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
-import { familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
+import { FAMILY_REFUSAL_CODE, familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
@@ -564,6 +564,14 @@ function selectBindingKey(all, key) {
  * @param {string} cwd
  */
 export function bindingOnFileOf(config, cwd, seams = {}) {
+  // An entry that holds the family vault where it is not active is said to be
+  // `hidden`, with nothing a whole write could start from.
+  try {
+    guardFamilyBinding(config, cwd, null);
+  } catch (error) {
+    if (error.code !== FAMILY_BINDING_CODE) throw error;
+    return { hidden: true, digest: null, vault: null, also: [], aliases: 0, inheritedFrom: null };
+  }
   // ONE snapshot: the vaults and the digest come from the same reading.
   const { binding, digest } = bindingSnapshot(config, cwd, seams);
   return {
@@ -1521,12 +1529,8 @@ export function hiddenBindingName(cfg, cwd, name) {
  */
 export function guardFamilyBinding(cfg, cwd, result = null, replace = true) {
   if (!readFamilyAccess(cfg).vault || familyActiveInConfig(cfg, cwd)) return;
-  const key = canonicalWorkspaceKey(cwd);
-  const own = Object.entries(cfg[WORKSPACE_BINDINGS_KEY] || {})
-    .filter(([k]) => canonicalWorkspaceKey(k) === key)
-    .map(([, raw]) => raw);
-  const entries = own.length ? own : [inheritedBindingSource(cfg, cwd)?.raw];
-  const fields = ['vault', 'also', 'alsoLocked', 'alsoWritable', 'alsoPaused'];
+  const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
+  const fields = ['vault', ...LINK_FIELDS];
   const hiddenIn = (raw) => fields.map((f) => [raw?.[f]].flat().filter((n) => hiddenBindingName(cfg, cwd, n)).sort());
   const after = hiddenIn(result);
   let isKept = false;
@@ -1534,11 +1538,84 @@ export function guardFamilyBinding(cfg, cwd, result = null, replace = true) {
     const before = hiddenIn(raw);
     if (!before.some((names) => names.length)) continue;
     const isPrimary = before[0].length > 0;
-    if (replace || own.length !== 1 || isPrimary || bindingIncoherences(raw).length
+    if (replace || entries.length > 1 || isPrimary || bindingIncoherences(raw).length
       || JSON.stringify(before) !== JSON.stringify(after)) throw protectedBindingError();
     isKept = true;
   }
   if (!isKept && after.some((names) => names.length)) throw protectedBindingError();
+}
+
+const LINK_FIELDS = ['also', 'alsoLocked', 'alsoWritable', 'alsoPaused'];
+
+/** The entries that apply to `cwd`, as `[key, raw]`: its own, every spelling, or the inherited one. */
+function entriesFor(cfg, cwd) {
+  const key = canonicalWorkspaceKey(cwd);
+  const own = Object.entries(cfg?.[WORKSPACE_BINDINGS_KEY] || {}).filter(([k]) => canonicalWorkspaceKey(k) === key);
+  const inherited = own.length ? null : inheritedBindingSource(cfg, cwd);
+  return inherited ? [[key, inherited.raw]] : own;
+}
+
+/**
+ * The role the family vault still holds in the binding of a workspace where it is
+ * not active: 'primary', 'secondary' or null.
+ */
+export function hiddenLinkRole(cfg, cwd) {
+  const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
+  const isHidden = (n) => hiddenBindingName(cfg, cwd, n);
+  if (entries.some((raw) => isHidden(raw?.vault))) return 'primary';
+  return entries.some((raw) => LINK_FIELDS.some((f) => [raw?.[f]].flat().some(isHidden))) ? 'secondary' : null;
+}
+
+/**
+ * `describeBindingRepair`, for whoever may read it: where the entry holds the
+ * hidden vault, the repair would spell its name, so only the way out is said.
+ */
+export function bindingRepairFor(cfg, cwd, raw, incoherences) {
+  return hiddenLinkRole(cfg, cwd) === null
+    ? describeBindingRepair(raw, incoherences)
+    : "This workspace's binding needs a repair that only the user can make: in the vault panel, remove the protected link, then try again.";
+}
+
+/**
+ * The config without that link, everything else as it was. The person's own act,
+ * from the panel (scripts/family-access.mjs): no tool calls it, since the marks a
+ * tool call carries are ones a model could write itself.
+ *
+ * @param {object} cfg
+ * @param {string} cwd
+ * @param {string|null} primary - the vault that takes the primary role; required
+ *   when the hidden vault holds it, refused otherwise
+ */
+export function withoutHiddenLink(cfg, cwd, primary = null) {
+  const refuse = (why) => Object.assign(new Error(`${why} Nothing was changed.`), { code: FAMILY_REFUSAL_CODE });
+  const role = hiddenLinkRole(cfg, cwd);
+  if (role === 'primary' && primary === null) throw refuse('Choose the vault that becomes the primary of this project.');
+  if (role !== 'primary' && primary !== null) throw refuse('The primary vault of this project changed since this was shown.');
+  if (role === null) return cfg;
+  const isHidden = (n) => hiddenBindingName(cfg, cwd, n);
+  if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary))) {
+    throw refuse('This vault cannot be the primary: it is not registered.');
+  }
+  const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
+  for (const [key, raw] of entriesFor(cfg, cwd)) {
+    const entry = { ...raw };
+    const isReplaced = isHidden(raw.vault);
+    if (isReplaced && ['alsoLocked', 'alsoPaused'].some((f) => [raw[f]].flat().includes(primary))) {
+      throw refuse('This vault is read-only or paused in this project: change that first, or choose another primary.');
+    }
+    if (isReplaced) {
+      // The lock and the tier qualified the vault that leaves.
+      Object.assign(entry, { vault: primary, locked: false, confirmedAt: new Date().toISOString().slice(0, 10), confirmedVia: 'panel' });
+      delete entry.primaryTier;
+    }
+    for (const f of LINK_FIELDS) {
+      if (Array.isArray(raw[f])) entry[f] = raw[f].filter((n) => !isHidden(n) && !(isReplaced && n === primary));
+      else if (isHidden(raw[f])) delete entry[f];
+    }
+    if (isHidden(entry.primaryTier?.vault)) delete entry.primaryTier;
+    all[key] = entry;
+  }
+  return { ...cfg, [WORKSPACE_BINDINGS_KEY]: all };
 }
 
 export function withBinding(config, cwd, binding, { allowGrowUnderNever = false } = {}) {

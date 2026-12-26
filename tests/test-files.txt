@@ -266,6 +266,8 @@ tests/auto-open-local.test.mjs
 tests/family-access.test.mjs
 tests/family-binding-protection.test.mjs
 tests/family-vault-protected-cli.test.mjs
+tests/family-vault-not-named-e2e.test.mjs
+tests/family-vault-single-change-e2e.test.mjs
 tests/family-vault-protected-e2e.test.mjs
 tests/family-register.test.mjs
 tests/write-returns-hash.test.mjs

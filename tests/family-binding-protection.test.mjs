@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  guardFamilyBinding, canonicalWorkspaceKey, withBinding, withoutBinding, withRefusal, readRefusals,
+  bindingOnFileOf, guardFamilyBinding, canonicalWorkspaceKey, withBinding, withoutBinding, withRefusal, readRefusals, withoutHiddenLink,
 } from '../src/helpers/workspace-bindings.mjs';
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
 import { provisionVaultTool } from '../src/tools/provision-vault.mjs';
@@ -141,4 +141,62 @@ describe('after a confirmation, the authorisation is read again before each cont
     const seen = await confirm(() => '{');
     assert.deepEqual([seen.looked.includes('/v/household'), seen.launched.length], [false, 1]);
   });
+});
+
+test('an entry that holds it, not active, is hidden and gives no digest; active, it is an entry like any other', () => {
+  assert.deepEqual(bindingOnFileOf(config(HOLDS), CWD), { hidden: true, digest: null, vault: null, also: [], aliases: 0, inheritedFrom: null });
+  const active = bindingOnFileOf(config(HOLDS, { active: true }), CWD);
+  assert.equal(active.vault, 'work');
+  assert.ok(active.also.includes(FAMILY));
+  assert.equal(typeof active.digest, 'string');
+});
+
+describe('a git worktree that inherits a binding holding it', () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'family-worktree-')));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = path.join(dir, 'main');
+  const tree = path.join(dir, 'tree');
+  const admin = path.join(main, '.git', 'worktrees', 'tree');
+  fs.mkdirSync(admin, { recursive: true });
+  fs.mkdirSync(tree);
+  const slashed = (p) => p.split(path.sep).join('/');
+  fs.writeFileSync(path.join(main, '.git', 'config'), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n');
+  fs.writeFileSync(path.join(admin, 'commondir'), '../..\n');
+  fs.writeFileSync(path.join(admin, 'gitdir'), `${slashed(path.join(tree, '.git'))}\n`);
+  fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${slashed(admin)}\n`);
+  const MAIN = { ...HOLDS, alsoLocked: [FAMILY], somethingNewer: 1 };
+  const inherited = () => ({
+    ...config(null), workspaceBindings: { [canonicalWorkspaceKey(main)]: MAIN },
+    remoteVaults: ['work', 'garden', 'extra', FAMILY].map((name) => ({ name, baseUrl: `https://${name}.test:1`, apiKey: 'fictional' })),
+  });
+
+  test('one change gives it its own entry, the hidden part as it was; the main one does not move', async () => {
+    let text = JSON.stringify(inherited());
+    const vaults = JSON.parse(text).remoteVaults.map((v) => ({ ...v, type: 'remote' }));
+    const answer = await confirmWorkspaceBinding({ configPath: '/cfg/config.json', vaults, vaultReach: 'declared' }, { change: { add: 'extra' }, open: false }, {
+      cwd: tree, readFile: () => text, writeFile: (_p, c) => { text = c; },
+    });
+    assert.ok(!JSON.stringify(answer).includes(FAMILY));
+    const all = JSON.parse(text).workspaceBindings;
+    assert.deepEqual(all[canonicalWorkspaceKey(main)], MAIN);
+    const { vault, also, alsoLocked, alsoPaused, somethingNewer } = all[canonicalWorkspaceKey(tree)];
+    assert.deepEqual({ vault, also, alsoLocked, alsoPaused, somethingNewer }, {
+      vault: 'work', also: [FAMILY, 'garden', 'extra'], alsoLocked: [FAMILY], alsoPaused: [FAMILY], somethingNewer: 1,
+    });
+  });
+
+  test('forgetting the link there leaves the main one alone too', () => {
+    const next = withoutHiddenLink(inherited(), tree);
+    assert.deepEqual(next.workspaceBindings[canonicalWorkspaceKey(main)], MAIN);
+    assert.deepEqual(next.workspaceBindings[canonicalWorkspaceKey(tree)], { ...MAIN, also: ['garden'], alsoLocked: [], alsoPaused: [] });
+  });
+});
+
+test('forgetting the link: every spelling of the workspace, and a damaged entry too', () => {
+  const cfg = config({ ...HOLDS, also: [FAMILY, 'garden', null], alsoWritable: FAMILY });
+  cfg.workspaceBindings[`${KEY}/.`] = HOLDS;
+  const next = withoutHiddenLink(cfg, CWD);
+  assert.ok(!JSON.stringify(next.workspaceBindings).includes(FAMILY));
+  assert.deepEqual(next.workspaceBindings[KEY], { vault: 'work', also: ['garden', null], alsoPaused: [] });
+  assert.equal(withoutHiddenLink(next, CWD), next, 'nothing left to forget');
 });

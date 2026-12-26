@@ -47,9 +47,10 @@ import {
   updateConfigBindings,
   rawBindingEntry,
   bindingIncoherences,
+  hiddenBindingName,
   registryIncoherences,
   registryFactsFor,
-  describeBindingRepair,
+  bindingRepairFor,
   BINDING_REPAIR_REQUIRED_CODE,
   PRIMARY_MODES,
 } from '../helpers/workspace-bindings.mjs';
@@ -149,12 +150,14 @@ export async function setPrimaryVaultMode(registry, args = {}, seams = {}) {
         + 'Bind the workspace first: confirm_workspace_binding({ vault: <primary>, also: [...] }).',
       );
     }
-    if (existing.vault !== vault) {
-      const reason = existing.also.includes(vault)
+    const hidden = (n) => hiddenBindingName(cfg, cwd, n);
+    if (existing.vault !== vault || hidden(vault)) {
+      const reason = existing.also.includes(vault) && !hidden(vault)
         ? `"${shown}" is a SECONDARY of this workspace — its tier is set with set_secondary_vault_mode`
         : `"${shown}" is not bound to this workspace`;
       throw new Error(
-        `set_primary_vault_mode: ${reason}. This workspace's primary is "${safeForMessage(existing.vault, 80)}".`,
+        `set_primary_vault_mode: ${reason}. This workspace's primary is `
+        + `${hidden(existing.vault) ? 'not available here' : `"${safeForMessage(existing.vault, 80)}"`}.`,
       );
     }
     // A RESTRICTION THIS SESSION WOULD NOT ENFORCE IS NOT RECORDED. The gate
@@ -181,7 +184,7 @@ export async function setPrimaryVaultMode(registry, args = {}, seams = {}) {
       incoherences.push(...registryIncoherences(raw, registryFactsFor(cfg, registry.vaults)));
       const err = new Error(
         `set_primary_vault_mode: the mode of "${shown}" was NOT recorded and NO BINDING WAS WRITTEN. `
-        + describeBindingRepair(raw, incoherences),
+        + bindingRepairFor(cfg, cwd, raw, incoherences),
       );
       err.code = BINDING_REPAIR_REQUIRED_CODE;
       throw err;

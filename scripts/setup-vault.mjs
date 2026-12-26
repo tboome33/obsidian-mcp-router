@@ -40,6 +40,7 @@ import {
   rawBindingEntry,
   bindingIncoherences,
   describeBindingRepair,
+  bindingRepairFor,
   writerBindableNames,
   rawEntryDigest,
   canonicalWorkspaceKey,
@@ -2411,7 +2412,7 @@ function refuseIncoherentEntry(cfg, workspacePath, command) {
     // opens, so a reader who takes the refusal for "nothing happened" is
     // wrong about the workspace they are standing in. (Codex, round 17.)
     `recorded there — the portable hint in the workspace's .env was already written and now names the vault you ` +
-    `asked for, which decides nothing on its own. ${describeBindingRepair(raw, incoherences)}`,
+    `asked for, which decides nothing on its own. ${bindingRepairFor(cfg, workspacePath, raw, incoherences)}`,
   );
   err.code = BINDING_REPAIR_REQUIRED_CODE;
   throw err;
@@ -6885,6 +6886,7 @@ if (args[0] === '--repair-binding') {
   // workspace that cannot read it back.
   if (!fs.existsSync(wsPath)) fail(`Workspace path does not exist: ${wsPath}`);
   if (!fs.statSync(wsPath).isDirectory()) fail(`Workspace path is not a directory: ${wsPath}`);
+  refuseProtectedBinding(wsPath);
 
   const primaryIdx = args.indexOf('--primary');
   let wantedPrimary = null;

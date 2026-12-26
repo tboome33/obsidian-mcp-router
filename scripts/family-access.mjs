@@ -14,6 +14,7 @@
  *   node scripts/family-access.mjs allow    --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
  *   node scripts/family-access.mjs journal  --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
  *   node scripts/family-access.mjs activate --workspace <dir> --on|--off [--expect-vault <name>]
+ *   node scripts/family-access.mjs forget-link --workspace <dir> [--primary <name>] [--expect-vault <name>]
  *   node scripts/family-access.mjs family   --vault <name> | --none [--workspace <dir>]
  *   node scripts/family-access.mjs open     --vault <name> --on|--off [--workspace <dir>]
  *   node scripts/family-access.mjs register-family --name <name> --base-url <url> [--tls-insecure]
@@ -38,6 +39,11 @@
  * or off in the family vault. Off unless turned on here; the hook reads it at
  * each event, so a running session follows without a reload.
  *
+ * `forget-link` removes the family vault from the binding of a workspace where it
+ * is not active, and nothing else of that binding. Where it is the primary,
+ * `--primary` names the vault that takes its place. `status` says which of the
+ * two applies (`hiddenLink`: `primary`, `secondary` or null).
+ *
  * `register-family` registers a vault by its REST address AND designates it
  * as the family vault, in ONE write under the config's lock: either both are
  * in the file or neither is. The API key is read from stdin, never from the
@@ -61,7 +67,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
-import { updateConfigBindings, canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { updateConfigBindings, canonicalWorkspaceKey, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
 import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
 import {
@@ -88,7 +94,7 @@ import {
 // the NEXT token whatever it looks like, so a vault named like an option
 // ("--workspace") is a value, never an option (Codex, 2026-12-20). An unknown
 // token, a repeated option or a missing value is refused.
-const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--name', '--base-url', '--description']);
+const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--primary', '--name', '--base-url', '--description']);
 const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure']);
 const parsedArgs = new WeakMap();
 function parse(args) {
@@ -207,6 +213,8 @@ export function status(cfg, workspace, readFile) {
     savedHere: key !== null && access.activeWorkspaces.includes(key),
     activeHere: familyActiveFor(access, key),
     activeWorkspaceCount: access.activeWorkspaces.length,
+    // The role it still holds in this folder's binding while it is not active.
+    hiddenLink: workspace ? hiddenLinkRole(cfg, workspace) : null,
     openVaults: openVaultEntries(cfg),
     vaults: [...bindableVaultNames(cfg)].sort(),
     // The family vault and every other name of it (same folder or REST
@@ -350,6 +358,9 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     if (!workspace) throw new Refusal('--workspace <dir> is required');
     const isOn = onOff(args);
     change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withWorkspaceActivation(cfg, workspace, isOn); };
+  } else if (command === 'forget-link') {
+    if (!workspace) throw new Refusal('--workspace <dir> is required');
+    change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withoutHiddenLink(cfg, workspace, option(args, '--primary')); };
   } else if (command === 'family') {
     const none = flag(args, '--none');
     const name = option(args, '--vault');

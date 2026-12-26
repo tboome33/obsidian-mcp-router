@@ -160,6 +160,10 @@ export type Snapshot = {
   autoEnrichMode?: string | null
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
+  /** That lock is on a vault this workspace may not be told the name of. */
+  isLockedHidden?: boolean
+  /** The binding holds a link to the family vault, not activated here: what it is there (never its name). */
+  hiddenLink?: 'primary' | 'secondary' | null
   /** The binding came from the one-time .env import, nobody confirmed it. */
   isImported: boolean
   /** The main checkout this git worktree inherits its binding from (router v0.123.0+), or null. */
