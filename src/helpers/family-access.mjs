@@ -190,7 +190,9 @@ function identityKeys(entry) {
 // It comes from vaults read on disk only: the config also keeps the number of a
 // port that moved or was switched off, and that must not close another vault.
 const OWN_HTTP = 'own-http:';
-const ownHttpKey = (port) => OWN_HTTP + urlKey(`http://127.0.0.1:${port}`);
+const ownHttpKey = (port) => OWN_HTTP + portKey('http', port);
+// The key of a port of this computer: compared, never dialled.
+const portKey = (scheme, port) => urlKey(`${scheme}://127.0.0.1:${port}`);
 
 /** The family vault's keys, as the other vaults' keys are to be compared with. */
 function asFamilyKeys(keys) {
@@ -382,7 +384,7 @@ function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = fals
     for (const k of folderKeys(folder)) keys.add(k);
     let ports = {};
     try { ports = portEntryOf(cfg, folder); } catch { ports = {}; }
-    if (ports.https) keys.add(urlKey(`https://127.0.0.1:${ports.https}`));
+    if (ports.https) keys.add(portKey('https', ports.https));
   }
   // Remote entries by name, DISABLED ONES INCLUDED: for the family vault the
   // keys close its other names, and a disabled family entry still says which
@@ -478,6 +480,11 @@ export function familyAccessForRegistry(cfg, candidates) {
     aliases.add(name);
     for (const k of ks) if (k.startsWith('path:')) aliasFolderKeys.add(k);
   };
+  // First what else the family vault answers to: another name of it brings its
+  // own folder and ports, by which a third name is recognised. One step only.
+  for (const c of list.filter((x) => x.name !== family && x.keys.some((k) => keys.has(k)))) {
+    for (const k of c.keys) keys.add(k.startsWith(OWN_HTTP) ? k.slice(OWN_HTTP.length) : k);
+  }
   for (const c of list) {
     if (c.name !== family && c.keys.some((k) => keys.has(k))) addAlias(c.name, c.keys);
   }
@@ -511,6 +518,20 @@ export function familyIdentityCandidates(vaults) {
   return Object.freeze((Array.isArray(vaults) ? vaults : [])
     .filter((v) => v && isName(v.name))
     .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v)) })));
+}
+
+/**
+ * The same for one local vault, from the ports it uses: for a vault that is not
+ * loaded (disabled), or a script that loads none.
+ *
+ * @param {{ name: string, folder: string, https: number|null, http: number|null }} vault
+ *   `http`: null when that port is known to be switched off
+ */
+export function localFamilyCandidate({ name, folder, https, http }) {
+  return Object.freeze({
+    name,
+    keys: Object.freeze([...pathKeys(folder), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
+  });
 }
 
 function configVaultNames(cfg) {

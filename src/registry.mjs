@@ -60,7 +60,7 @@ import {
   bindableVaultNames,
   isAbsoluteLocalPath,
 } from './helpers/vault-slug.mjs';
-import { hiddenRegistryName, familyAccessForRegistry, familyIdentityCandidates } from './helpers/family-access.mjs';
+import { hiddenRegistryName, familyAccessForRegistry, familyIdentityCandidates, localFamilyCandidate } from './helpers/family-access.mjs';
 import { isVaultReachable, isPausedSecondary } from './helpers/vault-reach.mjs';
 import { buildBindingProposal, declarationRequiredError, canOpenLocally } from './helpers/binding-proposal.mjs';
 import { resolveLocalRestState, describeEndpointDrift } from './helpers/rest-endpoint-state.mjs';
@@ -307,6 +307,10 @@ export async function loadRegistry({ configPath } = {}) {
     (vaultRecordsOf(config) ?? []).map((r) => [r.path, r.vaultId]),
   );
 
+  // A disabled vault is not served, but Obsidian may still have it open: its real
+  // ports still tell the family vault's other names.
+  const disabledCandidates = [];
+
   for (const [vaultPath, value] of Object.entries(portRegistry)) {
     // The config's word on this vault's name, type-checked at the boundary —
     // a hand-edited `"vaultNames": { "<path>": 123 }` falls back to the path
@@ -376,6 +380,10 @@ export async function loadRegistry({ configPath } = {}) {
     // know their vault path.
     if (disabled.has(name) || disabled.has(vaultPath)) {
       skipped.push({ name, type: 'local', reason: 'disabled' });
+      const { effectivePorts: used, httpEnabled } = resolveLocalRestState({
+        registryPorts: normalizePortEntry(value), restData, restDataStatus: restData.status,
+      });
+      disabledCandidates.push(localFamilyCandidate({ name, folder: vaultPath, https: used.https, http: httpEnabled === false ? null : used.http }));
       continue;
     }
     const apiKey = restData?.apiKey || null;
@@ -569,7 +577,7 @@ export async function loadRegistry({ configPath } = {}) {
   // before the whitelist and the transport guard drop entries: a family entry
   // filtered out of this session still marks its other names (Codex, round 2).
   // Names and keys only, no credential.
-  const familyCandidates = familyIdentityCandidates(vaults);
+  const familyCandidates = Object.freeze([...familyIdentityCandidates(vaults), ...disabledCandidates]);
   const allowedVaultsEnv = process.env.OBSIDIAN_ROUTER_ALLOWED_VAULTS;
   if (allowedVaultsEnv && allowedVaultsEnv.trim().length > 0) {
     const allowed = new Set(

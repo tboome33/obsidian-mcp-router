@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
-import { familyAccessForRegistry, familyIdentityCandidates, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withFamilyVault } from '../src/helpers/family-access.mjs';
+import { loadRegistry } from '../src/registry.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates, isFamilyVault, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withFamilyVault } from '../src/helpers/family-access.mjs';
 import { canonicalWorkspaceKey, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
@@ -640,6 +641,26 @@ test('the same rule on the loaded vaults: a served http port counts against a re
   assert.deepEqual(aliases(local('homely', 27126, 27123), local('work', 27124, 27123), remote), ['second']);
   assert.deepEqual(aliases(local('homely', 27126, 27123, false), remote), []);
   assert.deepEqual(aliases({ ...remote, name: 'homely' }, local('work', 27124, 27123), local('other', 27128, 27125)), ['work']);
+  // Three names of one vault: the family one by https, the third by http.
+  const byHttps = { name: 'homely', type: 'remote', baseUrl: 'https://localhost:27124' };
+  assert.deepEqual(aliases(byHttps, local('work', 27124, 27123), remote, local('other', 27128, 27123)), ['work', 'second']);
+});
+
+test('the family vault disabled in the router still has its other name recognised, by the port it really uses', async () => {
+  const p = await place();
+  const home = path.join(p.dir, 'vaults', 'h');
+  const plugin = path.join(home, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+  fs.mkdirSync(plugin, { recursive: true });
+  p.write({
+    portRegistry: { [home]: { https: 27126, http: 27125 } }, vaultNames: { [home]: 'homely' }, disabledVaults: ['homely'],
+    remoteVaults: [{ name: 'second', baseUrl: 'http://localhost:27155', apiKey: 'fictional-key' }], vaultReach: 'all',
+    familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] },
+  });
+  for (const enableInsecureServer of [true, false]) {
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 27126, insecurePort: 27155, enableInsecureServer, apiKey: 'fictional-key' }));
+    const registry = await loadRegistry({ configPath: p.configPath });
+    assert.equal(isFamilyVault('second', registry), enableInsecureServer);
+  }
 });
 
 test('the config alone never closes a vault for the http number it keeps', () => {

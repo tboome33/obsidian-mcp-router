@@ -31,7 +31,9 @@ import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 import {
   canonicalWorkspaceKey, inheritedBindingSource, parseConfigText, rawBindingEntry, updateConfigBindings,
 } from '../src/helpers/workspace-bindings.mjs';
-import { familyAccessForRegistry, familyAccessMalformed, familyIdentityCandidates } from '../src/helpers/family-access.mjs';
+import {
+  familyAccessForRegistry, familyAccessMalformed, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess,
+} from '../src/helpers/family-access.mjs';
 import { readLocalRestEndpoint } from '../src/helpers/plugin-inventory.mjs';
 import { portEntryOf } from '../src/helpers/port-registry.mjs';
 import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
@@ -101,18 +103,19 @@ function ownConfigPath() {
  * config alone cannot answer. Reads each local vault's REST settings.
  */
 function familyAliases(cfg) {
+  if (readFamilyAccess(cfg).vault === null) return [];
   const local = registeredVaultPaths(cfg).map((folder) => {
     const ports = portEntryOf(cfg, folder);
     const real = readLocalRestEndpoint(folder, { registryPorts: ports });
-    return {
-      name: vaultSlug(cfg, folder), type: 'local', path: folder,
-      baseUrl: real?.baseUrl ?? (ports.https ? `https://127.0.0.1:${ports.https}` : undefined),
-      insecurePort: real ? real.insecurePort : ports.http,
-    };
+    return localFamilyCandidate({
+      name: vaultSlug(cfg, folder), folder,
+      https: real ? Number(new URL(real.baseUrl).port || 443) : ports.https,
+      http: real ? real.insecurePort : ports.http,
+    });
   });
   const remote = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter(Boolean)
     .map((r) => ({ name: r.name, type: 'remote', baseUrl: r.baseUrl, diskPath: isFullPath(r.localPath) ? r.localPath : undefined }));
-  return familyAccessForRegistry(cfg, familyIdentityCandidates([...local, ...remote])).aliases;
+  return familyAccessForRegistry(cfg, [...local, ...familyIdentityCandidates(remote)]).aliases;
 }
 
 export function run(args, configPath = ownConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
