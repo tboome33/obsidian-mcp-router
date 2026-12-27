@@ -57,6 +57,22 @@ function agentFor(vault) {
 }
 
 /**
+ * The same agent, for ONE request. `fetch` sends a request again by itself when
+ * the server answers 421 (Fetch standard), `redirect: 'manual'` or not; the
+ * strict reads promise one request, so the second one fails instead.
+ */
+function onceThrough(agent) {
+  let sent = false;
+  return {
+    dispatch(options, handler) {
+      if (sent) throw new Error('one request only');
+      sent = true;
+      return agent.dispatch(options, handler);
+    },
+  };
+}
+
+/**
  * Categorized error for REST API calls. Tools can branch on `kind` instead
  * of string-matching error messages.
  *
@@ -72,7 +88,7 @@ function agentFor(vault) {
  *  - 'unknown'       — anything else
  */
 export class RestApiError extends Error {
-  constructor(message, { kind, vaultName, status, urlPath, hint } = {}) {
+  constructor(message, { kind, vaultName, status, urlPath, hint, errorCode } = {}) {
     // Sanitise HERE, in the constructor, and not at the twelve construction
     // sites. Every one of those composes a message from something that came off
     // the wire, and the worst is `categorizeHttpStatus`, which splices in 200
@@ -97,6 +113,8 @@ export class RestApiError extends Error {
     this.vaultName = vaultName;
     this.status = status;
     this.urlPath = urlPath;
+    // Local REST API's own code, where a caller must tell its answer from a proxy's.
+    if (Number.isInteger(errorCode)) this.errorCode = errorCode;
     this.hint = hint;
   }
 }
@@ -222,12 +240,15 @@ function categorizeHttpStatus(status, statusText, body, vault, urlPath) {
     } else if (isBridgeRoute) {
       hint = `Route ${urlPath} not found. The "obsidian-mcp-router-bridge" plugin is probably not installed or not enabled in this vault. Install it from https://github.com/tboome33/obsidian-mcp-router-bridge and toggle it on in Community plugins.`;
     }
+    let errorCode;
+    try { errorCode = JSON.parse(body)?.errorCode; } catch { /* not Local REST API's own answer */ }
     return new RestApiError(base, {
       kind: 'not_found',
       vaultName: vault.name,
       status,
       urlPath,
       hint,
+      errorCode,
     });
   }
   if (status === 409) {
@@ -1038,7 +1059,7 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
     try {
       res = await fetch(requested, {
         method: 'GET',
-        dispatcher: agentFor(vault),
+        dispatcher: onceThrough(agentFor(vault)),
         headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',
@@ -1126,7 +1147,7 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     try {
       res = await fetch(requested, {
         method: 'GET',
-        dispatcher: agentFor(vault),
+        dispatcher: onceThrough(agentFor(vault)),
         headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',

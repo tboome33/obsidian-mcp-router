@@ -148,10 +148,10 @@ describe('the vault baseUrl has one producer', () => {
     'src/helpers/plugin-inventory.mjs|const pluginHealthProbeUrl = `https://127.0.0.1:${port}`;',
   ]);
 
-  test('only src/registry.mjs builds the baseUrl the router dials', () => {
+  test('only vault-connection.mjs builds the baseUrl the router dials', () => {
     const offenders = [];
     for (const { rel, abs } of sourceFiles()) {
-      if (rel === 'src/registry.mjs') continue;
+      if (rel === 'src/helpers/vault-connection.mjs') continue;
       fs.readFileSync(abs, 'utf8').split(/\r?\n/).forEach((line, i) => {
         if (isCommentLine(line)) return;
         if (!COMPOSES.test(line)) return;

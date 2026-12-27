@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— quick reference</span></h1>
-  <div class="meta">v0.141.1 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 60 MCP tools · 49 skills)<br>
+  <div class="meta">v0.141.1 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 60 MCP tools · 50 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -315,7 +315,7 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
   </tr>
   <tr>
     <td>~/.claude/settings.json</td>
-    <td>The <strong>8 opt-in hooks</strong> (out of 11) are declared here; the 3 default ones come from <code>hooks/hooks.json</code> inside the plugin. The plugin itself is installed <strong>once, for the user</strong> (<code>claude plugin install obsidian-router@obsidian-mcp-router-marketplace --scope user</code>) — 54 commands + 49 skills ≈ 10k tokens of context. <strong>Never</strong> enable it in a folder's <code>.claude/settings.json</code>: Claude Code turns that into a separate install for the folder, never updated, one more per git worktree. <code>obsidian-mcp-router --plugin-installs</code> lists such installs and the cleanup line for each (<code>--keep-data</code> always: the data folder is shared with the user install).</td>
+    <td>The <strong>8 opt-in hooks</strong> (out of 11) are declared here; the 3 default ones come from <code>hooks/hooks.json</code> inside the plugin. The plugin itself is installed <strong>once, for the user</strong> (<code>claude plugin install obsidian-router@obsidian-mcp-router-marketplace --scope user</code>) — 54 commands + 50 skills ≈ 10k tokens of context. <strong>Never</strong> enable it in a folder's <code>.claude/settings.json</code>: Claude Code turns that into a separate install for the folder, never updated, one more per git worktree. <code>obsidian-mcp-router --plugin-installs</code> lists such installs and the cleanup line for each (<code>--keep-data</code> always: the data folder is shared with the user install).</td>
   </tr>
   <tr>
     <td>&lt;workspace&gt;/.env</td>

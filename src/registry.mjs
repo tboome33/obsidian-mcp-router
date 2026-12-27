@@ -41,7 +41,7 @@ import {
   detectPortCollisions,
   summarizePortCollisions,
 } from './helpers/port-registry.mjs';
-import { isWindowsPath, normalizePathForCompare } from './helpers/vault-path-identity.mjs';
+import { normalizePathForCompare } from './helpers/vault-path-identity.mjs';
 import { pathBasename, isValidObsidianName, OBSIDIAN_NAME_MAX_LENGTH } from './helpers/obsidian-name.mjs';
 import {
   configuredDefaultVault,
@@ -64,8 +64,8 @@ import { hiddenRegistryName, familyAccessForRegistry, familyIdentityCandidates, 
 import { isVaultReachable, isPausedSecondary } from './helpers/vault-reach.mjs';
 import { buildBindingProposal, declarationRequiredError, canOpenLocally } from './helpers/binding-proposal.mjs';
 import { resolveLocalRestState, describeEndpointDrift } from './helpers/rest-endpoint-state.mjs';
-import { sameUuid, isValidUuid } from './helpers/vault-identity.mjs';
-import { readVaultIdentity } from './vault-identity-store.mjs';
+import { isValidUuid } from './helpers/vault-identity.mjs';
+import { asPort, holdsAnotherVault, localVaultUrl, readLocalRestData, remoteEndpoint } from './helpers/vault-connection.mjs';
 import {
   envKeyOrigin,
   envKeySourceFile,
@@ -126,11 +126,6 @@ export function resolveConfigPath({ configPath } = {}) {
   return configPath || process.env.OBSIDIAN_ROUTER_CONFIG || DEFAULT_CONFIG_PATH;
 }
 
-/** A valid TCP port, or null. Used for both ports, from all three sources. */
-function asPort(n) {
-  return Number.isInteger(n) && n > 0 && n <= 65535 ? n : null;
-}
-
 /**
  * The registry descriptor of one well-formed `remoteVaults` entry. Exported so
  * the CLI (`setup-vault.mjs --attach`) talks to a remote vault through the
@@ -146,19 +141,9 @@ export function remoteVaultDescriptor(r) {
   return {
     name: r.name,
     type: 'remote',
-    baseUrl: r.baseUrl.replace(/\/$/, ''),
-    apiKey: r.apiKey,
+    ...remoteEndpoint(r),
     description: r.description,
-    tlsInsecure: r.tlsInsecure === true,
     timeoutMs: r.timeoutMs ?? 10000,
-    // extraHeaders are merged into every request — used for things like
-    // Cloudflare Access service tokens (CF-Access-Client-Id +
-    // CF-Access-Client-Secret) when the vault is fronted by an auth
-    // gateway. See docs/cloudflare-tunnel.md for the typical recipe.
-    extraHeaders:
-      r.extraHeaders && typeof r.extraHeaders === 'object'
-        ? { ...r.extraHeaders }
-        : undefined,
     // OPTIONAL, and it only ever buys back a click-to-open link. A vault with
     // no local disk has no data.json to read the plaintext port from, so
     // without this field the 13 tools that emit `clickToOpenUrl` emit `null`
@@ -354,24 +339,21 @@ export async function loadRegistry({ configPath } = {}) {
     // in `setVaultPortEntry` (second adversarial round, finding 2).
     const recordedId = migratedVaultIds.get(vaultPath) ?? null;
     const expectedVaultId = isValidUuid(recordedId) ? recordedId : null;
-    if (expectedVaultId) {
-      const observed = await readVaultIdentity(vaultPath).catch(() => null);
-      if (observed && observed.status === 'ok' && !sameUuid(observed.identity.vaultId, expectedVaultId)) {
-        portDiagnostics.push({
-          kind: 'identity-mismatch',
-          severity: 'error',
-          path: vaultPath,
-          name,
-          message:
-            `The directory registered as "${name}" now holds a DIFFERENT vault than the one this ` +
-            'record is about — its identity does not match. It has not been served: doing so would ' +
-            'hand another vault\'s ports and credential to anything that asked for this name. ' +
-            'Nothing was changed; re-register the directory, or point the record at where the ' +
-            'original moved.',
-        });
-        skipped.push({ name, type: 'local', reason: 'identity mismatch at the registered path' });
-        continue;
-      }
+    if (await holdsAnotherVault(vaultPath, expectedVaultId)) {
+      portDiagnostics.push({
+        kind: 'identity-mismatch',
+        severity: 'error',
+        path: vaultPath,
+        name,
+        message:
+          `The directory registered as "${name}" now holds a DIFFERENT vault than the one this ` +
+          'record is about — its identity does not match. It has not been served: doing so would ' +
+          'hand another vault\'s ports and credential to anything that asked for this name. ' +
+          'Nothing was changed; re-register the directory, or point the record at where the ' +
+          'original moved.',
+      });
+      skipped.push({ name, type: 'local', reason: 'identity mismatch at the registered path' });
+      continue;
     }
 
     // disabledVaults entries can be either the resolved vault NAME or the
@@ -429,7 +411,7 @@ export async function loadRegistry({ configPath } = {}) {
       type: 'local',
       expectedVaultId, // registration, not a UUID discovered at launch time
       path: vaultPath,
-      baseUrl: `https://127.0.0.1:${port}`,
+      baseUrl: localVaultUrl(port),
       apiKey,
       tlsInsecure: true,
       timeoutMs: 5000,
@@ -1847,87 +1829,6 @@ function parseEnvVaults(env = {}) {
   }
 
   return { envVaults, warnings };
-}
-
-/**
- * One read of a vault's Local REST API `data.json`, yielding the three fields
- * the registry needs: the API key and BOTH ports.
- *
- * Widened from the former `readLocalApiKey` so the port-collision report costs
- * no extra I/O — the file was already being opened for the key. Only these
- * three fields leave the function: the same file also holds the vault's TLS
- * private key, which must never travel further than this parse.
- *
- * NEVER THROWS, and never collapses its failures into one. The caller used to
- * wrap this in `.catch(() => null)`, which made four different facts — no file,
- * an unreadable file, a corrupt file, and a file whose ports are nonsense —
- * indistinguishable, so the router could not tell "this vault was never set up"
- * from "this vault's configuration was damaged". `status` is that distinction,
- * and `rawPort` / `rawInsecurePort` carry the values BEFORE validation so a
- * present-but-invalid port can be told apart from an absent one.
- * See `helpers/rest-endpoint-state.mjs`, which turns this into a verdict.
- *
- * @returns {{ status: string, apiKey: string|null, port: number|null,
- *             insecurePort: number|null, enableInsecureServer: boolean|null,
- *             rawPort: unknown, rawInsecurePort: unknown }}
- */
-async function readLocalRestData(vaultPath) {
-  // Same cross-platform consideration as defaultNameFromPath: vaultPath
-  // may be a Windows-style string from config even when runtime is POSIX
-  // (CI matrix on Linux). `path.posix.join` on `C:\VAULTS\X` would produce
-  // `C:\VAULTS\X/.obsidian/...` — well-formed in neither universe.
-  // Fall through to a real file read either way; the caller's `.catch`
-  // will mark the vault `missingApiKey: true` if the path is unreachable
-  // from this runtime, which is the honest answer.
-  const lib = isWindowsPath(vaultPath) ? path.win32 : path.posix;
-  const dataPath = lib.join(
-    vaultPath,
-    '.obsidian',
-    'plugins',
-    'obsidian-local-rest-api',
-    'data.json',
-  );
-  const empty = {
-    apiKey: null,
-    port: null,
-    insecurePort: null,
-    enableInsecureServer: null,
-    rawPort: undefined,
-    rawInsecurePort: undefined,
-  };
-
-  let raw;
-  try {
-    raw = await fs.readFile(dataPath, 'utf8');
-  } catch (err) {
-    // ENOENT is "never configured"; anything else is "configured, but this
-    // process cannot see it". Both fall back to the registry, and the user is
-    // told which one it was — the two call for different actions.
-    return { ...empty, status: err?.code === 'ENOENT' ? 'absent' : 'unreadable' };
-  }
-
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return { ...empty, status: 'invalid' };
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { ...empty, status: 'invalid' };
-  }
-
-  return {
-    status: 'ok',
-    apiKey: data.apiKey || null,
-    port: asPort(data.port),
-    insecurePort: asPort(data.insecurePort),
-    // Strictly `=== true`: the plugin's own DEFAULT_SETTINGS is `false`, so an
-    // absent field means off. A port number is not an announcement that the
-    // server is on.
-    enableInsecureServer: data.enableInsecureServer === true,
-    rawPort: data.port,
-    rawInsecurePort: data.insecurePort,
-  };
 }
 
 // Exposed for tests only — not part of the public API. Consumers should

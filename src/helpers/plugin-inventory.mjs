@@ -176,7 +176,7 @@ export function readLocalRestEndpoint(vaultPath, { fs = nodeFs, registryPorts = 
   const apiKey = status === REST_DATA_STATUS.OK && typeof r.value.apiKey === 'string' && r.value.apiKey ? r.value.apiKey : null;
   const port = state.effectivePorts.https;
   if (!apiKey || port === null) return null;
-  // The one composition of this URL outside src/registry.mjs, exempted BY LINE
+  // The one composition of this URL outside vault-connection.mjs, exempted BY LINE
   // in tests/identity-ports-contracts.test.mjs: it is a CLI's probe of the
   // port resolveLocalRestState just chose, not the address the router dials.
   const pluginHealthProbeUrl = `https://127.0.0.1:${port}`;

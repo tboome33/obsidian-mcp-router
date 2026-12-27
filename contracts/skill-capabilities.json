@@ -572,7 +572,9 @@
         "network": false,
         "python": false,
         "obsidianPlugins": [],
-        "binaries": ["obsidian-mcp-router"]
+        "binaries": [
+          "obsidian-mcp-router"
+        ]
       },
       "verification": {
         "status": "declared",
@@ -654,6 +656,36 @@
       "verification": {
         "status": "declared",
         "reason": "No harness executes a skill. This one is pure reference — it has no procedure and calls nothing, so the contract is trivially empty and its only failure mode is going stale against Obsidian's syntax."
+      }
+    },
+    "project-resume": {
+      "summary": "Writes or reads a project's resume note (goal, last decision, next step) in the one vault settled for it, so that another application on the same computer can pick the project up.",
+      "reads": [
+        "router:config",
+        "vault:content"
+      ],
+      "writes": [
+        "router:config",
+        "vault:content"
+      ],
+      "tools": [
+        "get_file",
+        "write_file"
+      ],
+      "toolsMentionedNotCalled": [],
+      "writeMode": "mutating",
+      "requires": {
+        "shell": true,
+        "network": false,
+        "python": false,
+        "obsidianPlugins": [],
+        "binaries": [
+          "node"
+        ]
+      },
+      "verification": {
+        "status": "declared",
+        "reason": "No harness executes a skill. The vault, the path and the project's id come from scripts/panel-project.mjs, which tests/project-resume.test.mjs executes together with the reading side; that the page is followed (preview before writing, ifNew or ifMatch, the reading authorization asked separately) is not. router:config is written by that script only: the project's id, the vault that holds its note, and the reading authorization, each on the person's yes."
       }
     },
     "read-frontmatter": {
