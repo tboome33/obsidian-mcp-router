@@ -187,6 +187,8 @@ function identityKeys(entry) {
 // number, often switched off: between two local vaults it says nothing. So a
 // local vault's own http port has a kind of its own, and only `asFamilyKeys`,
 // on the family's side of the comparison, puts it against a remote address.
+// It comes from vaults read on disk only: the config also keeps the number of a
+// port that moved or was switched off, and that must not close another vault.
 const OWN_HTTP = 'own-http:';
 const ownHttpKey = (port) => OWN_HTTP + urlKey(`http://127.0.0.1:${port}`);
 
@@ -366,9 +368,9 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
 
 // A config's identity keys for the vault NAMED `name`: its folders and its
 // REST addresses, by the same two keys as `identityKeys` on a registry entry.
-// A local vault's addresses are https://127.0.0.1:<port> from the registry, the
-// one the router dials (it may prefer the port on disk; a drift there is
-// reported by the router itself), and its declared http port (see OWN_HTTP).
+// A local vault's address is the one the router dials, https://127.0.0.1:<port>
+// from the registry (the router may prefer the port on disk; a drift there is
+// reported by the router itself).
 // `foreignAsWritten`: a folder written for another system is not resolved, which
 // would give it the drive this process started on.
 function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = false } = {}) {
@@ -381,7 +383,6 @@ function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = fals
     let ports = {};
     try { ports = portEntryOf(cfg, folder); } catch { ports = {}; }
     if (ports.https) keys.add(urlKey(`https://127.0.0.1:${ports.https}`));
-    if (ports.http) keys.add(ownHttpKey(ports.http));
   }
   // Remote entries by name, DISABLED ONES INCLUDED: for the family vault the
   // keys close its other names, and a disabled family entry still says which
@@ -443,7 +444,7 @@ export function sharesFamilyKeysInConfig(cfg, name) {
   if (family === null) return false;
   if (name === family) return true;
   const how = { resolve: false, foreignAsWritten: true };
-  const wanted = asFamilyKeys(configIdentityKeys(cfg, family, how));
+  const wanted = configIdentityKeys(cfg, family, how);
   return [...configIdentityKeys(cfg, name, how)].some((k) => wanted.has(k));
 }
 
@@ -542,7 +543,7 @@ export function isFamilyInConfig(cfg, name) {
   const family = readFamilyAccess(cfg).vault;
   if (!family || !isName(name)) return false;
   if (name === family) return true;
-  const familyKeys = asFamilyKeys(configIdentityKeys(cfg, family));
+  const familyKeys = configIdentityKeys(cfg, family);
   if (familyKeys.size === 0) return false;
   for (const k of configIdentityKeys(cfg, name)) if (familyKeys.has(k)) return true;
   return false;
@@ -574,7 +575,7 @@ export function familyNamesInConfig(cfg, names) {
   for (const n of names) {
     if (!isName(n)) continue;
     if (n === family) { out.push(n); continue; }
-    if (familyKeys === null) familyKeys = asFamilyKeys(configIdentityKeys(cfg, family));
+    if (familyKeys === null) familyKeys = configIdentityKeys(cfg, family);
     if (familyKeys.size === 0) continue;
     for (const k of configIdentityKeys(cfg, n, { resolve: false })) {
       if (familyKeys.has(k)) { out.push(n); break; }

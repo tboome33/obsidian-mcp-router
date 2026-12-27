@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
-import { familyAccessForRegistry, familyIdentityCandidates, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from '../src/helpers/family-access.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withFamilyVault } from '../src/helpers/family-access.mjs';
 import { canonicalWorkspaceKey, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
@@ -575,6 +575,23 @@ test('the family vault registered a second time as a remote one is recognised by
     at(own);
     assert.deepEqual(p.owner('allow', '--workspace', p.ws, '--label', 'Local').vaults, ['work'], own);
   }
+  // The port the family vault really uses, when the config keeps an old one.
+  const settings = (folder, port, insecurePort, enableInsecureServer) => {
+    const plugin = path.join(folder, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port, insecurePort, enableInsecureServer, apiKey: 'fictional-key' }));
+  };
+  const allowed = () => p.owner('allow', '--workspace', p.ws, '--label', 'Local').vaults;
+  settings(home, 27126, 27155, true);
+  at('http://localhost:27155');
+  assert.deepEqual(allowed(), ['work']);
+  assert.deepEqual(p.owner('list').projects[0].waiting, []);
+  at('http://localhost:27125');
+  assert.deepEqual(allowed(), ['work', 'second'], 'the old number is somebody else');
+  settings(home, 27126, 27155, false);
+  at('http://localhost:27155');
+  assert.deepEqual(allowed(), ['work', 'second'], 'switched off: not this vault');
+  fs.renameSync(path.join(home, '.obsidian'), path.join(home, 'unused'));
   // Two local vaults that keep the same http number are still two vaults.
   at('https://192.0.2.1:1');
   p.write({ ...p.read(), portRegistry: { [work]: { https: 27124, http: 27123 }, [home]: { https: 27126, http: 27123 } } });
@@ -623,6 +640,15 @@ test('the same rule on the loaded vaults: a served http port counts against a re
   assert.deepEqual(aliases(local('homely', 27126, 27123), local('work', 27124, 27123), remote), ['second']);
   assert.deepEqual(aliases(local('homely', 27126, 27123, false), remote), []);
   assert.deepEqual(aliases({ ...remote, name: 'homely' }, local('work', 27124, 27123), local('other', 27128, 27125)), ['work']);
+});
+
+test('the config alone never closes a vault for the http number it keeps', () => {
+  const work = path.resolve('/vaults', 'work');
+  const cfg = {
+    portRegistry: { [work]: { https: 27124, http: 27123 } }, vaultNames: { [work]: 'work' }, openVaults: ['work'],
+    remoteVaults: [{ name: 'second', baseUrl: 'http://localhost:27123', apiKey: 'fictional-key' }],
+  };
+  assert.deepEqual(withFamilyVault(cfg, 'second').openVaults, ['work']);
 });
 
 test('a folder of the family vault written for another system does not take the launch drive', { skip: path.sep !== '\\' && 'Windows only' }, () => {

@@ -140,11 +140,13 @@ function readProject(cfg, id) {
 
 /**
  * The bound vaults that may be named for this project's workspace at all: a
- * registered vault that is not the family vault left inactive there.
+ * registered vault that is not the family vault left inactive there. `aliases`:
+ * the family vault's other names as the vaults' own files give them, which
+ * only the person's script reads.
  */
-export function nameableVaults(cfg, project) {
+export function nameableVaults(cfg, project, aliases = []) {
   const registered = bindableVaultNames(cfg);
-  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => registered.has(name)
+  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => registered.has(name) && !aliases.includes(name)
     && !familyVaultBlocked(cfg, project.workspace, { vaultName: name }));
 }
 
@@ -217,7 +219,7 @@ export function panelProjectState(cfg, id, { installation }) {
 }
 
 /** Ids and grants, for the person, on their own computer. */
-export function listPanelProjects(cfg, { installation }) {
+export function listPanelProjects(cfg, { installation, aliases = [] }) {
   const block = readPanelProjects(cfg);
   if (!block) return [];
   return Object.keys(block.projects).map((id) => {
@@ -231,7 +233,7 @@ export function listPanelProjects(cfg, { installation }) {
       workspace: project.workspace,
       allowed: active,
       vaults: shown,
-      waiting: nameableVaults(cfg, project).filter((name) => !shown.includes(name)),
+      waiting: nameableVaults(cfg, project, aliases).filter((name) => !shown.includes(name)),
     };
   });
 }
@@ -241,15 +243,15 @@ export function listPanelProjects(cfg, { installation }) {
  * now. The same workspace keeps its id. Pure: returns a new config.
  *
  * @param {object} cfg
- * @param {{ workspace: string, bindingKey: string, label: string|null, installation: string, newId: string, at: string }} given
+ * @param {{ workspace: string, bindingKey: string, label: string|null, installation: string|null, newId: string, at: string, aliases?: string[] }} given
  * @returns {{ next: object, id: string }}
  */
-export function withPanelGrant(cfg, { workspace, bindingKey, label, installation, newId, at }) {
+export function withPanelGrant(cfg, { workspace, bindingKey, label, installation, newId, at, aliases = [] }) {
   const projects = readPanelProjects(cfg)?.projects ?? {};
   const known = Object.keys(projects).find((id) => readProject(cfg, id)?.workspace === workspace);
   const id = known ?? newId;
   const project = { workspace, bindingKey, label: label ?? projects[id]?.label };
-  const vaults = nameableVaults(cfg, project)
+  const vaults = nameableVaults(cfg, project, aliases)
     .map((name) => ({ name, identity: vaultIdentity(cfg, name) }))
     .filter((v) => v.identity !== null);
   return {
