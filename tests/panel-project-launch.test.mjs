@@ -168,7 +168,13 @@ test('only the panel reading exists: no other tool, no resource, no argument', a
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
   const s = await launch(p, ['--panel-project', id]);
   assert.deepEqual(Object.keys(s.capabilities), ['tools']);
-  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['read_panel_state']);
+  const { tools } = (await s.rpc('tools/list')).result;
+  assert.deepEqual(tools.map((t) => t.name), ['read_panel_state']);
+  // Every word an answer can hold is explained to the model that reads it.
+  for (const word of ['role', 'family', 'kind', 'writeTier', 'paused', 'exclusive', 'state', '"writable"', '"soft"', '"locked"',
+    '"not-checked"', '"disabled"', '"incomplete"', '"unknown"', '"refused"', '"not-authorized"', '"config-unreadable"']) {
+    assert.ok(tools[0].description.includes(word), word);
+  }
   const call = async (name, args) => (await s.rpc('tools/call', { name, arguments: args })).result;
   const real = await call('list_vaults', {});
   assert.equal(real.isError, true);
@@ -353,6 +359,32 @@ test('each vault is described from the settings, by the router\'s own rule, and 
   assert.deepEqual(s.effects().filter((e) => e.what.includes(on) || e.what.includes(off)), [], 'no vault folder is looked at');
   assert.equal(p.hits(), 0);
   for (const secret of [off, on, 'fictional-key', '127.0.0.1']) assert.ok(!JSON.stringify(state).includes(secret), secret);
+});
+
+test('two entries under one name: the one the router would load is described', async () => {
+  const folder = path.resolve('/vaults', 'old');
+  const local = { portRegistry: { [folder]: 27124 }, vaultNames: { [folder]: 'work' } };
+  const p = await place({ bound: binding('work') });
+  const base = p.read();
+  const remote = base.remoteVaults.find((v) => v.name === 'work');
+  const nameOnly = { name: 'work' };
+  const cases = [
+    ['old folder turned off, new address', { ...local, disabledVaults: [folder], remoteVaults: [remote] }, 'remote', 'not-checked'],
+    ['both on: the local one comes first', { ...local, remoteVaults: [remote] }, 'local', 'not-checked'],
+    ['the name turned off covers both', { ...local, disabledVaults: ['work'], remoteVaults: [remote] }, 'local', 'disabled'],
+    ['remote turned off, beside a damaged entry', { remoteVaults: [{ ...remote, enabled: false }, nameOnly] }, 'remote', 'disabled'],
+    ['no key', { remoteVaults: [{ ...remote, apiKey: undefined }] }, 'remote', 'incomplete'],
+    ['no address', { remoteVaults: [{ ...nameOnly, apiKey: 'fictional-key', localPath: folder }] }, 'remote', 'incomplete'],
+  ];
+  for (const [what, more, kind, state] of cases) {
+    p.write({ ...base, ...more });
+    const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'One');
+    const s = await launch(p, ['--panel-project', id]);
+    assert.deepEqual((await s.state()).project.vaults, [tile('work', 'primary', { kind, state })], what);
+    const loaded = (await loadRegistry({ configPath: p.configPath })).vaults.find((v) => v.name === 'work');
+    assert.equal(loaded?.type ?? 'none', state === 'not-checked' ? kind : 'none', `the router: ${what}`);
+    await s.close();
+  }
 });
 
 test('cold start: nothing is done before the first call, not even reading the config', async () => {

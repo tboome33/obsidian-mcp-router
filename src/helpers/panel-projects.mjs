@@ -54,7 +54,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
 import {
-  alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultNames, registeredVaultPaths, vaultSlug,
+  alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultSlug,
 } from './vault-slug.mjs';
 import { isPausedSecondary, writeTierFor } from './vault-reach.mjs';
 import {
@@ -198,27 +198,43 @@ function allowedVaults(cfg, project) {
 }
 
 /**
+ * Local or remote, and turned off or not: the entry the router would load under
+ * this name, in its loader's order (registry.mjs). Two entries may share a name,
+ * an old folder turned off and the address that replaced it. `incomplete`: the
+ * entry lacks what the loader requires, so it is left out there.
+ */
+function servedEntry(cfg, name) {
+  const off = disabledVaultEntries(cfg);
+  const entries = [
+    ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name)
+      .map((vp) => ({ kind: 'local', off: off.includes(name) || off.includes(vp) })),
+    ...(Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r?.name === name && r.baseUrl && r.apiKey)
+      .map((r) => ({ kind: 'remote', off: off.includes(name) || r.enabled === false })),
+  ];
+  const entry = entries.find((e) => !e.off) ?? entries[0];
+  if (!entry) return { kind: 'remote', state: 'incomplete' };
+  return { kind: entry.kind, state: entry.off ? 'disabled' : 'not-checked' };
+}
+
+/**
  * One vault as the config describes it for this project. The rights and the
  * pause are the router's own answers (vault-reach.mjs), not a second rule.
  */
 function describeVault(cfg, binding, name) {
   const rules = { workspaceBinding: binding, alsoLocked: alsoLockedEntries(cfg), alsoWritable: alsoWritableEntries(cfg) };
   const primary = binding?.vault === name;
-  const local = registeredVaultPaths(cfg).some((vp) => vaultSlug(cfg, vp) === name);
-  // A remote entry has a switch of its own, beside the common list.
-  const off = disabledVaultNames(cfg).has(name)
-    || (!local && cfg.remoteVaults.filter((r) => r?.name === name).every((r) => r.enabled === false));
+  const { kind, state } = servedEntry(cfg, name);
   return {
     name,
     role: primary ? 'primary' : (binding?.also ?? []).includes(name) ? 'secondary' : null,
     family: name === readFamilyAccess(cfg).vault,
-    kind: local ? 'local' : 'remote',
+    kind,
     // Null there means that nothing holds a write back.
     writeTier: writeTierFor(name, rules) ?? 'writable',
     paused: isPausedSecondary(name, rules),
     // Said of the primary itself, so a primary that is not shown tells nothing.
     exclusive: primary && binding.locked,
-    state: off ? 'disabled' : 'not-checked',
+    state,
   };
 }
 

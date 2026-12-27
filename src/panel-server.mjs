@@ -26,13 +26,16 @@ export const PANEL_TOOL = Object.freeze({
   description: 'Reads what the memory panel shows for the one project this server was started for: its name and the '
     + 'vaults the person allowed. For each vault: role (primary, secondary, or null for a family vault used without '
     + 'being bound), family, kind (local or remote), writeTier (the rights set in the project: "writable", "soft" = '
-    + 'ask the person before each write, "locked" = read only), paused (not usable in this project), exclusive (the '
-    + 'project is locked on that vault: no other one answers) and state. All of it comes from the settings: no vault '
-    + 'is contacted. state "not-checked" says only that: never present the vault as open, closed or unreachable. '
-    + '"disabled" means it is turned off in the router. A vault that is missing may exist and not be allowed here: '
-    + 'do not conclude that there is none. Takes no argument: the project is chosen by the person when the server is set up, '
-    + 'never in a call. status "unknown" means the server was started without a project; "refused" means the person '
-    + 'has not allowed it, or withdrew it. In both cases, say so and do not guess the project. Reads only.',
+    + 'ask the person before each write, "locked" = read only), paused (set aside in this project, whatever its '
+    + 'rights), exclusive (the project is set to use that primary only) and state. All of it is what the settings say: '
+    + 'no vault is contacted, so nothing here proves that a vault answers or that a write would succeed. state '
+    + '"not-checked": never present the vault as open, closed or unreachable; "disabled": turned off in the router; '
+    + '"incomplete": its settings lack an address or a key. A vault that is missing may exist and not be allowed '
+    + 'here: do not conclude that there is none. Takes no argument: the project is chosen by the person when the '
+    + 'server is set up, never in a call. status "unknown": the server was started without a project. status '
+    + '"refused": reason "not-authorized" means that no valid authorization exists on this computer, '
+    + '"config-unreadable" that the settings could not be read. In these cases, say so and do not guess the project. '
+    + 'Reads only.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
