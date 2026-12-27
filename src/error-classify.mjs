@@ -181,6 +181,8 @@ export function classifyError(err) {
   if (code === 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE') return { errorCategory: 'permission', isRetryable: false };
   // confirm_workspace_binding would add a vault under a "never" search scope.
   if (code === 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL') return { errorCategory: 'permission', isRetryable: false };
+  // The binding holds, or would receive, the family vault where it is not active.
+  if (code === 'EFAMILYBINDING') return { errorCategory: 'permission', isRetryable: false };
 
   // Internal errors are thrown as a plain Error (no `kind`). Recognize the
   // well-known router messages so they're categorized precisely.

@@ -57,7 +57,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalWorkspaceKey } from './workspace-bindings.mjs';
+import { canonicalWorkspaceKey } from './workspace-key.mjs';
 import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, openVaultEntries } from './vault-slug.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';
@@ -246,6 +246,11 @@ export function familyActiveFor(access, key) {
  */
 export function familyActiveHere(registry) {
   return familyActiveFor(registry && registry.familyAccess, registry && registry.workspaceKey);
+}
+
+/** Whether `name` is the family vault, or another name of it, in a session where it is not active: never said. */
+export function hiddenRegistryName(name, registry) {
+  return typeof name === 'string' && !familyActiveHere(registry) && isFamilyVault(name, registry);
 }
 
 /**

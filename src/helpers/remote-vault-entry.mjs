@@ -19,7 +19,7 @@
 import { registeredVaultPaths, vaultSlug, disabledVaultNames, isAbsoluteLocalPath } from './vault-slug.mjs';
 import { safeForMessage } from './sanitize.mjs';
 import { isReservedSearchSelector } from './search-scope.mjs';
-import { readFamilyAccess } from './family-access.mjs';
+import { familyActiveInConfig, readFamilyAccess } from './family-access.mjs';
 import { hostIsWireguardOrLoopback, isTruthyEnv } from '../registry.mjs';
 
 /**
@@ -181,7 +181,7 @@ export function nameCollides(candidate, name) {
 }
 
 export function collisionMessage(name, label = 'register_remote_vault') {
-  return `${label}: "${safeForMessage(name, 60)}" is already a registered vault name `
+  return `${label}: "${safeForMessage(name, 60)}" is already a registered vault name, or one this router reserves `
     + '(matched case-insensitively — vault names are resolved case-insensitively elsewhere in this router). '
     + 'Pick a different `name`, or edit config.json directly to update the existing entry.';
 }
@@ -193,7 +193,7 @@ export function collisionMessage(name, label = 'register_remote_vault') {
  * designated is never registered again under it, even by the person who
  * designates it.
  */
-export function assertNameFree(cfg, name, label = 'register_remote_vault') {
+export function assertNameFree(cfg, name, label = 'register_remote_vault', cwd = null) {
   const localNames = registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp));
   const remoteVaults = Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : [];
   if (localNames.some((n) => nameCollides(n, name)) || remoteVaults.some((r) => r && nameCollides(r.name, name))) {
@@ -203,6 +203,8 @@ export function assertNameFree(cfg, name, label = 'register_remote_vault') {
   // designated, even when its entry is gone: the activations given to it must
   // not pass to a newcomer (maintainer, 2026-12-20).
   if (nameCollides(readFamilyAccess(cfg).vault, name)) {
+    // Not said to a workspace where it is not activated.
+    if (cwd !== null && !familyActiveInConfig(cfg, cwd)) throw new Error(collisionMessage(name, label));
     throw new Error(
       `${label}: that name is designated as the family vault — nothing was changed. `
       + 'Choose no family vault in the vault panel (Administration → Family vault) first.',

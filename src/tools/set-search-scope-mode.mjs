@@ -60,7 +60,7 @@ import {
   bindingIncoherences,
   registryIncoherences,
   registryFactsFor,
-  describeBindingRepair,
+  bindingRepairFor,
   BINDING_REPAIR_REQUIRED_CODE,
   SEARCH_SCOPE_MODES,
   bindingEntryAliases,
@@ -220,7 +220,7 @@ export async function setSearchScopeMode(registry, args = {}, seams = {}) {
       incoherences.push(...registryIncoherences(raw, registryFactsFor(cfg, registry.vaults)));
       const err = new Error(
         `${TOOL_NAME}: the search scope was NOT recorded and NO BINDING WAS WRITTEN. `
-        + describeBindingRepair(raw, incoherences),
+        + bindingRepairFor(cfg, cwd, raw, incoherences),
       );
       err.code = BINDING_REPAIR_REQUIRED_CODE;
       throw err;

@@ -6876,11 +6876,12 @@ test('the hooks section links to its help: the guide of the hooks on GitHub', as
 
 // The family vault and the open vaults, as scripts/family-access.mjs answers
 // them for the session's folder. Any other node script answers nothing.
-function familyScript(on: On, state: { familyVault: string | null; allow: boolean; saved: boolean; openVaults: string[]; vaults: string[]; runs: (readonly string[])[]; fail?: string; cwd?: string; invalid?: boolean; journal?: boolean; familyNames?: string[]; places?: Record<string, string>; listen?: Record<string, unknown>; stdins?: (string | undefined)[]; noAnswer?: boolean }) {
+function familyScript(on: On, state: { familyVault: string | null; allow: boolean; saved: boolean; openVaults: string[]; vaults: string[]; runs: (readonly string[])[]; fail?: string; cwd?: string; invalid?: boolean; journal?: boolean; familyNames?: string[]; places?: Record<string, string>; listen?: Record<string, unknown>; stdins?: (string | undefined)[]; noAnswer?: boolean; hiddenLink?: 'primary' | 'secondary' | null; onForget?: (primary: string | null) => void; launched?: (readonly string[])[] }) {
   on('session.cwd', () => ({ value: state.cwd ?? '/work/project' }))
   on('process.run', (_, e) => {
     const ok = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (e.argv[0] !== 'node' || !String(e.argv[1]).endsWith('/scripts/family-access.mjs')) {
+      if (e.argv[0] === 'cmd') state.launched?.push(e.argv)
       return ok('')
     }
     state.runs.push(e.argv)
@@ -6897,6 +6898,10 @@ function familyScript(on: On, state: { familyVault: string | null; allow: boolea
     if (args.includes('--expect-none') && state.familyVault !== null) return ok(JSON.stringify({ error: 'the family vault changed since this was shown' }), 1)
     if (args[0] === 'allow') state.allow = isOn
     if (args[0] === 'journal') state.journal = isOn
+    if (args[0] === 'forget-link') {
+      state.hiddenLink = null
+      state.onForget?.(args.includes('--primary') ? args[args.indexOf('--primary') + 1]! : null)
+    }
     if (args[0] === 'activate') {
       if (!state.allow) return ok(JSON.stringify({ error: 'turned off in the Administration tab' }), 1)
       state.saved = isOn
@@ -6936,6 +6941,120 @@ function familyScript(on: On, state: { familyVault: string | null; allow: boolea
     )
   })
 }
+
+// The entry holds the family vault, not activated here: the router then says
+// `hidden` alone, with neither the list nor its digest.
+const HIDDEN_ENTRY = { hidden: true, digest: null, vault: null, also: [], aliases: 0 }
+const family = (over: Partial<Parameters<typeof familyScript>[1]> = {}): Parameters<typeof familyScript>[1] => ({
+  familyVault: 'family', allow: true, saved: false, openVaults: [], vaults: ['main', 'docs', 'notes', 'extra', 'family'], runs: [], ...over,
+})
+const bindings = (calls: { tool: string; args: unknown }[]) => calls.filter(c => c.tool === 'confirm_workspace_binding').map(c => c.args)
+
+test('with an old protected link, every click still works: it sends its one change', async ($, on) => {
+  const calls = wire(on, { list: { ...LIST, workspaceBindingOnFile: HIDDEN_ENTRY }, writeAnswer: { workspaceBindingOnFile: HIDDEN_ENTRY } as unknown })
+  const fam = family({ hiddenLink: 'secondary' })
+  familyScript(on, fam)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'remove-docs' })
+  expect(bindings(calls)).toEqual([{ change: { remove: ['docs'] }, expectPrimary: 'main', open: false, fromVaultPanel: true }])
+  await addVaults(ui, ['extra'])
+  expect(bindings(calls).at(-1)).toEqual({ change: { add: ['extra'] }, expectPrimary: 'main', open: false, fromVaultPanel: true })
+  // A click on another vault never takes the old link away.
+  expect(fam.runs.some(argv => argv[2] === 'forget-link')).toBe(false)
+  await ui.unmount()
+})
+
+test('the old protected link is said without its name, and removed by its button through the local command', async ($, on) => {
+  const toasts: string[] = []
+  const state: { list: unknown; toasts: string[] } = { list: { ...LIST, workspaceBindingOnFile: HIDDEN_ENTRY }, toasts }
+  const calls = wire(on, state)
+  const fam = family({ hiddenLink: 'secondary', onForget: () => { state.list = ON_FILE } })
+  familyScript(on, fam)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Ancien lien protégé/ })).toBeTruthy()
+  expect(JSON.stringify(await ui.drawn())).not.toContain('family')
+  await ui.press({ key: 'hidden-remove' })
+  expect(fam.runs.map(argv => argv.slice(2))).toEqual([
+    ['status', '--workspace', '/work/project'],
+    ['forget-link', '--expect-vault', 'family', '--workspace', '/work/project'],
+  ])
+  expect(bindings(calls)).toEqual([])
+  expect(toasts).toContain('Ancien lien retiré. Le vault et ses notes ne sont pas touchés.')
+  expect(await ui.find({ type: 'Text', text: /Ancien lien protégé/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a refused removal of the old link is said, and the link stays shown', async ($, on) => {
+  wire(on, { list: { ...LIST, workspaceBindingOnFile: HIDDEN_ENTRY } })
+  familyScript(on, family({ hiddenLink: 'secondary', fail: 'the setting is malformed' }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'hidden-remove' })
+  expect(await ui.find({ type: 'Text', text: /Ancien lien non retiré : the setting is malformed/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'hidden-remove' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('where the old link is the primary, the vault chosen in the form takes its place, by the local command', async ($, on) => {
+  const state: { list: unknown } = { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY } }
+  const calls = wire(on, state)
+  const fam = family({ hiddenLink: 'primary', onForget: () => { state.list = { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: 'notes', also: [], aliases: 0 } } } })
+  familyScript(on, fam)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Choisis un autre vault principal/ })).toBeTruthy()
+  // Nothing to remove on its own: a project keeps a primary.
+  expect(await ui.find({ type: 'Button', key: 'hidden-remove' })).toBeFalsy()
+  await bindPrimary(ui, 'notes')
+  expect(fam.runs.at(-1)?.slice(2)).toEqual(['forget-link', '--primary', 'notes', '--expect-vault', 'family', '--workspace', '/work/project'])
+  expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('in place of the old primary, only the vault chosen is opened, never one kept from before', async ($, on) => {
+  const list = { ...LOCAL_LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY }
+  const calls = wire(on, { list, env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })
+  obsidianKnows(on, ['C:\\VAULTS\\Notes'])
+  const launched: (readonly string[])[] = []
+  familyScript(on, family({ hiddenLink: 'primary', launched }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  expect(launched).toEqual([['cmd', '/c', 'start', '', 'obsidian://open?vault=id0']])
+  await ui.unmount()
+})
+
+test('a refused replacement of the old primary sends nothing to the router', async ($, on) => {
+  const calls = wire(on, { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY } })
+  familyScript(on, family({ hiddenLink: 'primary', fail: 'not a vault of this router' }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await bindPrimary(ui, 'notes')
+  expect(bindings(calls)).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /not a vault of this router/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a click made for another primary is refused by the router, in the pane\'s language', async ($, on) => {
+  const state = { list: { ...LIST, workspaceBindingOnFile: HIDDEN_ENTRY } as unknown, refuse: 'confirm_workspace_binding', refuseText: 'the primary of this workspace is now "extra", not the one this change was made for. Nothing was changed.' }
+  wire(on, state)
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'remove-docs' })
+  expect(await ui.find({ type: 'Text', text: /La liaison a changé entre-temps \(principal : extra\)/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a session locked on a protected vault says so, without its name', async ($, on) => {
+  wire(on, { list: { ...LIST, lockedTo: null, lockedHidden: true } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /verrouillé pour cette session sur un vault protégé/ })).toBeTruthy()
+  await ui.unmount()
+})
 
 test('the session journal of the family vault is off by default and set by the script, from the Administration', async ($, on) => {
   const toasts: string[] = []

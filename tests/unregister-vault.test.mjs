@@ -11,6 +11,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { unregisterVaultTool } from '../src/tools/unregister-vault.mjs';
 
 const CONFIG_PATH = path.join('/cfg', 'config.json');
@@ -60,10 +61,13 @@ describe('unregister_vault', () => {
   test('the designated family vault is not removed until the designation is cleared', async () => {
     for (const name of ['remote-a', 'notes']) {
       const family = name === 'notes' ? 'notes' : 'Remote-A';
-      const config = { ...BASE, familyAccess: { vault: family, allowWorkspaceActivation: true, activeWorkspaces: ['k'] } };
+      const config = { ...BASE, familyAccess: { vault: family, allowWorkspaceActivation: true, activeWorkspaces: [canonicalWorkspaceKey(process.cwd())] } };
       const { written, seam } = seams(config);
       await assert.rejects(unregisterVaultTool(registry, { name }, seam), /is the family vault/);
-      assert.equal(written.length, 0);
+      // Where it is not activated: the answer of an unknown name.
+      const elsewhere = seams({ ...config, familyAccess: { ...config.familyAccess, activeWorkspaces: ['k'] } });
+      await assert.rejects(unregisterVaultTool(registry, { name }, elsewhere.seam), /is not a registered vault — nothing was changed/);
+      assert.equal(written.length + elsewhere.written.length, 0);
     }
     // Positive control: with no family vault designated, the same removal goes through.
     const { written, seam } = seams({ ...BASE, familyAccess: { vault: null, allowWorkspaceActivation: false, activeWorkspaces: [] } });

@@ -11,6 +11,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { registerRemoteVaultTool } from '../src/tools/register-remote-vault.mjs';
 
 const CONFIG_PATH = path.join('/cfg', 'config.json');
@@ -47,7 +48,13 @@ describe('register_remote_vault', () => {
   });
 
   test('the designated family vault name is not taken by a newcomer, even when its entry is gone', async () => {
-    const config = { portRegistry: {}, remoteVaults: [], familyAccess: { vault: 'fam', allowWorkspaceActivation: true, activeWorkspaces: ['k'] } };
+    const at = (activeWorkspaces) => ({ portRegistry: {}, remoteVaults: [], familyAccess: { vault: 'fam', allowWorkspaceActivation: true, activeWorkspaces } });
+    const config = at([canonicalWorkspaceKey(process.cwd())]);
+    // Where it is not activated, the refusal does not say what the name is.
+    await assert.rejects(
+      registerRemoteVaultTool(registry, { name: 'FAM', baseUrl: 'https://10.8.0.10:27163', apiKey: 'k' }, seams({ config: at(['k']) }).seam),
+      (e) => /already a registered vault name, or one this router reserves/.test(e.message) && !/family/i.test(e.message),
+    );
     const { written, seam } = seams({ config });
     await assert.rejects(
       registerRemoteVaultTool(registry, { name: 'FAM', baseUrl: 'https://10.8.0.10:27163', apiKey: 'k' }, seam),

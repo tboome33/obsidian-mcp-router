@@ -61,22 +61,23 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-26",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::the panel lists the binding and changes it through the router",
           "result": "The binding calls name the primary and resulting secondary list.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "9306754869abacff",
+        "for": "e3b19f2047a25195",
         "state": "done"
       },
       "code": [
         "choosePrimary",
         "rebind",
-        "act"
+        "act",
+        "forgetHiddenLink"
       ],
       "codex": "unverified",
-      "fingerprint": "9306754869abacff",
+      "fingerprint": "e3b19f2047a25195",
       "hermes-desktop": "unverified",
       "what": "Submit changes to the workspace binding and its secondary vaults."
     },
@@ -115,7 +116,7 @@
         "act"
       ],
       "codex": "unverified",
-      "fingerprint": "fa11d8a58ce0a3c1",
+      "fingerprint": "33be048ebed365ab",
       "hermes-desktop": "unverified",
       "what": "Confirm an imported workspace binding."
     },
@@ -395,7 +396,7 @@
         "watchOpening"
       ],
       "codex": "unverified",
-      "fingerprint": "cabb3760cbf4ce9d",
+      "fingerprint": "c12800d1fe8f2d37",
       "hermes-desktop": "unverified",
       "what": "Request opening closed local vaults and track startup."
     },
@@ -437,13 +438,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-26",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::a closed local vault Obsidian knows gets its own 💎, which launches it; one it does not know says so instead",
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "8ddf6340cdd02064",
+        "for": "7d6dcdd636f57afe",
         "state": "done"
       },
       "code": [
@@ -451,7 +452,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "8ddf6340cdd02064",
+      "fingerprint": "7d6dcdd636f57afe",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -743,6 +744,28 @@
       "hermes-desktop": "unverified",
       "what": "Submit REST registration for a local vault and clear the entered key."
     },
+    "panel:remove-protected-link": {
+      "chatgpt-desktop": "unverified",
+      "claude": {
+        "evidence": {
+          "date": "2026-12-26",
+          "kind": "test",
+          "ref": "tests/vault-panel.test.tsx::the old protected link is said without its name, and removed by its button through the local command",
+          "result": "The button runs the local command once, sends no binding call, and the notice goes.",
+          "surface": "Claude Code 2.1.358, plugin test engine"
+        },
+        "for": "0b84171a3346e7a0",
+        "state": "done"
+      },
+      "code": [
+        "removeHiddenLink",
+        "forgetHiddenLink"
+      ],
+      "codex": "unverified",
+      "fingerprint": "0b84171a3346e7a0",
+      "hermes-desktop": "unverified",
+      "what": "Remove a leftover binding link to the inactive family vault, on the user's click."
+    },
     "panel:remove-vault-reach": {
       "chatgpt-desktop": "unverified",
       "claude": {
@@ -1028,7 +1051,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5037f5fefdc2b4ac",
+      "fingerprint": "01801127eff84b90",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {
@@ -1161,14 +1184,14 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "8a8d58fc66d403a6",
+      "fingerprint": "882879c8b8faf5a0",
       "hermes-desktop": "unverified"
     },
     "tool:lock_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "1a8adbd906d94fe5",
+      "fingerprint": "c2967905f3c535f0",
       "hermes-desktop": "unverified"
     },
     "tool:merge_frontmatter": {
@@ -1252,7 +1275,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "b32edba2acb4f0ca",
+      "fingerprint": "5a7ad82b7016049c",
       "hermes-desktop": "unverified"
     },
     "tool:record_source": {
@@ -1273,7 +1296,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "62db6504a5e52fc8",
+      "fingerprint": "8e163dd06d76cfc4",
       "hermes-desktop": "unverified"
     },
     "tool:search": {
@@ -1308,35 +1331,35 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "08c38bc65efc5198",
+      "fingerprint": "76dfc244fd9eeea6",
       "hermes-desktop": "unverified"
     },
     "tool:set_search_scope_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "56bcb7364a5cdb12",
+      "fingerprint": "99b8863307a38712",
       "hermes-desktop": "unverified"
     },
     "tool:set_secondary_vault_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "58e5f845b6822d64",
+      "fingerprint": "030f6223ca32010e",
       "hermes-desktop": "unverified"
     },
     "tool:unlock_vaults": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "75b5550475955dd2",
+      "fingerprint": "715a3e2d899395ef",
       "hermes-desktop": "unverified"
     },
     "tool:unregister_vault": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "2476f5cc6ad26b8d",
+      "fingerprint": "2388deb811e9009c",
       "hermes-desktop": "unverified"
     },
     "tool:webpage_to_markdown": {

@@ -347,6 +347,14 @@
 
   "setup.toast": "Pas de vault principal pour ce projet : tape /vault-setup pour en créer ou en enregistrer un.",
 
+  "hidden.title": "🔒 Ancien lien protégé",
+  "hidden.secondary": "Ce projet garde un ancien lien vers un vault protégé, désactivé ici. Claude n’y touche pas. Tu peux gérer tes autres vaults normalement.",
+  "hidden.primary": "Le vault principal de ce projet est un vault protégé, désactivé ici. Choisis un autre vault principal ci-dessous : il prendra sa place. Tes autres liens restent.",
+  "hidden.remove": "Retirer ce lien",
+  "hidden.remove.doing": "Retrait de l’ancien lien…",
+  "hidden.remove.done": "Ancien lien retiré. Le vault et ses notes ne sont pas touchés.",
+  "hidden.remove.failed": "Ancien lien non retiré : {error}",
+  "hidden.locked": "Router verrouillé pour cette session sur un vault protégé, désactivé ici : aucun vault ne répond.",
   "primary.setup": "Créer un vault",
 
   "create.title": "Créer un vault Obsidian",

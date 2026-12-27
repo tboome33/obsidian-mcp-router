@@ -29,7 +29,7 @@ import {
 import { probeConversionToolbox } from '../helpers/conversion-readiness.mjs';
 import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.mjs';
 import { isVaultReachable, isPausedSecondary } from '../helpers/vault-reach.mjs';
-import { isFamilyVault, familyVaultName, pathKeys, vaultFolderKeys } from '../helpers/family-access.mjs';
+import { hiddenRegistryName, familyVaultName, pathKeys, vaultFolderKeys } from '../helpers/family-access.mjs';
 import { sharingRequirement } from '../helpers/vault-sharing.mjs';
 import { HINT_STATUS, bindingOnFileOf } from '../helpers/workspace-bindings.mjs';
 import { classifyVaultReachability, REACHABILITY } from '../helpers/vault-reachability.mjs';
@@ -346,7 +346,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
   // THE ONE EXCEPTION TO 'keep showing what is unreachable': the family vault,
   // not activated here, is not named at all (helpers/family-access.mjs). A
   // name in this list is a name in the model's context.
-  const hidden = (name) => isFamilyVault(name, registry) && !isVaultReachable(name, registry);
+  const hidden = (name) => hiddenRegistryName(name, registry);
   const unreachableShown = unreachable.filter((v) => !hidden(v.name));
   // A port diagnostic about an inactive family vault names it and its folder:
   // dropped like the vault (a collision with an ordinary vault included, so
@@ -619,9 +619,9 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
   // through, so extra fields cannot ride along into the contract.
   const bindingOrNull = (b) => {
     // A secondary that is the family vault, not active here, is left out of
-    // the live copy as from every list (helpers/family-access.mjs). The
-    // binding stored in the file still names it: `workspaceBindingOnFile`
-    // is the copy a writer computes from, and must not lose an entry.
+    // the live copy as from every list (helpers/family-access.mjs). The file
+    // still names it: `workspaceBindingOnFile` then says only `hidden`, and a
+    // caller writes with confirm_workspace_binding's `change`.
     const str = (v) => typeof v === 'string' && v !== '' && !hidden(v);
     if (!b || typeof b !== 'object' || Array.isArray(b) || !str(b.vault)) return null;
     return {
@@ -743,7 +743,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     detail: 'full',
     // NULL, not absent, when nothing chose: an unbound session has no default
     // vault (v0.126.0) and every call there names its vault.
-    defaultVault: registry.defaultVault ?? null,
+    defaultVault: hidden(registry.defaultVault) ? null : registry.defaultVault ?? null,
     defaultVaultStatus,
     defaultVaultSource: sourceOr(registry.defaultVaultSource, registry.defaultVault ? UNKNOWN : UNSET),
     lockSource: sourceOr(registry.lockSource, registry.lockedVault ? UNKNOWN : UNSET),
@@ -791,7 +791,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     obsoleteConfigKeys: typeof registry.configuredDefault === 'string' && registry.configuredDefault !== ''
       ? [{
         key: 'defaultVault',
-        value: registry.configuredDefault,
+        value: hidden(registry.configuredDefault) ? null : registry.configuredDefault,
         note: 'Ignored since v0.126.0: config.json no longer chooses a default vault. Bind the workspace '
           + '(confirm_workspace_binding), set OBSIDIAN_ROUTER_DEFAULT_VAULT in the MCP host server '
           + 'declaration, or name the vault in each call. The key can be deleted.',
@@ -861,9 +861,9 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // Lock state — null when the router is in normal multi-vault mode,
     // a vault name when the router is restricted to a single vault for
     // the current session. See `lock_vault` / `unlock_vaults` tools.
-    // Kept as it is even for an inactive family vault: a host lock is the
-    // session's actual state (no other vault answers), not a proposal.
-    lockedTo: registry.lockedVault || null,
+    // A concealed lock is still effective, but its name is not part of this view.
+    lockedTo: hidden(registry.lockedVault) ? null : registry.lockedVault || null,
+    ...(hidden(registry.lockedVault) ? { lockedHidden: true } : {}),
     // Auto-enrichment mode — controls whether/how Claude proactively
     // proposes wiki saves at three triggers (validation pins, result
     // digests, topic-switch checkpoints). One of:

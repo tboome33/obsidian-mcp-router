@@ -49,12 +49,13 @@
 import { isVaultReachable, isPausedSecondary } from './vault-reach.mjs';
 import { boundVaults } from './workspace-bindings.mjs';
 import { identifierForCall } from './sanitize.mjs';
-import { isFamilyVault } from './family-access.mjs';
+import { hiddenRegistryName } from './family-access.mjs';
 
 // An inactive family vault (or a second name of it) is left out of the bound
 // set WITHOUT a word: not searched, not listed as skipped, not named in a
 // coverage warning. The binding still holds it; reach does not.
-const hiddenFamily = (n, registry) => isFamilyVault(n, registry) && !isVaultReachable(n, registry);
+const hiddenFamily = hiddenRegistryName;
+const lockedName = (registry) => (hiddenFamily(registry.lockedVault, registry) ? '(unavailable)' : registry.lockedVault);
 
 /** Every vault this session can reach. */
 export const ALL_VAULTS = '*';
@@ -155,8 +156,8 @@ const MAX_NAMED = 8;
 
 function describeBinding(registry) {
   const b = registry.workspaceBinding;
-  const also = (Array.isArray(b.also) ? b.also : []).filter((n) => !isPausedSecondary(n, registry));
-  const quoted = (n) => JSON.stringify(n);
+  const also = (Array.isArray(b.also) ? b.also : []).filter((n) => !isPausedSecondary(n, registry) && !hiddenFamily(n, registry));
+  const quoted = (n) => (hiddenFamily(n, registry) ? '(unavailable)' : JSON.stringify(n));
   if (!also.length) return `${quoted(b.vault)} (primary, no active secondary)`;
   const shown = also.slice(0, MAX_NAMED).map(quoted).join(', ');
   const more = also.length > MAX_NAMED ? ` and ${also.length - MAX_NAMED} more` : '';
@@ -249,7 +250,7 @@ export function namedSearchForbidden(toolName, name, registry) {
   const lockedOutside = registry.lockedVault
     && !boundVaults(registry.workspaceBinding).includes(registry.lockedVault);
   const remedy = lockedOutside
-    ? `No search is possible until unlock_vaults: this session is locked to "${registry.lockedVault}", outside the binding.`
+    ? `No search is possible until unlock_vaults: this session is locked to "${lockedName(registry)}", outside the binding.`
     : SEARCH_SCOPE_TOOLS.has(toolName)
       ? `Search the bound vaults instead: ${toolName}({ vault: "@bound", query: ... }), or name one of them.`
       : 'Name one of the bound vaults instead.';
@@ -291,8 +292,8 @@ function lockedRefusal(registry, value) {
   // round 6): nothing changes for it, refusals included.
   if (!hasBinding(registry) && value === ALL_VAULTS) {
     const err = new Error(
-      `Cannot fan-out: router is locked to vault "${registry.lockedVault}". `
-        + `Use unlock_vaults first or specify "${registry.lockedVault}" instead of "*".`,
+      `Cannot fan-out: router is locked to vault "${lockedName(registry)}". `
+        + `Use unlock_vaults first or specify "${lockedName(registry)}" instead of "*".`,
     );
     err.code = 'ERR_FANOUT_SESSION_LOCKED';
     return err;
@@ -305,9 +306,9 @@ function lockedRefusal(registry, value) {
     lockedOutsideNever
       ? `Cannot fan-out "${value}": this session is locked to a vault outside the workspace's binding, and its `
         + 'user chose to never search outside it — no search is possible until unlock_vaults. '
-        + `Locked to vault "${registry.lockedVault}".`
+        + `Locked to vault "${lockedName(registry)}".`
       : `Cannot fan-out "${value}": this session is locked to one vault — omit \`vault\` to search it, or call `
-        + `unlock_vaults first. Locked to vault "${registry.lockedVault}".`,
+        + `unlock_vaults first. Locked to vault "${lockedName(registry)}".`,
   );
   // Coded, so the rewording keeps its `permission` category (HEAD's text
   // matched a message pattern this one no longer does — Codex, round 3).

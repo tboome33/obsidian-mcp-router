@@ -66,9 +66,10 @@ import {
   refreshRegistryBindingHint,
   rawBindingEntry,
   bindingIncoherences,
+  hiddenBindingName,
   registryIncoherences,
   registryFactsFor,
-  describeBindingRepair,
+  bindingRepairFor,
   BINDING_REPAIR_REQUIRED_CODE,
 } from '../helpers/workspace-bindings.mjs';
 import { isGatedDeployment, gatedDeploymentRefusal } from '../helpers/workspace-dotenv.mjs';
@@ -221,14 +222,15 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
         + 'Bind the workspace first: confirm_workspace_binding({ vault: <primary>, also: [...] }).',
       );
     }
-    if (existing.vault === vault) {
+    const hidden = (n) => hiddenBindingName(cfg, cwd, n);
+    if (existing.vault === vault && !hidden(vault)) {
       throw new Error(
         `set_secondary_vault_mode: "${shown}" is this workspace's PRIMARY vault, which is always read-write. `
         + 'Only a secondary (a vault in `also`) has a write tier.',
       );
     }
-    if (!existing.also.includes(vault)) {
-      const secondaries = existing.also.map((n) => `"${safeForMessage(n, 60)}"`).join(', ') || '(none)';
+    if (!existing.also.includes(vault) || hidden(vault)) {
+      const secondaries = existing.also.filter((n) => !hidden(n)).map((n) => `"${safeForMessage(n, 60)}"`).join(', ') || '(none)';
       throw new Error(
         `set_secondary_vault_mode: "${shown}" is not a secondary of this workspace. Secondaries: ${secondaries}. `
         + 'Add it first with confirm_workspace_binding({ vault: <primary>, also: [...] }), then record its mode.',
@@ -255,7 +257,7 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
         incoherences.push(...registryIncoherences(raw, registryFactsFor(cfg, registry.vaults)));
         const err = new Error(
           `set_secondary_vault_mode: the mode of "${shown}" was NOT recorded and NO BINDING WAS WRITTEN. `
-          + describeBindingRepair(raw, incoherences),
+          + bindingRepairFor(cfg, cwd, raw, incoherences),
         );
         err.code = BINDING_REPAIR_REQUIRED_CODE;
         throw err;

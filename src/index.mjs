@@ -153,7 +153,7 @@ import { sameVaultPath, stripExtendedPathPrefix } from './helpers/vault-path-ide
 import { isValidUuid, sameUuid } from './helpers/vault-identity.mjs';
 import { referenceVaultPath, disabledVaultNames, registeredVaultPaths, vaultRecordsOf, vaultSlug,
   vaultReachMode, openVaultEntries, alsoLockedEntries, alsoWritableEntries } from './helpers/vault-slug.mjs';
-import { familyAccessForRegistry } from './helpers/family-access.mjs';
+import { familyAccessForRegistry, hiddenRegistryName } from './helpers/family-access.mjs';
 // The vault paths three write tools target without ever naming them in an
 // argument — see FIXED_AUDIT_TARGETS.
 import { SEARCH_INDEX_PATH } from './helpers/bm25-index.mjs';
@@ -983,6 +983,22 @@ const TOOLS = [
         vault: {
           type: 'string',
           description: 'The primary vault for this workspace — becomes the session default. Must be a registered vault name from list_vaults. Omit only when passing clear:true, refuse, or retract.',
+        },
+        change: {
+          type: 'object',
+          description: 'ONE change to an existing binding, instead of rewriting it with `vault` and `also`: { add: <vault> } binds one more secondary, { remove: <vault> } unbinds one (a list of names does several at once, all or none), { primary: <vault>, keepOld: true|false } changes the primary (keepOld keeps the old one as a secondary), { keep: true } confirms the binding again as it stands. Everything the change does not name stays as it is on file: the other secondaries, their write tiers and pauses, the search scope. The lock stays while the primary does. Prefer it to `vault`/`also` for a workspace that is already bound. Goes with `open` and `expectPrimary` only. An answer carrying `hidden: true` means the binding also holds a vault this session may not name: do not look for it.',
+          properties: {
+            add: { type: ['string', 'array'], items: { type: 'string' }, description: 'The vault, or vaults, to bind as secondaries.' },
+            remove: { type: ['string', 'array'], items: { type: 'string' }, description: 'The secondary, or secondaries, to unbind.' },
+            keep: { type: 'boolean', description: '`true`: change nothing, confirm the binding as it stands (with `open`, its closed vaults are opened).' },
+            primary: { type: 'string', description: 'The vault to make primary.' },
+            keepOld: { type: 'boolean', description: 'With `primary`: keep the old primary as a secondary.' },
+          },
+          additionalProperties: false,
+        },
+        expectPrimary: {
+          type: 'string',
+          description: 'With `change`: the primary the change was decided for. If the workspace has another primary by then, nothing is changed.',
         },
         ifBindingDigest: {
           type: 'string',
@@ -2024,12 +2040,14 @@ function assetOutputDirContext(toolName, args, reg, readSharedConfig) {
   };
 }
 
-function assertInsideTempDir(dir, toolName, field, { childIsReal = false } = {}) {
+// `isOwned`: the directory is in a vault that is not said here, so it is refused
+// in the words used for any directory outside, wherever it is.
+function assertInsideTempDir(dir, toolName, field, { childIsReal = false, isOwned = false } = {}) {
   const tmpRoot = realPathWithMissingTail(os.tmpdir());
   // A temp directory that IS a filesystem root (TMP=C:\) would make "inside
   // the temp directory" mean "anywhere on that drive".
   const isRoot = path.parse(tmpRoot).root === tmpRoot;
-  const inside = !isRoot && typeof dir === 'string' && dir.trim() !== '' && (() => {
+  const inside = !isOwned && !isRoot && typeof dir === 'string' && dir.trim() !== '' && (() => {
     const real = childIsReal ? path.resolve(dir) : realPathWithMissingTail(dir);
     const rel = path.relative(tmpRoot, real);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -2053,12 +2071,13 @@ function assertAssetOutputDirWritable(args, reg, sharedConfig = null, toolName =
   // its resolver answers the temp root for "none".
   if (typeof dir !== 'string' || dir.trim() === '') return null;
   const owners = vaultsContainingPath(dir, reg, { childIsReal });
-  if (owners.length === 0) {
+  const isOwned = owners.some((owner) => hiddenRegistryName(owner.name, reg));
+  if (owners.length === 0 || isOwned) {
     // OUTSIDE EVERY REGISTERED VAULT: only the system temporary directory
     // (maintainer, 2026-09-23). These tools exist to put files in a vault; an
     // output directory anywhere else on the disk was a general-purpose write
     // primitive, bounded only by MD_ALLOWED_PATHS when that is set at all.
-    assertInsideTempDir(dir, toolName, field, { childIsReal });
+    assertInsideTempDir(dir, toolName, field, { childIsReal, isOwned });
     return null;
   }
   // Three passes, each over every owner, in this order on purpose: a vault
@@ -3009,6 +3028,9 @@ function renderAuditPath(auditPath) {
  */
 export function validateLock(candidate, vaults, context = 'env', reachability = null) {
   if (!candidate) return { lock: null, warning: null };
+  if (hiddenRegistryName(candidate, reachability)) {
+    return { lock: null, warning: 'The configured lock names a vault that is not available in this workspace. Ignored.' };
+  }
   const inActiveSet = vaults.some((v) => v.name === candidate);
   if (inActiveSet && (!reachability || isVaultReachable(candidate, reachability))) {
     return { lock: candidate, warning: null };
@@ -3028,7 +3050,7 @@ export function validateLock(candidate, vaults, context = 'env', reachability = 
         + 'with confirm_workspace_binding, or add it to `openVaults` in config.json.',
     };
   }
-  const active = vaults.map((v) => v.name).join(', ') || '(none)';
+  const active = vaults.filter((v) => !hiddenRegistryName(v.name, reachability)).map((v) => v.name).join(', ') || '(none)';
   // Sanitised for the same reason as the mode below: OBSIDIAN_ROUTER_LOCKED is
   // written by the same workspace file, so this value is untrusted too. Fixing
   // only the mode would have been a fix that reached its first call site —
@@ -3175,6 +3197,9 @@ export function applyLockGuard(registry) {
   registry.resolveVault = (name) => {
     if (registry.lockedVault) {
       if (name && name !== registry.lockedVault) {
+        if (hiddenRegistryName(registry.lockedVault, registry)) {
+          throw new Error('Router is locked to a vault that is not available here. Use unlock_vaults first.');
+        }
         throw new Error(
           `Router is locked to vault "${registry.lockedVault}". Cannot operate on "${name}". ` +
             `Use unlock_vaults first or specify "${registry.lockedVault}".`,
@@ -3414,9 +3439,10 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
           reloadInstalled = reloadNumber;
           console.error(
             `[obsidian-mcp-router] Config reloaded. ` +
-              `${fresh.vaults.length} active vault(s)` +
-              (fresh.skipped?.length ? `, ${fresh.skipped.length} disabled` : '') +
-              (fresh.lockedVault ? `, locked to "${fresh.lockedVault}"` : '') +
+              `${fresh.vaults.filter((v) => !hiddenRegistryName(v.name, fresh)).length} active vault(s)` +
+              (fresh.skipped?.some((v) => !hiddenRegistryName(v.name, fresh))
+                ? `, ${fresh.skipped.filter((v) => !hiddenRegistryName(v.name, fresh)).length} disabled` : '') +
+              (fresh.lockedVault ? (hiddenRegistryName(fresh.lockedVault, fresh) ? ', locked' : `, locked to "${fresh.lockedVault}"`) : '') +
               (fresh.autoEnrichMode && fresh.autoEnrichMode !== 'ClaudeAsk'
                 ? `, auto-enrich: ${fresh.autoEnrichMode}`
                 : '') +
@@ -4099,10 +4125,15 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
 
   // Log to stderr so it doesn't pollute the stdio MCP channel
   const reg = registryRef.current;
-  const skippedNote = reg.skipped?.length
-    ? ` (${reg.skipped.length} disabled: ${reg.skipped.map((s) => s.name).join(', ')})`
+  const visible = (entry) => !hiddenRegistryName(entry.name, reg);
+  const visibleVaults = reg.vaults.filter(visible);
+  const skipped = reg.skipped?.filter(visible) ?? [];
+  const skippedNote = skipped.length
+    ? ` (${skipped.length} disabled: ${skipped.map((s) => s.name).join(', ')})`
     : '';
-  const lockNote = reg.lockedVault ? ` LOCKED to "${reg.lockedVault}".` : '';
+  const lockNote = hiddenRegistryName(reg.lockedVault, reg)
+    ? ' LOCKED.'
+    : reg.lockedVault ? ` LOCKED to "${reg.lockedVault}".` : '';
   // Only mention auto-enrich mode in boot log if it's been customized away
   // from the safe default. Saves noise for the common case.
   const autoEnrichNote =
@@ -4132,7 +4163,7 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
       + ` (written "${reg.autoEnrichModeRefused.value}") and was refused: that mode is not taken from a project file.`
     : '';
   console.error(
-    `[obsidian-mcp-router] Ready. ${reg.vaults.length} vault(s) configured: ${reg.vaults
+    `[obsidian-mcp-router] Ready. ${visibleVaults.length} vault(s) configured: ${visibleVaults
       .map((v) => v.name)
       .join(', ')}${skippedNote}.${lockNote}${autoEnrichNote}${provenanceNote}${refusalNote}`,
   );

@@ -21,6 +21,7 @@ import { samePath } from './path-helpers.mjs';
 import { portEntryOf } from '../src/helpers/port-registry.mjs';
 import { realPathWithMissingTail, isInsideRealPath } from '../src/helpers/real-path.mjs';
 import { isReservedSearchSelector } from '../src/helpers/search-scope.mjs';
+import { familyVaultBlocked } from '../src/helpers/family-access.mjs';
 import {
   defaultNameFromPath,
   referenceVaultPath,
@@ -61,6 +62,35 @@ export function existingSlugs(cfg) {
     if (!map.has(slug)) map.set(slug, vp);
   }
   return map;
+}
+
+/**
+ * Is `dir` the family vault's folder, or inside it, for a run that serves a tool
+ * call from a workspace where it is not activated? The engine sets the variable
+ * (vault-wizard-engine.mjs); a person at a terminal is hidden nothing.
+ */
+export function hiddenFromCaller(cfg, dir) {
+  const cwd = process.env.OBSIDIAN_ROUTER_PLAN_FOR_WORKSPACE;
+  if (!cwd || typeof dir !== 'string' || dir === '') return false;
+  for (let p = realPathWithMissingTail(dir); ; p = path.dirname(p)) {
+    if (familyVaultBlocked(cfg, cwd, { dirPath: p })) return true;
+    if (path.dirname(p) === p) return false;
+  }
+}
+
+/**
+ * Would a vault at `dir` hold the hidden vault's folder? Its notes would then be
+ * ordinary files of the new vault.
+ */
+export function enclosesHidden(cfg, dir) {
+  const declared = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).map((r) => r?.localPath);
+  return [...existingSlugs(cfg).values(), ...declared]
+    .some((p) => hiddenFromCaller(cfg, p) && isInsideRealPath(realPathWithMissingTail(p), realPathWithMissingTail(dir)));
+}
+
+/** The refusal of a name another vault has; where that vault is hidden, without its folder. */
+export function slugTakenMessage(cfg, slug, dir) {
+  return hiddenFromCaller(cfg, dir) ? `Slug "${slug}" is not available.` : `Slug "${slug}" already maps to ${dir}.`;
 }
 
 /**
@@ -136,9 +166,9 @@ export function resolveSourceVault({ source = 'reference', fromVault } = {}, cfg
     // Slug → registered path, else treat as a direct path.
     let resolved = null;
     const bySlug = existingSlugs(cfg).get(String(fromVault).toLowerCase());
-    if (bySlug) resolved = bySlug;
+    if (bySlug && !hiddenFromCaller(cfg, bySlug)) resolved = bySlug;
     else resolved = path.resolve(fromVault);
-    if (!fs.existsSync(resolved)) {
+    if (!fs.existsSync(resolved) || hiddenFromCaller(cfg, resolved)) {
       return { kind: source, fromVault, error: `--from-vault source not found: ${resolved}` };
     }
     if (!fs.existsSync(path.join(resolved, '.obsidian'))) {
@@ -209,7 +239,7 @@ export function availableThemes(sourceVault) {
 /** Registered vaults you can copy config FROM (--from-vault), as {slug, path}. */
 export function copyableVaults(cfg = {}) {
   const out = [];
-  for (const [slug, vp] of existingSlugs(cfg)) out.push({ slug, path: vp });
+  for (const [slug, vp] of existingSlugs(cfg)) if (!hiddenFromCaller(cfg, vp)) out.push({ slug, path: vp });
   return out;
 }
 
@@ -279,7 +309,7 @@ export function buildProvisionPlan({ vaultPath, opts = {}, cfg = {}, requiredPlu
   if (slugs.has(slug) && !sameRegisteredPath(slugs.get(slug), abs)) {
     warnings.push({
       code: 'slug-collision',
-      message: `Slug "${slug}" already maps to ${slugs.get(slug)}. Pass a distinct --name, or the router will not be able to disambiguate the two vaults.`,
+      message: `${slugTakenMessage(cfg, slug, slugs.get(slug))} Pass a distinct --name, or the router will not be able to disambiguate the two vaults.`,
     });
   }
 

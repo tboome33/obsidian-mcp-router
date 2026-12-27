@@ -81,7 +81,7 @@ export async function registerRemoteVaultTool(registry, args = {}, seams = {}) {
   // the message promised it "becomes reachable" (Codex, round 16, W5).
   let disabledNow = false;
   updateConfigBindings(configPath, (cfg) => {
-    assertNameFree(cfg, name);
+    assertNameFree(cfg, name, undefined, process.cwd());
     const { next, disabled } = withRemoteVaultEntry(cfg, entry);
     disabledNow = disabled;
     return next;

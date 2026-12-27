@@ -101,7 +101,7 @@ function seams({ config = ON_DISK(), launch, openVaults = ['notes'], rejectedVau
         return knownToObsidian ? knownToObsidian(p) : { known: true, state: 'known', registryPath: null, reason: null };
       },
       readFile: () => JSON.stringify(config),
-      writeFile: (p, c) => written.push({ path: p, config: JSON.parse(c) }),
+      writeFile: (p, c) => { config = JSON.parse(c); written.push({ path: p, config }); },
       ping: async (v) => {
         pinged.push(v.name);
         // Each list reproduces one shape pingVault actually returns (see
@@ -1651,4 +1651,55 @@ describe('confirm_workspace_binding — refuse: the PORTABLE half, written only 
       assert.doesNotMatch(fs.readFileSync(path.join(ws, '.env'), 'utf8'), /READONLY/);
     });
   });
+});
+
+for (const paused of [false,true]) test('R10/R11 active secondary, paused='+paused, async()=>{
+  const cfg=ON_DISK(), key=canonicalWorkspaceKey(CWD);
+  cfg.familyAccess={vault:'work',allowWorkspaceActivation:true,activeWorkspaces:[key]};
+  cfg.workspaceBindings={[key]:{vault:'notes',also:['work'],...(paused?{alsoPaused:['work']}:{})}};
+  const h=seams({config:cfg});
+  await confirmWorkspaceBinding(registryOf(),{vault:'notes',also:['work']},h.seam);
+  assert.equal(h.pinged.includes('work'),!paused);
+  assert.equal(h.asked.includes('/v/Work'),!paused);
+  assert.equal(h.launched.includes('Work'),!paused);
+});
+
+test('targeted visible secondary changes preserve the paused family entry and return a neutral view', async () => {
+  const key = canonicalWorkspaceKey(CWD);
+  const old = { vault: 'notes', also: ['work'], alsoPaused: ['work'], future: 'untouched' };
+  const config = { ...ON_DISK(), familyAccess: { vault: 'work', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    workspaceBindings: { [key]: old } };
+  const { seam, written, pinged, launched } = seams({ config });
+  const regi = registryOf();
+  const added = await confirmWorkspaceBinding(regi, { change: { add: 'remote' }, expectPrimary: 'notes', open: false }, seam);
+  assert.deepEqual(added.workspaceBindingOnFile, { hidden:true, digest:null, vault:null, also:[], aliases:0, inheritedFrom:null });
+  assert.equal(added.hidden, true);
+  assert.deepEqual(written.at(-1).config.workspaceBindings[key].also, ['work','remote']);
+  await confirmWorkspaceBinding(regi, { change: { remove: 'remote' }, open:false }, seam);
+  const restored = written.at(-1).config.workspaceBindings[key];
+  assert.deepEqual(restored.also, old.also);
+  assert.deepEqual(restored.alsoPaused, old.alsoPaused);
+  assert.equal(restored.future, 'untouched');
+  assert.deepEqual(pinged, []); assert.deepEqual(launched, []);
+});
+
+test('targeted visible promotion keeps old primary as soft and updates the live default', async () => {
+  const key = canonicalWorkspaceKey(CWD);
+  const old = { vault: 'notes', also: ['remote'], alsoWritable: ['remote'] };
+  const { seam, written } = seams({ config: { ...ON_DISK(), workspaceBindings: { [key]: old } } });
+  const regi = registryOf();
+  await confirmWorkspaceBinding(regi, { change: { primary: 'remote', keepOld: true }, open: false }, seam);
+  assert.equal(regi.defaultVault, 'remote');
+  const { vault, also, alsoLocked, alsoWritable } = written.at(-1).config.workspaceBindings[key];
+  assert.deepEqual({ vault, also, alsoLocked, alsoWritable }, { vault: 'remote', also: ['notes'], alsoLocked: [], alsoWritable: [] });
+});
+
+test('B5: stale primary leaves the fixture and the live session unchanged', async () => {
+  const key = canonicalWorkspaceKey(CWD);
+  const old = { vault: 'notes', also: ['remote'] };
+  const { seam, written } = seams({ config: { ...ON_DISK(), workspaceBindings: { [key]: old } } });
+  const regi = registryOf();
+  await assert.rejects(confirmWorkspaceBinding(regi, { change: { remove: 'remote' }, expectPrimary: 'work' }, seam), /not the one this change was made for/);
+  assert.deepEqual(written, []);
+  assert.equal(regi.workspaceBinding, undefined);
 });

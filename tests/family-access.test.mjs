@@ -35,7 +35,8 @@ import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { detectVaultContext, readRouterConfig, routerConfigUnreadable } from '../hooks/_helpers/workspace-vault.mjs';
 import { listVaults } from '../src/tools/list-vaults.mjs';
 import { run as runScript } from '../scripts/family-access.mjs';
-import { resolveSearchScope } from '../src/helpers/search-scope.mjs';
+import { resolveSearchScope, allVaultsRefusal, allVaultsForbidden, namedSearchForbidden } from '../src/helpers/search-scope.mjs';
+import { applyLockGuard } from '../src/index.mjs';
 import { lockVault } from '../src/tools/lock.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 
@@ -892,7 +893,7 @@ describe('Codex round 2 — the registry captures the family identity before its
       const r = await loadRegistry({ configPath: cfgPath });
       assert.deepEqual(r.vaults.map((v) => v.name), ['alias'], 'the whitelist dropped the family entry');
       assert.equal(isVaultReachable('alias', r), false);
-      assert.throws(() => r.resolveVault('alias'), /not available in this workspace/);
+      assert.throws(() => r.resolveVault('alias'), /Unknown vault "alias"\. Known vaults: \(none\)/);
     } finally {
       for (const [k, v] of [['OBSIDIAN_ROUTER_ALLOWED_VAULTS', saved.wl], ['VAULT_FAMTEST', saved.v]]) {
         if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -930,5 +931,52 @@ describe('Codex round 3 — unbuilt names against the effective family keys', ()
     const access = familyAccessForRegistry(cfg, familyIdentityCandidates(built));
     assert.ok(access.aliases.includes('aliasA'));
     assert.equal(access.aliases.includes('plainB'), false);
+  });
+});
+
+// A session can hold the name from before the vault was deactivated: whatever
+// the live fields say, what is read by the model does not name it.
+describe('a registry still holding the name of the inactive family vault', () => {
+  const NAME = 'household-notes';
+  const held = (over = {}) => registry({
+    vaults: [NAME, 'work', 'garden'].map((name) => ({ name })),
+    familyAccess: readFamilyAccess({ familyAccess: { vault: NAME, allowWorkspaceActivation: false, activeWorkspaces: [] } }),
+    ...over,
+  });
+  const BINDINGS = [
+    { vault: NAME, also: ['garden'] }, { vault: 'work', also: [NAME, 'garden'] }, { vault: 'work', also: [NAME] },
+  ].flatMap((b) => [b, { ...b, searchScope: 'never' }]);
+
+  test('no search refusal says it, locked or not', () => {
+    const said = [];
+    let refusals = 0;
+    for (const workspaceBinding of [null, ...BINDINGS]) {
+      for (const lockedVault of [null, NAME]) {
+        const r = held({ workspaceBinding, lockedVault });
+        for (const ask of [
+          () => resolveSearchScope('*', r), () => resolveSearchScope('@bound', r), () => resolveSearchScope('*', r, { confirmAllVaults: true }),
+          () => { throw allVaultsRefusal('search', r); }, () => { throw allVaultsForbidden('search', r); },
+          () => { throw namedSearchForbidden('search', 'elsewhere', r); },
+        ]) {
+          try { ask(); } catch (err) {
+            if (!err?.message) continue;
+            refusals += 1;
+            // Left out of the list, not shown as something missing.
+            const isSecondary = !lockedVault && workspaceBinding?.vault === 'work';
+            if (err.message.includes(NAME) || (isSecondary && err.message.includes('unavailable'))) said.push(err.message.slice(0, 200));
+          }
+        }
+      }
+    }
+    assert.ok(refusals > 20, String(refusals));
+    assert.deepEqual(said, []);
+  });
+
+  test('a lock on it is said without its name, by the guard and by list_vaults', async () => {
+    const r = held({ lockedVault: NAME, defaultVault: NAME, resolveVault: () => null, skipped: [] });
+    applyLockGuard(r);
+    assert.throws(() => r.resolveVault('work'), (err) => /locked/.test(err.message) && !err.message.includes(NAME));
+    const answer = await listVaults(held({ vaults: [], lockedVault: NAME, defaultVault: NAME, skipped: [] }));
+    assert.deepEqual([answer.lockedTo, answer.lockedHidden, answer.defaultVault], [null, true, null]);
   });
 });

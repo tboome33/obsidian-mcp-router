@@ -60,7 +60,7 @@ import {
   bindableVaultNames,
   isAbsoluteLocalPath,
 } from './helpers/vault-slug.mjs';
-import { isFamilyVault, familyAccessForRegistry, familyIdentityCandidates } from './helpers/family-access.mjs';
+import { hiddenRegistryName, familyAccessForRegistry, familyIdentityCandidates } from './helpers/family-access.mjs';
 import { isVaultReachable, isPausedSecondary } from './helpers/vault-reach.mjs';
 import { buildBindingProposal, declarationRequiredError, canOpenLocally } from './helpers/binding-proposal.mjs';
 import { resolveLocalRestState, describeEndpointDrift } from './helpers/rest-endpoint-state.mjs';
@@ -93,7 +93,7 @@ import {
   readRefusals,
   rawBindingEntry,
   bindingIncoherences,
-  describeBindingRepair,
+  bindingRepairFor,
   BINDING_INCOHERENCE,
   registryIncoherences,
   writerBindableNames,
@@ -806,11 +806,12 @@ export async function loadRegistry({ configPath } = {}) {
     resolveVault(name) {
       const target = name || this.defaultVault;
       if (!target) throw new Error(noPrimaryVaultMessage(this));
-      const v = this.vaults.find((x) => x.name === target);
+      const unavailable = hiddenRegistryName(target, this);
+      const v = unavailable ? null : this.vaults.find((x) => x.name === target);
       if (!v) {
         // The list leaves out an inactive family vault: an error message is
         // read by the model like any answer.
-        const known = this.vaults.filter((x) => !(isFamilyVault(x.name, this) && !isVaultReachable(x.name, this)))
+        const known = this.vaults.filter((x) => !hiddenRegistryName(x.name, this))
           .map((x) => x.name).join(', ') || '(none)';
         // A VAULT THE CONFIG DISABLED BEFORE THIS SESSION STARTED never
         // reached the catalogue, and read as "Unknown vault" — the reader
@@ -823,7 +824,7 @@ export async function loadRegistry({ configPath } = {}) {
         // round 16, R103). Through the ONE function that answers this for the
         // three doors that ask it; the hand-written version here left
         // `lock_vault` on the start-up verdict for a whole round (round 17).
-        const verdict = disabledSinceStart(this, target, fsSync.readFileSync);
+        const verdict = unavailable ? null : disabledSinceStart(this, target, fsSync.readFileSync);
         if (verdict) {
           throw new Error(
             verdict === DISABLED_SINCE_START.STILL
@@ -871,14 +872,6 @@ export async function loadRegistry({ configPath } = {}) {
           `Vault "${v.name}" is PAUSED for this workspace: it stays a secondary of the binding, with its write `
           + 'tier, but nothing reads or writes it from here until it is resumed — '
           + `set_secondary_vault_mode({ vault: ${JSON.stringify(v.name)}, paused: false }), on the user's say-so.`,
-        );
-      }
-      // THE FAMILY VAULT, not activated here. No binding proposal: a binding
-      // does not open it. Only the user, in the vault panel, can.
-      if (isFamilyVault(v.name, this) && !isVaultReachable(v.name, this)) {
-        throw new Error(
-          `Vault "${v.name}" is not available in this workspace. It opens only from the vault panel, `
-          + 'where the user activates it for this workspace. Do not ask for a binding: a binding does not open it.',
         );
       }
       if (!isVaultReachable(v.name, this)) {
@@ -1107,11 +1100,14 @@ export async function loadRegistry({ configPath } = {}) {
           throw declarationRequiredError(
             `Vault "${v.name}" is registered but not reachable from this workspace (vaultReach: "declared" `
             + 'is active, and the binding this session routes by does not name it). '
-            + describeBindingRepair(live.rawEntry, incoherences),
+            + bindingRepairFor(live.config, process.cwd(), live.rawEntry, incoherences),
             null,
           );
         }
         const primary = proposalBinding?.vault;
+        if (hiddenRegistryName(primary, this)) {
+          throw declarationRequiredError(`${preamble} This workspace's binding can only be changed by the user, in the vault panel.`, null);
+        }
         const brokenPrimary = typeof primary === 'string' && primary !== ''
           && !this.vaults.some((x) => x.name === primary);
         if (brokenPrimary) {
@@ -1145,7 +1141,7 @@ export async function loadRegistry({ configPath } = {}) {
                   + 'vault. Repair the binding of the main checkout, or bind this worktree to a vault of its own '
                   + '(confirm_workspace_binding({ vault })): a clear here clears nothing, the entry is the main checkout\'s.'
               : live.fromFile && live.rawEntry !== undefined
-                ? `${preamble} ${describeBindingRepair(live.rawEntry, [
+                ? `${preamble} ${bindingRepairFor(live.config, process.cwd(), live.rawEntry, [
                   { kind: BINDING_INCOHERENCE.PRIMARY_NOT_REGISTERED, names: [primary] },
                 ])}`
                 // NOT OBSERVED IS NOT "THE FILE HAS NO SUCH VAULT". The first
@@ -1518,7 +1514,7 @@ function noPrimaryVaultMessage(registry) {
   const primary = registry.workspaceBinding?.vault;
   // An inactive family primary is not named: the message says only that the
   // primary is not available.
-  const bound = primary && isFamilyVault(primary, registry) && !isVaultReachable(primary, registry) ? null : primary;
+  const bound = hiddenRegistryName(primary, registry) ? null : primary;
   if (primary && !bound) {
     return 'No vault specified, and this workspace\'s primary vault is not available in this session, so there is '
       + `no default. Name a vault explicitly with \`vault\` (reachable vaults: ${list}).`;
@@ -1597,7 +1593,7 @@ export function resolveDefaultVaultWithSource({ vaults, binding = null, reach = 
     // Third of the three sister warnings built from an untrusted workspace
     // value; the other two are validateLock and validateAutoEnrichMode.
     console.error(
-      `[registry] OBSIDIAN_ROUTER_DEFAULT_VAULT="${safeForMessage(envOverride, 200)}" does not match any active vault — ` +
+      `[registry] OBSIDIAN_ROUTER_DEFAULT_VAULT="${hiddenRegistryName(envOverride, reach) ? '(unavailable)' : safeForMessage(envOverride, 200)}" does not match any active vault — ` +
         `falling through to other resolution tiers. Active vaults: ` +
         (vaults.map((v) => v.name).join(', ') || '(none)') + '.',
     );
