@@ -32,7 +32,8 @@
  * `allow-resume` lets every application that starts this project's server READ
  * THE TEXT of that note. `allow` alone does not. `revoke` withdraws both.
  *
- * Exit 1 with `{ error }` on a refusal; the config is left as it was. Errors never
+ * Exit 1 with `{ error }` on a refusal; the config is left as it was, except that a
+ * refused `resume` withdraws the vaults the project no longer has, and says so. Errors never
  * quote the config: it holds every vault's API key.
  */
 
@@ -170,7 +171,8 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
       // a folder's own files to find one.
       const own = rawBindingEntry(cfg, dir) !== undefined;
       const inherited = own ? null : inheritedBindingSource(cfg, dir);
-      if (!own && !inherited && !familyActiveInConfig(cfg, dir)) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
+      // `resume` goes on without a binding: a project that lost its own loses its rights below.
+      if (command === 'allow' && !own && !inherited && !familyActiveInConfig(cfg, dir)) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
       const given = {
         workspace,
         bindingKey: inherited ? canonicalWorkspaceKey(inherited.from) : workspace,

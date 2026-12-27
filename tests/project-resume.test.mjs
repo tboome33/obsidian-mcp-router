@@ -156,7 +156,7 @@ test('the note of the other project, or one that does not say whose it is, is re
   const body = 'SECRET-TEXT';
   for (const content of [
     note(two, body), `---\ntype: project-resume\n---\n\n${body}\n`, `${body}\n`, note(one, body).replace('project-resume', 'note'),
-    note(one, body, `project: ${two}`), note(one, body, `"project": ${two}`), note(one, body, `project : ${two}`), note(one, body, `project: ${one}`), note(one, '  '),
+    note(one, body, `project: ${two}`), note(one, body, `"project": ${two}`), note(one, body, `project : ${two}`), note(`${one}\n  and more`, body), note(one, body, `project: ${one}`), note(one, '  '),
   ]) {
     p.files.set(p.urlOf('work', one), markdown(content));
     assert.deepEqual(await s.resume(), { status: 'unreadable', reason: 'not-this-note', vault: 'work' }, content);
@@ -474,6 +474,12 @@ test('a worktree that changes main checkout: the command refuses, and the old va
   const id = p.ready(tree, 'Tree', 'x');
   const s = await launch(p, id);
   assert.equal((await s.resume()).status, 'found', 'control');
+  // A main checkout without any vault: the same refusal, and the same loss.
+  const before = fs.readFileSync(p.configPath, 'utf8');
+  attach(path.join(p.dir, 'bare'));
+  assert.match(p.owner('resume', '--workspace', tree).error, /were withdrawn/);
+  assert.equal((await s.resume()).status, 'unavailable');
+  fs.writeFileSync(p.configPath, before);
   attach(other);
   const r = p.owner('resume', '--workspace', tree);
   assert.equal(r.code, 1);

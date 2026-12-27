@@ -34,9 +34,11 @@ export function resumeTemplate(id) {
 /** The value of one property written once on one line, quotes aside; undefined otherwise. */
 function property(lines, key) {
   // The key may be quoted or followed by spaces: the same property, so a second one is seen.
-  const found = lines.map((l) => /^(["']?)([\w-]+)\1[ \t]*:(.*)$/.exec(l)).filter((m) => m?.[2] === key);
-  if (found.length !== 1) return undefined;
-  const value = found[0][3].trim();
+  // So is a value that goes on below, indented: it is not the one line read here.
+  const found = lines.map((l, i) => ({ m: /^(["']?)([\w-]+)\1[ \t]*:(.*)$/.exec(l), more: /^[ \t]+\S/.test(lines[i + 1] ?? '') }))
+    .filter(({ m }) => m?.[2] === key);
+  if (found.length !== 1 || found[0].more) return undefined;
+  const value = found[0].m[3].trim();
   return /^(["']).*\1$/.test(value) ? value.slice(1, -1) : value;
 }
 
