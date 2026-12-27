@@ -156,7 +156,7 @@ test('the note of the other project, or one that does not say whose it is, is re
   const body = 'SECRET-TEXT';
   for (const content of [
     note(two, body), `---\ntype: project-resume\n---\n\n${body}\n`, `${body}\n`, note(one, body).replace('project-resume', 'note'),
-    note(one, body, `project: ${two}`), note(one, body, `"project": ${two}`), note(one, body, `project : ${two}`), note(`${one}\n  and more`, body), note(one, body, `project: ${one}`), note(one, '  '),
+    note(one, body, `project: ${two}`), note(one, body, `"project": ${two}`), note(one, body, `project : ${two}`), note(`${one}\n  and more`, body), note(`${one}\n\n  and more`, body), note(one, body, `project: ${one}`), note(one, '  '),
   ]) {
     p.files.set(p.urlOf('work', one), markdown(content));
     assert.deepEqual(await s.resume(), { status: 'unreadable', reason: 'not-this-note', vault: 'work' }, content);

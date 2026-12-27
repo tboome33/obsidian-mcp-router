@@ -35,7 +35,7 @@ export function resumeTemplate(id) {
 function property(lines, key) {
   // The key may be quoted or followed by spaces: the same property, so a second one is seen.
   // So is a value that goes on below, indented: it is not the one line read here.
-  const found = lines.map((l, i) => ({ m: /^(["']?)([\w-]+)\1[ \t]*:(.*)$/.exec(l), more: /^[ \t]+\S/.test(lines[i + 1] ?? '') }))
+  const found = lines.map((l, i) => ({ m: /^(["']?)([\w-]+)\1[ \t]*:(.*)$/.exec(l), more: /^[ \t]/.test(lines.slice(i + 1).find((next) => next.trim()) ?? '') }))
     .filter(({ m }) => m?.[2] === key);
   if (found.length !== 1 || found[0].more) return undefined;
   const value = found[0].m[3].trim();
