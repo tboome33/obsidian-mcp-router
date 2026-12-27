@@ -29,6 +29,9 @@ public; their entries are not reproduced here.
   in, writes nothing and contacts no vault. The person allows a project, and its vaults, with
   `scripts/panel-project.mjs`; the authorization is checked at every call. `scripts/serve-http.mjs` takes the same
   option. Without it, nothing changes.
+- `read_panel_state` describes each vault from the settings: role, local or remote, write rights in the project,
+  paused, turned off in the router. No vault is contacted, so its state is `not-checked`, never "closed". The family
+  vault can be allowed where it is activated, bound or not; after a deactivation it must be allowed again.
 - `scripts/family-access.mjs forget-link` removes a leftover link to the family vault from a workspace where it
   is not activated. The vault panel shows such a link as "old protected link", with a button.
 

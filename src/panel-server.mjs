@@ -24,7 +24,13 @@ import {
 export const PANEL_TOOL = Object.freeze({
   name: 'read_panel_state',
   description: 'Reads what the memory panel shows for the one project this server was started for: its name and the '
-    + 'vaults the person allowed. Takes no argument: the project is chosen by the person when the server is set up, '
+    + 'vaults the person allowed. For each vault: role (primary, secondary, or null for a family vault used without '
+    + 'being bound), family, kind (local or remote), writeTier (the rights set in the project: "writable", "soft" = '
+    + 'ask the person before each write, "locked" = read only), paused (not usable in this project), exclusive (the '
+    + 'project is locked on that vault: no other one answers) and state. All of it comes from the settings: no vault '
+    + 'is contacted. state "not-checked" says only that: never present the vault as open, closed or unreachable. '
+    + '"disabled" means it is turned off in the router. A vault that is missing may exist and not be allowed here: '
+    + 'do not conclude that there is none. Takes no argument: the project is chosen by the person when the server is set up, '
     + 'never in a call. status "unknown" means the server was started without a project; "refused" means the person '
     + 'has not allowed it, or withdrew it. In both cases, say so and do not guess the project. Reads only.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
