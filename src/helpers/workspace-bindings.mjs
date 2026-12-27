@@ -1924,7 +1924,9 @@ export function panelProjectBinding(config, project) {
  * A vault taken out of a project's binding leaves that project's panel
  * authorization in the same write: bound again later, it is asked about again.
  * Another family vault than in `before` withdraws them all, for the same
- * reason: choosing the first one again must not bring them back.
+ * reason: choosing the first one again must not bring them back. A project
+ * whose folder belongs to another system is left to the computer it is on: its
+ * binding cannot be read here, which does not mean it is gone.
  * Returns the very object it was given when nothing has to go.
  */
 export function withoutUnboundGrants(config, before = config) {
@@ -1938,6 +1940,7 @@ export function withoutUnboundGrants(config, before = config) {
       changed = true;
       return [id, { ...project, grant: null }];
     }
+    if (!isFullPath(project.workspace) || !isFullPath(project.bindingKey)) return [id, project];
     const bound = new Set(boundVaults(panelProjectBinding(config, project)));
     const vaults = project.grant.vaults.filter((v) => bound.has(v?.name));
     if (vaults.length === project.grant.vaults.length) return [id, project];

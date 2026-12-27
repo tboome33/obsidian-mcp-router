@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
-import { canonicalWorkspaceKey, updateConfigBindings, withBinding } from '../src/helpers/workspace-bindings.mjs';
+import { vaultIdentityKeysInConfig } from '../src/helpers/family-access.mjs';
+import { canonicalWorkspaceKey, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
@@ -549,4 +550,47 @@ test('a damaged computer id is said, with the way out; a relative folder in the 
     p.write(cfg);
     assert.equal((await s.state()).project.status, 'known');
   }
+});
+
+test('the family vault registered a second time as a remote one is recognised by any address of this computer', async () => {
+  const p = await place();
+  const [work, home] = ['w', 'h'].map((n) => path.join(p.dir, 'vaults', n));
+  const at = (baseUrl) => p.write({
+    ...p.read(), portRegistry: { [work]: { https: 27124, http: 27123 }, [home]: { https: 27126, http: 27125 } }, vaultNames: { [work]: 'work', [home]: 'homely' },
+    remoteVaults: [{ name: 'second', baseUrl, apiKey: 'fictional-key' }],
+    workspaceBindings: { [canonicalWorkspaceKey(p.ws)]: binding('work', ['second']) },
+    familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] },
+  });
+  for (const own of ['https://127.0.0.1:27126', 'http://127.0.0.1:27125', 'https://localhost:27126', 'http://LOCALHOST:27125/', 'https://[::1]:27126']) {
+    at(own);
+    assert.deepEqual(p.owner('allow', '--workspace', p.ws, '--label', 'Local').vaults, ['work'], own);
+  }
+  // Another vault of this computer, and the same port elsewhere, stay ordinary.
+  for (const other of ['http://localhost:27140', 'https://192.0.2.1:27126', 'https://127.0.0.1:27125']) {
+    at(other);
+    const { id, vaults } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
+    assert.deepEqual(vaults, ['work', 'second'], other);
+    // The address changes to the family vault's afterwards.
+    if (other.endsWith('27140')) {
+      const s = await launch(p, ['--panel-project', id]);
+      assert.deepEqual(await s.state(), known('Local', 'work', ['second']));
+      p.write({ ...p.read(), remoteVaults: [{ name: 'second', baseUrl: 'http://localhost:27125', apiKey: 'fictional-key' }] });
+      assert.deepEqual(await s.state(), known('Local', 'work', []));
+    }
+  }
+});
+
+test('a folder written for another system: same vault from any drive, and its projects are left alone here', () => {
+  const foreign = path.sep === '\\' ? '/srv/notes' : 'C:\\notes';
+  const cfg = { remoteVaults: [{ name: 'work', baseUrl: 'https://notes.example.invalid', apiKey: 'fictional-key', localPath: foreign }] };
+  const keys = vaultIdentityKeysInConfig(cfg, 'work');
+  assert.ok(!keys.some((k) => k.startsWith('path:') && k !== `path:${foreign}`), keys.join(' '));
+
+  const grant = { at: 'now', installation: NOBODY, family: null, vaults: [{ name: 'work', identity: 'x' }] };
+  const project = { workspace: foreign, bindingKey: foreign, label: 'Elsewhere', grant };
+  const there = { ...cfg, workspaceBindings: { [foreign]: binding('work') }, panelProjects: { version: 1, projects: { [NOBODY]: project } } };
+  assert.equal(withoutUnboundGrants(there), there);
+  // Another family vault still withdraws it.
+  const chosen = withoutUnboundGrants({ ...there, familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] } }, there);
+  assert.equal(chosen.panelProjects.projects[NOBODY].grant, null);
 });

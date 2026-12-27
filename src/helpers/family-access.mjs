@@ -61,6 +61,7 @@ import { canonicalWorkspaceKey } from './workspace-key.mjs';
 import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, vaultRecordsOf, openVaultEntries } from './vault-slug.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';
+import { isFullPath } from './panel-launch.mjs';
 
 export const FAMILY_ACCESS_KEY = 'familyAccess';
 
@@ -147,12 +148,15 @@ export function pathKeys(p, { resolve = true } = {}) {
 
 // A REST address's key, as the URL parser reads it: scheme and host folded,
 // the default port dropped (`https://x` and `https://x:443` are one address),
-// a trailing slash dropped. An address the parser refuses keeps its folded text.
+// a trailing slash dropped. The names of this computer are one address. An
+// address the parser refuses keeps its folded text.
+const THIS_COMPUTER = /^(localhost\.?|\[::1\]|127\.\d+\.\d+\.\d+)$/i;
 function urlKey(u) {
   if (typeof u !== 'string' || u === '') return null;
   try {
     const url = new URL(u);
-    return `url:${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`.toLowerCase();
+    const host = THIS_COMPUTER.test(url.hostname) ? `127.0.0.1${url.port && `:${url.port}`}` : url.host;
+    return `url:${url.protocol}//${host}${url.pathname.replace(/\/+$/, '')}`.toLowerCase();
   } catch {
     return `url:${u.replace(/\/+$/, '').toLowerCase()}`;
   }
@@ -341,19 +345,21 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
 
 // A config's identity keys for the vault NAMED `name`: its folders and its
 // REST addresses, by the same two keys as `identityKeys` on a registry entry.
-// A local vault's address is the one the router dials, https://127.0.0.1:<port>
-// from the registry (the router may prefer the port on disk; a drift there is
-// reported by the router itself).
+// A local vault's addresses are https://127.0.0.1:<port> from the registry, the
+// one the router dials (it may prefer the port on disk; a drift there is
+// reported by the router itself), and its declared http port, which serves the
+// same notes to a remote entry written with it.
 function configIdentityKeys(cfg, name, { resolve = true } = {}) {
   const keys = new Set();
   if (!cfg || !isName(name)) return keys;
   const folders = registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name);
   for (const folder of folders) {
     for (const k of pathKeys(folder, { resolve })) keys.add(k);
-    let https = null;
-    try { https = portEntryOf(cfg, folder).https; } catch { https = null; }
-    // The same key urlKey gives: the default port is dropped.
-    if (https) keys.add(https === 443 ? 'url:https://127.0.0.1' : `url:https://127.0.0.1:${https}`);
+    let ports = {};
+    try { ports = portEntryOf(cfg, folder); } catch { ports = {}; }
+    for (const scheme of ['https', 'http']) {
+      if (ports[scheme]) keys.add(urlKey(`${scheme}://127.0.0.1:${ports[scheme]}`));
+    }
   }
   // Remote entries by name, DISABLED ONES INCLUDED: for the family vault the
   // keys close its other names, and a disabled family entry still says which
@@ -375,12 +381,15 @@ function configIdentityKeys(cfg, name, { resolve = true } = {}) {
  * @returns {string[]} sorted; empty when no vault has that name
  */
 export function vaultIdentityKeysInConfig(cfg, name) {
+  // A folder written for another system is kept as written: resolved here, it
+  // would take the drive this process started on.
+  const folderKeys = (p) => (isFullPath(p) ? pathKeys(p, { resolve: false }) : [`path:${p}`]);
   const folders = new Set(registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name));
-  const keys = new Set([...folders].flatMap((folder) => pathKeys(folder, { resolve: false })));
+  const keys = new Set([...folders].flatMap(folderKeys));
   for (const r of vaultRecordsOf(cfg) ?? []) if (folders.has(r.path)) keys.add(`id:${r.vaultId}`);
   for (const r of Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []) {
     if (r?.name !== name) continue;
-    if (isAbsoluteLike(r.localPath)) for (const k of pathKeys(r.localPath, { resolve: false })) keys.add(k);
+    if (isAbsoluteLike(r.localPath)) for (const k of folderKeys(r.localPath)) keys.add(k);
     const url = exactAddress(r.baseUrl);
     if (url) keys.add(url);
   }
