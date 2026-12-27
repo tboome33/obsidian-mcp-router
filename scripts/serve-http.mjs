@@ -390,6 +390,12 @@ function parseCliArgs(argv) {
       process.exit(2);
     }
   }
+  // Taken as another option's missing value, the flag would be lost and the full
+  // router started instead.
+  if (!out.panelProject && argv.some((a) => a === PANEL_FLAG || a.startsWith(`${PANEL_FLAG}=`))) {
+    process.stderr.write(`[serve-http] ${PANEL_FLAG} <id> must come after a complete option.\n`);
+    process.exit(2);
+  }
   if (!Number.isInteger(out.port) || out.port < 1 || out.port > 65535) {
     process.stderr.write('[serve-http] --port must be an integer in [1, 65535]\n');
     process.exit(2);

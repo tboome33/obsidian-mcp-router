@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
-import { vaultIdentityKeysInConfig } from '../src/helpers/family-access.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from '../src/helpers/family-access.mjs';
 import { canonicalWorkspaceKey, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
@@ -24,6 +24,7 @@ const BIN = path.join(REPO, 'bin', 'obsidian-mcp-router.mjs');
 const OWNER = path.join(REPO, 'scripts', 'panel-project.mjs');
 const TRIPWIRE = pathToFileURL(path.join(REPO, 'tests', '_effects-tripwire.mjs')).href;
 const FAMILY = 'household-notes';
+const TOKEN = ['fictional', 'token', 'for', 'tests'].join('-');
 const NOBODY = '00000000-0000-4000-8000-000000000000';
 const cleanups = [];
 after(async () => { for (const c of cleanups.reverse()) await c(); });
@@ -407,10 +408,10 @@ test('over HTTP: the same answer, for that project only, without the environment
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
   const saved = { config: process.env.OBSIDIAN_ROUTER_CONFIG, secret: process.env.OBSIDIAN_ROUTER_HTTP_TOKEN };
   process.env.OBSIDIAN_ROUTER_CONFIG = p.configPath;
-  process.env.OBSIDIAN_ROUTER_HTTP_TOKEN = 'fictional-token-0123456789';
+  process.env.OBSIDIAN_ROUTER_HTTP_TOKEN = TOKEN;
   const log = path.join(p.dir, 'http-effects.log');
   const stack = createServeHttp({
-    token: 'fictional-token-0123456789', port: 0, panelProject: id, childCwd: p.ws2, log: () => {},
+    token: TOKEN, port: 0, panelProject: id, childCwd: p.ws2, log: () => {},
     childEnv: { ...Object.fromEntries(HOME_VARS.map((n) => [n, p.env()[n] ?? ''])), NODE_OPTIONS: `--import=${TRIPWIRE}`, TRIPWIRE_LOG: log },
   });
   cleanups.push(() => {
@@ -422,7 +423,7 @@ test('over HTTP: the same answer, for that project only, without the environment
   const client = new Client({ name: 'test', version: '1' });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-      requestInit: { headers: { Authorization: 'Bearer fictional-token-0123456789' } },
+      requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },
     }));
     assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ['read_panel_state']);
     const { structuredContent } = await client.callTool({ name: 'read_panel_state', arguments: {} });
@@ -433,11 +434,20 @@ test('over HTTP: the same answer, for that project only, without the environment
     assert.deepEqual(names.filter((n) => n.startsWith('OBSIDIAN_ROUTER_')), []);
   } finally { await client.close(); stack.server.closeAllConnections(); await stack.close(); }
   process.env.OBSIDIAN_ROUTER_CONFIG = 'config.json';
-  assert.throws(() => createServeHttp({ token: 'fictional-token-0123456789', port: 0, panelProject: id }), /absolute/);
+  assert.throws(() => createServeHttp({ token: TOKEN, port: 0, panelProject: id }), /absolute/);
   // On the command line: a wrong value stops it before it listens.
   for (const args of [['--panel-project'], ['--panel-project', id, '--panel-project', id]]) {
     const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'serve-http.mjs'), ...args], { env: p.env(), encoding: 'utf8', timeout: 20000 });
     assert.equal(r.status, 2, r.stderr);
+  }
+});
+
+test('over HTTP, a mistake that swallows the flag does not start the full router', () => {
+  for (const args of [['--port', '--panel-project', '--port', '27301'], ['--session-timeout-min', '--panel-project', '--session-timeout-min', '5'], ['--panel-project=unknown']]) {
+    const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'serve-http.mjs'), ...args], {
+      env: homeSafeEnv(fs.realpathSync.native(os.tmpdir()), { OBSIDIAN_ROUTER_HTTP_TOKEN: '' }), encoding: 'utf8', timeout: 15000,
+    });
+    assert.equal(r.status, 2, `${args.join(' ')} → ${r.status} ${r.stderr}`);
   }
 });
 
@@ -565,8 +575,16 @@ test('the family vault registered a second time as a remote one is recognised by
     at(own);
     assert.deepEqual(p.owner('allow', '--workspace', p.ws, '--label', 'Local').vaults, ['work'], own);
   }
+  // Two local vaults that keep the same http number are still two vaults.
+  at('https://192.0.2.1:1');
+  p.write({ ...p.read(), portRegistry: { [work]: { https: 27124, http: 27123 }, [home]: { https: 27126, http: 27123 } } });
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws, '--label', 'Local').vaults, ['work', 'second']);
+  // The other way round: the family vault is the remote entry.
+  at('http://localhost:27123');
+  p.write({ ...p.read(), familyAccess: { vault: 'second', allowWorkspaceActivation: false, activeWorkspaces: [] } });
+  assert.equal(p.owner('allow', '--workspace', p.ws, '--label', 'Local').code, 1, 'work is that same vault');
   // Another vault of this computer, and the same port elsewhere, stay ordinary.
-  for (const other of ['http://localhost:27140', 'https://192.0.2.1:27126', 'https://127.0.0.1:27125']) {
+  for (const other of ['http://localhost:27140', 'https://192.0.2.1:27126', 'https://127.0.0.1:27125', 'https://127.0.0.2:27126']) {
     at(other);
     const { id, vaults } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
     assert.deepEqual(vaults, ['work', 'second'], other);
@@ -584,13 +602,34 @@ test('a folder written for another system: same vault from any drive, and its pr
   const foreign = path.sep === '\\' ? '/srv/notes' : 'C:\\notes';
   const cfg = { remoteVaults: [{ name: 'work', baseUrl: 'https://notes.example.invalid', apiKey: 'fictional-key', localPath: foreign }] };
   const keys = vaultIdentityKeysInConfig(cfg, 'work');
-  assert.ok(!keys.some((k) => k.startsWith('path:') && k !== `path:${foreign}`), keys.join(' '));
+  assert.deepEqual(keys.filter((k) => k.startsWith('path:')), [`path:${foreign}`]);
 
   const grant = { at: 'now', installation: NOBODY, family: null, vaults: [{ name: 'work', identity: 'x' }] };
   const project = { workspace: foreign, bindingKey: foreign, label: 'Elsewhere', grant };
   const there = { ...cfg, workspaceBindings: { [foreign]: binding('work') }, panelProjects: { version: 1, projects: { [NOBODY]: project } } };
   assert.equal(withoutUnboundGrants(there), there);
+  // Its binding taken out from here withdraws it like any other.
+  assert.deepEqual(withoutUnboundGrants({ ...there, workspaceBindings: {} }, there).panelProjects.projects[NOBODY].grant.vaults, []);
   // Another family vault still withdraws it.
   const chosen = withoutUnboundGrants({ ...there, familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] } }, there);
   assert.equal(chosen.panelProjects.projects[NOBODY].grant, null);
+});
+
+test('the same rule on the loaded vaults: a served http port counts against a remote entry, never between local ones', () => {
+  const cfg = { familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] } };
+  const local = (name, port, insecurePort, httpEnabled = true) => ({ name, type: 'local', path: path.resolve('/vaults', name), baseUrl: `https://127.0.0.1:${port}`, insecurePort, httpEnabled });
+  const remote = { name: 'second', type: 'remote', baseUrl: 'http://localhost:27123' };
+  const aliases = (...vaults) => familyAccessForRegistry(cfg, familyIdentityCandidates(vaults)).aliases;
+  assert.deepEqual(aliases(local('homely', 27126, 27123), local('work', 27124, 27123), remote), ['second']);
+  assert.deepEqual(aliases(local('homely', 27126, 27123, false), remote), []);
+  assert.deepEqual(aliases({ ...remote, name: 'homely' }, local('work', 27124, 27123), local('other', 27128, 27125)), ['work']);
+});
+
+test('a folder of the family vault written for another system does not take the launch drive', { skip: path.sep !== '\\' && 'Windows only' }, () => {
+  const drive = path.parse(process.cwd()).root;
+  const cfg = {
+    familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    remoteVaults: [{ name: 'homely', baseUrl: 'https://a.example.invalid', localPath: '/srv/notes' }, { name: 'work', baseUrl: 'https://b.example.invalid', localPath: `${drive}srv\\notes` }],
+  };
+  assert.equal(sharesFamilyKeysInConfig(cfg, 'work'), false);
 });

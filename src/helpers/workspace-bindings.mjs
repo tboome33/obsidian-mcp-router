@@ -1908,15 +1908,17 @@ export const PANEL_PROJECTS_VERSION = 1;
  * the person's authorization named (a git worktree's main checkout), under the
  * rule every inherited entry goes by. No file of the workspace is read to find
  * it, and an entry stored under a relative folder is left out: it would mean
- * the folder this process started in.
+ * the folder this process started in. `exact`: the two keys as written, for a
+ * project whose folders belong to another system.
  */
-export function panelProjectBinding(config, project) {
+export function panelProjectBinding(config, project, { exact = false } = {}) {
   const all = config?.[WORKSPACE_BINDINGS_KEY];
   if (!all || typeof all !== 'object' || Array.isArray(all)) return null;
   const placed = { [WORKSPACE_BINDINGS_KEY]: Object.fromEntries(Object.entries(all).filter(([key]) => isFullPath(key))) };
-  const own = rawBindingEntry(placed, project.workspace);
+  const find = exact ? (key) => (Object.hasOwn(all, key) ? all[key] : undefined) : (key) => rawBindingEntry(placed, key);
+  const own = find(project.workspace);
   if (own !== undefined) return normalizeBinding(own);
-  const inherited = rawBindingEntry(placed, project.bindingKey);
+  const inherited = find(project.bindingKey);
   return isInheritableEntry(inherited) ? normalizeBinding(inherited) : null;
 }
 
@@ -1925,8 +1927,7 @@ export function panelProjectBinding(config, project) {
  * authorization in the same write: bound again later, it is asked about again.
  * Another family vault than in `before` withdraws them all, for the same
  * reason: choosing the first one again must not bring them back. A project
- * whose folder belongs to another system is left to the computer it is on: its
- * binding cannot be read here, which does not mean it is gone.
+ * whose folder belongs to another system is looked up by its exact key.
  * Returns the very object it was given when nothing has to go.
  */
 export function withoutUnboundGrants(config, before = config) {
@@ -1940,8 +1941,8 @@ export function withoutUnboundGrants(config, before = config) {
       changed = true;
       return [id, { ...project, grant: null }];
     }
-    if (!isFullPath(project.workspace) || !isFullPath(project.bindingKey)) return [id, project];
-    const bound = new Set(boundVaults(panelProjectBinding(config, project)));
+    const exact = !isFullPath(project.workspace) || !isFullPath(project.bindingKey);
+    const bound = new Set(boundVaults(panelProjectBinding(config, project, { exact })));
     const vaults = project.grant.vaults.filter((v) => bound.has(v?.name));
     if (vaults.length === project.grant.vaults.length) return [id, project];
     changed = true;
