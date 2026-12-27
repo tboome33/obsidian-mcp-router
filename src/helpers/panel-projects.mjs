@@ -27,6 +27,8 @@
  *   - A VAULT ADDED LATER IS NOT SHOWN UNTIL ALLOWED, and one that is unbound
  *     leaves the grant at once (`withoutUnboundGrants`, applied by the one
  *     writer of bindings), so binding it again asks again.
+ *   - THE FAMILY VAULT needs no binding where the person activated it: it can
+ *     be allowed there too, and leaves the grant when it is deactivated.
  *   - IT GRANTS SHOWING THE PANEL, nothing else. No write goes through it.
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
@@ -35,7 +37,11 @@
  *
  * The answer never says that something was left out: two configs that differ
  * only by a hidden or a not-yet-allowed vault give the same answer. What still
- * waits for an authorization is told by the local script, to the person.
+ * waits for an authorization is told by the local script, to the person. So the
+ * answer does not say that a family vault exists and is not activated there.
+ *
+ * WHAT IS SAID OF A VAULT comes from the config alone. Nobody was contacted, so
+ * a vault is `not-checked`: never open, closed or silent.
  *
  * This keeps projects apart; it is no barrier against a program that can
  * already run commands or read files on this computer.
@@ -47,7 +53,10 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
-import { bindableVaultNames } from './vault-slug.mjs';
+import {
+  alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultSlug,
+} from './vault-slug.mjs';
+import { isPausedSecondary, writeTierFor } from './vault-reach.mjs';
 import {
   PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding,
 } from './workspace-bindings.mjs';
@@ -59,7 +68,7 @@ export { PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION };
 export const UNKNOWN_PROJECT = 'unknown';
 
 /** The answer's format. A reader refuses one it does not know. */
-export const PANEL_STATE_FORMAT = 1;
+export const PANEL_STATE_FORMAT = 2;
 
 export const MAX_LABEL = 80;
 
@@ -139,14 +148,25 @@ function readProject(cfg, id) {
 }
 
 /**
- * The bound vaults that may be named for this project's workspace at all: a
+ * The vaults a project may have: the bound ones, primary first, then the family
+ * vault, which needs no binding where it is activated. Both callers drop it
+ * where it is not.
+ */
+function projectVaults(cfg, project) {
+  const bound = boundVaults(panelProjectBinding(cfg, project));
+  const { vault: family } = readFamilyAccess(cfg);
+  return family === null || bound.includes(family) ? bound : [...bound, family];
+}
+
+/**
+ * The project's vaults that may be named for its workspace at all: a
  * registered vault that is not the family vault left inactive there. `aliases`:
  * the family vault's other names as the vaults' own files give them, which
  * only the person's script reads.
  */
 export function nameableVaults(cfg, project, aliases = []) {
   const registered = bindableVaultNames(cfg);
-  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => registered.has(name) && !aliases.includes(name)
+  return projectVaults(cfg, project).filter((name) => registered.has(name) && !aliases.includes(name)
     && !familyVaultBlocked(cfg, project.workspace, { vaultName: name }));
 }
 
@@ -165,16 +185,59 @@ function grantHolds(cfg, project, installation) {
     && grant.family === familyMark(cfg);
 }
 
-/** The bound vaults the person allowed, still the same vaults. No disk. */
+/** The project's vaults the person allowed, still the same vaults. No disk. */
 function allowedVaults(cfg, project) {
   const granted = new Map(project.grant.vaults
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
   const { vault: family } = readFamilyAccess(cfg);
-  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => granted.has(name)
+  return projectVaults(cfg, project).filter((name) => granted.has(name)
     && granted.get(name) === vaultIdentity(cfg, name)
     // Activated, the family vault goes by its own name only: never by another.
     && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
+}
+
+/**
+ * Local or remote, and turned off or not: the first entry the settings leave on
+ * under this name, in the loader's order (registry.mjs). The loader also looks at
+ * the vault's folder and at the environment, which are not read here. Two entries
+ * may share a name,
+ * an old folder turned off and the address that replaced it. `incomplete`: the
+ * entry lacks what the loader requires, so it is left out there.
+ */
+function servedEntry(cfg, name) {
+  const off = disabledVaultEntries(cfg);
+  const entries = [
+    ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name)
+      .map((vp) => ({ kind: 'local', off: off.includes(name) || off.includes(vp) })),
+    ...(Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r?.name === name && r.baseUrl && r.apiKey)
+      .map((r) => ({ kind: 'remote', off: off.includes(name) || r.enabled === false })),
+  ];
+  const entry = entries.find((e) => !e.off) ?? entries[0];
+  if (!entry) return { kind: 'remote', state: 'incomplete' };
+  return { kind: entry.kind, state: entry.off ? 'disabled' : 'not-checked' };
+}
+
+/**
+ * One vault as the config describes it for this project. The rights and the
+ * pause are the router's own answers (vault-reach.mjs), not a second rule.
+ */
+function describeVault(cfg, binding, name) {
+  const rules = { workspaceBinding: binding, alsoLocked: alsoLockedEntries(cfg), alsoWritable: alsoWritableEntries(cfg) };
+  const primary = binding?.vault === name;
+  const { kind, state } = servedEntry(cfg, name);
+  return {
+    name,
+    role: primary ? 'primary' : (binding?.also ?? []).includes(name) ? 'secondary' : null,
+    family: name === readFamilyAccess(cfg).vault,
+    kind,
+    // Null there means that nothing holds a write back.
+    writeTier: writeTierFor(name, rules) ?? 'writable',
+    paused: isPausedSecondary(name, rules),
+    // Said of the primary itself, so a primary that is not shown tells nothing.
+    exclusive: primary && binding.locked,
+    state,
+  };
 }
 
 const refused = (reason) => ({ format: PANEL_STATE_FORMAT, project: { status: 'refused', reason } });
@@ -204,16 +267,15 @@ export function panelProjectState(cfg, id, { installation }) {
   // One answer for an id never given, a revoked one and one from another
   // computer: the caller learns nothing about which ids exist.
   if (!project || !grantHolds(cfg, project, installation)) return refused('not-authorized');
-  const shown = allowedVaults(cfg, project);
-  const primary = panelProjectBinding(cfg, project)?.vault ?? null;
+  const binding = panelProjectBinding(cfg, project);
   return {
     format: PANEL_STATE_FORMAT,
     project: {
       status: 'known',
       label: safeForMessage(project.label, MAX_LABEL),
-      // Null whether there is none, or it may not be named: never told apart.
-      primary: shown.includes(primary) ? primary : null,
-      secondaries: shown.filter((name) => name !== primary),
+      // A primary or a family vault that may not be named is simply not there:
+      // never told apart from a project that has none.
+      vaults: allowedVaults(cfg, project).map((name) => describeVault(cfg, binding, name)),
     },
   };
 }
@@ -239,7 +301,7 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
 }
 
 /**
- * Allow the panel to show `workspace`'s project: its bound vaults, as they are
+ * Allow the panel to show `workspace`'s project: its vaults, as they are
  * now. The same workspace keeps its id. Pure: returns a new config.
  *
  * @param {object} cfg

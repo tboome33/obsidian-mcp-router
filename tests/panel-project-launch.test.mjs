@@ -14,8 +14,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
 import { loadRegistry } from '../src/registry.mjs';
-import { familyAccessForRegistry, familyIdentityCandidates, isFamilyVault, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withFamilyVault } from '../src/helpers/family-access.mjs';
-import { canonicalWorkspaceKey, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates, isFamilyVault, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withActivationAllowed, withFamilyVault, withWorkspaceActivation } from '../src/helpers/family-access.mjs';
+import { canonicalWorkspaceKey, normalizeBinding, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
+import { isPausedSecondary, writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
@@ -110,9 +111,15 @@ async function launch(p, args, { cwd = p.ws2, env = {} } = {}) {
   };
 }
 
-const REFUSED = { format: 1, project: { status: 'refused', reason: 'not-authorized' } };
-const UNKNOWN = { format: 1, project: { status: 'unknown' } };
-const known = (label, primary, secondaries) => ({ format: 1, project: { status: 'known', label, primary, secondaries } });
+const REFUSED = { format: 2, project: { status: 'refused', reason: 'not-authorized' } };
+const UNKNOWN = { format: 2, project: { status: 'unknown' } };
+/** A vault as answered, by default: remote, with the rights of its role, nothing checked. A field given in `more` wins. */
+const tile = (name, role, more = {}) => ({
+  name, role, family: false, kind: 'remote', writeTier: role === 'secondary' ? 'soft' : 'writable', paused: false, exclusive: false, state: 'not-checked', ...more,
+});
+const known = (label, primary, secondaries, more = {}) => ({ format: 2, project: { status: 'known', label, vaults: [
+  ...(primary ? [tile(primary, 'primary', more)] : []), ...secondaries.map((v) => (typeof v === 'string' ? tile(v, 'secondary', more) : v)),
+] } });
 const isEffect = (e) => ['write', 'network', 'launch'].includes(e.kind);
 const settle = () => new Promise((r) => setTimeout(r, 1500));
 
@@ -161,7 +168,16 @@ test('only the panel reading exists: no other tool, no resource, no argument', a
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
   const s = await launch(p, ['--panel-project', id]);
   assert.deepEqual(Object.keys(s.capabilities), ['tools']);
-  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['read_panel_state']);
+  const { tools } = (await s.rpc('tools/list')).result;
+  assert.deepEqual(tools.map((t) => t.name), ['read_panel_state']);
+  // Every word an answer can hold is explained to the model that reads it.
+  for (const word of ['role', 'family', 'kind', 'writeTier', 'paused', 'exclusive', 'state', '"writable"', '"soft"', '"locked"',
+    '"not-checked"', '"disabled"', '"incomplete"', '"unknown"', '"refused"', '"not-authorized"', '"config-unreadable"']) {
+    assert.ok(tools[0].description.includes(word), word);
+  }
+  assert.match(tools[0].description, /nothing here proves that a vault answers or that a write would succeed/);
+  assert.match(tools[0].description, /never present the vault as open, closed or unreachable/);
+  assert.match(tools[0].description, /family \(true/);
   const call = async (name, args) => (await s.rpc('tools/call', { name, arguments: args })).result;
   const real = await call('list_vaults', {});
   assert.equal(real.isError, true);
@@ -189,7 +205,7 @@ test('checked at every call: withdrawn, unreadable, allowed again, on a running 
   assert.equal(p.owner('allow', '--workspace', p.ws).id, id, 'the id of a project never changes');
   assert.deepEqual(await s.state(), full);
   const good = fs.readFileSync(p.configPath, 'utf8');
-  const unreadable = { format: 1, project: { status: 'refused', reason: 'config-unreadable' } };
+  const unreadable = { format: 2, project: { status: 'refused', reason: 'config-unreadable' } };
   for (const bad of ['{ "panelProjects": ', 'null', JSON.stringify({ ...p.read(), familyAccess: { vault: 5 } })]) {
     fs.writeFileSync(p.configPath, bad);
     assert.deepEqual(await s.state(), unreadable);
@@ -297,6 +313,161 @@ test('an authorization does not follow the config to another computer', async ()
   // The other project is still on file, with its name, and still to be allowed here.
   const other = p.owner('list').projects.find((x) => x.id === two.id);
   assert.deepEqual([other.label, other.allowed], ['Two', false]);
+});
+
+test('each vault is described from the settings, by the router\'s own rule, and none is contacted', async () => {
+  const off = path.resolve('/vaults', 'off'); const on = path.resolve('/vaults', 'on');
+  const names = ['garden', 'extra', 'third', 'fourth', 'here', 'turned-off'];
+  const p = await place({
+    bound: binding('work', names, {
+      locked: true, primaryTier: { vault: 'work', mode: 'soft' }, alsoWritable: ['garden', 'extra'], alsoLocked: ['here'], alsoPaused: ['garden'],
+    }),
+    extra: { portRegistry: { [on]: 27124, [off]: 27126 }, vaultNames: { [on]: 'here', [off]: 'turned-off' } },
+  });
+  const cfg = p.read();
+  const remote = (name, more) => ({ name, baseUrl: `${cfg.remoteVaults[0].baseUrl}-${name}`, apiKey: 'fictional-key', ...more });
+  p.write({
+    ...cfg, remoteVaults: [...cfg.remoteVaults, remote('third', { enabled: false }), remote('fourth')],
+    // Turned off by its folder for one, by its name for the other.
+    disabledVaults: [off, 'fourth'], alsoLocked: ['extra'], alsoWritable: ['third', 'work'],
+  });
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'All');
+  const s = await launch(p, ['--panel-project', id]);
+  const state = await s.state();
+  assert.deepEqual(state.project.vaults, [
+    tile('work', 'primary', { writeTier: 'soft', exclusive: true }),
+    tile('garden', 'secondary', { writeTier: 'writable', paused: true }),
+    tile('extra', 'secondary', { writeTier: 'locked' }),
+    tile('third', 'secondary', { writeTier: 'writable', state: 'disabled' }),
+    tile('fourth', 'secondary', { state: 'disabled' }),
+    tile('here', 'secondary', { kind: 'local', writeTier: 'locked' }),
+    tile('turned-off', 'secondary', { kind: 'local', state: 'disabled' }),
+  ]);
+  // The router itself, on the same config: same rights, same vaults left out.
+  const registry = { ...await loadRegistry({ configPath: p.configPath }), workspaceBinding: normalizeBinding(p.read().workspaceBindings[canonicalWorkspaceKey(p.ws)]) };
+  for (const v of state.project.vaults) {
+    assert.equal(v.writeTier, writeTierFor(v.name, registry) ?? 'writable', v.name);
+    assert.equal(v.paused, isPausedSecondary(v.name, registry), v.name);
+    const loaded = registry.vaults.find((x) => x.name === v.name);
+    assert.equal(v.state === 'disabled', !loaded, v.name);
+    if (loaded) assert.equal(v.kind, loaded.type, v.name);
+  }
+  // Read again at each call.
+  updateConfigBindings(p.configPath, (c) => withBinding(c, p.ws, binding('work', ['garden'])));
+  assert.deepEqual((await s.state()).project.vaults, [
+    tile('work', 'primary', { writeTier: 'soft' }), tile('garden', 'secondary', { paused: true }),
+  ]);
+  await settle();
+  assert.deepEqual(s.effects().filter(isEffect), []);
+  assert.deepEqual(s.effects().filter((e) => e.what.includes(on) || e.what.includes(off)), [], 'no vault folder is looked at');
+  assert.equal(p.hits(), 0);
+  for (const secret of [off, on, 'fictional-key', '127.0.0.1']) assert.ok(!JSON.stringify(state).includes(secret), secret);
+});
+
+test('two entries under one name: the first one the settings leave on is described', async () => {
+  const folder = path.resolve('/vaults', 'old');
+  const local = { portRegistry: { [folder]: 27124 }, vaultNames: { [folder]: 'work' } };
+  const p = await place({ bound: binding('work') });
+  const base = p.read();
+  const remote = base.remoteVaults.find((v) => v.name === 'work');
+  const nameOnly = { name: 'work' };
+  const cases = [
+    ['old folder turned off, new address', { ...local, disabledVaults: [folder], remoteVaults: [remote] }, 'remote', 'not-checked'],
+    ['both on: the local one comes first', { ...local, remoteVaults: [remote] }, 'local', 'not-checked'],
+    ['the name turned off covers both', { ...local, disabledVaults: ['work'], remoteVaults: [remote] }, 'local', 'disabled'],
+    ['remote turned off, beside a damaged entry', { remoteVaults: [{ ...remote, enabled: false }, nameOnly] }, 'remote', 'disabled'],
+    ['no key', { remoteVaults: [{ ...remote, apiKey: undefined }] }, 'remote', 'incomplete'],
+    ['no address', { remoteVaults: [{ ...nameOnly, apiKey: 'fictional-key', localPath: folder }] }, 'remote', 'incomplete'],
+  ];
+  for (const [what, more, kind, state] of cases) {
+    p.write({ ...base, ...more });
+    const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'One');
+    const s = await launch(p, ['--panel-project', id]);
+    assert.deepEqual((await s.state()).project.vaults, [tile('work', 'primary', { kind, state })], what);
+    const loaded = (await loadRegistry({ configPath: p.configPath })).vaults.find((v) => v.name === 'work');
+    assert.equal(loaded?.type ?? 'none', state === 'not-checked' ? kind : 'none', `the router: ${what}`);
+    await s.close();
+  }
+});
+
+test('cold start: nothing is done before the first call, not even reading the config', async () => {
+  const p = await place();
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  const s = await launch(p, ['--panel-project', id]);
+  await s.rpc('tools/list');
+  await settle();
+  const effects = s.effects();
+  assert.deepEqual(effects.filter((e) => isEffect(e) || e.what.includes(p.configPath)), []);
+  assert.ok(effects.some((e) => e.kind === 'env'), 'the detector was not there');
+  assert.equal(p.hits(), 0);
+});
+
+test('a hidden vault changes nothing in the answer, whatever the settings say of it', async () => {
+  const p = await place({ bound: binding('work', ['garden']) });
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  const s = await launch(p, ['--panel-project', id]);
+  const key = canonicalWorkspaceKey(p.ws);
+  const base = p.read();
+  const answer = async (bound, more = {}) => {
+    p.write({ ...base, workspaceBindings: { ...base.workspaceBindings, [key]: bound }, ...more });
+    return JSON.stringify(await s.state());
+  };
+  const without = await answer(binding('work', ['garden']));
+  const none = { panelProjects: base.panelProjects };
+  // 'extra' is not allowed there; the family vault is not activated there.
+  for (const hidden of ['extra', FAMILY]) {
+    assert.equal(await answer(binding('work', ['garden', hidden], { alsoLocked: [hidden], alsoPaused: [hidden] })), without, hidden);
+    assert.equal(await answer(binding('work', ['garden']), { alsoLocked: [hidden], alsoWritable: [hidden], disabledVaults: [hidden], openVaults: [hidden] }), without, hidden);
+    // Hidden as the primary: neither its lock nor its rights are told.
+    const quiet = await answer(binding(hidden, ['garden']));
+    assert.equal(await answer(binding(hidden, ['garden'], { locked: true, primaryTier: { vault: hidden, mode: 'locked' } })), quiet, hidden);
+    assert.ok(!quiet.includes(hidden) && !quiet.includes('"primary"'));
+  }
+  // No family vault at all, against one that is not activated: same words.
+  const { familyAccess: _, ...cfg } = base;
+  p.write({ ...cfg, ...none, panelProjects: undefined });
+  const other = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  assert.equal(JSON.stringify(await (await launch(p, ['--panel-project', other.id])).state()), without);
+});
+
+test('the family vault activated there is shown without being bound, once allowed, and must be allowed again after a deactivation', async () => {
+  const p = await place();
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  const s = await launch(p, ['--panel-project', id]);
+  const change = (fn) => updateConfigBindings(p.configPath, fn);
+  const activate = (on, ws = p.ws) => change((cfg) => withWorkspaceActivation(cfg, ws, on));
+  const plain = known('Garden project', 'work', ['garden']);
+  const family = (role = null) => known('Garden project', 'work', ['garden', tile(FAMILY, role, { family: true })]);
+  change((cfg) => withActivationAllowed(cfg, true));
+  activate(true, p.ws2);
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'garden'], 'activated in another project');
+  activate(true);
+  assert.deepEqual(await s.state(), plain, 'activation alone is not the authorization');
+  assert.deepEqual(p.owner('list').projects[0].waiting, [FAMILY]);
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'garden', FAMILY]);
+  assert.deepEqual(await s.state(), family());
+  // Kept by a change that has nothing to do with it, bound afterwards included.
+  change((cfg) => withBinding(cfg, p.ws2, binding('extra', [])));
+  assert.deepEqual(await s.state(), family());
+  change((cfg) => withBinding(cfg, p.ws, binding('work', ['garden', FAMILY])));
+  assert.deepEqual(await s.state(), family('secondary'));
+  // Deactivated then activated again, bound or not: asked again.
+  for (const also of [['garden', FAMILY], ['garden']]) {
+    change((cfg) => withBinding(cfg, p.ws, binding('work', also)));
+    p.owner('allow', '--workspace', p.ws);
+    assert.ok(JSON.stringify(await s.state()).includes(FAMILY));
+    activate(false);
+    assert.deepEqual(await s.state(), plain);
+    activate(true);
+    assert.deepEqual(await s.state(), plain, also.join());
+  }
+  // A project that uses only the family vault can be allowed; not once deactivated.
+  change((cfg) => ({ ...cfg, workspaceBindings: {} }));
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, [FAMILY]);
+  assert.deepEqual((await s.state()).project.vaults, [tile(FAMILY, null, { family: true })]);
+  activate(false);
+  assert.deepEqual((await s.state()).project.vaults, []);
+  assert.match(p.owner('allow', '--workspace', p.ws).error, /Bind one first/);
 });
 
 test('a mistake in the flag never starts the full router', async () => {
@@ -473,6 +644,9 @@ test('unusable dependencies: it stops and says so, it never installs anything', 
   assert.deepEqual(fs.readdirSync(sdk), ['package.json']);
 });
 
+const LOCAL = { kind: 'local' };
+const HOMELY = tile('homely', 'secondary', { ...LOCAL, family: true });
+
 test('local vaults: a reading looks at no vault folder; another name of the family folder is never allowed', async () => {
   const p = await place();
   const folder = (name) => { const d = path.join(p.dir, 'vaults', name); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -492,7 +666,7 @@ test('local vaults: a reading looks at no vault folder; another name of the fami
   const { id, vaults } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
   assert.deepEqual(vaults, ['work'], 'the linked folder is the family vault under another name');
   const s = await launch(p, ['--panel-project', id]);
-  assert.deepEqual(await s.state(), known('Local', 'work', []));
+  assert.deepEqual(await s.state(), known('Local', 'work', [], LOCAL));
   assert.deepEqual(s.effects().filter((e) => e.what.toLowerCase().includes(`${path.sep}vaults`) || e.what.includes('/vaults')), []);
   assert.ok(s.effects().some((e) => e.kind === 'look'), 'the detector saw no lookup at all');
 
@@ -501,11 +675,11 @@ test('local vaults: a reading looks at no vault folder; another name of the fami
   set(null);
   assert.deepEqual(await s.state(), REFUSED);
   assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'homely', 'other-name']);
-  assert.deepEqual(await s.state(), known('Local', 'work', ['homely', 'other-name']));
+  assert.deepEqual(await s.state(), known('Local', 'work', ['homely', 'other-name'], LOCAL));
   set('homely');
   assert.deepEqual(await s.state(), REFUSED);
   p.owner('allow', '--workspace', p.ws);
-  assert.deepEqual(await s.state(), known('Local', 'work', []));
+  assert.deepEqual(await s.state(), known('Local', 'work', [], LOCAL));
 });
 
 test('local vaults: one that takes the family vault\'s port after the authorization is no longer named', async () => {
@@ -521,21 +695,21 @@ test('local vaults: one that takes the family vault\'s port after the authorizat
   p.write(cfg);
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
   const s = await launch(p, ['--panel-project', id]);
-  assert.deepEqual(await s.state(), known('Local', 'work', ['other']));
+  assert.deepEqual(await s.state(), known('Local', 'work', ['other'], LOCAL));
   for (const ports of [{ [other]: 27126 }, { [home]: 27128 }]) {
     p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, ...ports } });
-    assert.deepEqual(await s.state(), known('Local', 'work', []));
+    assert.deepEqual(await s.state(), known('Local', 'work', [], LOCAL));
   }
   // Activated here, the family vault goes by its own name, never by another.
   p.write({ ...p.read(), portRegistry: cfg.portRegistry, familyAccess: { ...cfg.familyAccess, allowWorkspaceActivation: true, activeWorkspaces: [canonicalWorkspaceKey(p.ws)] } });
   assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'homely', 'other']);
-  assert.deepEqual(await s.state(), known('Local', 'work', ['homely', 'other']));
+  assert.deepEqual(await s.state(), known('Local', 'work', [HOMELY, 'other'], LOCAL));
   p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, [other]: 27126 } });
-  assert.deepEqual(await s.state(), known('Local', 'work', ['homely']));
+  assert.deepEqual(await s.state(), known('Local', 'work', [HOMELY], LOCAL));
   p.write({ ...p.read(), familyAccess: cfg.familyAccess });
   // An ordinary port change keeps the vault.
   p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, [other]: 27140 } });
-  assert.deepEqual(await s.state(), known('Local', 'work', ['other']));
+  assert.deepEqual(await s.state(), known('Local', 'work', ['other'], LOCAL));
 });
 
 test('a damaged computer id is said, with the way out; a relative folder in the block is refused', async () => {
@@ -609,9 +783,9 @@ test('the family vault registered a second time as a remote one is recognised by
     // The address changes to the family vault's afterwards.
     if (other.endsWith('27140')) {
       const s = await launch(p, ['--panel-project', id]);
-      assert.deepEqual(await s.state(), known('Local', 'work', ['second']));
+      assert.deepEqual(await s.state(), known('Local', 'work', [tile('second', 'secondary')], LOCAL));
       p.write({ ...p.read(), remoteVaults: [{ name: 'second', baseUrl: 'http://localhost:27125', apiKey: 'fictional-key' }] });
-      assert.deepEqual(await s.state(), known('Local', 'work', []));
+      assert.deepEqual(await s.state(), known('Local', 'work', [], LOCAL));
     }
   }
 });

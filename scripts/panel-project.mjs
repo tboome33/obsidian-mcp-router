@@ -11,7 +11,8 @@
  *   node scripts/panel-project.mjs list
  *   node scripts/panel-project.mjs revoke --project <id>
  *
- * `allow` covers the vaults bound to that workspace NOW, and answers the id to
+ * `allow` covers the vaults of that workspace NOW (the bound ones, and the family
+ * vault where it is activated), and answers the id to
  * write in the application's settings:
  *   node bin/obsidian-mcp-router.mjs --panel-project <id>
  * Run it again after adding a vault; the id stays the same. `--label` is the
@@ -32,7 +33,7 @@ import {
   canonicalWorkspaceKey, inheritedBindingSource, parseConfigText, rawBindingEntry, updateConfigBindings,
 } from '../src/helpers/workspace-bindings.mjs';
 import {
-  familyAccessForRegistry, familyAccessMalformed, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess,
+  familyAccessForRegistry, familyAccessMalformed, familyActiveInConfig, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess,
 } from '../src/helpers/family-access.mjs';
 import { readLocalRestEndpoint } from '../src/helpers/plugin-inventory.mjs';
 import { portEntryOf } from '../src/helpers/port-registry.mjs';
@@ -142,10 +143,10 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
       // a folder's own files to find one.
       const own = rawBindingEntry(cfg, dir) !== undefined;
       const inherited = own ? null : inheritedBindingSource(cfg, dir);
-      if (!own && !inherited) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
+      if (!own && !inherited && !familyActiveInConfig(cfg, dir)) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
       const { next, id, vaults } = withPanelGrant(cfg, {
         workspace,
-        bindingKey: own ? workspace : canonicalWorkspaceKey(inherited.from),
+        bindingKey: inherited ? canonicalWorkspaceKey(inherited.from) : workspace,
         label,
         installation: null,
         newId: newId(),

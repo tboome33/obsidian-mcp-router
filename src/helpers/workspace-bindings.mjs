@@ -60,7 +60,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
 import { isFullPath } from './panel-launch.mjs';
-import { FAMILY_REFUSAL_CODE, familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
+import { FAMILY_REFUSAL_CODE, familyActiveFor, familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
@@ -1926,14 +1926,16 @@ export function panelProjectBinding(config, project, { exact = false } = {}) {
  * A vault taken out of a project's binding leaves that project's panel
  * authorization in the same write: bound again later, it is asked about again.
  * Another family vault than in `before` withdraws them all, for the same
- * reason: choosing the first one again must not bring them back. A project
+ * reason: choosing the first one again must not bring them back. The family
+ * vault stays only while it is activated there, bound or not. A project
  * whose folder belongs to another system is looked up by its exact key.
  * Returns the very object it was given when nothing has to go.
  */
 export function withoutUnboundGrants(config, before = config) {
   const block = config?.[PANEL_PROJECTS_KEY];
   if (block?.version !== PANEL_PROJECTS_VERSION || !block.projects || typeof block.projects !== 'object') return config;
-  const otherFamily = readFamilyAccess(before).vault !== readFamilyAccess(config).vault;
+  const access = readFamilyAccess(config);
+  const otherFamily = readFamilyAccess(before).vault !== access.vault;
   let changed = false;
   const projects = Object.fromEntries(Object.entries(block.projects).map(([id, project]) => {
     if (!Array.isArray(project?.grant?.vaults)) return [id, project];
@@ -1943,7 +1945,9 @@ export function withoutUnboundGrants(config, before = config) {
     }
     const exact = !isFullPath(project.workspace) || !isFullPath(project.bindingKey);
     const bound = new Set(boundVaults(panelProjectBinding(config, project, { exact })));
-    const vaults = project.grant.vaults.filter((v) => bound.has(v?.name));
+    // By the key as stored: a folder of another system has no other form here.
+    const active = familyActiveFor(access, project.workspace);
+    const vaults = project.grant.vaults.filter((v) => (v?.name === access.vault ? active : bound.has(v?.name)));
     if (vaults.length === project.grant.vaults.length) return [id, project];
     changed = true;
     return [id, { ...project, grant: { ...project.grant, vaults } }];
