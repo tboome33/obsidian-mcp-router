@@ -25,7 +25,7 @@ Two projects may share a vault. The note's path is therefore made of the PROJECT
 ## Write the note
 
 1. Write the three parts, in the person's language, from what was really said and decided: goal, last decision, next step. One or two sentences each. No secret, no password, no key, no copy of the conversation. The text after the properties must stay under 6000 characters: a longer one is refused by the reader.
-2. Show the exact text, then say where it will go. The place comes from step 3 on a project that already has one (`list`), otherwise from its primary vault. Wait for a yes.
+2. Show the exact text, then say where it will go. `list` gives the place when the project already has one; otherwise it will be the project's primary vault. Wait for a yes.
 3. `node "<router-repo>/scripts/panel-project.mjs" resume --workspace "<absolute folder of the project>"`. It gives `vault`, `path` and `template`. The first time, it registers the project in the router's settings and settles its primary vault as the place of the note. If the vault is not the one you announced, say so and ask again.
 4. `isPrimary` is false: the project's primary vault has changed since. Say it, and ask whether the note stays where it is or moves to the new one. To move: the same command with `--source primary`, then write the note there. The old note stays where it was; do not delete it.
 5. Keep the template's properties `type` and `project` as they are, set `updated` to today's date, and put your headings and text under them.

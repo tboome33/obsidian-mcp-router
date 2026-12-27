@@ -13,7 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { familyIdentityCandidates, isFamilyVault, withActivationAllowed, withFamilyVault, withWorkspaceActivation } from '../src/helpers/family-access.mjs';
-import { panelResumeSource, withPanelGrant, withResumeSource } from '../src/helpers/panel-projects.mjs';
+import { panelResumeSource, withPanelGrant, withResumeReading, withResumeSource } from '../src/helpers/panel-projects.mjs';
 import { MAX_RESUME_CHARS, fetchResume, parseResume } from '../src/helpers/project-resume.mjs';
 import { localEndpoint } from '../src/helpers/vault-connection.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
@@ -291,6 +291,7 @@ test('the family vault holds the note only where it is active, and is asked no m
   assert.deepEqual(await s.resume(), found('At home.', FAMILY));
   p.write(activate(p.read(), false));
   assert.deepEqual(await s.resume(), UNAVAILABLE);
+  assert.deepEqual(p.owner('revoke-resume', '--project', id), { code: 0, id, readable: false });
   assert.equal(p.asked.length, 1);
   const { projects } = p.owner('list');
   assert.equal(projects[0].resume, null);
@@ -335,6 +336,9 @@ test('what the vault answers: one request each time, no partial text, no address
     ['a 404 for something else', send(404, { 'Content-Type': 'application/json' }, '{"errorCode":40499}'), no],
     ['the key is refused', send(401, { 'Content-Type': 'application/json' }, '{"message":"SECRET-TEXT"}'), no],
     ['a server error', send(500, {}, 'SECRET-TEXT'), no],
+    ['a 421, which fetch would send again', (req, res) => {
+      p.files.set(url, absent); send(421, {})(req, res);
+    }, { status: 'unreachable', vault: 'work' }],
     ['a redirect', send(302, { Location: `${p.base}/garden/elsewhere` }), no],
     ['a part of the file', send(206, { ...md, 'Content-Range': 'bytes 0-9/100' }, good), no],
     ['a page instead of the file', send(200, { 'Content-Type': 'text/html' }, good), no],
@@ -438,12 +442,65 @@ test('a folder that takes its binding from elsewhere since then: the project fol
   const settled = withPanelGrant(withResumeSource(cfg, given).next, given).next;
   delete settled.workspaceBindings[folder];
   const inherits = { ...given, bindingKey: main };
-  assert.equal(withResumeSource(settled, inherits).vault, null, 'the vault settled is not of this project any more');
+  const lost = withResumeSource(settled, inherits);
+  assert.equal(lost.vault, null, 'the vault settled is not of this project any more');
+  assert.equal(panelResumeSource(withResumeReading(settled, ID, { ...given, allowed: true }) ?? settled, ID, given).status, 'unavailable', 'its own entry is gone');
+  assert.deepEqual(lost.next.panelProjects.projects[ID].grant.vaults.map((v) => v.name), ['garden'], 'the rights it lost go even so');
+  assert.equal(lost.next.panelProjects.projects[ID].bindingKey, main);
   const moved = withResumeSource(settled, { ...inherits, usePrimary: true });
   assert.deepEqual([moved.id, moved.vault, moved.isPrimary, moved.readable], [ID, 'garden', true, false]);
   const project = moved.next.panelProjects.projects[ID];
   assert.equal(project.bindingKey, main);
   assert.deepEqual(project.grant.vaults.map((v) => v.name), ['garden']);
+});
+
+test('a worktree that changes main checkout: the command refuses, and the old vault is asked no more', async () => {
+  const p = await place();
+  const [checkout, other, tree] = ['checkout', 'other', 'tree'].map((n) => path.join(p.dir, n));
+  fs.mkdirSync(tree);
+  const attach = (main) => {
+    const admin = path.join(main, '.git', 'worktrees', 'tree');
+    fs.mkdirSync(admin, { recursive: true });
+    fs.writeFileSync(path.join(main, '.git', 'config'), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n');
+    fs.writeFileSync(path.join(admin, 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(admin, 'gitdir'), `${path.join(tree, '.git')}\n`);
+    fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${admin}\n`);
+  };
+  p.change((cfg) => {
+    cfg.workspaceBindings[canonicalWorkspaceKey(checkout)] = binding('work');
+    cfg.workspaceBindings[canonicalWorkspaceKey(other)] = binding('garden');
+  });
+  attach(checkout);
+  const id = p.ready(tree, 'Tree', 'x');
+  const s = await launch(p, id);
+  assert.equal((await s.resume()).status, 'found', 'control');
+  attach(other);
+  const r = p.owner('resume', '--workspace', tree);
+  assert.equal(r.code, 1);
+  assert.match(r.error, /were withdrawn/);
+  assert.deepEqual(await s.resume(), UNAVAILABLE);
+  assert.equal(p.asked.length, 1);
+  assert.match(p.owner('resume', '--workspace', tree).error, /Nothing was changed/);
+  assert.equal(p.owner('resume', '--workspace', tree, '--source', 'primary').vault, 'garden');
+});
+
+test('one folder in service, another vault registered in it: the authorization does not follow', () => {
+  const [a, b] = ['a', 'b'].map((n) => path.join(os.tmpdir(), 'fictional', n));
+  const TWO = '22222222-2222-4222-8222-222222222222';
+  const cfg = (first, second) => ({
+    schemaVersion: 2, vaultNames: { [a]: 'desk', [b]: 'desk' }, disabledVaults: [b],
+    vaultsById: { [first]: { path: a, ports: { https: 45901, http: null } }, [second]: { path: b, ports: { https: 45902, http: null } } },
+    workspaceBindings: { [a]: binding('desk') },
+  });
+  const given = { workspace: a, bindingKey: a, label: 'One', installation: ID, newId: ID, at: '2026-12-27' };
+  const allow = (c) => withResumeReading(withPanelGrant(withResumeSource(c, given).next, given).next, ID, { ...given, allowed: true });
+  const before = allow(cfg(ID, TWO));
+  const { target } = panelResumeSource(before, ID, given);
+  assert.equal(target.folder, a, 'control');
+  assert.deepEqual(panelResumeSource({ ...before, vaultsById: cfg(TWO, ID).vaultsById }, ID, given), UNAVAILABLE);
+  // Given again at the same instant, it is still another authorization.
+  const again = withResumeReading(before, ID, { ...given, newId: TWO, allowed: true });
+  assert.notEqual(panelResumeSource(again, ID, given).target.readId, target.readId);
 });
 
 test('unknown project: the config is not opened, nobody is asked', async () => {

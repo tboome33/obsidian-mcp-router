@@ -57,6 +57,22 @@ function agentFor(vault) {
 }
 
 /**
+ * The same agent, for ONE request. `fetch` sends a request again by itself when
+ * the server answers 421 (Fetch standard), `redirect: 'manual'` or not; the
+ * strict reads promise one request, so the second one fails instead.
+ */
+function onceThrough(agent) {
+  let sent = false;
+  return {
+    dispatch(options, handler) {
+      if (sent) throw new Error('one request only');
+      sent = true;
+      return agent.dispatch(options, handler);
+    },
+  };
+}
+
+/**
  * Categorized error for REST API calls. Tools can branch on `kind` instead
  * of string-matching error messages.
  *
@@ -1043,7 +1059,7 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
     try {
       res = await fetch(requested, {
         method: 'GET',
-        dispatcher: agentFor(vault),
+        dispatcher: onceThrough(agentFor(vault)),
         headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',
@@ -1131,7 +1147,7 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     try {
       res = await fetch(requested, {
         method: 'GET',
-        dispatcher: agentFor(vault),
+        dispatcher: onceThrough(agentFor(vault)),
         headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
         signal: controller.signal,
         redirect: 'manual',

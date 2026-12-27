@@ -153,6 +153,8 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
 
   let answer;
   let change;
+  // Said once the config is written: the command failed, but a right was lost on the way.
+  let refusedAfter = null;
   if (command === 'allow' || command === 'resume') {
     const dir = values.get('--workspace');
     // Relative would mean "wherever this was run from": said, not guessed.
@@ -181,8 +183,10 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
       if (command === 'resume') {
         const found = withResumeSource(cfg, { ...given, label: label ?? folderLabel(dir), usePrimary: source === 'primary' });
         if (found.vault === null) {
-          throw new Refusal('no vault can hold this note: the project has no primary vault that can be shown, or the vault settled earlier is no longer the same one. '
-            + 'Bind a primary vault, or run it again with --source primary. Nothing was changed.');
+          refusedAfter = 'no vault can hold this note: the project has no primary vault that can be shown, or the vault settled earlier is no longer the same one. '
+            + 'Bind a primary vault, or run it again with --source primary. '
+            + (found.next === cfg ? 'Nothing was changed.' : 'This folder takes its vaults from elsewhere now: those the project no longer has were withdrawn from what was allowed.');
+          return found.next;
         }
         answer = {
           id: found.id, vault: found.vault, path: resumePath(found.id), isPrimary: found.isPrimary, readable: found.readable, template: resumeTemplate(found.id),
@@ -214,13 +218,14 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         return next;
       }
       const allowed = command === 'allow-resume';
-      const next = withResumeReading(cfg, id, { installation: readInstallationId(), at: now(), allowed });
+      const next = withResumeReading(cfg, id, { installation: readInstallationId(), at: now(), newId: newId(), allowed });
       if (next === null) {
         throw new Refusal(allowed
           ? 'this note cannot be allowed yet: run resume, then allow, for this project\'s folder first. Its vault must be among those allowed. Nothing was changed.'
           : 'no project with that id has a resume note. Nothing was changed.');
       }
-      answer = { id, readable: allowed, vault: next.panelProjects.projects[id].resume.vault, path: resumePath(id) };
+      // The vault is named only when it may be shown, which allowing has just checked.
+      answer = { id, readable: allowed, ...(allowed ? { vault: next.panelProjects.projects[id].resume.vault, path: resumePath(id) } : {}) };
       return next;
     };
   }
@@ -235,6 +240,7 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
     readConfig(configPath); // an unreadable config says so in its own words
     throw new Refusal(`the change failed (${err?.code ?? 'error'}). Nothing was changed.`);
   }
+  if (refusedAfter) throw new Refusal(refusedAfter);
   return answer;
 }
 

@@ -18,7 +18,7 @@
  *       "label": "<name the person chose>",
  *       "grant": null | { "at": "<ISO date>", "installation": "<id>", "family": "<hash>"|null,
  *                         "vaults": [{ "name", "identity" }] },
- *       "resume": absent | { "vault", "identity", "read": null | { "at": "<ISO date>", "installation": "<id>" } } } } }
+ *       "resume": absent | { "vault", "identity", "read": null | { "id", "at": "<ISO date>", "installation": "<id>" } } } } }
  *
  *   - THE ID IS THE PROJECT'S, THE GRANT IS SEPARATE. A revoked project keeps
  *     its id with `grant: null`; allowing it again needs no change in the
@@ -60,7 +60,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
 import {
-  alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultSlug,
+  alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultRecordsOf, vaultSlug,
 } from './vault-slug.mjs';
 import { isPausedSecondary, writeTierFor } from './vault-reach.mjs';
 import {
@@ -211,13 +211,16 @@ export function resumePath(id) {
 /**
  * Which vault a reading would really go to. A name can have several entries (an
  * old folder and the address that replaced it) with only one in service, so the
- * entry itself counts here, on top of what the vault is.
+ * entry itself counts here, with the id on record for its folder, on top of what
+ * the name covers.
  */
 function sourceIdentity(cfg, name) {
   const identity = vaultIdentity(cfg, name);
   const { kind, folder, remote } = servedEntry(cfg, name);
   if (identity === null || !(folder ?? remote)) return null;
-  return createHash('sha256').update(JSON.stringify([identity, kind, folder ?? remote.baseUrl])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([
+    identity, kind, folder ?? remote.baseUrl, (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId ?? null,
+  ])).digest('hex');
 }
 
 /** May the text of the resume note be read here and now? No disk. */
@@ -328,7 +331,7 @@ export function panelResumeSource(cfg, id, { installation }) {
   const { paused } = state.vaults.find((v) => v.name === vault);
   const entry = servedEntry(cfg, vault);
   if (paused || entry.state !== 'not-checked') return { status: 'unusable', vault: safeForMessage(vault) };
-  return { target: { vault, identity, allowedAt: read.at, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
+  return { target: { vault, identity, readId: read.id, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
 }
 
 /** Ids and grants, for the person, on their own computer. */
@@ -414,7 +417,8 @@ function withProject(cfg, id, project) {
  *
  * The folder may take its binding from elsewhere since the project was
  * registered (a git worktree): the project follows, and its grant loses the
- * vaults it has no more, as when one is unbound.
+ * vaults it has no more, as when one is unbound. That much is in `next` even when
+ * `vault` is null: a right the project has lost does not wait for a new note.
  */
 export function withResumeSource(cfg, { workspace, bindingKey, label, installation, newId, aliases = [], usePrimary = false }) {
   const id = knownId(cfg, workspace) ?? newId;
@@ -433,7 +437,7 @@ export function withResumeSource(cfg, { workspace, bindingKey, label, installati
   const vault = settled ? settled.vault : primary;
   const identity = sourceIdentity(cfg, vault);
   if (!nameable.includes(vault) || identity === null || (settled && settled.identity !== identity)) {
-    return { next: cfg, id, vault: null, isPrimary: false, readable: false };
+    return { next: known && project !== known ? withProject(cfg, id, project) : cfg, id, vault: null, isPrimary: false, readable: false };
   }
   const same = isObject(project.resume) && project.resume.vault === vault && project.resume.identity === identity;
   const next = same && project === known ? cfg
@@ -448,10 +452,10 @@ export function withResumeSource(cfg, { workspace, bindingKey, label, installati
  * @returns {object|null} the new config; null when this project has no such
  *   note, or when its vault is not among those allowed here
  */
-export function withResumeReading(cfg, id, { installation, at, allowed }) {
+export function withResumeReading(cfg, id, { installation, at, newId, allowed }) {
   const project = readProject(cfg, id);
   if (!project || !isObject(project.resume)) return null;
-  const next = withProject(cfg, id, { ...project, resume: { ...project.resume, read: allowed ? { at, installation } : null } });
+  const next = withProject(cfg, id, { ...project, resume: { ...project.resume, read: allowed ? { id: newId, at, installation } : null } });
   return !allowed || resumeReadable(next, readProject(next, id), installation) ? next : null;
 }
 
