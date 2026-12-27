@@ -94,7 +94,8 @@ export async function readProjectResume({ project, configPath, readFile = (p) =>
   const note = await fetchNote(before.cfg, before.target, project);
   const after = look();
   if (!after.target) return said(after);
-  if (after.target.vault !== before.target.vault || after.target.identity !== before.target.identity) return answer({ status: 'unavailable' });
+  // Withdrawn and given again meanwhile counts as another authorization.
+  if (['vault', 'identity', 'allowedAt'].some((k) => after.target[k] !== before.target[k])) return answer({ status: 'unavailable' });
   return answer({ ...note, vault: safeForMessage(before.target.vault) });
 }
 

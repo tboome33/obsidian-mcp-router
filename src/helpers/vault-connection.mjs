@@ -133,11 +133,16 @@ export async function holdsAnotherVault(vaultPath, recordedId) {
 
 /**
  * The connection of ONE registered local vault, or null when its settings give
- * no key or no port, or when its folder now holds another vault.
+ * no key or no port, or when its folder does not prove to be that vault: with an
+ * id on record, a folder whose own id is missing or unreadable is not asked
+ * either. Stricter than the loader, which serves such a folder.
  */
 export async function localEndpoint(cfg, folder) {
   const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId ?? null;
-  if (await holdsAnotherVault(folder, recorded)) return null;
+  if (isValidUuid(recorded)) {
+    const { status, identity } = await readVaultIdentity(folder);
+    if (status !== 'ok' || !sameUuid(identity.vaultId, recorded)) return null;
+  }
   const restData = await readLocalRestData(folder);
   const { effectivePorts } = resolveLocalRestState({
     registryPorts: portEntryOf(cfg, folder), restData, restDataStatus: restData.status,

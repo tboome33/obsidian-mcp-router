@@ -13,7 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { familyIdentityCandidates, isFamilyVault, withActivationAllowed, withFamilyVault, withWorkspaceActivation } from '../src/helpers/family-access.mjs';
-import { panelResumeSource } from '../src/helpers/panel-projects.mjs';
+import { panelResumeSource, withPanelGrant, withResumeSource } from '../src/helpers/panel-projects.mjs';
 import { MAX_RESUME_CHARS, fetchResume, parseResume } from '../src/helpers/project-resume.mjs';
 import { localEndpoint } from '../src/helpers/vault-connection.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
@@ -156,7 +156,7 @@ test('the note of the other project, or one that does not say whose it is, is re
   const body = 'SECRET-TEXT';
   for (const content of [
     note(two, body), `---\ntype: project-resume\n---\n\n${body}\n`, `${body}\n`, note(one, body).replace('project-resume', 'note'),
-    note(one, body, `project: ${two}`), note(one, body, `project: ${one}`), note(one, '  '),
+    note(one, body, `project: ${two}`), note(one, body, `"project": ${two}`), note(one, body, `project : ${two}`), note(one, body, `project: ${one}`), note(one, '  '),
   ]) {
     p.files.set(p.urlOf('work', one), markdown(content));
     assert.deepEqual(await s.resume(), { status: 'unreadable', reason: 'not-this-note', vault: 'work' }, content);
@@ -211,6 +211,17 @@ test('an authorization lost by itself does not come back with a new one for the 
   p.owner('allow', '--workspace', p.ws);
   assert.deepEqual(await s.resume(), UNAVAILABLE);
   assert.deepEqual(p.asked, []);
+  // Two entries under one name: the authorization is for the one in service, not for the name.
+  p.owner('allow-resume', '--project', id);
+  p.change((cfg) => { cfg.remoteVaults.push({ ...cfg.remoteVaults[0], baseUrl: `${p.base}/garden`, enabled: false }); });
+  assert.deepEqual(await s.resume(), UNAVAILABLE);
+  p.owner('resume', '--workspace', p.ws, '--source', 'primary'); p.owner('allow', '--workspace', p.ws);
+  assert.equal(p.owner('allow-resume', '--project', id).readable, true);
+  p.change((cfg) => { cfg.remoteVaults[0].enabled = false; cfg.remoteVaults.at(-1).enabled = true; });
+  assert.deepEqual(await s.resume(), UNAVAILABLE);
+  assert.deepEqual(p.asked, []);
+  p.change((cfg) => { cfg.remoteVaults.pop(); cfg.remoteVaults[0].enabled = true; });
+  p.owner('resume', '--workspace', p.ws, '--source', 'primary'); p.owner('allow', '--workspace', p.ws);
   // A config copied to another computer brings neither authorization.
   p.owner('allow-resume', '--project', id);
   p.change((cfg) => { cfg.panelProjects.projects[id].resume.read.installation = ID; });
@@ -254,6 +265,7 @@ test('what changes while the vault is answering: the text is thrown away', async
   assert.equal((await during(() => {})).status, 'found', 'control');
   assert.deepEqual(await during(() => p.owner('revoke', '--project', id)), REFUSED);
   assert.deepEqual(await during(() => p.owner('revoke-resume', '--project', id)), UNAVAILABLE);
+  assert.deepEqual(await during(() => { p.owner('revoke-resume', '--project', id); p.owner('allow-resume', '--project', id); }), UNAVAILABLE);
   assert.deepEqual(await during(() => p.change((cfg) => { cfg.remoteVaults[0].baseUrl += '/other'; })), UNAVAILABLE);
   assert.deepEqual(await during(() => p.change((cfg) => { cfg.disabledVaults = ['work']; })), { status: 'unusable', vault: 'work' });
   assert.deepEqual(await during(() => fs.writeFileSync(p.configPath, '{')), { status: 'refused', reason: 'config-unreadable' });
@@ -355,6 +367,19 @@ test('the delay covers the text, not only the first answer; a closed vault is un
   assert.equal(p.asked.length, 1);
   p.files.set(p.urlOf('work', ID), markdown(note(ID, 'Here.')));
   assert.equal((await fetchResume({}, vault, ID, { timeoutMs: 4000 })).text, 'Here.', 'control');
+  // The search for a local vault's settings counts in the delay, and nothing is sent after it.
+  const count = p.asked.length;
+  const slow = () => new Promise((r) => { setTimeout(r, 600, { baseUrl: vault.remote.baseUrl, apiKey: 'fictional-key' }); });
+  const asked = { ...vault, remote: undefined, folder: p.dir };
+  assert.deepEqual(await fetchResume({}, asked, ID, { timeoutMs: 200, findLocal: slow }), { status: 'unreachable' });
+  const stuck = Promise.race([
+    fetchResume({}, asked, ID, { timeoutMs: 200, findLocal: () => new Promise(() => {}) }),
+    new Promise((r) => { setTimeout(r, 5000, 'still waiting'); }),
+  ]);
+  assert.deepEqual(await stuck, { status: 'unreachable' }, 'a drive that never answers');
+  await new Promise((r) => { setTimeout(r, 800); });
+  assert.equal(p.asked.length, count);
+  assert.equal((await fetchResume({}, asked, ID, { timeoutMs: 4000, findLocal: slow })).status, 'found', 'control');
   vault.remote.baseUrl = 'http://127.0.0.1:45999';
   assert.deepEqual(await fetchResume({}, vault, ID, { timeoutMs: 4000 }), { status: 'unreachable' });
 });
@@ -403,6 +428,24 @@ test('the person\'s commands: the id is created once, by the explicit command, a
   assert.deepEqual(p.asked, []);
 });
 
+test('a folder that takes its binding from elsewhere since then: the project follows, without more rights', () => {
+  const [folder, main] = ['one', 'main'].map((n) => path.join(os.tmpdir(), 'fictional', n));
+  const cfg = {
+    remoteVaults: ['work', 'garden'].map((name) => ({ name, baseUrl: `http://127.0.0.1:45901/${name}`, apiKey: 'fictional' })),
+    workspaceBindings: { [folder]: binding('work', ['garden']), [main]: binding('garden') },
+  };
+  const given = { workspace: folder, bindingKey: folder, label: 'One', installation: ID, newId: ID, at: '2026-12-27' };
+  const settled = withPanelGrant(withResumeSource(cfg, given).next, given).next;
+  delete settled.workspaceBindings[folder];
+  const inherits = { ...given, bindingKey: main };
+  assert.equal(withResumeSource(settled, inherits).vault, null, 'the vault settled is not of this project any more');
+  const moved = withResumeSource(settled, { ...inherits, usePrimary: true });
+  assert.deepEqual([moved.id, moved.vault, moved.isPrimary, moved.readable], [ID, 'garden', true, false]);
+  const project = moved.next.panelProjects.projects[ID];
+  assert.equal(project.bindingKey, main);
+  assert.deepEqual(project.grant.vaults.map((v) => v.name), ['garden']);
+});
+
 test('unknown project: the config is not opened, nobody is asked', async () => {
   const p = await place();
   const s = await launch(p, 'unknown');
@@ -437,6 +480,10 @@ test('a vault of this computer: its own port and key, and never another vault pu
   const migrated = { schemaVersion: 2, vaultsById: { [ID]: { path: folder, ports: { https: 45901, http: null } } } };
   identity(ID);
   assert.equal((await localEndpoint(migrated, folder))?.baseUrl, 'https://127.0.0.1:45902', 'control: the same vault');
+  for (const content of ['{', null]) {
+    if (content === null) fs.rmSync(path.join(own, 'identity.json')); else fs.writeFileSync(path.join(own, 'identity.json'), content);
+    assert.equal(await localEndpoint(migrated, folder), null, 'it does not prove which vault it is');
+  }
   identity('22222222-2222-4222-8222-222222222222');
   assert.equal(await localEndpoint(migrated, folder), null);
   assert.deepEqual(await fetchResume(migrated, { vault: 'desk', folder, path: 'x.md' }, ID), { status: 'unusable' });

@@ -208,12 +208,24 @@ export function resumePath(id) {
   return `wiki-meta/project-resume/${id}.md`;
 }
 
+/**
+ * Which vault a reading would really go to. A name can have several entries (an
+ * old folder and the address that replaced it) with only one in service, so the
+ * entry itself counts here, on top of what the vault is.
+ */
+function sourceIdentity(cfg, name) {
+  const identity = vaultIdentity(cfg, name);
+  const { kind, folder, remote } = servedEntry(cfg, name);
+  if (identity === null || !(folder ?? remote)) return null;
+  return createHash('sha256').update(JSON.stringify([identity, kind, folder ?? remote.baseUrl])).digest('hex');
+}
+
 /** May the text of the resume note be read here and now? No disk. */
 function resumeReadable(cfg, project, installation) {
   const { resume } = project;
   return grantHolds(cfg, project, installation)
     && isObject(resume) && isObject(resume.read) && resume.read.installation === installation
-    && resume.identity === vaultIdentity(cfg, resume.vault)
+    && resume.identity === sourceIdentity(cfg, resume.vault)
     && allowedVaults(cfg, project).includes(resume.vault);
 }
 
@@ -312,11 +324,11 @@ export function panelResumeSource(cfg, id, { installation }) {
   if (state.status !== 'known') return state;
   const project = readProject(cfg, id);
   if (!resumeReadable(cfg, project, installation)) return { status: 'unavailable' };
-  const { vault, identity } = project.resume;
+  const { vault, identity, read } = project.resume;
   const { paused } = state.vaults.find((v) => v.name === vault);
   const entry = servedEntry(cfg, vault);
   if (paused || entry.state !== 'not-checked') return { status: 'unusable', vault: safeForMessage(vault) };
-  return { target: { vault, identity, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
+  return { target: { vault, identity, allowedAt: read.at, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
 }
 
 /** Ids and grants, for the person, on their own computer. */
@@ -399,20 +411,33 @@ function withProject(cfg, id, project) {
  * @returns {{ next: object, id: string, vault: string|null, isPrimary: boolean, readable: boolean }}
  *   `vault` is null when no vault can hold it: no primary that may be named, or
  *   a vault settled earlier that is no longer the same one, or no longer of the project
+ *
+ * The folder may take its binding from elsewhere since the project was
+ * registered (a git worktree): the project follows, and its grant loses the
+ * vaults it has no more, as when one is unbound.
  */
 export function withResumeSource(cfg, { workspace, bindingKey, label, installation, newId, aliases = [], usePrimary = false }) {
   const id = knownId(cfg, workspace) ?? newId;
-  const project = readProject(cfg, id) ?? { workspace, bindingKey, label, grant: null };
+  const known = readProject(cfg, id);
+  let project = known ?? { workspace, bindingKey, label, grant: null };
+  if (project.bindingKey !== bindingKey) {
+    project = { ...project, bindingKey };
+    const vaults = projectVaults(cfg, project);
+    if (Array.isArray(project.grant?.vaults)) {
+      project.grant = { ...project.grant, vaults: project.grant.vaults.filter((v) => vaults.includes(v?.name)) };
+    }
+  }
   const nameable = nameableVaults(cfg, project, aliases);
   const primary = panelProjectBinding(cfg, project)?.vault ?? null;
   const settled = isObject(project.resume) && !usePrimary ? project.resume : null;
   const vault = settled ? settled.vault : primary;
-  const identity = vaultIdentity(cfg, vault);
+  const identity = sourceIdentity(cfg, vault);
   if (!nameable.includes(vault) || identity === null || (settled && settled.identity !== identity)) {
     return { next: cfg, id, vault: null, isPrimary: false, readable: false };
   }
   const same = isObject(project.resume) && project.resume.vault === vault && project.resume.identity === identity;
-  const next = same ? cfg : withProject(cfg, id, { ...project, resume: { vault, identity, read: null } });
+  const next = same && project === known ? cfg
+    : withProject(cfg, id, { ...project, resume: same ? project.resume : { vault, identity, read: null } });
   return { next, id, vault, isPrimary: vault === primary, readable: resumeReadable(next, readProject(next, id), installation) };
 }
 

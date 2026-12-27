@@ -33,9 +33,10 @@ export function resumeTemplate(id) {
 
 /** The value of one property written once on one line, quotes aside; undefined otherwise. */
 function property(lines, key) {
-  const found = lines.filter((l) => l.startsWith(`${key}:`));
+  // The key may be quoted or followed by spaces: the same property, so a second one is seen.
+  const found = lines.map((l) => /^(["']?)([\w-]+)\1[ \t]*:(.*)$/.exec(l)).filter((m) => m?.[2] === key);
   if (found.length !== 1) return undefined;
-  const value = found[0].slice(key.length + 1).trim();
+  const value = found[0][3].trim();
   return /^(["']).*\1$/.test(value) ? value.slice(1, -1) : value;
 }
 
@@ -50,6 +51,16 @@ export function parseResume(content, id) {
   return { updated: DATE.test(updated ?? '') ? updated : null, text: sanitizeContent(text) };
 }
 
+const LATE = Symbol('late');
+async function within(ms, work) {
+  let timer;
+  try {
+    return await Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, ms, LATE); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Ask the vault for that one note. One request, nothing followed or repeated,
  * and no address or error text in the answer.
@@ -57,12 +68,15 @@ export function parseResume(content, id) {
  * @param {object} cfg the config `target` was taken from
  * @param {{ vault: string, path: string, folder?: string, remote?: object }} target
  */
-export async function fetchResume(cfg, target, id, { timeoutMs = RESUME_TIMEOUT_MS } = {}) {
+export async function fetchResume(cfg, target, id, { timeoutMs = RESUME_TIMEOUT_MS, findLocal = localEndpoint } = {}) {
+  const deadlineAt = Date.now() + timeoutMs;
   let res;
   try {
-    const endpoint = target.remote ? remoteEndpoint(target.remote) : await localEndpoint(cfg, target.folder);
+    // A folder on a drive that hangs counts too; past the delay, nothing is sent.
+    const endpoint = target.remote ? remoteEndpoint(target.remote) : await within(timeoutMs, findLocal(cfg, target.folder));
+    if (endpoint === LATE) return { status: 'unreachable' };
     if (!endpoint) return { status: 'unusable' };
-    res = await getFileContentStrict({ name: target.vault, timeoutMs, ...endpoint }, target.path, { deadlineAt: Date.now() + timeoutMs });
+    res = await getFileContentStrict({ name: target.vault, timeoutMs, ...endpoint }, target.path, { deadlineAt });
   } catch (err) {
     // Only the vault's own "no such file": a proxy's 404 says nothing about the note.
     if (err?.kind === 'not_found' && err.errorCode === NO_SUCH_FILE) return { status: 'none' };
