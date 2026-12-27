@@ -330,6 +330,11 @@ test('the local script refuses what it cannot do safely, and writes nothing then
     assert.ok(r.error && !r.error.includes(FAMILY), r.error);
   }
   assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
+  // A relative config setting, which the servers refuse, is refused here too.
+  const relative = spawnSync(process.execPath, [OWNER, 'allow', '--workspace', p.ws2, '--label', 'x'], { cwd: p.dir, encoding: 'utf8', env: p.env({ OBSIDIAN_ROUTER_CONFIG: 'config.json' }) });
+  assert.equal(relative.status, 1);
+  assert.match(JSON.parse(relative.stdout).error, /absolute/);
+  assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
   p.write({ ...p.read(), panelProjects: { version: 2, projects: {} } });
   const newer = fs.readFileSync(p.configPath, 'utf8');
   assert.equal(p.owner('allow', '--workspace', p.ws2, '--label', 'Two').code, 1);
@@ -352,6 +357,48 @@ test('a git worktree: the binding of its main checkout, without reading the work
   // Its own binding, once it has one, wins; a vault the person did not allow stays out.
   updateConfigBindings(p.configPath, (cfg) => withBinding(cfg, tree, binding('work', ['extra'])));
   assert.deepEqual(await s.state(), known('Tree', 'work', []));
+
+  // An entry the router would not pass on to a worktree is not shown either.
+  const cfg = p.read();
+  delete cfg.workspaceBindings[canonicalWorkspaceKey(tree)];
+  p.write(cfg);
+  assert.equal(p.owner('allow', '--workspace', tree).id, id);
+  assert.deepEqual(await s.state(), known('Tree', 'work', ['garden']));
+  cfg.panelProjects = p.read().panelProjects;
+  cfg.workspaceBindings[canonicalWorkspaceKey(p.ws)].primaryTier = { vault: 'work', mode: 'not-a-mode' };
+  p.write(cfg);
+  assert.deepEqual(await s.state(), known('Tree', null, []));
+});
+
+test('a binding stored under a relative folder is never followed', async () => {
+  const p = await place();
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'One');
+  const cfg = p.read();
+  cfg.workspaceBindings.one = cfg.workspaceBindings[canonicalWorkspaceKey(p.ws)];
+  delete cfg.workspaceBindings[canonicalWorkspaceKey(p.ws)];
+  p.write(cfg);
+  for (const cwd of [p.dir, p.ws2]) {
+    assert.deepEqual(await (await launch(p, ['--panel-project', id], { cwd })).state(), known('One', null, []));
+  }
+  assert.equal(p.owner('allow', '--workspace', p.ws).code, 1);
+});
+
+test('another family vault withdraws the authorization, and choosing the first one again does not bring it back', async () => {
+  const p = await place();
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'One');
+  const other = p.owner('allow', '--workspace', p.ws2, '--label', 'Two');
+  const s = await launch(p, ['--panel-project', id]);
+  const choose = (vault) => updateConfigBindings(p.configPath, (cfg) => ({ ...cfg, familyAccess: { ...cfg.familyAccess, vault } }));
+  // Another setting of the block changes nothing.
+  updateConfigBindings(p.configPath, (cfg) => ({ ...cfg, familyAccess: { ...cfg.familyAccess, allowWorkspaceActivation: true } }));
+  assert.equal((await s.state()).project.status, 'known');
+  choose('extra');
+  assert.deepEqual(await s.state(), REFUSED);
+  choose(FAMILY);
+  assert.deepEqual(await s.state(), REFUSED);
+  assert.deepEqual(p.owner('list').projects.map((x) => [x.id, x.label, x.allowed]), [[id, 'One', false], [other.id, 'Two', false]]);
+  p.owner('allow', '--workspace', p.ws);
+  assert.deepEqual(await s.state(), known('One', 'work', ['garden']));
 });
 
 test('over HTTP: the same answer, for that project only, without the environment of the HTTP server', { timeout: 20000 }, async () => {
@@ -467,6 +514,13 @@ test('local vaults: one that takes the family vault\'s port after the authorizat
     p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, ...ports } });
     assert.deepEqual(await s.state(), known('Local', 'work', []));
   }
+  // Activated here, the family vault goes by its own name, never by another.
+  p.write({ ...p.read(), portRegistry: cfg.portRegistry, familyAccess: { ...cfg.familyAccess, allowWorkspaceActivation: true, activeWorkspaces: [canonicalWorkspaceKey(p.ws)] } });
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'homely', 'other']);
+  assert.deepEqual(await s.state(), known('Local', 'work', ['homely', 'other']));
+  p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, [other]: 27126 } });
+  assert.deepEqual(await s.state(), known('Local', 'work', ['homely']));
+  p.write({ ...p.read(), familyAccess: cfg.familyAccess });
   // An ordinary port change keeps the vault.
   p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, [other]: 27140 } });
   assert.deepEqual(await s.state(), known('Local', 'work', ['other']));

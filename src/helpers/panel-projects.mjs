@@ -168,10 +168,11 @@ function allowedVaults(cfg, project) {
   const granted = new Map(project.grant.vaults
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
-  const familyActive = familyActiveInConfig(cfg, project.workspace);
+  const { vault: family } = readFamilyAccess(cfg);
   return boundVaults(panelProjectBinding(cfg, project)).filter((name) => granted.has(name)
     && granted.get(name) === vaultIdentity(cfg, name)
-    && (familyActive || !sharesFamilyKeysInConfig(cfg, name)));
+    // Activated, the family vault goes by its own name only: never by another.
+    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
 }
 
 const refused = (reason) => ({ format: PANEL_STATE_FORMAT, project: { status: 'refused', reason } });

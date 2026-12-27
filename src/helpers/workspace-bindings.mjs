@@ -59,6 +59,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
+import { isFullPath } from './panel-launch.mjs';
 import { FAMILY_REFUSAL_CODE, familyActiveInConfig, familyNameBlocked, isFamilyInConfig, readFamilyAccess } from './family-access.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
@@ -1904,25 +1905,39 @@ export const PANEL_PROJECTS_VERSION = 1;
 
 /**
  * The binding of a panel project: its workspace's own entry, else the entry
- * the person's authorization named (a git worktree's main checkout). No file
- * of the workspace is read to find it.
+ * the person's authorization named (a git worktree's main checkout), under the
+ * rule every inherited entry goes by. No file of the workspace is read to find
+ * it, and an entry stored under a relative folder is left out: it would mean
+ * the folder this process started in.
  */
 export function panelProjectBinding(config, project) {
-  const own = rawBindingEntry(config, project.workspace);
-  return normalizeBinding(own !== undefined ? own : rawBindingEntry(config, project.bindingKey));
+  const all = config?.[WORKSPACE_BINDINGS_KEY];
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return null;
+  const placed = { [WORKSPACE_BINDINGS_KEY]: Object.fromEntries(Object.entries(all).filter(([key]) => isFullPath(key))) };
+  const own = rawBindingEntry(placed, project.workspace);
+  if (own !== undefined) return normalizeBinding(own);
+  const inherited = rawBindingEntry(placed, project.bindingKey);
+  return isInheritableEntry(inherited) ? normalizeBinding(inherited) : null;
 }
 
 /**
  * A vault taken out of a project's binding leaves that project's panel
  * authorization in the same write: bound again later, it is asked about again.
+ * Another family vault than in `before` withdraws them all, for the same
+ * reason: choosing the first one again must not bring them back.
  * Returns the very object it was given when nothing has to go.
  */
-export function withoutUnboundGrants(config) {
+export function withoutUnboundGrants(config, before = config) {
   const block = config?.[PANEL_PROJECTS_KEY];
   if (block?.version !== PANEL_PROJECTS_VERSION || !block.projects || typeof block.projects !== 'object') return config;
+  const otherFamily = readFamilyAccess(before).vault !== readFamilyAccess(config).vault;
   let changed = false;
   const projects = Object.fromEntries(Object.entries(block.projects).map(([id, project]) => {
     if (!Array.isArray(project?.grant?.vaults)) return [id, project];
+    if (otherFamily) {
+      changed = true;
+      return [id, { ...project, grant: null }];
+    }
     const bound = new Set(boundVaults(panelProjectBinding(config, project)));
     const vaults = project.grant.vaults.filter((v) => bound.has(v?.name));
     if (vaults.length === project.grant.vaults.length) return [id, project];
@@ -1995,7 +2010,7 @@ export function updateConfigBindings(configPath, transform, { readFile, writeFil
     }
     const asked = transform(config);
     // Only beside a change: a transform that changed nothing still writes nothing.
-    const next = asked === config ? config : withoutUnboundGrants(asked);
+    const next = asked === config ? config : withoutUnboundGrants(asked, config);
     // A TRANSFORM THAT CHANGED NOTHING WRITES NOTHING. Every transform in this
     // tree is pure and returns a NEW object when it changes anything, so
     // returning the very object it was handed is an unambiguous "no change" —

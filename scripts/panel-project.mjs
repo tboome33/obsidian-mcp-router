@@ -84,7 +84,15 @@ function refuseMalformed(cfg) {
   }
 }
 
-export function run(args, configPath = routerConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
+// The servers refuse a relative setting: allowing in a config they will not
+// read would leave the person with an authorization that does nothing.
+function ownConfigPath() {
+  const set = process.env.OBSIDIAN_ROUTER_CONFIG;
+  if (set && !isFullPath(set)) throw new Refusal('OBSIDIAN_ROUTER_CONFIG must be an absolute path, drive included on Windows. Nothing was changed.');
+  return routerConfigPath();
+}
+
+export function run(args, configPath = ownConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
   const { command, values } = parse(args);
 
   if (command === 'list') {
