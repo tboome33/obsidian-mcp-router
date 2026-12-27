@@ -198,8 +198,10 @@ function allowedVaults(cfg, project) {
 }
 
 /**
- * Local or remote, and turned off or not: the entry the router would load under
- * this name, in its loader's order (registry.mjs). Two entries may share a name,
+ * Local or remote, and turned off or not: the first entry the settings leave on
+ * under this name, in the loader's order (registry.mjs). The loader also looks at
+ * the vault's folder and at the environment, which are not read here. Two entries
+ * may share a name,
  * an old folder turned off and the address that replaced it. `incomplete`: the
  * entry lacks what the loader requires, so it is left out there.
  */

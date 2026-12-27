@@ -175,6 +175,9 @@ test('only the panel reading exists: no other tool, no resource, no argument', a
     '"not-checked"', '"disabled"', '"incomplete"', '"unknown"', '"refused"', '"not-authorized"', '"config-unreadable"']) {
     assert.ok(tools[0].description.includes(word), word);
   }
+  assert.match(tools[0].description, /nothing here proves that a vault answers or that a write would succeed/);
+  assert.match(tools[0].description, /never present the vault as open, closed or unreachable/);
+  assert.match(tools[0].description, /family \(true/);
   const call = async (name, args) => (await s.rpc('tools/call', { name, arguments: args })).result;
   const real = await call('list_vaults', {});
   assert.equal(real.isError, true);
@@ -361,7 +364,7 @@ test('each vault is described from the settings, by the router\'s own rule, and 
   for (const secret of [off, on, 'fictional-key', '127.0.0.1']) assert.ok(!JSON.stringify(state).includes(secret), secret);
 });
 
-test('two entries under one name: the one the router would load is described', async () => {
+test('two entries under one name: the first one the settings leave on is described', async () => {
   const folder = path.resolve('/vaults', 'old');
   const local = { portRegistry: { [folder]: 27124 }, vaultNames: { [folder]: 'work' } };
   const p = await place({ bound: binding('work') });
