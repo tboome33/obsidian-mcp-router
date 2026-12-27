@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+/**
+ * panel-project.mjs — lets the memory panel of another application (ChatGPT,
+ * Hermes) show one project, or takes that back. Prints one JSON object.
+ *
+ * No MCP tool does this, on purpose: it is the person's act, never a call a
+ * model can make (src/helpers/panel-projects.mjs).
+ *
+ * Usage:
+ *   node scripts/panel-project.mjs allow  --workspace <dir> [--label <text>]
+ *   node scripts/panel-project.mjs list
+ *   node scripts/panel-project.mjs revoke --project <id>
+ *
+ * `allow` covers the vaults bound to that workspace NOW, and answers the id to
+ * write in the application's settings:
+ *   node bin/obsidian-mcp-router.mjs --panel-project <id>
+ * Run it again after adding a vault; the id stays the same. `--label` is the
+ * name the panel shows, required the first time. `list` shows what each
+ * project may show, and which vaults still wait to be allowed.
+ *
+ * Exit 1 with `{ error }` on a refusal; the config is left as it was. Errors never
+ * quote the config: it holds every vault's API key.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
+import {
+  canonicalWorkspaceKey, inheritedBindingSource, parseConfigText, rawBindingEntry, updateConfigBindings,
+} from '../src/helpers/workspace-bindings.mjs';
+import {
+  familyAccessForRegistry, familyAccessMalformed, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess,
+} from '../src/helpers/family-access.mjs';
+import { readLocalRestEndpoint } from '../src/helpers/plugin-inventory.mjs';
+import { portEntryOf } from '../src/helpers/port-registry.mjs';
+import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
+import {
+  MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
+  withoutPanelGrant,
+} from '../src/helpers/panel-projects.mjs';
+import { isFullPath } from '../src/helpers/panel-launch.mjs';
+
+// An error said as it is; any other one is reported by its code only.
+export class Refusal extends Error {}
+
+const OPTIONS = { allow: ['--workspace', '--label'], list: [], revoke: ['--project'] };
+
+function parse(args) {
+  const [command, ...rest] = args;
+  if (!Object.hasOwn(OPTIONS, command ?? '')) throw new Refusal('expected one command: allow, list or revoke');
+  const values = new Map();
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = rest[i];
+    if (!OPTIONS[command].includes(name)) throw new Refusal(`unknown option for ${command}`);
+    if (values.has(name)) throw new Refusal(`${name} is given twice`);
+    if (rest[i + 1] === undefined) throw new Refusal(`${name} needs a value`);
+    values.set(name, rest[i + 1]);
+  }
+  return { command, values };
+}
+
+function checkedLabel(label) {
+  if (label === undefined) return null;
+  const text = label.trim();
+  // eslint-disable-next-line no-control-regex
+  if (text === '' || text.length > MAX_LABEL || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text)) {
+    throw new Refusal(`--label must be 1 to ${MAX_LABEL} characters on one line`);
+  }
+  return text;
+}
+
+function readConfig(configPath) {
+  try {
+    return parseConfigText(fs.readFileSync(configPath, 'utf8'));
+  } catch (err) {
+    throw new Refusal(`cannot read the router config (${err?.code ?? 'not valid JSON'}). Nothing was changed.`);
+  }
+}
+
+function refuseMalformed(cfg) {
+  if (familyAccessMalformed(cfg)) {
+    throw new Refusal('the family vault setting in the router config is malformed. Choose the family vault again first. Nothing was changed.');
+  }
+  if (panelProjectsMalformed(cfg)) {
+    throw new Refusal('the panelProjects block of the router config is not in a form this version knows. Nothing was changed.');
+  }
+}
+
+// The servers refuse a relative setting: allowing in a config they will not
+// read would leave the person with an authorization that does nothing.
+function ownConfigPath() {
+  const set = process.env.OBSIDIAN_ROUTER_CONFIG;
+  if (set && !isFullPath(set)) throw new Refusal('OBSIDIAN_ROUTER_CONFIG must be an absolute path, drive included on Windows. Nothing was changed.');
+  return routerConfigPath();
+}
+
+/**
+ * The family vault's other names, by the ports the vaults really use: the
+ * router's rule on its loaded vaults (`familyAccessForRegistry`), which the
+ * config alone cannot answer. Reads each local vault's REST settings.
+ */
+function familyAliases(cfg) {
+  if (readFamilyAccess(cfg).vault === null) return [];
+  const local = registeredVaultPaths(cfg).map((folder) => {
+    const ports = portEntryOf(cfg, folder);
+    const real = readLocalRestEndpoint(folder, { registryPorts: ports });
+    return localFamilyCandidate({
+      name: vaultSlug(cfg, folder), folder,
+      https: real ? Number(new URL(real.baseUrl).port || 443) : ports.https,
+      http: real ? real.insecurePort : ports.http,
+    });
+  });
+  const remote = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter(Boolean)
+    .map((r) => ({ name: r.name, type: 'remote', baseUrl: r.baseUrl, diskPath: isFullPath(r.localPath) ? r.localPath : undefined }));
+  return familyAccessForRegistry(cfg, [...local, ...familyIdentityCandidates(remote)]).aliases;
+}
+
+export function run(args, configPath = ownConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
+  const { command, values } = parse(args);
+
+  if (command === 'list') {
+    const cfg = readConfig(configPath);
+    refuseMalformed(cfg);
+    return { projects: listPanelProjects(cfg, { installation: readInstallationId(), aliases: familyAliases(cfg) }) };
+  }
+
+  let answer;
+  let change;
+  if (command === 'allow') {
+    const dir = values.get('--workspace');
+    // Relative would mean "wherever this was run from": said, not guessed.
+    if (!isFullPath(dir)) throw new Refusal('--workspace <absolute folder> is required');
+    const label = checkedLabel(values.get('--label'));
+    const workspace = canonicalWorkspaceKey(dir);
+    change = (cfg) => {
+      refuseMalformed(cfg);
+      // A git worktree may take its binding from its main checkout. Which entry
+      // that is, is settled HERE, by the person's act; the server never follows
+      // a folder's own files to find one.
+      const own = rawBindingEntry(cfg, dir) !== undefined;
+      const inherited = own ? null : inheritedBindingSource(cfg, dir);
+      if (!own && !inherited) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
+      const { next, id, vaults } = withPanelGrant(cfg, {
+        workspace,
+        bindingKey: own ? workspace : canonicalWorkspaceKey(inherited.from),
+        label,
+        installation: null,
+        newId: newId(),
+        at: now(),
+        aliases: familyAliases(cfg),
+      });
+      if (!next.panelProjects.projects[id].label) throw new Refusal('--label <text> is required the first time');
+      if (vaults.length === 0) throw new Refusal('no vault of this workspace can be shown. Nothing was changed.');
+      answer = { id, vaults };
+      // Last, once nothing can refuse any more: it may create this computer's id.
+      // Filled into the grant just checked: computed twice, it could differ.
+      const installation = ensureInstallationId();
+      if (!installation) {
+        throw new Refusal(`${installationFile()} does not hold a valid id. Delete it, then allow each project again. Nothing was changed.`);
+      }
+      next.panelProjects.projects[id].grant.installation = installation;
+      return next;
+    };
+  } else {
+    const id = values.get('--project');
+    if (!isProjectId(id)) throw new Refusal('--project <id> is required (see: list)');
+    change = (cfg) => {
+      refuseMalformed(cfg);
+      const next = withoutPanelGrant(cfg, id);
+      if (next === null) throw new Refusal('no project has that id. Nothing was changed.');
+      answer = { id, allowed: false };
+      return next;
+    };
+  }
+
+  try {
+    updateConfigBindings(configPath, change);
+  } catch (err) {
+    if (err instanceof Refusal) throw err;
+    if (/another process is writing/.test(String(err?.message))) {
+      throw new Refusal('another process is writing the router config. Nothing was changed; run the command again.');
+    }
+    readConfig(configPath); // an unreadable config says so in its own words
+    throw new Refusal(`the change failed (${err?.code ?? 'error'}). Nothing was changed.`);
+  }
+  return answer;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)), null, 2)}\n`);
+  } catch (err) {
+    process.stdout.write(`${JSON.stringify({ error: err instanceof Refusal ? err.message : `the command failed (${err?.code ?? 'error'}).` })}\n`);
+    process.exit(1);
+  }
+}

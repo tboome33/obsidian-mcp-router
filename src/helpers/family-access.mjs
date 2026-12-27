@@ -58,9 +58,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
-import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, openVaultEntries } from './vault-slug.mjs';
+import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, isAbsoluteLocalPath, vaultSlug, vaultRecordsOf, openVaultEntries } from './vault-slug.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';
+import { isFullPath } from './panel-launch.mjs';
 
 export const FAMILY_ACCESS_KEY = 'familyAccess';
 
@@ -147,12 +148,16 @@ export function pathKeys(p, { resolve = true } = {}) {
 
 // A REST address's key, as the URL parser reads it: scheme and host folded,
 // the default port dropped (`https://x` and `https://x:443` are one address),
-// a trailing slash dropped. An address the parser refuses keeps its folded text.
+// a trailing slash dropped. The usual names of this computer are one address
+// (127.0.0.2 is another one: a second server may listen there). An address the
+// parser refuses keeps its folded text.
+const THIS_COMPUTER = /^(localhost\.?|\[::1\]|\[::ffff:7f00:1\]|127\.0\.0\.1)$/i;
 function urlKey(u) {
   if (typeof u !== 'string' || u === '') return null;
   try {
     const url = new URL(u);
-    return `url:${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`.toLowerCase();
+    const host = THIS_COMPUTER.test(url.hostname) ? `127.0.0.1${url.port && `:${url.port}`}` : url.host;
+    return `url:${url.protocol}//${host}${url.pathname.replace(/\/+$/, '')}`.toLowerCase();
   } catch {
     return `url:${u.replace(/\/+$/, '').toLowerCase()}`;
   }
@@ -173,7 +178,31 @@ function identityKeys(entry) {
   const keys = vaultFolderKeys(entry);
   const url = urlKey(entry.baseUrl);
   if (url) keys.push(url);
+  if (entry.type === 'local' && entry.insecurePort && entry.httpEnabled !== false) keys.push(ownHttpKey(entry.insecurePort));
   return keys;
+}
+
+// A LOCAL vault's http port serves the same notes as its https one, so a remote
+// entry written with it is that vault. But many vaults keep the same http
+// number, often switched off: between two local vaults it says nothing. So a
+// local vault's own http port has a kind of its own, and only `asFamilyKeys`,
+// on the family's side of the comparison, puts it against a remote address.
+// It comes from vaults read on disk only: the config also keeps the number of a
+// port that moved or was switched off, and that must not close another vault.
+const OWN_HTTP = 'own-http:';
+const ownHttpKey = (port) => OWN_HTTP + portKey('http', port);
+// The key of a port of this computer: compared, never dialled.
+const portKey = (scheme, port) => urlKey(`${scheme}://127.0.0.1:${port}`);
+
+/** The family vault's keys, as the other vaults' keys are to be compared with. */
+function asFamilyKeys(keys) {
+  const out = new Set();
+  for (const k of keys) {
+    if (k.startsWith(OWN_HTTP)) { out.add(k.slice(OWN_HTTP.length)); continue; }
+    out.add(k);
+    if (k.startsWith('url:http://')) out.add(OWN_HTTP + k);
+  }
+  return out;
 }
 
 /**
@@ -197,7 +226,7 @@ export function isFamilyVault(vaultName, registry) {
   // (`familyAccess.keys`, see familyAccessForRegistry): a family entry that is
   // disabled or filtered out of this registry still marks its other names.
   const fromConfig = Array.isArray(registry.familyAccess.keys) ? registry.familyAccess.keys : [];
-  const familyKeys = new Set([...fromConfig, ...vaults.filter((v) => v && v.name === family).flatMap(identityKeys)]);
+  const familyKeys = new Set([...fromConfig, ...asFamilyKeys(vaults.filter((v) => v && v.name === family).flatMap(identityKeys))]);
   if (familyKeys.size === 0) return false;
   return vaults.some((v) => v && v.name === vaultName && identityKeys(v).some((k) => familyKeys.has(k)));
 }
@@ -344,27 +373,81 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
 // A local vault's address is the one the router dials, https://127.0.0.1:<port>
 // from the registry (the router may prefer the port on disk; a drift there is
 // reported by the router itself).
-function configIdentityKeys(cfg, name, { resolve = true } = {}) {
+// `foreignAsWritten`: a folder written for another system is not resolved, which
+// would give it the drive this process started on.
+function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = false } = {}) {
   const keys = new Set();
   if (!cfg || !isName(name)) return keys;
+  const folderKeys = (p) => (foreignAsWritten ? writtenFolderKeys(p) : pathKeys(p, { resolve }));
   const folders = registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name);
   for (const folder of folders) {
-    for (const k of pathKeys(folder, { resolve })) keys.add(k);
-    let https = null;
-    try { https = portEntryOf(cfg, folder).https; } catch { https = null; }
-    // The same key urlKey gives: the default port is dropped.
-    if (https) keys.add(https === 443 ? 'url:https://127.0.0.1' : `url:https://127.0.0.1:${https}`);
+    for (const k of folderKeys(folder)) keys.add(k);
+    let ports = {};
+    try { ports = portEntryOf(cfg, folder); } catch { ports = {}; }
+    if (ports.https) keys.add(portKey('https', ports.https));
   }
   // Remote entries by name, DISABLED ONES INCLUDED: for the family vault the
   // keys close its other names, and a disabled family entry still says which
   // folder and address are the family's.
   for (const r of Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []) {
     if (!r || r.name !== name) continue;
-    if (isAbsoluteLike(r.localPath)) for (const k of pathKeys(r.localPath, { resolve })) keys.add(k);
+    if (isAbsoluteLike(r.localPath)) for (const k of folderKeys(r.localPath)) keys.add(k);
     const url = urlKey(r.baseUrl);
     if (url) keys.add(url);
   }
   return keys;
+}
+
+/**
+ * What says that `name` is still the same vault, as the config writes it: its
+ * folder and its own id, or its remote address. No disk is read. A local
+ * vault's port is left out: it may move while the vault stays the same.
+ *
+ * @returns {string[]} sorted; empty when no vault has that name
+ */
+export function vaultIdentityKeysInConfig(cfg, name) {
+  const folders = new Set(registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name));
+  const keys = new Set([...folders].flatMap(writtenFolderKeys));
+  for (const r of vaultRecordsOf(cfg) ?? []) if (folders.has(r.path)) keys.add(`id:${r.vaultId}`);
+  for (const r of Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []) {
+    if (r?.name !== name) continue;
+    if (isAbsoluteLocalPath(r.localPath)) for (const k of writtenFolderKeys(r.localPath)) keys.add(k);
+    const url = exactAddress(r.baseUrl);
+    if (url) keys.add(url);
+  }
+  return [...keys].sort();
+}
+
+// A folder's key without the disk and without this process's own folder: one
+// written for another system stays as written.
+function writtenFolderKeys(p) {
+  return isFullPath(p) ? pathKeys(p, { resolve: false }) : [`path:${p}`];
+}
+
+// A REST address as it is dialled. `urlKey` folds the case of the whole
+// address, which errs on the closed side when it looks for another name of the
+// family vault; here two paths that differ by case are two vaults.
+function exactAddress(u) {
+  if (typeof u !== 'string' || u === '') return null;
+  try {
+    const url = new URL(u);
+    return `url:${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  } catch {
+    return `url:${u}`;
+  }
+}
+
+/**
+ * Does the config alone give `name` a folder or an address of the family
+ * vault? No disk is read, so a linked folder is not seen here.
+ */
+export function sharesFamilyKeysInConfig(cfg, name) {
+  const { vault: family } = readFamilyAccess(cfg);
+  if (family === null) return false;
+  if (name === family) return true;
+  const how = { resolve: false, foreignAsWritten: true };
+  const wanted = configIdentityKeys(cfg, family, how);
+  return [...configIdentityKeys(cfg, name, how)].some((k) => wanted.has(k));
 }
 
 function isAbsoluteLike(p) {
@@ -390,13 +473,18 @@ export function familyAccessForRegistry(cfg, candidates) {
   // config only when no descriptor was built (a disabled entry). A stale
   // configured port must not close an unrelated vault (Codex, round 2).
   const own = list.filter((c) => c.name === family);
-  const keys = new Set(own.length > 0 ? own.flatMap((c) => c.keys) : [...configIdentityKeys(cfg, family)]);
+  const keys = asFamilyKeys(own.length > 0 ? own.flatMap((c) => c.keys) : configIdentityKeys(cfg, family));
   const aliases = new Set();
   const aliasFolderKeys = new Set();
   const addAlias = (name, ks) => {
     aliases.add(name);
     for (const k of ks) if (k.startsWith('path:')) aliasFolderKeys.add(k);
   };
+  // First what else the family vault answers to: another name of it brings its
+  // own folder and ports, by which a third name is recognised. One step only.
+  for (const c of list.filter((x) => x.name !== family && x.keys.some((k) => keys.has(k)))) {
+    for (const k of c.keys) keys.add(k.startsWith(OWN_HTTP) ? k.slice(OWN_HTTP.length) : k);
+  }
   for (const c of list) {
     if (c.name !== family && c.keys.some((k) => keys.has(k))) addAlias(c.name, c.keys);
   }
@@ -430,6 +518,20 @@ export function familyIdentityCandidates(vaults) {
   return Object.freeze((Array.isArray(vaults) ? vaults : [])
     .filter((v) => v && isName(v.name))
     .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v)) })));
+}
+
+/**
+ * The same for one local vault, from the ports it uses: for a vault that is not
+ * loaded (disabled), or a script that loads none.
+ *
+ * @param {{ name: string, folder: string, https: number|null, http: number|null }} vault
+ *   `http`: null when that port is known to be switched off
+ */
+export function localFamilyCandidate({ name, folder, https, http }) {
+  return Object.freeze({
+    name,
+    keys: Object.freeze([...pathKeys(folder), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
+  });
 }
 
 function configVaultNames(cfg) {

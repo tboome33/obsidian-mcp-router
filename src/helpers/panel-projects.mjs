@@ -1,0 +1,283 @@
+/**
+ * panel-projects.mjs — which project a panel server was started for, and what
+ * the person allowed it to show.
+ *
+ * Claude Code starts the router IN the project's folder, so the folder says
+ * which project it is. ChatGPT and Hermes start it from a fixed setting: there
+ * the folder says nothing, and guessing would show one project's vaults in
+ * another project's conversation. A server started with `--panel-project <id>`
+ * therefore never looks at its folder. It serves the one project the person
+ * wrote in that setting, or "unknown".
+ *
+ * The config block (`panelProjects`), written by `scripts/panel-project.mjs`
+ * only. An MCP tool that changes a binding can take a vault out of it, never add one:
+ *
+ *   { "version": 1, "projects": { "<id>": {
+ *       "workspace": "<canonical key>",
+ *       "bindingKey": "<canonical key of the entry that binds it>",
+ *       "label": "<name the person chose>",
+ *       "grant": null | { "at": "<ISO date>", "installation": "<id>", "family": "<hash>"|null,
+ *                         "vaults": [{ "name", "identity" }] } } } }
+ *
+ *   - THE ID IS THE PROJECT'S, THE GRANT IS SEPARATE. A revoked project keeps
+ *     its id with `grant: null`; allowing it again needs no change in the
+ *     application's settings, and an id never comes to name another project.
+ *   - A GRANT NAMES EACH VAULT BY WHAT IT IS (`vaultIdentity`), not only by its
+ *     name: a name reused for another vault is not covered.
+ *   - A VAULT ADDED LATER IS NOT SHOWN UNTIL ALLOWED, and one that is unbound
+ *     leaves the grant at once (`withoutUnboundGrants`, applied by the one
+ *     writer of bindings), so binding it again asks again.
+ *   - IT GRANTS SHOWING THE PANEL, nothing else. No write goes through it.
+ *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
+ *     family vault may need the disk (a linked folder), so it is settled when
+ *     the person allows it, against the family vault of that moment (`family`).
+ *     Another family vault since then, and the project must be allowed again.
+ *
+ * The answer never says that something was left out: two configs that differ
+ * only by a hidden or a not-yet-allowed vault give the same answer. What still
+ * waits for an authorization is told by the local script, to the person.
+ *
+ * This keeps projects apart; it is no barrier against a program that can
+ * already run commands or read files on this computer.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
+import { isFullPath } from './panel-launch.mjs';
+import { bindableVaultNames } from './vault-slug.mjs';
+import {
+  PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding,
+} from './workspace-bindings.mjs';
+import { safeForMessage } from './sanitize.mjs';
+
+export { PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION };
+
+/** The value that says "started without knowing the project". */
+export const UNKNOWN_PROJECT = 'unknown';
+
+/** The answer's format. A reader refuses one it does not know. */
+export const PANEL_STATE_FORMAT = 1;
+
+export const MAX_LABEL = 80;
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function isProjectId(value) {
+  return typeof value === 'string' && ID.test(value);
+}
+
+/**
+ * The computer an authorization was given on: a random id, kept OUTSIDE the
+ * config. A config copied to another computer brings folders and addresses
+ * that may be other vaults there, so its authorizations do not travel with it.
+ */
+export function installationFile(home = os.homedir()) {
+  return path.join(home, '.obsidian-mcp-router', 'panel-installation.id');
+}
+
+/** This computer's id, or null while nothing was ever allowed here. */
+export function readInstallationId(file = installationFile()) {
+  try {
+    const id = fs.readFileSync(file, 'utf8').trim();
+    return isProjectId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same, created when missing; null when the file is there without a valid id. For the person's script only. */
+export function ensureInstallationId(file = installationFile()) {
+  const known = readInstallationId(file);
+  if (known) return known;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Exclusive: a file that is there and unreadable is reported, not replaced.
+  try {
+    fs.writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx', mode: 0o600 });
+  } catch (err) {
+    if (err?.code !== 'EEXIST') throw err;
+  }
+  return readInstallationId(file);
+}
+
+/**
+ * What a registered vault IS: a hash of its folder, its address and, in a
+ * migrated config, its own id. Null when the config does not say.
+ */
+export function vaultIdentity(cfg, name) {
+  const keys = vaultIdentityKeysInConfig(cfg, name);
+  if (keys.length === 0) return null;
+  return createHash('sha256').update(JSON.stringify(keys)).digest('hex');
+}
+
+function isObject(v) {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** The projects of the block, or null when it is absent or not in this shape. */
+export function readPanelProjects(cfg) {
+  const block = isObject(cfg) ? cfg[PANEL_PROJECTS_KEY] : undefined;
+  if (!isObject(block) || block.version !== PANEL_PROJECTS_VERSION || !isObject(block.projects)) return null;
+  return block;
+}
+
+/** Is the block there, but not in the shape this version writes? */
+export function panelProjectsMalformed(cfg) {
+  return isObject(cfg) && cfg[PANEL_PROJECTS_KEY] !== undefined && readPanelProjects(cfg) === null;
+}
+
+function readProject(cfg, id) {
+  const block = readPanelProjects(cfg);
+  if (!block || !isProjectId(id) || !Object.hasOwn(block.projects, id)) return null;
+  const p = block.projects[id];
+  // Relative, they would mean the folder the server starts in.
+  if (!isObject(p) || !isFullPath(p.workspace) || !isFullPath(p.bindingKey)
+    || typeof p.label !== 'string' || !p.label.trim()) return null;
+  return p;
+}
+
+/**
+ * The bound vaults that may be named for this project's workspace at all: a
+ * registered vault that is not the family vault left inactive there. `aliases`:
+ * the family vault's other names as the vaults' own files give them, which
+ * only the person's script reads.
+ */
+export function nameableVaults(cfg, project, aliases = []) {
+  const registered = bindableVaultNames(cfg);
+  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => registered.has(name) && !aliases.includes(name)
+    && !familyVaultBlocked(cfg, project.workspace, { vaultName: name }));
+}
+
+/** The family vault as it is now, or null: what `nameableVaults` was judged against. */
+function familyMark(cfg) {
+  const { vault } = readFamilyAccess(cfg);
+  if (vault === null) return null;
+  return createHash('sha256').update(JSON.stringify([vault, vaultIdentity(cfg, vault)])).digest('hex');
+}
+
+/** Does the grant hold here and now, whatever vaults it covers? */
+function grantHolds(cfg, project, installation) {
+  const { grant } = project;
+  return isObject(grant) && Array.isArray(grant.vaults)
+    && installation !== null && grant.installation === installation
+    && grant.family === familyMark(cfg);
+}
+
+/** The bound vaults the person allowed, still the same vaults. No disk. */
+function allowedVaults(cfg, project) {
+  const granted = new Map(project.grant.vaults
+    .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
+    .map((v) => [v.name, v.identity]));
+  const { vault: family } = readFamilyAccess(cfg);
+  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => granted.has(name)
+    && granted.get(name) === vaultIdentity(cfg, name)
+    // Activated, the family vault goes by its own name only: never by another.
+    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
+}
+
+const refused = (reason) => ({ format: PANEL_STATE_FORMAT, project: { status: 'refused', reason } });
+
+/** The answer of a server started without a project. */
+export function unknownProjectState() {
+  return { format: PANEL_STATE_FORMAT, project: { status: 'unknown' } };
+}
+
+export function unreadableConfigState() {
+  return refused('config-unreadable');
+}
+
+/**
+ * The panel's state for project `id`, from ONE reading of the config: the
+ * check and the answer cannot come from two different contents.
+ *
+ * @param {object} cfg the parsed config
+ * @param {string} id
+ * @param {{ installation: string|null }} here
+ */
+export function panelProjectState(cfg, id, { installation }) {
+  // While the family block cannot be read, which vault it protects is not
+  // known for certain: nothing is named.
+  if (familyAccessMalformed(cfg)) return refused('config-unreadable');
+  const project = readProject(cfg, id);
+  // One answer for an id never given, a revoked one and one from another
+  // computer: the caller learns nothing about which ids exist.
+  if (!project || !grantHolds(cfg, project, installation)) return refused('not-authorized');
+  const shown = allowedVaults(cfg, project);
+  const primary = panelProjectBinding(cfg, project)?.vault ?? null;
+  return {
+    format: PANEL_STATE_FORMAT,
+    project: {
+      status: 'known',
+      label: safeForMessage(project.label, MAX_LABEL),
+      // Null whether there is none, or it may not be named: never told apart.
+      primary: shown.includes(primary) ? primary : null,
+      secondaries: shown.filter((name) => name !== primary),
+    },
+  };
+}
+
+/** Ids and grants, for the person, on their own computer. */
+export function listPanelProjects(cfg, { installation, aliases = [] }) {
+  const block = readPanelProjects(cfg);
+  if (!block) return [];
+  return Object.keys(block.projects).map((id) => {
+    const project = readProject(cfg, id);
+    if (!project) return { id, malformed: true };
+    const active = grantHolds(cfg, project, installation);
+    const shown = active ? allowedVaults(cfg, project) : [];
+    return {
+      id,
+      label: project.label,
+      workspace: project.workspace,
+      allowed: active,
+      vaults: shown,
+      waiting: nameableVaults(cfg, project, aliases).filter((name) => !shown.includes(name)),
+    };
+  });
+}
+
+/**
+ * Allow the panel to show `workspace`'s project: its bound vaults, as they are
+ * now. The same workspace keeps its id. Pure: returns a new config.
+ *
+ * @param {object} cfg
+ * @param {{ workspace: string, bindingKey: string, label: string|null, installation: string|null, newId: string, at: string, aliases?: string[] }} given
+ * @returns {{ next: object, id: string }}
+ */
+export function withPanelGrant(cfg, { workspace, bindingKey, label, installation, newId, at, aliases = [] }) {
+  const projects = readPanelProjects(cfg)?.projects ?? {};
+  const known = Object.keys(projects).find((id) => readProject(cfg, id)?.workspace === workspace);
+  const id = known ?? newId;
+  const project = { workspace, bindingKey, label: label ?? projects[id]?.label };
+  const vaults = nameableVaults(cfg, project, aliases)
+    .map((name) => ({ name, identity: vaultIdentity(cfg, name) }))
+    .filter((v) => v.identity !== null);
+  return {
+    id,
+    vaults: vaults.map((v) => v.name),
+    next: {
+      ...cfg,
+      [PANEL_PROJECTS_KEY]: {
+        version: PANEL_PROJECTS_VERSION,
+        projects: { ...projects, [id]: { ...project, grant: { at, installation, family: familyMark(cfg), vaults } } },
+      },
+    },
+  };
+}
+
+/** Withdraw the authorization. The project keeps its id. */
+export function withoutPanelGrant(cfg, id) {
+  const block = readPanelProjects(cfg);
+  if (!block || !Object.hasOwn(block.projects, id)) return null;
+  const project = block.projects[id];
+  if (isObject(project) && project.grant === null) return cfg;
+  return {
+    ...cfg,
+    [PANEL_PROJECTS_KEY]: {
+      ...block,
+      projects: { ...block.projects, [id]: { ...(isObject(project) ? project : {}), grant: null } },
+    },
+  };
+}

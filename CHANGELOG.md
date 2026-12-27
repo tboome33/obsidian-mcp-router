@@ -24,6 +24,11 @@ public; their entries are not reproduced here.
 - `confirm_workspace_binding` takes one targeted change: `change: { add }`, `{ remove }` (one name or a
   list), `{ primary, keepOld }` or `{ keep: true }`, with `expectPrimary` to refuse it if the primary changed
   meanwhile. The rest of the binding stays as it is.
+- `--panel-project <id>` starts a server that shows the panel of ONE project, for an application that does not start
+  the router in the project's folder. It has a single tool, `read_panel_state`, takes nothing from the folder it starts
+  in, writes nothing and contacts no vault. The person allows a project, and its vaults, with
+  `scripts/panel-project.mjs`; the authorization is checked at every call. `scripts/serve-http.mjs` takes the same
+  option. Without it, nothing changes.
 - `scripts/family-access.mjs forget-link` removes a leftover link to the family vault from a workspace where it
   is not activated. The vault panel shows such a link as "old protected link", with a button.
 

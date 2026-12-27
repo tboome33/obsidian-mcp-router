@@ -16,6 +16,8 @@ import {
 } from '../src/helpers/ensure-deps.mjs';
 import { subprocessOptions } from '../src/helpers/subprocess-env.mjs';
 import { applyWorkspaceDotenv } from '../src/helpers/workspace-dotenv.mjs';
+import { parsePanelLaunch } from '../src/helpers/panel-launch.mjs';
+import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 
 // NOTE: `../src/index.mjs` is imported DYNAMICALLY at the bottom of this
 // file, after ensureDependencies() has had a chance to repair the install.
@@ -107,6 +109,7 @@ USAGE
   obsidian-mcp-router --install-plugins <vault> (--dry-run | --approved-plan-sha256 <seal>)
   obsidian-mcp-router --plugin-health <vault> [--json]
   obsidian-mcp-router --plugin-installs [--json]
+  obsidian-mcp-router --panel-project <id> [--config <absolute path>]
 
 SETUP
       --attach <slug>   Bind the CURRENT directory to vault(s) that already
@@ -246,6 +249,13 @@ function printVersion() {
   process.stdout.write(`${pkg.name} v${pkg.version}\n`);
 }
 
+// ── `--panel-project` ────────────────────────────────────────────────
+// The panel of an application that does not start the router in the project's
+// folder. Decided FIRST, before any other command, before the project's .env is
+// read and before anything is installed: that server reads nothing of the folder it starts in. See
+// src/helpers/panel-projects.mjs. The full router is not started at all.
+const panelLaunch = parsePanelLaunch(process.argv.slice(2), { config: process.env.OBSIDIAN_ROUTER_CONFIG });
+
 // ── `--attach` passthrough (v0.65.0, roadmap W4) ─────────────────────
 // Bind the current workspace to already-registered vault(s). Delegated to
 // scripts/setup-vault.mjs, which owns the workspace writes.
@@ -285,7 +295,7 @@ const PASSTHROUGH_SCRIPTS = {
   '--plugin-health': 'plugin-health.mjs',
   '--plugin-installs': 'plugin-installs.mjs',
 };
-if (Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) {
+if (!panelLaunch && Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) {
   // Spawned rather than imported on purpose: setup-vault.mjs runs its CLI only
   // when it IS the process entrypoint (it compares import.meta.url to argv[1]),
   // so an in-process import would define helpers and do nothing at all. The
@@ -306,48 +316,70 @@ if (Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) 
   process.exit(res.status === null ? 1 : res.status);
 }
 
-// Load .env from cwd BEFORE parsing args or reading env, so VAULT_PATH /
-// OBSIDIAN_ROUTER_DEFAULT_VAULT / OBSIDIAN_ROUTER_NO_WATCH from the
-// project's .env are visible.
-loadDotenvSync(process.cwd());
+if (panelLaunch) await runPanelServer(panelLaunch);
+else await runRouter();
 
-const args = parseArgs(process.argv.slice(2));
-if (process.env.OBSIDIAN_ROUTER_NO_WATCH) args.watch = false;
-
-// ── Dependency self-heal ─────────────────────────────────────────────
-// Everything above this line runs with node: builtins only, so --help and
-// --version answer even on a tree that has never been installed.
-//
-// stderr, never stdout: stdout is the MCP stdio channel and a single stray
-// byte desynchronises the protocol framing.
-const deps = ensureDependencies({
-  packageRoot,
-  log: (msg) => process.stderr.write(`[obsidian-mcp-router] ${msg}\n`),
-});
-
-if (deps.status !== 'ok') {
-  process.stderr.write(`${formatFailure({ packageRoot, ...deps })}\n`);
-  process.exit(1);
+async function runPanelServer({ error, project, configPath }) {
+  if (error) {
+    process.stderr.write(`[obsidian-mcp-router] ${error}\n`);
+    process.exit(2);
+  }
+  try {
+    const { startPanelServer } = await import('../src/panel-server.mjs');
+    const { version } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+    await startPanelServer({ project, configPath: configPath ?? routerConfigPath(), version });
+  } catch (err) {
+    // No repair here: opening a panel never installs anything.
+    process.stderr.write(`[obsidian-mcp-router] The panel server could not start (${err?.code ?? 'error'}). `
+      + 'If its dependencies are missing, run `npm install --omit=dev --ignore-scripts` in the router folder.\n');
+    process.exit(1);
+  }
 }
 
-let startServer;
-try {
-  ({ startServer } = await import('../src/index.mjs'));
-} catch (err) {
-  // The probe only covers the specifiers we import directly; a torn or
-  // partial tree can still break on a transitive. Say so precisely rather
-  // than surfacing a bare ERR_MODULE_NOT_FOUND.
-  process.stderr.write(
-    `${formatFailure({
-      packageRoot,
-      missing: [String(err?.message || err)],
-      reason: 'the server module graph failed to load even though the direct dependencies resolved',
-    })}\n`,
-  );
-  process.exit(1);
-}
+async function runRouter() {
+  // Load .env from cwd BEFORE parsing args or reading env, so VAULT_PATH /
+  // OBSIDIAN_ROUTER_DEFAULT_VAULT / OBSIDIAN_ROUTER_NO_WATCH from the
+  // project's .env are visible.
+  loadDotenvSync(process.cwd());
 
-startServer(args).catch((err) => {
-  console.error('[obsidian-mcp-router] Fatal:', err);
-  process.exit(1);
-});
+  const args = parseArgs(process.argv.slice(2));
+  if (process.env.OBSIDIAN_ROUTER_NO_WATCH) args.watch = false;
+
+  // ── Dependency self-heal ─────────────────────────────────────────────
+  // Everything above this line runs with node: builtins only, so --help and
+  // --version answer even on a tree that has never been installed.
+  //
+  // stderr, never stdout: stdout is the MCP stdio channel and a single stray
+  // byte desynchronises the protocol framing.
+  const deps = ensureDependencies({
+    packageRoot,
+    log: (msg) => process.stderr.write(`[obsidian-mcp-router] ${msg}\n`),
+  });
+
+  if (deps.status !== 'ok') {
+    process.stderr.write(`${formatFailure({ packageRoot, ...deps })}\n`);
+    process.exit(1);
+  }
+
+  let startServer;
+  try {
+    ({ startServer } = await import('../src/index.mjs'));
+  } catch (err) {
+    // The probe only covers the specifiers we import directly; a torn or
+    // partial tree can still break on a transitive. Say so precisely rather
+    // than surfacing a bare ERR_MODULE_NOT_FOUND.
+    process.stderr.write(
+      `${formatFailure({
+        packageRoot,
+        missing: [String(err?.message || err)],
+        reason: 'the server module graph failed to load even though the direct dependencies resolved',
+      })}\n`,
+    );
+    process.exit(1);
+  }
+
+  startServer(args).catch((err) => {
+    console.error('[obsidian-mcp-router] Fatal:', err);
+    process.exit(1);
+  });
+}
