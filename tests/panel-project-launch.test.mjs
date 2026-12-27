@@ -343,7 +343,7 @@ test('a git worktree: the binding of its main checkout, without reading the work
   assert.deepEqual(await s.state(), known('Tree', 'work', []));
 });
 
-test('over HTTP: the same answer, for that project only, without the environment of the HTTP server', async () => {
+test('over HTTP: the same answer, for that project only, without the environment of the HTTP server', { timeout: 20000 }, async () => {
   const p = await place();
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
   const saved = { config: process.env.OBSIDIAN_ROUTER_CONFIG, secret: process.env.OBSIDIAN_ROUTER_HTTP_TOKEN };
@@ -360,8 +360,8 @@ test('over HTTP: the same answer, for that project only, without the environment
     }
   });
   const { port } = await stack.listen();
+  const client = new Client({ name: 'test', version: '1' });
   try {
-    const client = new Client({ name: 'test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
       requestInit: { headers: { Authorization: 'Bearer fictional-token-0123456789' } },
     }));
@@ -372,8 +372,7 @@ test('over HTTP: the same answer, for that project only, without the environment
     assert.deepEqual(effects.filter(isEffect), []);
     const names = JSON.parse(effects.find((e) => e.kind === 'env').what);
     assert.deepEqual(names.filter((n) => n.startsWith('OBSIDIAN_ROUTER_')), []);
-    await client.close();
-  } finally { stack.server.closeAllConnections(); await stack.close(); }
+  } finally { await client.close(); stack.server.closeAllConnections(); await stack.close(); }
   process.env.OBSIDIAN_ROUTER_CONFIG = 'config.json';
   assert.throws(() => createServeHttp({ token: 'fictional-token-0123456789', port: 0, panelProject: id }), /absolute/);
   // On the command line: a wrong value stops it before it listens.
