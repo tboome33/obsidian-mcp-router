@@ -14,8 +14,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
 import { canonicalWorkspaceKey, updateConfigBindings, withBinding } from '../src/helpers/workspace-bindings.mjs';
-import { installationId } from '../src/helpers/panel-projects.mjs';
-import { homeSafeEnv } from './_home-safe-spawn.mjs';
+import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,6 +109,7 @@ async function launch(p, args, { cwd = p.ws2, env = {} } = {}) {
 const REFUSED = { format: 1, project: { status: 'refused', reason: 'not-authorized' } };
 const UNKNOWN = { format: 1, project: { status: 'unknown' } };
 const known = (label, primary, secondaries) => ({ format: 1, project: { status: 'known', label, primary, secondaries } });
+const isEffect = (e) => ['write', 'network', 'launch'].includes(e.kind);
 const settle = () => new Promise((r) => setTimeout(r, 1500));
 
 test('the project is the one given at launch, never the launch folder, and nothing is written, contacted or started', async () => {
@@ -121,7 +121,7 @@ test('the project is the one given at launch, never the launch folder, and nothi
   assert.deepEqual(await s.state(), known('Garden project', 'work', ['garden']));
   await settle();
   const effects = s.effects();
-  assert.deepEqual(effects.filter((e) => e.kind !== 'read' && e.kind !== 'env'), []);
+  assert.deepEqual(effects.filter(isEffect), []);
   // The detector sees reads too: the config, and nothing from the launch folder.
   assert.ok(effects.some((e) => e.what.includes(p.configPath)), 'the config read was not seen');
   assert.deepEqual(effects.filter((e) => e.what.includes(p.ws2)), []);
@@ -273,19 +273,28 @@ test('two projects sharing a vault stay apart, and one is not shown with the oth
 test('an authorization does not follow the config to another computer', async () => {
   const p = await place();
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
-  const cfg = p.read();
-  assert.notEqual(installationId(p.configPath, 'other-computer'), installationId(p.configPath));
-  assert.equal(cfg.panelProjects.installation, installationId(p.configPath));
-  cfg.panelProjects.installation = installationId(p.configPath, 'other-computer');
-  p.write(cfg);
-  assert.deepEqual(await (await launch(p, ['--panel-project', id])).state(), REFUSED);
-  assert.notEqual(p.owner('allow', '--workspace', p.ws, '--label', 'Garden project').id, id);
+  const two = p.owner('allow', '--workspace', p.ws2, '--label', 'Two');
+  const s = await launch(p, ['--panel-project', id]);
+  assert.equal((await s.state()).project.status, 'known');
+  const file = path.join(p.dir, 'home', '.obsidian-mcp-router', 'panel-installation.id');
+  const here = fs.readFileSync(file, 'utf8');
+  // Another computer that never allowed anything, then one that did.
+  fs.rmSync(file);
+  assert.deepEqual(await s.state(), REFUSED);
+  assert.deepEqual(p.owner('list').projects.map((x) => x.allowed), [false, false]);
+  assert.equal(p.owner('allow', '--workspace', p.ws).id, id);
+  assert.notEqual(fs.readFileSync(file, 'utf8'), here);
+  assert.equal((await s.state()).project.status, 'known');
+  // The other project is still on file, with its name, and still to be allowed here.
+  const other = p.owner('list').projects.find((x) => x.id === two.id);
+  assert.deepEqual([other.label, other.allowed], ['Two', false]);
 });
 
 test('a mistake in the flag never starts the full router', async () => {
   const p = await place();
   const cases = [['--panel-project'], ['--panel-project='], ['--panel-project', ''], ['--panel-project', '--config', p.configPath],
     ['--panel-project', 'unknown', '--panel-project', 'unknown'], ['--panel-project', 'unknown', '--no-watch'],
+    ['--attach', 'work', '--panel-project', 'unknown'], ['--plugin-installs', '--panel-project', 'unknown'], ['--help', '--panel-project', 'unknown'],
     ['--panel-project', 'unknown', '--config', 'config.json'], ['--config', p.configPath, '--panel-project']];
   for (const args of cases) {
     const r = spawnSync(process.execPath, [BIN, ...args], { cwd: p.ws2, env: p.env(), input: '', encoding: 'utf8' });
@@ -343,7 +352,7 @@ test('over HTTP: the same answer, for that project only, without the environment
   const log = path.join(p.dir, 'http-effects.log');
   const stack = createServeHttp({
     token: 'fictional-token-0123456789', port: 0, panelProject: id, childCwd: p.ws2, log: () => {},
-    childEnv: { NODE_OPTIONS: `--import=${TRIPWIRE}`, TRIPWIRE_LOG: log },
+    childEnv: { ...Object.fromEntries(HOME_VARS.map((n) => [n, p.env()[n] ?? ''])), NODE_OPTIONS: `--import=${TRIPWIRE}`, TRIPWIRE_LOG: log },
   });
   cleanups.push(() => {
     for (const [name, value] of [['OBSIDIAN_ROUTER_CONFIG', saved.config], ['OBSIDIAN_ROUTER_HTTP_TOKEN', saved.secret]]) {
@@ -360,11 +369,13 @@ test('over HTTP: the same answer, for that project only, without the environment
     const { structuredContent } = await client.callTool({ name: 'read_panel_state', arguments: {} });
     assert.deepEqual(structuredContent, known('Garden project', 'work', ['garden']));
     const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    assert.deepEqual(effects.filter((e) => e.kind !== 'read' && e.kind !== 'env'), []);
+    assert.deepEqual(effects.filter(isEffect), []);
     const names = JSON.parse(effects.find((e) => e.kind === 'env').what);
     assert.deepEqual(names.filter((n) => n.startsWith('OBSIDIAN_ROUTER_')), []);
     await client.close();
-  } finally { await stack.close(); }
+  } finally { stack.server.closeAllConnections(); await stack.close(); }
+  process.env.OBSIDIAN_ROUTER_CONFIG = 'config.json';
+  assert.throws(() => createServeHttp({ token: 'fictional-token-0123456789', port: 0, panelProject: id }), /absolute/);
   // On the command line: a wrong value stops it before it listens.
   for (const args of [['--panel-project'], ['--panel-project', id, '--panel-project', id]]) {
     const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'serve-http.mjs'), ...args], { env: p.env(), encoding: 'utf8', timeout: 20000 });
@@ -389,6 +400,41 @@ test('unusable dependencies: it stops and says so, it never installs anything', 
   assert.equal(r.status, 1);
   assert.match(r.stderr, /panel server could not start \(ERR_/);
   const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.deepEqual(effects.filter((e) => e.kind !== 'read' && e.kind !== 'env'), []);
+  assert.deepEqual(effects.filter(isEffect), []);
   assert.deepEqual(fs.readdirSync(sdk), ['package.json']);
+});
+
+test('local vaults: a reading looks at no vault folder; another name of the family folder is never allowed', async () => {
+  const p = await place();
+  const folder = (name) => { const d = path.join(p.dir, 'vaults', name); fs.mkdirSync(d, { recursive: true }); return d; };
+  const [work, home] = [folder('w'), folder('h')];
+  const linked = path.join(p.dir, 'vaults', 'link');
+  fs.symlinkSync(home, linked, 'junction');
+  const cfg = p.read();
+  const key = canonicalWorkspaceKey(p.ws);
+  const set = (family) => p.write({ ...p.read(), familyAccess: { vault: family, allowWorkspaceActivation: false, activeWorkspaces: [] } });
+  p.write({
+    ...cfg, remoteVaults: [],
+    portRegistry: { [work]: 27124, [home]: 27126, [linked]: 27128 },
+    vaultNames: { [work]: 'work', [home]: 'homely', [linked]: 'other-name' },
+    workspaceBindings: { [key]: binding('work', ['homely', 'other-name']) },
+  });
+  set('homely');
+  const { id, vaults } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
+  assert.deepEqual(vaults, ['work'], 'the linked folder is the family vault under another name');
+  const s = await launch(p, ['--panel-project', id]);
+  assert.deepEqual(await s.state(), known('Local', 'work', []));
+  assert.deepEqual(s.effects().filter((e) => e.what.toLowerCase().includes(`${path.sep}vaults`) || e.what.includes('/vaults')), []);
+  assert.ok(s.effects().some((e) => e.kind === 'look'), 'the detector saw no lookup at all');
+
+  // Allowed while ordinary, then declared the family vault: nothing is shown
+  // until the person allows the project again, linked name included.
+  set(null);
+  assert.deepEqual(await s.state(), REFUSED);
+  assert.deepEqual(p.owner('allow', '--workspace', p.ws).vaults, ['work', 'homely', 'other-name']);
+  assert.deepEqual(await s.state(), known('Local', 'work', ['homely', 'other-name']));
+  set('homely');
+  assert.deepEqual(await s.state(), REFUSED);
+  p.owner('allow', '--workspace', p.ws);
+  assert.deepEqual(await s.state(), known('Local', 'work', []));
 });

@@ -1,7 +1,7 @@
 /**
  * Preloaded in a child process (`NODE_OPTIONS=--import`): notes every file
- * write, network connection and program launch it attempts, and every file it
- * reads, one JSON line each, in the file named by TRIPWIRE_LOG. It changes
+ * write, network connection and program launch it attempts, and every file or
+ * folder it reads or looks up, one JSON line each, in the file named by TRIPWIRE_LOG. It changes
  * nothing else. The suites that use it also run it where effects DO happen:
  * a detector that never fires proves nothing.
  */
@@ -43,6 +43,13 @@ watch(fs.promises, ['open'], 'write', forWriting);
 watch(fs, ['createWriteStream'], 'write');
 watch(fs, ['readFile', 'readFileSync'], 'read');
 watch(fs.promises, ['readFile'], 'read');
+const LOOKUPS = ['stat', 'lstat', 'access', 'exists', 'readdir', 'opendir', 'realpath', 'readlink'];
+const natives = [fs.realpathSync.native, fs.realpath.native];
+watch(fs, LOOKUPS.flatMap((n) => [n, `${n}Sync`]), 'look');
+watch(fs.promises, LOOKUPS, 'look');
+[fs.realpathSync.native, fs.realpath.native] = natives;
+watch(fs.realpathSync, ['native'], 'look');
+watch(fs.realpath, ['native'], 'look');
 watch(net.Socket.prototype, ['connect'], 'network');
 watch(childProcess, ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'], 'launch');
 syncBuiltinESMExports();

@@ -204,6 +204,11 @@ export function createServeHttp(options) {
         'an unauthenticated listener is the one state this script must never reach.',
     );
   }
+  // The same rules as on the router's own command line, a relative config path
+  // refused included: it is checked here, before anything makes it absolute.
+  const panel = panelProject === null ? null
+    : parsePanelLaunch([PANEL_FLAG, panelProject], { config: process.env.OBSIDIAN_ROUTER_CONFIG });
+  if (panel?.error) throw new Error(panel.error);
   const HOST = '127.0.0.1'; // deliberately not configurable — see docblock
 
   const isAuthorized = makeAuthCheck(token.trim());
@@ -227,10 +232,10 @@ export function createServeHttp(options) {
     // into the void.
     const child = new StdioClientTransport({
       command: childCommand,
-      args: panelProject === null ? childArgs : [...childArgs, PANEL_FLAG, panelProject, '--config', routerConfigPath()],
+      args: panel ? [...childArgs, PANEL_FLAG, panel.project, '--config', panel.configPath ?? routerConfigPath()] : childArgs,
       // The panel server needs nothing of this process's environment (the SDK
       // adds the few variables a process needs to start).
-      env: panelProject === null ? { ...process.env, ...childEnv } : { ...childEnv },
+      env: panel ? { ...childEnv } : { ...process.env, ...childEnv },
       cwd: childCwd,
       stderr: 'inherit',
     });
@@ -373,7 +378,7 @@ function parseCliArgs(argv) {
     const a = argv[i];
     if (a === '--port') out.port = Number(argv[++i]);
     else if (a === PANEL_FLAG) {
-      const launch = parsePanelLaunch([a, argv[i += 1]].filter((v) => v !== undefined));
+      const launch = parsePanelLaunch([a, argv[i += 1]].filter((v) => v !== undefined), { config: process.env.OBSIDIAN_ROUTER_CONFIG });
       if (launch.error || out.panelProject) {
         process.stderr.write(`[serve-http] ${launch.error ?? `${a} is given twice.`}\n`);
         process.exit(2);

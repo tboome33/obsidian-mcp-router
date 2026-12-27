@@ -249,6 +249,13 @@ function printVersion() {
   process.stdout.write(`${pkg.name} v${pkg.version}\n`);
 }
 
+// ── `--panel-project` ────────────────────────────────────────────────
+// The panel of an application that does not start the router in the project's
+// folder. Decided FIRST, before any other command, before the project's .env is
+// read and before anything is installed: that server reads nothing of the folder it starts in. See
+// src/helpers/panel-projects.mjs. The full router is not started at all.
+const panelLaunch = parsePanelLaunch(process.argv.slice(2), { config: process.env.OBSIDIAN_ROUTER_CONFIG });
+
 // ── `--attach` passthrough (v0.65.0, roadmap W4) ─────────────────────
 // Bind the current workspace to already-registered vault(s). Delegated to
 // scripts/setup-vault.mjs, which owns the workspace writes.
@@ -288,7 +295,7 @@ const PASSTHROUGH_SCRIPTS = {
   '--plugin-health': 'plugin-health.mjs',
   '--plugin-installs': 'plugin-installs.mjs',
 };
-if (Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) {
+if (!panelLaunch && Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) {
   // Spawned rather than imported on purpose: setup-vault.mjs runs its CLI only
   // when it IS the process entrypoint (it compares import.meta.url to argv[1]),
   // so an in-process import would define helpers and do nothing at all. The
@@ -309,12 +316,6 @@ if (Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, process.argv[2])) 
   process.exit(res.status === null ? 1 : res.status);
 }
 
-// ── `--panel-project` ────────────────────────────────────────────────
-// The panel of an application that does not start the router in the project's
-// folder. Decided HERE, before the project's .env is read and before anything
-// is installed: that server reads nothing of the folder it starts in. See
-// src/helpers/panel-projects.mjs. The full router is not started at all.
-const panelLaunch = parsePanelLaunch(process.argv.slice(2), { config: process.env.OBSIDIAN_ROUTER_CONFIG });
 if (panelLaunch) await runPanelServer(panelLaunch);
 else await runRouter();
 

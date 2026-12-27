@@ -18,7 +18,7 @@
  * name the panel shows, required the first time. `list` shows what each
  * project may show, and which vaults still wait to be allowed.
  *
- * Exit 1 with `{ error }` on a refusal; nothing is written then. Errors never
+ * Exit 1 with `{ error }` on a refusal; the config is left as it was. Errors never
  * quote the config: it holds every vault's API key.
  */
 
@@ -33,7 +33,8 @@ import {
 } from '../src/helpers/workspace-bindings.mjs';
 import { familyAccessMalformed } from '../src/helpers/family-access.mjs';
 import {
-  MAX_LABEL, installationId, isProjectId, listPanelProjects, panelProjectsMalformed, withPanelGrant, withoutPanelGrant,
+  MAX_LABEL, ensureInstallationId, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
+  withoutPanelGrant,
 } from '../src/helpers/panel-projects.mjs';
 
 // An error said as it is; any other one is reported by its code only.
@@ -84,12 +85,11 @@ function refuseMalformed(cfg) {
 
 export function run(args, configPath = routerConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
   const { command, values } = parse(args);
-  const installation = installationId(configPath);
 
   if (command === 'list') {
     const cfg = readConfig(configPath);
     refuseMalformed(cfg);
-    return { projects: listPanelProjects(cfg, { installation }) };
+    return { projects: listPanelProjects(cfg, { installation: readInstallationId() }) };
   }
 
   let answer;
@@ -108,18 +108,20 @@ export function run(args, configPath = routerConfigPath(), { now = () => new Dat
       const own = rawBindingEntry(cfg, dir) !== undefined;
       const inherited = own ? null : inheritedBindingSource(cfg, dir);
       if (!own && !inherited) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
-      const { next, id, vaults } = withPanelGrant(cfg, {
+      const given = {
         workspace,
         bindingKey: own ? workspace : canonicalWorkspaceKey(inherited.from),
         label,
-        installation,
+        installation: null,
         newId: newId(),
         at: now(),
-      });
+      };
+      const { next, id, vaults } = withPanelGrant(cfg, given);
       if (!next.panelProjects.projects[id].label) throw new Refusal('--label <text> is required the first time');
       if (vaults.length === 0) throw new Refusal('no vault of this workspace can be shown. Nothing was changed.');
       answer = { id, vaults };
-      return next;
+      // Last, once nothing can refuse any more: it may create this computer's id.
+      return withPanelGrant(cfg, { ...given, installation: ensureInstallationId() }).next;
     };
   } else {
     const id = values.get('--project');

@@ -10,13 +10,14 @@
  * wrote in that setting, or "unknown".
  *
  * The config block (`panelProjects`), written by `scripts/panel-project.mjs`
- * only, never by an MCP tool:
+ * only. An MCP tool that changes a binding can take a vault out of it, never add one:
  *
- *   { "version": 1, "installation": "<hash>", "projects": { "<id>": {
+ *   { "version": 1, "projects": { "<id>": {
  *       "workspace": "<canonical key>",
  *       "bindingKey": "<canonical key of the entry that binds it>",
  *       "label": "<name the person chose>",
- *       "grant": null | { "at": "<ISO date>", "vaults": [{ "name", "identity" }] } } } }
+ *       "grant": null | { "at": "<ISO date>", "installation": "<id>", "family": "<hash>"|null,
+ *                         "vaults": [{ "name", "identity" }] } } } }
  *
  *   - THE ID IS THE PROJECT'S, THE GRANT IS SEPARATE. A revoked project keeps
  *     its id with `grant: null`; allowing it again needs no change in the
@@ -27,6 +28,10 @@
  *     leaves the grant at once (`withoutUnboundGrants`, applied by the one
  *     writer of bindings), so binding it again asks again.
  *   - IT GRANTS SHOWING THE PANEL, nothing else. No write goes through it.
+ *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
+ *     family vault may need the disk (a linked folder), so it is settled when
+ *     the person allows it, against the family vault of that moment (`family`).
+ *     Another family vault since then, and the project must be allowed again.
  *
  * The answer never says that something was left out: two configs that differ
  * only by a hidden or a not-yet-allowed vault give the same answer. What still
@@ -36,10 +41,11 @@
  * already run commands or read files on this computer.
  */
 
+import fs from 'node:fs';
 import os from 'node:os';
-import { createHash } from 'node:crypto';
-import { canonicalWorkspaceKey } from './workspace-key.mjs';
-import { familyAccessMalformed, familyVaultBlocked, vaultIdentityKeysInConfig } from './family-access.mjs';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { bindableVaultNames } from './vault-slug.mjs';
 import {
   PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding,
@@ -63,13 +69,32 @@ export function isProjectId(value) {
 }
 
 /**
- * The computer and the config file an authorization was given on. A config
- * copied to another computer brings folders and addresses that may be other
- * vaults there, so its authorizations do not travel with it.
+ * The computer an authorization was given on: a random id, kept OUTSIDE the
+ * config. A config copied to another computer brings folders and addresses
+ * that may be other vaults there, so its authorizations do not travel with it.
  */
-export function installationId(configPath, hostname = os.hostname()) {
-  const machine = String(hostname).toLowerCase().split('.')[0];
-  return createHash('sha256').update(`${machine}\n${canonicalWorkspaceKey(configPath)}`).digest('hex');
+export function installationFile(home = os.homedir()) {
+  return path.join(home, '.obsidian-mcp-router', 'panel-installation.id');
+}
+
+/** This computer's id, or null while nothing was ever allowed here. */
+export function readInstallationId(file = installationFile()) {
+  try {
+    const id = fs.readFileSync(file, 'utf8').trim();
+    return isProjectId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same, created when missing. For the person's script only. */
+export function ensureInstallationId(file = installationFile()) {
+  const known = readInstallationId(file);
+  if (known) return known;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Exclusive: a file that is there and unreadable is reported, not replaced.
+  fs.writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx', mode: 0o600 });
+  return readInstallationId(file);
 }
 
 /**
@@ -118,12 +143,30 @@ export function nameableVaults(cfg, project) {
     && !familyVaultBlocked(cfg, project.workspace, { vaultName: name }));
 }
 
-/** Of those, the ones the person allowed, still the same vaults. */
+/** The family vault as it is now, or null: what `nameableVaults` was judged against. */
+function familyMark(cfg) {
+  const { vault } = readFamilyAccess(cfg);
+  if (vault === null) return null;
+  return createHash('sha256').update(JSON.stringify([vault, vaultIdentity(cfg, vault)])).digest('hex');
+}
+
+/** Does the grant hold here and now, whatever vaults it covers? */
+function grantHolds(cfg, project, installation) {
+  const { grant } = project;
+  return isObject(grant) && Array.isArray(grant.vaults)
+    && installation !== null && grant.installation === installation
+    && grant.family === familyMark(cfg);
+}
+
+/** The bound vaults the person allowed, still the same vaults. No disk. */
 function allowedVaults(cfg, project) {
   const granted = new Map(project.grant.vaults
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
-  return nameableVaults(cfg, project).filter((name) => granted.has(name) && granted.get(name) === vaultIdentity(cfg, name));
+  const { vault: family } = readFamilyAccess(cfg);
+  return boundVaults(panelProjectBinding(cfg, project)).filter((name) => granted.has(name)
+    && granted.get(name) === vaultIdentity(cfg, name)
+    && (name !== family || familyActiveInConfig(cfg, project.workspace)));
 }
 
 const refused = (reason) => ({ format: PANEL_STATE_FORMAT, project: { status: 'refused', reason } });
@@ -143,7 +186,7 @@ export function unreadableConfigState() {
  *
  * @param {object} cfg the parsed config
  * @param {string} id
- * @param {{ installation: string }} here
+ * @param {{ installation: string|null }} here
  */
 export function panelProjectState(cfg, id, { installation }) {
   // While the family block cannot be read, which vault it protects is not
@@ -152,8 +195,7 @@ export function panelProjectState(cfg, id, { installation }) {
   const project = readProject(cfg, id);
   // One answer for an id never given, a revoked one and one from another
   // computer: the caller learns nothing about which ids exist.
-  if (!project || readPanelProjects(cfg).installation !== installation
-    || !isObject(project.grant) || !Array.isArray(project.grant.vaults)) return refused('not-authorized');
+  if (!project || !grantHolds(cfg, project, installation)) return refused('not-authorized');
   const shown = allowedVaults(cfg, project);
   const primary = panelProjectBinding(cfg, project)?.vault ?? null;
   return {
@@ -175,7 +217,7 @@ export function listPanelProjects(cfg, { installation }) {
   return Object.keys(block.projects).map((id) => {
     const project = readProject(cfg, id);
     if (!project) return { id, malformed: true };
-    const active = isObject(project.grant) && Array.isArray(project.grant.vaults) && block.installation === installation;
+    const active = grantHolds(cfg, project, installation);
     const shown = active ? allowedVaults(cfg, project) : [];
     return {
       id,
@@ -197,9 +239,7 @@ export function listPanelProjects(cfg, { installation }) {
  * @returns {{ next: object, id: string }}
  */
 export function withPanelGrant(cfg, { workspace, bindingKey, label, installation, newId, at }) {
-  const block = readPanelProjects(cfg);
-  // From another computer: every id there was given for other folders.
-  const projects = block && block.installation === installation ? block.projects : {};
+  const projects = readPanelProjects(cfg)?.projects ?? {};
   const known = Object.keys(projects).find((id) => readProject(cfg, id)?.workspace === workspace);
   const id = known ?? newId;
   const project = { workspace, bindingKey, label: label ?? projects[id]?.label };
@@ -213,8 +253,7 @@ export function withPanelGrant(cfg, { workspace, bindingKey, label, installation
       ...cfg,
       [PANEL_PROJECTS_KEY]: {
         version: PANEL_PROJECTS_VERSION,
-        installation,
-        projects: { ...projects, [id]: { ...project, grant: { at, vaults } } },
+        projects: { ...projects, [id]: { ...project, grant: { at, installation, family: familyMark(cfg), vaults } } },
       },
     },
   };

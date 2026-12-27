@@ -18,7 +18,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { parseConfigText } from './helpers/workspace-bindings.mjs';
 import {
-  UNKNOWN_PROJECT, installationId, isProjectId, panelProjectState, unknownProjectState, unreadableConfigState,
+  UNKNOWN_PROJECT, isProjectId, panelProjectState, readInstallationId, unknownProjectState, unreadableConfigState,
 } from './helpers/panel-projects.mjs';
 
 export const PANEL_TOOL = Object.freeze({
@@ -36,7 +36,7 @@ export function readPanelState({ project, configPath, readFile = (p) => fs.readF
   // Without a project there is nothing to look up: the config is not opened.
   if (project === UNKNOWN_PROJECT || !isProjectId(project)) return unknownProjectState();
   try {
-    return panelProjectState(parseConfigText(readFile(configPath)), project, { installation: installationId(configPath) });
+    return panelProjectState(parseConfigText(readFile(configPath)), project, { installation: readInstallationId() });
   } catch {
     return unreadableConfigState();
   }
