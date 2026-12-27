@@ -33,9 +33,10 @@ import {
 } from '../src/helpers/workspace-bindings.mjs';
 import { familyAccessMalformed } from '../src/helpers/family-access.mjs';
 import {
-  MAX_LABEL, ensureInstallationId, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
+  MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
   withoutPanelGrant,
 } from '../src/helpers/panel-projects.mjs';
+import { isFullPath } from '../src/helpers/panel-launch.mjs';
 
 // An error said as it is; any other one is reported by its code only.
 export class Refusal extends Error {}
@@ -97,7 +98,7 @@ export function run(args, configPath = routerConfigPath(), { now = () => new Dat
   if (command === 'allow') {
     const dir = values.get('--workspace');
     // Relative would mean "wherever this was run from": said, not guessed.
-    if (!dir || !path.isAbsolute(dir)) throw new Refusal('--workspace <absolute folder> is required');
+    if (!isFullPath(dir)) throw new Refusal('--workspace <absolute folder> is required');
     const label = checkedLabel(values.get('--label'));
     const workspace = canonicalWorkspaceKey(dir);
     change = (cfg) => {
@@ -108,20 +109,25 @@ export function run(args, configPath = routerConfigPath(), { now = () => new Dat
       const own = rawBindingEntry(cfg, dir) !== undefined;
       const inherited = own ? null : inheritedBindingSource(cfg, dir);
       if (!own && !inherited) throw new Refusal('this workspace has no vault bound yet. Bind one first. Nothing was changed.');
-      const given = {
+      const { next, id, vaults } = withPanelGrant(cfg, {
         workspace,
         bindingKey: own ? workspace : canonicalWorkspaceKey(inherited.from),
         label,
         installation: null,
         newId: newId(),
         at: now(),
-      };
-      const { next, id, vaults } = withPanelGrant(cfg, given);
+      });
       if (!next.panelProjects.projects[id].label) throw new Refusal('--label <text> is required the first time');
       if (vaults.length === 0) throw new Refusal('no vault of this workspace can be shown. Nothing was changed.');
       answer = { id, vaults };
       // Last, once nothing can refuse any more: it may create this computer's id.
-      return withPanelGrant(cfg, { ...given, installation: ensureInstallationId() }).next;
+      // Filled into the grant just checked: computed twice, it could differ.
+      const installation = ensureInstallationId();
+      if (!installation) {
+        throw new Refusal(`${installationFile()} does not hold a valid id. Delete it, then allow each project again. Nothing was changed.`);
+      }
+      next.panelProjects.projects[id].grant.installation = installation;
+      return next;
     };
   } else {
     const id = values.get('--project');

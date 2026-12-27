@@ -381,10 +381,35 @@ export function vaultIdentityKeysInConfig(cfg, name) {
   for (const r of Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []) {
     if (r?.name !== name) continue;
     if (isAbsoluteLike(r.localPath)) for (const k of pathKeys(r.localPath, { resolve: false })) keys.add(k);
-    const url = urlKey(r.baseUrl);
+    const url = exactAddress(r.baseUrl);
     if (url) keys.add(url);
   }
   return [...keys].sort();
+}
+
+// A REST address as it is dialled. `urlKey` folds the case of the whole
+// address, which errs on the closed side when it looks for another name of the
+// family vault; here two paths that differ by case are two vaults.
+function exactAddress(u) {
+  if (typeof u !== 'string' || u === '') return null;
+  try {
+    const url = new URL(u);
+    return `url:${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  } catch {
+    return `url:${u}`;
+  }
+}
+
+/**
+ * Does the config alone give `name` a folder or an address of the family
+ * vault? No disk is read, so a linked folder is not seen here.
+ */
+export function sharesFamilyKeysInConfig(cfg, name) {
+  const { vault: family } = readFamilyAccess(cfg);
+  if (family === null) return false;
+  if (name === family) return true;
+  const wanted = configIdentityKeys(cfg, family, { resolve: false });
+  return [...configIdentityKeys(cfg, name, { resolve: false })].some((k) => wanted.has(k));
 }
 
 function isAbsoluteLike(p) {

@@ -14,6 +14,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
 import { canonicalWorkspaceKey, updateConfigBindings, withBinding } from '../src/helpers/workspace-bindings.mjs';
+import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
 
@@ -226,6 +227,11 @@ test('a name given to another vault is not covered by the authorization', async 
   cfg.remoteVaults.find((v) => v.name === 'garden').baseUrl += '-other';
   p.write(cfg);
   assert.deepEqual(await s.state(), known('Garden project', 'work', []));
+  // Same address but for the case of its path: a server may hold two vaults.
+  const again = p.read();
+  again.remoteVaults.find((v) => v.name === 'garden').baseUrl = again.remoteVaults.find((v) => v.name === 'garden').baseUrl.replace('/garden-other', '/GARDEN');
+  p.write(again);
+  assert.deepEqual(await s.state(), known('Garden project', 'work', []));
 });
 
 test('a family vault not activated there leaves no trace: same answer as without it', async () => {
@@ -305,6 +311,11 @@ test('a mistake in the flag never starts the full router', async () => {
   // A host whose own setting is a relative path is refused too.
   const r = spawnSync(process.execPath, [BIN, '--panel-project', 'unknown'], { cwd: p.dir, env: p.env({ OBSIDIAN_ROUTER_CONFIG: 'config.json' }), input: '', encoding: 'utf8' });
   assert.equal(r.status, 2);
+  // On Windows a path without its drive depends on the drive one starts from.
+  for (const [file, full] of [['\\config.json', false], ['/config.json', false], ['C:config.json', false], ['C:\\config.json', true], ['c:/config.json', true], ['\\\\server\\share\\config.json', true]]) {
+    assert.equal(isFullPath(file, path.win32), full, file);
+  }
+  assert.ok(isFullPath('/config.json', path.posix) && !isFullPath('config.json', path.posix));
 });
 
 test('the local script refuses what it cannot do safely, and writes nothing then', async () => {
@@ -436,4 +447,52 @@ test('local vaults: a reading looks at no vault folder; another name of the fami
   assert.deepEqual(await s.state(), REFUSED);
   p.owner('allow', '--workspace', p.ws);
   assert.deepEqual(await s.state(), known('Local', 'work', []));
+});
+
+test('local vaults: one that takes the family vault\'s port after the authorization is no longer named', async () => {
+  const p = await place();
+  const [work, home, other] = ['w', 'h', 'x'].map((n) => path.join(p.dir, 'vaults', n));
+  const cfg = {
+    ...p.read(), remoteVaults: [],
+    portRegistry: { [work]: 27124, [home]: 27126, [other]: 27128 },
+    vaultNames: { [work]: 'work', [home]: 'homely', [other]: 'other' },
+    workspaceBindings: { [canonicalWorkspaceKey(p.ws)]: binding('work', ['homely', 'other']) },
+    familyAccess: { vault: 'homely', allowWorkspaceActivation: false, activeWorkspaces: [] },
+  };
+  p.write(cfg);
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Local');
+  const s = await launch(p, ['--panel-project', id]);
+  assert.deepEqual(await s.state(), known('Local', 'work', ['other']));
+  for (const ports of [{ [other]: 27126 }, { [home]: 27128 }]) {
+    p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, ...ports } });
+    assert.deepEqual(await s.state(), known('Local', 'work', []));
+  }
+  // An ordinary port change keeps the vault.
+  p.write({ ...p.read(), portRegistry: { ...cfg.portRegistry, [other]: 27140 } });
+  assert.deepEqual(await s.state(), known('Local', 'work', ['other']));
+});
+
+test('a damaged computer id is said, with the way out; a relative folder in the block is refused', async () => {
+  const p = await place();
+  const file = path.join(p.dir, 'home', '.obsidian-mcp-router', 'panel-installation.id');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '');
+  const before = fs.readFileSync(p.configPath, 'utf8');
+  const r = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  assert.equal(r.code, 1);
+  assert.ok(r.error.includes(file) && /Delete it/.test(r.error), r.error);
+  assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
+  fs.rmSync(file);
+  const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
+  const s = await launch(p, ['--panel-project', id]);
+  assert.equal((await s.state()).project.status, 'known');
+  for (const field of ['workspace', 'bindingKey']) {
+    const cfg = p.read();
+    cfg.panelProjects.projects[id][field] = '.';
+    p.write(cfg);
+    assert.deepEqual(await s.state(), REFUSED);
+    cfg.panelProjects.projects[id][field] = canonicalWorkspaceKey(p.ws);
+    p.write(cfg);
+    assert.equal((await s.state()).project.status, 'known');
+  }
 });

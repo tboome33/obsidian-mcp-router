@@ -131,7 +131,7 @@ node scripts/panel-project.mjs allow --workspace <absolute folder> --label "<nam
 node bin/obsidian-mcp-router.mjs --panel-project <id>
 ```
 
-That server has a single tool, `read_panel_state`, which answers the project's name and the vaults you allowed. It ignores the folder it starts in, writes nothing and contacts no vault. With `--panel-project unknown` it answers only that the project is unknown. `list` shows what is allowed, `revoke --project <id>` withdraws it at the next call. A vault you add later stays out until you run `allow` again. `serve-http.mjs` takes the same flag.
+That server has a single tool, `read_panel_state`, which answers the project's name and the vaults you allowed. It ignores the folder it starts in, writes nothing and contacts no vault. With `--panel-project unknown` it answers only that the project is unknown. `list` shows what is allowed, `revoke --project <id>` withdraws it at the next call. A vault you add later stays out until you run `allow` again. The same goes for the whole project after you choose another family vault. Run `allow` with the account that starts the server: the authorization belongs to that account on that computer. `serve-http.mjs` takes the same flag.
 
 One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown.
 
@@ -1521,7 +1521,7 @@ node scripts/panel-project.mjs allow --workspace <dossier absolu> --label "<nom 
 node bin/obsidian-mcp-router.mjs --panel-project <identifiant>
 ```
 
-Ce serveur n'a qu'un outil, `read_panel_state`, qui donne le nom du projet et les vaults autorisés. Il ignore le dossier où il démarre, n'écrit rien et ne contacte aucun vault. Avec `--panel-project unknown`, il répond seulement que le projet est inconnu. `list` montre ce qui est autorisé, `revoke --project <identifiant>` le retire dès l'appel suivant. Un vault ajouté plus tard reste absent jusqu'à un nouvel `allow`. `serve-http.mjs` accepte la même option.
+Ce serveur n'a qu'un outil, `read_panel_state`, qui donne le nom du projet et les vaults autorisés. Il ignore le dossier où il démarre, n'écrit rien et ne contacte aucun vault. Avec `--panel-project unknown`, il répond seulement que le projet est inconnu. `list` montre ce qui est autorisé, `revoke --project <identifiant>` le retire dès l'appel suivant. Un vault ajouté plus tard reste absent jusqu'à un nouvel `allow`. C'est aussi le cas du projet entier si vous choisissez un autre vault familial. Lancez `allow` avec le compte qui démarre le serveur : l'autorisation appartient à ce compte, sur cet ordinateur. `serve-http.mjs` accepte la même option.
 
 Un serveur montre un seul projet : il ne sait pas quelle conversation l'appelle. Un vault déclaré seulement par une variable `VAULT_*` n'est pas montré.
 

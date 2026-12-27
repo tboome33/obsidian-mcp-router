@@ -45,7 +45,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, vaultIdentityKeysInConfig } from './family-access.mjs';
+import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
+import { isFullPath } from './panel-launch.mjs';
 import { bindableVaultNames } from './vault-slug.mjs';
 import {
   PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding,
@@ -87,13 +88,17 @@ export function readInstallationId(file = installationFile()) {
   }
 }
 
-/** The same, created when missing. For the person's script only. */
+/** The same, created when missing; null when the file is there without a valid id. For the person's script only. */
 export function ensureInstallationId(file = installationFile()) {
   const known = readInstallationId(file);
   if (known) return known;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Exclusive: a file that is there and unreadable is reported, not replaced.
-  fs.writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx', mode: 0o600 });
+  try {
+    fs.writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx', mode: 0o600 });
+  } catch (err) {
+    if (err?.code !== 'EEXIST') throw err;
+  }
   return readInstallationId(file);
 }
 
@@ -127,8 +132,8 @@ function readProject(cfg, id) {
   const block = readPanelProjects(cfg);
   if (!block || !isProjectId(id) || !Object.hasOwn(block.projects, id)) return null;
   const p = block.projects[id];
-  if (!isObject(p) || typeof p.workspace !== 'string' || !p.workspace
-    || typeof p.bindingKey !== 'string' || !p.bindingKey
+  // Relative, they would mean the folder the server starts in.
+  if (!isObject(p) || !isFullPath(p.workspace) || !isFullPath(p.bindingKey)
     || typeof p.label !== 'string' || !p.label.trim()) return null;
   return p;
 }
@@ -163,10 +168,10 @@ function allowedVaults(cfg, project) {
   const granted = new Map(project.grant.vaults
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
-  const { vault: family } = readFamilyAccess(cfg);
+  const familyActive = familyActiveInConfig(cfg, project.workspace);
   return boundVaults(panelProjectBinding(cfg, project)).filter((name) => granted.has(name)
     && granted.get(name) === vaultIdentity(cfg, name)
-    && (name !== family || familyActiveInConfig(cfg, project.workspace)));
+    && (familyActive || !sharesFamilyKeysInConfig(cfg, name)));
 }
 
 const refused = (reason) => ({ format: PANEL_STATE_FORMAT, project: { status: 'refused', reason } });
