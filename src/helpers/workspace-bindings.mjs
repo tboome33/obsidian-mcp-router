@@ -1898,6 +1898,40 @@ export function newestConfigSeen(configPath, otherwise) {
   return seen ? parseConfigText(seen.text) : otherwise;
 }
 
+/** Where the projects a panel may show are kept: see panel-projects.mjs. */
+export const PANEL_PROJECTS_KEY = 'panelProjects';
+export const PANEL_PROJECTS_VERSION = 1;
+
+/**
+ * The binding of a panel project: its workspace's own entry, else the entry
+ * the person's authorization named (a git worktree's main checkout). No file
+ * of the workspace is read to find it.
+ */
+export function panelProjectBinding(config, project) {
+  const own = rawBindingEntry(config, project.workspace);
+  return normalizeBinding(own !== undefined ? own : rawBindingEntry(config, project.bindingKey));
+}
+
+/**
+ * A vault taken out of a project's binding leaves that project's panel
+ * authorization in the same write: bound again later, it is asked about again.
+ * Returns the very object it was given when nothing has to go.
+ */
+export function withoutUnboundGrants(config) {
+  const block = config?.[PANEL_PROJECTS_KEY];
+  if (block?.version !== PANEL_PROJECTS_VERSION || !block.projects || typeof block.projects !== 'object') return config;
+  let changed = false;
+  const projects = Object.fromEntries(Object.entries(block.projects).map(([id, project]) => {
+    if (!Array.isArray(project?.grant?.vaults)) return [id, project];
+    const bound = new Set(boundVaults(panelProjectBinding(config, project)));
+    const vaults = project.grant.vaults.filter((v) => bound.has(v?.name));
+    if (vaults.length === project.grant.vaults.length) return [id, project];
+    changed = true;
+    return [id, { ...project, grant: { ...project.grant, vaults } }];
+  }));
+  return changed ? { ...config, [PANEL_PROJECTS_KEY]: { ...block, projects } } : config;
+}
+
 /**
  * Read the router config, apply `transform` to it, and write it back
  * atomically. THE ONE WRITER of `workspaceBindings` on disk — the confirmation
@@ -1959,7 +1993,9 @@ export function updateConfigBindings(configPath, transform, { readFile, writeFil
         `cannot read the router config at ${configPath} (${err.code || err.message}). Nothing was changed.`,
       );
     }
-    const next = transform(config);
+    const asked = transform(config);
+    // Only beside a change: a transform that changed nothing still writes nothing.
+    const next = asked === config ? config : withoutUnboundGrants(asked);
     // A TRANSFORM THAT CHANGED NOTHING WRITES NOTHING. Every transform in this
     // tree is pure and returns a NEW object when it changes anything, so
     // returning the very object it was handed is an unambiguous "no change" —

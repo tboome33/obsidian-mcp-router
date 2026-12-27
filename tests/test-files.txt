@@ -277,3 +277,4 @@ tests/update-notice-commands.test.mjs
 tests/check-private-names.test.mjs
 tests/check-single-history.test.mjs
 tests/host-capabilities.test.mjs
+tests/panel-project-launch.test.mjs

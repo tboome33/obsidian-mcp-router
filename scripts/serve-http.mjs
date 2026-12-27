@@ -47,6 +47,11 @@
  * Run it via the scheduled task (see the roadmap's Phase 2), or by hand:
  *
  *   node scripts/serve-http.mjs [--port 27300] [--session-timeout-min 240]
+ *                               [--panel-project <id>|unknown]
+ *
+ * With `--panel-project`, every child is the panel server of that ONE project
+ * (src/helpers/panel-projects.mjs). It is the same project for every client:
+ * this server does not know which conversation is calling.
  *
  * The bearer token is read from OBSIDIAN_ROUTER_HTTP_TOKEN or from the file
  * `~/.claude/obsidian-mcp-router/serve-http.token` (trimmed). Refusing to
@@ -62,6 +67,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { PANEL_FLAG, parsePanelLaunch } from '../src/helpers/panel-launch.mjs';
+import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROUTER_BIN = path.join(PACKAGE_ROOT, 'bin', 'obsidian-mcp-router.mjs');
@@ -168,6 +175,8 @@ function jsonError(res, status, message) {
  *                                         served deployments and belongs to the binding-registry
  *                                         lot of the decision liaison-workspace-vault-hors-depot,
  *                                         not to a doc comment.
+ * @param {string|null} [options.panelProject] serve the panel of this one project (or "unknown")
+ *                                         instead of the full router
  * @param {number} [options.sessionTimeoutMs] idle reap threshold (default 240 min — see
  *                                         DEFAULT_SESSION_TIMEOUT_MS for why not 30)
  * @param {number} [options.reapIntervalMs]   reaper cadence (default min(60s, timeout/4))
@@ -183,6 +192,7 @@ export function createServeHttp(options) {
     childArgs = [ROUTER_BIN],
     childEnv = {},
     childCwd = PACKAGE_ROOT,
+    panelProject = null,
     sessionTimeoutMs = DEFAULT_SESSION_TIMEOUT_MS,
     reapIntervalMs = Math.min(60_000, Math.max(250, Math.floor(sessionTimeoutMs / 4))),
     log = (line) => process.stderr.write(`[serve-http] ${line}\n`),
@@ -217,8 +227,10 @@ export function createServeHttp(options) {
     // into the void.
     const child = new StdioClientTransport({
       command: childCommand,
-      args: childArgs,
-      env: { ...process.env, ...childEnv },
+      args: panelProject === null ? childArgs : [...childArgs, PANEL_FLAG, panelProject, '--config', routerConfigPath()],
+      // The panel server needs nothing of this process's environment (the SDK
+      // adds the few variables a process needs to start).
+      env: panelProject === null ? { ...process.env, ...childEnv } : { ...childEnv },
       cwd: childCwd,
       stderr: 'inherit',
     });
@@ -360,7 +372,14 @@ function parseCliArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port') out.port = Number(argv[++i]);
-    else if (a === '--session-timeout-min') out.sessionTimeoutMs = Number(argv[++i]) * 60_000;
+    else if (a === PANEL_FLAG) {
+      const launch = parsePanelLaunch([a, argv[i += 1]].filter((v) => v !== undefined));
+      if (launch.error || out.panelProject) {
+        process.stderr.write(`[serve-http] ${launch.error ?? `${a} is given twice.`}\n`);
+        process.exit(2);
+      }
+      out.panelProject = launch.project;
+    } else if (a === '--session-timeout-min') out.sessionTimeoutMs = Number(argv[++i]) * 60_000;
     else {
       process.stderr.write(`[serve-http] unknown flag: ${a}\n`);
       process.exit(2);
@@ -392,6 +411,7 @@ async function main() {
     token,
     port: args.port,
     sessionTimeoutMs: args.sessionTimeoutMs,
+    panelProject: args.panelProject ?? null,
   });
   const { port, host } = await stack.listen();
   process.stderr.write(

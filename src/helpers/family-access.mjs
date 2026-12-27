@@ -58,7 +58,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
-import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, openVaultEntries } from './vault-slug.mjs';
+import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, vaultSlug, vaultRecordsOf, openVaultEntries } from './vault-slug.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';
 
@@ -365,6 +365,26 @@ function configIdentityKeys(cfg, name, { resolve = true } = {}) {
     if (url) keys.add(url);
   }
   return keys;
+}
+
+/**
+ * What says that `name` is still the same vault, as the config writes it: its
+ * folder and its own id, or its remote address. No disk is read. A local
+ * vault's port is left out: it may move while the vault stays the same.
+ *
+ * @returns {string[]} sorted; empty when no vault has that name
+ */
+export function vaultIdentityKeysInConfig(cfg, name) {
+  const folders = new Set(registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name));
+  const keys = new Set([...folders].flatMap((folder) => pathKeys(folder, { resolve: false })));
+  for (const r of vaultRecordsOf(cfg) ?? []) if (folders.has(r.path)) keys.add(`id:${r.vaultId}`);
+  for (const r of Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []) {
+    if (r?.name !== name) continue;
+    if (isAbsoluteLike(r.localPath)) for (const k of pathKeys(r.localPath, { resolve: false })) keys.add(k);
+    const url = urlKey(r.baseUrl);
+    if (url) keys.add(url);
+  }
+  return [...keys].sort();
 }
 
 function isAbsoluteLike(p) {

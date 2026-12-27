@@ -122,6 +122,19 @@ It binds `127.0.0.1` only (deliberately not configurable), requires a bearer tok
 
 **An expired session answers `404`, and that is on purpose.** The server never silently respawns a child for an unknown session id. It would look seamless and it would be a lie: the per-session state (vault lock, auto-enrichment mode, the once-per-session conformance pass) would have reset under an id the client believes is stable. Recovering from the `404` by re-initializing is the client's job.
 
+#### Showing one project's panel in another application
+
+Claude Code starts the router in the project's folder. An application that starts it from a fixed setting cannot say which project a conversation is about, so the router does not guess: you allow one project, and give its id at launch.
+
+```
+node scripts/panel-project.mjs allow --workspace <absolute folder> --label "<name shown>"
+node bin/obsidian-mcp-router.mjs --panel-project <id>
+```
+
+That server has a single tool, `read_panel_state`, which answers the project's name and the vaults you allowed. It ignores the folder it starts in, writes nothing and contacts no vault. With `--panel-project unknown` it answers only that the project is unknown. `list` shows what is allowed, `revoke --project <id>` withdraws it at the next call. A vault you add later stays out until you run `allow` again. `serve-http.mjs` takes the same flag.
+
+One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown.
+
 ## Slash commands & skills (Claude Code plugin)
 
 The repo doubles as a **Claude Code plugin marketplace** that exposes **54 slash commands** under the `/obsidian-router:*` namespace. Type `/obsidian-router:` in Claude Code → the autocomplete shows everything. Every slash command also auto-triggers on natural-language phrasing (EN + FR) so you rarely have to remember the exact name — just describe what you want.
@@ -1498,6 +1511,19 @@ Il n'écoute que sur `127.0.0.1` (délibérément non configurable), exige un je
 **Pourquoi le seuil vaut quatre heures et non trente minutes.** Un tunnel qui tombe n'est pas un `DELETE` : sans récolte, les clients disparus laissent des enfants zombies (six mesurés lors du spike du 2026-08-28) — le moissonneur est donc obligatoire. Mais son *échelle* compte plus que son existence : un seuil plus court qu'une pause humaine ordinaire récolte des sessions **vivantes**. Avec un seuil de 30 minutes, une séance de plusieurs heures perd le router en plein vol pendant que l'utilisateur exécute simplement un script sur son poste — et Claude Code ne rétablit pas un serveur MCP tombé en cours de session : les outils manquent pour le reste de la séance. Les deux modes d'échec ne se valent pas : trop court coûte à l'utilisateur ses outils pendant des heures, sans récupération possible depuis la session ; trop long coûte un processus enfant dormant jusqu'au seuil. À abaisser si vous servez beaucoup de clients depuis un seul hôte et que les enfants dormants deviennent le coût dominant.
 
 **Une session périmée répond `404`, et c'est voulu.** Le serveur ne fait jamais renaître un enfant en silence sur un identifiant de session inconnu. Ce serait transparent, et ce serait un mensonge : l'état par session (verrou de vault, mode d'auto-enrichissement, conformité « une fois par session ») aurait été réinitialisé sous un identifiant que le client croit stable. Se remettre du `404` en se ré-initialisant, c'est le travail du client.
+
+#### Montrer le panneau d'un projet dans une autre application
+
+Claude Code démarre le router dans le dossier du projet. Une application qui le démarre depuis un réglage fixe ne peut pas dire de quel projet parle une conversation. Le router ne devine donc pas : vous autorisez un projet, et vous donnez son identifiant au lancement.
+
+```
+node scripts/panel-project.mjs allow --workspace <dossier absolu> --label "<nom affiché>"
+node bin/obsidian-mcp-router.mjs --panel-project <identifiant>
+```
+
+Ce serveur n'a qu'un outil, `read_panel_state`, qui donne le nom du projet et les vaults autorisés. Il ignore le dossier où il démarre, n'écrit rien et ne contacte aucun vault. Avec `--panel-project unknown`, il répond seulement que le projet est inconnu. `list` montre ce qui est autorisé, `revoke --project <identifiant>` le retire dès l'appel suivant. Un vault ajouté plus tard reste absent jusqu'à un nouvel `allow`. `serve-http.mjs` accepte la même option.
+
+Un serveur montre un seul projet : il ne sait pas quelle conversation l'appelle. Un vault déclaré seulement par une variable `VAULT_*` n'est pas montré.
 
 ### Slash commands & skills (plugin Claude Code)
 
