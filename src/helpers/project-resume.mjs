@@ -1,0 +1,77 @@
+/**
+ * project-resume.mjs — the resume note of a project: its form, and one careful
+ * reading of it for another application.
+ *
+ * The note is an ordinary Markdown note, written on purpose through the
+ * ordinary write tools. This file never writes. Anyone who can write in that
+ * vault can change it: its properties say that the document is the one asked
+ * for, never who wrote it.
+ */
+
+import { getFileContentStrict } from '../rest-client.mjs';
+import { sanitizeContent } from './sanitize.mjs';
+import { localEndpoint, remoteEndpoint } from './vault-connection.mjs';
+
+/** The answer's format. A reader refuses one it does not know. */
+export const RESUME_FORMAT = 1;
+
+/** A resume is short. A longer one is refused, never cut: a cut text would read as complete. */
+export const MAX_RESUME_CHARS = 6000;
+
+/** For the whole reading, body included. */
+export const RESUME_TIMEOUT_MS = 5000;
+
+const TYPE = 'project-resume';
+/** Local REST API's error code for a file that does not exist. */
+const NO_SUCH_FILE = 40400;
+const DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** The empty note, for the person's own assistant to fill in, headings in their language. */
+export function resumeTemplate(id) {
+  return `---\ntype: ${TYPE}\nproject: ${id}\nupdated: <YYYY-MM-DD>\n---\n\n## Goal\n\n## Last decision\n\n## Next step\n`;
+}
+
+/** The value of one property written once on one line, quotes aside; undefined otherwise. */
+function property(lines, key) {
+  const found = lines.filter((l) => l.startsWith(`${key}:`));
+  if (found.length !== 1) return undefined;
+  const value = found[0].slice(key.length + 1).trim();
+  return /^(["']).*\1$/.test(value) ? value.slice(1, -1) : value;
+}
+
+/** @returns {{ updated: string|null, text: string }|{ reason: string }} */
+export function parseResume(content, id) {
+  const m = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(content);
+  const lines = m ? m[1].split(/\r?\n/) : [];
+  const text = m ? m[2].trim() : '';
+  if (property(lines, 'type') !== TYPE || property(lines, 'project') !== id || text === '') return { reason: 'not-this-note' };
+  if (text.length > MAX_RESUME_CHARS) return { reason: 'too-long' };
+  const updated = property(lines, 'updated');
+  return { updated: DATE.test(updated ?? '') ? updated : null, text: sanitizeContent(text) };
+}
+
+/**
+ * Ask the vault for that one note. One request, nothing followed or repeated,
+ * and no address or error text in the answer.
+ *
+ * @param {object} cfg the config `target` was taken from
+ * @param {{ vault: string, path: string, folder?: string, remote?: object }} target
+ */
+export async function fetchResume(cfg, target, id, { timeoutMs = RESUME_TIMEOUT_MS } = {}) {
+  let res;
+  try {
+    const endpoint = target.remote ? remoteEndpoint(target.remote) : await localEndpoint(cfg, target.folder);
+    if (!endpoint) return { status: 'unusable' };
+    res = await getFileContentStrict({ name: target.vault, timeoutMs, ...endpoint }, target.path, { deadlineAt: Date.now() + timeoutMs });
+  } catch (err) {
+    // Only the vault's own "no such file": a proxy's 404 says nothing about the note.
+    if (err?.kind === 'not_found' && err.errorCode === NO_SUCH_FILE) return { status: 'none' };
+    if (err?.kind === 'unreachable' || err?.kind === 'timeout') return { status: 'unreachable' };
+    return { status: 'unreadable', reason: 'no-valid-answer' };
+  }
+  if (res.status !== 200 || res.redirected || res.contentRange !== null || !res.finalUrlMatches || typeof res.content !== 'string') {
+    return { status: 'unreadable', reason: 'no-valid-answer' };
+  }
+  const note = parseResume(res.content, id);
+  return note.reason ? { status: 'unreadable', reason: note.reason } : { status: 'found', ...note };
+}

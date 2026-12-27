@@ -17,7 +17,8 @@
  *       "bindingKey": "<canonical key of the entry that binds it>",
  *       "label": "<name the person chose>",
  *       "grant": null | { "at": "<ISO date>", "installation": "<id>", "family": "<hash>"|null,
- *                         "vaults": [{ "name", "identity" }] } } } }
+ *                         "vaults": [{ "name", "identity" }] },
+ *       "resume": absent | { "vault", "identity", "read": null | { "at": "<ISO date>", "installation": "<id>" } } } } }
  *
  *   - THE ID IS THE PROJECT'S, THE GRANT IS SEPARATE. A revoked project keeps
  *     its id with `grant: null`; allowing it again needs no change in the
@@ -30,6 +31,11 @@
  *   - THE FAMILY VAULT needs no binding where the person activated it: it can
  *     be allowed there too, and leaves the grant when it is deactivated.
  *   - IT GRANTS SHOWING THE PANEL, nothing else. No write goes through it.
+ *   - THE RESUME NOTE (goal, last decision, next step) is an ordinary note of
+ *     one vault, at a path made of the project's id. `resume` says WHICH vault
+ *     holds it, settled by the person: a primary that changes later does not
+ *     silently send the reader elsewhere. Reading its text needs its own
+ *     authorization (`read`), on top of a grant that covers that vault.
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
  *     the person allows it, against the family vault of that moment (`family`).
@@ -197,6 +203,20 @@ function allowedVaults(cfg, project) {
     && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
 }
 
+/** Where a project's resume note is, in the vault that holds it. The id is a checked UUID. */
+export function resumePath(id) {
+  return `wiki-meta/project-resume/${id}.md`;
+}
+
+/** May the text of the resume note be read here and now? No disk. */
+function resumeReadable(cfg, project, installation) {
+  const { resume } = project;
+  return grantHolds(cfg, project, installation)
+    && isObject(resume) && isObject(resume.read) && resume.read.installation === installation
+    && resume.identity === vaultIdentity(cfg, resume.vault)
+    && allowedVaults(cfg, project).includes(resume.vault);
+}
+
 /**
  * Local or remote, and turned off or not: the first entry the settings leave on
  * under this name, in the loader's order (registry.mjs). The loader also looks at
@@ -209,13 +229,13 @@ function servedEntry(cfg, name) {
   const off = disabledVaultEntries(cfg);
   const entries = [
     ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name)
-      .map((vp) => ({ kind: 'local', off: off.includes(name) || off.includes(vp) })),
+      .map((vp) => ({ kind: 'local', folder: vp, off: off.includes(name) || off.includes(vp) })),
     ...(Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r?.name === name && r.baseUrl && r.apiKey)
-      .map((r) => ({ kind: 'remote', off: off.includes(name) || r.enabled === false })),
+      .map((r) => ({ kind: 'remote', remote: r, off: off.includes(name) || r.enabled === false })),
   ];
   const entry = entries.find((e) => !e.off) ?? entries[0];
   if (!entry) return { kind: 'remote', state: 'incomplete' };
-  return { kind: entry.kind, state: entry.off ? 'disabled' : 'not-checked' };
+  return { ...entry, state: entry.off ? 'disabled' : 'not-checked' };
 }
 
 /**
@@ -280,6 +300,25 @@ export function panelProjectState(cfg, id, { installation }) {
   };
 }
 
+/**
+ * What to do to read project `id`'s resume note: `{ target }`, the one vault
+ * and path to ask, or `{ status }` when nobody may be asked.
+ *
+ * `unavailable` covers every other case with the same word: no note was ever
+ * set up, its text was not allowed, or its vault is not one this server may name.
+ */
+export function panelResumeSource(cfg, id, { installation }) {
+  const { project: state } = panelProjectState(cfg, id, { installation });
+  if (state.status !== 'known') return state;
+  const project = readProject(cfg, id);
+  if (!resumeReadable(cfg, project, installation)) return { status: 'unavailable' };
+  const { vault, identity } = project.resume;
+  const { paused } = state.vaults.find((v) => v.name === vault);
+  const entry = servedEntry(cfg, vault);
+  if (paused || entry.state !== 'not-checked') return { status: 'unusable', vault: safeForMessage(vault) };
+  return { target: { vault, identity, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
+}
+
 /** Ids and grants, for the person, on their own computer. */
 export function listPanelProjects(cfg, { installation, aliases = [] }) {
   const block = readPanelProjects(cfg);
@@ -296,6 +335,8 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
       allowed: active,
       vaults: shown,
       waiting: nameableVaults(cfg, project, aliases).filter((name) => !shown.includes(name)),
+      resume: isObject(project.resume) && nameableVaults(cfg, project, aliases).includes(project.resume.vault)
+        ? { vault: project.resume.vault, path: resumePath(id), readable: resumeReadable(cfg, project, installation) } : null,
     };
   });
 }
@@ -304,15 +345,22 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
  * Allow the panel to show `workspace`'s project: its vaults, as they are
  * now. The same workspace keeps its id. Pure: returns a new config.
  *
+ * The resume note stays readable only if it was at this very moment: an
+ * authorization lost meanwhile does not come back with this one.
+ *
  * @param {object} cfg
  * @param {{ workspace: string, bindingKey: string, label: string|null, installation: string|null, newId: string, at: string, aliases?: string[] }} given
  * @returns {{ next: object, id: string }}
  */
 export function withPanelGrant(cfg, { workspace, bindingKey, label, installation, newId, at, aliases = [] }) {
   const projects = readPanelProjects(cfg)?.projects ?? {};
-  const known = Object.keys(projects).find((id) => readProject(cfg, id)?.workspace === workspace);
+  const known = knownId(cfg, workspace);
   const id = known ?? newId;
-  const project = { workspace, bindingKey, label: label ?? projects[id]?.label };
+  const before = projects[id];
+  const project = {
+    workspace, bindingKey, label: label ?? before?.label,
+    ...(isObject(before?.resume) ? { resume: resumeReadable(cfg, before, installation) ? before.resume : { ...before.resume, read: null } } : {}),
+  };
   const vaults = nameableVaults(cfg, project, aliases)
     .map((name) => ({ name, identity: vaultIdentity(cfg, name) }))
     .filter((v) => v.identity !== null);
@@ -329,17 +377,65 @@ export function withPanelGrant(cfg, { workspace, bindingKey, label, installation
   };
 }
 
-/** Withdraw the authorization. The project keeps its id. */
-export function withoutPanelGrant(cfg, id) {
-  const block = readPanelProjects(cfg);
-  if (!block || !Object.hasOwn(block.projects, id)) return null;
-  const project = block.projects[id];
-  if (isObject(project) && project.grant === null) return cfg;
+/** The id this workspace already has, if any. */
+function knownId(cfg, workspace) {
+  return Object.keys(readPanelProjects(cfg)?.projects ?? {}).find((id) => readProject(cfg, id)?.workspace === workspace);
+}
+
+function withProject(cfg, id, project) {
   return {
     ...cfg,
     [PANEL_PROJECTS_KEY]: {
-      ...block,
-      projects: { ...block.projects, [id]: { ...(isObject(project) ? project : {}), grant: null } },
+      version: PANEL_PROJECTS_VERSION, projects: { ...readPanelProjects(cfg)?.projects, [id]: project },
     },
   };
+}
+
+/**
+ * Settle which vault holds the resume note of `workspace`'s project: the one
+ * already settled, or its primary the first time and when `usePrimary` says so.
+ * The project gets its id if it has none; that authorizes nothing. Pure.
+ *
+ * @returns {{ next: object, id: string, vault: string|null, isPrimary: boolean, readable: boolean }}
+ *   `vault` is null when no vault can hold it: no primary that may be named, or
+ *   a vault settled earlier that is no longer the same one, or no longer of the project
+ */
+export function withResumeSource(cfg, { workspace, bindingKey, label, installation, newId, aliases = [], usePrimary = false }) {
+  const id = knownId(cfg, workspace) ?? newId;
+  const project = readProject(cfg, id) ?? { workspace, bindingKey, label, grant: null };
+  const nameable = nameableVaults(cfg, project, aliases);
+  const primary = panelProjectBinding(cfg, project)?.vault ?? null;
+  const settled = isObject(project.resume) && !usePrimary ? project.resume : null;
+  const vault = settled ? settled.vault : primary;
+  const identity = vaultIdentity(cfg, vault);
+  if (!nameable.includes(vault) || identity === null || (settled && settled.identity !== identity)) {
+    return { next: cfg, id, vault: null, isPrimary: false, readable: false };
+  }
+  const same = isObject(project.resume) && project.resume.vault === vault && project.resume.identity === identity;
+  const next = same ? cfg : withProject(cfg, id, { ...project, resume: { vault, identity, read: null } });
+  return { next, id, vault, isPrimary: vault === primary, readable: resumeReadable(next, readProject(next, id), installation) };
+}
+
+/**
+ * Allow, or stop allowing, the text of the resume note to be read by the
+ * applications that start this project's server. Pure.
+ *
+ * @returns {object|null} the new config; null when this project has no such
+ *   note, or when its vault is not among those allowed here
+ */
+export function withResumeReading(cfg, id, { installation, at, allowed }) {
+  const project = readProject(cfg, id);
+  if (!project || !isObject(project.resume)) return null;
+  const next = withProject(cfg, id, { ...project, resume: { ...project.resume, read: allowed ? { at, installation } : null } });
+  return !allowed || resumeReadable(next, readProject(next, id), installation) ? next : null;
+}
+
+/** Withdraw the authorization, the resume note's included. The project keeps its id. */
+export function withoutPanelGrant(cfg, id) {
+  const block = readPanelProjects(cfg);
+  if (!block || !Object.hasOwn(block.projects, id)) return null;
+  const project = isObject(block.projects[id]) ? block.projects[id] : {};
+  const { resume } = project;
+  if (project.grant === null && !(isObject(resume) && resume.read)) return cfg;
+  return withProject(cfg, id, { ...project, grant: null, ...(isObject(resume) ? { resume: { ...resume, read: null } } : {}) });
 }

@@ -25,14 +25,20 @@ public; their entries are not reproduced here.
   list), `{ primary, keepOld }` or `{ keep: true }`, with `expectPrimary` to refuse it if the primary changed
   meanwhile. The rest of the binding stays as it is.
 - `--panel-project <id>` starts a server that shows the panel of ONE project, for an application that does not start
-  the router in the project's folder. It has a single tool, `read_panel_state`, takes nothing from the folder it starts
-  in, writes nothing and contacts no vault. The person allows a project, and its vaults, with
+  the router in the project's folder. Its tool `read_panel_state` contacts no vault; the server takes nothing from the
+  folder it starts in and writes nothing. The person allows a project, and its vaults, with
   `scripts/panel-project.mjs`; the authorization is checked at every call. `scripts/serve-http.mjs` takes the same
   option. Without it, nothing changes.
 - `read_panel_state` describes each vault from the settings: role, local or remote, write rights in the project,
   paused, turned off in the router. No vault is contacted, so its state is `disabled`, `incomplete` or
   `not-checked`, never "closed". The family
   vault can be allowed where it is activated, bound or not; after a deactivation it must be allowed again.
+- **Resume a project in another application.** `read_project_resume`, the second tool of that server, reads the
+  project's resume note: goal, last decision, next step. It is an ordinary note at
+  `wiki-meta/project-resume/<project id>.md`, written on purpose (new skill `project-resume`), so two projects that
+  share a vault have two notes. `scripts/panel-project.mjs` gains `resume` (settles the vault that holds the note),
+  `allow-resume` and `revoke-resume`: allowing the panel does not allow the text. One request to one vault, only when
+  asked; the authorization is checked again before the answer.
 - `scripts/family-access.mjs forget-link` removes a leftover link to the family vault from a workspace where it
   is not activated. The vault panel shows such a link as "old protected link", with a button.
 
