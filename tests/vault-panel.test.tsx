@@ -8477,7 +8477,7 @@ test('with neither a start surface nor CLAUDE_CODE_ENTRYPOINT, the roster decide
   roster.splice(0, roster.length, 'desktop')
   await $.session.start(DESKTOP_START)
   expect(await untilOpened($, state)).toBe(true)
-  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  expect(state.registered).toEqual(['vaults', 'vault-setup', 'vault-memory'])
 })
 
 test('Claude Desktop, bound workspace: the pane opens on its own and the band shows', async ($, on) => {
@@ -8487,7 +8487,7 @@ test('Claude Desktop, bound workspace: the pane opens on its own and the band sh
   on('tool.call', () => ({ result: 'ok' }))
   await $.session.start(DESKTOP_START)
   expect(await untilOpened($, state)).toBe(true)
-  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  expect(state.registered).toEqual(['vaults', 'vault-setup', 'vault-memory'])
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await bandRows(band)).toEqual(['band-main-row', 'band-row-docs', 'band-row-notes'])
   await band.unmount()
@@ -8619,7 +8619,7 @@ test('Claude Desktop, unbound workspace: nothing at the start; /vaults opens the
   await settle($)
   expect(state.opens ?? 0).toBe(0)
   expect(state.toasts).toEqual([])
-  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  expect(state.registered).toEqual(['vaults', 'vault-setup', 'vault-memory'])
   const before = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await bandRows(before)).toEqual([])
   await before.unmount()
@@ -8968,7 +8968,7 @@ test('CLAUDE_CODE_ENTRYPOINT=claude-desktop is final: a terminal attaching durin
   await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
   await started
   expect(await untilOpened($, state)).toBe(true)
-  expect(state.registered).toEqual(['vaults', 'vault-setup'])
+  expect(state.registered).toEqual(['vaults', 'vault-setup', 'vault-memory'])
 })
 
 test('Claude Desktop attaching while the start closes a pane for a host not known yet: the pane it opens is not undone', async ($, on) => {

@@ -38,13 +38,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-28",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::the footer switch turns the automatic update on: kept in the store, applied at once while a newer version waits",
           "result": "The store records on and off; enabling starts the marketplace command.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "89a03879397570cf",
+        "for": "af328884efa6ec73",
         "state": "done"
       },
       "code": [
@@ -53,7 +53,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "89a03879397570cf",
+      "fingerprint": "af328884efa6ec73",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -104,7 +104,7 @@
         "readLocale"
       ],
       "codex": "unverified",
-      "fingerprint": "34ac3595bda4e75a",
+      "fingerprint": "98e538eff4059b36",
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
@@ -157,13 +157,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-28",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers",
           "result": "No install while unavailable; later one install targets the expected vault and convention.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "56e88f7f1ce0f145",
+        "for": "4053a5da111ec56b",
         "state": "done"
       },
       "code": [
@@ -173,7 +173,7 @@
         "settleCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "56e88f7f1ce0f145",
+      "fingerprint": "4053a5da111ec56b",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -386,6 +386,20 @@
       "hermes-desktop": "unverified",
       "what": "Read and save local router auto-open permission."
     },
+    "panel:memory-pane": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "openMemory",
+        "adoptMemory",
+        "forgetMemory",
+        "ui.close"
+      ],
+      "codex": "unverified",
+      "fingerprint": "55e858e725bf31fb",
+      "hermes-desktop": "unverified",
+      "what": "Show the project and its primary vault in the memory pane, read-only."
+    },
     "panel:open-closed": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
@@ -525,13 +539,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-28",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::the console turns each way of opening a vault on or off: its mark, its legend and the band follow, kept for the next session",
           "result": "The store records separate Obsidian, browser and integrated-preview settings.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "14eb13b340acc379",
+        "for": "9a9e06782f3f7f11",
         "state": "done"
       },
       "code": [
@@ -539,7 +553,7 @@
         "setOpener"
       ],
       "codex": "unverified",
-      "fingerprint": "14eb13b340acc379",
+      "fingerprint": "9a9e06782f3f7f11",
       "hermes-desktop": "unverified",
       "what": "Save the available opening destinations."
     },
@@ -558,7 +572,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "34ef67ded3b22bab",
+      "fingerprint": "2963eacb6bd5dd05",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },
@@ -615,7 +629,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "620117f9fbbe44d0",
+      "fingerprint": "a9e737248e2a99ec",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -674,7 +688,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "632b2ed54dd7182a",
+      "fingerprint": "3c8c2910f1df6ba8",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -682,20 +696,20 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-28",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::↻ on a router whose server is not connected asks the app to dial it again, then fills the pane",
           "result": "A redial is requested once and the primary heading appears.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "eab48750ba9f8a73",
+        "for": "2444449606a08ab4",
         "state": "done"
       },
       "code": [
         "refreshOrRedial"
       ],
       "codex": "unverified",
-      "fingerprint": "eab48750ba9f8a73",
+      "fingerprint": "2444449606a08ab4",
       "hermes-desktop": "unverified",
       "what": "Reconnect the unavailable router and reload the panel."
     },
@@ -1430,6 +1444,7 @@
     "cancelConventions": "Discards local draft choices without uninstalling anything.",
     "editDraft": "Changes only the pending selection, not the router binding.",
     "showAdminSection": "Selects the displayed administration section and view state.",
+    "showMemoryTab": "Selects the memory pane's tab; it reaches neither the router nor the engine.",
     "toggleConvention": "Toggles a draft choice without installing a convention."
   }
 }

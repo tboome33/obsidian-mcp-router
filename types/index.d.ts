@@ -192,6 +192,12 @@ export type Snapshot = {
   fetchedAt: number
 }
 
+/** The last reading of the primary's recent files, for the memory pane; `recent` null: that reading failed. */
+export type MemoryRecent = {
+  vault: string
+  recent: { status: string; files?: { path: string; at: string }[] } | null
+}
+
 /** The closed local vaults Obsidian was asked to open. */
 export type Opening = {
   /** Asked for, not answering yet. */
@@ -270,6 +276,9 @@ declare module 'claude-code' {
       conventionsDraft: { vault: string; want: Record<string, boolean> } | null
       /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */
       readFailures: { hooks: string | null; conventions: string | null; family?: string | null }
+      /** The memory pane: the primary's recent files, and the tab in sight. */
+      memoryRecent: MemoryRecent | null
+      memoryTab: string
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }
