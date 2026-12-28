@@ -44,7 +44,7 @@
           "result": "The store records on and off; enabling starts the marketplace command.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "193ed136bf3e7427",
+        "for": "fa6bf2337e2d995d",
         "state": "done"
       },
       "code": [
@@ -53,7 +53,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "193ed136bf3e7427",
+      "fingerprint": "fa6bf2337e2d995d",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -104,7 +104,7 @@
         "readLocale"
       ],
       "codex": "unverified",
-      "fingerprint": "0a3c06799c53e4d5",
+      "fingerprint": "cd882d2e5063b04f",
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
@@ -163,7 +163,7 @@
           "result": "No install while unavailable; later one install targets the expected vault and convention.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "caed72d88f9d00cf",
+        "for": "56661b5eb4726163",
         "state": "done"
       },
       "code": [
@@ -173,7 +173,7 @@
         "settleCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "caed72d88f9d00cf",
+      "fingerprint": "56661b5eb4726163",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -397,7 +397,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "b0e296ae564e8606",
+      "fingerprint": "5b68cb1fac6a4c1c",
       "hermes-desktop": "unverified",
       "what": "Show the project and its primary vault in the memory pane, read-only."
     },
@@ -546,7 +546,7 @@
           "result": "The store records separate Obsidian, browser and integrated-preview settings.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "6cf9647b10eceb64",
+        "for": "aa5632ceb82df92f",
         "state": "done"
       },
       "code": [
@@ -554,7 +554,7 @@
         "setOpener"
       ],
       "codex": "unverified",
-      "fingerprint": "6cf9647b10eceb64",
+      "fingerprint": "aa5632ceb82df92f",
       "hermes-desktop": "unverified",
       "what": "Save the available opening destinations."
     },
@@ -573,7 +573,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "75d0f1bed8a5fc34",
+      "fingerprint": "b7d656bfe951cc84",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },

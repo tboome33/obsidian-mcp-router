@@ -4134,9 +4134,9 @@ export const register: Register = on => {
     connectTries = 0
     localSettingQueue = Promise.resolve()
     await update($, localAutoOpen, old => start === generation && !server ? null : old)
-    await update($, snapshot, () => null)
-    // Nor is its last failure this one's.
-    await update($, error, () => null)
+    // Nor is its last failure this one's. A later start's own are left alone.
+    await update($, snapshot, old => (start === generation ? null : old))
+    await update($, error, old => (start === generation ? null : old))
     await update($, opening, () => NOTHING_OPENING)
     lastFailure = null
     redialNote = null
