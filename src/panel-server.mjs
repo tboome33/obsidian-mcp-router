@@ -197,7 +197,7 @@ export async function readPanelMemory({ env = process.env, ...server }) {
 const refusal = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
 /**
- * The page is offered only to an application that said it shows panels. To any
+ * The page is offered only to an application `showsPanels` accepts. To any
  * other this server is what it was: Hermes hands every tool to its assistant,
  * the ones meant for a panel included.
  */
