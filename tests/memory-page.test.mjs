@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
@@ -189,6 +190,7 @@ describe('the page', () => {
         { status: 'known', label: 'x' }, { status: 'known', vaults: [] }, { status: 'blocked' }, known([null]), known([vault({ name: 7 })]),
         // Only a measure could say these, and this server makes none.
         known([vault({ state: 'open' })]), known([vault({ state: 'closed' })]),
+        known([vault({ exclusive: 'false' })]), known([vault({ writeTier: 'all' })]), known([vault({ role: 'owner' })]), known([vault({ paused: undefined })]),
       ].map((form) => [form, /forme que ce panneau ne connaît pas/]),
     ]) {
       const p = open({ project });
@@ -205,7 +207,8 @@ describe('the page', () => {
   });
 
   test('files that cannot be shown leave the tile, and another vault\'s are never shown', async () => {
-    for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }, { ...files('secret.md'), status: 'short' }, { ...files(), files: null }]) {
+    for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }, { ...files('secret.md'), status: 'short' }, { ...files(), files: null },
+      { ...files('secret.md'), list: 'note-dates' }, { ...files('secret.md'), files: [{ path: 'secret.md', at: null }] }]) {
       const p = open({ recent });
       await settle();
       assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
@@ -214,6 +217,13 @@ describe('the page', () => {
       // Not read is not "none": it can be asked again.
       assert.equal(p.document.querySelectorAll('.tile button').length, 1);
     }
+  });
+
+  test('the family vault, activated without being bound, does not hide the primary', async () => {
+    const p = open({ project: known([vault(), vault({ name: 'famille', role: null, family: true })]) });
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
   });
 
   test('an answer after an unusable one is drawn', async () => {
@@ -442,6 +452,16 @@ describe('the panel server', () => {
     const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
     assert.deepEqual(answer, { content: [{ type: 'text', text: 'The memory panel is open. It reads only.' }] });
     assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);
+  });
+
+  test('answers a method it has not as any server without resources, to one that does not', async (t) => {
+    const client = await connect(t, {});
+    for (const method of ['resources/list', 'resources/templates/list', 'resources/read']) {
+      const said = await client.request({ method, params: {} }, ResultSchema).then(() => null, (e) => [e.code, e.message]);
+      const none = await client.request({ method: 'no/such', params: {} }, ResultSchema).then(() => null, (e) => [e.code, e.message]);
+      assert.equal(said[0], -32601);
+      assert.deepEqual(said, none, method);
+    }
   });
 
   test('offers nothing new to one that does not', async (t) => {

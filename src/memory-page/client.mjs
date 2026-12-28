@@ -26,13 +26,34 @@ export const RECENT_ASKED = 100;
 export const STATE_FORMAT = 2;
 export const FILES_FORMAT = 1;
 
-/** What the panel server can say. Anything else is not shown: it never measures that a vault is open. */
-const PROJECTS = ['known', 'unknown', 'refused'];
-const STATES = ['not-checked', 'disabled', 'incomplete'];
-const LISTS = ['found', 'unavailable', 'unusable'];
-const isVault = (v) => typeof v?.name === 'string' && v.name !== '' && typeof v.role === 'string' && STATES.includes(v.state);
-const isProject = (p) => PROJECTS.includes(p?.status)
-  && (p.status !== 'known' || (typeof p.label === 'string' && Array.isArray(p.vaults) && p.vaults.every(isVault)));
+const one = (...values) => (v) => values.includes(v);
+const isName = (v) => typeof v === 'string' && v !== '';
+const isYesNo = (v) => typeof v === 'boolean';
+const isDate = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+/** Each named part is there, and is what it must be. */
+const has = (thing, parts) => thing !== null && typeof thing === 'object' && Object.entries(parts).every(([name, is]) => is(thing[name]));
+
+/**
+ * A vault as the panel server describes it. Its role is null for the family
+ * vault, activated without being bound. It never measures that a vault is open.
+ */
+const VAULT = {
+  name: isName, role: one('primary', 'secondary', null), family: isYesNo, kind: one('local', 'remote'), writeTier: one('locked', 'soft', 'writable'),
+  paused: isYesNo, exclusive: isYesNo, state: one('not-checked', 'disabled', 'incomplete'),
+};
+
+/** Is this what `read_panel_state` can say of a project? Anything else is not drawn. */
+export function isProject(project) {
+  if (!has(project, { status: one('known', 'unknown', 'refused') })) return false;
+  return project.status !== 'known' || (isName(project.label) && Array.isArray(project.vaults) && project.vaults.every((v) => has(v, VAULT)));
+}
+
+/** Is this what `read_recent_files` can say of the files written in this vault? */
+export function isWritten(recent, vault) {
+  if (!has(recent, { status: one('found', 'unavailable', 'unusable') })) return false;
+  return recent.status !== 'found' || (recent.vault === vault && recent.list === 'router-writes'
+    && Array.isArray(recent.files) && recent.files.every((f) => has(f, { path: isName, at: isDate })));
+}
 
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
@@ -157,10 +178,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     try {
       const said = await call('read_recent_files', { vault, list: 'router-writes', limit: RECENT_ASKED });
       const { recent } = said?.format === FILES_FORMAT ? said : {};
-      // An answer about another vault is never shown under this one's name.
-      const isWhole = LISTS.includes(recent?.status)
-        && (recent.status !== 'found' || (recent.vault === vault && Array.isArray(recent.files)));
-      return isWhole ? recent : { status: 'unreadable' };
+      // An answer about another vault, or another list, is never shown under this one's name.
+      return isWritten(recent, vault) ? recent : { status: 'unreadable' };
     } catch {
       return { status: 'unreadable' };
     }

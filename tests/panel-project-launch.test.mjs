@@ -14,6 +14,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
 import { loadRegistry } from '../src/registry.mjs';
+import { isProject } from '../src/memory-page/client.mjs';
 import { familyAccessForRegistry, familyIdentityCandidates, isFamilyVault, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withActivationAllowed, withFamilyVault, withWorkspaceActivation } from '../src/helpers/family-access.mjs';
 import { canonicalWorkspaceKey, normalizeBinding, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isPausedSecondary, writeTierFor } from '../src/helpers/vault-reach.mjs';
@@ -104,6 +105,8 @@ async function launch(p, args, { cwd = p.ws2, env = {} } = {}) {
     state: async () => {
       const r = (await rpc('tools/call', { name: 'read_panel_state', arguments: {} })).result;
       assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
+      // Every answer these tests obtain is one the memory page accepts to draw.
+      assert.ok(isProject(r.structuredContent.project), r.content[0].text);
       return r.structuredContent;
     },
     stderr: () => err,

@@ -194,28 +194,32 @@ const refusal = (text) => ({ content: [{ type: 'text', text }], isError: true })
 class PanelServer extends Server {
   async _oninitialize(request) {
     const said = await super._oninitialize(request);
+    if (showsPanels(request.params.capabilities)) {
+      offerPage(this);
+      return said;
+    }
     const { resources, ...others } = said.capabilities;
-    return showsPanels(request.params.capabilities) ? said : { ...said, capabilities: others };
+    return { ...said, capabilities: others };
   }
+}
+
+function offerPage(server) {
+  const { uri, html } = memoryPage();
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [{ uri, name: 'memory-panel', title: openTool().title, mimeType: PAGE_TYPE, _meta: PAGE_META }],
+  }));
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
+  server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+    if (params.uri !== uri) throw new McpError(ErrorCode.InvalidParams, 'This server has no such resource.');
+    return { contents: [{ uri, mimeType: PAGE_TYPE, text: html, _meta: PAGE_META }] };
+  });
 }
 
 export async function startPanelServer({ project, configPath, version }) {
   const server = new PanelServer({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {}, resources: {} } });
   const hasPanel = () => showsPanels(server.getClientCapabilities());
-  const forPanels = (answer) => async (request) => {
-    if (!hasPanel()) throw new McpError(ErrorCode.MethodNotFound, 'Method not found');
-    return answer(request);
-  };
   const readers = new Map([[PANEL_TOOL, readPanelState], [RESUME_TOOL, readProjectResume], [RECENT_TOOL, readPanelRecent], [MEMORY_TOOL, readPanelMemory]]);
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...readers.keys(), ...(hasPanel() ? [openTool()] : [])] }));
-  server.setRequestHandler(ListResourcesRequestSchema, forPanels(() => ({
-    resources: [{ uri: memoryPage().uri, name: 'memory-panel', title: openTool().title, mimeType: PAGE_TYPE, _meta: PAGE_META }],
-  })));
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, forPanels(() => ({ resourceTemplates: [] })));
-  server.setRequestHandler(ReadResourceRequestSchema, forPanels(({ params }) => {
-    if (params.uri !== memoryPage().uri) throw new McpError(ErrorCode.InvalidParams, 'This server has no such resource.');
-    return { contents: [{ uri: params.uri, mimeType: PAGE_TYPE, text: memoryPage().html, _meta: PAGE_META }] };
-  }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     // The same words for a tool of the full router and for an invented name.
     const isOpening = hasPanel() && params.name === 'open_memory_panel';
