@@ -137,11 +137,16 @@ function Panel({ agent, rest }) {
       if (isOver) return
       isOver = true
       clearTimeout(limit)
+      document.removeEventListener('visibilitychange', count)
       if (next) setPage(next)
     }
-    // In a minimised window the page waits to be seen before it starts: that is no failure.
-    const waitForIt = () => { limit = setTimeout(() => (document.hidden ? waitForIt() : end({ status: 'failed' })), OPENING_MS) }
-    waitForIt()
+    // In a minimised window the page waits to be seen before it starts: the limit counts from there.
+    const count = () => {
+      clearTimeout(limit)
+      if (!document.hidden) limit = setTimeout(() => end({ status: 'failed' }), OPENING_MS)
+    }
+    document.addEventListener('visibilitychange', count)
+    count()
     ending.current = end
     rest('/ask', { method: 'POST', body: { page: true }, timeoutMs: ANSWER_MS }).then(
       (said) => {
