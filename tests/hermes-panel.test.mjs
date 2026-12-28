@@ -284,7 +284,7 @@ describe('the pane in Hermes', () => {
     const app = hermes({ rest: () => new Promise((r) => { waiting.push(r); }) });
     assert.match(words(await app.settled()), /Ouverture/);
     const [[end, ms]] = app.waits;
-    assert.ok(ms <= 20_000);
+    assert.ok(ms <= ANSWER_MS);
     end();
     waiting[0]({ page: html });
     const tree = await app.settled();
@@ -294,6 +294,20 @@ describe('the pane in Hermes', () => {
     waiting[1]({ page: html });
     await app.settled();
     assert.ok(app.frame);
+  });
+
+  test('a page that never starts is said too, and can be tried again', async () => {
+    let page = '<!doctype html><script>0</script>';
+    const app = hermes({ rest: (body) => (body.page ? { page } : answers()(body)) });
+    await app.settled();
+    assert.ok(app.frame);
+    [...app.waits.keys()][0]();
+    const tree = await app.settled();
+    assert.match(words(tree), /ne répond pas/);
+    page = html;
+    flat(tree).find((one) => one.type === 'button').props.onClick();
+    await app.settled();
+    assert.match(app.frame.document.toString(), /Atelier Comète/);
   });
 
   test('a page that opened stays open: the limit of the opening is over', async () => {

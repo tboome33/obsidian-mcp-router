@@ -18,8 +18,8 @@ const READINGS = ['read_panel_state', 'read_recent_files']
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000
 
-/** Hermes ends a request itself; this is for the day it does not. */
-const OPENING_MS = 20000
+/** From the first request to the page's first word: Hermes may answer nothing, and a page may not start. */
+const OPENING_MS = 15000
 
 const WORDS = {
   en: {
@@ -71,7 +71,7 @@ function agentInFront() {
   return owner?.profile ? JSON.stringify([owner.connectionId, owner.profile]) : null
 }
 
-function Page({ html, locale, agent, rest }) {
+function Page({ html, locale, agent, rest, onStart }) {
   const frame = useRef(null)
   const probe = useRef(null)
   const now = useRef(null)
@@ -85,6 +85,7 @@ function Page({ html, locale, agent, rest }) {
 
     const answer = async ({ method, params }) => {
       if (method === 'ui/initialize') {
+        onStart()
         return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {} }, hostContext: context() }
       }
       if (method !== 'tools/call' || !READINGS.includes(params?.name)) throw new Error('This panel only reads.')
@@ -125,11 +126,12 @@ function Panel({ agent, rest }) {
   const words = wordsOf(locale)
   const [attempt, setAttempt] = useState(0)
   const [page, setPage] = useState({ status: 'opening' })
+  const ending = useRef(null)
 
   useEffect(() => {
     setPage({ status: 'opening' })
     let isOver = false
-    // One end for each try, whichever comes first: the page, a refusal, the limit, or leaving.
+    // One end for each try, whichever comes first: the page has started, a refusal, the limit, or leaving.
     const end = (next) => {
       if (isOver) return
       isOver = true
@@ -137,14 +139,18 @@ function Panel({ agent, rest }) {
       if (next) setPage(next)
     }
     const limit = setTimeout(() => end({ status: 'failed' }), OPENING_MS)
+    ending.current = end
     rest('/ask', { method: 'POST', body: { page: true }, timeoutMs: ANSWER_MS }).then(
-      (said) => end(typeof said?.page === 'string' ? { status: 'open', html: said.page } : { status: 'failed' }),
+      (said) => {
+        if (typeof said?.page !== 'string') end({ status: 'failed' })
+        else if (!isOver) setPage({ status: 'open', html: said.page })
+      },
       () => end({ status: 'failed' }),
     )
     return () => end()
   }, [attempt])
 
-  if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest })
+  if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest, onStart: () => ending.current() })
   if (page.status === 'opening') return h('p', { role: 'status', style: { padding: '16px' } }, words.opening)
   return h('div', { role: 'alert', style: { padding: '16px' } },
     h('p', null, words.failed),
