@@ -397,7 +397,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "819765e9d845a623",
+      "fingerprint": "79fc33784c7a85d6",
       "hermes-desktop": "unverified",
       "what": "Show the project and its primary vault in the memory pane, read-only."
     },
@@ -630,7 +630,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "d0cfcb0434cf0db1",
+      "fingerprint": "3fcedf57866b0e96",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -689,7 +689,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "8e0e1500873c805f",
+      "fingerprint": "d88f8d94bebe2e13",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },

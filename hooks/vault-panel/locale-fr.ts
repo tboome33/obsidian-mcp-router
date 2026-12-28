@@ -546,7 +546,7 @@ export const FR: Record<string, string> = {
   "memory.primaryNotShownWhy": "Ce projet n’en a pas, ou il ne peut pas être affiché ici.",
   "memory.state.open": "ouvert",
   "memory.state.closed": "Vault local fermé, ou qui ne répond pas comme prévu.",
-  "memory.state.unreachable": "Ce vault distant ne répond pas, ou refuse la connexion.",
+  "memory.state.unreachable": "Vault distant indisponible : il n’a pas répondu comme prévu.",
   "memory.state.disabled": "Ce vault est désactivé dans le routeur.",
   "memory.state.incomplete": "Les réglages de ce vault sont incomplets : il manque son adresse ou sa clé.",
   "memory.state.notChecked": "État non vérifié.",
@@ -571,5 +571,6 @@ export const FR: Record<string, string> = {
   "memory.action.conventions": "régler les conventions",
   "memory.oldPanel": "En attendant, le panneau actuel le permet : tape /vaults.",
   "command.memoryDescription": "Ouvrir l’aperçu du nouveau panneau « Gestion de la mémoire » (lecture seule)",
-  "command.memoryOpened": "Aperçu du nouveau panneau ouvert, en lecture seule."
+  "command.memoryOpened": "Aperçu du nouveau panneau ouvert, en lecture seule.",
+  "command.memoryClosed": "L’aperçu a été fermé pendant son ouverture."
 }

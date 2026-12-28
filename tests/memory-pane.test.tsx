@@ -222,7 +222,7 @@ test('closed and unreachable are not the same: a local vault is closed, a remote
   expect(await until(ui, { type: 'Text', text: /^Vault local fermé, ou qui ne répond pas comme prévu\.$/ })).toBe(true)
   state.list = { ...LIST, vaults: [{ name: 'atelier', type: 'remote', online: false }] }
   await run($)
-  expect(await until(ui, { type: 'Text', text: /^Ce vault distant ne répond pas, ou refuse la connexion\.$/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /^Vault distant indisponible : il n’a pas répondu comme prévu\.$/ })).toBe(true)
   await ui.unmount()
 })
 
@@ -385,8 +385,11 @@ test('a session started while the pane was opening does not leave the old one po
   const running = run($)
   await opened
   await start($)
-  state.release?.()
-  await running
   for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
-  expect(recentReads(state)).toBe(0)
+  const before = state.calls.length
+  state.release?.()
+  expect((await running).text).toBe('L’aperçu a été fermé pendant son ouverture.')
+  for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
+  // Neither the files, nor the vaults: the new session's own reading is not overtaken.
+  expect(state.calls.length).toBe(before)
 })

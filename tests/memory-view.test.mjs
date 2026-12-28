@@ -69,7 +69,7 @@ describe('the primary tile', () => {
 
   for (const [state, tone, text] of [
     ['closed', 'off', /fermé/],
-    ['unreachable', 'bad', /ne répond pas/],
+    ['unreachable', 'bad', /indisponible/],
     ['not-checked', 'unknown', /non vérifié/],
     ['disabled', 'unknown', /désactivé/],
     ['incomplete', 'unknown', /incomplets/],

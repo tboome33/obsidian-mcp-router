@@ -543,7 +543,7 @@
   "memory.primaryNotShownWhy": "This project has none, or it cannot be shown here.",
   "memory.state.open": "open",
   "memory.state.closed": "Local vault closed, or not answering as expected.",
-  "memory.state.unreachable": "This remote vault does not answer, or refuses the connection.",
+  "memory.state.unreachable": "Remote vault unavailable: it did not answer as expected.",
   "memory.state.disabled": "This vault is turned off in the router.",
   "memory.state.incomplete": "This vault's settings are incomplete: its address or its key is missing.",
   "memory.state.notChecked": "State not checked.",
@@ -568,5 +568,6 @@
   "memory.action.conventions": "setting the conventions",
   "memory.oldPanel": "Meanwhile, the current panel allows it: type /vaults.",
   "command.memoryDescription": "Open the preview of the new Memory panel (read-only)",
-  "command.memoryOpened": "Preview of the new panel opened, read-only."
+  "command.memoryOpened": "Preview of the new panel opened, read-only.",
+  "command.memoryClosed": "The preview was closed while it was opening."
 }

@@ -1585,19 +1585,23 @@ async function forgetMemory($: EngineInterface) {
   await update($, memoryTab, () => 'main')
 }
 
-async function openMemory($: EngineInterface) {
+// Whether the pane is open in the end, and still this opening's.
+async function openMemory($: EngineInterface): Promise<boolean> {
   const epoch = memoryEpoch
   await $.ui.open({ id: MEMORY_PANE, title: t('memory.title') })
   // The session turned out to be the CLI's meanwhile.
   if (host === 'terminal') {
     await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
 
-    return
+    return false
   }
   // Closed, or another session started (which counts as a close), meanwhile: left closed.
-  if (epoch === memoryEpoch) {
-    adoptMemory($)
+  if (epoch !== memoryEpoch) {
+    return false
   }
+  adoptMemory($)
+
+  return true
 }
 
 // After each reading of the router, and only while the memory pane is open. On a
@@ -4339,10 +4343,10 @@ export const register: Register = on => {
     if (host === 'terminal') {
       return { text: t('command.terminal') }
     }
-    await openMemory($)
-    // A terminal attached while the pane opened: nothing is read for the CLI.
-    if (host === 'terminal') {
-      return { text: t('command.terminal') }
+    // Nothing is read for the CLI (a terminal attached meanwhile), nor for a
+    // pane closed, or a session ended, while it opened.
+    if (!(await openMemory($))) {
+      return { text: t(host === 'terminal' ? 'command.terminal' : 'command.memoryClosed') }
     }
     await refresh($)
 
@@ -4383,7 +4387,15 @@ export const register: Register = on => {
         }
       })
     }
-    const facts = memoryFacts({ label: workspaceName(), snap, error: err, isRefusal: isRefusal(err), held })
+    // A new session began while this was read: its project never goes with the last one's vault.
+    const isCurrent = epoch === memoryEpoch
+    const facts = memoryFacts({
+      label: workspaceName(),
+      snap: isCurrent ? snap : null,
+      error: isCurrent ? err : null,
+      isRefusal: isRefusal(err),
+      held: isCurrent ? held : null,
+    })
 
     return drawMemory(
       memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab }),
