@@ -578,6 +578,7 @@ export const FR: Record<string, string> = {
   "memory.recent.shortRefused": "Liste courte : l’application a refusé la liste complète. Pour l’autoriser, ajoute cette règle à ses autorisations : {rule}",
   "memory.action.open": "ouvrir le vault",
   "command.memoryTerminal": "Ce panneau ne s’affiche pas dans le terminal : ouvre ce projet dans Claude Desktop.",
+  "memory.unread": "Le projet n’a pas pu être lu.",
   "memory.unreadable": "La réponse du routeur a une forme que ce panneau ne connaît pas. Ferme-le, puis rouvre-le.",
   "memory.page.elsewhere": "En attendant, le panneau des vaults dans Claude le permet.",
   "memory.page.late": "pas de réponse dans le délai prévu",

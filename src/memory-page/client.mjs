@@ -104,7 +104,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     serial += 1;
     const id = serial;
     return new Promise((resolve, reject) => {
-      const late = win.setTimeout(() => { pending.delete(id); reject(new Error(t('memory.page.late'))); }, ANSWER_MS);
+      const late = win.setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(t('memory.page.late')), { isLate: true })); }, ANSWER_MS);
       pending.set(id, (answer) => {
         win.clearTimeout(late);
         if (answer.error || !answer.result || typeof answer.result !== 'object') {
@@ -168,7 +168,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     try { return JSON.parse(words); } catch { return null; }
   }
 
-  const silent = (failure) => ({ status: 'silent', detail: failure?.message || null });
+  const unread = (failure) => ({ status: 'unread', detail: failure?.message || null });
 
   /** Why nothing can be asked, or null. */
   async function reach() {
@@ -176,7 +176,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       await connect();
       return canRead ? null : { status: 'no-access' };
     } catch (failure) {
-      return silent(failure);
+      return unread(failure);
     }
   }
 
@@ -185,7 +185,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       const said = await call('read_panel_state', {});
       return (said?.format === STATE_FORMAT && projectSaid(said.project)) || { status: 'unreadable' };
     } catch (failure) {
-      return silent(failure);
+      // Silence is the router's; a refusal is an answer, whoever gave it.
+      return failure?.isLate ? { status: 'silent', detail: failure.message } : unread(failure);
     }
   }
 

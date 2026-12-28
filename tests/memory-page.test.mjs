@@ -182,8 +182,8 @@ describe('the page', () => {
 
   test('a refusal, an error and an unknown form are never shown as a project', async () => {
     for (const [project, said] of [
-      [{ raw: { isError: true, content: [{ type: 'text', text: 'Refusé ici.' }] } }, /Le routeur ne répond pas.*Refusé ici\./],
-      [() => { throw new Error('coupé'); }, /Le routeur ne répond pas.*coupé/],
+      [{ raw: { isError: true, content: [{ type: 'text', text: 'Refusé ici.' }] } }, /Le projet n’a pas pu être lu.*Refusé ici\./],
+      [() => { throw new Error('coupé'); }, /Le projet n’a pas pu être lu.*coupé/],
       [{ raw: structured({ format: STATE_FORMAT + 1, project: known([vault()]) }) }, /forme que ce panneau ne connaît pas/],
       [{ raw: { content: [{ type: 'text', text: 'pas du JSON' }] } }, /forme que ce panneau ne connaît pas/],
       ...[
@@ -318,6 +318,9 @@ describe('the page', () => {
     q.click(q.document.querySelector('#screen button'));
     await settle();
     assert.deepEqual(q.sent.map((m) => m.method), ['ui/initialize', 'ui/initialize']);
+    // The application's fault, not the router's.
+    assert.doesNotMatch(q.text('screen'), /router/);
+    assert.match(q.text('screen'), /could not be read/);
     said = { protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } };
     q.click(q.document.querySelector('#screen button'));
     await settle();
@@ -461,7 +464,7 @@ describe('the panel server', () => {
     assert.deepEqual(page._meta, { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
     await assert.rejects(client.readResource({ uri: 'ui://obsidian-mcp-router/other.html' }), /no such resource/);
     const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
-    assert.deepEqual(answer, { content: [{ type: 'text', text: 'The memory panel is open. It reads only.' }] });
+    assert.deepEqual(answer, { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] });
     assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);
   });
 

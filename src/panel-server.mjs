@@ -230,7 +230,7 @@ export async function startPanelServer({ project, configPath, version }) {
     if (tool !== RECENT_TOOL && params.arguments !== undefined && Object.keys(params.arguments).length > 0) {
       return refusal('This tool takes no argument. The project is set when the server is started.');
     }
-    if (isOpening) return { content: [{ type: 'text', text: 'The memory panel is open. It reads only.' }] };
+    if (isOpening) return { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] };
     const state = await readers.get(tool)({ project, configPath }, args);
     return { content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state };
   });

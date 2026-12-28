@@ -204,6 +204,9 @@ test('an answer in an unknown form, and a view that lets nothing be read, show n
   // Asking again would change nothing there.
   assert.deepEqual([closed.heading, closed.canRetry, closed.lines.length], ['État inconnu', false, 2]);
   assert.match(closed.lines[1], /vue Codex/);
+  const unread = show({ project: { status: 'unread', detail: 'refusé' } }).screen;
+  assert.deepEqual([unread.canRetry, unread.lines], [true, ['Le projet n’a pas pu être lu.', 'Détail technique : refusé']]);
+  show({ project: { status: 'unread' } }, { t: en });
   show({ project: { status: 'unreadable' } }, { t: en });
   show({ project: { status: 'no-access' } }, { t: en });
 });
