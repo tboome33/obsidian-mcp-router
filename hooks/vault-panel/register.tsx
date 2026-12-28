@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryRecent, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
+import { drawMemory, memoryFacts } from './memory-pane'
+import { memoryView } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
 const REFRESH_MS = 120_000
@@ -585,6 +587,9 @@ const WRITE_TOOLS = [
 ]
 
 class Refused extends Error {
+  /** The permission rule that would let this call through. */
+  readonly rule: string
+
   constructor(server: string, tool: string, reason: string) {
     const rule = (t: string) => `mcp__${server.replace(/:/g, '_')}__${t}`
     const by = /auto mode/i.test(reason) ? t('refused.byAuto') : t('refused.byPermissions')
@@ -600,6 +605,7 @@ class Refused extends Error {
             links: `${rule('list_files')}, ${rule('get_view_link')}`,
           }),
     )
+    this.rule = rule(tool)
   }
 }
 
@@ -1093,6 +1099,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     isLockedHidden: data.lockedHidden === true,
     // The router shows no primary when it is the hidden one.
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
+    isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
@@ -1503,6 +1510,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       lastFailure = null
       redialNote = null
       await update($, error, () => null)
+      scheduleMemoryRecent($, next.primary?.name ?? null)
     }
 
     return true
@@ -1534,6 +1542,112 @@ async function readRouter($: EngineInterface): Promise<boolean> {
 // meanwhile) is dropped, never left as an unhandled rejection.
 function background($: EngineInterface) {
   void refresh($).catch(() => undefined)
+}
+
+// ---- The memory pane ----------------------------------------------------------
+// The new "Gestion de la mémoire", beside this pane and READ-ONLY for now. Its
+// drawing is in memory-pane.tsx, what it shows in src/helpers/memory-view.mjs.
+// It shares this module's one reading of the router, and adds one: the
+// primary's last files.
+const MEMORY_PANE = 'memory-panel'
+// Every file the router kept, not only those shown: the backups among them are left out.
+const MEMORY_RECENT_ASKED = 100
+const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as const, null)
+const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
+let isMemoryOpen = false
+let memoryTicker: Timer | null = null
+// Each read of the last files: a later one supersedes it.
+let memoryReads = 0
+// Each close of the pane: what was opening or drawing it before does not start its polling again.
+let memoryEpoch = 0
+
+// Closed: the polling ends, a reading of the files on its way writes nothing,
+// and the next opening starts from no files rather than from these. A reading
+// of the vaults goes on: the vault pane shares it.
+async function stopMemory($: EngineInterface) {
+  isMemoryOpen = false
+  memoryTicker?.cancel()
+  memoryTicker = null
+  memoryReads += 1
+  memoryEpoch += 1
+  const mine = memoryReads
+  // Opened again meanwhile: the files are its new reading's.
+  await update($, memoryRecent, now => (mine === memoryReads ? null : now))
+}
+
+function adoptMemory($: EngineInterface) {
+  isMemoryOpen = true
+  memoryTicker ??= $.clock.every(REFRESH_MS, () => {
+    // The vault pane polls already: one reading serves both.
+    if (!ticker) {
+      background($)
+    }
+  })
+}
+
+// A new session: nothing of the last one stays.
+async function forgetMemory($: EngineInterface) {
+  await stopMemory($)
+  await update($, memoryTab, () => 'main')
+}
+
+// The epoch the pane is open in, or null: closed, or another session's, before it was up.
+async function openMemory($: EngineInterface): Promise<number | null> {
+  const epoch = memoryEpoch
+  await $.ui.open({ id: MEMORY_PANE, title: t('memory.title') })
+  // The session turned out to be the CLI's meanwhile.
+  if (host === 'terminal') {
+    await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
+
+    return null
+  }
+  // Closed, or another session started (which counts as a close), meanwhile: left closed.
+  if (epoch !== memoryEpoch) {
+    return null
+  }
+  adoptMemory($)
+
+  return epoch
+}
+
+// After each reading of the router, and only while the memory pane is open. On a
+// timer of its own: whoever waits for the vaults never waits for these files,
+// and the work outlives the event that asked for the vaults.
+function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
+  if (!isMemoryOpen || !primary) {
+    return
+  }
+  memoryReads += 1
+  const mine = memoryReads
+  $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
+}
+
+async function readMemoryRecent($: EngineInterface, primary: string, mine: number) {
+  // Closed, or overtaken, since it was put on the timer: nothing is asked.
+  if (!isMemoryOpen || mine !== memoryReads) {
+    return
+  }
+  let recent: MemoryRecent['recent'] = null
+  let refusedRule: string | null = null
+  try {
+    const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
+    const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', args))) as {
+      format?: number
+      recent?: NonNullable<MemoryRecent['recent']> & { vault?: string }
+    }
+    // An answer about another vault is no answer: its files are not this one's.
+    if (said.format === 1 && typeof said.recent?.status === 'string' && said.recent.vault === primary) {
+      recent = said.recent
+    }
+  } catch (err) {
+    // An older router, or a refusal: the pane shows the short list and says which.
+    refusedRule = err instanceof Refused ? err.rule : null
+  }
+  await update($, memoryRecent, now => (mine === memoryReads ? { vault: primary, recent, refusedRule } : now))
+}
+
+async function showMemoryTab($: EngineInterface, id: string) {
+  await update($, memoryTab, () => id)
 }
 
 // The desktop app's own server for a session's connectors, and its tool that
@@ -3905,6 +4019,10 @@ async function registerCommands($: EngineInterface) {
     name: 'vault-setup',
     description: t('command.setupDescription'),
   })
+  await $.command.register({
+    name: 'vault-memory',
+    description: t('command.memoryDescription'),
+  })
 }
 
 // What an app's session does at its start: WireGuard read once, and the
@@ -3995,6 +4113,10 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const start = ++generation
     projectDir = e.cwd
+    // With the project, in one step: a drawing of the last session's vaults
+    // under this one's name is recognized as such (the memory pane's).
+    isEnvKnown = false
+    memoryEpoch += 1
     // The family state was read for the former session's folder: unknown
     // until this session reads its own.
     await update($, familyAccess, () => null)
@@ -4006,7 +4128,7 @@ export const register: Register = on => {
     isPaneOpen = false
     isPanePlaced = false
     isStartupCancelled = false
-    isEnvKnown = false
+    await forgetMemory($)
     host = 'unknown'
     hasShown = false
     areCommandsRegistered = false
@@ -4020,7 +4142,9 @@ export const register: Register = on => {
     connectTries = 0
     localSettingQueue = Promise.resolve()
     await update($, localAutoOpen, old => start === generation && !server ? null : old)
-    await update($, snapshot, () => null)
+    // Nor is its last failure this one's. A later start's own are left alone.
+    await update($, snapshot, old => (start === generation ? null : old))
+    await update($, error, old => (start === generation ? null : old))
     await update($, opening, () => NOTHING_OPENING)
     lastFailure = null
     redialNote = null
@@ -4043,8 +4167,12 @@ export const register: Register = on => {
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
     const optOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_PANEL')
-    isOptedOut = TRUTHY.has((optOut ?? '').trim().toLowerCase())
     const bandOptOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_BAND')
+    // A later start owns the session now, and may not have emptied it yet.
+    if (start !== generation) {
+      return next(e)
+    }
+    isOptedOut = TRUTHY.has((optOut ?? '').trim().toLowerCase())
     isBandOptedOut = TRUTHY.has((bandOptOut ?? '').trim().toLowerCase())
     isEnvKnown = true
     await startLanguage($).catch(() => undefined)
@@ -4134,6 +4262,15 @@ export const register: Register = on => {
       // reads no module variable reactively — so a drawn one goes away.
       await $.ui.close({ id: PANE }).catch(() => undefined)
       await markClosed($)
+      // A session begun meanwhile keeps its own memory pane.
+      if (start !== generation) {
+        return attached
+      }
+      // Not left to the pane's own close hook alone: stopped here too,
+      // and in the same step, before anything else can run.
+      const closing = $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
+      await stopMemory($)
+      await closing
     } else if (APP_SURFACES.has(e.surface)) {
       host = 'app'
       await registerCommands($).catch(() => undefined)
@@ -4227,6 +4364,84 @@ export const register: Register = on => {
     }
   })
 
+  // /vault-memory: the new pane beside this one, read-only for now.
+  on('command.run', { command: 'vault-memory' }, async $ => {
+    if (host === 'terminal') {
+      return { text: t('command.memoryTerminal') }
+    }
+    // Nothing is read for the CLI (a terminal attached meanwhile), nor for a
+    // pane closed, or a session ended, while it opened.
+    if ((await openMemory($)) !== memoryEpoch) {
+      return { text: t(host === 'terminal' ? 'command.memoryTerminal' : 'command.memoryClosed') }
+    }
+    await refresh($)
+
+    return { text: t(host === 'terminal' ? 'command.memoryTerminal' : 'command.memoryOpened') }
+  })
+
+  on('ui.close', { id: MEMORY_PANE }, async ($, e, next) => {
+    const start = generation
+    // Once closed, not before: a drawing on the way would open it again (below).
+    const closed = await next(e)
+    // A session begun meanwhile keeps its own.
+    if (start === generation) {
+      await stopMemory($)
+    }
+
+    return closed
+  })
+
+  on('ui.render', { component: 'Pane', requestId: MEMORY_PANE }, async ($, e, next) => {
+    // Restored by the app where the panel is off, or in a console: closed after this drawing.
+    if (host === 'terminal' || (isEnvKnown && isOptedOut)) {
+      $.clock.after(0, () => void $.ui.close({ id: MEMORY_PANE }).catch(() => undefined))
+
+      return next(e)
+    }
+    const epoch = memoryEpoch
+    // Until a session's start has read its environment, what is kept is the last session's.
+    const isStarting = !isEnvKnown
+    const els = $.ui.resolve(e)
+    const snap = await read($, snapshot)
+    const err = await read($, error)
+    const held = await read($, memoryRecent)
+    const tab = await read($, memoryTab)
+    // Read so that a change of language draws the pane again.
+    await read($, language)
+    // Restored by the app, opened by nobody: it is this pane all the same, and starts the reading it lacks.
+    if (isEnvKnown && isHostDetected && !isMemoryOpen && epoch === memoryEpoch) {
+      const before = memoryReads
+      adoptMemory($)
+      $.clock.after(0, () => {
+        // A reading under way, or ended meanwhile, takes the last files too now that the pane is open.
+        if (reading === 0 && memoryReads === before) {
+          background($)
+        }
+      })
+    }
+    // A new session began while this was read: its project never goes with the last one's vault.
+    const isCurrent = !isStarting && epoch === memoryEpoch
+    const facts = memoryFacts({
+      label: workspaceName(),
+      snap: isCurrent ? snap : null,
+      error: isCurrent ? err : null,
+      isRefusal: isRefusal(err),
+      held: isCurrent ? held : null,
+    })
+
+    return drawMemory(
+      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab }),
+      { Box: els.Box, Text: els.Text, Button: els.Button, Svg: 'Svg' in els ? els.Svg : null },
+      {
+        columns: e.props.bodyColumns ?? 60,
+        marks: MARK,
+        oldPanel: t('memory.oldPanel'),
+        onTab: id => void showMemoryTab($, id),
+        onRetry: () => void refreshOrRedial($).catch(() => undefined),
+      },
+    )
+  })
+
   // LOOSENING THE SEARCH SCOPE IS THE PERSON'S CLICK, NOT THE MODEL'S. The
   // router refuses a looser mode — and, under "never", a binding that gains a
   // vault — unless the call carries `fromVaultPanel`; this hook refuses that
@@ -4264,7 +4479,7 @@ export const register: Register = on => {
     // nobody reads the snapshot otherwise. (One hook: the engine takes a single
     // unmatched tool.call hook per module.)
     const ran = await next(e)
-    if ((isPaneOpen || isBandOn()) && ROUTER_TOOL.test(e.tool)) {
+    if ((isPaneOpen || isMemoryOpen || isBandOn()) && ROUTER_TOOL.test(e.tool)) {
       background($)
     }
 
