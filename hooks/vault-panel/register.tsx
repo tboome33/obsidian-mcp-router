@@ -4266,7 +4266,7 @@ export const register: Register = on => {
       if (start !== generation) {
         return attached
       }
-      // A plugin's own close is not seen by its own hook: stopped here too,
+      // Not left to the pane's own close hook alone: stopped here too,
       // and in the same step, before anything else can run.
       const closing = $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
       await stopMemory($)
