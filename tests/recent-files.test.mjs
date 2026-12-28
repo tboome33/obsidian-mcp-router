@@ -155,7 +155,7 @@ test('the history follows the vault, not its name: neither reader gives the file
   assert.equal(recentWrites(configPath, 'work', vaultSource(now), 1).total, 4);
 
   // list_vaults keeps its shape and its five entries, filtered BEFORE the cut; the unmarked one is still given there.
-  const { vaultActivity } = await listVaults({ vaults: [now], disabled: [], configPath, workspaceBinding: { vault: 'work', also: [] } }, null, { detail: 'full' });
+  const { vaultActivity } = await listVaults({ vaults: [now, before], disabled: [], configPath, workspaceBinding: { vault: 'work', also: [] } }, null, { detail: 'full' });
   assert.equal(RECENT_LISTED, 5);
   assert.deepEqual(vaultActivity.work, { lastWriteAt: at(5), recent: [...mine, 'old.md'].map((p, i) => ({ path: p, at: at(5 - i) })) });
 });
@@ -177,11 +177,11 @@ test('no history yet is an empty list; a history that cannot be read is said so,
   const file = activityPathFor(configPath);
   const held = (...recent) => JSON.stringify({ version: 1, vaults: { work: { recent } } });
   const good = { path: 'a.md', at: '2026-10-24T10:00:00.000Z' };
-  fs.writeFileSync(file, held(good, { ...good, path: 'b.md', at: '2028-02-29T10:00:00.000Z' }));
+  fs.writeFileSync(file, held(good, { ...good, path: 'folder/ /b.md', at: '2028-02-29T10:00:00.000Z' }));
   assert.equal(recentWrites(configPath, 'work', 's', 5).status, 'found');
   for (const text of ['{ not json', '[]', 'null', '{"version":1}', '{"version":1,"vaults":[]}', '{"version":1,"vaults":{"work":{}}}', '{"vaults":{}}', '{"version":2,"vaults":{}}',
     held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held({ ...good, at: '2026-02-30T10:00:00.000Z' }), held({ ...good, at: '2026-10-24' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' }),
-    held(good, good), ...['', ' ', '/a.md', '../a.md', 'a/../../b.md', 'a//b.md', 'C:/a.md', '..\\a.md'].map((p) => held({ ...good, path: p }))]) {
+    held(good, good), ...['', ' ', '/a.md', '../a.md', 'a/../../b.md', 'a//b.md', 'C:/a.md', '..\\a.md', '\\\\host\\share\\a.md', 'one\\../..\\a.md'].map((p) => held({ ...good, path: p }))]) {
     fs.writeFileSync(file, text);
     assert.deepEqual(recentWrites(configPath, 'work', 's', 5), { status: 'unreadable' }, text);
   }
@@ -194,7 +194,7 @@ test('no history yet is an empty list; a history that cannot be read is said so,
 
 test('note dates: one search that writes nothing, every note counted, newest first and by path between equal dates', async () => {
   const s = await serve();
-  s.answers.set('/work/search/', dates(['b.md', DAY], ['wiki/new.md', DAY + 5.5], ['wiki/..odd <result>  name….md', 2], ['a.md', DAY], ['old.md', 1]));
+  s.answers.set('/work/search/', dates(['b.md', DAY], ['wiki/new.md', DAY + 5.5], ['wiki/ /..odd <result>  name….md', 2], ['a.md', DAY], ['old.md', 1]));
   const got = undated(await readNoteDates(remote(s.base, 'work'), 3));
   assert.deepEqual(got, {
     status: 'found', total: 5,
@@ -212,7 +212,7 @@ test('note dates: an answer that is not whole and certain is never a list', asyn
   const good = { filename: 'a.md', result: DAY };
   for (const body of [
     '{', '{}', 'null', [good, null], [good, good], [{ ...good, filename: 'a.png' }], [{ ...good, filename: 3 }], [{ ...good, result: '1' }],
-    ...['../a.md', '/a.md', 'a//b.md', './a.md', 'C:/a.md', '..\\a.md', 'a\0.md'].map((filename) => [{ ...good, filename }]),
+    ...['../a.md', '/a.md', 'a//b.md', './a.md', 'C:/a.md', '..\\a.md', '\\\\host\\share\\a.md', 'one\\../..\\a.md', 'a\0.md'].map((filename) => [{ ...good, filename }]),
     [{ ...good, result: -1 }], [{ ...good, result: true }], [{ ...good, result: 9e15 }], [good, { filename: 'b.md' }],
   ]) assert.deepEqual(await ask(json(body)), NO, JSON.stringify(body));
   assert.deepEqual(await ask(json([good], 206)), NO);

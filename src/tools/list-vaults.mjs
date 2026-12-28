@@ -201,8 +201,12 @@ function activityInScope(registry, reached, hidden = () => false) {
   // The files of the vault the name stands for NOW, and those of no known vault
   // (written before the source was recorded); never another vault's. Far more is
   // kept than listed here: `read_recent_files` gives it, one vault at a time.
-  const sources = new Map((registry.vaults ?? []).map((v) => [v.name, vaultSource(v)]));
-  const listed = (name) => (e) => e?.source === undefined || e.source === sources.get(name);
+  const listed = (name) => {
+    // The first of that name, as `resolveVault` picks it.
+    const vault = (registry.vaults ?? []).find((v) => v.name === name);
+    const source = vault && vaultSource(vault);
+    return (e) => e?.source === undefined || e.source === source;
+  };
   return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name) && !hidden(name)).map(([name, a]) => {
     if (!Array.isArray(a?.recent)) return [name, a];
     const own = a.recent.filter(listed(name));
