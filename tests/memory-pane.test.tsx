@@ -49,7 +49,8 @@ type State = {
   release?: () => void
   env?: Record<string, string>
   envHeld?: Promise<void>
-  closeHeld?: Promise<void>
+  /** The closes of this pane wait for the test. */
+  closeHeld?: { id: string; until: Promise<void> }
   /** The next write of this state waits for the test. */
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
@@ -104,7 +105,7 @@ function world(on: On, given: Partial<State> = {}): State {
   })
   on('ui.close', async (_, e) => {
     state.closed.push(e.id)
-    await state.closeHeld
+    if (state.closeHeld?.id === e.id) await state.closeHeld.until
 
     return { value: undefined }
   })
@@ -532,31 +533,35 @@ test('a terminal that attaches closes the pane and ends its polling', async ($, 
   expect(state.calls.length).toBe(before)
 })
 
-test("a terminal's late close leaves the next session's pane alone", async ($, on) => {
-  const state = world(on, { list: UNBOUND, env: { OBSIDIAN_ROUTER_NO_VAULT_BAND: '1' } })
-  on('session.surfaces', () => ({ value: [] }))
-  on('session.attach', (_, e) => ({ clientId: e.clientId }))
-  await $.session.start({ cwd: '/projet-fictif', isInteractive: true } as any)
-  await turns(state)
-  await run($)
-  await turns(state)
-  const hold = gate()
-  state.closeHeld = hold.until
-  const attaching = $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
-  await turns(state)
-  state.closeHeld = undefined
-  await start($)
-  await turns(state)
-  await run($)
-  await turns(state)
-  hold.open()
-  await attaching
-  expect(state.closed).not.toContain('memory-panel')
-  const before = listReads(state)
-  await state.clock?.advance(130_000)
-  await turns(state)
-  expect(listReads(state)).toBe(before + 1)
-})
+for (const held of ['vault-panel', 'memory-panel']) {
+  test(`a terminal's late close of ${held} leaves the next session's pane alone`, async ($, on) => {
+    const state = world(on, { list: UNBOUND, env: { OBSIDIAN_ROUTER_NO_VAULT_BAND: '1' } })
+    on('session.surfaces', () => ({ value: [] }))
+    on('session.attach', (_, e) => ({ clientId: e.clientId }))
+    await $.session.start({ cwd: '/projet-fictif', isInteractive: true } as any)
+    await turns(state)
+    await run($)
+    await turns(state)
+    const hold = gate()
+    state.closeHeld = { id: held, until: hold.until }
+    const attaching = $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+    await turns(state)
+    expect(state.closed).toContain(held)
+    const closed = state.closed.length
+    state.closeHeld = undefined
+    await start($)
+    await turns(state)
+    await run($)
+    await turns(state)
+    hold.open()
+    await attaching
+    expect(state.closed.slice(closed)).not.toContain('memory-panel')
+    const before = listReads(state)
+    await state.clock?.advance(130_000)
+    await turns(state)
+    expect(listReads(state)).toBe(before + 1)
+  })
+}
 
 test("a drawing made while a session starts never puts its name on the last one's vault", async ($, on) => {
   const state = world(on)
