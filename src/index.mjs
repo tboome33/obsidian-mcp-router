@@ -97,6 +97,10 @@ import {
 import { buildOpenLinkTool } from './tools/build-open-link.mjs';
 import { openInObsidianTool } from './tools/open-in-obsidian.mjs';
 import { getViewLinkTool } from './tools/get-view-link.mjs';
+import { readRecentFilesTool } from './tools/read-recent-files.mjs';
+import { readServerMemoryTool } from './tools/read-server-memory.mjs';
+import { RECENT_INPUT, RECENT_MEANING } from './helpers/recent-files.mjs';
+import { MEMORY_MEANING } from './helpers/server-memory.mjs';
 // Layer-1 vault-creation wizard tools (v0.35.0). LOCAL-ONLY: registered only on
 // a non-gated router (hidden when OBSIDIAN_ROUTER_USER_ID is set — see
 // LOCAL_ONLY_TOOL_NAMES + computeExposedTools). They write to the local
@@ -198,7 +202,7 @@ import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './h
 // the projections scheduler — it used to be a second copy that drifted three
 // ways. See helpers/write-targets.mjs.
 import { writeTargets, isRecoveryCall } from './helpers/write-targets.mjs';
-import { activityPaths, recordActivity } from './helpers/vault-activity.mjs';
+import { activityPaths, recordActivity, vaultSource } from './helpers/vault-activity.mjs';
 import {
   alsoWriteTierFor, writeTierFor, assertVaultWritable, isVaultReachable, isPausedSecondary, vaultsContainingPath, CONFIRM_SECONDARY_WRITE_PROP,
   unreachableReason,
@@ -1157,6 +1161,19 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  // The figures of the memory panel, one vault or one server at a time: neither
+  // belongs in list_vaults, whose answer covers every vault and must stay quick.
+  {
+    name: 'read_recent_files',
+    description: 'Reads the files that changed last in ONE vault: written through this computer\'s router, or by the dates of '
+      + 'the vault\'s own notes. Use it when the user asks what changed in a vault. ' + RECENT_MEANING + 'Reads only; never opens Obsidian.',
+    inputSchema: RECENT_INPUT,
+  },
+  {
+    name: 'read_server_memory',
+    description: MEMORY_MEANING + 'Takes no argument. Reads only.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   // Interim "view link" to a vault's LIVE Obsidian GUI via the view-agent
   // (on-demand cloudflared tunnel + Local REST /open navigate, credentials baked
   // into the URL). The stop-gap before the headless web app's per-note magic-links.
@@ -1471,6 +1488,8 @@ const TOOL_HANDLERS = {
   build_open_link: (reg, args) => buildOpenLinkTool(reg, args),
   // v0.24.0 — browser-free "open this note in Obsidian" (server-side /open call).
   open_in_obsidian: (reg, args) => openInObsidianTool(reg, args),
+  read_recent_files: (reg, args) => readRecentFilesTool(reg, args),
+  read_server_memory: () => readServerMemoryTool(),
   // Interim ephemeral view-link to a vault's live Obsidian GUI (view-agent).
   get_view_link: (reg, args) => getViewLinkTool(reg, args),
   // Roadmap item #6 — structured JSON context pack (v1 envelope).
@@ -2322,6 +2341,9 @@ function makeConformanceGate({ readonly }) {
  *     the description a session reads; see the entries themselves.
  */
 const CONFORMANCE_TRIGGER_EXEMPT = new Set([
+  // Announced as reads that open and start nothing: the panel asks them by itself.
+  'read_recent_files',
+  'read_server_memory',
   'build_search_index',
   'refresh_okf_projections',
   'plan_vault',
@@ -2492,7 +2514,7 @@ export function isReadonlyMode(rawEnvValue) {
  * Compute the ListTools surface from the full catalog + the active gates. Pure (no env
  * reads) so it is unit-testable. Two filters:
  *   - readonly             → drop WRITE_TOOL_NAMES (v0.9.0).
- *   - !viewAgentConfigured → drop `get_view_link` (v0.29.0, geste 1 of the "provider model"):
+ *   - !viewAgentConfigured → drop `read_server_memory`, asked of the same agent, and `get_view_link` (v0.29.0, geste 1 of the "provider model"):
  *     a router with no OBSIDIAN_ROUTER_VIEW_AGENT_URL shows ZERO view-link tool, so a
  *     published build without the optional view-agent infra carries no dead/confusing tool.
  *     (The `viewLink` auto-injection is separately gated inside `viewLinkForWrite`.)
@@ -2500,7 +2522,7 @@ export function isReadonlyMode(rawEnvValue) {
  */
 export function computeExposedTools(tools, { readonly = false, viewAgentConfigured = false, gated = false } = {}) {
   let out = readonly ? tools.filter((t) => !WRITE_TOOL_NAMES.has(t.name)) : tools;
-  if (!viewAgentConfigured) out = out.filter((t) => t.name !== 'get_view_link');
+  if (!viewAgentConfigured) out = out.filter((t) => t.name !== 'get_view_link' && t.name !== 'read_server_memory');
   // Gated/multi-tenant deployments hide the local-only vault-provisioning tools.
   if (gated) out = out.filter((t) => !LOCAL_ONLY_TOOL_NAMES.has(t.name));
   return out;
@@ -3793,6 +3815,13 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
         try { await verifyStartup(); }
         catch (error) { preflightFailed = true; throw error; }
       }
+      // The vault this write goes to, taken in the same instant as the handler
+      // takes it: asked again afterwards, a lock or a reload that came meanwhile
+      // would put these files under another vault's name.
+      let writtenVault = null;
+      if (toolActuallyWrote(name, args)) {
+        try { writtenVault = reg.resolveVault(args.vault); } catch { /* the handler says why */ }
+      }
       const result = await handler(reg, args, handlerContext);
 
       // `list_vaults` IS the session health check, and it is the one tool that
@@ -3922,14 +3951,11 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
       // the config (src/helpers/vault-activity.mjs); `list_vaults` hands them
       // to the vault panel. Not awaited, and its own failures are swallowed:
       // a convenience never holds up nor fails the write it follows.
-      if (toolActuallyWrote(name, args)) {
-        try {
-          const paths = activityPaths(name, args, { declares: declaresArg, result });
-          if (paths.length > 0) {
-            const target = reg.resolveVault(args.vault);
-            void recordActivity(reg.configPath, target.name, paths).catch(() => {});
-          }
-        } catch { /* the vault vanished between the write and here */ }
+      if (writtenVault) {
+        const paths = activityPaths(name, args, { declares: declaresArg, result });
+        if (paths.length > 0) {
+          void recordActivity(reg.configPath, writtenVault.name, paths, undefined, { source: vaultSource(writtenVault) }).catch(() => {});
+        }
       }
 
       // FIRST CONTACT — verify and repair this vault's derived artefacts, once

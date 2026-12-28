@@ -143,6 +143,7 @@ Configuration keys beyond the reference's `bind` / `port` / `token_file`:
 | `link_secret_file` | `link.secret` | HMAC secret for `/go` links. Absent: signed with the token. Both absent: unsigned. |
 | `link_ttl_s` | `0` | `0` = stable links. `> 0` = `/go` answers `410` after that many seconds, and `/view` reports it as `idle_timeout_s`. |
 | `navigate_on_view` | `false` | `true` also navigates on `/view`, which makes Obsidian jump on every note the router writes. |
+| `report_host_memory` | `false` | `true` answers `GET /memory` with the memory of **this machine** (Linux). Turn it on only where the agent runs on the server itself, not in a container. Always needs the token. |
 | `vaults.<name>.public_url` | — | The GUI as the reader sees it; redirect target. |
 | `vaults.<name>.open_mode` | `docker-exec` | `docker-exec` (`container`, `open_port`) · `http` (`open_url`) · `none` · `obsidian-uri` (`obsidian_vault`; no `public_url`). |
 | `vaults.<name>.obsidian_vault` | — | `obsidian-uri` only: the vault's name as the reader's desktop Obsidian knows it. |

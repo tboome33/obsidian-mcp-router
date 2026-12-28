@@ -1184,7 +1184,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "882879c8b8faf5a0",
+      "fingerprint": "dd409a8e358f14ce",
       "hermes-desktop": "unverified"
     },
     "tool:lock_vault": {
@@ -1198,7 +1198,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "4843c4e68f4c8c1e",
+      "fingerprint": "3ba8c81c6e0feb16",
       "hermes-desktop": "unverified"
     },
     "tool:move_file": {
@@ -1276,6 +1276,20 @@
       "claude": "unverified",
       "codex": "unverified",
       "fingerprint": "5a7ad82b7016049c",
+      "hermes-desktop": "unverified"
+    },
+    "tool:read_recent_files": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "f8e4ebcb57c57acd",
+      "hermes-desktop": "unverified"
+    },
+    "tool:read_server_memory": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "codex": "unverified",
+      "fingerprint": "07d5e2185ef1b11a",
       "hermes-desktop": "unverified"
     },
     "tool:record_source": {

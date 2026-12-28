@@ -780,6 +780,9 @@ describe('GUARD: every write tool runs caller paths through the containment guar
       // behaviourally in find-twin-pages.test.mjs, which snapshots the fixture
       // vault before and after a run.
       'find-twin-pages.mjs',
+      // One POST /search/, which writes nothing, or the router's own history;
+      // one GET to the view agent.
+      'read-recent-files.mjs', 'read-server-memory.mjs',
     ]);
     const classified = new Set([
       ...GUARDED, ...DERIVED_PATH_WRITERS, ...GATED_ABSOLUTE_WRITERS, ...NO_VAULT_CONTENT_MUTATION,
@@ -2516,6 +2519,7 @@ describe('GUARD: every string path argument of every tool is DRIVEN, or NAMED wi
       ['record_source.note', 'a free-text note; same undeclared-required `id` gate'],
       // Enum/array filters on a graph tool: the tool resolves its `page` (filled
       // benignly, absent from the two-node fixture graph) before it reads them.
+      ['read_recent_files.list', 'an enum; the tool refuses any other value before it resolves the vault'],
       ['get_page_neighbors.direction', 'an enum filter; the tool resolves `page` first'],
       ['get_page_neighbors.edgeTypes', 'an edge-type filter; the tool resolves `page` first'],
       ['wiki_path.to', 'the far endpoint; the tool resolves `from` first'],

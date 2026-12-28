@@ -180,7 +180,7 @@ test('strict read refuses an empty or missing final URL — said by the transpor
   assert.equal(strictHeadersRefusal(answer(asked, { 'content-type': 'application/xhtml+xml' }), asked), 'content-type');
   assert.equal(strictHeadersRefusal(answer(asked, { 'content-type': ' TEXT/HTML ;charset=x' }), asked), 'content-type');
   assert.deepEqual([...STRICT_READ_REFUSALS].sort(), [
-    'content-encoding', 'content-range', 'content-type', 'final-url', 'not-listing', 'not-utf8', 'redirect', 'status',
+    'content-encoding', 'content-range', 'content-type', 'final-url', 'not-listing', 'not-note-dates', 'not-utf8', 'redirect', 'status',
     'too-large', 'too-many-entries',
   ]);
 });

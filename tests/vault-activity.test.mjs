@@ -39,11 +39,12 @@ test('a write records the vault, its time and its file; a second one goes first,
 test(`at most ${RECENT_MAX} files are kept, newest first, one entry per vault`, async () => {
   const config = configIn();
   for (let i = 1; i <= RECENT_MAX + 2; i += 1) {
-    await recordActivity(config, 'docs', [`n${i}.md`], `2026-10-24T10:0${i}:00.000Z`);
+    await recordActivity(config, 'docs', [`n${i}.md`], new Date(Date.UTC(2026, 9, 24) + i * 1000).toISOString());
   }
   await recordActivity(config, 'notes', ['x.md'], '2026-10-24T09:00:00.000Z');
   const all = readActivity(config);
-  assert.deepEqual(all.docs.recent.map((e) => e.path), ['n7.md', 'n6.md', 'n5.md', 'n4.md', 'n3.md']);
+  assert.equal(RECENT_MAX, 100);
+  assert.deepEqual(all.docs.recent.map((e) => e.path), Array.from({ length: 100 }, (_, i) => `n${102 - i}.md`));
   assert.deepEqual(all.notes.recent.map((e) => e.path), ['x.md']);
 });
 
@@ -90,7 +91,7 @@ test('only what a call actually wrote: no change, no record; a bundle its run st
   assert.deepEqual(activityPaths('write_bundle', { recover: true }, { result }), []);
   const config = configIn();
   await recordActivity(config, 'docs', ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md'], '2026-10-24T10:00:00.000Z');
-  assert.deepEqual(readActivity(config).docs.recent.map((e) => e.path), ['f.md', 'e.md', 'd.md', 'c.md', 'b.md']);
+  assert.deepEqual(readActivity(config).docs.recent.map((e) => e.path), ['f.md', 'e.md', 'd.md', 'c.md', 'b.md', 'a.md']);
 });
 
 test('paths as the router spells them; a write then a delete in one bundle leaves nothing; an older recording never jumps ahead', async () => {

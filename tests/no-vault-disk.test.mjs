@@ -640,6 +640,9 @@ describe('every tool is classified: exercised by the bench, or exempt with a rea
     // get_vault_rules reads the conventions source paths over REST only, with
     // the read injected in vault-rules.test.mjs. Not measured by THIS bench.
     'get_vault_rules',
+    // One strict search over REST, or the router's own history file; one GET to
+    // the view agent. Both driven in recent-files.test.mjs.
+    'read_recent_files', 'read_server_memory',
     'audit_sources', 'audit_vault_conventions', 'build_search_index', 'build_wiki_graph',
     'build_wiki_tour', 'delete_file', 'execute_template', 'find_boundary_pages',
     'get_page_neighbors', 'get_wiki_context_pack', 'lock_vault', 'merge_frontmatter',

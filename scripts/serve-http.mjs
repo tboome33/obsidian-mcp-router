@@ -226,6 +226,9 @@ export function createServeHttp(options) {
     Promise.resolve(entry.child.close()).catch(() => {});
   }
 
+  const viewAgentEnv = () => Object.fromEntries(['OBSIDIAN_ROUTER_VIEW_AGENT_URL', 'OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN', 'OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE']
+    .filter((n) => process.env[n] !== undefined).map((n) => [n, process.env[n]]));
+
   async function openSession(req, res) {
     // Spawn the child FIRST and wire the relay BEFORE handling the initialize
     // request — otherwise the parsed initialize message would fire onmessage
@@ -233,9 +236,10 @@ export function createServeHttp(options) {
     const child = new StdioClientTransport({
       command: childCommand,
       args: panel ? [...childArgs, PANEL_FLAG, panel.project, '--config', panel.configPath ?? routerConfigPath()] : childArgs,
-      // The panel server needs nothing of this process's environment (the SDK
-      // adds the few variables a process needs to start).
-      env: panel ? { ...childEnv } : { ...process.env, ...childEnv },
+      // The panel server takes from this process's environment how to reach the
+      // dedicated server, and nothing else (the SDK adds the few variables a
+      // process needs to start).
+      env: panel ? { ...viewAgentEnv(), ...childEnv } : { ...process.env, ...childEnv },
       cwd: childCwd,
       stderr: 'inherit',
     });

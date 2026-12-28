@@ -102,6 +102,17 @@ export function hasLoneSurrogate(value) {
 }
 
 /**
+ * Is this the plain place of a file IN a vault, as a vault or our own history
+ * names it: no root, no empty, "." or ".." step, whichever separator a reader
+ * would see? Unlike `canonicalVaultPath` it accepts odd names: a note that
+ * exists may be called almost anything.
+ */
+export function isPlacedInVault(p) {
+  return typeof p === 'string' && p.trim() !== '' && !p.includes('\0') && !/^[a-z]:/i.test(p)
+    && p.split(/[\\/]/).every((step) => step !== '' && step !== '.' && step !== '..');
+}
+
+/**
  * @param {unknown} p
  * @param {string} where label used in the refusal
  * @param {(msg: string) => Error} [makeError] override the error type (write_bundle

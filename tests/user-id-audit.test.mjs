@@ -317,31 +317,32 @@ describe('formatAuditLine', () => {
 
 describe('audit middleware wire-up sanity', () => {
   test('src/index.mjs references WRITE_TOOL_NAMES inside the CallTool handler region', async () => {
-    const src = await import('node:fs').then((m) =>
+    const src = (await import('node:fs').then((m) =>
       m.promises.readFile(new URL('../src/index.mjs', import.meta.url), 'utf8'),
-    );
+    )).replace(/\r\n/g, '\n');
     // Find the actual CallTool HANDLER (the setRequestHandler call), not
     // the import line where the schema name first appears.
     const i = src.indexOf('setRequestHandler(CallToolRequestSchema');
     assert.ok(i > 0, 'setRequestHandler(CallToolRequestSchema must appear in src/index.mjs');
-    // Generous slice — readonly guard + the write gates + audit middleware +
-    // try/catch. It was 8 KB when the region was ~3-4 KB; Phases 3 and 4 of
-    // `portee-ergonomie-refus-roadmap` added two gates ahead of the audit
-    // block and left it sitting ~200 bytes under the limit, so the next
-    // comment anywhere above it turned this guard red for a reason that has
-    // nothing to do with what it checks. A window that tight is a tripwire,
-    // not a guard: widened WITH its slack restored rather than shaved to fit
-    // once more. It still says what it means — 12 KB is unambiguously "inside
-    // the CallTool handler", the whole point of anchoring on it.
-    const handlerRegion = src.slice(i, i + 12000);
+    // The region is the handler itself, up to the line that closes it. It was a
+    // number of characters: each addition above the audit block used up its
+    // margin, and Windows CI (CRLF, one more character per line) went red first
+    // for a reason that has nothing to do with what this checks.
+    const end = src.indexOf('\n  });\n', i);
+    assert.ok(end > i, 'the end of the CallTool handler must be found');
+    // Whole-line comments left out: two of them quote the guard's condition.
+    const handlerRegion = src.slice(i, end).replace(/^\s*\/\/.*$/gm, '');
     assert.ok(
-      handlerRegion.includes('WRITE_TOOL_NAMES.has(name)'),
-      'CallTool must guard against write tools (readonly mode + audit middleware) — the WRITE_TOOL_NAMES.has(name) check ANCHORS both layers',
+      /if \(readonly && WRITE_TOOL_NAMES\.has\(name\)\) \{\s*throw /.test(handlerRegion),
+      'CallTool must refuse the write tools in read-only mode',
     );
-    assert.ok(
-      handlerRegion.includes('restAppendToFile'),
-      'audit append must call the REST helper directly (NOT the tool handler) to avoid recursion',
-    );
+    // Both: the append to the journal that exists, and the one that creates it.
+    for (const call of ['restAppendToFile(auditVault, rel, auditLine,', 'restAppendToFile(auditVault, journalRel, auditLine,']) {
+      assert.ok(
+        handlerRegion.includes(call),
+        `audit append must call the REST helper directly (NOT the tool handler) to avoid recursion: ${call}`,
+      );
+    }
     assert.ok(
       handlerRegion.includes("scaffoldCandidates('journal')"),
       'audit writes resolve the journal through scaffoldCandidates (v0.58.0+)',

@@ -83,6 +83,23 @@ GET {base}/health   →  200 {"ok": true, ...}
 
 Not used by the router; useful for cron-based crash recovery and monitoring (the reference launcher curls it before deciding to relaunch). Because it is token-free, it must leak nothing actionable — the reference impl returns the served vault names and an active-tunnel **count**, never the live tunnel URLs (those are exactly the unguessable hostnames the token gate protects).
 
+## Memory endpoint (optional)
+
+```
+GET {base}/memory      X-View-Token: <token>
+200 {"totalBytes": 8589934592, "availableBytes": 3221225472}
+```
+
+The memory of the **whole server** the provider runs on, asked by the router's `read_server_memory` on request, once, within 3 s. It is independent of `/view` and `/health`.
+
+- Whole numbers of bytes. `availableBytes` is what the system could still give (Linux `MemAvailable`), never the merely free memory.
+- **Off unless the operator turned it on**, because only they know that the provider sees the server and not a container's own view. Off, or not supported: `404`.
+- A token is **always** required, even where `/view` is left open: `503` when none is configured, `401` when it is wrong.
+- `503` when the figure cannot be read. Never send an estimate.
+- The figure is of this moment: send `Cache-Control: no-store`. The router refuses an answer that carries `Age`.
+
+`view-agent-direct.py` implements it (`report_host_memory`); `view-agent.py` does not.
+
 ## Security expectations on a provider
 
 1. **Listen on a private network only** (loopback or a VPN/WireGuard interface) and firewall the port accordingly. The router reaches you over that private hop.

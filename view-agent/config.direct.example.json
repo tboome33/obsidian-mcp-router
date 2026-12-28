@@ -21,6 +21,9 @@
   "navigate_on_view": false,
   "_navigate_on_view": "true would make Obsidian jump to every note the router writes; false = navigate on click only.",
 
+  "report_host_memory": false,
+  "_report_host_memory": "true answers GET /memory with the memory of the machine the agent runs on. Only when it runs on the server itself, not in a container. Always needs token_file.",
+
   "detect": {
     "_comment": "Vaults ABSENT from \"vaults\" are classified from the router's /view hints (rest=<scheme://host:port>, obsidian_name=<label>). A \"vaults\" entry always wins. Needs token_file AND a signing secret. Anything unclassifiable is a 400 with the reason, never a guessed link.",
     "enabled": true,

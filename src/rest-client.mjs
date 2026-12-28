@@ -19,6 +19,7 @@ import { applyHeadingPatch, HeadingPatchError } from './helpers/heading-patch.mj
 import { safeForMessage } from './helpers/sanitize.mjs';
 import { IDENTITY_RELATIVE_PATH, validateVaultIdentity } from './helpers/vault-identity.mjs';
 import { LISTING_MAX_ENTRIES } from './helpers/listing-entry.mjs';
+import { isPlacedInVault } from './helpers/vault-path-guard.mjs';
 
 const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
 const secureAgent = new Agent();
@@ -71,6 +72,9 @@ function onceThrough(agent) {
     },
   };
 }
+
+/** The same for one request to another service than a vault, certificate checked. */
+export const oneRequest = () => onceThrough(secureAgent);
 
 /**
  * Categorized error for REST API calls. Tools can branch on `kind` instead
@@ -562,7 +566,7 @@ const MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
  * Read a response body under the request's abort signal AND under a byte
  * ceiling. `res.text()` would do the first; nothing did the second.
  */
-async function readBodyBounded(res, { fatal = false, maxBytes = MAX_RESPONSE_BYTES } = {}) {
+export async function readBodyBounded(res, { fatal = false, maxBytes = MAX_RESPONSE_BYTES } = {}) {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks = [];
@@ -607,6 +611,8 @@ export const STRICT_READ_REFUSALS = Object.freeze([
   // Second release review: a body past the strict bound, and a listing that
   // is not exactly `{"files":[<strings>]}` or holds too many names.
   'too-large', 'not-listing', 'too-many-entries',
+  // The strict search's own (`noteDatesStrict`):
+  'not-note-dates',
 ]);
 
 /**
@@ -1115,26 +1121,12 @@ async function strictFileRead(vault, filePath, { deadlineAt, signal } = {}, { ma
 }
 
 /**
- * A directory listing WITH THE PROVENANCE of `getFileContentStrict`, for the
- * conventions observer, whose absences rest on listings (release review: a
- * `206` — or a `200` with a Content-Range — of `{"files":[]}` confirmed every
- * location absent, and both interfaces called the vault complete and empty).
+ * ONE request whose answer is JSON, or a throw: the common part of the strict
+ * listing and the strict search. Nothing followed, nothing repeated.
  *
- * One request, nothing followed. The answer is the listing only when it is a
- * `200` with no Content-Range, of the URL asked (non-empty final URL equal to
- * it), in a coding the transport decodes, typed JSON, UTF-8 that parses. Any
- * other answer THROWS a `RestApiError` of kind `not-authoritative` and a
- * `reason` of `STRICT_READ_REFUSALS`, with no HTTP status — so the observer
- * counts the listing as unavailable and confirms nothing with it. A 404, or
- * any status of 400 or more, throws the client's usual typed error, exactly
- * as `listFilesIn` does.
- *
- * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] as for `listFilesIn`
- * @returns {Promise<object>} the parsed body (`{ files: [...] }` from the API)
+ * @returns {Promise<string>} the body, UTF-8, at most `maxBytes`
  */
-export async function listFilesInStrict(vault, directory = '', { deadlineAt, signal } = {}) {
-  const dir = directory ? encodePath(directory) + '/' : '';
-  const urlPath = `/vault/${dir}`;
+async function strictJsonText(vault, urlPath, { method = 'GET', headers = {}, body, maxBytes, deadlineAt, signal }) {
   const requested = `${vault.baseUrl}${urlPath}`;
   const controller = new AbortController();
   const limit = callerLimit(vault, urlPath, vault.timeoutMs, { deadlineAt, signal });
@@ -1146,9 +1138,10 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     let res;
     try {
       res = await fetch(requested, {
-        method: 'GET',
+        method,
         dispatcher: onceThrough(agentFor(vault)),
-        headers: { ...authHeaders(vault), ...STRICT_REQUEST_HEADERS },
+        headers: { ...authHeaders(vault), ...headers, ...STRICT_REQUEST_HEADERS },
+        body,
         signal: controller.signal,
         redirect: 'manual',
       });
@@ -1171,25 +1164,79 @@ export async function listFilesInStrict(vault, directory = '', { deadlineAt, sig
     if (refused !== null) throw await refuse(refused);
     const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
     if (!/^application\/(?:[a-z0-9.+-]+\+)?json$/.test(type)) throw await refuse('content-type');
-    let text;
     try {
-      text = await readBodyBounded(res, { fatal: true, maxBytes: STRICT_LISTING_MAX_BYTES });
+      return await readBodyBounded(res, { fatal: true, maxBytes });
     } catch (err) {
       if (err?.name === 'NotUtf8') throw strictRefusal(vault, urlPath, 'not-utf8');
       if (err?.name === 'ResponseTooLarge') throw strictRefusal(vault, urlPath, 'too-large');
       throw categorizeBodyError(err, vault, urlPath, budget, res.status);
     }
-    // Not `JSON.parse`: it keeps the LAST of two `files` keys, accepts any
-    // other key and any element type (second release review: a duplicate key
-    // turned a populated listing into an empty one).
-    const files = parseFilesListing(text);
-    if (files === null) throw strictRefusal(vault, urlPath, 'not-listing');
-    if (files.length > LISTING_MAX_ENTRIES) throw strictRefusal(vault, urlPath, 'too-many-entries');
-    return { files };
   } finally {
     clearTimeout(timeout);
     unlink();
   }
+}
+
+/**
+ * A directory listing WITH THE PROVENANCE of `getFileContentStrict`, for the
+ * conventions observer, whose absences rest on listings (release review: a
+ * `206` — or a `200` with a Content-Range — of `{"files":[]}` confirmed every
+ * location absent, and both interfaces called the vault complete and empty).
+ *
+ * One request, nothing followed. The answer is the listing only when it is a
+ * `200` with no Content-Range, of the URL asked (non-empty final URL equal to
+ * it), in a coding the transport decodes, typed JSON, UTF-8 that parses. Any
+ * other answer THROWS a `RestApiError` of kind `not-authoritative` and a
+ * `reason` of `STRICT_READ_REFUSALS`, with no HTTP status — so the observer
+ * counts the listing as unavailable and confirms nothing with it. A 404, or
+ * any status of 400 or more, throws the client's usual typed error, exactly
+ * as `listFilesIn` does.
+ *
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] as for `listFilesIn`
+ * @returns {Promise<object>} the parsed body (`{ files: [...] }` from the API)
+ */
+export async function listFilesInStrict(vault, directory = '', { deadlineAt, signal } = {}) {
+  const dir = directory ? encodePath(directory) + '/' : '';
+  const urlPath = `/vault/${dir}`;
+  const text = await strictJsonText(vault, urlPath, { maxBytes: STRICT_LISTING_MAX_BYTES, deadlineAt, signal });
+  // Not `JSON.parse`: it keeps the LAST of two `files` keys, accepts any
+  // other key and any element type (second release review: a duplicate key
+  // turned a populated listing into an empty one).
+  const files = parseFilesListing(text);
+  if (files === null) throw strictRefusal(vault, urlPath, 'not-listing');
+  if (files.length > LISTING_MAX_ENTRIES) throw strictRefusal(vault, urlPath, 'too-many-entries');
+  return { files };
+}
+
+/** The largest strict SEARCH body: some 100,000 notes at 150 bytes each. */
+export const STRICT_SEARCH_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Every note's date of last change, as the vault's own Obsidian has it: one
+ * `POST /search/` with a JsonLogic query, which writes nothing. The Local REST
+ * API has no limit and no sort for it: the whole list comes back, or nothing
+ * does. One entry that is not a note with a date refuses the whole answer.
+ *
+ * @param {{deadlineAt?: number, signal?: AbortSignal}} [limit] as for `listFilesIn`
+ * @returns {Promise<{ path: string, mtime: number }[]>} unsorted, milliseconds
+ */
+export async function noteDatesStrict(vault, { deadlineAt, signal } = {}) {
+  const urlPath = '/search/';
+  const text = await strictJsonText(vault, urlPath, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/vnd.olrapi.jsonlogic+json' },
+    body: '{"var":"stat.mtime"}',
+    maxBytes: STRICT_SEARCH_MAX_BYTES,
+    deadlineAt,
+    signal,
+  });
+  let entries;
+  try { entries = JSON.parse(text); } catch { /* refused below */ }
+  const seen = new Set();
+  const valid = (e) => isPlacedInVault(e?.filename) && /[^/]\.md$/i.test(e.filename) && !seen.has(e.filename) && seen.add(e.filename)
+    && typeof e.result === 'number' && e.result > 0 && !Number.isNaN(new Date(e.result).getTime());
+  if (!Array.isArray(entries) || !entries.every(valid)) throw strictRefusal(vault, urlPath, 'not-note-dates');
+  return entries.map(({ filename, result }) => ({ path: filename, mtime: result }));
 }
 
 /**
