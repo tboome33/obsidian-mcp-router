@@ -1,5 +1,7 @@
 # languages — déclarer les langues du vault
 
+🇬🇧 [Read this page in English](languages.en.md)
+
 > Avec cette convention, le vault déclare une liste ordonnée de langues ; les pages sont écrites dans ces langues, quelle que soit la langue de la conversation.
 
 ## Ce que fait la convention, et quand elle s'applique

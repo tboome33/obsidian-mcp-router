@@ -1,5 +1,7 @@
 # Prompt for Claude Code on the server
 
+🇫🇷 [Version française plus bas](#français)
+
 Use this when you want Claude Code to do the server side for you.
 
 1. Copy this folder (`docs/deploy/remote-vault/`) to the server, e.g. `/root/remote-vault/`.

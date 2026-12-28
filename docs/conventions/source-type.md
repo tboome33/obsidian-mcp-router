@@ -1,5 +1,7 @@
 # source-type — dire d'où vient le contenu d'une page
 
+🇬🇧 [Read this page in English](source-type.en.md)
+
 > Avec cette convention, chaque page de fond indique si son contenu est cité d'une source, déduit d'une source, ou rédigé par Claude sans appui direct.
 
 ## Ce que fait la convention, et quand elle s'applique

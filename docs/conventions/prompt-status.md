@@ -1,5 +1,7 @@
 # prompt-status — dire où en est un ordre de travail
 
+🇬🇧 [Read this page in English](prompt-status.en.md)
+
 > Avec cette convention, une page de type « prompt » porte un statut qui dit si l'ordre de travail est en cours d'écriture, prêt, en cours d'exécution, exécuté ou abandonné.
 
 ## Ce que fait la convention, et quand elle s'applique

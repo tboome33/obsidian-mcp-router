@@ -1,5 +1,7 @@
 # roadmap-discipline — des roadmaps rangées dans le vault et tenues à jour
 
+🇬🇧 [Read this page in English](roadmap-discipline.en.md)
+
 > Avec cette convention, une roadmap demandée à Claude est créée dans le vault avec une forme fixe, et ses cases sont cochées dès que le travail correspondant est livré.
 
 ## Ce que fait la convention, et quand elle s'applique

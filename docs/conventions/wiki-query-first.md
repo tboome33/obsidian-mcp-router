@@ -1,5 +1,7 @@
 # wiki-query-first — chercher dans le wiki avant de répondre
 
+🇬🇧 [Read this page in English](wiki-query-first.en.md)
+
 > Avec cette convention, quand vous posez une question de fond, Claude commence par regarder ce que le wiki contient déjà, puis répond en citant les notes trouvées.
 
 ## Ce que fait la convention, et quand elle s'applique

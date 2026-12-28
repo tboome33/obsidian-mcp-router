@@ -1,5 +1,7 @@
 # The export gate (C9)
 
+🇫🇷 [Lire cette page en français](export-gate.fr.md)
+
 Three things built in this repository go somewhere else:
 
 | Exit | Artifact | Goes to |

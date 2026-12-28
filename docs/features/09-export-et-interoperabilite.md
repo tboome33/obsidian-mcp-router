@@ -1,5 +1,7 @@
 # 9 · Export et interopérabilité
 
+🇬🇧 [Read this page in English](09-export-et-interoperabilite.en.md)
+
 Le savoir accumulé dans un vault ne doit pas y rester prisonnier. Ces features le font sortir sous des formats standards : un fichier unique pour les LLM (`llms.txt`), ou un bundle **OKF** (Open Knowledge Format, le format d'échange de connaissances proposé par Google) partageable avec n'importe quel agent compatible.
 
 ## `/wiki-export` — le vault en un seul fichier

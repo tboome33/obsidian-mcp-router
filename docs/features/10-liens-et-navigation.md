@@ -1,5 +1,7 @@
 # 10 · Liens et navigation
 
+🇬🇧 [Read this page in English](10-liens-et-navigation.en.md)
+
 Quand Claude cite une note, ce lien doit **ouvrir la note dans Obsidian d'un clic** — pas afficher un chemin mort à copier-coller. Cette famille de features couvre tous les cas : vault local avec navigateur, vault local sans navigateur, vault distant dans un container.
 
 ## Click-to-open — un clic dans le chat ouvre Obsidian

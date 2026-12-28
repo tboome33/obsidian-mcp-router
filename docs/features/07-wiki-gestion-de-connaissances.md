@@ -1,5 +1,7 @@
 # 7 · Wiki et gestion de connaissances
 
+🇬🇧 [Read this page in English](07-wiki-gestion-de-connaissances.en.md)
+
 La couche la plus haute du router : transformer un vault Obsidian en **wiki auto-entretenu** — une base de connaissances structurée que le LLM alimente, interroge et maintient au fil des sessions (le modèle « LLM wiki » popularisé par Andrej Karpathy). Toutes les features de cette fiche travaillent sur cette structure.
 
 ## La structure : `wiki/` et `wiki-meta/`

@@ -1,5 +1,7 @@
 # Reference vault setup
 
+🇫🇷 [Lire cette page en français](reference-vault-setup.fr.md)
+
 > How to create the **reference vault** that `setup-vault.mjs` clones from when bootstrapping new vaults.
 
 ## Fast path (recommended for new installs)
@@ -11,14 +13,14 @@ node scripts/setup-vault.mjs --bootstrap-reference <path-to-new-reference>
 What this does:
 
 1. Refuses if the path exists and is non-empty (override with `--force`).
-2. Clones the shipped skeleton from [`templates/reference-vault-skeleton/`](../templates/reference-vault-skeleton/) into the path — empty `.obsidian/community-plugins.json` (listing the 5 canonical plugins), `.smart-env/smart_env.json` (with API key field empty), `.claude/settings.json`, `CLAUDE.md` (LLM-wiki navigation rules), `wiki/{index,log,hot,overview}.md` (scaffolding).
+2. Clones the shipped skeleton from [`templates/reference-vault-skeleton/`](../templates/reference-vault-skeleton/) into the path — `.obsidian/community-plugins.json` (the list of plugins to enable), `.smart-env/smart_env.json` (with API key field empty), `CLAUDE.md` (LLM-wiki navigation rules), `wiki-meta/{catalog,journal,hot,overview}.md` (scaffolding).
 3. Downloads the **MCP Router Bridge** plugin from `https://github.com/tboome33/obsidian-mcp-router-bridge/releases/latest/download/` into `<path>/.obsidian/plugins/mcp-router-bridge/`. The bridge plugin is the only required plugin that's not in Obsidian's marketplace — the rest install via Obsidian itself.
-4. Records the path as `referenceVault` in `~/.claude/obsidian-mcp-router/config.json`. (Validation is deferred until you run `--init-reference` after step 5.)
+4. Records the path as `referenceVault` in `~/.claude/obsidian-mcp-router/config.json`. (Validation is deferred until you run `--init-reference` at step 8.)
 
 Then, manually:
 
-5. Open the path in Obsidian → Trust the vault. Obsidian sees the IDs in `.obsidian/community-plugins.json`, doesn't find the plugin folders for the four marketplace ones, and prompts you to install them. Click Install for: **Local REST API**, **Smart Connections**, **Templater**, **Quiet Outline**. (The bridge plugin is already in place from step 3.)
-6. Enable all four in Settings → Community plugins.
+5. Open the path in Obsidian → Trust the vault. Obsidian sees the IDs in `.obsidian/community-plugins.json`, doesn't find the plugin folders for the marketplace ones, and prompts you to install them. Click Install at least for: **Local REST API**, **Smart Connections**, **Templater**, **Quiet Outline**. (The bridge plugin is already in place from step 3.)
+6. Enable them in Settings → Community plugins.
 7. Restart Obsidian so Local REST API generates its TLS certificate.
 8. Finalize:
 
@@ -114,8 +116,8 @@ Then enable inside Obsidian: Settings → Community plugins → toggle on "MCP R
 These get cloned if present in the reference, skipped silently if not. The clone
 list is **derived from the reference vault's own `.obsidian/community-plugins.json`**
 (the plugins Obsidian has enabled there) — so anything you enable in your reference
-propagates to fresh vaults automatically. The examples below are the plugins the
-shipped skeleton enables; a user-grown reference can enable more.
+propagates to fresh vaults automatically. The examples below are common
+choices; your reference can enable others.
 
 | Plugin | Plugin id | Source | Why optional |
 |---|---|---|---|
@@ -215,7 +217,7 @@ For overwriting an existing partial bootstrap, pass `--force`. To regenerate por
 When a plugin in the reference vault updates (via Community plugins → Update available), the new version sits in the reference's `.obsidian/plugins/<plugin-id>/`. Existing bootstrapped vaults are **not** automatically updated — they have their own copies. To propagate the update, re-run on each vault:
 
 ```bash
-node setup-vault.mjs "<vault-path>" --sync-plugins --force
+node scripts/setup-vault.mjs "<vault-path>" --sync-plugins --force
 ```
 
 ## Troubleshooting
@@ -236,7 +238,7 @@ Also check that `manifest.json` inside has `"id": "mcp-router-bridge"` — if yo
 You ran `setup-vault.mjs <vault>` after a previous partial run left a stale `data.json` in the new vault pointing at port 27124. Pass `--regenerate` to assign a fresh port + API key:
 
 ```bash
-node setup-vault.mjs "<vault-path>" --regenerate
+node scripts/setup-vault.mjs "<vault-path>" --regenerate
 ```
 
 ### Plugin appears in `.obsidian/plugins/` but Obsidian doesn't see it

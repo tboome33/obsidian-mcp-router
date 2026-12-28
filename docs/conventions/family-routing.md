@@ -1,5 +1,7 @@
 # family-routing — un seul vault pour la famille, un dossier par personne, rien de privé
 
+🇬🇧 [Read this page in English](family-routing.en.md)
+
 > Avec cette convention, dans un vault partagé par toute une famille, Claude range chaque note dans le dossier de la personne qu'elle concerne, met le commun dans un dossier commun, et n'écrit rien de sensible sans un « oui » clair de la personne concernée, puisque tout le monde peut tout lire.
 
 ## Ce que fait la convention, et quand elle s'applique

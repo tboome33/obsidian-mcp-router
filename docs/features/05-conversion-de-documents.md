@@ -1,5 +1,7 @@
 # 5 · Conversion de documents
 
+🇬🇧 [Read this page in English](05-conversion-de-documents.en.md)
+
 Le savoir n'arrive pas toujours en markdown : il arrive en PDF, en Word, en Excel, en PowerPoint, en images, en audio. Cette famille d'outils convertit tout ça en markdown propre — l'étape d'entrée de la plupart des workflows d'ingestion ([fiche 6](06-ingestion-web.md) pour les sources web, [fiche 7](07-wiki-gestion-de-connaissances.md) pour le classement dans le wiki).
 
 ## La famille `*_to_markdown` — fichiers locaux
@@ -47,7 +49,7 @@ La conversion est déléguée à `markitdown` (l'outil open source de Microsoft)
 
 **Comment l'utiliser.**
 
-> « regarde la page 3 de ce PDF et décris le schéma », « montre-toi les 5 premières pages de ce document »
+> « regarde la page 3 de ce PDF et décris le schéma », « regarde les 5 premières pages de ce document »
 
 **À savoir.** Chaque page rendue est une image facturée dans le contexte du modèle : des plafonds durs (nombre de pages, 12 Mo par image, 24 Mo au total) bornent le coût, et un fichier hors limites est refusé **avant** d'être chargé en mémoire. Les dépendances vivent dans le même `.venv-docling` que Docling — si vous avez activé Docling, `pdf_to_images` marche déjà ; sinon l'outil donne la consigne d'installation. Ne modifie aucun vault.
 

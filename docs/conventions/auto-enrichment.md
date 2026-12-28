@@ -1,5 +1,7 @@
 # auto-enrichment — proposer d'enregistrer ce qui vaut d'être gardé
 
+🇬🇧 [Read this page in English](auto-enrichment.en.md)
+
 > Avec cette convention, Claude repère pendant la conversation ce qui mérite d'être conservé (une décision, une préférence, un résultat) et propose de l'enregistrer dans le wiki, ou l'enregistre lui-même, selon le mode que vous avez choisi.
 
 ## Ce que fait la convention, et quand elle s'applique

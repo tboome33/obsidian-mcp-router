@@ -280,3 +280,4 @@ tests/host-capabilities.test.mjs
 tests/panel-project-launch.test.mjs
 tests/project-resume.test.mjs
 tests/recent-files.test.mjs
+tests/docs-languages.test.mjs

@@ -1,5 +1,7 @@
 # 1 · Routage multi-vault
 
+🇬🇧 [Read this page in English](01-routage-multi-vault.en.md)
+
 C'est la raison d'être du projet : au lieu d'enregistrer un serveur MCP par vault Obsidian (un process, un port, une clé API à chaque fois), vous enregistrez **un seul** serveur qui connaît tous vos vaults et route chaque appel vers le bon.
 
 ## Un seul serveur MCP pour tous les vaults
@@ -109,7 +111,7 @@ Pour vérifier ce que le router a choisi : *« liste mes vaults »* — la répo
 
 `tlsInsecure: true` accepte un certificat auto-signé (typique du plugin Local REST API) ; `extraHeaders` permet de passer des en-têtes supplémentaires, par exemple des service tokens Cloudflare Access.
 
-**Comment l'utiliser.** Guide complet : [`docs/remote-vaults.md`](../remote-vaults.md). Pour exposer un vault via un tunnel Cloudflare (avec authentification optionnelle) : [`docs/cloudflare-tunnel.md`](../cloudflare-tunnel.md). Pour générer une configuration de déploiement serveur complète (container + nginx + ligne `VAULT_*`) : voir `gen-obsidian-deploy` dans la [fiche 13](13-installation-et-administration.md).
+**Comment l'utiliser.** Guide complet : [`docs/remote-vaults.md`](../remote-vaults.fr.md). Pour exposer un vault via un tunnel Cloudflare (avec authentification optionnelle) : [`docs/cloudflare-tunnel.md`](../cloudflare-tunnel.fr.md). Pour générer une configuration de déploiement serveur complète (container + nginx + ligne `VAULT_*`) : voir `gen-obsidian-deploy` dans la [fiche 13](13-installation-et-administration.md).
 
 ## Définir un vault par variable d'environnement (`VAULT_<NAME>`)
 

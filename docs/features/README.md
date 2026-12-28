@@ -1,5 +1,7 @@
 # Les features du router, expliquées
 
+🇬🇧 [Read this page in English](README.en.md)
+
 > 🇫🇷 Ce dossier est la version **lisible** de la documentation des fonctionnalités. Le [README](../../README.md) principal liste tout en tables compactes — pratique comme aide-mémoire, mais difficile à lire quand on découvre le projet. Ici, chaque feature est expliquée en prose : **à quel besoin elle répond, ce qu'elle fait concrètement, et comment s'en servir**.
 
 ## Comment lire ces fiches
@@ -17,7 +19,7 @@ Presque tout ce que fait le router est accessible par trois chemins équivalents
 
 1. **En langage naturel** — vous décrivez ce que vous voulez à Claude (*« liste mes vaults »*, *« ingère cette URL »*, *« verrouille sur tradingview »*). Chaque skill du plugin documente ses phrases déclencheuses en français et en anglais ; c'est la voie recommandée au quotidien.
 2. **Par slash command** — tapez `/obsidian-router:` dans Claude Code et l'autocomplétion montre les 40+ commandes. Utile quand vous voulez être explicite et éviter toute ambiguïté.
-3. **Par appel d'outil MCP direct** — les ~40 outils (`get_file`, `search_smart`, `write_file`…) sont appelables depuis n'importe quel client MCP, pas seulement Claude Code. Les fiches donnent la forme JSON des arguments quand c'est utile.
+3. **Par appel d'outil MCP direct** — les outils (`get_file`, `search_smart`, `write_file`…) sont appelables depuis n'importe quel client MCP, pas seulement Claude Code. Les fiches donnent la forme JSON des arguments quand c'est utile.
 
 ## Les catégories
 

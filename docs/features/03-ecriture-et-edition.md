@@ -1,5 +1,7 @@
 # 3 · Écriture et édition
 
+🇬🇧 [Read this page in English](03-ecriture-et-edition.en.md)
+
 Tout ce qui **modifie** le contenu d'un vault : créer des notes, les compléter, les éditer chirurgicalement, gérer leurs métadonnées, les déplacer, les supprimer. Chaque outil d'écriture retourne une URL click-to-open ([fiche 10](10-liens-et-navigation.md)) pour vérifier le résultat dans Obsidian d'un clic.
 
 ## `write_file` — créer ou remplacer une note

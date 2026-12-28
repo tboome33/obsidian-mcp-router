@@ -1,5 +1,7 @@
 # 8 · Graphe de connaissances
 
+🇬🇧 [Read this page in English](08-graphe-de-connaissances.en.md)
+
 Un wiki, ce sont des pages **et** les liens entre elles. Ces outils matérialisent cette topologie en un graphe typé, puis l'exploitent : visualiser les communautés, générer un parcours de lecture, demander « qu'est-ce qui est lié à X ? » ou « quel rapport entre A et B ? ».
 
 ## `build_wiki_graph` — construire le graphe

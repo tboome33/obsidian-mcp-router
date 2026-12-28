@@ -1,5 +1,7 @@
 # 12 · Hooks et automatisations
 
+🇬🇧 [Read this page in English](12-hooks-et-automatisations.en.md)
+
 Les hooks sont la partie **déterministe** du système : là où une consigne dans un CLAUDE.md peut être oubliée par le modèle, un hook s'exécute **à chaque fois**, mécaniquement. Le router en livre onze, cross-platform (Node). Trois, en lecture seule, tournent partout dès que le plugin est installé ; les huit autres sont **au choix, workspace par workspace**, depuis la console d'administration du panneau des vaults (voir plus bas). Ils vivent dans [`hooks/`](../../hooks/).
 
 La philosophie, apprise à l'usage : **une convention seule ne règle pas un problème de rappel**. Le patron qui marche est convention (le « quoi ») + hook (l'enforcement). Chaque hook ci-dessous existe parce qu'un oubli réel s'est produit.
