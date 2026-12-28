@@ -1,0 +1,499 @@
+/**
+ * The memory panel's page (src/memory-page/) and how the panel server hands it
+ * over. The page's own script runs here in a small document (linkedom) with a
+ * stand-in application; the server runs for real, over stdio. Invented data.
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { parseHTML } from 'linkedom';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
+import { AGAIN_MS, ANSWER_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, STATE_FORMAT } from '../src/memory-page/client.mjs';
+import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
+import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
+
+const { html, uri } = memoryPage();
+const between = (name) => html.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))[1];
+const script = between('script');
+const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setImmediate(r); }); };
+
+const vault = (more = {}) => ({ name: 'comete', role: 'primary', family: false, kind: 'local', writeTier: 'soft', paused: false, exclusive: false, state: 'not-checked', ...more });
+const known = (vaults, label = 'Atelier Comète') => ({ status: 'known', label, vaults });
+const files = (...paths) => ({ status: 'found', vault: 'comete', list: 'router-writes', total: paths.length, files: paths.map((p) => ({ path: p, at: '2026-12-28T09:00:00.000Z' })) });
+const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state });
+
+/** A page in an application. `project` and `recent` answer the two readings; a function may answer late, fail, or give a raw result. */
+function open({ project = known([vault()]), recent = files('wiki/a.md'), context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+  const { window, document } = parseHTML(html);
+  const facts = { project, recent };
+  const sent = [];
+  const timers = new Map();
+  let serial = 0;
+  let listener;
+  const parent = {
+    postMessage(message, target) {
+      const m = JSON.parse(JSON.stringify(message));
+      sent.push({ ...m, target });
+      if (m.id === undefined || !m.method) return;
+      const give = async () => {
+        if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
+        assert.equal(m.method, 'tools/call');
+        const [key, format] = m.params.name === 'read_panel_state' ? ['project', STATE_FORMAT] : ['recent', FILES_FORMAT];
+        const value = typeof facts[key] === 'function' ? await facts[key](m.params) : facts[key];
+        return value.raw ?? structured({ format, [key]: value });
+      };
+      give().then((result) => ({ result }), (e) => ({ error: { code: -1, message: e.message } }))
+        .then((answer) => listener({ source: parent, data: { jsonrpc: '2.0', id: m.id, ...answer } }));
+    },
+  };
+  Object.assign(document, { hidden });
+  const win = {
+    document, parent, navigator: { language: 'en-US' },
+    addEventListener: (name, fn) => { assert.equal(name, 'message'); listener = fn; },
+    setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
+    clearTimeout: (id) => { timers.delete(id); },
+  };
+  runInNewContext(script, { window: win });
+  const text = (id) => document.getElementById(id).textContent;
+  return {
+    window, document, sent, facts, timers, text,
+    calls: () => sent.filter((m) => m.method === 'tools/call').map((m) => m.params),
+    say: (data, source = parent) => listener({ source, data: { jsonrpc: '2.0', ...data } }),
+    fire(ms) {
+      const [id, { fn }] = [...timers].find(([, one]) => one.ms === ms);
+      timers.delete(id);
+      fn();
+    },
+    click: (node) => node.dispatchEvent(new window.Event('click')),
+    turn(hidden) { document.hidden = hidden; document.dispatchEvent(new window.Event('visibilitychange')); },
+  };
+}
+
+describe('the page', () => {
+  test('is one document that loads nothing, and says so itself', () => {
+    const policy = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+    const hash = (text) => createHash('sha256').update(text).digest('base64');
+    assert.equal(policy, `default-src 'none'; script-src 'sha256-${hash(script)}'; style-src 'sha256-${hash(between('style'))}'; connect-src 'none'; base-uri 'none'; form-action 'none'`);
+    assert.equal(html.split('<script').length, 2);
+    assert.doesNotMatch(html, /innerHTML|insertAdjacent|localStorage|sessionStorage|\bfetch\(|https?:|\bimport\b[ (]|^export /m);
+    assert.match(uri, /^ui:\/\/obsidian-mcp-router\/memory-[0-9a-f]{16}\.html$/);
+  });
+
+  test('reads the formats the server writes, and holds every text it can ask for', () => {
+    assert.deepEqual([STATE_FORMAT, FILES_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT]);
+    const asked = [...script.matchAll(/\bt\((?:project\.reason === 'config-unreadable' \? )?'([\w.]+)'/g)].map((m) => m[1]);
+    assert.ok(asked.length > 25, String(asked.length));
+    for (const language of ['fr', 'en']) {
+      const texts = JSON.parse(fs.readFileSync(new URL(`../locales/${language}.json`, import.meta.url), 'utf8'));
+      for (const key of asked) {
+        assert.equal(typeof texts[key], 'string', `${language}: ${key}`);
+        assert.ok(script.includes(`${JSON.stringify(key)}:${JSON.stringify(texts[key])}`), `${language}: ${key} is not in the page`);
+      }
+    }
+  });
+
+  test('connects, then asks the two readings and nothing else', async () => {
+    const p = open();
+    assert.equal(p.document.querySelector('h2').textContent, 'Reading…');
+    await settle();
+    assert.deepEqual(p.sent.map((m) => m.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call']);
+    assert.equal(p.sent[0].params.protocolVersion, PROTOCOL);
+    assert.deepEqual(p.calls(), [
+      { name: 'read_panel_state', arguments: {} },
+      { name: 'read_recent_files', arguments: { vault: 'comete', list: 'router-writes', limit: RECENT_ASKED } },
+    ]);
+  });
+
+  test('draws the primary in the application\'s language, never as open', async () => {
+    const p = open();
+    await settle();
+    assert.equal(p.document.documentElement.lang, 'fr');
+    assert.deepEqual([p.text('project-title'), p.text('project-name'), p.text('title')], ['Workspace :', 'Atelier Comète', 'Gestion de la mémoire']);
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.document.querySelector('.dot').className, 'dot unknown');
+    assert.deepEqual([...p.document.querySelectorAll('.tier')].map((n) => n.className), ['tier', 'tier chosen', 'tier']);
+    assert.match(p.document.querySelector('.rights').textContent, /Écriture sur accord$/);
+    assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/a.md']);
+    assert.match(p.text('screen'), /État non vérifié/);
+    assert.match(p.text('screen'), /le panneau des vaults dans Claude/);
+    assert.doesNotMatch(p.text('screen'), /\/vaults/);
+    assert.equal(p.text('said'), 'comete : État non vérifié.');
+    const english = open({ context: { locale: 'de-DE' } });
+    await settle();
+    assert.equal(english.text('title'), 'Memory');
+  });
+
+  test('a name is text, whatever it holds', async () => {
+    const name = '<img src=x onerror=alert(1)>';
+    const p = open({ project: known([vault({ name })], name), recent: { ...files(name), vault: name } });
+    await settle();
+    assert.equal(p.document.querySelectorAll('img').length, 0);
+    assert.equal(p.text('project-name'), name);
+    assert.equal(p.document.querySelector('.path').textContent, name);
+  });
+
+  test('stays neutral, and asks for no file, without a project or a primary', async () => {
+    for (const [project, said] of [
+      [{ status: 'unknown' }, 'Aucun projet à montrer'],
+      [{ status: 'refused', reason: 'not-authorized' }, 'Aucun projet à montrer'],
+      [known([vault({ role: 'secondary' })]), null],
+    ]) {
+      const p = open({ project });
+      await settle();
+      assert.equal(p.calls().length, 1, project.status);
+      assert.equal(p.document.querySelectorAll('.tile').length, 0);
+      assert.doesNotMatch(p.text('screen'), /comete/);
+      if (said) assert.equal(p.document.querySelector('h2').textContent, said);
+    }
+  });
+
+  test('says at once that this view gives no access, instead of waiting', async () => {
+    const p = open({ capabilities: {} });
+    await settle();
+    assert.deepEqual(p.calls(), []);
+    assert.match(p.text('screen'), /ne laisse pas le panneau lire le projet.*vue Codex/);
+    assert.equal(p.document.querySelectorAll('#screen button').length, 0);
+  });
+
+  test('an application that never answers is said to be silent, and Retry asks again', async () => {
+    let isMute = true;
+    const p = open({ project: () => (isMute ? new Promise(() => {}) : known([vault()])) });
+    await settle();
+    p.fire(ANSWER_MS);
+    await settle();
+    assert.match(p.text('screen'), /Le routeur ne répond pas.*pas de réponse dans le délai prévu/);
+    isMute = false;
+    const [retry] = p.document.querySelectorAll('#screen button');
+    p.click(retry);
+    assert.equal(p.document.querySelector('h2').textContent, 'Lecture en cours…');
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
+  });
+
+  test('a refusal, an error and an unknown form are never shown as a project', async () => {
+    for (const [project, said] of [
+      [{ raw: { isError: true, content: [{ type: 'text', text: 'Refusé ici.' }] } }, /Le projet n’a pas pu être lu.*Refusé ici\./],
+      [() => { throw new Error('coupé'); }, /Le projet n’a pas pu être lu.*coupé/],
+      [{ raw: structured({ format: STATE_FORMAT + 1, project: known([vault()]) }) }, /forme que ce panneau ne connaît pas/],
+      [{ raw: { content: [{ type: 'text', text: 'pas du JSON' }] } }, /forme que ce panneau ne connaît pas/],
+      ...[
+        { status: 'known', label: 'x' }, { status: 'known', vaults: [] }, { ...known([vault()]), status: 'blocked' }, known([null]), known([vault({ name: 7 })]),
+        // Only a measure could say these, and this server makes none.
+        known([vault({ state: 'open' })]), known([vault({ state: 'closed' })]),
+        known([vault({ exclusive: 'false' })]), known([vault({ writeTier: 'all' })]), known([vault({ role: 'owner' })]), known([vault({ paused: undefined })]),
+        known([vault(), vault({ name: 'autre' })]),
+      ].map((form) => [form, /forme que ce panneau ne connaît pas/]),
+    ]) {
+      const p = open({ project });
+      await settle();
+      assert.match(p.text('screen'), said);
+      assert.equal(p.document.querySelectorAll('.tile').length, 0);
+    }
+  });
+
+  test('reads the text when the application hands over nothing else', async () => {
+    const p = open({ project: { raw: { content: structured({ format: STATE_FORMAT, project: known([vault()]) }).content } } });
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+  });
+
+  test('files that cannot be shown leave the tile, and another vault\'s are never shown', async () => {
+    for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }, { ...files('secret.md'), status: 'short' }, { ...files(), files: null },
+      { ...files('secret.md'), list: 'note-dates' }, { ...files('secret.md'), files: [{ path: 'secret.md', at: null }] },
+      { ...files('secret.md'), files: [{ path: 'secret.md', at: '2026-02-30T00:00:00.000Z' }] }]) {
+      const p = open({ recent });
+      await settle();
+      assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+      assert.equal(p.document.querySelectorAll('.files').length, 0);
+      assert.doesNotMatch(p.text('screen'), /secret/);
+      // Not read is not "none": it can be asked again.
+      assert.equal(p.document.querySelectorAll('.tile button').length, 1);
+    }
+  });
+
+  test('what the server does not say is not drawn either', async () => {
+    const plain = open();
+    const more = open({ project: { ...known([vault()]), lockedTo: 42, isImported: 'false', inheritedFrom: 'ailleurs' } });
+    const none = open({ project: { status: 'unknown', label: 'Ancien projet' } });
+    await settle();
+    assert.equal(more.text('screen'), plain.text('screen'));
+    assert.equal(none.text('project-name'), 'projet inconnu');
+  });
+
+  test('the family vault, activated without being bound, does not hide the primary', async () => {
+    const p = open({ project: known([vault(), vault({ name: 'famille', role: null, family: true })]) });
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+  });
+
+  test('an answer after an unusable one is drawn', async () => {
+    const p = open({ project: known([null]) });
+    await settle();
+    p.facts.project = known([vault()]);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+  });
+
+  test('files that do not come can be asked again, the tile staying', async () => {
+    const p = open({ recent: () => new Promise(() => {}) });
+    await settle();
+    p.fire(ANSWER_MS);
+    await settle();
+    p.facts.recent = files('wiki/a.md');
+    const [retry] = p.document.querySelectorAll('.tile button');
+    p.click(retry);
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    await settle();
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+    assert.equal(p.document.querySelectorAll('.tile button').length, 0);
+  });
+
+  test('hidden before or during a reading, it asks nothing more until it is seen', async () => {
+    const p = open({ hidden: true });
+    await settle();
+    assert.equal(p.sent.length, 0);
+    let give;
+    p.facts.project = () => new Promise((r) => { give = r; });
+    p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, 1);
+    p.turn(true);
+    give(known([vault()]));
+    await settle();
+    assert.equal(p.calls().length, 1);
+    assert.equal(p.timers.size, 0);
+    p.facts.project = known([vault()]);
+    p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, 3);
+    let greet;
+    const q = open({ initialize: () => new Promise((r) => { greet = r; }) });
+    q.turn(true);
+    greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
+    await settle();
+    assert.deepEqual(q.calls(), []);
+  });
+
+  test('an answer asked before it was hidden is not shown when it comes after the return', async () => {
+    const late = [];
+    const p = open({ recent: () => new Promise((r) => { late.push(r); }) });
+    await settle();
+    p.turn(true);
+    assert.equal(p.document.querySelectorAll('.tile').length, 0);
+    p.facts.project = { status: 'refused', reason: 'not-authorized' };
+    p.turn(false);
+    late[0](files('wiki/old.md'));
+    await settle();
+    assert.equal(p.calls().length, 3);
+    assert.equal(p.document.querySelector('h2').textContent, 'Aucun projet à montrer');
+    assert.doesNotMatch(p.text('screen'), /old|comete/);
+    assert.equal([...p.timers.values()].filter((one) => one.ms === AGAIN_MS).length, 1);
+  });
+
+  test('greets once, even when hidden and shown meanwhile, and again only after a greeting that failed', async () => {
+    let greet;
+    const p = open({ initialize: () => new Promise((r) => { greet = r; }) });
+    p.turn(true);
+    p.turn(false);
+    greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
+    await settle();
+    assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
+    assert.equal(p.calls().length, 2);
+    let said = { hostCapabilities: [] };
+    const q = open({ initialize: () => said });
+    await settle();
+    said = {};
+    q.click(q.document.querySelector('#screen button'));
+    await settle();
+    assert.deepEqual(q.sent.map((m) => m.method), ['ui/initialize', 'ui/initialize']);
+    // The application's fault, not the router's.
+    assert.doesNotMatch(q.text('screen'), /router/);
+    assert.match(q.text('screen'), /could not be read/);
+    said = { protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } };
+    q.click(q.document.querySelector('#screen button'));
+    await settle();
+    assert.equal(q.document.querySelector('.tile h2').textContent, 'comete');
+  });
+
+  test('the files leave as soon as anything of the project changed', async () => {
+    const p = open();
+    await settle();
+    p.facts.recent = () => new Promise(() => {});
+    p.facts.project = known([vault({ kind: 'remote' })]);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.document.querySelectorAll('.path').length, 0);
+  });
+
+  test('reads again while in view: the same vault keeps its files, another one starts empty', async () => {
+    const p = open();
+    await settle();
+    let give;
+    p.facts.recent = () => new Promise((r) => { give = r; });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+    give(files('wiki/b.md', 'wiki/a.md'));
+    await settle();
+    assert.equal(p.document.querySelectorAll('.path').length, 2);
+    p.facts.project = known([vault({ name: 'boreal' })]);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'boreal');
+    assert.equal(p.document.querySelectorAll('.path').length, 0);
+  });
+
+  test('the same facts leave the drawing alone', async () => {
+    const p = open();
+    await settle();
+    const tile = p.document.querySelector('.tile');
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.calls().length, 4);
+    assert.equal(p.document.querySelector('.tile'), tile);
+  });
+
+  test('a tab out of view asks nothing; back in view, it reads', async () => {
+    const p = open();
+    await settle();
+    p.turn(true);
+    await settle();
+    assert.equal(p.calls().length, 2);
+    assert.equal(p.timers.size, 0);
+    p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, 4);
+  });
+
+  test('the other tabs say that they are not there yet', async () => {
+    const p = open();
+    await settle();
+    const tabs = [...p.document.querySelectorAll('#tabs button')];
+    assert.equal(tabs.length, 4);
+    p.click(tabs[1]);
+    assert.equal(tabs[1].getAttribute('aria-current'), 'true');
+    assert.equal(tabs[0].getAttribute('aria-current'), null);
+    assert.equal(p.document.querySelectorAll('.tile').length, 0);
+    p.click(tabs[0]);
+    assert.equal(p.document.querySelectorAll('.tile').length, 1);
+  });
+
+  test('follows the application\'s look, and refuses any other property', async () => {
+    const p = open({ context: { locale: 'fr', theme: 'dark', styles: { variables: { '--color-text-primary': '#abc', '--tile': 'red', color: 'red' } } } });
+    await settle();
+    const { style } = p.document.documentElement;
+    assert.deepEqual([style.getPropertyValue('color-scheme'), style.getPropertyValue('--color-text-primary')], ['dark', '#abc']);
+    assert.ok(!style.getPropertyValue('--tile') && !style.getPropertyValue('color'));
+    p.say({ method: 'ui/notifications/host-context-changed', params: { locale: 'en-GB', theme: 'light' } });
+    assert.equal(p.text('title'), 'Memory');
+    assert.equal(style.getPropertyValue('color-scheme'), 'light');
+  });
+
+  test('hears the application only, and stops when it is told to', async () => {
+    let give;
+    const p = open({ recent: () => new Promise((r) => { give = r; }) });
+    await settle();
+    p.say({ method: 'ui/notifications/host-context-changed', params: { locale: 'en' } }, {});
+    p.say({ method: 'ui/resource-teardown', id: 7 }, {});
+    assert.equal(p.text('title'), 'Gestion de la mémoire');
+    p.say({ method: 'ui/resource-teardown', id: 'end' });
+    assert.deepEqual(p.sent.at(-1), { jsonrpc: '2.0', id: 'end', result: {}, target: '*' });
+    const count = p.sent.length;
+    give(files('wiki/late.md'));
+    await settle();
+    p.turn(false);
+    await settle();
+    assert.equal(p.sent.length, count);
+    assert.doesNotMatch(p.text('screen'), /late/);
+    assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
+  });
+});
+
+test('told to stop while it is at rest, the page asks nothing more', async () => {
+  const p = open();
+  await settle();
+  p.say({ method: 'ui/resource-teardown', id: 'end' });
+  assert.equal(p.timers.size, 0);
+  const count = p.sent.length;
+  p.turn(false);
+  await settle();
+  assert.equal(p.sent.length, count);
+});
+
+describe('the panel server', () => {
+  const UI = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [PAGE_TYPE] } } };
+  const READINGS = ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory'];
+
+  async function connect(t, capabilities, name = 'test') {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-page-'));
+    const client = new Client({ name, version: '1' }, { capabilities });
+    t.after(async () => { await client.close(); fs.rmSync(home, { recursive: true, force: true }); });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [fileURLToPath(new URL('../bin/obsidian-mcp-router.mjs', import.meta.url)), '--panel-project', 'unknown'],
+      env: { ...process.env, HOME: home, USERPROFILE: home, HOMEDRIVE: '', HOMEPATH: home, OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') },
+      stderr: 'ignore',
+    }));
+    return client;
+  }
+
+  test('hands the page to an application that shows panels', async (t) => {
+    const client = await connect(t, UI);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((one) => one.name), [...READINGS, 'open_memory_panel']);
+    const opening = tools.at(-1);
+    assert.equal(opening.annotations.readOnlyHint, true);
+    assert.deepEqual(opening._meta, { ui: { visibility: ['app'], resourceUri: uri }, 'openai/ui': { entrypoints: [{ type: 'thread' }] } });
+    assert.deepEqual((await client.listResources()).resources.map((r) => [r.uri, r.mimeType]), [[uri, PAGE_TYPE]]);
+    const { contents: [page] } = await client.readResource({ uri });
+    assert.equal(page.text, html);
+    assert.equal(page.mimeType, PAGE_TYPE);
+    assert.deepEqual(page._meta, { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
+    await assert.rejects(client.readResource({ uri: 'ui://obsidian-mcp-router/other.html' }), /no such resource/);
+    const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
+    assert.deepEqual(answer, { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] });
+    assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);
+  });
+
+  test('hands it too to the connection of ChatGPT that lists what can be opened, and announces nothing', async (t) => {
+    const client = await connect(t, {}, 'codex-mcp-client');
+    assert.ok((await client.listTools()).tools.some((tool) => tool.name === 'open_memory_panel'));
+    const { resources } = await client.listResources();
+    assert.match((await client.readResource({ uri: resources[0].uri })).contents[0].text, /^<!doctype html>/i);
+    // What it says of itself goes before its name.
+    const other = await connect(t, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/other'] } } }, 'codex-mcp-client');
+    assert.equal((await other.listTools()).tools.length, 4);
+  });
+
+  test('answers a method it has not as any server without resources, to one that does not', async (t) => {
+    const client = await connect(t, {});
+    for (const method of ['resources/list', 'resources/templates/list', 'resources/read']) {
+      const said = await client.request({ method, params: {} }, ResultSchema).then(() => null, (e) => [e.code, e.message]);
+      const none = await client.request({ method: 'no/such', params: {} }, ResultSchema).then(() => null, (e) => [e.code, e.message]);
+      assert.equal(said[0], -32601);
+      assert.deepEqual(said, none, method);
+    }
+  });
+
+  test('offers nothing new to one that does not', async (t) => {
+    for (const capabilities of [{}, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } }]) {
+      const client = await connect(t, capabilities);
+      assert.deepEqual(Object.keys(client.getServerCapabilities()), ['tools']);
+      assert.deepEqual((await client.listTools()).tools.map((one) => one.name), READINGS);
+      assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: {} })).isError, true);
+    }
+  });
+});

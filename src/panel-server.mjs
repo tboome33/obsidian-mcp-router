@@ -3,7 +3,10 @@
  *
  * It answers four questions: what the panel shows for this project, where the
  * project stopped, which files of one of its vaults changed last, and how much
- * memory the dedicated server has left. It can do nothing else. It is a separate module on purpose: it never loads
+ * memory the dedicated server has left. To an application that says it shows
+ * MCP panels, it also hands over the page that draws the first and the third
+ * (memory-page/page.mjs). It can do nothing else. It is
+ * a separate module on purpose: it never loads
  * `index.mjs` or `registry.mjs`, so there is no project file read, no binding
  * imported, no default vault, no watcher and no vault upkeep to switch off.
  * It writes nothing and opens nothing. `read_panel_state` contacts nobody; each
@@ -18,7 +21,9 @@
 import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema, ErrorCode, ListResourceTemplatesRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, McpError, ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
 import { NO_TRUNCATION, safeForMessage, sanitizeResponse } from './helpers/sanitize.mjs';
 import { parseConfigText } from './helpers/workspace-bindings.mjs';
 import {
@@ -30,6 +35,7 @@ import {
 } from './helpers/recent-files.mjs';
 import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
 import { endpointOf } from './helpers/vault-connection.mjs';
+import { PAGE_TYPE, memoryPage } from './memory-page/page.mjs';
 
 export const PANEL_TOOL = Object.freeze({
   name: 'read_panel_state',
@@ -86,6 +92,38 @@ export const MEMORY_TOOL = Object.freeze({
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
+
+/** The page may load nothing and contact nobody. */
+const PAGE_META = Object.freeze({ ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
+
+/**
+ * What the person opens the panel with. For the application only: it answers
+ * nothing of the project, and the page asks for what it shows.
+ */
+export const openTool = () => ({
+  name: 'open_memory_panel',
+  title: 'Gestion de la mémoire (Memory)',
+  description: 'Opens the memory panel of the one project this server was started for. For the person, from the application. Reads only.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: { ui: { visibility: ['app'], resourceUri: memoryPage().uri }, 'openai/ui': { entrypoints: [{ type: 'thread' }] } },
+});
+
+/**
+ * Did the application say, when it connected, that it shows MCP panels?
+ *
+ * ChatGPT connects twice: for a conversation, which says so, and to list what
+ * can be opened, which does not (seen on 28 December 2026, version
+ * 0.180.0-alpha.5.1). Without its name here, the panel is never offered there.
+ * What a connection says goes first; the name counts only when it says nothing.
+ * The Codex command line carries the same name; the panel reads only.
+ */
+export function showsPanels(capabilities, client) {
+  const said = capabilities?.extensions?.['io.modelcontextprotocol/ui'];
+  if (said === undefined) return client?.name === 'codex-mcp-client';
+  const types = said?.mimeTypes;
+  return Array.isArray(types) && types.includes(PAGE_TYPE);
+}
 
 /** Read the state once. Every failure is an answer, never an exception. */
 export function readPanelState({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }) {
@@ -158,19 +196,51 @@ export async function readPanelMemory({ env = process.env, ...server }) {
 
 const refusal = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
+/**
+ * The page is offered only to an application `showsPanels` accepts. To any
+ * other this server is what it was: Hermes hands every tool to its assistant,
+ * the ones meant for a panel included.
+ */
+class PanelServer extends Server {
+  async _oninitialize(request) {
+    const said = await super._oninitialize(request);
+    if (showsPanels(request.params.capabilities, request.params.clientInfo)) {
+      offerPage(this);
+      return said;
+    }
+    const { resources, ...others } = said.capabilities;
+    return { ...said, capabilities: others };
+  }
+}
+
+function offerPage(server) {
+  const { uri, html } = memoryPage();
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [{ uri, name: 'memory-panel', title: openTool().title, mimeType: PAGE_TYPE, _meta: PAGE_META }],
+  }));
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
+  server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+    if (params.uri !== uri) throw new McpError(ErrorCode.InvalidParams, 'This server has no such resource.');
+    return { contents: [{ uri, mimeType: PAGE_TYPE, text: html, _meta: PAGE_META }] };
+  });
+}
+
 export async function startPanelServer({ project, configPath, version }) {
-  const server = new Server({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {} } });
+  const server = new PanelServer({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {}, resources: {} } });
+  const hasPanel = () => showsPanels(server.getClientCapabilities(), server.getClientVersion());
   const readers = new Map([[PANEL_TOOL, readPanelState], [RESUME_TOOL, readProjectResume], [RECENT_TOOL, readPanelRecent], [MEMORY_TOOL, readPanelMemory]]);
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...readers.keys()] }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...readers.keys(), ...(hasPanel() ? [openTool()] : [])] }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     // The same words for a tool of the full router and for an invented name.
-    const tool = [...readers.keys()].find((t) => t.name === params.name);
+    const isOpening = hasPanel() && params.name === 'open_memory_panel';
+    const tool = isOpening ? openTool() : [...readers.keys()].find((t) => t.name === params.name);
     if (!tool) return refusal('This server only reads what the memory panel shows for one project. No other tool is available.');
     const args = tool === RECENT_TOOL ? checkRecentArguments(params.arguments) : {};
     if (args.error) return refusal(args.error);
     if (tool !== RECENT_TOOL && params.arguments !== undefined && Object.keys(params.arguments).length > 0) {
       return refusal('This tool takes no argument. The project is set when the server is started.');
     }
+    if (isOpening) return { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] };
     const state = await readers.get(tool)({ project, configPath }, args);
     return { content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state };
   });

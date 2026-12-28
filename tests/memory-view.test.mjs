@@ -197,12 +197,26 @@ describe('the tabs', () => {
   });
 });
 
+test('an answer in an unknown form, and a view that lets nothing be read, show no project', () => {
+  const unreadable = show({ project: { status: 'unreadable' } }).screen;
+  assert.deepEqual([unreadable.heading, unreadable.canRetry], ['État inconnu', true]);
+  const closed = show({ project: { status: 'no-access' } }).screen;
+  // Asking again would change nothing there.
+  assert.deepEqual([closed.heading, closed.canRetry, closed.lines.length], ['État inconnu', false, 2]);
+  assert.match(closed.lines[1], /vue Codex/);
+  const unread = show({ project: { status: 'unread', detail: 'refusé' } }).screen;
+  assert.deepEqual([unread.canRetry, unread.lines], [true, ['Le projet n’a pas pu être lu.', 'Détail technique : refusé']]);
+  show({ project: { status: 'unread' } }, { t: en });
+  show({ project: { status: 'unreadable' } }, { t: en });
+  show({ project: { status: 'no-access' } }, { t: en });
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
-  // Drawn by Claude alone.
-  const elsewhere = new Set(['memory.oldPanel']);
-  assert.deepEqual(texts.filter((k) => !asked.has(k) && !elsewhere.has(k)), []);
+  // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
+  const isElsewhere = (k) => k === 'memory.oldPanel' || k.startsWith('memory.page.');
+  assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

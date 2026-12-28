@@ -12,7 +12,10 @@
  *
  * `project` has the form `read_panel_state` answers. An application that knows
  * more adds to it: `state` may also be `open`, `closed` or `unreachable`, and
- * `status` may also be `reading`, `silent` or `blocked`.
+ * `status` may also be `reading`, `silent`, `blocked`, `unreadable` (an
+ * answer in a form the panel does not know), `unread` (an error or a refusal
+ * came instead of an answer) or `no-access` (the application
+ * shows the panel here without letting it read).
  *
  * @typedef {'locked'|'soft'|'writable'} Tier
  * @typedef {'open'|'closed'|'unreachable'|'not-checked'|'disabled'|'incomplete'} VaultState
@@ -21,8 +24,8 @@
  * @typedef {{ status: 'known', label: string, vaults: PanelVault[],
  *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
- *   | { status: 'reading'|'unknown', label?: string }
- *   | { status: 'silent'|'blocked', label?: string, detail?: string|null, rule?: string|null }
+ *   | { status: 'reading'|'unknown'|'unreadable'|'no-access', label?: string }
+ *   | { status: 'silent'|'unread'|'blocked', label?: string, detail?: string|null, rule?: string|null }
  *   | { status: 'refused', label?: string, reason: string }} PanelProject
  * @typedef {{ path: string, at: string }} RecentFile
  * @typedef {{ status: string, files?: RecentFile[], rule?: string|null }} PanelRecent as `read_recent_files`
@@ -89,10 +92,16 @@ function withoutProject(project, t) {
       return message(t('memory.reading'), []);
     case 'silent':
       return message(t('memory.unknownState'), [t('memory.silent'), project.detail && t('memory.detail', { detail: oneLine(project.detail) })], { tone: 'warning', canRetry: true });
+    case 'unread':
+      return message(t('memory.unknownState'), [t('memory.unread'), project.detail && t('memory.detail', { detail: oneLine(project.detail) })], { tone: 'warning', canRetry: true });
     case 'blocked':
       return message(t('memory.unknownState'), [
         t('memory.blocked'), project.rule ? t('memory.blockedRule', { rule: oneLine(project.rule) }) : oneLine(project.detail),
       ], { tone: 'warning', canRetry: true });
+    case 'unreadable':
+      return message(t('memory.unknownState'), [t('memory.unreadable')], { tone: 'warning', canRetry: true });
+    case 'no-access':
+      return message(t('memory.unknownState'), [t('memory.noAccess'), t('memory.noAccessWhat')], { tone: 'warning' });
     case 'refused':
       return message(t('memory.noProject'), [
         t(project.reason === 'config-unreadable' ? 'memory.configUnreadable' : 'memory.notAllowed'),
