@@ -196,7 +196,7 @@ export function memoryView({ project, recent = null }, { t, now, tab = 'main' })
   const label = project.label ? oneLine(project.label) : null;
   return {
     title: t('memory.title'),
-    project: { title: t('nav.workspace'), name: label ?? t('memory.projectUnknown') },
+    project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
     tabs: MEMORY_TABS.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, isReady: READY_TABS.has(id) })),
     screen: READY_TABS.has(selected)
       ? withoutProject(project, t) ?? mainTab(project, recent, now, t)

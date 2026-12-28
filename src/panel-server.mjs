@@ -225,7 +225,8 @@ function offerPage(server) {
   });
 }
 
-export async function startPanelServer({ project, configPath, version }) {
+/** The panel server of one project, connected to nothing yet. */
+export function createPanelServer({ project, configPath, version }) {
   const server = new PanelServer({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {}, resources: {} } });
   const hasPanel = () => showsPanels(server.getClientCapabilities(), server.getClientVersion());
   const readers = new Map([[PANEL_TOOL, readPanelState], [RESUME_TOOL, readProjectResume], [RECENT_TOOL, readPanelRecent], [MEMORY_TOOL, readPanelMemory]]);
@@ -244,7 +245,11 @@ export async function startPanelServer({ project, configPath, version }) {
     const state = await readers.get(tool)({ project, configPath }, args);
     return { content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state };
   });
-  await server.connect(new StdioServerTransport());
+  return server;
+}
+
+export async function startPanelServer(given) {
+  await createPanelServer(given).connect(new StdioServerTransport());
   // No project, vault or path: this line lands in the application's log.
   process.stderr.write('[obsidian-mcp-router] Panel server ready (reads only).\n');
 }
