@@ -187,10 +187,11 @@ describe('the page', () => {
       [{ raw: structured({ format: STATE_FORMAT + 1, project: known([vault()]) }) }, /forme que ce panneau ne connaît pas/],
       [{ raw: { content: [{ type: 'text', text: 'pas du JSON' }] } }, /forme que ce panneau ne connaît pas/],
       ...[
-        { status: 'known', label: 'x' }, { status: 'known', vaults: [] }, { status: 'blocked' }, known([null]), known([vault({ name: 7 })]),
+        { status: 'known', label: 'x' }, { status: 'known', vaults: [] }, { ...known([vault()]), status: 'blocked' }, known([null]), known([vault({ name: 7 })]),
         // Only a measure could say these, and this server makes none.
         known([vault({ state: 'open' })]), known([vault({ state: 'closed' })]),
         known([vault({ exclusive: 'false' })]), known([vault({ writeTier: 'all' })]), known([vault({ role: 'owner' })]), known([vault({ paused: undefined })]),
+        known([vault(), vault({ name: 'autre' })]),
       ].map((form) => [form, /forme que ce panneau ne connaît pas/]),
     ]) {
       const p = open({ project });
@@ -208,7 +209,8 @@ describe('the page', () => {
 
   test('files that cannot be shown leave the tile, and another vault\'s are never shown', async () => {
     for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }, { ...files('secret.md'), status: 'short' }, { ...files(), files: null },
-      { ...files('secret.md'), list: 'note-dates' }, { ...files('secret.md'), files: [{ path: 'secret.md', at: null }] }]) {
+      { ...files('secret.md'), list: 'note-dates' }, { ...files('secret.md'), files: [{ path: 'secret.md', at: null }] },
+      { ...files('secret.md'), files: [{ path: 'secret.md', at: '2026-02-30T00:00:00.000Z' }] }]) {
       const p = open({ recent });
       await settle();
       assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
@@ -217,6 +219,15 @@ describe('the page', () => {
       // Not read is not "none": it can be asked again.
       assert.equal(p.document.querySelectorAll('.tile button').length, 1);
     }
+  });
+
+  test('what the server does not say is not drawn either', async () => {
+    const plain = open();
+    const more = open({ project: { ...known([vault()]), lockedTo: 42, isImported: 'false', inheritedFrom: 'ailleurs' } });
+    const none = open({ project: { status: 'unknown', label: 'Ancien projet' } });
+    await settle();
+    assert.equal(more.text('screen'), plain.text('screen'));
+    assert.equal(none.text('project-name'), 'projet inconnu');
   });
 
   test('the family vault, activated without being bound, does not hide the primary', async () => {

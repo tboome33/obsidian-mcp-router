@@ -29,9 +29,21 @@ export const FILES_FORMAT = 1;
 const one = (...values) => (v) => values.includes(v);
 const isName = (v) => typeof v === 'string' && v !== '';
 const isYesNo = (v) => typeof v === 'boolean';
-const isDate = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
-/** Each named part is there, and is what it must be. */
-const has = (thing, parts) => thing !== null && typeof thing === 'object' && Object.entries(parts).every(([name, is]) => is(thing[name]));
+/** Exactly as the router writes a date: `Date` alone turns 30 February into 2 March. */
+const isDate = (v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+
+/** The named parts of a thing, and nothing else of it; null when one is not what it must be. */
+function take(thing, parts) {
+  if (thing === null || typeof thing !== 'object') return null;
+  const names = Object.keys(parts);
+  return names.every((name) => parts[name](thing[name])) ? Object.fromEntries(names.map((name) => [name, thing[name]])) : null;
+}
+
+/** The same for each thing of a list; null as soon as one is not. */
+function takeAll(list, parts) {
+  const taken = Array.isArray(list) ? list.map((thing) => take(thing, parts)) : [null];
+  return taken.includes(null) ? null : taken;
+}
 
 /**
  * A vault as the panel server describes it. Its role is null for the family
@@ -42,17 +54,20 @@ const VAULT = {
   paused: isYesNo, exclusive: isYesNo, state: one('not-checked', 'disabled', 'incomplete'),
 };
 
-/** Is this what `read_panel_state` can say of a project? Anything else is not drawn. */
-export function isProject(project) {
-  if (!has(project, { status: one('known', 'unknown', 'refused') })) return false;
-  return project.status !== 'known' || (isName(project.label) && Array.isArray(project.vaults) && project.vaults.every((v) => has(v, VAULT)));
+/** What `read_panel_state` says of a project, and only that; null when it cannot be its answer. */
+export function projectSaid(project) {
+  if (project?.status === 'unknown') return { status: 'unknown' };
+  if (project?.status === 'refused') return take(project, { status: isName, reason: isName });
+  const known = take(project, { status: one('known'), label: isName });
+  const vaults = takeAll(project?.vaults, VAULT);
+  return known && vaults && vaults.filter((v) => v.role === 'primary').length < 2 ? { ...known, vaults } : null;
 }
 
-/** Is this what `read_recent_files` can say of the files written in this vault? */
-export function isWritten(recent, vault) {
-  if (!has(recent, { status: one('found', 'unavailable', 'unusable') })) return false;
-  return recent.status !== 'found' || (recent.vault === vault && recent.list === 'router-writes'
-    && Array.isArray(recent.files) && recent.files.every((f) => has(f, { path: isName, at: isDate })));
+/** What `read_recent_files` says of the files written in this vault, and only that; null when it cannot be its answer. */
+export function writtenSaid(recent, vault) {
+  if (recent?.status !== 'found') return take(recent, { status: one('unavailable', 'unusable', 'unreadable') });
+  const files = takeAll(recent.files, { path: isName, at: isDate });
+  return recent.vault === vault && recent.list === 'router-writes' && files ? { status: 'found', files } : null;
 }
 
 /** Only the names of the standard's look, and never a rule that could load something. */
@@ -168,7 +183,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   async function readProject() {
     try {
       const said = await call('read_panel_state', {});
-      return said?.format === STATE_FORMAT && isProject(said.project) ? said.project : { status: 'unreadable' };
+      return (said?.format === STATE_FORMAT && projectSaid(said.project)) || { status: 'unreadable' };
     } catch (failure) {
       return silent(failure);
     }
@@ -177,9 +192,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   async function readRecent(vault) {
     try {
       const said = await call('read_recent_files', { vault, list: 'router-writes', limit: RECENT_ASKED });
-      const { recent } = said?.format === FILES_FORMAT ? said : {};
       // An answer about another vault, or another list, is never shown under this one's name.
-      return isWritten(recent, vault) ? recent : { status: 'unreadable' };
+      return (said?.format === FILES_FORMAT && writtenSaid(said.recent, vault)) || { status: 'unreadable' };
     } catch {
       return { status: 'unreadable' };
     }
