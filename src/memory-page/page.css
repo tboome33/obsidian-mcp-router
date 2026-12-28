@@ -9,9 +9,10 @@
   --bad: var(--color-text-danger, light-dark(#b42318, #ff9a8f));
   --line: var(--color-border-secondary, light-dark(#dddddd, #454545));
   --tile: light-dark(#c4532d, #d97757);
+  --rest: 450px;
 }
 * { box-sizing: border-box; }
-body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 16px; background: var(--back); color: var(--ink); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
+body { margin: 0; padding: 16px; background: var(--back); color: var(--ink); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 h1, h2 { font-size: 15px; font-weight: 600; }
 h3 { font-size: 14px; font-weight: 600; }
@@ -22,8 +23,6 @@ header h1 { margin: 10px 0 8px; }
 .warning { color: var(--warn); }
 .bad { color: var(--bad); }
 nav { display: flex; flex-wrap: wrap; gap: 0 6px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
-/* The list alone scrolls, unless the panel is too low for it. */
-main { display: flex; flex: 1; flex-direction: column; min-height: 440px; }
 button { border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; background: var(--back); color: var(--ink); font: inherit; cursor: pointer; }
 button:hover { background: var(--soft); }
 button:focus-visible, .files:focus-visible { outline: 2px solid var(--tile); outline-offset: 2px; }
@@ -31,7 +30,7 @@ button.retry { align-self: flex-start; }
 nav button { margin-bottom: -1px; border-radius: 10px 10px 0 0; }
 nav button.soon { color: var(--quiet); }
 nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); color: var(--ink); font-weight: 600; }
-.tile { display: flex; flex-direction: column; min-height: 0; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
+.tile { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
 .message { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .head h2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -42,11 +41,18 @@ nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); 
 .dot.ok { border-color: #2da44e; background: #2da44e; }
 .dot.off { background: var(--quiet); }
 .dot.bad { border-color: #cf222e; background: #cf222e; }
-.files { list-style: none; min-height: 120px; overflow-y: auto; border-top: 1px solid var(--line); }
+/* The list alone scrolls: it takes what the rest leaves. In a panel too low for that, the page scrolls instead. */
+.files { list-style: none; max-height: calc(100vh - var(--rest)); overflow-y: auto; border-top: 1px solid var(--line); }
 .files li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .head h2 span, .path, p { min-width: 0; overflow-wrap: anywhere; }
 .when { flex: none; color: var(--quiet); white-space: nowrap; }
 .foot { display: flex; justify-content: flex-end; font-size: 13px; }
+@media (max-width: 340px) {
+  :root { --rest: 600px; }
+  .files li { flex-wrap: wrap; gap: 0; }
+  .path { flex-basis: 100%; }
+}
+@media (max-height: 590px), (max-width: 340px) and (max-height: 750px) { .files { max-height: none; overflow: visible; } }
 main:focus { outline: none; }
 /* Read aloud when it changes; the screen shows the same in full. */
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

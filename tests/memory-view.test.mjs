@@ -153,6 +153,7 @@ describe('without a tile', () => {
   test('the panel server\'s own answers are taken as they are, and name nothing', () => {
     const unknown = show(unknownProjectState());
     assert.equal(unknown.project.name, 'projet inconnu');
+    assert.equal(show({ project: { status: 'reading' } }).project.name, '…', 'not called unknown before it was asked');
     assert.equal(unknown.screen.heading, 'Aucun projet à montrer');
     assert.equal(unknown.screen.canRetry, false);
     assert.match(show(unreadableConfigState()).screen.lines[0], /réglages du routeur/);

@@ -166,14 +166,26 @@ const UNDER_THE_BAND = `@media (min-width: 640px) {
 
 /** Out of view there is no page, so nothing is read; back in view it starts afresh, as for another agent. */
 function Pane({ rest, visible }) {
-  const isShown = useValue(visible)
+  return useValue(visible) ? h(Shown, { rest }) : null
+}
+
+function Shown({ rest }) {
   useValue(host.state.focusedSessionOwner)
   const { locale } = useI18n()
+  const box = useRef(null)
+  const [isDrawn, setIsDrawn] = useState(false)
   const agent = agentInFront()
-  if (!isShown) return null
-  return h('div', { className: ID, style: { height: '100%', boxSizing: 'border-box', overflow: 'hidden' } },
+
+  // Hermes keeps this pane, and calls it visible, behind its settings: only the drawing tells.
+  useEffect(() => {
+    const drawing = new IntersectionObserver((seen) => setIsDrawn(seen[seen.length - 1].isIntersecting))
+    drawing.observe(box.current)
+    return () => drawing.disconnect()
+  }, [])
+
+  return h('div', { ref: box, className: ID, style: { height: '100%', boxSizing: 'border-box', overflow: 'hidden' } },
     h('style', null, UNDER_THE_BAND),
-    agent === null
+    !isDrawn ? null : agent === null
       ? h('p', { role: 'status', style: { padding: '16px' } }, wordsOf(locale).whose)
       : h(Panel, { key: agent, agent, rest }))
 }

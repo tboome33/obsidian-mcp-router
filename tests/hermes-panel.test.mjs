@@ -86,6 +86,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
   const asked = [];
   const listeners = new Set();
   const observers = new Set();
+  const drawn = { is: true, watching: new Set() };
   const waits = new Map();
   const { lib, render } = react();
   const frames = new Map();
@@ -104,6 +105,11 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     }),
     document: { documentElement: { classList: { contains: () => dark.is } } },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { observers.add(this); } disconnect() { observers.delete(this); } },
+    IntersectionObserver: class {
+      constructor(fn) { this.tell = () => fn([{ isIntersecting: !drawn.is }, { isIntersecting: drawn.is }]); }
+      observe(node) { assert.ok(node); drawn.watching.add(this); this.tell(); }
+      disconnect() { drawn.watching.delete(this); }
+    },
     encodeURIComponent,
     setTimeout: (fn, ms) => { waits.set(fn, ms); return fn; }, clearTimeout: (fn) => waits.delete(fn),
     sdk: {
@@ -142,7 +148,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
 
   const probe = { style: { color: '' } };
   const app = {
-    state, visible, asked, waits, observers, listeners, dark, pane: () => pane, frame: null,
+    state, visible, drawn, asked, waits, observers, listeners, dark, pane: () => pane, frame: null,
     draw() {
       let shown = null; let isNew = false;
       const tree = render(pane.render(), (element) => {
@@ -312,6 +318,7 @@ describe('the pane in Hermes', () => {
 
   test('a page that opened stays open: the limit of the opening is over', async () => {
     const app = hermes({ rest: answers() });
+    app.draw(); // drawn once, the pane learns that it is on screen
     app.draw();
     const [limit] = app.waits.keys();
     await app.settled();
@@ -336,6 +343,24 @@ describe('the pane in Hermes', () => {
     await app.settled();
     assert.ok(!app.frame);
     assert.equal(app.listeners.size, 0);
+  });
+
+  test('behind Hermes\' settings, where the pane is kept but not drawn, there is no page either', async () => {
+    const app = hermes({ rest: answers() });
+    await app.settled();
+    assert.equal(app.asked.length, 3);
+    app.drawn.is = false;
+    for (const one of app.drawn.watching) one.tell();
+    await app.settled();
+    assert.ok(!app.frame);
+    assert.equal(app.listeners.size, 0);
+    app.drawn.is = true;
+    for (const one of app.drawn.watching) one.tell();
+    await app.settled();
+    assert.equal(app.asked.length, 6);
+    app.visible.set(false);
+    await app.settled();
+    assert.equal(app.drawn.watching.size, 0);
   });
 
   test('a backend that does not answer is said in plain words, never in its own, and can be tried again', async () => {
