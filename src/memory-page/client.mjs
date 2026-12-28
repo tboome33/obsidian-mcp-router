@@ -47,10 +47,10 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   const at = (id) => doc.getElementById(id);
   const pending = new Map();
   let serial = 0;
-  let connected = false;
+  let greeting = null;
   let canRead = false;
   let stopped = false;
-  let isReading = false;
+  let cycle = 0;
   let timer = null;
   let tab = 'main';
   let language = 'en';
@@ -107,15 +107,20 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   // --- the two readings ----------------------------------------------------------
 
-  async function connect() {
-    if (connected) return;
+  async function greet() {
     const said = await ask('ui/initialize', {
       protocolVersion: PROTOCOL, appInfo: { name: 'obsidian-mcp-router-memory', version: '1.0.0' }, appCapabilities: {},
     });
+    if (!said.hostCapabilities || typeof said.hostCapabilities !== 'object') throw new Error('ui/initialize');
     dress(said.hostContext);
-    canRead = Boolean(said.hostCapabilities?.serverTools);
-    connected = true;
+    canRead = Boolean(said.hostCapabilities.serverTools);
     post({ method: 'ui/notifications/initialized', params: {} });
+  }
+
+  /** Once for the page's life; a greeting that failed can be tried again. */
+  function connect() {
+    greeting ??= greet().catch((failure) => { greeting = null; throw failure; });
+    return greeting;
   }
 
   async function call(name, args) {
@@ -162,40 +167,49 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   }
 
   const primaryOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
-  /** Nothing is asked once the panel is out of view: coming back asks again. */
-  const isAway = () => stopped || doc.hidden;
 
+  /**
+   * One reading: the project, then its primary's files. A newer one, or the
+   * panel going out of view, ends it: it asks nothing more and shows nothing.
+   */
   async function read() {
-    if (isReading || isAway()) return;
-    isReading = true;
+    cycle += 1;
+    const mine = cycle;
+    const isOver = () => stopped || doc.hidden || mine !== cycle;
+    if (isOver()) return;
     win.clearTimeout(timer);
     try {
       const closed = await reach();
-      if (isAway()) return;
+      if (isOver()) return;
       const project = closed ?? await readProject();
-      if (stopped) return;
+      if (isOver()) return;
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
       facts = { project, recent: isSame ? facts.recent : null };
       draw();
       const vault = primaryOf(project);
-      if (vault === null || isAway()) return;
+      if (vault === null) return;
       const recent = await readRecent(vault);
-      if (stopped) return;
+      if (isOver()) return;
       facts = { project, recent };
       draw();
     } catch {
+      if (isOver()) return;
       // An answer that cannot be drawn leaves nothing of itself.
       facts = { project: { status: 'unreadable' }, recent: null };
       draw();
     } finally {
-      isReading = false;
-      if (!isAway()) timer = win.setTimeout(read, AGAIN_MS);
+      if (!isOver()) timer = win.setTimeout(read, AGAIN_MS);
     }
   }
 
+  // Out of view, what was read grows old: coming back starts from nothing.
   doc.addEventListener('visibilitychange', () => {
-    if (doc.hidden) win.clearTimeout(timer); else read();
+    if (!doc.hidden) { read(); return; }
+    cycle += 1;
+    win.clearTimeout(timer);
+    facts = { project: { status: 'reading' }, recent: null };
+    draw();
   });
 
   // --- the drawing -----------------------------------------------------------------
@@ -207,7 +221,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return node;
   }
 
-  /** Ask again, with `shown` on screen meanwhile. A reading already under way draws its answer over it. */
+  /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
     const button = make('button', 'retry', label);
     button.type = 'button';

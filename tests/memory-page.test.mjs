@@ -265,6 +265,41 @@ describe('the page', () => {
     assert.deepEqual(q.calls(), []);
   });
 
+  test('an answer asked before it was hidden is not shown when it comes after the return', async () => {
+    const late = [];
+    const p = open({ recent: () => new Promise((r) => { late.push(r); }) });
+    await settle();
+    p.turn(true);
+    assert.equal(p.document.querySelectorAll('.tile').length, 0);
+    p.facts.project = { status: 'refused', reason: 'not-authorized' };
+    p.turn(false);
+    late[0](files('wiki/old.md'));
+    await settle();
+    assert.equal(p.calls().length, 3);
+    assert.equal(p.document.querySelector('h2').textContent, 'Aucun projet à montrer');
+    assert.doesNotMatch(p.text('screen'), /old|comete/);
+    assert.equal([...p.timers.values()].filter((one) => one.ms === AGAIN_MS).length, 1);
+  });
+
+  test('greets once, even when hidden and shown meanwhile, and again only after a greeting that failed', async () => {
+    let greet;
+    const p = open({ initialize: () => new Promise((r) => { greet = r; }) });
+    p.turn(true);
+    p.turn(false);
+    greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
+    await settle();
+    assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
+    assert.equal(p.calls().length, 2);
+    let said = {};
+    const q = open({ initialize: () => said });
+    await settle();
+    assert.deepEqual(q.sent.map((m) => m.method), ['ui/initialize']);
+    said = { protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } };
+    q.click(q.document.querySelector('#screen button'));
+    await settle();
+    assert.equal(q.document.querySelector('.tile h2').textContent, 'comete');
+  });
+
   test('the files leave as soon as anything of the project changed', async () => {
     const p = open();
     await settle();
