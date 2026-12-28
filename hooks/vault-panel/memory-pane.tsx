@@ -30,7 +30,7 @@ export function memoryFacts(from: {
 }): { project: PanelProject; recent?: PanelRecent } {
   const { label, snap, error, held } = from
   // After a failed reading, what was read before is not shown as if it still held.
-  if (error) return { project: { status: from.isRefusal ? 'blocked' : 'silent', label, detail: error } }
+  if (error !== null) return { project: { status: from.isRefusal ? 'blocked' : 'silent', label, detail: error } }
   if (!snap) return { project: { status: 'reading', label } }
   const row = snap.primary
 
@@ -50,7 +50,8 @@ export function memoryFacts(from: {
             },
           ]
         : [],
-      primaryAbsence: snap.hiddenLink === 'primary' ? 'hidden' : 'none',
+      // Hidden, or not known to be absent: the same words, which do not say "none".
+      primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread ? 'hidden' : 'none',
       lockedTo: snap.lockedTo,
       lockedHidden: snap.isLockedHidden === true,
       inheritedFrom: snap.inheritedFrom ?? null,

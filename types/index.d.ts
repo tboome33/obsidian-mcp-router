@@ -164,6 +164,8 @@ export type Snapshot = {
   isLockedHidden?: boolean
   /** The binding holds a link to the family vault, not activated here: what it is there (never its name). */
   hiddenLink?: 'primary' | 'secondary' | null
+  /** The router could not read the binding's file: no primary in this answer does not mean there is none. */
+  isBindingUnread?: boolean
   /** The binding came from the one-time .env import, nobody confirmed it. */
   isImported: boolean
   /** The main checkout this git worktree inherits its binding from (router v0.123.0+), or null. */

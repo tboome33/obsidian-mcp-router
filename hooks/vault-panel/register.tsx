@@ -1095,6 +1095,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     isLockedHidden: data.lockedHidden === true,
     // The router shows no primary when it is the hidden one.
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
+    isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
@@ -1553,14 +1554,18 @@ let isMemoryOpen = false
 let memoryTicker: Timer | null = null
 // Each read of the last files: a later one supersedes it.
 let memoryReads = 0
+// Each close of the pane: what was opening or drawing it before does not start its polling again.
+let memoryEpoch = 0
 
-// Closed: the polling ends, a reading on its way writes nothing, and the next
-// opening starts from no files rather than from these.
+// Closed: the polling ends, a reading of the files on its way writes nothing,
+// and the next opening starts from no files rather than from these. A reading
+// of the vaults goes on: the vault pane shares it.
 async function stopMemory($: EngineInterface) {
   isMemoryOpen = false
   memoryTicker?.cancel()
   memoryTicker = null
   memoryReads += 1
+  memoryEpoch += 1
   await update($, memoryRecent, () => null)
 }
 
@@ -1581,15 +1586,16 @@ async function forgetMemory($: EngineInterface) {
 }
 
 async function openMemory($: EngineInterface) {
-  const start = generation
+  const epoch = memoryEpoch
   await $.ui.open({ id: MEMORY_PANE, title: t('memory.title') })
-  // The session turned out to be the CLI's, or another one started, meanwhile.
+  // The session turned out to be the CLI's meanwhile.
   if (host === 'terminal') {
     await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
 
     return
   }
-  if (start === generation) {
+  // Closed, or another session started (which counts as a close), meanwhile: left closed.
+  if (epoch === memoryEpoch) {
     adoptMemory($)
   }
 }
@@ -1616,9 +1622,10 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
     const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
     const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', args))) as {
       format?: number
-      recent?: MemoryRecent['recent']
+      recent?: NonNullable<MemoryRecent['recent']> & { vault?: string }
     }
-    if (said.format === 1 && typeof said.recent?.status === 'string') {
+    // An answer about another vault is no answer: its files are not this one's.
+    if (said.format === 1 && typeof said.recent?.status === 'string' && said.recent.vault === primary) {
       recent = said.recent
     }
   } catch {
@@ -4357,6 +4364,7 @@ export const register: Register = on => {
 
       return next(e)
     }
+    const epoch = memoryEpoch
     const els = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const err = await read($, error)
@@ -4365,7 +4373,7 @@ export const register: Register = on => {
     // Read so that a change of language draws the pane again.
     await read($, language)
     // Restored by the app, opened by nobody: it is this pane all the same, and starts the reading it lacks.
-    if (isEnvKnown && isHostDetected && !isMemoryOpen) {
+    if (isEnvKnown && isHostDetected && !isMemoryOpen && epoch === memoryEpoch) {
       const before = memoryReads
       adoptMemory($)
       $.clock.after(0, () => {

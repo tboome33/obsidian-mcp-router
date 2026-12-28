@@ -397,7 +397,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "79bce0eedd85c0cd",
+      "fingerprint": "819765e9d845a623",
       "hermes-desktop": "unverified",
       "what": "Show the project and its primary vault in the memory pane, read-only."
     },
@@ -1445,7 +1445,7 @@
     "cancelConventions": "Discards local draft choices without uninstalling anything.",
     "editDraft": "Changes only the pending selection, not the router binding.",
     "showAdminSection": "Selects the displayed administration section and view state.",
-    "showMemoryTab": "Selects the memory pane's tab; it reaches neither the router nor the engine.",
+    "showMemoryTab": "Selects the memory pane's tab; it changes this pane's own drawing state only: no router call, no stored setting.",
     "toggleConvention": "Toggles a draft choice without installing a convention."
   }
 }

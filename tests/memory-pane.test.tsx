@@ -25,6 +25,7 @@ const LIST = {
 const RECENT = {
   format: 1,
   recent: {
+    vault: 'atelier',
     status: 'found',
     total: 2,
     files: [
@@ -42,6 +43,9 @@ type State = {
   list: unknown
   recent: unknown
   isRecentHeld?: boolean
+  holdOpen?: Promise<void>
+  onOpen?: () => void
+  release?: () => void
   env?: Record<string, string>
   closed: string[]
   opened: string[]
@@ -62,8 +66,12 @@ function world(on: On, given: Partial<State> = {}): State {
     return { value: { content: [{ type: 'text', text: JSON.stringify(answer) }], isError: false } }
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('ui.open', (_, e) => {
+  on('ui.open', async (_, e) => {
     state.opened.push(e.id)
+    if (e.id === 'memory-panel' && state.holdOpen) {
+      state.onOpen?.()
+      await state.holdOpen
+    }
 
     return { value: { isPlaced: true } }
   })
@@ -211,10 +219,10 @@ test('closed and unreachable are not the same: a local vault is closed, a remote
   await start($)
   await run($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await until(ui, { type: 'Text', text: /^Vault local fermé, ou qui ne répond pas\.$/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /^Vault local fermé, ou qui ne répond pas comme prévu\.$/ })).toBe(true)
   state.list = { ...LIST, vaults: [{ name: 'atelier', type: 'remote', online: false }] }
   await run($)
-  expect(await until(ui, { type: 'Text', text: /^Ce vault distant ne répond pas\.$/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /^Ce vault distant ne répond pas, ou refuse la connexion\.$/ })).toBe(true)
   await ui.unmount()
 })
 
@@ -225,7 +233,7 @@ test('another primary never keeps the files of the former one', async ($, on) =>
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await until(ui, { type: 'Text', text: /^wiki\/etabli\.md$/ })).toBe(true)
   state.list = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, vault: 'recettes', also: [] } }
-  state.recent = { format: 1, recent: { status: 'unreadable', reason: 'history' } }
+  state.recent = { format: 1, recent: { vault: 'recettes', status: 'unreadable', reason: 'history' } }
   await run($)
   expect(await until(ui, { type: 'Text', text: /^recettes$/ })).toBe(true)
   expect(await ui.find({ type: 'Text', text: /^wiki\/etabli\.md$/ })).toBeFalsy()
@@ -340,6 +348,45 @@ test('a reading still on its timer when the session ends asks nothing', async ($
   await run($)
   expect(recentReads(state)).toBe(0)
   await start($)
+  for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
+  expect(recentReads(state)).toBe(0)
+})
+
+test('an answer about another vault is not shown under this one', async ($, on) => {
+  world(on, { recent: { format: 1, recent: { ...RECENT.recent, vault: 'recettes' } } })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^wiki\/courte\.md$/ })).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^wiki\/etabli\.md$/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a binding the router could not read is not "no primary"', async ($, on) => {
+  world(on, { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: null, openVaults: [], defaultVault: null } })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^Pas de vault principal à montrer$/ })).toBe(true)
+  await ui.unmount()
+})
+
+test('a failure that says nothing is a failure all the same', () => {
+  const snap: any = { primary: { name: 'atelier', type: 'local', online: true }, activity: {} }
+  expect(memoryFacts({ label: 'p', snap, error: '', isRefusal: false, held: null }).project.status).toBe('silent')
+})
+
+test('a session started while the pane was opening does not leave the old one polling', async ($, on) => {
+  const state = world(on)
+  await start($)
+  const opened = new Promise<void>(done => (state.onOpen = done))
+  const held = new Promise<void>(done => (state.release = done))
+  state.holdOpen = held
+  const running = run($)
+  await opened
+  await start($)
+  state.release?.()
+  await running
   for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
   expect(recentReads(state)).toBe(0)
 })
