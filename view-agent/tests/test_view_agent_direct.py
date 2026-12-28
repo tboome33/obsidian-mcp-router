@@ -1469,5 +1469,59 @@ class TestOpenPrefixReview(unittest.TestCase):
         self.assertLessEqual(sum(timeouts), va.NAVIGATE_BUDGET_S)
 
 
+class MemoryTest(AgentTestBase):
+    EXTRA = {"report_host_memory": True}
+    MEMINFO = "MemTotal:        8000 kB\nMemFree:          10 kB\nMemAvailable:    3000 kB\n"
+
+    def setUp(self):
+        super().setUp()
+        self.meminfo = os.path.join(self.dir, "meminfo")
+        self.write(self.MEMINFO)
+        real = va.host_memory
+        va.host_memory = lambda: real(self.meminfo)
+        self.addCleanup(setattr, va, "host_memory", real)
+
+    def write(self, text):
+        with open(self.meminfo, "w") as f:
+            f.write(text)
+
+    def memory(self, token="tok-123"):
+        return self.get("/memory", {"X-View-Token": token} if token is not None else {})
+
+    def test_the_machine_s_memory(self):
+        code, headers, body = self.memory()
+        self.assertEqual((code, json.loads(body)), (200, {"totalBytes": 8000 * 1024, "availableBytes": 3000 * 1024}))
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(self.calls, [])
+
+    def test_the_token_is_always_needed(self):
+        for token in (None, "", "wrong", "tok-1234"):
+            self.assertEqual(self.memory(token)[0], 401, token)
+        os.remove(os.path.join(self.dir, "view-agent.token"))
+        # Without a token file /view is open to the private network; this is not.
+        self.assertEqual(self.get("/view?vault=alice")[0], 200)
+        for token in (None, "tok-123"):
+            self.assertEqual(self.memory(token)[0], 503, token)
+
+    def test_no_figure_is_made_up(self):
+        self.write(self.MEMINFO.replace("MemAvailable:    3000", "MemAvailable:       0"))
+        self.assertEqual(json.loads(self.memory()[2])["availableBytes"], 0)
+        for text in ("", "MemTotal: 8000 kB\nMemFree: 10 kB\n", "MemAvailable: 10 kB\n", "MemTotal: 0 kB\nMemAvailable: 0 kB\n",
+                     "MemTotal: 10 kB\nMemAvailable: 11 kB\n", "MemTotal: x kB\nMemAvailable: 1 kB\n",
+                     "MemTotal: 10 MB\nMemAvailable: 1 kB\n"):
+            self.write(text)
+            self.assertEqual(self.memory()[0], 503, text)
+        os.remove(self.meminfo)
+        self.assertEqual(self.memory()[0], 503)
+
+
+class MemoryOffTest(AgentTestBase):
+    def test_off_unless_turned_on(self):
+        for value in (False, "true", 1, None):
+            self.cfg["report_host_memory"] = value
+            self.assertEqual(self.get("/memory", {"X-View-Token": "tok-123"})[0], 404, value)
+        self.assertIs(va.DEFAULT_CONFIG["report_host_memory"], False)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,13 +1,14 @@
 /**
  * The panel server: what `--panel-project <id>` starts instead of the router.
  *
- * It answers two questions, "what does the panel show for this project" and
- * "where did this project stop", and can do nothing else. It is a separate module on purpose: it never loads
+ * It answers four questions: what the panel shows for this project, where the
+ * project stopped, which files of one of its vaults changed last, and how much
+ * memory the dedicated server has left. It can do nothing else. It is a separate module on purpose: it never loads
  * `index.mjs` or `registry.mjs`, so there is no project file read, no binding
  * imported, no default vault, no watcher and no vault upkeep to switch off.
- * It writes nothing and opens nothing. `read_panel_state` contacts no vault;
- * `read_project_resume` sends one request, to the one vault that holds the
- * project's resume note, once the person has allowed it.
+ * It writes nothing and opens nothing. `read_panel_state` contacts nobody; each
+ * of the others sends one request at most, to the one vault or server concerned,
+ * once the person has allowed that very reading.
  *
  * The config is read again on every call and nothing of it is kept: a
  * withdrawn authorization is refused at the next call. The file also holds the
@@ -18,12 +19,17 @@ import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { safeForMessage } from './helpers/sanitize.mjs';
+import { NO_TRUNCATION, safeForMessage, sanitizeResponse } from './helpers/sanitize.mjs';
 import { parseConfigText } from './helpers/workspace-bindings.mjs';
 import {
-  UNKNOWN_PROJECT, isProjectId, panelProjectState, panelResumeSource, readInstallationId, unknownProjectState, unreadableConfigState,
+  UNKNOWN_PROJECT, isProjectId, panelMemorySource, panelProjectState, panelRecentSource, panelResumeSource, readInstallationId, unknownProjectState, unreadableConfigState,
 } from './helpers/panel-projects.mjs';
 import { RESUME_FORMAT, fetchResume } from './helpers/project-resume.mjs';
+import {
+  NOTE_DATES_TIMEOUT_MS, RECENT_FORMAT, RECENT_INPUT, RECENT_MEANING, checkRecentArguments, readNoteDates, readRouterWrites,
+} from './helpers/recent-files.mjs';
+import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
+import { endpointOf } from './helpers/vault-connection.mjs';
 
 export const PANEL_TOOL = Object.freeze({
   name: 'read_panel_state',
@@ -62,6 +68,25 @@ export const RESUME_TOOL = Object.freeze({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
 
+export const RECENT_TOOL = Object.freeze({
+  name: 'read_recent_files',
+  description: 'Reads the files that changed last in ONE vault of the project this server was started for: a vault that '
+    + 'read_panel_state names, for which the person also allowed this. It opens nothing. ' + RECENT_MEANING
+    + '"unavailable": nothing may be read under that name from here; do not say that the vault does not exist nor that it has no file. "unusable": '
+    + 'the vault is paused in this project, turned off, or its settings are incomplete. "unknown" and "refused": as for '
+    + 'read_panel_state. Reads only.',
+  inputSchema: RECENT_INPUT,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+});
+
+export const MEMORY_TOOL = Object.freeze({
+  name: 'read_server_memory',
+  description: MEMORY_MEANING + '"not-allowed": the person did not allow this figure for this project; it does not say '
+    + 'whether a server exists. "unknown" and "refused": as for read_panel_state. Takes no argument. Reads only.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+});
+
 /** Read the state once. Every failure is an answer, never an exception. */
 export function readPanelState({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }) {
   // Without a project there is nothing to look up: the config is not opened.
@@ -74,46 +99,76 @@ export function readPanelState({ project, configPath, readFile = (p) => fs.readF
 }
 
 /**
- * Read the resume note once. The authorization is checked again when the vault
- * has answered: withdrawn meanwhile, or the note moved, nothing of it is given.
+ * One reading that needs its own authorization. The authorization is checked
+ * again when the answer is there: withdrawn meanwhile, or for something else,
+ * nothing of the answer is given.
+ *
+ * @param {(cfg: object, given: { installation: string|null }) => object} find `{ target }`, or what to answer
+ * @param {(cfg: object, target: object) => Promise<object>} ask
  */
-export async function readProjectResume({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8'), fetchNote = fetchResume }) {
-  const answer = (resume) => ({ format: RESUME_FORMAT, resume });
-  if (project === UNKNOWN_PROJECT || !isProjectId(project)) return answer({ status: 'unknown' });
+async function readAllowed({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }, find, ask, lost = 'unavailable') {
+  if (project === UNKNOWN_PROJECT || !isProjectId(project)) return { status: 'unknown' };
   const look = () => {
     try {
       const cfg = parseConfigText(readFile(configPath));
-      return { cfg, ...panelResumeSource(cfg, project, { installation: readInstallationId() }) };
+      return { cfg, ...find(cfg, { installation: readInstallationId() }) };
     } catch {
       return { status: 'refused', reason: 'config-unreadable' };
     }
   };
-  const said = ({ cfg, target, ...rest }) => answer(rest);
+  const said = ({ cfg, target, ...rest }) => rest;
   const before = look();
   if (!before.target) return said(before);
-  const note = await fetchNote(before.cfg, before.target, project);
+  const answer = await ask(before.cfg, before.target);
   const after = look();
   if (!after.target) return said(after);
   // Withdrawn and given again meanwhile counts as another authorization.
-  if (['vault', 'identity', 'readId'].some((k) => after.target[k] !== before.target[k])) return answer({ status: 'unavailable' });
-  return answer({ ...note, vault: safeForMessage(before.target.vault) });
+  if (['vault', 'identity', 'address', 'readId'].some((k) => after.target[k] !== before.target[k])) return { status: lost };
+  return answer;
+}
+
+/** Read the resume note once. */
+export async function readProjectResume({ fetchNote = fetchResume, ...server }) {
+  const resume = await readAllowed(server, (cfg, here) => panelResumeSource(cfg, server.project, here), async (cfg, target) => ({
+    ...await fetchNote(cfg, target, server.project), vault: safeForMessage(target.vault),
+  }));
+  return { format: RESUME_FORMAT, resume };
+}
+
+/** Read one list of one vault's recent files. `args`: as `checkRecentArguments` gives them. */
+export async function readPanelRecent({ findLocal, ...server }, { vault, list, limit }) {
+  const recent = await readAllowed(server, (cfg, here) => panelRecentSource(cfg, server.project, vault, here), async (cfg, target) => {
+    if (list === 'router-writes') return { ...readRouterWrites(server.configPath, { name: vault, source: target.source }, limit), vault, list };
+    const deadlineAt = Date.now() + NOTE_DATES_TIMEOUT_MS;
+    const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: NOTE_DATES_TIMEOUT_MS, findLocal });
+    return { ...(endpoint ? await readNoteDates({ name: vault, ...endpoint }, limit, { deadlineAt }) : { status }), vault, list };
+  });
+  return sanitizeResponse({ format: RECENT_FORMAT, recent }, { maxLen: NO_TRUNCATION });
+}
+
+/** Read the server's memory once, of the server the person allowed and no other. */
+export async function readPanelMemory({ env = process.env, ...server }) {
+  const memory = await readAllowed(server, (cfg, here) => panelMemorySource(cfg, server.project, serverAddress(env), here),
+    () => readServerMemory({ env }), 'not-allowed');
+  return { format: MEMORY_FORMAT, memory };
 }
 
 const refusal = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
 export async function startPanelServer({ project, configPath, version }) {
   const server = new Server({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [PANEL_TOOL, RESUME_TOOL] }));
+  const readers = new Map([[PANEL_TOOL, readPanelState], [RESUME_TOOL, readProjectResume], [RECENT_TOOL, readPanelRecent], [MEMORY_TOOL, readPanelMemory]]);
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...readers.keys()] }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     // The same words for a tool of the full router and for an invented name.
-    if (![PANEL_TOOL.name, RESUME_TOOL.name].includes(params.name)) {
-      return refusal('This server only reads the panel state and the project\'s resume note. No other tool is available.');
-    }
-    if (params.arguments !== undefined && Object.keys(params.arguments).length > 0) {
+    const tool = [...readers.keys()].find((t) => t.name === params.name);
+    if (!tool) return refusal('This server only reads what the memory panel shows for one project. No other tool is available.');
+    const args = tool === RECENT_TOOL ? checkRecentArguments(params.arguments) : {};
+    if (args.error) return refusal(args.error);
+    if (tool !== RECENT_TOOL && params.arguments !== undefined && Object.keys(params.arguments).length > 0) {
       return refusal('This tool takes no argument. The project is set when the server is started.');
     }
-    const read = params.name === RESUME_TOOL.name ? readProjectResume : readPanelState;
-    const state = await read({ project, configPath });
+    const state = await readers.get(tool)({ project, configPath }, args);
     return { content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state };
   });
   await server.connect(new StdioServerTransport());

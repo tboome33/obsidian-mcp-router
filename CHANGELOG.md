@@ -39,8 +39,20 @@ public; their entries are not reproduced here.
   share a vault have two notes. `scripts/panel-project.mjs` gains `resume` (settles the vault that holds the note),
   `allow-resume` and `revoke-resume`: allowing the panel does not allow the text. One request to one vault, only when
   asked; the authorization is checked again before the answer.
+- **The recent files of one vault, up to 100.** New read-only tool `read_recent_files`, on the router and on the
+  `--panel-project` server. Two lists, never merged: `router-writes` (what this computer's router wrote there) and
+  `note-dates` (the dates of all the vault's notes, asked of the vault in one request; they never say who wrote).
+  On the panel server it needs `panel-project.mjs allow-recent`, one vault at a time.
+- **The memory of the dedicated server.** New read-only tool `read_server_memory`, which asks the view agent on that
+  server. `view-agent-direct.py` gains `GET /memory`, off until `report_host_memory` is turned on and always behind the
+  token. On the panel server it needs `panel-project.mjs allow-server-memory`, for one address.
 - `scripts/family-access.mjs forget-link` removes a leftover link to the family vault from a workspace where it
   is not activated. The vault panel shows such a link as "old protected link", with a button.
+
+### Changed
+
+- The router keeps the last 100 files it wrote per vault instead of 5, each with a mark of the vault really used.
+  `list_vaults` still gives five, in the same form; it leaves out those of another vault that had the same name before.
 
 ### Fixed — a family vault that is not activated here
 

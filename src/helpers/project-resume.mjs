@@ -10,7 +10,7 @@
 
 import { getFileContentStrict } from '../rest-client.mjs';
 import { sanitizeContent } from './sanitize.mjs';
-import { localEndpoint, remoteEndpoint } from './vault-connection.mjs';
+import { endpointOf } from './vault-connection.mjs';
 
 /** The answer's format. A reader refuses one it does not know. */
 export const RESUME_FORMAT = 1;
@@ -53,16 +53,6 @@ export function parseResume(content, id) {
   return { updated: DATE.test(updated ?? '') ? updated : null, text: sanitizeContent(text) };
 }
 
-const LATE = Symbol('late');
-async function within(ms, work) {
-  let timer;
-  try {
-    return await Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, ms, LATE); })]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Ask the vault for that one note. One request, nothing followed or repeated,
  * and no address or error text in the answer.
@@ -70,14 +60,12 @@ async function within(ms, work) {
  * @param {object} cfg the config `target` was taken from
  * @param {{ vault: string, path: string, folder?: string, remote?: object }} target
  */
-export async function fetchResume(cfg, target, id, { timeoutMs = RESUME_TIMEOUT_MS, findLocal = localEndpoint } = {}) {
+export async function fetchResume(cfg, target, id, { timeoutMs = RESUME_TIMEOUT_MS, findLocal } = {}) {
   const deadlineAt = Date.now() + timeoutMs;
   let res;
   try {
-    // A folder on a drive that hangs counts too; past the delay, nothing is sent.
-    const endpoint = target.remote ? remoteEndpoint(target.remote) : await within(timeoutMs, findLocal(cfg, target.folder));
-    if (endpoint === LATE) return { status: 'unreachable' };
-    if (!endpoint) return { status: 'unusable' };
+    const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs, findLocal });
+    if (!endpoint) return { status };
     res = await getFileContentStrict({ name: target.vault, timeoutMs, ...endpoint }, target.path, { deadlineAt });
   } catch (err) {
     // Only the vault's own "no such file": a proxy's 404 says nothing about the note.

@@ -160,6 +160,7 @@ const RAW_FETCH = /\bfetch\s*\(/;
 export const RAW_HTTP_ALLOWLIST = new Map([
   ['src/rest-client.mjs', 'the transport itself — the only module that may name a vault route'],
   ['src/helpers/view-link.mjs', 'probes the bridge /open/ route; never writes'],
+  ['src/helpers/server-memory.mjs', 'one GET /memory to the view agent, not to a vault; no redirect followed'],
   ['src/markdownify/markitdown.mjs', 'talks to a converter service, not to a vault'],
   ['scripts/bridge-fleet-update.mjs', 'deploys plugin files under .obsidian/, which REST does not serve'],
   ['src/helpers/plugin-release-resolver.mjs', 'fetches plugin releases from allowlisted GitHub hosts, checked on every redirect hop; never talks to a vault'],

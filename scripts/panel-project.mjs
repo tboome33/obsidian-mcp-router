@@ -13,6 +13,10 @@
  *   node scripts/panel-project.mjs resume --workspace <dir> [--label <text>] [--source primary]
  *   node scripts/panel-project.mjs allow-resume  --project <id>
  *   node scripts/panel-project.mjs revoke-resume --project <id>
+ *   node scripts/panel-project.mjs allow-recent  --project <id> --vault <name>
+ *   node scripts/panel-project.mjs revoke-recent --project <id> [--vault <name>]
+ *   node scripts/panel-project.mjs allow-server-memory  --project <id> --server <address>
+ *   node scripts/panel-project.mjs revoke-server-memory --project <id>
  *
  * `allow` covers the vaults of that workspace NOW (the bound ones, and the family
  * vault where it is activated), and answers the id to
@@ -30,7 +34,16 @@
  * moved or deleted here.
  *
  * `allow-resume` lets every application that starts this project's server READ
- * THE TEXT of that note. `allow` alone does not. `revoke` withdraws both.
+ * THE TEXT of that note. `allow` alone does not. `revoke` withdraws every
+ * authorization of the project.
+ *
+ * `allow-recent` lets them read the names and dates of the files of ONE vault:
+ * those the router of this computer wrote there, for any project, AND those of
+ * ALL the notes of that vault, its other members' included. `revoke-recent`
+ * without `--vault` withdraws every vault's.
+ *
+ * `allow-server-memory` lets them read how much memory the dedicated server at
+ * that address has left. The address is the one of its view agent.
  *
  * Exit 1 with `{ error }` on a refusal; the config is left as it was, except that a
  * refused `resume` withdraws the vaults the project no longer has, and says so. Errors never
@@ -54,8 +67,9 @@ import { portEntryOf } from '../src/helpers/port-registry.mjs';
 import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
 import {
   MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
-  resumePath, withResumeReading, withResumeSource, withoutPanelGrant,
+  resumePath, withRecentReading, withResumeReading, withResumeSource, withServerMemory, withoutPanelGrant, withoutRecentReading,
 } from '../src/helpers/panel-projects.mjs';
+import { normalAddress } from '../src/helpers/server-memory.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { resumeTemplate } from '../src/helpers/project-resume.mjs';
 
@@ -65,6 +79,8 @@ export class Refusal extends Error {}
 const OPTIONS = {
   allow: ['--workspace', '--label'], list: [], revoke: ['--project'],
   resume: ['--workspace', '--label', '--source'], 'allow-resume': ['--project'], 'revoke-resume': ['--project'],
+  'allow-recent': ['--project', '--vault'], 'revoke-recent': ['--project', '--vault'],
+  'allow-server-memory': ['--project', '--server'], 'revoke-server-memory': ['--project'],
 };
 
 function parse(args) {
@@ -217,6 +233,26 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         const next = withoutPanelGrant(cfg, id);
         if (next === null) throw new Refusal('no project has that id. Nothing was changed.');
         answer = { id, allowed: false };
+        return next;
+      }
+      const given = { installation: readInstallationId(), at: now(), newId: newId() };
+      if (command === 'allow-recent' || command === 'revoke-recent') {
+        const vault = values.get('--vault');
+        const allow = command === 'allow-recent';
+        if (allow && !vault) throw new Refusal('--vault <name> is required: the recent files are allowed one vault at a time');
+        const next = allow ? withRecentReading(cfg, id, vault, given) : withoutRecentReading(cfg, id, vault ?? null);
+        // The same words for a vault that does not exist and for one that may not be shown.
+        if (next === null) throw new Refusal(allow ? 'this vault is not among those allowed for that project (see: list). Nothing was changed.' : 'no project has that id. Nothing was changed.');
+        answer = { id, ...(allow ? { covers: `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included` } : {}), recent: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id).recent ?? [] };
+        return next;
+      }
+      if (command === 'allow-server-memory' || command === 'revoke-server-memory') {
+        const allow = command === 'allow-server-memory';
+        const address = allow ? normalAddress(values.get('--server')) : null;
+        if (allow && address === null) throw new Refusal('--server <http(s) address> is required, without a name, a password or a question mark in it');
+        const next = withServerMemory(cfg, id, address, given);
+        if (next === null) throw new Refusal(allow ? 'this project is not allowed yet: run allow for its folder first. Nothing was changed.' : 'no project has that id. Nothing was changed.');
+        answer = { id, serverMemory: address };
         return next;
       }
       const allowed = command === 'allow-resume';

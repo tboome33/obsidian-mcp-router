@@ -37,7 +37,7 @@ import { LIST_VAULTS_GUIDE } from '../helpers/list-vaults-guide.mjs';
 import { portEntryOf } from '../helpers/port-registry.mjs';
 import { viewAgentStatus, probeViewAgentHealth, VIEW_AGENT_SETUP } from '../helpers/view-link.mjs';
 import { resolveInsecurePort } from '../helpers/click-to-open.mjs';
-import { readActivity } from '../helpers/vault-activity.mjs';
+import { RECENT_LISTED, readActivity, vaultSource } from '../helpers/vault-activity.mjs';
 
 /**
  * Can a session get a READ LINK for this vault from this router instance — said before it
@@ -198,7 +198,18 @@ function activityInScope(registry, reached, hidden = () => false) {
 
   // A family vault not active here is out of scope even when bound: its
   // recent file names are its content.
-  return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name) && !hidden(name)));
+  // The files of the vault the name stands for NOW, and those of no known vault
+  // (written before the source was recorded); never another vault's. Far more is
+  // kept than listed here: `read_recent_files` gives it, one vault at a time.
+  const sources = new Map((registry.vaults ?? []).map((v) => [v.name, vaultSource(v)]));
+  const listed = (name) => (e) => e?.source === undefined || e.source === sources.get(name);
+  return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name) && !hidden(name)).map(([name, a]) => {
+    if (!Array.isArray(a?.recent)) return [name, a];
+    const own = a.recent.filter(listed(name));
+    // The date goes with the files: the last write may have been the other vault's.
+    const lastWriteAt = own[0] === a.recent[0] ? a.lastWriteAt : own[0]?.at ?? null;
+    return [name, { ...a, lastWriteAt, recent: own.slice(0, RECENT_LISTED).map((e) => (e?.source ? { path: e.path, at: e.at } : e)) }];
+  }));
 }
 
 // HOW MUCH OF THE ANSWER (RTK borrowings, item 2.5). Measured on the

@@ -150,3 +150,24 @@ export async function localEndpoint(cfg, folder) {
   if (!restData.apiKey || effectivePorts.https === null) return null;
   return { baseUrl: localVaultUrl(effectivePorts.https), apiKey: restData.apiKey, tlsInsecure: true };
 }
+
+/**
+ * The connection of a panel server's target, or why there is none. A folder on
+ * a drive that hangs counts in the delay; past it, nothing is sent.
+ *
+ * @param {{ folder?: string, remote?: object }} target
+ * @returns {Promise<{ endpoint: object }|{ status: 'unreachable'|'unusable' }>}
+ */
+export async function endpointOf(cfg, target, { timeoutMs, findLocal = localEndpoint }) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs, { status: 'unreachable' }); });
+  const found = async () => {
+    const endpoint = target.remote ? remoteEndpoint(target.remote) : await findLocal(cfg, target.folder);
+    return endpoint ? { endpoint } : { status: 'unusable' };
+  };
+  try {
+    return await Promise.race([found(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

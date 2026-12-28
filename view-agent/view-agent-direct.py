@@ -106,6 +106,9 @@ DEFAULT_CONFIG = {
     # Also navigate Obsidian when /view is called. Off by default: the router calls /view
     # on every note write, which would make Obsidian jump on each write.
     "navigate_on_view": False,
+    # Answer GET /memory with the memory of THIS machine. Turn it on only where the agent runs on
+    # the server itself (not in a container that shows other limits); it always needs the token.
+    "report_host_memory": False,
     # vault name -> per-vault settings; see config.direct.example.json. Wins over detection.
     "vaults": {},
     # Classification of vaults absent from "vaults"; see DETECT_DEFAULTS.
@@ -306,6 +309,24 @@ def read_secret_file(cfg, key):
         print("view-agent-direct: %s is EMPTY — failing closed" % key, file=sys.stderr)
         return ("error", None)
     return ("on", val)
+
+
+def host_memory(path="/proc/meminfo"):
+    """{totalBytes, availableBytes} of this machine, or None when it does not say both.
+    MemAvailable is the kernel's own estimate; MemFree is not a substitute for it."""
+    found = {}
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f:
+                m = re.match(r"(MemTotal|MemAvailable):\s+(\d+) kB$", line.strip())
+                if m:
+                    found[m.group(1)] = int(m.group(2)) * 1024
+    except (OSError, UnicodeDecodeError):
+        return None
+    total, available = found.get("MemTotal"), found.get("MemAvailable")
+    if not total or available is None or available > total:
+        return None
+    return {"totalBytes": total, "availableBytes": available}
 
 
 def link_secret(cfg):
@@ -1050,10 +1071,12 @@ def make_handler(cfg, navigate_fn=None, docker_runner=None):
         return found, hints
 
     class Handler(BaseHTTPRequestHandler):
-        def _send(self, code, obj):
+        def _send(self, code, obj, no_store=False):
             body = json.dumps(obj).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            if no_store:
+                self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -1093,6 +1116,17 @@ def make_handler(cfg, navigate_fn=None, docker_runner=None):
 
             if u.path == "/health":
                 return self._send(200, {"ok": True, "vaults": sorted(cfg["vaults"].keys())})
+
+            if u.path == "/memory" and cfg.get("report_host_memory") is True:
+                # Never without a token, even where /view is left open to a private network.
+                mode, tok = read_secret_file(cfg, "token_file")
+                if mode != "on":
+                    return self._send(503, {"error": "/memory needs a token file on the agent"})
+                if not hmac.compare_digest((self.headers.get("X-View-Token") or "").encode("utf-8", "replace"),
+                                           tok.encode("utf-8", "replace")):
+                    return self._send(401, {"error": "bad token"})
+                memory = host_memory()
+                return self._send(200, memory, no_store=True) if memory else self._send(503, {"error": "memory not measured"})
 
             if u.path == "/view":
                 mode, tok = read_secret_file(cfg, "token_file")

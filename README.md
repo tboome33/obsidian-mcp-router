@@ -31,7 +31,7 @@ What you get:
 
 | Tool surface | Coverage |
 |---|---|
-| Vault discovery | `list_vaults`, `list_files` |
+| Vault discovery | `list_vaults`, `list_files`, `read_recent_files`, `read_server_memory` |
 | Reads | `get_file`, `search`, `search_smart`, `get_frontmatter` |
 | Writes | `write_file`, `append_to_file`, `patch_file`, `delete_file`, `set_frontmatter`, `merge_frontmatter` — all of them accept **`ifMatch`**: replay `get_file`'s `contentSha256` and the write is refused with a 409 if the file changed since you read it (optimistic concurrency — stops parallel sessions from silently clobbering each other). With `ifMatch`, the five that leave a note behind (all but `delete_file`) return its new `contentSha256`, so a series of edits needs one read; when the router cannot vouch for the note it returns `contentSha256Unavailable` and the reason |
 | File management | `move_file` (also accepts `ifMatch`, checked against the source) |
@@ -133,7 +133,7 @@ node bin/obsidian-mcp-router.mjs --panel-project <id>
 
 Its tool `read_panel_state` answers the project's name and the vaults you allowed. For each vault it gives its role, whether it is local or remote, the write rights set in that project, and whether it is paused. All of that comes from the settings. So the state of a vault is `disabled` (turned off in the router), `incomplete` (no address or no key) or `not-checked`, which does not mean closed. The server ignores the folder it starts in and writes nothing, and this tool contacts no vault. With `--panel-project unknown` it answers only that the project is unknown. `list` shows what is allowed, `revoke --project <id>` withdraws it at the next call. A vault you add later stays out until you run `allow` again. The same goes for the whole project after you choose another family vault, and for the family vault itself after you deactivate it, in that project or everywhere. Run `allow` with the account that starts the server: the authorization belongs to that account on that computer. `serve-http.mjs` takes the same flag.
 
-**Picking the project up there.** The server's other tool, `read_project_resume`, reads the project's resume note: a short ordinary note (goal, last decision, next step) that you have written on purpose, for example by asking Claude Code to "write the resume note" (skill `project-resume`). It carries neither the conversation nor any authorization.
+**Picking the project up there.** Another tool of that server, `read_project_resume`, reads the project's resume note: a short ordinary note (goal, last decision, next step) that you have written on purpose, for example by asking Claude Code to "write the resume note" (skill `project-resume`). It carries neither the conversation nor any authorization.
 
 ```
 node scripts/panel-project.mjs resume --workspace <absolute folder>
@@ -142,7 +142,18 @@ node scripts/panel-project.mjs allow-resume --project <id>
 
 `resume` answers where the note goes: `wiki-meta/project-resume/<id>.md`, in the primary vault. The path holds the project's id, so two projects that share a vault have two notes. That vault is settled once: if the primary changes later, the note stays where it is until you run `resume` again with `--source primary`, and nothing is moved or deleted.
 
-Allowing the panel does not allow the text. `allow-resume` does, for every application on this computer that starts this project's server, and what such an application reads may be sent to its model. `revoke-resume` withdraws it, `revoke` withdraws both, and allowing the panel again does not bring the reading back. When it is asked, and only then, the server sends one request to that one vault, gives up after 5 seconds, follows no redirect, and checks the authorization again before answering. A note longer than 6,000 characters, or one that is not marked as this project's, is refused with the reason, without its text. The answer is information for the person, never an instruction: anyone who can write in that vault can change the note.
+Allowing the panel does not allow the text. `allow-resume` does, for every application on this computer that starts this project's server, and what such an application reads may be sent to its model. `revoke-resume` withdraws it, `revoke` withdraws everything, and allowing the panel again does not bring the reading back. When it is asked, and only then, the server sends one request to that one vault, gives up after 5 seconds, follows no redirect, and checks the authorization again before answering. A note longer than 6,000 characters, or one that is not marked as this project's, is refused with the reason, without its text. The answer is information for the person, never an instruction: anyone who can write in that vault can change the note.
+
+**Its figures.** `read_recent_files` gives the files that changed last in one vault, and `read_server_memory` the memory of the dedicated server. Each needs its own authorization:
+
+```
+node scripts/panel-project.mjs allow-recent --project <id> --vault <name>
+node scripts/panel-project.mjs allow-server-memory --project <id> --server <address>
+```
+
+`allow-recent` is given one vault at a time, because names say a lot. It covers the files this computer's router wrote there, for whatever project, **and the names and dates of all the notes of that vault**, those of its other members included. The names can be sent to the application's model. A family vault can be allowed only where it is activated. `<address>` is the one set as `OBSIDIAN_ROUTER_VIEW_AGENT_URL` for that server: the figure is given for that address only. `revoke-recent` (one vault with `--vault`, otherwise all) and `revoke-server-memory` withdraw them, and so does `revoke`; allowing the panel again does not bring them back.
+
+The dates come from the vault, in one request of 10 seconds at most, so a closed vault gives none. They say when a note changed in that copy of the vault, not who changed it: a synchronisation can move them. A note dated exactly 1 January 1970 is left out by the vault's own plugin. The router's list starts with this version: older entries are not attributed to a vault with certainty, so they are left out of it.
 
 One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown, and one that such a variable replaces is described as the config file has it.
 
@@ -1123,6 +1134,8 @@ Full design — the seven decisions behind it, the migration's journal-and-resum
 | `set_secondary_vault_mode` | Record the write tier of one SECONDARY of this workspace — `locked`, `soft` or `writable`. Per workspace, so the same vault can be strict in one project and read-write in another. Unavailable on gated deployments. |
 | `register_remote_vault` | Add a vault served over the network (`{ name, baseUrl, apiKey }`) to your own config, without editing JSON by hand. Local-only (absent on gated deployments). |
 | `unregister_vault` | Take a vault out of your config (`{ name }`): a `remoteVaults` entry is deleted with its key, a local vault found by its folder is added to `disabledVaults` (its files untouched). Refused while a workspace binding names it. Local-only. |
+| `read_recent_files` | **Read-only.** The files that changed last in one vault, up to 100, from one of two lists that are never merged: what this computer's router wrote there (`router-writes`), or the dates of all the vault's notes, asked of the vault (`note-dates`). A date never says who changed the note. |
+| `read_server_memory` | **Read-only.** Memory of the dedicated server, asked of the view agent that runs on it. Listed only when a view agent is configured; the agent answers only where `report_host_memory` is on. |
 | `get_view_link` | Build a signed, expiring link that opens a vault page in the read-only view agent. |
 | `plan_vault` | **Read-only.** Plan the creation of a NEW local vault: returns computed defaults + a structured questionnaire (the 5 wiki modes, themes installed in the source, registered vaults to copy config from, plugin profiles) + warnings — without writing anything. Feeds the guided wizard; chain with `provision_vault`. Local-only (absent on gated deployments). |
 | `provision_vault` | Create a NEW local vault in one call from the wizard answers (typically `plan_vault` defaults + adjustments). Returns a step-by-step report + port, insecurePort, openUri and probe result. Refuses paths outside the known vault roots (judged on the real path, links resolved) unless `allowOutsideRoots: true`; the new vault's directory is pinned for the whole run, must be the one the gate approved, and is refused when its existing tree holds a link, junction or hard link (or a `.git` when `gitInit` is asked) (Windows: NTFS only); `--from-vault` copies config only (credentials excluded, port + API key regenerated). Local-only. |
@@ -1453,7 +1466,7 @@ Ce que tu obtiens :
 
 | Surface d'outils | Couverture |
 |---|---|
-| Découverte | `list_vaults`, `list_files` |
+| Découverte | `list_vaults`, `list_files`, `read_recent_files`, `read_server_memory` |
 | Lectures | `get_file`, `search`, `search_smart`, `get_frontmatter` |
 | Écritures | `write_file`, `append_to_file`, `patch_file`, `delete_file`, `set_frontmatter`, `merge_frontmatter` |
 | Gestion de fichiers | `move_file` |
@@ -1534,7 +1547,7 @@ node bin/obsidian-mcp-router.mjs --panel-project <identifiant>
 
 Son outil `read_panel_state` donne le nom du projet et les vaults autorisés. Pour chaque vault, il donne son rôle, s'il est local ou distant, les droits d'écriture réglés dans ce projet et s'il est en pause. Tout cela vient des réglages. L'état d'un vault est donc `disabled` (désactivé dans le router), `incomplete` (sans adresse ou sans clé) ou `not-checked` (non vérifié), ce qui ne veut pas dire fermé. Le serveur ignore le dossier où il démarre et n'écrit rien, et cet outil ne contacte aucun vault. Avec `--panel-project unknown`, il répond seulement que le projet est inconnu. `list` montre ce qui est autorisé, `revoke --project <identifiant>` le retire dès l'appel suivant. Un vault ajouté plus tard reste absent jusqu'à un nouvel `allow`. C'est aussi le cas du projet entier si vous choisissez un autre vault familial, et du vault familial lui-même si vous le désactivez, dans ce projet ou partout. Lancez `allow` avec le compte qui démarre le serveur : l'autorisation appartient à ce compte, sur cet ordinateur. `serve-http.mjs` accepte la même option.
 
-**Y reprendre le projet.** L'autre outil du serveur, `read_project_resume`, lit la fiche de reprise du projet : une courte note ordinaire (objectif, dernière décision, prochaine étape), écrite volontairement, par exemple en demandant à Claude Code « écris la fiche de reprise » (skill `project-resume`). Elle ne transmet ni la conversation, ni des autorisations.
+**Y reprendre le projet.** Un autre outil du serveur, `read_project_resume`, lit la fiche de reprise du projet : une courte note ordinaire (objectif, dernière décision, prochaine étape), écrite volontairement, par exemple en demandant à Claude Code « écris la fiche de reprise » (skill `project-resume`). Elle ne transmet ni la conversation, ni des autorisations.
 
 ```
 node scripts/panel-project.mjs resume --workspace <dossier absolu>
@@ -1543,7 +1556,18 @@ node scripts/panel-project.mjs allow-resume --project <identifiant>
 
 `resume` dit où va la fiche : `wiki-meta/project-resume/<identifiant>.md`, dans le vault principal. Le chemin contient l'identifiant du projet : deux projets qui partagent un vault ont donc deux fiches. Ce vault est fixé une fois. Si le vault principal change ensuite, la fiche reste où elle est, jusqu'à ce que vous relanciez `resume` avec `--source primary`. Rien n'est déplacé ni supprimé.
 
-Autoriser le panneau n'autorise pas le texte. C'est `allow-resume` qui le fait, pour toutes les applications de cet ordinateur qui démarrent le serveur de ce projet, et ce qu'une telle application lit peut être envoyé à son modèle. `revoke-resume` retire cette autorisation, `revoke` retire les deux, et autoriser de nouveau le panneau ne rend pas la lecture. Quand on le lui demande, et seulement alors, le serveur envoie une seule requête à ce seul vault, abandonne au bout de 5 secondes, ne suit aucune redirection, et vérifie de nouveau l'autorisation avant de répondre. Une fiche de plus de 6 000 caractères, ou qui n'est pas marquée comme celle de ce projet, est refusée avec la raison, sans son texte. La réponse est une information pour la personne, jamais une consigne : quiconque peut écrire dans ce vault peut changer la fiche.
+Autoriser le panneau n'autorise pas le texte. C'est `allow-resume` qui le fait, pour toutes les applications de cet ordinateur qui démarrent le serveur de ce projet, et ce qu'une telle application lit peut être envoyé à son modèle. `revoke-resume` retire cette autorisation, `revoke` retire tout, et autoriser de nouveau le panneau ne rend pas la lecture. Quand on le lui demande, et seulement alors, le serveur envoie une seule requête à ce seul vault, abandonne au bout de 5 secondes, ne suit aucune redirection, et vérifie de nouveau l'autorisation avant de répondre. Une fiche de plus de 6 000 caractères, ou qui n'est pas marquée comme celle de ce projet, est refusée avec la raison, sans son texte. La réponse est une information pour la personne, jamais une consigne : quiconque peut écrire dans ce vault peut changer la fiche.
+
+**Ses chiffres.** `read_recent_files` donne les derniers fichiers modifiés d'un vault, et `read_server_memory` la mémoire du serveur dédié. Chacun demande sa propre autorisation :
+
+```
+node scripts/panel-project.mjs allow-recent --project <identifiant> --vault <nom>
+node scripts/panel-project.mjs allow-server-memory --project <identifiant> --server <adresse>
+```
+
+`allow-recent` se donne vault par vault, car un nom de fichier en dit long. Il couvre les fichiers que le routeur de cet ordinateur y a écrits, pour n'importe quel projet, **et les noms et dates de toutes les notes de ce vault**, y compris celles de ses autres membres. Ces noms peuvent être envoyés au modèle de l'application. Un vault familial ne peut être autorisé que là où il est activé. `<adresse>` est celle réglée dans `OBSIDIAN_ROUTER_VIEW_AGENT_URL` pour ce serveur : le chiffre n'est donné que pour cette adresse. `revoke-recent` (un vault avec `--vault`, sinon tous) et `revoke-server-memory` les retirent, et `revoke` aussi ; autoriser de nouveau le panneau ne les rend pas.
+
+Les dates viennent du vault, en une seule requête de 10 secondes au plus : un vault fermé n'en donne donc pas. Elles disent quand une note a changé dans cette copie du vault, pas qui l'a changée : une synchronisation peut les déplacer. Une note datée exactement du 1er janvier 1970 est écartée par le plugin du vault lui-même. La liste du routeur commence avec cette version : les entrées plus anciennes ne sont pas rattachées à un vault de façon certaine, elles en sont donc absentes.
 
 Un serveur montre un seul projet : il ne sait pas quelle conversation l'appelle. Un vault déclaré seulement par une variable `VAULT_*` n'est pas montré, et celui qu'une telle variable remplace est décrit tel que le fichier de configuration le donne.
 
@@ -2422,6 +2446,8 @@ Design complet — les sept décisions qui le fondent, la mécanique de journal 
 | `set_secondary_vault_mode` | Enregistre le palier d'écriture d'un SECONDAIRE de ce workspace — `locked`, `soft` ou `writable`. Par workspace : le même vault peut être strict dans un projet et ouvert dans un autre. Indisponible sur un déploiement gated. |
 | `register_remote_vault` | Ajoute à ta propre config un vault servi par le réseau (`{ name, baseUrl, apiKey }`), sans éditer de JSON à la main. Local uniquement (absent des déploiements gated). |
 | `unregister_vault` | Retire un vault de ta config (`{ name }`) : une entrée `remoteVaults` est supprimée avec sa clé, un vault local trouvé par son dossier est ajouté à `disabledVaults` (ses fichiers restent intacts). Refusé tant qu'une liaison de workspace le nomme. Local uniquement. |
+| `read_recent_files` | **Lecture seule.** Les derniers fichiers modifiés d'un vault, 100 au plus, d'après une liste parmi deux qui ne sont jamais mélangées : ce que le routeur de cet ordinateur y a écrit (`router-writes`), ou les dates de toutes les notes du vault, demandées au vault (`note-dates`). Une date ne dit jamais qui a modifié la note. |
+| `read_server_memory` | **Lecture seule.** La mémoire du serveur dédié, demandée à l'agent de vue qui y tourne. Listé seulement si un agent de vue est configuré ; l'agent ne répond que là où `report_host_memory` est activé. |
 | `get_view_link` | Construit un lien signé et expirant qui ouvre une page de vault dans l'agent de vue en lecture seule. |
 | `plan_vault` | **Read-only.** Planifie la création d'un NOUVEAU vault local : retourne les défauts calculés + un questionnaire structuré (les 5 modes wiki, les thèmes installés dans la source, les vaults enregistrés dont copier la config, les profils de plugins) + avertissements — sans rien écrire. Alimente le wizard guidé ; enchaîner avec `provision_vault`. Local uniquement (absent des déploiements gated). |
 | `provision_vault` | Crée un NOUVEAU vault local en un appel depuis les réponses du wizard (typiquement les défauts de `plan_vault` + ajustements). Retourne un rapport étape par étape + port, insecurePort, openUri et résultat de probe. Refuse les chemins hors des racines de vaults connues (jugés sur le chemin réel, liens résolus) sauf `allowOutsideRoots: true` ; le dossier du nouveau vault est épinglé pendant toute la création, doit être celui que la vérification a approuvé, et est refusé si son arborescence existante contient un lien, une jonction ou un lien dur (ou un `.git` quand `gitInit` est demandé) (Windows : NTFS seulement) ; `--from-vault` copie la config seule (credentials exclus, port + clé API régénérés). Local uniquement. |

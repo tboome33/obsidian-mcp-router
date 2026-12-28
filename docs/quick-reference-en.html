@@ -165,7 +165,7 @@
 
 <div class="header">
   <h1>obsidian-mcp-router <span class="subtitle">— quick reference</span></h1>
-  <div class="meta">v0.141.1 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 60 MCP tools · 50 skills)<br>
+  <div class="meta">v0.141.1 · multi-vault Obsidian MCP server, shipped by its Claude Code plugin — one install = everything (54 slash commands · 62 MCP tools · 50 skills)<br>
   <a href="https://github.com/tboome33/obsidian-mcp-router">github.com/tboome33/obsidian-mcp-router</a></div>
 </div>
 
@@ -440,14 +440,14 @@ CLAUDE CODE PLUGIN (obsidian-router) — commands + skills + agents + hooks</pre
 
 <div class="page-break"></div>
 
-<h2>The 60 MCP tools <span class="count">— what Claude actually calls, and what each is for</span></h2>
+<h2>The 62 MCP tools <span class="count">— what Claude actually calls, and what each is for</span></h2>
 
 <p>You do not call these tools yourself: the commands and skills do. This table is for understanding what happens, and for reading the responses. Every tool accepts <code>vault</code>; the writes accept <code>ifMatch</code> (see "Writes").</p>
 
 <table class="config">
   <tr>
-    <td>list_vaults · list_files</td>
-    <td><strong>Discovery — knowing what exists.</strong> <code>list_vaults</code> is the call to make first: the catalogue of vaults, online or not, with latency, and the workspace binding. With <code>detail: "full"</code> it also gives the router build that answers (<code>routerBuild</code>), whether the session's hooks ran (<code>sessionHooks</code>) and the state of the conversion extras (<code>conversionToolbox</code>). <code>list_files</code> lists a folder.</td>
+    <td>list_vaults · list_files · read_recent_files · read_server_memory</td>
+    <td><strong>Discovery — knowing what exists.</strong> <code>list_vaults</code> is the call to make first: the catalogue of vaults, online or not, with latency, and the workspace binding. With <code>detail: "full"</code> it also gives the router build that answers (<code>routerBuild</code>), whether the session's hooks ran (<code>sessionHooks</code>) and the state of the conversion extras (<code>conversionToolbox</code>). <code>list_files</code> lists a folder. <code>read_recent_files</code> gives the files that changed last in one vault, and <code>read_server_memory</code> the memory of the dedicated server.</td>
   </tr>
   <tr>
     <td>get_file · search · search_smart · get_frontmatter</td>

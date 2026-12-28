@@ -163,13 +163,13 @@ test('unknown or badly formed project: one neutral answer, and the config is not
   }
 });
 
-test('only the two readings exist: no other tool, no resource, no argument', async () => {
+test('only the four readings exist: no other tool, no resource, no argument', async () => {
   const p = await place();
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
   const s = await launch(p, ['--panel-project', id]);
   assert.deepEqual(Object.keys(s.capabilities), ['tools']);
   const { tools } = (await s.rpc('tools/list')).result;
-  assert.deepEqual(tools.map((t) => t.name), ['read_panel_state', 'read_project_resume']);
+  assert.deepEqual(tools.map((t) => t.name), ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory']);
   // Every word an answer can hold is explained to the model that reads it.
   for (const word of ['role', 'family', 'kind', 'writeTier', 'paused', 'exclusive', 'state', '"writable"', '"soft"', '"locked"',
     '"not-checked"', '"disabled"', '"incomplete"', '"unknown"', '"refused"', '"not-authorized"', '"config-unreadable"']) {
@@ -597,7 +597,7 @@ test('over HTTP: the same answer, for that project only, without the environment
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },
     }));
-    assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ['read_panel_state', 'read_project_resume']);
+    assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory']);
     const { structuredContent } = await client.callTool({ name: 'read_panel_state', arguments: {} });
     assert.deepEqual(structuredContent, known('Garden project', 'work', ['garden']));
     const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
