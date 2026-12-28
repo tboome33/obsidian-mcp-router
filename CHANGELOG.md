@@ -13,6 +13,9 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
+  removes, what it never touches, how to get the full answer, and what was measured. New sheet
+  `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.
 - **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,
   Codex and Hermes Desktop. `contracts/host-capabilities.json` states, for each tool and each
   panel result, what is proven on each host; what has no proof is written `unverified`.

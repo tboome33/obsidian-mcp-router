@@ -163,7 +163,7 @@ The repo doubles as a **Claude Code plugin marketplace** that exposes **54 slash
 
 > 📄 **Quick reference PDF** (router overview + setup + config + every slash command with NL trigger phrases) — [English](./docs/quick-reference-en.pdf) · [Français](./docs/quick-reference-fr.pdf). Printable, accessible font sizes — for paper or screen reference.
 
-> 📖 **Feature guide (prose, by category)** — the tables in this README are a reference card; for a readable walkthrough of every feature (the need it answers, what it does, how to use it), see [`docs/features/`](./docs/features/README.md) (13 categorized pages, French).
+> 📖 **Feature guide (prose, by category)** — the tables in this README are a reference card; for a readable walkthrough of every feature (the need it answers, what it does, how to use it), see [`docs/features/`](./docs/features/README.md) (15 categorized pages, French).
 
 ### 🔧 17 MCP wrappers — one per core vault tool
 
@@ -1161,6 +1161,20 @@ Full design — the seven decisions behind it, the migration's journal-and-resum
 
 See [CHANGELOG.md](./CHANGELOG.md) for what each version changes.
 
+### Lighter answers ("compression")
+
+Everything an agent reads takes room in its context, its limited working memory. So the router removes useless spacing, and sends the longest `list_vaults` and `search` answers in part, saying what it left out. It is not a zip file, and no AI rewords your notes: the files in the vault do not change, and a note asked for in full arrives in full.
+
+**Automatic:**
+
+- The JSON is sent without the spaces and line breaks that only help a human reader. Those inside your notes are kept.
+- `list_vaults` answers with a summary and lists what it left out in `omitted`. `detail: "full"` returns everything.
+- A `search` answer over 40,000 characters is cut. Each note first keeps its 5 first matches; if that is not enough, the best-ranked notes are shown first. The answer says what is missing (`budget`, `matchesOmitted`). `truncated.continueWith` leads to the notes not shown; for the missing matches of a note, read the note. The cut never shortens an excerpt. `maxResponseChars: 0` removes the limit.
+
+**On request:** `get_file` can return a note's headings (`outline: true`) or one section (`section: "<heading>"`), and `search` can leave out the position of each excerpt (`excerptsOnly: true`), except for a match on the file name.
+
+There is no global switch: the fuller answer is asked for call by call. Examples, measured gains and limits: [feature sheet 15](./docs/features/15-reponses-allegees.md) (French).
+
 ### Conversion tools — runtime dependencies
 
 The `*_to_markdown` family is a JS/ESM port of [zcaceres/markdownify-mcp](https://github.com/zcaceres/markdownify-mcp) (MIT) — see `NOTICE` for the full credit. The actual file → markdown conversion is performed by Microsoft's `markitdown` Python CLI:
@@ -1577,7 +1591,7 @@ Le repo est aussi un **marketplace de plugin Claude Code** qui expose **54 slash
 
 > 📄 **PDF de référence rapide** (vue d'ensemble du router + setup + config + chaque slash command avec phrases déclencheuses en langage naturel) — [Français](./docs/quick-reference-fr.pdf) · [English](./docs/quick-reference-en.pdf). Imprimable, fontes lisibles — pour papier ou consultation écran.
 
-> 📖 **Guide des features (en prose, par catégorie)** — les tables de ce README sont un aide-mémoire ; pour une explication lisible de chaque feature (le besoin auquel elle répond, ce qu'elle fait, comment l'utiliser), voir [`docs/features/`](./docs/features/README.md) (13 fiches classées par catégorie, en français).
+> 📖 **Guide des features (en prose, par catégorie)** — les tables de ce README sont un aide-mémoire ; pour une explication lisible de chaque feature (le besoin auquel elle répond, ce qu'elle fait, comment l'utiliser), voir [`docs/features/`](./docs/features/README.md) (15 fiches classées par catégorie, en français).
 
 #### 🔧 17 wrappers MCP — un par outil de base du vault
 
@@ -2472,6 +2486,20 @@ Design complet — les sept décisions qui le fondent, la mécanique de journal 
 | `filter_relevant_blocks` | 2ᵉ passe de pertinence BM25 sur du markdown que tu as DÉJÀ (aucun fetch, aucun LLM, déterministe). Écarte les blocs hors-sujet vis-à-vis d'une `query` — une ingestion sait *pourquoi* elle a récupéré une page, donc elle peut retirer intros/bios/digressions avant la synthèse. Frontmatter et titres toujours conservés ; un bloc de code suit la pertinence de la prose qui l'introduit. Garde-fous : requête vide → no-op strict ; < 4 blocs scorables → intact ; filtrerait > 70 % → renvoie l'original intact. Réutilise le tokeniseur + l'IDF du router. Read-only. Emprunté à [Crawl4AI](https://github.com/unclecode/crawl4ai) (W-A). |
 
 Voir [CHANGELOG.md](./CHANGELOG.md) pour ce que change chaque version.
+
+### Des réponses plus légères (la « compression »)
+
+Tout ce qu'un agent lit prend de la place dans son contexte, sa mémoire de travail limitée. Le router retire donc les espaces inutiles, et envoie les plus longues réponses de `list_vaults` et de `search` en partie, en disant ce qu'il a laissé de côté. Ce n'est pas un fichier zip, et aucune IA ne reformule vos notes : les fichiers du vault ne changent pas, et une note demandée en entier arrive en entier.
+
+**Automatique :**
+
+- Le JSON est envoyé sans les espaces et les retours à la ligne qui n'aident qu'un lecteur humain. Ceux de vos notes sont conservés.
+- `list_vaults` répond par un résumé et liste ce qu'il a laissé de côté dans `omitted`. `detail: "full"` renvoie tout.
+- Une réponse de `search` de plus de 40 000 caractères est découpée. Chaque note garde d'abord ses 5 premiers passages ; si cela ne suffit pas, les notes les mieux classées sont montrées d'abord. La réponse dit ce qui manque (`budget`, `matchesOmitted`). `truncated.continueWith` mène aux notes non montrées ; pour les passages manquants d'une note, il faut lire la note. Le découpage ne raccourcit jamais un extrait. `maxResponseChars: 0` retire la limite.
+
+**Sur demande :** `get_file` peut renvoyer les titres d'une note (`outline: true`) ou une seule section (`section: "<titre>"`), et `search` peut omettre la position de chaque extrait (`excerptsOnly: true`), sauf quand c'est le nom du fichier qui correspond.
+
+Il n'y a pas d'interrupteur général : la réponse plus complète se demande appel par appel. Exemples, gains mesurés et limites : [fiche 15](./docs/features/15-reponses-allegees.md).
 
 ### Exemples d'usage
 

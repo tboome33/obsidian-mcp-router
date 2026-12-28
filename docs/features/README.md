@@ -37,6 +37,7 @@ Presque tout ce que fait le router est accessible par trois chemins équivalents
 | 12 | [Hooks et automatisations](12-hooks-et-automatisations.md) | Les 11 hooks Claude Code qui journalisent, rechargent le contexte, vérifient les liens et gardent la doc synchrone — automatiquement. |
 | 13 | [Installation et administration](13-installation-et-administration.md) | Installer le router, créer et attacher des vaults (wizard), diagnostiquer, synchroniser le vault de référence, conventions, mises à jour, déploiement serveur. |
 | 14 | [Guide des hooks](14-guide-des-hooks.md) | L'aide des hooks : les trois toujours actifs, les huit à activer projet par projet depuis le panneau, et pour chacun à quoi il sert, quand l'activer et ce qu'il fait (lit, écrit, bloque, réseau). |
+| 15 | [Des réponses plus légères](15-reponses-allegees.md) | La « compression » expliquée simplement : ce que le router retire de ses réponses, ce qu'il ne touche jamais, comment obtenir la version complète, et le gain mesuré. |
 
 ## D'où vient l'information
 
