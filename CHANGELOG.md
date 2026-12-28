@@ -21,8 +21,8 @@ public; their entries are not reproduced here.
   ChatGPT and Hermes to show the same.
 - **The same first tab as a page, for an application that shows MCP panels** (ChatGPT): the panel server
   (`--panel-project`) hands it over, with `open_memory_panel`, to an application that announces panels when it
-  connects, and to no other. Read-only; the page loads nothing from elsewhere. Tested with a stand-in application, not
-  yet in ChatGPT itself.
+  connects, or that is ChatGPT or Codex (the connection that fills ChatGPT's "Open" list announces nothing), and to no
+  other. Read-only; the page loads nothing from elsewhere. Seen in the ChatGPT desktop application on an invented project.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.

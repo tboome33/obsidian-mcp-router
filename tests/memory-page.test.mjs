@@ -437,9 +437,9 @@ describe('the panel server', () => {
   const UI = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [PAGE_TYPE] } } };
   const READINGS = ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory'];
 
-  async function connect(t, capabilities) {
+  async function connect(t, capabilities, name = 'test') {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-page-'));
-    const client = new Client({ name: 'test', version: '1' }, { capabilities });
+    const client = new Client({ name, version: '1' }, { capabilities });
     t.after(async () => { await client.close(); fs.rmSync(home, { recursive: true, force: true }); });
     await client.connect(new StdioClientTransport({
       command: process.execPath,
@@ -466,6 +466,13 @@ describe('the panel server', () => {
     const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
     assert.deepEqual(answer, { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] });
     assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);
+  });
+
+  test('hands it too to the connection of ChatGPT that lists what can be opened, and announces nothing', async (t) => {
+    const client = await connect(t, {}, 'codex-mcp-client');
+    assert.ok((await client.listTools()).tools.some((tool) => tool.name === 'open_memory_panel'));
+    const { resources } = await client.listResources();
+    assert.match((await client.readResource({ uri: resources[0].uri })).contents[0].text, /^<!doctype html>/i);
   });
 
   test('answers a method it has not as any server without resources, to one that does not', async (t) => {

@@ -109,8 +109,16 @@ export const openTool = () => ({
   _meta: { ui: { visibility: ['app'], resourceUri: memoryPage().uri }, 'openai/ui': { entrypoints: [{ type: 'thread' }] } },
 });
 
-/** Did the application say, when it connected, that it shows MCP panels? */
-export function showsPanels(capabilities) {
+/**
+ * Did the application say, when it connected, that it shows MCP panels?
+ *
+ * ChatGPT connects twice: for a conversation, which says so, and to list what
+ * can be opened, which does not (seen on 28 December 2026, version
+ * 0.180.0-alpha.5.1). Without its name here, the panel is never offered there.
+ * The Codex command line carries the same name; the panel reads only.
+ */
+export function showsPanels(capabilities, client) {
+  if (client?.name === 'codex-mcp-client') return true;
   const types = capabilities?.extensions?.['io.modelcontextprotocol/ui']?.mimeTypes;
   return Array.isArray(types) && types.includes(PAGE_TYPE);
 }
@@ -194,7 +202,7 @@ const refusal = (text) => ({ content: [{ type: 'text', text }], isError: true })
 class PanelServer extends Server {
   async _oninitialize(request) {
     const said = await super._oninitialize(request);
-    if (showsPanels(request.params.capabilities)) {
+    if (showsPanels(request.params.capabilities, request.params.clientInfo)) {
       offerPage(this);
       return said;
     }
@@ -217,7 +225,7 @@ function offerPage(server) {
 
 export async function startPanelServer({ project, configPath, version }) {
   const server = new PanelServer({ name: 'obsidian-mcp-router', version }, { capabilities: { tools: {}, resources: {} } });
-  const hasPanel = () => showsPanels(server.getClientCapabilities());
+  const hasPanel = () => showsPanels(server.getClientCapabilities(), server.getClientVersion());
   const readers = new Map([[PANEL_TOOL, readPanelState], [RESUME_TOOL, readProjectResume], [RECENT_TOOL, readPanelRecent], [MEMORY_TOOL, readPanelMemory]]);
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...readers.keys(), ...(hasPanel() ? [openTool()] : [])] }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
