@@ -154,7 +154,7 @@ export function readActivity(configPath, { readFile = (p) => fs.readFileSync(p, 
 }
 
 /** A date exactly as this router writes it: 30 February parses, and comes back as another day. */
-const isoDate = (at) => typeof at === 'string' && !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
+const isoDate = (at) => !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
 const validEntry = (e) => typeof e?.path === 'string' && isoDate(e.at)
   && (e.source === undefined || (typeof e.source === 'string' && /^[0-9a-f]{32}$/.test(e.source)));
 
