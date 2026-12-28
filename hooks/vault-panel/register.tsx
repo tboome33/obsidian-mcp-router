@@ -4380,9 +4380,13 @@ export const register: Register = on => {
   })
 
   on('ui.close', { id: MEMORY_PANE }, async ($, e, next) => {
+    const start = generation
     // Once closed, not before: a drawing on the way would open it again (below).
     const closed = await next(e)
-    await stopMemory($)
+    // A session begun meanwhile keeps its own.
+    if (start === generation) {
+      await stopMemory($)
+    }
 
     return closed
   })
