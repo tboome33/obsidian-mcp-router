@@ -609,5 +609,10 @@
   "memory.blockedRule": "To allow it, add this rule to the application’s permissions: {rule}",
   "memory.recent.shortRefused": "Short list: the application refused the whole one. To allow it, add this rule to its permissions: {rule}",
   "memory.action.open": "opening the vault",
-  "command.memoryTerminal": "This pane does not show in the terminal: open this project in Claude Desktop."
+  "command.memoryTerminal": "This pane does not show in the terminal: open this project in Claude Desktop.",
+  "memory.unreadable": "The router’s answer has a form this panel does not know. Close it, then open it again.",
+  "memory.page.elsewhere": "Meanwhile, the vault panel in Claude allows it.",
+  "memory.page.late": "no answer within the time allowed",
+  "memory.noAccess": "This view of the application does not let the panel read the project.",
+  "memory.noAccessWhat": "In ChatGPT, open it from the Codex view."
 }

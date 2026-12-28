@@ -19,6 +19,10 @@ public; their entries are not reproduced here.
   files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
+- **The same first tab as a page, for an application that shows MCP panels** (ChatGPT): the panel server
+  (`--panel-project`) hands it over, with `open_memory_panel`, to an application that announces panels when it
+  connects, and to no other. Read-only; the page loads nothing from elsewhere. Tested with a stand-in application, not
+  yet in ChatGPT itself.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.

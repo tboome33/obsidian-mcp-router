@@ -1,0 +1,268 @@
+/**
+ * The memory panel as a page draws it, inside an application that shows MCP
+ * panels (ChatGPT). `page.mjs` writes this file and memory-view.mjs into ONE
+ * page, so it imports nothing and `memoryView` is handed to it.
+ *
+ * What is shown is decided in memory-view.mjs. This file asks the panel server
+ * its two readings through the application, and draws the answer. It writes
+ * nothing, sends nothing to the assistant and keeps nothing.
+ *
+ * Every text goes in as text, never as markup: names come from the vaults.
+ */
+
+/** The panel protocol's version this page speaks. */
+export const PROTOCOL = '2026-01-26';
+
+/** An application that does not answer within this delay is said to be silent. */
+export const ANSWER_MS = 15000;
+
+/** While the panel is in view, the settings and the files are read again after this delay. */
+export const AGAIN_MS = 60000;
+
+/** Asked for more than is shown: copies left beside a note are not. */
+export const RECENT_ASKED = 100;
+
+/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`). */
+export const STATE_FORMAT = 2;
+export const FILES_FORMAT = 1;
+
+/** Only the names of the standard's look, and never a rule that could load something. */
+const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
+
+/**
+ * @param {Window} win the page's window; its parent is the application
+ * @param {{ memoryView: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ */
+export function start(win, { memoryView, texts, now = Date.now }) {
+  const doc = win.document;
+  const root = doc.documentElement;
+  const at = (id) => doc.getElementById(id);
+  const pending = new Map();
+  let serial = 0;
+  let connected = false;
+  let canRead = false;
+  let stopped = false;
+  let isReading = false;
+  let timer = null;
+  let tab = 'main';
+  let language = 'en';
+  let drawn = null;
+  let facts = { project: { status: 'reading' }, recent: null };
+
+  const t = (key, vars = {}) => String(texts[language][key] ?? key)
+    .replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
+
+  // --- the application ---------------------------------------------------------
+
+  const post = (message) => win.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+
+  function ask(method, params) {
+    serial += 1;
+    const id = serial;
+    return new Promise((resolve, reject) => {
+      const late = win.setTimeout(() => { pending.delete(id); reject(new Error(t('memory.page.late'))); }, ANSWER_MS);
+      pending.set(id, (answer) => {
+        win.clearTimeout(late);
+        if (answer.error || !answer.result || typeof answer.result !== 'object') {
+          reject(new Error(typeof answer.error?.message === 'string' ? answer.error.message.slice(0, 300) : ''));
+        } else resolve(answer.result);
+      });
+      post({ id, method, params });
+    });
+  }
+
+  function dress(context) {
+    if (!context || typeof context !== 'object') return;
+    if (typeof context.locale === 'string') language = /^fr\b/i.test(context.locale) ? 'fr' : 'en';
+    if (context.theme === 'light' || context.theme === 'dark') root.style.setProperty('color-scheme', context.theme);
+    for (const [name, value] of Object.entries(context.styles?.variables ?? {})) {
+      if (LOOK.test(name) && typeof value === 'string') root.style.setProperty(name, value);
+    }
+  }
+
+  win.addEventListener('message', ({ source, data }) => {
+    if (source !== win.parent || data?.jsonrpc !== '2.0' || stopped) return;
+    if (data.method === 'ui/resource-teardown') {
+      stopped = true;
+      win.clearTimeout(timer);
+      pending.clear();
+      post({ id: data.id, result: {} });
+    } else if (data.method === 'ui/notifications/host-context-changed') {
+      dress(data.params);
+      draw();
+    } else if (!data.method && pending.has(data.id)) {
+      const finish = pending.get(data.id);
+      pending.delete(data.id);
+      finish(data);
+    }
+  });
+
+  // --- the two readings ----------------------------------------------------------
+
+  async function connect() {
+    if (connected) return;
+    const said = await ask('ui/initialize', {
+      protocolVersion: PROTOCOL, appInfo: { name: 'obsidian-mcp-router-memory', version: '1.0.0' }, appCapabilities: {},
+    });
+    dress(said.hostContext);
+    canRead = Boolean(said.hostCapabilities?.serverTools);
+    connected = true;
+    post({ method: 'ui/notifications/initialized', params: {} });
+  }
+
+  async function call(name, args) {
+    const { isError, content, structuredContent } = await ask('tools/call', { name, arguments: args });
+    const words = Array.isArray(content) ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join(' ').trim() : '';
+    if (isError) throw new Error(words.slice(0, 300));
+    if (structuredContent && typeof structuredContent === 'object') return structuredContent;
+    // An application may hand over the text alone.
+    try { return JSON.parse(words); } catch { return null; }
+  }
+
+  async function readProject() {
+    try {
+      await connect();
+      if (!canRead) return { status: 'no-access' };
+      const said = await call('read_panel_state', {});
+      const { project } = said?.format === STATE_FORMAT ? said : {};
+      const isWhole = typeof project?.status === 'string' && (project.status !== 'known' || Array.isArray(project.vaults));
+      return isWhole ? project : { status: 'unreadable' };
+    } catch (failure) {
+      return { status: 'silent', detail: failure?.message || null };
+    }
+  }
+
+  async function readRecent(vault) {
+    try {
+      const said = await call('read_recent_files', { vault, list: 'router-writes', limit: RECENT_ASKED });
+      const { recent } = said?.format === FILES_FORMAT ? said : {};
+      // An answer about another vault is never shown under this one's name.
+      if (typeof recent?.status !== 'string' || (recent.status === 'found' && recent.vault !== vault)) return { status: 'unreadable' };
+      return recent;
+    } catch {
+      return { status: 'unreadable' };
+    }
+  }
+
+  const primaryOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v?.role === 'primary')?.name ?? null : null);
+
+  async function read() {
+    if (isReading || stopped) return;
+    isReading = true;
+    win.clearTimeout(timer);
+    const project = await readProject();
+    if (!stopped) {
+      const vault = primaryOf(project);
+      // The files on screen stay while the same vault of the same project is read again.
+      const isSame = vault !== null && vault === primaryOf(facts.project) && project.label === facts.project.label;
+      facts = { project, recent: isSame ? facts.recent : null };
+      draw();
+      if (vault !== null) {
+        const recent = await readRecent(vault);
+        if (!stopped) { facts = { project, recent }; draw(); }
+      }
+    }
+    isReading = false;
+    if (!stopped && !doc.hidden) timer = win.setTimeout(read, AGAIN_MS);
+  }
+
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.hidden) win.clearTimeout(timer); else read();
+  });
+
+  // --- the drawing -----------------------------------------------------------------
+
+  function make(name, look, ...inside) {
+    const node = doc.createElement(name);
+    if (look) node.className = look;
+    node.append(...inside.filter((one) => one !== null && one !== ''));
+    return node;
+  }
+
+  function vaultTile(screen) {
+    const dot = make('span', `dot ${screen.tone}`);
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', screen.stateText);
+    const tiers = screen.rights.tiers.map((r) => {
+      const mark = make('span', r.isChosen ? 'tier chosen' : 'tier', `${r.isChosen ? '◉' : '○'} ${r.icon}`);
+      // The words beside them say the right in force.
+      mark.setAttribute('aria-hidden', 'true');
+      return mark;
+    });
+    const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
+    files.tabIndex = 0;
+    files.setAttribute('aria-label', screen.recent.title);
+    return make('section', 'tile',
+      make('div', 'head',
+        make('h2', '', dot, make('span', '', screen.name)),
+        make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, make('span', '', screen.rights.text))),
+      screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
+      ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
+      make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
+      make('p', 'quiet', screen.recent.note),
+      screen.recent.files.length > 0 ? files : null,
+      make('div', 'foot', make('span', 'badge', screen.badge)),
+      make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`));
+  }
+
+  function words(screen, retry) {
+    const node = make('section', 'message', make('h2', '', screen.heading),
+      ...screen.lines.map((line) => make('p', screen.tone === 'warning' ? 'warning' : '', line)));
+    if (screen.canRetry) {
+      const button = make('button', '', retry);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        // A reading already under way draws its answer over this.
+        facts = { project: { status: 'reading' }, recent: null };
+        draw();
+        read();
+      });
+      node.append(button);
+    }
+    if (screen.isSoon) node.append(make('p', 'quiet', t('memory.page.elsewhere')));
+    return node;
+  }
+
+  function draw() {
+    if (stopped) return;
+    const view = memoryView(facts, { t, now: now(), tab });
+    // The same picture is left alone: the focus and the place in the list stay.
+    const picture = JSON.stringify([language, view]);
+    if (picture === drawn) return;
+    drawn = picture;
+    root.lang = language;
+    doc.title = view.title;
+    at('project-title').textContent = view.project.title;
+    at('project-name').textContent = view.project.name;
+    at('title').textContent = view.title;
+    const tabs = at('tabs');
+    tabs.setAttribute('aria-label', view.title);
+    // Kept from one drawing to the next, so that the focus stays on them.
+    for (const one of view.tabs) {
+      let button = at(`tab-${one.id}`);
+      if (!button) {
+        button = make('button');
+        button.type = 'button';
+        button.id = `tab-${one.id}`;
+        button.addEventListener('click', () => { tab = one.id; draw(); });
+        tabs.append(button);
+      }
+      button.textContent = one.label;
+      button.className = one.isReady ? '' : 'soon';
+      if (one.isSelected) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
+    }
+    const top = doc.querySelector('.files')?.scrollTop ?? 0;
+    const screen = at('screen');
+    const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
+    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen) : words(view.screen, view.retry));
+    const files = doc.querySelector('.files');
+    if (files) files.scrollTop = top;
+    // Someone who was on a part that is redrawn stays there, or on the screen around it.
+    if (held !== null) (held === 'files' && files ? files : screen).focus();
+    at('said').textContent = view.screen.kind === 'vault' ? `${view.screen.name} : ${view.screen.stateText}` : view.screen.heading;
+  }
+
+  dress({ locale: win.navigator?.language });
+  draw();
+  read();
+}
