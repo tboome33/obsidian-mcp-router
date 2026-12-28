@@ -18,16 +18,21 @@ const READINGS = ['read_panel_state', 'read_recent_files']
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000
 
+/** Hermes ends a request itself; this is for the day it does not. */
+const OPENING_MS = 20000
+
 const WORDS = {
   en: {
     opening: 'Opening the panel…',
     failed: 'The panel does not answer for this agent. Check that its plugin is installed and turned on for this agent, then try again.',
     retry: 'Try again',
+    whose: 'No project shown: Hermes does not say which agent this conversation belongs to.',
   },
   fr: {
     opening: 'Ouverture du panneau…',
     failed: "Le panneau ne répond pas pour cet agent. Vérifiez que son plugin est installé et activé pour cet agent, puis réessayez.",
     retry: 'Réessayer',
+    whose: "Aucun projet affiché : Hermes ne dit pas à quel agent appartient cette conversation.",
   },
 }
 const wordsOf = (locale) => (/^fr\b/i.test(locale) ? WORDS.fr : WORDS.en)
@@ -56,10 +61,14 @@ function lookAt(node) {
   return { theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', styles: { variables } }
 }
 
-/** Which agent, on which machine: a request goes to the one in front, so a page belongs to one. */
+/**
+ * Which agent, on which machine: a request goes to the one in front, so a page belongs to one.
+ * Null when Hermes cannot tell. A request would then go to the window's own agent, whose project
+ * may not be the one of the conversation on screen.
+ */
 function agentInFront() {
   const owner = host.state.focusedSessionOwner.get()
-  return JSON.stringify([owner?.connectionId ?? host.state.connectionId.get(), owner?.profile ?? host.state.profile.get()])
+  return owner?.profile ? JSON.stringify([owner.connectionId, owner.profile]) : null
 }
 
 function Page({ html, locale, agent, rest }) {
@@ -120,11 +129,12 @@ function Panel({ agent, rest }) {
   useEffect(() => {
     let isOver = false
     setPage({ status: 'opening' })
+    const late = setTimeout(() => { if (!isOver) { isOver = true; setPage({ status: 'failed' }) } }, OPENING_MS)
     rest('/ask', { method: 'POST', body: { page: true }, timeoutMs: ANSWER_MS }).then(
       (said) => { if (!isOver) setPage(typeof said?.page === 'string' ? { status: 'open', html: said.page } : { status: 'failed' }) },
       () => { if (!isOver) setPage({ status: 'failed' }) },
     )
-    return () => { isOver = true }
+    return () => { isOver = true; clearTimeout(late) }
   }, [attempt])
 
   if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest })
@@ -145,13 +155,14 @@ const UNDER_THE_BAND = `@media (min-width: 640px) {
 function Pane({ rest, visible }) {
   const isShown = useValue(visible)
   useValue(host.state.focusedSessionOwner)
-  useValue(host.state.connectionId)
-  useValue(host.state.profile)
+  const { locale } = useI18n()
   const agent = agentInFront()
   if (!isShown) return null
   return h('div', { className: ID, style: { height: '100%', boxSizing: 'border-box', overflow: 'hidden' } },
     h('style', null, UNDER_THE_BAND),
-    h(Panel, { key: agent, agent, rest }))
+    agent === null
+      ? h('p', { role: 'status', style: { padding: '16px' } }, wordsOf(locale).whose)
+      : h(Panel, { key: agent, agent, rest }))
 }
 
 export default {

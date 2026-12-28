@@ -163,7 +163,7 @@ The dates come from the vault, in one request of 10 seconds at most, so a closed
 node scripts/hermes-panel.mjs --project <id> --to <Hermes' plugins folder>
 ```
 
-The command turns nothing on: you do that in Hermes, for that agent, with both halves of the plugin (the pane and its backend). One copy shows one project, and answers only the agent whose folder holds it. The pane reads through a short program started for each question, which knows two readings and nothing that writes. Out of view, it asks nothing. Run the command again after updating the router or moving it, or to show another project. To remove the panel, turn the plugin off in Hermes and delete its folder.
+The command turns nothing on: you do that in Hermes, for that agent, with both halves of the plugin (the pane and its backend). One copy shows one project, and answers only the agent whose folder holds it. The pane reads through a short program started for each question, which knows two readings and nothing that writes. Out of view, it asks nothing. Run the command again after updating the router or moving it, or to show another project, then press Rescan in Hermes (Capabilities → Plugins). When Hermes cannot tell which agent a conversation belongs to, no project is shown. To remove the panel, turn the plugin off in Hermes and delete its folder.
 
 One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown, and one that such a variable replaces is described as the config file has it.
 
@@ -1603,7 +1603,7 @@ Les dates viennent du vault, en une seule requête de 10 secondes au plus : un v
 node scripts/hermes-panel.mjs --project <identifiant> --to <dossier plugins d'Hermes>
 ```
 
-La commande n'active rien : c'est vous qui activez le plugin dans Hermes, pour cet agent, avec ses deux moitiés (le panneau et son programme). Une copie montre un seul projet et ne répond qu'à l'agent dont le dossier la contient. Le panneau lit au moyen d'un petit programme lancé à chaque question, qui connaît deux lectures et rien qui écrive. Hors de vue, il ne demande rien. Relancez la commande après une mise à jour ou un déplacement du router, ou pour montrer un autre projet. Pour retirer le panneau, désactivez le plugin dans Hermes et supprimez son dossier.
+La commande n'active rien : c'est vous qui activez le plugin dans Hermes, pour cet agent, avec ses deux moitiés (le panneau et son programme). Une copie montre un seul projet et ne répond qu'à l'agent dont le dossier la contient. Le panneau lit au moyen d'un petit programme lancé à chaque question, qui connaît deux lectures et rien qui écrive. Hors de vue, il ne demande rien. Relancez la commande après une mise à jour ou un déplacement du router, ou pour montrer un autre projet, puis cliquez sur « Rescan » dans Hermes (Capabilities → Plugins). Quand Hermes ne sait pas à quel agent appartient une conversation, aucun projet n'est montré. Pour retirer le panneau, désactivez le plugin dans Hermes et supprimez son dossier.
 
 Un serveur montre un seul projet : il ne sait pas quelle conversation l'appelle. Un vault déclaré seulement par une variable `VAULT_*` n'est pas montré, et celui qu'une telle variable remplace est décrit tel que le fichier de configuration le donne.
 

@@ -23,6 +23,7 @@ import { isProjectId } from '../src/helpers/panel-projects.mjs';
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 
 const NAME = 'obsidian-router-panel';
+const WRITTEN_BY = 'obsidian-mcp-router scripts/hermes-panel.mjs';
 const home = fileURLToPath(new URL('../src/hermes-panel/', import.meta.url));
 
 /** The plugin's files, and nothing a run may have left beside them. */
@@ -31,6 +32,16 @@ export const FILES = Object.freeze(['plugin.yaml', '__init__.py', 'dashboard/man
 class Refusal extends Error {}
 
 const isThere = (file) => fs.lstatSync(file, { throwIfNoEntry: false });
+
+/** Did this command write that folder? Its settings say so. */
+function isOurs(folder) {
+  const file = path.join(folder, 'panel.json');
+  try {
+    return isThere(folder).isDirectory() && isThere(file).isFile() && JSON.parse(fs.readFileSync(file, 'utf8')).writtenBy === WRITTEN_BY;
+  } catch {
+    return false;
+  }
+}
 
 export function run(args) {
   const values = new Map();
@@ -47,17 +58,16 @@ export function run(args) {
   // As in panel-project.mjs: the project was allowed in one config, and the panel must read that one.
   if (process.env.OBSIDIAN_ROUTER_CONFIG && !isFullPath(process.env.OBSIDIAN_ROUTER_CONFIG)) throw new Refusal('OBSIDIAN_ROUTER_CONFIG must be a full path');
   const folder = path.join(to, NAME);
-  const found = isThere(folder);
   // Only a folder this script wrote is written over: never a link, nor someone else's plugin.
-  if (found && (!found.isDirectory() || !isThere(path.join(folder, 'panel.json'))?.isFile())) {
+  if (isThere(folder) && !isOurs(folder)) {
     throw new Refusal(`${NAME} is already there and was not written by this command. Nothing was changed.`);
   }
   for (const name of [...FILES, 'panel.json', 'dashboard', 'desktop']) {
     if (isThere(path.join(folder, name))?.isSymbolicLink()) throw new Refusal(`${NAME} holds a link. Nothing was changed.`);
   }
-  const settings = { node: process.execPath, ask: path.join(home, 'ask.mjs'), project, config: routerConfigPath() };
+  const settings = { writtenBy: WRITTEN_BY, node: process.execPath, ask: path.join(home, 'ask.mjs'), project, config: routerConfigPath() };
   fs.mkdirSync(folder, { recursive: true });
-  // First, so that a copy cut short is still known as this command's.
+  // First, so that a copy cut short is still known as this command's, and is made whole by running it again.
   fs.writeFileSync(path.join(folder, 'panel.json'), `${JSON.stringify(settings, null, 2)}\n`);
   for (const name of FILES) {
     fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });

@@ -13,6 +13,7 @@
  * same page as in ChatGPT. The list of questions is closed:
  *   { "page": true }                          -> { "page": "<!doctype html>..." }
  *   { "tool": "...", "arguments": { ... } }   -> { "result": <the tool's result> }
+ * and of the recent files, only what this computer's router wrote.
  * A failure exits 1 with nothing on stdout.
  */
 
@@ -44,6 +45,8 @@ async function answer(question, launch) {
     return { page: contents[0].text };
   }
   if (!READINGS.has(question?.tool)) throw new Error('not a question of the panel');
+  // The other list contacts the vault, which this page never asks for.
+  if (question.tool === 'read_recent_files' && question.arguments?.list !== 'router-writes') throw new Error('not a question of the panel');
   return { result: await client.callTool({ name: question.tool, arguments: question.arguments ?? {} }) };
 }
 

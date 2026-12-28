@@ -86,7 +86,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
   const asked = [];
   const listeners = new Set();
   const observers = new Set();
-  const refused = [];
+  const waits = new Map();
   const { lib, render } = react();
   const frames = new Map();
   let pane;
@@ -105,6 +105,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     document: { documentElement: { classList: { contains: () => dark.is } } },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { observers.add(this); } disconnect() { observers.delete(this); } },
     encodeURIComponent,
+    setTimeout: (fn, ms) => { waits.set(fn, ms); return fn; }, clearTimeout: (fn) => waits.delete(fn),
     sdk: {
       Button: 'button', SandboxedFrame: 'frame',
       host: { state, paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
@@ -141,7 +142,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
 
   const probe = { style: { color: '' } };
   const app = {
-    state, visible, asked, refused, observers, listeners, dark, pane: () => pane, frame: null,
+    state, visible, asked, waits, observers, listeners, dark, pane: () => pane, frame: null,
     draw() {
       let shown = null; let isNew = false;
       const tree = render(pane.render(), (element) => {
@@ -262,6 +263,39 @@ describe('the pane in Hermes', () => {
     assert.deepEqual(heard, []);
   });
 
+  test('a conversation whose agent Hermes cannot tell shows no project and asks nothing', async () => {
+    const app = hermes({ rest: answers() });
+    await app.settled();
+    const page = app.frame;
+    const count = app.asked.length;
+    app.state.focusedSessionOwner.set(null); // the window's own agent is still « comete »
+    app.post({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'read_panel_state' } }, page.contentWindow);
+    const tree = await app.settled();
+    assert.ok(!app.frame);
+    assert.match(words(tree), /Aucun projet affiché/);
+    assert.equal(app.asked.length, count);
+    app.state.focusedSessionOwner.set({ connectionId: 'pc', profile: 'boreal' });
+    await app.settled();
+    assert.equal(app.asked.length, count + 3);
+  });
+
+  test('an opening that never ends says so, can be tried again, and its late answer is dropped', async () => {
+    const waiting = [];
+    const app = hermes({ rest: () => new Promise((r) => { waiting.push(r); }) });
+    assert.match(words(await app.settled()), /Ouverture/);
+    const [[end, ms]] = app.waits;
+    assert.ok(ms <= 20_000);
+    end();
+    waiting[0]({ page: html });
+    const tree = await app.settled();
+    assert.match(words(tree), /ne répond pas/);
+    flat(tree).find((one) => one.type === 'button').props.onClick();
+    await app.settled();
+    waiting[1]({ page: html });
+    await app.settled();
+    assert.ok(app.frame);
+  });
+
   test('out of view there is no page and nothing is asked; back in view it reads', async () => {
     const app = hermes({ rest: answers() });
     app.visible.set(false);
@@ -332,6 +366,8 @@ describe('the closed list of questions', () => {
 
   for (const [name, input, args] of [
     ['another tool of that server', { tool: 'read_project_resume' }],
+    ['the list that contacts the vault', { tool: 'read_recent_files', arguments: { vault: 'atelier', list: 'note-dates', limit: 5 } }],
+    ['no list at all', { tool: 'read_recent_files', arguments: { vault: 'atelier' } }],
     ['the opening tool', { tool: 'open_memory_panel' }],
     ['no question', {}], ['null', 'null'], ['a text that is not JSON', '{'],
     ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(10_000) } }],
@@ -364,16 +400,18 @@ describe('the command that writes the plugin', () => {
     const other = PROJECT.replace(/^1/, '9');
     assert.equal(write(to, other).status, 0);
     for (const name of FILES) assert.deepEqual(fs.readFileSync(path.join(at, name)), fs.readFileSync(path.join(PLUGIN, name)), name);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(at, 'panel.json'), 'utf8')), { node: process.execPath, ask: ASK, project: other, config: configPath });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(at, 'panel.json'), 'utf8')), { writtenBy: 'obsidian-mcp-router scripts/hermes-panel.mjs', node: process.execPath, ask: ASK, project: other, config: configPath });
     const there = fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).length;
     assert.equal(there, FILES.length + 1);
   });
 
   test('refuses someone else\'s plugin, a link, and anything unclear, and writes nothing', (t) => {
     const theirs = folder('theirs');
-    fs.writeFileSync(path.join(folder('theirs/obsidian-router-panel'), 'plugin.yaml'), 'theirs');
+    fs.writeFileSync(path.join(folder('theirs/obsidian-router-panel'), 'panel.json'), '{"node":"theirs"}');
     assert.match(write(theirs).error, /not written by this command/);
-    assert.deepEqual(fs.readdirSync(path.join(theirs, 'obsidian-router-panel')), ['plugin.yaml']);
+    assert.deepEqual(fs.readdirSync(path.join(theirs, 'obsidian-router-panel')), ['panel.json']);
+    fs.rmSync(path.join(theirs, 'obsidian-router-panel', 'panel.json'));
+    assert.match(write(theirs).error, /not written by this command/);
     const empty = folder('empty');
     assert.match(write(empty, 'unknown').error, /--project must/);
     assert.match(write('empty').error, /--to must/); // there, but from this folder only
