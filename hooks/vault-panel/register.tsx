@@ -1585,23 +1585,23 @@ async function forgetMemory($: EngineInterface) {
   await update($, memoryTab, () => 'main')
 }
 
-// Whether the pane is open in the end, and still this opening's.
-async function openMemory($: EngineInterface): Promise<boolean> {
+// The epoch the pane is open in, or null: closed, or another session's, before it was up.
+async function openMemory($: EngineInterface): Promise<number | null> {
   const epoch = memoryEpoch
   await $.ui.open({ id: MEMORY_PANE, title: t('memory.title') })
   // The session turned out to be the CLI's meanwhile.
   if (host === 'terminal') {
     await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
 
-    return false
+    return null
   }
   // Closed, or another session started (which counts as a close), meanwhile: left closed.
   if (epoch !== memoryEpoch) {
-    return false
+    return null
   }
   adoptMemory($)
 
-  return true
+  return epoch
 }
 
 // After each reading of the router, and only while the memory pane is open. On a
@@ -4105,6 +4105,10 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const start = ++generation
     projectDir = e.cwd
+    // With the project, in one step: a drawing of the last session's vaults
+    // under this one's name is recognized as such (the memory pane's).
+    isEnvKnown = false
+    memoryEpoch += 1
     // The family state was read for the former session's folder: unknown
     // until this session reads its own.
     await update($, familyAccess, () => null)
@@ -4116,7 +4120,6 @@ export const register: Register = on => {
     isPaneOpen = false
     isPanePlaced = false
     isStartupCancelled = false
-    isEnvKnown = false
     await forgetMemory($)
     host = 'unknown'
     hasShown = false
@@ -4345,7 +4348,7 @@ export const register: Register = on => {
     }
     // Nothing is read for the CLI (a terminal attached meanwhile), nor for a
     // pane closed, or a session ended, while it opened.
-    if (!(await openMemory($))) {
+    if ((await openMemory($)) !== memoryEpoch) {
       return { text: t(host === 'terminal' ? 'command.terminal' : 'command.memoryClosed') }
     }
     await refresh($)
@@ -4369,6 +4372,8 @@ export const register: Register = on => {
       return next(e)
     }
     const epoch = memoryEpoch
+    // Until a session's start has read its environment, what is kept is the last session's.
+    const isStarting = !isEnvKnown
     const els = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const err = await read($, error)
@@ -4388,7 +4393,7 @@ export const register: Register = on => {
       })
     }
     // A new session began while this was read: its project never goes with the last one's vault.
-    const isCurrent = epoch === memoryEpoch
+    const isCurrent = !isStarting && epoch === memoryEpoch
     const facts = memoryFacts({
       label: workspaceName(),
       snap: isCurrent ? snap : null,

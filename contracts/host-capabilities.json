@@ -36,24 +36,14 @@
     },
     "panel:auto-update": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-28",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the footer switch turns the automatic update on: kept in the store, applied at once while a newer version waits",
-          "result": "The store records on and off; enabling starts the marketplace command.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "af328884efa6ec73",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setAutoUpdate",
         "startAutoUpdate",
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "af328884efa6ec73",
+      "fingerprint": "0cd19141f5bf8c28",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -104,7 +94,7 @@
         "readLocale"
       ],
       "codex": "unverified",
-      "fingerprint": "98e538eff4059b36",
+      "fingerprint": "d4ffd2f881858f8e",
       "hermes-desktop": "unverified",
       "what": "List, select and restore the panel language."
     },
@@ -155,17 +145,7 @@
     },
     "panel:creation-followup": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-28",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers",
-          "result": "No install while unavailable; later one install targets the expected vault and convention.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "4053a5da111ec56b",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "resumeCreated",
         "retryCreated",
@@ -173,7 +153,7 @@
         "settleCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "4053a5da111ec56b",
+      "fingerprint": "fe84a223fe31fadc",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -397,7 +377,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "79fc33784c7a85d6",
+      "fingerprint": "720f96720c4eaa07",
       "hermes-desktop": "unverified",
       "what": "Show the project and its primary vault in the memory pane, read-only."
     },
@@ -538,23 +518,13 @@
     },
     "panel:opener-preferences": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-28",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the console turns each way of opening a vault on or off: its mark, its legend and the band follow, kept for the next session",
-          "result": "The store records separate Obsidian, browser and integrated-preview settings.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "9a9e06782f3f7f11",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "startOpeners",
         "setOpener"
       ],
       "codex": "unverified",
-      "fingerprint": "9a9e06782f3f7f11",
+      "fingerprint": "c096e26b280aef72",
       "hermes-desktop": "unverified",
       "what": "Save the available opening destinations."
     },
@@ -573,7 +543,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "2963eacb6bd5dd05",
+      "fingerprint": "fc3306bb02a2487a",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },
@@ -630,7 +600,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "3fcedf57866b0e96",
+      "fingerprint": "65290e291a6af322",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -689,7 +659,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "d88f8d94bebe2e13",
+      "fingerprint": "7d9d2d7f042ff536",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
