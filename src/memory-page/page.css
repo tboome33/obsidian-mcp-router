@@ -47,7 +47,15 @@ nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); 
 .head h2 span, .path, p { min-width: 0; overflow-wrap: anywhere; }
 .when { flex: none; color: var(--quiet); white-space: nowrap; }
 .foot { display: flex; justify-content: flex-end; font-size: 13px; }
+/* The four tabs stay on one line down to 300 pixels, in both languages; under that, or with larger letters, they wrap. */
+@media (max-width: 440px) {
+  nav { gap: 0 3px; }
+  nav button { padding: 5px 7px; font-size: 13px; white-space: nowrap; }
+}
 @media (max-width: 340px) {
+  body { padding: 16px 10px; }
+  nav { gap: 0 2px; }
+  nav button { padding: 5px 4px; font-size: 12px; }
   :root { --rest: 600px; }
   .files li { flex-wrap: wrap; gap: 0; }
   .path { flex-basis: 100%; }
