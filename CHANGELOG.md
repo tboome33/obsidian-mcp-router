@@ -26,8 +26,8 @@ public; their entries are not reproduced here.
   page loads nothing from elsewhere. Seen in the ChatGPT desktop application on an invented project.
 - **The same page in Hermes Desktop, as a plugin** (`scripts/hermes-panel.mjs` writes it): Hermes shows no MCP panel, and
   gives its assistant every tool of a server, so the panel has its own way in (`src/hermes-panel/`), limited to two
-  readings. One copy shows one project, to the one agent it was put in. Seen in the real Hermes Desktop on an
-  invented project. In that version (1.0.8 on Windows) a second agent with its own copy got no answer: Hermes started
+  readings. One copy shows one project, to the one agent it was put in. Seen in the real Hermes Desktop (1.0.8, Windows) on an
+  invented project. In that version a second agent with its own copy got no answer: Hermes started
   that agent's plugins without one of its own libraries.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
