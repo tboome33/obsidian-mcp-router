@@ -47,18 +47,21 @@ const whole = (n) => Number.isSafeInteger(n) && n >= 0;
 
 /** One question. No address, token or error text in the answer. */
 export async function readServerMemory({ env = process.env, timeoutMs = MEMORY_TIMEOUT_MS } = {}) {
+  const deadlineAt = Date.now() + timeoutMs;
   if (!(env.OBSIDIAN_ROUTER_VIEW_AGENT_URL ?? '').trim()) return { status: 'not-configured' };
   const address = serverAddress(env);
   const { token } = resolveViewAgentToken(env);
   // The agent refuses the question without a token: it is not sent.
-  if (!address || !token) return { status: 'not-measured' };
+  // Reading its file is not cut short, but counts in the delay.
+  const left = deadlineAt - Date.now();
+  if (!address || !token || left <= 0) return { status: 'not-measured' };
   try {
     // A redirect would carry the token elsewhere.
     const res = await fetch(`${address}/memory`, {
       headers: { 'X-View-Token': token, 'Cache-Control': 'no-store' },
       dispatcher: oneRequest(),
       redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(left),
     });
     // `Age`: a copy kept by something on the way, not this moment's figure.
     if (res.status !== 200 || res.headers.has('age')) {

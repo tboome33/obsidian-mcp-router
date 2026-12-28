@@ -53,6 +53,8 @@ public; their entries are not reproduced here.
 
 - The router keeps the last 100 files it wrote per vault instead of 5, each with a mark of the vault really used.
   `list_vaults` still gives five, in the same form; it leaves out those of another vault that had the same name before.
+  Files written before this version have no mark: `list_vaults` still gives them by the vault's name, as it did,
+  and `read_recent_files` never gives them.
 
 ### Fixed — a family vault that is not activated here
 

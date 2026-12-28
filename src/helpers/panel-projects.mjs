@@ -386,7 +386,10 @@ function memoryGrant(cfg, project, installation) {
   return grantHolds(cfg, project, installation) && isObject(serverMemory) && serverMemory.installation === installation ? serverMemory : null;
 }
 
-/** May project `id` be given the memory of the server at `address` (null: none is set)? */
+/**
+ * May project `id` be given the memory of the server at `address` (null: none
+ * is set)? That none is set is told only where the person allowed the figure.
+ */
 export function panelMemorySource(cfg, id, address, { installation }) {
   const { project: state } = panelProjectState(cfg, id, { installation });
   if (state.status !== 'known') return state;

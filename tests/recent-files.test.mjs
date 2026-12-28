@@ -173,11 +173,16 @@ test('no history yet is an empty list; a history that cannot be read is said so,
   const configPath = path.join(folder(), 'config.json');
   assert.deepEqual(recentWrites(configPath, 'work', 's', 5), { status: 'found', total: 0, files: [] });
   const file = activityPathFor(configPath);
-  for (const text of ['{ not json', '[]', 'null', '{"vaults":[]}', '{"vaults":{"work":{}}}', '{"vaults":{"work":{"recent":[null]}}}', '{"vaults":{"work":{"recent":[{"path":"a.md","at":"soon"}]}}}']) {
+  const held = (...recent) => JSON.stringify({ version: 1, vaults: { work: { recent } } });
+  const good = { path: 'a.md', at: '2026-10-24T10:00:00.000Z' };
+  fs.writeFileSync(file, held(good));
+  assert.equal(recentWrites(configPath, 'work', 's', 5).status, 'found');
+  for (const text of ['{ not json', '[]', 'null', '{"version":1}', '{"version":1,"vaults":[]}', '{"version":1,"vaults":{"work":{}}}', '{"vaults":{}}', '{"version":2,"vaults":{}}',
+    held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' })]) {
     fs.writeFileSync(file, text);
     assert.deepEqual(recentWrites(configPath, 'work', 's', 5), { status: 'unreadable' }, text);
   }
-  fs.writeFileSync(file, '{"vaults":{"other":{"recent":[]}}}');
+  fs.writeFileSync(file, '{"version":1,"vaults":{"other":{"recent":[]}}}');
   for (const name of ['work', 'constructor', '__proto__']) assert.equal(recentWrites(configPath, name, 's', 5).status, 'found', name);
   assert.equal(recentWrites(configPath, 'work', 's', 5, { readFile: () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); } }).status, 'unreadable');
 });
@@ -222,6 +227,13 @@ test('note dates: a vault that is closed or stops half-way did not answer, withi
   assert.deepEqual(await readNoteDates(remote(s.base, 'work'), 5, { deadlineAt: from + 300 }), { status: 'unreachable' });
   assert.ok(Date.now() - from < 5000);
   assert.deepEqual(await readNoteDates(remote('http://127.0.0.1:1', 'work'), 5), { status: 'unreachable' });
+  // Received in time, sorted too late: the clock moves while the answer is read.
+  s.answers.set('/work/search/', dates(['a.md', DAY]));
+  const real = { now: Date.now, parse: JSON.parse };
+  JSON.parse = (...a) => { const at = real.now() + 60000; Date.now = () => at; return real.parse(...a); };
+  try {
+    assert.deepEqual(await readNoteDates(remote(s.base, 'work'), 5), { status: 'unreachable' });
+  } finally { Object.assign(Date, { now: real.now }); JSON.parse = real.parse; }
 });
 
 test('note dates: 20,000 notes are read whole, and the answer keeps to the limit', async () => {
@@ -466,6 +478,8 @@ test('the server memory: anything but a figure of this moment is not measured, n
   assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5, more: 'x'.repeat(5000) })), NO);
   assert.deepEqual(await ask((req, res) => { res.writeHead(200); res.write('{'); }), NO);
   s.asked.length = 0;
+  // The delay already spent before the request: nothing is sent.
+  assert.deepEqual(await readServerMemory({ env: agent(s), timeoutMs: 0 }), NO);
   assert.deepEqual(await readServerMemory({ env: {} }), { status: 'not-configured' });
   assert.deepEqual(await readServerMemory({ env: agent(s, { OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN: '' }) }), NO);
   assert.deepEqual(await readServerMemory({ env: { ...agent(s), OBSIDIAN_ROUTER_VIEW_AGENT_URL: 'nonsense' } }), NO);

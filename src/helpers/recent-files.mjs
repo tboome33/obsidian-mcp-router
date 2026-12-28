@@ -84,10 +84,8 @@ export async function readNoteDates(vault, limit, { deadlineAt = Date.now() + NO
     if (err?.kind === 'unreachable' || err?.kind === 'timeout') return { status: 'unreachable' };
     return { status: 'unreadable', reason: err?.reason === 'too-large' ? 'too-large' : 'no-valid-answer' };
   }
-  return {
-    status: 'found',
-    total: notes.length,
-    files: notes.sort(newestFirst).slice(0, limit).map(({ path, mtime }) => ({ path, at: new Date(mtime).toISOString() })),
-    receivedAt: new Date().toISOString(),
-  };
+  const files = notes.sort(newestFirst).slice(0, limit).map(({ path, mtime }) => ({ path, at: new Date(mtime).toISOString() }));
+  // The body may have come at the last moment: an answer is not given late.
+  if (Date.now() > deadlineAt) return { status: 'unreachable' };
+  return { status: 'found', total: notes.length, files, receivedAt: new Date().toISOString() };
 }

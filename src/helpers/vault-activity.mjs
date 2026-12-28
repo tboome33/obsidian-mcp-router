@@ -50,8 +50,10 @@ const ACTIVITY_TOOLS = new Set([
 ]);
 
 /**
- * Which vault this is, whatever its name: its folder and the id the config
- * records for it, or its address. A local vault's port may move, so it is left out.
+ * Which vault this is, whatever its name, as far as the config says: its folder
+ * and the id recorded for it, or its address. A local vault's port may move, so
+ * it is left out. Another vault put at the same place, with no id recorded, is
+ * the same one here.
  *
  * @param {{ type: string, path?: string, expectedVaultId?: string|null, baseUrl?: string }} vault as the registry loads it
  */
@@ -149,10 +151,14 @@ export function readActivity(configPath, { readFile = (p) => fs.readFileSync(p, 
   }
 }
 
+const isoDate = (at) => typeof at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(at) && !Number.isNaN(Date.parse(at));
+const validEntry = (e) => typeof e?.path === 'string' && isoDate(e.at)
+  && (e.source === undefined || (typeof e.source === 'string' && /^[0-9a-f]{32}$/.test(e.source)));
+
 /**
  * The files of ONE vault, for a reader that asks for more than `list_vaults`
  * gives: only those recorded for that very vault. A file that is there and
- * cannot be read is not an empty history.
+ * cannot be read, or whose form is not the one written here, is not an empty history.
  *
  * @param {string|null} configPath
  * @param {string} name
@@ -161,16 +167,17 @@ export function readActivity(configPath, { readFile = (p) => fs.readFileSync(p, 
  * @returns {{ status: 'found', total: number, files: {path: string, at: string}[] }|{ status: 'unreadable' }}
  */
 export function recentWrites(configPath, name, source, limit, { readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
-  let vaults;
+  let data;
   try {
-    ({ vaults } = JSON.parse(readFile(activityPathFor(configPath))));
+    data = JSON.parse(readFile(activityPathFor(configPath)));
   } catch (err) {
     if (err?.code !== 'ENOENT') return { status: 'unreadable' };
-    vaults = {};
+    data = { version: 1, vaults: {} };
   }
+  const vaults = data?.version === 1 ? data.vaults : null;
   if (!vaults || typeof vaults !== 'object' || Array.isArray(vaults)) return { status: 'unreadable' };
   const recent = Object.hasOwn(vaults, name) ? vaults[name]?.recent : [];
-  if (!Array.isArray(recent) || !recent.every((e) => typeof e?.path === 'string' && !Number.isNaN(Date.parse(e.at)))) {
+  if (!Array.isArray(recent) || !recent.every(validEntry)) {
     return { status: 'unreadable' };
   }
   const own = recent.filter((e) => e.source === source);
