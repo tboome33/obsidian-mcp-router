@@ -15,8 +15,8 @@ public; their entries are not reproduced here.
 
 - **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
   beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
-  last 30 files (`read_recent_files`; the few files `list_vaults` gives, said to be a short list, with a router that has
-  not that tool). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
+  last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
+  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
 - **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,

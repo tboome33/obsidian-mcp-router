@@ -30,7 +30,12 @@ export function memoryFacts(from: {
 }): { project: PanelProject; recent?: PanelRecent } {
   const { label, snap, error, held } = from
   // After a failed reading, what was read before is not shown as if it still held.
-  if (error !== null) return { project: { status: from.isRefusal ? 'blocked' : 'silent', label, detail: error } }
+  if (error !== null) {
+    if (!from.isRefusal) return { project: { status: 'silent', label, detail: error } }
+
+    // The refusal's text is the vault pane's, about its own links and buttons: only its rule is kept.
+    return { project: { status: 'blocked', label, detail: error, rule: /mcp__[\w-]+__list_vaults/.exec(error)?.[0] ?? null } }
+  }
   if (!snap) return { project: { status: 'reading', label } }
   const row = snap.primary
 
@@ -62,7 +67,7 @@ export function memoryFacts(from: {
     recent:
       !row || held?.vault !== row.name
         ? { status: 'reading' }
-        : (held.recent ?? { status: 'short', files: snap.activity?.[row.name]?.recent ?? [] }),
+        : (held.recent ?? { status: 'short', files: snap.activity?.[row.name]?.recent ?? [], rule: held.refusedRule }),
   }
 }
 

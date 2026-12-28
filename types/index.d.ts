@@ -198,6 +198,8 @@ export type Snapshot = {
 export type MemoryRecent = {
   vault: string
   recent: { status: string; files?: { path: string; at: string }[] } | null
+  /** The permissions refused it: the rule that would allow it. */
+  refusedRule: string | null
 }
 
 /** The closed local vaults Obsidian was asked to open. */

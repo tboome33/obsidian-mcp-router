@@ -22,17 +22,18 @@
  *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
  *   | { status: 'reading'|'unknown', label?: string }
- *   | { status: 'silent'|'blocked', label?: string, detail?: string|null }
+ *   | { status: 'silent'|'blocked', label?: string, detail?: string|null, rule?: string|null }
  *   | { status: 'refused', label?: string, reason: string }} PanelProject
  * @typedef {{ path: string, at: string }} RecentFile
- * @typedef {{ status: string, files?: RecentFile[] }} PanelRecent as `read_recent_files` answers,
- *   or `reading`, or `short` (the few files another reading gave)
+ * @typedef {{ status: string, files?: RecentFile[], rule?: string|null }} PanelRecent as `read_recent_files`
+ *   answers, or `reading`, or `short` (the few files another reading gave; `rule`: the permission that
+ *   would have allowed the whole list, when it was refused)
  * @typedef {(key: string, vars?: Record<string, string|number>) => string} Words
  *
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean, isSoon: boolean }} MessageScreen
  * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string,
- *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, isChosen: boolean }[], text: string },
+ *   rights: { title: string, tiers: { tier: Tier, icon: string, isChosen: boolean }[], text: string },
  *   notes: { text: string, tone: 'plain'|'warning' }[],
  *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string },
  *   badge: string, soon: string }} VaultScreen
@@ -87,9 +88,11 @@ function withoutProject(project, t) {
     case 'reading':
       return message(t('memory.reading'), []);
     case 'silent':
-      return message(t('memory.unknownState'), [t('memory.silent'), oneLine(project.detail)], { tone: 'warning', canRetry: true });
+      return message(t('memory.unknownState'), [t('memory.silent'), project.detail && t('memory.detail', { detail: oneLine(project.detail) })], { tone: 'warning', canRetry: true });
     case 'blocked':
-      return message(t('memory.unknownState'), [oneLine(project.detail)], { tone: 'warning', canRetry: true });
+      return message(t('memory.unknownState'), [
+        t('memory.blocked'), project.rule ? t('memory.blockedRule', { rule: oneLine(project.rule) }) : oneLine(project.detail),
+      ], { tone: 'warning', canRetry: true });
     case 'refused':
       return message(t('memory.noProject'), [
         t(project.reason === 'config-unreadable' ? 'memory.configUnreadable' : 'memory.notAllowed'),
@@ -99,7 +102,7 @@ function withoutProject(project, t) {
   }
 }
 
-function recentOf(recent, now, limit, t) {
+function recentOf(recent, now, t) {
   const title = t('memory.recent');
   const nothing = (note) => ({ title, count: null, files: [], note });
   const status = recent?.status ?? 'reading';
@@ -109,14 +112,15 @@ function recentOf(recent, now, limit, t) {
   }
   const files = (Array.isArray(recent.files) ? recent.files : [])
     .filter((f) => typeof f?.path === 'string' && f.path !== '' && !isBackup(f.path))
-    .slice(0, limit)
+    .slice(0, PRIMARY_RECENT)
     .map((f) => ({ path: oneLine(f.path), when: when(f.at, now, t) }));
-  if (files.length === 0) return nothing(t(status === 'short' ? 'memory.recent.shortNone' : 'memory.recent.none'));
+  const refused = status === 'short' && recent.rule ? t('memory.recent.shortRefused', { rule: oneLine(recent.rule) }) : null;
+  if (files.length === 0) return nothing(refused ?? t(status === 'short' ? 'memory.recent.shortNone' : 'memory.recent.none'));
   return {
     title,
     count: files.length === 1 ? t('memory.recent.one') : t('memory.recent.many', { count: files.length }),
     files,
-    note: t(status === 'short' ? 'memory.recent.short' : 'memory.recent.source'),
+    note: refused ?? t(status === 'short' ? 'memory.recent.short' : 'memory.recent.source'),
   };
 }
 
@@ -141,7 +145,7 @@ function stateOf(vault, t) {
   return t('memory.state.notChecked');
 }
 
-function mainTab(project, recent, now, limit, t) {
+function mainTab(project, recent, now, t) {
   const vault = project.vaults.find((v) => v.role === 'primary');
   if (!vault) {
     if (project.primaryAbsence === 'none') {
@@ -159,23 +163,26 @@ function mainTab(project, recent, now, limit, t) {
     stateText: stateOf(vault, t),
     rights: {
       title: t('memory.rights'),
-      tiers: TIERS.map((r) => ({ ...r, label: t(`mode.${r.tier}`), isChosen: r === chosen })),
+      tiers: TIERS.map((r) => ({ ...r, isChosen: r === chosen })),
       text: chosen ? t(`mode.${chosen.tier}`) : t('memory.rights.unknown'),
     },
     notes: notesOf(project, vault, t),
-    recent: recentOf(recent, now, limit, t),
+    recent: recentOf(recent, now, t),
     badge: t('primary.badge'),
     // Named, so that nobody looks for them; drawn as text, never as a dead button.
-    soon: t('memory.soon', { what: [t('memory.action.rights'), t('memory.action.changePrimary'), t('memory.action.conventions')].join(', ') }),
+    soon: t('memory.soon', { what: [
+      ...(vault.state === 'closed' ? [t('memory.action.open')] : []),
+      t('memory.action.rights'), t('memory.action.changePrimary'), t('memory.action.conventions'),
+    ].join(', ') }),
   };
 }
 
 /**
  * @param {{ project: PanelProject, recent?: PanelRecent|null }} facts
- * @param {{ t: Words, now: number, tab?: string, limit?: number }} here
+ * @param {{ t: Words, now: number, tab?: string }} here
  * @returns {MemoryView}
  */
-export function memoryView({ project, recent = null }, { t, now, tab = 'main', limit = PRIMARY_RECENT }) {
+export function memoryView({ project, recent = null }, { t, now, tab = 'main' }) {
   const selected = MEMORY_TABS.includes(tab) ? tab : 'main';
   const label = project.label ? oneLine(project.label) : null;
   return {
@@ -183,7 +190,7 @@ export function memoryView({ project, recent = null }, { t, now, tab = 'main', l
     project: { title: t('nav.workspace'), name: label ?? t('memory.projectUnknown') },
     tabs: MEMORY_TABS.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, isReady: READY_TABS.has(id) })),
     screen: READY_TABS.has(selected)
-      ? withoutProject(project, t) ?? mainTab(project, recent, now, limit, t)
+      ? withoutProject(project, t) ?? mainTab(project, recent, now, t)
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),
     retry: t('link.retry'),
   };

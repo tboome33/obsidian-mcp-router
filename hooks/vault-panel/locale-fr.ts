@@ -528,7 +528,6 @@ export const FR: Record<string, string> = {
   "memory.tab.family": "Family",
   "memory.tab.workspace": "Workspace",
   "memory.tabSoon": "{tab} : pas encore disponible",
-  "memory.tabSoon.main": "Cet onglet montrera le vault principal.",
   "memory.tabSoon.secondary": "Cet onglet montrera les vaults secondaires et leurs droits.",
   "memory.tabSoon.family": "Cet onglet montrera le vault familial.",
   "memory.tabSoon.workspace": "Cet onglet montrera les réglages de ce workspace.",
@@ -572,5 +571,11 @@ export const FR: Record<string, string> = {
   "memory.oldPanel": "En attendant, le panneau actuel le permet : tape /vaults.",
   "command.memoryDescription": "Ouvrir l’aperçu du nouveau panneau « Gestion de la mémoire » (lecture seule)",
   "command.memoryOpened": "Aperçu du nouveau panneau ouvert, en lecture seule.",
-  "command.memoryClosed": "L’aperçu a été fermé pendant son ouverture."
+  "command.memoryClosed": "L’aperçu a été fermé pendant son ouverture.",
+  "memory.detail": "Détail technique : {detail}",
+  "memory.blocked": "L’application a refusé la lecture du routeur.",
+  "memory.blockedRule": "Pour l’autoriser, ajoute cette règle aux autorisations de l’application : {rule}",
+  "memory.recent.shortRefused": "Liste courte : l’application a refusé la liste complète. Pour l’autoriser, ajoute cette règle à ses autorisations : {rule}",
+  "memory.action.open": "ouvrir le vault",
+  "command.memoryTerminal": "Ce panneau ne s’affiche pas dans le terminal : ouvre ce projet dans Claude Desktop."
 }

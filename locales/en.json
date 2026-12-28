@@ -1,27 +1,34 @@
 {
   "_meta.name": "English",
   "_meta.about": "Texts of the vault pane and band. For another language: copy this file under the language's code (de.json, es.json…), translate the values, keep the keys and the {variables}. The language is chosen in Administration.",
+
   "pane.title": "obsidian-mcp-router",
+
   "command.description": "Show the router's vaults (primary, secondaries, available)",
   "command.opened": "Vault pane opened.",
   "command.openedBut": "Vault pane opened, but {error}",
   "command.openedUnreachable": "Vault pane opened, but the router does not answer: {error}",
   "command.terminal": "The vault pane is not shown in the terminal: open this project in Claude Desktop, or bind the workspace with the MCP tool confirm_workspace_binding.",
+
   "startup.refusedToast": "Vault pane: Claude Code blocks its calls to the router (permissions). Type /vaults to see what to allow.",
+
   "mode.locked": "Read-only",
   "mode.soft": "Write on request",
   "mode.writable": "Automatic write",
+
   "band.primary": "Primary:",
   "band.secondaries": "Secondaries:",
   "band.none": "none",
   "band.show": "◧ Show the pane",
   "band.hide": "◧ Hide the pane",
+
   "refused.lead": "Claude Code blocked",
   "refused.byAuto": "Claude Code blocked (auto mode)",
   "refused.byPermissions": "Claude Code blocked (permissions)",
   "refused.writesWarning": "{rules} — these rules also let the model change the binding and the config without an auto-mode check.",
   "refused.write": "{by} the pane's call to {tool}: nothing was changed. For the pane's clicks to work, add to permissions.allow in Claude Code's settings: {writes}",
   "refused.read": "{by} the pane's call to {tool}: the router was not asked. For the pane to show, add to permissions.allow in Claude Code's settings: {list}. For its 🌐 and 🪟 links: {links}. For its clicks to change the binding: {writes}",
+
   "error.routerMissing": "obsidian-mcp router not found",
   "error.toolFailed": "{tool} failed",
   "error.timeout": "the router does not answer (timed out)",
@@ -45,9 +52,11 @@
   "error.link": "Link: {error}",
   "error.farLink": "This session runs on another machine than your screen: the link cannot be opened from here. Copy it into your browser: {url}",
   "error.farObsidian": "This session runs on another machine than your screen: Obsidian cannot be opened from here ({name}).",
+
   "toast.openingObsidian": "Opening {name} in Obsidian",
   "toast.openedInBrowse": "Opened in Chrome (new tab in the background)",
   "toast.linkCopied": "Link copied: paste it into your browser",
+
   "action.choosePrimary.doing": "Choosing {name} as primary",
   "action.choosePrimary.done": "{name} is the primary",
   "action.openClosed.doing": "Opening the closed vaults",
@@ -68,6 +77,7 @@
   "action.register.done": "{name} registered in the router",
   "action.unregister.doing": "Taking {name} out of the router",
   "action.unregister.done": "{name} taken out of the router",
+
   "summary.bound.one": "{count} bound",
   "summary.bound.other": "{count} bound",
   "summary.open.one": "{count} open",
@@ -76,6 +86,7 @@
   "summary.blocked": "blocked by Claude Code's permissions",
   "summary.unreachable": "router unreachable",
   "summary.reading": "reading the router…",
+
   "refresh": "↻ Refresh",
   "status.allOpen": "all open",
   "status.toCheck.one": "{count} to check",
@@ -208,15 +219,19 @@
   "register.descRemoteTunnel": "A server reached at a private address (WireGuard up: {tunnel}), the home network or Tailscale.",
   "register.hostWg": "Private IP address",
   "register.protocol": "Protocol",
+
   "legend.available": "available",
   "legend.closed": "local, closed",
   "legend.unreachable": "remote, unreachable",
   "legend.links": "Obsidian · 🌐 your browser · 🪟 built-in browser",
+
   "alt.open": "open",
   "alt.closed": "closed",
   "alt.unreachable": "unreachable",
+
   "place.remote": "remote",
   "place.local": "local",
+
   "primary.title": "PRIMARY:",
   "primary.definition": "This project's default vault: Claude reads and writes it without asking.",
   "primary.openReach": "Reachable by name only (openVaults): {names}",
@@ -228,7 +243,9 @@
   "primary.confirm": "Confirm",
   "primary.sessionLocked": "Session locked to the primary: the secondaries do not answer.",
   "primary.routerLocked": "Router locked to {vault} for this session (lock_vault): the other vaults do not answer.",
+
   "obsidian.openOnce": "open it once in Obsidian",
+
   "secondaries.title": "SECONDARIES: {count}",
   "secondaries.definition": "Vaults Claude can consult on top of the primary, each with its own write right: 🔒 read-only · ✋ write if you agree · ✏️ read and write.",
   "secondaries.none": "No secondary: add one below.",
@@ -239,16 +256,21 @@
   "secondaries.openAll": "Open the {count} closed local vaults",
   "secondaries.openOne": "Open the closed local vault",
   "secondaries.unreachable": "unreachable",
+
   "filter.placeholder": "Filter",
   "filter.submit": "Filter",
+
   "add.toggle.one": "Add a vault · {count} available",
   "add.toggle.other": "Add a vault · {count} available",
   "add.noMatch": "No vault matches.",
+
   "tunnel.down": "WireGuard seems down: the remote vaults are not available.",
   "tunnel.hint": "Turn the tunnel on, then ↻ Refresh.",
+
   "admin.toggle": "⚙ Administration",
   "admin.language": "Language",
   "admin.languageSaved": "Language: {language}",
+
   "wg.title": "WireGuard",
   "wg.checking": "checking…",
   "wg.active": "on ({tunnels})",
@@ -262,6 +284,7 @@
   "wg.install": "Install WireGuard",
   "wg.guide": "Guide: remote vault + Selkies",
   "wg.prompt": "Server setup prompt",
+
   "register.title": "Register a vault",
   "register.note": "local or remote",
   "register.kindLocal": "Local (Obsidian on this PC)",
@@ -287,6 +310,7 @@
   "register.invalidKey": "Paste the API key of the vault's Local REST API plugin.",
   "register.descriptionLocal": "Local vault registered from the vault pane",
   "register.descriptionRemote": "Remote vault registered from the vault pane",
+
   "unregister.title": "Take a vault out of the router",
   "unregister.hint": "Only vaults no workspace is bound to can be taken out. A local vault is disabled; its files stay untouched.",
   "unregister.none": "No vault to take out.",
@@ -297,7 +321,9 @@
   "unregister.button": "Take out",
   "unregister.confirm": "Confirm",
   "unregister.cancel": "Cancel",
+
   "header.github": "GitHub",
+
   "update.badge": "● update available",
   "update.title": "Plugin update",
   "update.versions": "installed v{installed} · latest v{latest}",
@@ -315,9 +341,12 @@
   "update.scopeFailed": "The update ({scope}) failed: {error}",
   "update.autoOn": "Automatic updates on: the panel will install each new version when a session starts.",
   "update.autoOff": "Automatic updates off.",
+
   "command.setupDescription": "Set up a vault: create an Obsidian vault with its conventions, or register one",
   "command.setupOpened": "Vault setup opened in the pane.",
+
   "setup.toast": "No primary vault for this project: type /vault-setup to create or register one.",
+
   "hidden.title": "🔒 Old protected link",
   "hidden.secondary": "This project keeps an old link to a protected vault, not activated here. Claude does not touch it. You can manage your other vaults as usual.",
   "hidden.primary": "The primary vault of this project is a protected vault, not activated here. Choose another primary vault below: it takes its place. Your other links stay.",
@@ -327,6 +356,7 @@
   "hidden.remove.failed": "Old link not removed: {error}",
   "hidden.locked": "Router locked for this session on a protected vault, not activated here: no vault answers.",
   "primary.setup": "Create a vault",
+
   "create.title": "Create an Obsidian vault",
   "create.note": "a new vault, with its conventions",
   "create.name": "Name",
@@ -385,17 +415,21 @@
   "create.invalidName": "Give the vault a name.",
   "create.noSeal": "The router returned no sealed preview: nothing was created.",
   "create.invalidLanguages": "The vault's languages: ISO 639-1 codes of 2 letters, each once, separated by commas (e.g. fr, en).",
+
   "action.pause.doing": "Pausing {name}",
   "action.pause.done": "{name} paused",
   "action.resume.doing": "Resuming {name}",
   "action.resume.done": "{name} resumed",
   "action.pauseNotHere": "Recorded for {name}, but this session's router still applies the previous state (another session changed it after it started): restart the session for it to apply here.",
   "action.pauseNeedsRouter": "Pausing needs router v0.107.0 or later, and this session's router is v{version}: the app keeps the router it started before the update. Quit Claude completely and start it again (a new session is not enough).",
+
   "secondaries.paused": "Paused · {count}",
   "secondaries.pausedTag": "paused",
   "secondaries.pauseHint": "▶ active: a press pauses it · ❚❚ paused: a press resumes it as it was set (🔒 read-only, ✋ write if you agree, or ✏️ read and write)",
+
   "band.noOpen": "Nothing to open {name} with: no known local folder, no web UI.",
   "mark.browser": "Browser",
+
   "hooks.title": "This workspace’s hooks",
   "hooks.intro": "For {workspace}. The read-only hooks run everywhere; the others only where you switch them on.",
   "hooks.reading": "Reading the hooks…",
@@ -518,6 +552,7 @@
   "setup.summary.other": "Primary: {primary}, with {count} secondaries.",
   "setup.noVault": "No vault registered.",
   "setup.orCreate": "No vault for this workspace yet?",
+
   "memory.title": "Memory",
   "memory.projectUnknown": "unknown project",
   "memory.tab.main": "Primary",
@@ -525,7 +560,6 @@
   "memory.tab.family": "Family",
   "memory.tab.workspace": "Workspace",
   "memory.tabSoon": "{tab}: not available yet",
-  "memory.tabSoon.main": "This tab will show the primary vault.",
   "memory.tabSoon.secondary": "This tab will show the secondary vaults and their rights.",
   "memory.tabSoon.family": "This tab will show the family vault.",
   "memory.tabSoon.workspace": "This tab will show the settings of this workspace.",
@@ -569,5 +603,11 @@
   "memory.oldPanel": "Meanwhile, the current panel allows it: type /vaults.",
   "command.memoryDescription": "Open the preview of the new Memory panel (read-only)",
   "command.memoryOpened": "Preview of the new panel opened, read-only.",
-  "command.memoryClosed": "The preview was closed while it was opening."
+  "command.memoryClosed": "The preview was closed while it was opening.",
+  "memory.detail": "Technical detail: {detail}",
+  "memory.blocked": "The application refused to read the router.",
+  "memory.blockedRule": "To allow it, add this rule to the application’s permissions: {rule}",
+  "memory.recent.shortRefused": "Short list: the application refused the whole one. To allow it, add this rule to its permissions: {rule}",
+  "memory.action.open": "opening the vault",
+  "command.memoryTerminal": "This pane does not show in the terminal: open this project in Claude Desktop."
 }

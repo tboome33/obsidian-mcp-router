@@ -587,6 +587,9 @@ const WRITE_TOOLS = [
 ]
 
 class Refused extends Error {
+  /** The permission rule that would let this call through. */
+  readonly rule: string
+
   constructor(server: string, tool: string, reason: string) {
     const rule = (t: string) => `mcp__${server.replace(/:/g, '_')}__${t}`
     const by = /auto mode/i.test(reason) ? t('refused.byAuto') : t('refused.byPermissions')
@@ -602,6 +605,7 @@ class Refused extends Error {
             links: `${rule('list_files')}, ${rule('get_view_link')}`,
           }),
     )
+    this.rule = rule(tool)
   }
 }
 
@@ -1622,6 +1626,7 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
     return
   }
   let recent: MemoryRecent['recent'] = null
+  let refusedRule: string | null = null
   try {
     const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
     const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', args))) as {
@@ -1632,10 +1637,11 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
     if (said.format === 1 && typeof said.recent?.status === 'string' && said.recent.vault === primary) {
       recent = said.recent
     }
-  } catch {
-    // An older router, or a refusal: the pane shows the short list and says so.
+  } catch (err) {
+    // An older router, or a refusal: the pane shows the short list and says which.
+    refusedRule = err instanceof Refused ? err.rule : null
   }
-  await update($, memoryRecent, now => (mine === memoryReads ? { vault: primary, recent } : now))
+  await update($, memoryRecent, now => (mine === memoryReads ? { vault: primary, recent, refusedRule } : now))
 }
 
 async function showMemoryTab($: EngineInterface, id: string) {
@@ -4254,6 +4260,9 @@ export const register: Register = on => {
       // reads no module variable reactively — so a drawn one goes away.
       await $.ui.close({ id: PANE }).catch(() => undefined)
       await markClosed($)
+      // A plugin's own close is not seen by its own hook: stopped here too.
+      await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
+      await stopMemory($)
     } else if (APP_SURFACES.has(e.surface)) {
       host = 'app'
       await registerCommands($).catch(() => undefined)
@@ -4350,16 +4359,16 @@ export const register: Register = on => {
   // /vault-memory: the new pane beside this one, read-only for now.
   on('command.run', { command: 'vault-memory' }, async $ => {
     if (host === 'terminal') {
-      return { text: t('command.terminal') }
+      return { text: t('command.memoryTerminal') }
     }
     // Nothing is read for the CLI (a terminal attached meanwhile), nor for a
     // pane closed, or a session ended, while it opened.
     if ((await openMemory($)) !== memoryEpoch) {
-      return { text: t(host === 'terminal' ? 'command.terminal' : 'command.memoryClosed') }
+      return { text: t(host === 'terminal' ? 'command.memoryTerminal' : 'command.memoryClosed') }
     }
     await refresh($)
 
-    return { text: t(host === 'terminal' ? 'command.terminal' : 'command.memoryOpened') }
+    return { text: t(host === 'terminal' ? 'command.memoryTerminal' : 'command.memoryOpened') }
   })
 
   on('ui.close', { id: MEMORY_PANE }, async ($, e, next) => {

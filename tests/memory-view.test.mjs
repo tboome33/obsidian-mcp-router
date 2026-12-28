@@ -99,7 +99,22 @@ describe('the primary tile', () => {
 });
 
 describe('the last files', () => {
-  const recent = (answer, here) => show({ project: known([vault()]), recent: answer }, here).screen.recent;
+  const recent = (answer) => show({ project: known([vault()]), recent: answer }).screen.recent;
+
+  test('a list the permissions refused names the rule to add, with files or without', () => {
+    for (const files of [[], [{ path: 'a.md', at: at(2026, 11, 1) }]]) {
+      const said = recent({ status: 'short', files, rule: 'mcp__r__read_recent_files' });
+      assert.match(said.note, /refusé.*mcp__r__read_recent_files/);
+      assert.equal(said.files.length, files.length);
+    }
+  });
+
+  test('opening is said to be missing only where the vault is closed', () => {
+    const soon = (state) => show({ project: known([vault({ state })]) }).screen.soon;
+    assert.match(soon('closed'), /ouvrir le vault/);
+    assert.doesNotMatch(soon('open'), /ouvrir le vault/);
+    assert.doesNotMatch(soon('unreachable'), /ouvrir le vault/);
+  });
 
   test('at most thirty, the backups left out before they are counted', () => {
     const files = Array.from({ length: 60 }, (_, i) => ({ path: i % 2 ? `n${i}.md` : `n${i}.md.bak-2026`, at: at(2026, 11, 1) }));
@@ -109,7 +124,6 @@ describe('the last files', () => {
     const many = Array.from({ length: 100 }, (_, i) => ({ path: `n${i}.md`, at: at(2026, 11, 1) }));
     assert.equal(recent(found(...many)).files.length, PRIMARY_RECENT);
     assert.equal(recent(found(...many)).count, '30 fichiers');
-    assert.equal(recent(found(...many), { limit: 3 }).files.length, 3);
     assert.equal(recent(found({ path: 'dossier.bak/a.md', at: at(2026, 11, 1) })).count, '1 fichier');
   });
 
@@ -158,10 +172,13 @@ describe('without a tile', () => {
   test('a silent router, a refused call and a first reading are told apart', () => {
     const silent = show({ project: { status: 'silent', label: 'p', detail: 'délai dépassé' } }).screen;
     assert.equal(silent.heading, 'État inconnu');
-    assert.deepEqual(silent.lines, ['Le routeur ne répond pas. Rien ne peut être modifié pour l’instant.', 'délai dépassé']);
+    assert.deepEqual(silent.lines, ['Le routeur ne répond pas. Rien ne peut être modifié pour l’instant.', 'Détail technique : délai dépassé']);
     assert.equal(silent.canRetry, true);
     const blocked = show({ project: { status: 'blocked', label: 'p', detail: 'permissions' } }).screen;
-    assert.deepEqual(blocked.lines, ['permissions']);
+    assert.deepEqual(blocked.lines, ['L’application a refusé la lecture du routeur.', 'permissions']);
+    const ruled = show({ project: { status: 'blocked', label: 'p', detail: 'permissions', rule: 'mcp__r__list_vaults' } }).screen;
+    assert.match(ruled.lines[1], /mcp__r__list_vaults/);
+    assert.ok(!ruled.lines.includes('permissions'));
     assert.equal(show({ project: { status: 'reading', label: 'p' } }).screen.heading, 'Lecture en cours…');
   });
 });
@@ -181,9 +198,11 @@ describe('the tabs', () => {
 });
 
 test('every text of the panel is used, and each exists in both languages', () => {
-  const texts = Object.keys(locale('fr')).filter((k) => k.startsWith('memory.'));
+  const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
+  assert.deepEqual(own('en'), own('fr'));
+  const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
-  // Drawn by Claude alone; and the sentence of a tab once it is ready.
-  const elsewhere = new Set(['memory.oldPanel', 'memory.tabSoon.main']);
+  // Drawn by Claude alone.
+  const elsewhere = new Set(['memory.oldPanel']);
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !elsewhere.has(k)), []);
 });
