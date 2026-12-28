@@ -14,7 +14,10 @@ const stateOf = (row: VaultRow) => {
   if (row.online === true) return 'open'
   if (row.online === null) return 'not-checked'
 
-  return row.type === 'remote' ? 'unreachable' : 'closed'
+  if (row.type === 'remote') return 'unreachable'
+
+  // A vault the router has no line for: neither "closed" nor "remote" is known.
+  return row.type === 'local' ? 'closed' : 'not-checked'
 }
 
 /** The facts as this session's own router gives them, in the form every application uses. */
@@ -40,7 +43,7 @@ export function memoryFacts(from: {
             {
               name: row.name,
               role: 'primary',
-              kind: row.type === 'remote' ? 'remote' : 'local',
+              kind: row.type === 'remote' || row.type === 'local' ? row.type : null,
               writeTier: snap.primaryMode ?? null,
               exclusive: snap.isLocked,
               state: stateOf(row),

@@ -34,10 +34,14 @@ const RECENT = {
   },
 }
 
+// The last files are read on a timer: the test's clock has to move for them.
+const clocks: { advance?: (ms: number) => Promise<unknown> } = {}
+
 type State = {
   calls: { tool: string; args: Record<string, unknown> }[]
   list: unknown
   recent: unknown
+  isRecentHeld?: boolean
   env?: Record<string, string>
   closed: string[]
   opened: string[]
@@ -48,8 +52,10 @@ function world(on: On, given: Partial<State> = {}): State {
   const state: State = { calls: [], closed: [], opened: [], list: LIST, recent: RECENT, ...given }
   mock.env(on, state.env ?? {})
   state.clock = mock.clock(on)
-  on('mcp.call', (_, e) => {
+  clocks.advance = ms => state.clock!.advance(ms)
+  on('mcp.call', (_, e): any => {
     state.calls.push({ tool: e.tool, args: e.args })
+    if (state.isRecentHeld && e.tool === 'read_recent_files') return new Promise(() => undefined)
     const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : null
     if (answer === null) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
 
@@ -97,6 +103,7 @@ async function until(ui: any, query: Record<string, unknown>) {
   for (let i = 0; i < 40; i += 1) {
     if (await ui.find(query)) return true
     await ui.drawn()
+    await clocks.advance?.(1)
   }
 
   return false
@@ -190,9 +197,12 @@ test('a router gone silent: the state is unknown, what was read before is gone, 
   expect(await until(ui, { key: 'memory-retry' })).toBe(true)
   expect((await texts(ui, 'memory-message'))[0]).toBe('État inconnu')
   expect(await ui.find({ key: 'memory-main' })).toBeFalsy()
+  expect(state.calls.filter(c => !READS.has(c.tool))).toEqual([])
   state.list = LIST
   await ui.press({ key: 'memory-retry' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
+  // Pressed, on a router that is not connected, it may ask the app to dial it again; nothing else.
+  expect(state.calls.map(c => c.tool).filter(tool => !READS.has(tool) && tool !== 'reconnect_session_connector')).toEqual([])
   await ui.unmount()
 })
 
@@ -201,7 +211,7 @@ test('closed and unreachable are not the same: a local vault is closed, a remote
   await start($)
   await run($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await until(ui, { type: 'Text', text: /^Vault local fermé\.$/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /^Vault local fermé, ou qui ne répond pas\.$/ })).toBe(true)
   state.list = { ...LIST, vaults: [{ name: 'atelier', type: 'remote', online: false }] }
   await run($)
   expect(await until(ui, { type: 'Text', text: /^Ce vault distant ne répond pas\.$/ })).toBe(true)
@@ -260,6 +270,7 @@ test('the last files are read only while this pane is open', async ($, on) => {
   await runVaults($)
   expect(recentReads(state)).toBe(0)
   await run($)
+  await state.clock?.advance(1)
   expect(recentReads(state)).toBe(1)
 })
 
@@ -300,4 +311,25 @@ test('restored while the start still reads the router, it adds no second reading
   expect(state.calls.filter(c => c.tool === 'list_vaults').length).toBe(1)
   expect(recentReads(state)).toBe(1)
   await ui.unmount()
+})
+
+test('files that never come hold back neither the command nor the vault', async ($, on) => {
+  const state = world(on, { isRecentHeld: true })
+  await start($)
+  await run($)
+  await runVaults($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^Lecture des derniers fichiers…$/ })).toBe(true)
+  expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
+  expect(state.calls.filter(c => c.tool === 'list_vaults').length > 1).toBe(true)
+  await ui.unmount()
+})
+
+test('a vault the router has no line for is neither local nor remote, nor said to be closed', () => {
+  const from = { label: 'p', error: null, isRefusal: false, held: null }
+  const vaultOf = (type: string | null) =>
+    (memoryFacts({ ...from, snap: { primary: { name: 'a', type, online: false }, activity: {} } as any }).project as any).vaults[0]
+  expect([vaultOf(null).kind, vaultOf(null).state]).toEqual([null, 'not-checked'])
+  expect([vaultOf('local').kind, vaultOf('local').state]).toEqual(['local', 'closed'])
+  expect([vaultOf('remote').kind, vaultOf('remote').state]).toEqual(['remote', 'unreachable'])
 })

@@ -1505,8 +1505,7 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       lastFailure = null
       redialNote = null
       await update($, error, () => null)
-      // Awaited: work left behind is cut when the event that started it ends.
-      await readMemoryRecent($, next.primary?.name ?? null).catch(() => undefined)
+      scheduleMemoryRecent($, next.primary?.name ?? null)
     }
 
     return true
@@ -1555,10 +1554,14 @@ let memoryTicker: Timer | null = null
 // Each read of the last files: a later one supersedes it.
 let memoryReads = 0
 
-function stopMemory() {
+// Closed: the polling ends, a reading on its way writes nothing, and the next
+// opening starts from no files rather than from these.
+async function stopMemory($: EngineInterface) {
   isMemoryOpen = false
   memoryTicker?.cancel()
   memoryTicker = null
+  memoryReads += 1
+  await update($, memoryRecent, () => null)
 }
 
 function adoptMemory($: EngineInterface) {
@@ -1571,11 +1574,9 @@ function adoptMemory($: EngineInterface) {
   })
 }
 
-// A new session: nothing of the last one stays, and what it left running writes nothing.
+// A new session: nothing of the last one stays.
 async function forgetMemory($: EngineInterface) {
-  stopMemory()
-  memoryReads += 1
-  await update($, memoryRecent, () => null)
+  await stopMemory($)
   await update($, memoryTab, () => 'main')
 }
 
@@ -1593,13 +1594,19 @@ async function openMemory($: EngineInterface) {
   }
 }
 
-// After each reading of the router, and only while the memory pane is open.
-async function readMemoryRecent($: EngineInterface, primary: string | null) {
+// After each reading of the router, and only while the memory pane is open. On a
+// timer of its own: whoever waits for the vaults never waits for these files,
+// and the work outlives the event that asked for the vaults.
+function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
   if (!isMemoryOpen || !primary) {
     return
   }
   memoryReads += 1
   const mine = memoryReads
+  $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
+}
+
+async function readMemoryRecent($: EngineInterface, primary: string, mine: number) {
   let recent: MemoryRecent['recent'] = null
   try {
     const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
@@ -4331,10 +4338,12 @@ export const register: Register = on => {
     return { text: t(host === 'terminal' ? 'command.terminal' : 'command.memoryOpened') }
   })
 
-  on('ui.close', { id: MEMORY_PANE }, async (_, e, next) => {
-    stopMemory()
+  on('ui.close', { id: MEMORY_PANE }, async ($, e, next) => {
+    // Once closed, not before: a drawing on the way would open it again (below).
+    const closed = await next(e)
+    await stopMemory($)
 
-    return next(e)
+    return closed
   })
 
   on('ui.render', { component: 'Pane', requestId: MEMORY_PANE }, async ($, e, next) => {

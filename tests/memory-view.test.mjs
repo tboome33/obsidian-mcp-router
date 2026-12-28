@@ -121,6 +121,14 @@ describe('the last files', () => {
     for (const answer of [found(), null, { status: 'unreadable' }]) assert.equal(recent(answer).count, null);
   });
 
+  test('a short list with no note in it says no more than that', () => {
+    const backup = { path: 'a.md.bak', at: at(2026, 11, 1) };
+    for (const files of [undefined, [], [backup]]) {
+      assert.match(recent({ status: 'short', files }).note, /^Liste courte/);
+      assert.match(recent({ status: 'found', files }).note, /^Aucun/);
+    }
+  });
+
   test('a path stays on one line, whatever it holds, and a bad date is left out', () => {
     const [file] = recent(found({ path: 'a\nb\u202ec.md', at: 'demain' })).files;
     assert.deepEqual(file, { path: 'a b c.md', when: '' });

@@ -1,34 +1,27 @@
 {
   "_meta.name": "Français",
   "_meta.about": "Textes du panneau et du bandeau des vaults. Pour une autre langue : copier ce fichier sous le code de la langue (de.json, es.json…), traduire les valeurs, garder les clés et les {variables}. La langue se choisit dans Administration.",
-
   "pane.title": "obsidian-mcp-router",
-
   "command.description": "Afficher les vaults du router (principal, secondaires, disponibles)",
   "command.opened": "Panneau des vaults ouvert.",
   "command.openedBut": "Panneau des vaults ouvert, mais {error}",
   "command.openedUnreachable": "Panneau des vaults ouvert, mais le router ne répond pas : {error}",
   "command.terminal": "Le panneau des vaults ne s’affiche pas dans le terminal : ouvre ce projet dans Claude Desktop, ou lie le workspace avec l’outil MCP confirm_workspace_binding.",
-
   "startup.refusedToast": "Panneau des vaults : Claude Code bloque ses appels au router (permissions). Tape /vaults pour voir quoi autoriser.",
-
   "mode.locked": "Lecture seule",
   "mode.soft": "Écriture sur accord",
   "mode.writable": "Écriture automatique",
-
   "band.primary": "Principal :",
   "band.secondaries": "Secondaires :",
   "band.none": "aucun",
   "band.show": "◧ Afficher le panneau",
   "band.hide": "◧ Masquer le panneau",
-
   "refused.lead": "Claude Code a bloqué",
   "refused.byAuto": "Claude Code a bloqué (mode auto)",
   "refused.byPermissions": "Claude Code a bloqué (permissions)",
   "refused.writesWarning": "{rules} — ces règles laissent aussi le modèle changer la liaison et la config sans contrôle du mode auto.",
   "refused.write": "{by} l'appel du panneau à {tool} : rien n'a été changé. Pour que les clics du panneau marchent, ajoute à permissions.allow dans les réglages de Claude Code : {writes}",
   "refused.read": "{by} l'appel du panneau à {tool} : le router n'a pas été interrogé. Pour que le panneau s'affiche, ajoute à permissions.allow dans les réglages de Claude Code : {list}. Pour ses liens 🌐 et 🪟 : {links}. Pour que ses clics changent la liaison : {writes}",
-
   "error.routerMissing": "router obsidian-mcp introuvable",
   "error.toolFailed": "{tool} a échoué",
   "error.timeout": "le router ne répond pas (délai dépassé)",
@@ -52,11 +45,9 @@
   "error.link": "Lien : {error}",
   "error.farLink": "Cette session tourne sur une autre machine que ton écran : le lien ne peut pas s'ouvrir d'ici. Copie-le dans ton navigateur : {url}",
   "error.farObsidian": "Cette session tourne sur une autre machine que ton écran : Obsidian ne peut pas être ouvert d'ici ({name}).",
-
   "toast.openingObsidian": "Ouverture de {name} dans Obsidian",
   "toast.openedInBrowse": "Ouvert dans Chrome (nouvel onglet en arrière-plan)",
   "toast.linkCopied": "Lien copié : colle-le dans ton navigateur",
-
   "action.choosePrimary.doing": "Choix de {name} comme principal",
   "action.choosePrimary.done": "{name} principal",
   "action.openClosed.doing": "Ouverture des vaults fermés",
@@ -77,7 +68,6 @@
   "action.register.done": "{name} enregistré dans le router",
   "action.unregister.doing": "Retrait de {name} du router",
   "action.unregister.done": "{name} retiré du router",
-
   "summary.bound.one": "{count} lié",
   "summary.bound.other": "{count} liés",
   "summary.open.one": "{count} ouvert",
@@ -86,7 +76,6 @@
   "summary.blocked": "bloqué par les permissions de Claude Code",
   "summary.unreachable": "router injoignable",
   "summary.reading": "lecture du router…",
-
   "refresh": "↻ Rafraîchir",
   "status.allOpen": "tous ouverts",
   "status.toCheck.one": "{count} à vérifier",
@@ -219,19 +208,15 @@
   "register.descRemoteTunnel": "Serveur joint à une adresse privée (WireGuard actif : {tunnel}), au réseau de la maison ou par Tailscale.",
   "register.hostWg": "Adresse IP privée",
   "register.protocol": "Protocole",
-
   "legend.available": "disponible",
   "legend.closed": "local fermé",
   "legend.unreachable": "distant injoignable",
   "legend.links": "Obsidian · 🌐 ton navigateur · 🪟 navigateur interne",
-
   "alt.open": "ouvert",
   "alt.closed": "fermé",
   "alt.unreachable": "injoignable",
-
   "place.remote": "distant",
   "place.local": "local",
-
   "primary.title": "PRINCIPAL :",
   "primary.definition": "Le vault par défaut de ce projet : Claude y lit et y écrit sans rien demander.",
   "primary.openReach": "Joignables en les nommant (openVaults) : {names}",
@@ -243,9 +228,7 @@
   "primary.confirm": "Confirmer",
   "primary.sessionLocked": "Session verrouillée sur le principal : les secondaires ne répondent pas.",
   "primary.routerLocked": "Router verrouillé sur {vault} pour cette session (lock_vault) : les autres vaults ne répondent pas.",
-
   "obsidian.openOnce": "à ouvrir une fois dans Obsidian",
-
   "secondaries.title": "SECONDAIRES : {count}",
   "secondaries.definition": "Des vaults consultables en plus du principal, chacun avec son droit d'écriture : 🔒 lecture seule · ✋ écriture si tu l'acceptes · ✏️ lecture et écriture.",
   "secondaries.none": "Aucun secondaire : ajoute-en un ci-dessous.",
@@ -256,21 +239,16 @@
   "secondaries.openAll": "Ouvrir les {count} vaults locaux fermés",
   "secondaries.openOne": "Ouvrir le vault local fermé",
   "secondaries.unreachable": "injoignable",
-
   "filter.placeholder": "Filtrer",
   "filter.submit": "Filtrer",
-
   "add.toggle.one": "Ajouter un vault · {count} disponible",
   "add.toggle.other": "Ajouter un vault · {count} disponibles",
   "add.noMatch": "Aucun vault ne correspond.",
-
   "tunnel.down": "WireGuard semble inactif : les vaults distants ne sont pas disponibles.",
   "tunnel.hint": "Active le tunnel, puis ↻ Rafraîchir.",
-
   "admin.toggle": "⚙ Administration",
   "admin.language": "Langue",
   "admin.languageSaved": "Langue : {language}",
-
   "wg.title": "WireGuard",
   "wg.checking": "vérification…",
   "wg.active": "actif ({tunnels})",
@@ -284,7 +262,6 @@
   "wg.install": "Installer WireGuard",
   "wg.guide": "Guide : vault distant + Selkies",
   "wg.prompt": "Prompt d'installation du serveur",
-
   "register.title": "Enregistrer un vault",
   "register.note": "local ou distant",
   "register.kindLocal": "Local (Obsidian sur ce PC)",
@@ -310,7 +287,6 @@
   "register.invalidKey": "Colle la clé API du plugin Local REST API du vault.",
   "register.descriptionLocal": "Vault local enregistré depuis le panneau des vaults",
   "register.descriptionRemote": "Vault distant enregistré depuis le panneau des vaults",
-
   "unregister.title": "Retirer un vault du router",
   "unregister.hint": "Seuls les vaults qui ne sont liés à aucun workspace peuvent être retirés. Un vault local est désactivé, ses fichiers restent intacts.",
   "unregister.none": "Aucun vault à retirer.",
@@ -321,9 +297,7 @@
   "unregister.button": "Retirer",
   "unregister.confirm": "Confirmer le retrait",
   "unregister.cancel": "Annuler",
-
   "header.github": "GitHub",
-
   "update.badge": "● maj disponible",
   "update.title": "Mise à jour du plugin",
   "update.versions": "installée v{installed} · dernière v{latest}",
@@ -341,12 +315,9 @@
   "update.scopeFailed": "La mise à jour ({scope}) a échoué : {error}",
   "update.autoOn": "Mise à jour automatique activée : le panneau installera chaque nouvelle version au démarrage d'une session.",
   "update.autoOff": "Mise à jour automatique désactivée.",
-
   "command.setupDescription": "Configurer un vault : créer un vault Obsidian avec ses conventions, ou en enregistrer un",
   "command.setupOpened": "Configuration des vaults ouverte dans le panneau.",
-
   "setup.toast": "Pas de vault principal pour ce projet : tape /vault-setup pour en créer ou en enregistrer un.",
-
   "hidden.title": "🔒 Ancien lien protégé",
   "hidden.secondary": "Ce projet garde un ancien lien vers un vault protégé, désactivé ici. Claude n’y touche pas. Tu peux gérer tes autres vaults normalement.",
   "hidden.primary": "Le vault principal de ce projet est un vault protégé, désactivé ici. Choisis un autre vault principal ci-dessous : il prendra sa place. Tes autres liens restent.",
@@ -356,7 +327,6 @@
   "hidden.remove.failed": "Ancien lien non retiré : {error}",
   "hidden.locked": "Router verrouillé pour cette session sur un vault protégé, désactivé ici : aucun vault ne répond.",
   "primary.setup": "Créer un vault",
-
   "create.title": "Créer un vault Obsidian",
   "create.note": "un vault neuf, ses conventions",
   "create.name": "Nom",
@@ -415,21 +385,17 @@
   "create.invalidName": "Donne un nom au vault.",
   "create.noSeal": "Le router n'a pas renvoyé d'aperçu scellé : rien n'a été créé.",
   "create.invalidLanguages": "Langues du vault : des codes ISO 639-1 de 2 lettres, chacun une fois, séparés par une virgule (ex. fr, en).",
-
   "action.pause.doing": "Pause de {name}",
   "action.pause.done": "{name} en pause",
   "action.resume.doing": "Reprise de {name}",
   "action.resume.done": "{name} repris",
   "action.pauseNotHere": "C'est enregistré pour {name}, mais le router de cette session applique encore l'ancien état (une autre session l'a changé depuis son démarrage) : redémarre la session pour qu'il s'applique ici.",
   "action.pauseNeedsRouter": "La pause demande le router v0.107.0 ou plus, et celui de cette session est en v{version} : l'app garde le router démarré avant la mise à jour. Quitte complètement Claude puis relance-le (une nouvelle session ne suffit pas).",
-
   "secondaries.paused": "En pause · {count}",
   "secondaries.pausedTag": "en pause",
   "secondaries.pauseHint": "▶ actif : un appui le met en pause · ❚❚ en pause : un appui le reprend tel qu'il était réglé (🔒 lecture seule, ✋ écriture si tu l'acceptes ou ✏️ lecture et écriture)",
-
   "band.noOpen": "Rien pour ouvrir {name} : ni dossier local connu, ni interface web.",
   "mark.browser": "Navigateur",
-
   "hooks.title": "Hooks de ce workspace",
   "hooks.intro": "Pour {workspace}. Les hooks en lecture seule tournent partout ; les autres seulement là où tu les actives.",
   "hooks.reading": "Lecture des hooks…",
@@ -576,7 +542,7 @@
   "memory.primaryNotShown": "Pas de vault principal à montrer",
   "memory.primaryNotShownWhy": "Ce projet n’en a pas, ou il ne peut pas être affiché ici.",
   "memory.state.open": "ouvert",
-  "memory.state.closed": "Vault local fermé.",
+  "memory.state.closed": "Vault local fermé, ou qui ne répond pas.",
   "memory.state.unreachable": "Ce vault distant ne répond pas.",
   "memory.state.disabled": "Ce vault est désactivé dans le routeur.",
   "memory.state.incomplete": "Les réglages de ce vault sont incomplets : il manque son adresse ou sa clé.",
@@ -591,6 +557,7 @@
   "memory.recent.many": "{count} fichiers",
   "memory.recent.source": "Écrits par le routeur de cet ordinateur. Une note changée directement dans Obsidian n’apparaît pas ici.",
   "memory.recent.short": "Liste courte : la liste complète n’a pas pu être lue.",
+  "memory.recent.shortNone": "Liste courte : aucune note parmi les derniers fichiers que ce routeur donne.",
   "memory.recent.unreadable": "La liste des derniers fichiers n’a pas pu être lue.",
   "memory.recent.notAllowed": "La liste des derniers fichiers n’est pas autorisée ici.",
   "memory.when": "{day}/{month} {time}",

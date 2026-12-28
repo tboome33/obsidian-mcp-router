@@ -111,7 +111,7 @@ function recentOf(recent, now, limit, t) {
     .filter((f) => typeof f?.path === 'string' && f.path !== '' && !isBackup(f.path))
     .slice(0, limit)
     .map((f) => ({ path: oneLine(f.path), when: when(f.at, now, t) }));
-  if (files.length === 0) return nothing(t('memory.recent.none'));
+  if (files.length === 0) return nothing(t(status === 'short' ? 'memory.recent.shortNone' : 'memory.recent.none'));
   return {
     title,
     count: files.length === 1 ? t('memory.recent.one') : t('memory.recent.many', { count: files.length }),
