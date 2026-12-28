@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { setPrimaryVaultMode, TOOL_DEFINITION } from '../src/tools/set-primary-vault-mode.mjs';
 import {
-  normalizeBinding, normalizePrimaryTier, PRIMARY_MODES, readBinding, rawBindingEntry, withBinding,
+  bindingEntryDigest, normalizeBinding, normalizePrimaryTier, PRIMARY_MODES, readBinding, rawBindingEntry, withBinding,
 } from '../src/helpers/workspace-bindings.mjs';
 import {
   alsoWriteTierFor, primaryWriteTierFor, writeTierFor, assertVaultWritable, isPromotionOfLockedSecondary,
@@ -56,6 +56,18 @@ function seams({ config = onDisk() } = {}) {
 
 const notes = { name: 'notes' };
 const ref = { name: 'ref' };
+
+test('ifBindingDigest: the entry it was drawn on, or nothing is written', async () => {
+  const s = seams();
+  const digest = bindingEntryDigest(s.current(), CWD);
+  await assert.rejects(async () => setPrimaryVaultMode(registryOf(), { vault: 'notes', mode: 'locked', ifBindingDigest: 'another' }, s.seam), /binding entry now differs/);
+  assert.equal(s.written.length, 0);
+  await setPrimaryVaultMode(registryOf(), { vault: 'notes', mode: 'locked', ifBindingDigest: digest }, s.seam);
+  assert.equal(readBinding(s.current(), CWD).primaryTier.mode, 'locked');
+  // The entry it left is another one: a second press on the same drawing is refused.
+  await assert.rejects(async () => setPrimaryVaultMode(registryOf(), { vault: 'notes', mode: 'soft', ifBindingDigest: digest }, s.seam), /binding entry now differs/);
+  assert.equal(readBinding(s.current(), CWD).primaryTier.mode, 'locked');
+});
 
 describe('set_primary_vault_mode — the tool definition', () => {
   test('names the three modes, requires vault and mode, admits nothing else', () => {

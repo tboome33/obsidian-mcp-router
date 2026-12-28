@@ -16,7 +16,7 @@ import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
 
 import { FILES } from '../scripts/hermes-panel.mjs';
-import { ANSWER_MS } from '../src/memory-page/client.mjs';
+import { ANSWER_MS, CHANGE_MS } from '../src/memory-page/client.mjs';
 import { memoryPage } from '../src/memory-page/page.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -119,7 +119,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     encodeURIComponent,
     setTimeout: (fn, ms) => { waits.set(fn, ms); return fn; }, clearTimeout: (fn) => waits.delete(fn),
     sdk: {
-      Button: 'button', SandboxedFrame: 'frame',
+      Button: 'button', SandboxedFrame: 'frame', Dialog: 'dialog', DialogContent: 'div', DialogDescription: 'div', DialogFooter: 'div', DialogHeader: 'div', DialogTitle: 'h2',
       host: { state, paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
       useI18n: () => ({ locale }), useValue: (one) => one.get(),
     },
@@ -131,7 +131,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     .replace('export default', 'globalThis.plugin ='), context);
   context.plugin.register({
     register: (one) => { pane = one; },
-    rest: async (...call) => { asked.push(call); return rest(call[1].body); },
+    rest: async (...call) => { asked.push(call); return rest(call[1].body, call[0]); },
   });
 
   /** The page itself, run in its own document, as a frame would. */
@@ -388,6 +388,84 @@ describe('the pane in Hermes', () => {
     app.visible.set(false);
     await app.settled();
     assert.equal(app.drawn.watching.size, 0);
+  });
+
+  describe('a change that needs a yes', () => {
+    const question = { title: 'Passer « atelier » ?', lines: ['Il pourra écrire.', 'Sans demander.'], yes: 'Oui, changer', no: 'Annuler' };
+    const change = { jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'change_panel_setting', arguments: { action: 'rights', value: 'writable', reading: 'r', language: 'fr' } } };
+    const ended = (status) => ({ result: { structuredContent: { format: 1, change: { status } } } });
+    const setup = async () => {
+      const app = hermes({ rest: (body, where) => {
+        if (where === '/answer') return ended(body.yes ? 'done' : 'declined');
+        return body.tool === 'change_panel_setting' ? { confirm: { operation: 'op-1', question } } : answers()(body);
+      } });
+      await app.settled();
+      const heard = [];
+      app.frame.contentWindow.postMessage = (data) => heard.push(JSON.parse(JSON.stringify(data)));
+      app.post(change);
+      const tree = await app.settled();
+      const dialog = () => flat(app.draw()).find((one) => one.type === 'dialog');
+      return { app, heard, tree, dialog, buttons: () => flat(dialog()).filter((one) => one.type === 'button'), answered: () => app.asked.filter(([where]) => where === '/answer').map(([, { body }]) => ({ ...body })) };
+    };
+
+    test('is asked in Hermes\' own window, Cancel in focus, and the page is told only the end', async () => {
+      const { app, heard, dialog, buttons, answered } = await setup();
+      assert.match(words(dialog()), /Passer « atelier » \?.*Il pourra écrire\..*Sans demander\..*Annuler.*Oui, changer/);
+      assert.deepEqual(buttons().map((one) => one.props.autoFocus === true), [true, false]);
+      assert.deepEqual([heard, answered()], [[], []]);
+      buttons()[1].props.onClick();
+      await app.settled();
+      assert.deepEqual(answered(), [{ operation: 'op-1', yes: true }]);
+      assert.deepEqual(heard, [{ jsonrpc: '2.0', id: 41, result: ended('done').result }]);
+      assert.ok(!JSON.stringify(heard).includes('op-1'));
+      assert.ok(!dialog());
+      assert.equal(app.waits.size, 0);
+    });
+
+    test('Cancel, Escape and the delay are three ways to change nothing', async () => {
+      for (const [act, status] of [
+        [({ buttons }) => buttons()[0].props.onClick(), 'declined'],
+        [({ dialog }) => dialog().props.onOpenChange(false), 'declined'],
+        [({ app }) => { const [[end, ms]] = app.waits; assert.ok(ms > ANSWER_MS && ms + 2 * 14_000 < CHANGE_MS); end(); }, 'no-answer'],
+      ]) {
+        const it = await setup();
+        act(it);
+        await it.app.settled();
+        assert.deepEqual(it.answered(), [{ operation: 'op-1', yes: false }]);
+        assert.equal(it.heard[0].result.structuredContent.change.status, status);
+        assert.ok(!it.dialog());
+      }
+    });
+
+    test('a page cannot answer it, nor ask a second one', async () => {
+      const { app, heard, answered } = await setup();
+      for (const params of [{ name: 'answer', arguments: { operation: 'op-1', yes: true } }, { name: '/answer', arguments: { yes: true } }]) app.post({ ...change, id: 42, params });
+      app.post({ ...change, id: 43, params: { ...change.params, arguments: { ...change.params.arguments, confirmed: true } } });
+      await app.settled();
+      assert.deepEqual(answered(), []);
+      assert.deepEqual(heard.filter((one) => one.id === 42).map((one) => one.error.message), Array(2).fill('This panel cannot do that.'));
+      assert.equal(heard.find((one) => one.id === 43).result.structuredContent.change.status, 'busy');
+    });
+
+    test('another agent in front, or the pane gone, before the yes: it is sent to nobody', async () => {
+      for (const leave of [(app) => app.state.focusedSessionOwner.set({ connectionId: 'pc', profile: 'boreal' }), (app) => app.visible.set(false)]) {
+        const { app, buttons, answered, dialog } = await setup();
+        const [, accept] = buttons();
+        leave(app);
+        accept.props.onClick(); // pressed before Hermes drew again
+        await app.settled();
+        if (!app.visible.get()) assert.ok(!dialog());
+        else assert.deepEqual(answered(), []);
+      }
+      const { app, buttons, answered, dialog } = await setup();
+      const [, accept] = buttons();
+      app.state.focusedSessionOwner.set({ connectionId: 'pc', profile: 'boreal' });
+      await app.settled();
+      assert.ok(!dialog());
+      accept.props.onClick();
+      await app.settled();
+      assert.deepEqual(answered(), []);
+    });
   });
 
   test('a backend that does not answer is said in plain words, never in its own, and can be tried again', async () => {

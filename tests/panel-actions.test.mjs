@@ -399,3 +399,103 @@ describe('the panel server', () => {
     assert.equal(await s.change(rights('locked'), await other.reading()), 'stale');
   });
 });
+
+const python = ['python3', 'python'].find((name) => /^Python 3/.test(spawnSync(name, ['--version'], { encoding: 'utf8' }).stdout ?? ''));
+
+/** Several requests to one backend of the Hermes plugin, which keeps its state between them. `$reading` and `$operation`: what it last gave. */
+const DRIVE = `import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("api", sys.argv[1])
+api = importlib.util.module_from_spec(spec); spec.loader.exec_module(api)
+known, said = {}, []
+def filled(value):
+    if isinstance(value, dict): return {k: filled(v) for k, v in value.items()}
+    return known.get(value, value) if isinstance(value, str) else value
+for name, body in json.load(sys.stdin):
+    if name == "wait":
+        api.time.monotonic = lambda real=api.time.monotonic, more=body: real() + more
+        continue
+    if name == "edit":
+        open(body["path"], "w", encoding="utf-8").write(body["text"])
+        continue
+    try: answer = getattr(api, name)(filled(body))
+    except api.HTTPException as e: answer = {"code": e.code}
+    controls = answer.get("result", {}).get("structuredContent", {}).get("controls", {})
+    if "reading" in controls: known["$reading"] = controls["reading"]
+    if "confirm" in answer: known["$operation"] = answer["confirm"]["operation"]
+    said.append(answer)
+print(json.dumps(said))
+`;
+
+describe('the plugin of Hermes, its backend included', { skip: python ? false : 'no Python 3 on this machine' }, () => {
+  const stand = path.join(root, 'stand-ins');
+  fs.mkdirSync(stand);
+  fs.writeFileSync(path.join(stand, 'fastapi.py'), 'class HTTPException(Exception):\n    def __init__(self, code, detail):\n        self.code, self.detail = code, detail\n\nclass APIRouter:\n    def post(self, path):\n        return lambda f: f\n');
+  fs.writeFileSync(path.join(stand, 'hermes_constants.py'), 'import os\ndef get_hermes_home():\n    return os.environ["AGENT_HOME"]\n');
+  fs.writeFileSync(path.join(stand, 'drive.py'), DRIVE);
+  const drive = (p, ...requests) => {
+    const agent = path.join(p.dir, 'agent');
+    const at = path.join(agent, 'plugins', 'obsidian-router-panel');
+    fs.cpSync(path.join(REPO, 'src', 'hermes-panel', 'obsidian-router-panel'), at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'panel.json'), JSON.stringify({ node: process.execPath, ask: path.join(REPO, 'src', 'hermes-panel', 'ask.mjs'), project: p.id, config: p.configPath }));
+    const { stdout, stderr } = spawnSync(python, [path.join(stand, 'drive.py'), path.join(at, 'dashboard', 'plugin_api.py')], {
+      input: JSON.stringify(requests), encoding: 'utf8', timeout: 90_000,
+      env: { ...process.env, PYTHONPATH: stand, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', AGENT_HOME: agent },
+    });
+    assert.ok(stdout, stderr);
+    return JSON.parse(stdout);
+  };
+  const controls = ['ask', { tool: 'read_panel_controls' }];
+  const press = (change, more = {}) => ['ask', { tool: 'change_panel_setting', arguments: { ...change, reading: '$reading', language: 'fr', ...more } }];
+  const answer = (yes, more = {}) => ['answer', { operation: '$operation', yes, ...more }];
+  const status = (said) => said.result?.structuredContent.change?.status;
+
+  test('a widening waits for the yes, given once, for that very change', () => {
+    const p = place({ apps: 'hermes' });
+    p.edit((entry) => { entry.primaryTier = { vault: 'atelier', mode: 'locked' }; });
+    const [read, asked, early, wrong, made, twice] = drive(p, controls, press(rights('soft')),
+      ['answer', { yes: true }], ['answer', { operation: 'invented', yes: true }], answer(true), answer(true));
+    assert.equal(read.result.structuredContent.controls.status, 'allowed');
+    assert.ok(!JSON.stringify(read).includes('seal'));
+    assert.ok(!asked.result);
+    assert.match(asked.confirm.question.title, /atelier/);
+    assert.deepEqual([early, wrong, made, twice].map(status), ['no-answer', 'no-answer', 'done', 'no-answer']);
+    assert.equal(p.entry().primaryTier.mode, 'soft');
+  });
+
+  test('a narrowing needs none; a no, another request, or the delay leaves nothing to say yes to', () => {
+    const p = place({ apps: 'hermes' });
+    const said = drive(p, controls, press(rights('locked')), controls,
+      press(rights('writable')), answer(false), answer(true),
+      press(enrich('Hybrid')), press(primary('inconnu')), answer(true),
+      press(enrich('Hybrid')), ['wait', 51], answer(true),
+      press(enrich('Hybrid')), answer('true'));
+    assert.deepEqual(said.map((one) => (one.confirm ? 'asks' : status(one) ?? 'reads')),
+      ['reads', 'done', 'reads', 'asks', 'declined', 'no-answer', 'asks', 'refused', 'no-answer', 'asks', 'no-answer', 'asks', 'declined']);
+    assert.equal(p.entry().primaryTier.mode, 'locked');
+    assert.ok(!fs.existsSync(p.env));
+  });
+
+  test('moved while the question is on screen, not allowed, or a reading never given', () => {
+    const p = place({ apps: 'hermes' });
+    const moved = p.read();
+    moved.workspaceBindings[p.key].primaryTier = { vault: 'atelier', mode: 'locked' };
+    const said = drive(p, controls, press(primary('jardin')), ['edit', { path: p.configPath, text: JSON.stringify(moved) }], answer(true),
+      press(rights('locked'), { reading: 'invented' }), press(rights('locked'), { confirmed: true }), press(rights('locked'), { reading: 7 }));
+    assert.deepEqual(said.slice(2).map(status), ['stale', 'stale', 'refused', 'stale']);
+    assert.equal(p.entry().vault, 'atelier');
+    const other = place({ apps: 'chatgpt' });
+    assert.deepEqual(drive(other, controls)[0].result.structuredContent.controls, { status: 'not-allowed' });
+  });
+});
+
+test('Hermes\' assistant gets no way to change a setting: neither tool is in the server it is given', async () => {
+  const p = place({ apps: 'chatgpt,hermes' });
+  // The command line `hermes-panel.mjs` and the documentation give Hermes: the project alone.
+  for (const given of [{ application: null }, { application: null, panels: false }]) {
+    const s = await connect(p, given);
+    assert.deepEqual((await s.names()).filter((one) => /control|change|set|write/.test(one)), []);
+  }
+  const { stderr, status } = spawnSync(process.execPath, [path.join(REPO, 'bin', 'obsidian-mcp-router.mjs'), '--panel-project', p.id, '--panel-app', 'hermes', '--config', p.configPath], { encoding: 'utf8', input: '', timeout: 30_000 });
+  assert.notEqual(status, 0, 'the server refuses to be started as Hermes\' with changes');
+  assert.ok(stderr.length > 0);
+});

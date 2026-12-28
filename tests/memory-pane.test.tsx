@@ -3,8 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { memoryFacts } from '../hooks/vault-panel/memory-pane'
 
-// The memory pane in Claude (/vault-memory), read-only: what it asks of the
-// router, what it draws, and that nothing on it writes.
+// The memory pane in Claude (/vault-memory): what it asks of the router, what
+// it draws, and the only presses that change something.
 
 const PANE = {
   plugin: 'obsidian-router',
@@ -15,6 +15,9 @@ const PANE = {
 
 const LIST = {
   workspaceBinding: { vault: 'atelier', also: ['recettes'], locked: false, confirmedVia: 'tool', primaryMode: 'writable' },
+  workspaceBindingOnFile: { digest: 'empreinte-1', vault: 'atelier', also: ['recettes'], aliases: 0 },
+  autoEnrichMode: 'ClaudeAsk',
+  routerBuild: { version: '0.141.1' },
   vaults: [
     { name: 'atelier', type: 'local', online: true },
     { name: 'recettes', type: 'remote', online: true },
@@ -35,6 +38,8 @@ const RECENT = {
   },
 }
 
+const READS = new Set(['list_vaults', 'read_recent_files'])
+
 // The last files are read on a timer: the test's clock has to move for them.
 const clocks: { advance?: (ms: number) => Promise<unknown> } = {}
 
@@ -46,6 +51,8 @@ type State = {
   isListHeld?: boolean
   holdOpen?: Promise<void>
   onOpen?: () => void
+  /** What the router answers to a write: a text is a refusal. */
+  onWrite?: (tool: string, args: Record<string, unknown>) => unknown
   release?: () => void
   env?: Record<string, string>
   envHeld?: Promise<void>
@@ -88,6 +95,11 @@ function world(on: On, given: Partial<State> = {}): State {
       const text = `obsidian-router: $.mcp.call(${e.server}, ${e.tool}) refused: The server-side auto mode classifier gave no verdict.`
 
       return { value: { content: [{ type: 'text', text }], isError: true } }
+    }
+    if (state.onWrite && !READS.has(e.tool)) {
+      const said = state.onWrite(e.tool, e.args)
+
+      return { value: { content: [{ type: 'text', text: typeof said === 'string' ? said : JSON.stringify(said) }], isError: typeof said === 'string' } }
     }
     if (answer === null) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
 
@@ -164,24 +176,23 @@ function gate() {
   return { until, open: () => open() }
 }
 
-const READS = new Set(['list_vaults', 'read_recent_files'])
-
 test('/vault-memory shows the project, its primary, its rights and its last files, and only reads', async ($, on) => {
   const state = world(on)
   await start($)
   const said = await run($)
-  expect(said.text).toBe('Aperçu du nouveau panneau ouvert, en lecture seule.')
+  expect(said.text).toBe('Aperçu du nouveau panneau ouvert.')
   expect(state.opened).toContain('memory-panel')
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await until(ui, { type: 'Text', text: /^wiki\/colle\.md$/ })).toBe(true)
     expect(await texts(ui, 'memory-project')).toEqual(['Workspace :', 'projet-fictif'])
     expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
-    expect(await texts(ui, 'memory-rights')).toEqual(['Droits dans ce workspace :', '○ 🔒', '○ ✋', '◉ ✏️', 'Écriture automatique'])
+    expect(await texts(ui, 'memory-rights')).toEqual(['Droits dans ce workspace :', '◉ ✏️', 'Écriture automatique'])
+    for (const tier of ['locked', 'soft']) expect(await ui.find({ key: `memory-tier-${tier}` })).toBeTruthy()
     const recent = await texts(ui, 'memory-recent')
     expect(recent.slice(0, 2)).toEqual(['Dernières mises à jour', '2 fichiers'])
     expect(recent.filter(line => line.startsWith('wiki/'))).toEqual(['wiki/etabli.md', 'wiki/colle.md'])
-    expect((await texts(ui, 'memory-foot')).join(' ')).toMatch(/Pas encore disponible ici.*\/vaults/)
+    expect((await texts(ui, 'memory-foot')).join(' ')).not.toMatch(/Pas encore disponible/)
     // An open vault has no line for its state: its dot says it.
     expect((await texts(ui, 'memory-main')).some(line => /fermé|ne répond pas|vérifié/.test(line))).toBe(false)
     await ui.unmount()
@@ -190,7 +201,7 @@ test('/vault-memory shows the project, its primary, its rights and its last file
   expect(state.calls.filter(c => !READS.has(c.tool))).toEqual([])
 })
 
-test('every button of the pane is a tab: pressed, none reaches the router', async ($, on) => {
+test('a tab, or a door, never reaches the router', async ($, on) => {
   const state = world(on)
   await start($)
   await run($)
@@ -206,10 +217,123 @@ test('every button of the pane is a tab: pressed, none reaches the router', asyn
   await ui.press({ key: 'memory-tab-main' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   expect(state.calls.length).toBe(before)
-  const buttons = await ui.findAll({ type: 'Button' })
-  expect(buttons.map((b: any) => b.key ?? b.props?.key).every((k: string) => k.startsWith('memory-tab-'))).toBe(true)
+  for (const door of ['primary', 'conventions']) {
+    await ui.press({ key: `memory-door-${door}` })
+    expect(await until(ui, { key: 'memory-page' })).toBe(true)
+    await ui.press({ key: 'memory-back' })
+    expect(await until(ui, { key: 'memory-recent' })).toBe(true)
+  }
+  expect(state.calls.length).toBe(before)
   await ui.unmount()
 })
+
+const TWO = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, primaryMode: 'locked' } }
+const writes = (state: State) => state.calls.filter(c => !READS.has(c.tool))
+async function opened($: any, on: On, given: Partial<State> = {}) {
+  const state = world(on, given)
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { key: 'memory-main' })).toBe(true)
+  await turns(state)
+
+  return { state, ui }
+}
+
+test('narrowing the rights is one press, and carries what it was drawn on', async ($, on) => {
+  const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })
+  await ui.press({ key: 'memory-tier-locked' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(writes(state)).toEqual([{ tool: 'set_primary_vault_mode', args: { vault: 'atelier', mode: 'locked', ifBindingDigest: 'empreinte-1' } }])
+  await ui.unmount()
+})
+
+test('widening them asks first, in the tile: nothing leaves before the yes, and a no leaves nothing', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: TWO, onWrite: () => ({ ok: true }) })
+  await ui.press({ key: 'memory-tier-writable' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect((await texts(ui, 'memory-question')).join(' ')).toMatch(/atelier.*sans te demander/)
+  // While it asks, there is nothing else to press in the tile.
+  expect(await ui.find({ key: 'memory-tier-soft' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-door-primary' })).toBeFalsy()
+  await ui.press({ key: 'memory-no' })
+  expect(await until(ui, { type: 'Text', text: 'Rien n’a changé.' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-tier-soft' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(writes(state).map(c => c.args.mode)).toEqual(['soft'])
+  await ui.unmount()
+})
+
+test('leaving the tab leaves the question: it is not there on the way back', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: TWO, onWrite: () => ({ ok: true }) })
+  await ui.press({ key: 'memory-tier-soft' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-tab-family' })
+  await ui.press({ key: 'memory-tab-main' })
+  expect(await until(ui, { key: 'memory-recent' })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('another primary: one write, the old one kept unless it is unticked', async ($, on) => {
+  const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })
+  const choose = async (keep: boolean) => {
+    await ui.press({ key: 'memory-door-primary' })
+    expect(await until(ui, { key: 'memory-pick-recettes' })).toBe(true)
+    if (!keep) await ui.press({ key: 'memory-keep' })
+    await ui.press({ key: 'memory-pick-recettes' })
+    expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+    await ui.press({ key: 'memory-yes' })
+    await turns(state)
+  }
+  await choose(true)
+  await choose(false)
+  expect(writes(state).map(c => c.tool)).toEqual(['confirm_workspace_binding', 'confirm_workspace_binding'])
+  expect(writes(state).map(c => c.args.also)).toEqual([['atelier'], []])
+  expect(writes(state)[0]!.args).toMatchObject({ vault: 'recettes', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false })
+  await ui.unmount()
+})
+
+test('the enrichment: the mode in force goes with it, and a mode the folder could not keep is said', async ($, on) => {
+  const { state, ui } = await opened($, on, { onWrite: () => ({ mode: 'off', persisted: false }) })
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-enrich-off' })).toBe(true)
+  await ui.press({ key: 'memory-enrich-off' })
+  expect(await until(ui, { type: 'Text', text: /pas gardé pour les suivantes/ })).toBe(true)
+  expect(writes(state)).toEqual([{ tool: 'set_auto_enrich_mode', args: { mode: 'off', persist: true, ifMode: 'ClaudeAsk' } }])
+  await ui.press({ key: 'memory-enrich-Hybrid' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.unmount()
+})
+
+test('what was shown has moved: said, read again, and never sent a second time', async ($, on) => {
+  const { state, ui } = await opened($, on, { onWrite: () => "set_primary_vault_mode: this workspace's binding entry now differs from the one this change was made for" })
+  await ui.press({ key: 'memory-tier-locked' })
+  expect(await until(ui, { type: 'Text', text: /ont changé depuis l’affichage/ })).toBe(true)
+  expect(writes(state).length).toBe(1)
+  await ui.unmount()
+})
+
+for (const [what, more] of Object.entries({
+  'an older router, which does not give the entry': { workspaceBindingOnFile: null },
+  'an entry stored twice': { workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, aliases: 1 } },
+  'an entry with a link that may not be named': { workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, hidden: true } },
+  'an entry already moved on': { workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, vault: 'recettes' } },
+  'a session held to one vault': { lockedTo: 'atelier' },
+})) {
+  test(`${what}: the rights and the primary are not offered, the enrichment is`, async ($, on) => {
+    const { ui } = await opened($, on, { list: { ...LIST, ...more } })
+    expect(await ui.find({ key: 'memory-tier-locked' })).toBeFalsy()
+    expect((await texts(ui, 'memory-main')).join(' ')).toMatch(/ne se changent pas d’ici/)
+    await ui.press({ key: 'memory-door-conventions' })
+    expect(await until(ui, { key: 'memory-enrich-off' })).toBe(true)
+    await ui.unmount()
+  })
+}
 
 test('a router without read_recent_files gives the short list, said to be one', async ($, on) => {
   world(on, { recent: null })

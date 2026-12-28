@@ -403,6 +403,121 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.tile').length, 1);
   });
 
+  const may = (project, more = {}) => ({ status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, ...more });
+  const garden = vault({ name: 'jardin', role: 'secondary' });
+  const both = known([vault(), garden]);
+  const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
+
+  test('offers what the server says may be changed, and sends the press with the reading it was drawn on', async () => {
+    let end;
+    const p = open({ project: both, controls: may(both), change: () => new Promise((r) => { end = r; }) });
+    await settle();
+    assert.equal(p.document.querySelectorAll('.rights button').length, 3);
+    p.click(button(p, '🔒'));
+    assert.deepEqual(p.calls().at(-1), { name: 'change_panel_setting', arguments: { action: 'rights', value: 'locked', reading: 'lecture-1', language: 'fr' } });
+    const count = p.calls().length;
+    // Until it ends: nothing to press, no reading, and one change only.
+    assert.ok([...p.document.querySelectorAll('.tile button')].every((one) => one.disabled));
+    assert.match(p.text('screen'), /Demande envoyée/);
+    p.click(button(p, '✏️'));
+    assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
+    p.turn(true); p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, count);
+    p.facts.project = p.facts.controls = null;
+    const after = known([vault({ writeTier: 'locked' }), garden]);
+    p.facts.project = after;
+    p.facts.controls = may(after, { reading: 'lecture-2' });
+    end({ status: 'done' });
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.equal(p.text('said'), 'C’est changé.');
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+    p.click(button(p, '✋'));
+    assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
+  });
+
+  test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.querySelectorAll('.files').length, 0);
+    const box = p.document.getElementById('keep-old');
+    assert.equal(box.checked, true);
+    p.click(button(p, 'Choisir'));
+    assert.deepEqual(p.calls().at(-1).arguments, { action: 'primary', value: 'jardin', keepOld: true, reading: 'lecture-1', language: 'fr' });
+    await settle();
+    assert.match(p.text('screen'), /Rien n’a changé/);
+    assert.ok(button(p, 'Choisir'), 'a no leaves the page as it was');
+    const again = p.document.getElementById('keep-old');
+    again.checked = false;
+    again.dispatchEvent(new p.window.Event('change'));
+    p.facts.change = { status: 'done' };
+    p.click(button(p, 'Choisir'));
+    assert.equal(p.calls().at(-1).arguments.keepOld, false);
+    await settle();
+    assert.ok(!button(p, 'Choisir'));
+  });
+
+  test('the choice is named after its vault, and one prepared for another primary is forgotten', async () => {
+    const p = open({ project: both, controls: may(both) });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(button(p, 'Choisir').getAttribute('aria-label'), 'Choisir : jardin');
+    const box = p.document.getElementById('keep-old');
+    box.checked = false;
+    box.dispatchEvent(new p.window.Event('change'));
+    const other = known([vault({ name: 'boreal' }), garden]);
+    p.facts.project = other;
+    p.facts.controls = may(other);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.ok(!button(p, 'Choisir'));
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.getElementById('keep-old').checked, true);
+  });
+
+  test('the conventions of this project, and the way back', async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    await settle();
+    p.click(button(p, 'Conventions'));
+    assert.equal(p.document.querySelectorAll('.choices button').length, 3);
+    p.click(p.document.getElementById('enrich-off'));
+    assert.deepEqual(p.calls().at(-1).arguments, { action: 'enrichment', value: 'off', reading: 'lecture-1', language: 'fr' });
+    await settle();
+    p.click(button(p, 'Dernière mise à jour'));
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+  });
+
+  test('an answer that never comes, fails or cannot be read is said to be uncertain, and the state is read again', async () => {
+    for (const change of [() => new Promise(() => {}), () => { throw new Error('coupé'); }, { status: 'maybe' }, { raw: structured({ format: 9, change: { status: 'done' } }) }]) {
+      const p = open({ project: both, controls: may(both), change });
+      await settle();
+      const before = p.calls().length;
+      p.click(button(p, '🔒'));
+      await settle();
+      if ([...p.timers.values()].some((one) => one.ms === CHANGE_MS)) { p.fire(CHANGE_MS); await settle(); }
+      assert.match(p.text('screen'), /Impossible de savoir/);
+      assert.deepEqual(p.calls().slice(before).map((c) => c.name), ['change_panel_setting', 'read_panel_state', 'read_panel_controls', 'read_recent_files']);
+    }
+  });
+
+  test('what the page cannot check is not offered: no button, today\'s sentence', async () => {
+    for (const controls of [noControls, { status: 'not-allowed' }, { status: 'unreadable' }, may(both, { links: 'yes' }), may(both, { reading: undefined }), may({ status: 'unknown' }), may(known([null]))]) {
+      const p = open({ project: both, controls });
+      await settle();
+      assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+      assert.equal(p.document.querySelectorAll('.tile button').length, 0, JSON.stringify(controls));
+    }
+  });
+
+  test('the project drawn is the one the changes were judged on', async () => {
+    const judged = known([vault({ writeTier: 'locked' }), garden]);
+    const p = open({ project: both, controls: may(judged) });
+    await settle();
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+  });
+
   test('follows the application\'s look, and refuses any other property', async () => {
     const p = open({ context: { locale: 'fr', theme: 'dark', styles: { variables: { '--color-text-primary': '#abc', '--tile': 'red', color: 'red' } } } });
     await settle();

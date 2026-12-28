@@ -386,6 +386,19 @@
       "hermes-desktop": "unverified",
       "what": "Read and save local router auto-open permission."
     },
+    "panel:memory-changes": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "pressMemoryChange",
+        "answerMemoryQuestion",
+        "sendMemoryChange"
+      ],
+      "codex": "unverified",
+      "fingerprint": "cd259416991b59b3",
+      "hermes-desktop": "unverified",
+      "what": "From the memory pane, change the primary's rights, the primary vault or the enrichment, with a yes where it widens an access."
+    },
     "panel:memory-pane": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
@@ -397,9 +410,9 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "5a4565eb69c0af91",
+      "fingerprint": "256dc66fc0533a84",
       "hermes-desktop": "unverified",
-      "what": "Show the project and its primary vault in the memory pane, read-only."
+      "what": "Show the project and its primary vault in the memory pane."
     },
     "panel:open-closed": {
       "chatgpt-desktop": "unverified",
@@ -1346,7 +1359,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "7c54c04eaff5006e",
+      "fingerprint": "5bd2f0c9c3b8ede4",
       "hermes-desktop": "unverified"
     },
     "tool:set_frontmatter": {
@@ -1360,7 +1373,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "76dfc244fd9eeea6",
+      "fingerprint": "67bac7774b75ef0c",
       "hermes-desktop": "unverified"
     },
     "tool:set_search_scope_mode": {

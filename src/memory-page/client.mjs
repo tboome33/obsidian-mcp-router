@@ -286,6 +286,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
+      // What was being prepared was for the vault that was there.
+      if (primaryNameOf(project) !== primaryNameOf(facts.project)) doing = { ended: doing.ended };
       facts = { project, controls, recent: isSame ? facts.recent : null };
       draw();
       const vault = primaryNameOf(project);
@@ -365,9 +367,12 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         box.addEventListener('change', () => show({ ...doing, keepOld: box.checked, ended: null }));
         keep = make('label', 'keep', box, make('span', '', page.keep.label));
       }
-      return make('div', 'page', head, make('p', 'quiet', page.note), keep, ...page.choices.map(({ name, label }, i) => make('div', 'row line',
-        make('span', 'path', label),
-        press(`pick-${i}`, page.pick, '', () => change({ action: 'primary', value: name, keepOld: page.keep.isOn }), isBusy))));
+      return make('div', 'page', head, make('p', 'quiet', page.note), keep, ...page.choices.map(({ name, label }) => {
+        // Named after its vault: the focus stays with it when the list moves, and a screen reader tells them apart.
+        const pick = press(`pick-${name}`, page.pick, '', () => change({ action: 'primary', value: name, keepOld: page.keep.isOn }), isBusy);
+        pick.setAttribute('aria-label', `${page.pick} : ${label}`);
+        return make('div', 'row line', make('span', 'path', label), pick);
+      }));
     }
     const { enrichment } = page;
     return make('div', 'page', head, make('p', 'quiet', page.scope),

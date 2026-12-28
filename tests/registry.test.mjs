@@ -2781,6 +2781,19 @@ describe('setAutoEnrichMode — tool handler', () => {
     assert.equal(result.persisted, false);
   });
 
+  test('ifMode: another mode in force refuses the call, and nothing changes', async () => {
+    const reg = { autoEnrichMode: 'Hybrid' };
+    const envPath = path.join(tmpDir, '.env');
+    await fs.rm(envPath, { force: true });
+    await assert.rejects(async () => setAutoEnrichMode(reg, { mode: 'off', persist: true, ifMode: 'ClaudeAsk' }), /moved meanwhile/);
+    assert.equal(reg.autoEnrichMode, 'Hybrid');
+    await assert.rejects(fs.access(envPath));
+    await setAutoEnrichMode(reg, { mode: 'off', ifMode: 'Hybrid' });
+    assert.equal(reg.autoEnrichMode, 'off');
+    // Nothing set is the default mode.
+    await setAutoEnrichMode({}, { mode: 'off', ifMode: 'ClaudeAsk' });
+  });
+
   test('canonicalizes case + alias inputs', async () => {
     const reg = { autoEnrichMode: 'ClaudeAsk' };
     await setAutoEnrichMode(reg, { mode: 'fullauto' });
