@@ -27,7 +27,8 @@ public; their entries are not reproduced here.
 - **The same page in Hermes Desktop, as a plugin** (`scripts/hermes-panel.mjs` writes it): Hermes shows no MCP panel, and
   gives its assistant every tool of a server, so the panel has its own way in (`src/hermes-panel/`), limited to two
   readings. One copy shows one project, to the one agent it was put in. Seen in the real Hermes Desktop on an
-  invented project; a fault of that version of Hermes (1.0.8 on Windows) kept it from answering for an agent other than the main one.
+  invented project. In that version (1.0.8 on Windows) a second agent with its own copy got no answer: Hermes started
+  that agent's plugins without one of its own libraries.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.

@@ -41,7 +41,7 @@ nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); 
 .dot.ok { border-color: #2da44e; background: #2da44e; }
 .dot.off { background: var(--quiet); }
 .dot.bad { border-color: #cf222e; background: #cf222e; }
-/* The list alone scrolls: it takes what the rest leaves. In a panel too low for that, the page scrolls instead. */
+/* The list alone scrolls: it takes what the rest, estimated, leaves. In a panel too low for that, the page scrolls instead. */
 .files { list-style: none; max-height: calc(100vh - var(--rest)); overflow-y: auto; border-top: 1px solid var(--line); }
 .files li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .head h2 span, .path, p { min-width: 0; overflow-wrap: anywhere; }
