@@ -1,1 +1,1 @@
-{"name":"obsidian-router-panel","label":"Gestion de la mémoire (Memory)","api":"plugin_api.py"}
+{"name":"obsidian-router-panel","label":"Gestion de la mémoire (Memory)","tab":{"hidden":true},"api":"plugin_api.py"}
