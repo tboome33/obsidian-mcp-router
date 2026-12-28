@@ -175,10 +175,10 @@ test('no history yet is an empty list; a history that cannot be read is said so,
   const file = activityPathFor(configPath);
   const held = (...recent) => JSON.stringify({ version: 1, vaults: { work: { recent } } });
   const good = { path: 'a.md', at: '2026-10-24T10:00:00.000Z' };
-  fs.writeFileSync(file, held(good));
+  fs.writeFileSync(file, held(good, { ...good, path: 'b.md', at: '2028-02-29T10:00:00.000Z' }));
   assert.equal(recentWrites(configPath, 'work', 's', 5).status, 'found');
   for (const text of ['{ not json', '[]', 'null', '{"version":1}', '{"version":1,"vaults":[]}', '{"version":1,"vaults":{"work":{}}}', '{"vaults":{}}', '{"version":2,"vaults":{}}',
-    held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' })]) {
+    held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held({ ...good, at: '2026-02-30T10:00:00.000Z' }), held({ ...good, at: '2026-10-24' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' })]) {
     fs.writeFileSync(file, text);
     assert.deepEqual(recentWrites(configPath, 'work', 's', 5), { status: 'unreadable' }, text);
   }

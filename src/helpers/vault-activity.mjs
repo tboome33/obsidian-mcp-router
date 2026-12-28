@@ -18,8 +18,10 @@
  * WHICH vault the name stood for at that write (`vaultSource`): a name given to
  * another vault later must not bring it the files of the first. Entries written
  * before it existed have none, and a router of that time drops it from every
- * entry it keeps: such an entry belongs to no vault for certain, and only
- * `list_vaults`, which has always gone by the name, still gives it.
+ * entry it keeps: such an entry belongs to no vault for certain. ONE EXCEPTION,
+ * accepted for the panel's tiles not to empty at the update: `list_vaults`,
+ * which has always gone by the name, still gives it, so a name given to another
+ * vault can still show old files of the first there.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -151,7 +153,8 @@ export function readActivity(configPath, { readFile = (p) => fs.readFileSync(p, 
   }
 }
 
-const isoDate = (at) => typeof at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(at) && !Number.isNaN(Date.parse(at));
+/** A date exactly as this router writes it: 30 February parses, and comes back as another day. */
+const isoDate = (at) => typeof at === 'string' && !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
 const validEntry = (e) => typeof e?.path === 'string' && isoDate(e.at)
   && (e.source === undefined || (typeof e.source === 'string' && /^[0-9a-f]{32}$/.test(e.source)));
 
