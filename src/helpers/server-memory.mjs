@@ -64,7 +64,8 @@ export async function readServerMemory({ env = process.env, timeoutMs = MEMORY_T
       signal: AbortSignal.timeout(left),
     });
     // `Age`: a copy kept by something on the way, not this moment's figure.
-    if (res.status !== 200 || res.headers.has('age')) {
+    // `Content-Range`: a part of an answer.
+    if (res.status !== 200 || res.headers.has('age') || res.headers.has('content-range')) {
       await res.body?.cancel().catch(() => {});
       return { status: 'not-measured' };
     }

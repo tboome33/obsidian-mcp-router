@@ -3815,6 +3815,13 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
         try { await verifyStartup(); }
         catch (error) { preflightFailed = true; throw error; }
       }
+      // The vault this write goes to, taken in the same instant as the handler
+      // takes it: asked again afterwards, a lock or a reload that came meanwhile
+      // would put these files under another vault's name.
+      let writtenVault = null;
+      if (toolActuallyWrote(name, args)) {
+        try { writtenVault = reg.resolveVault(args.vault); } catch { /* the handler says why */ }
+      }
       const result = await handler(reg, args, handlerContext);
 
       // `list_vaults` IS the session health check, and it is the one tool that
@@ -3944,14 +3951,11 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
       // the config (src/helpers/vault-activity.mjs); `list_vaults` hands them
       // to the vault panel. Not awaited, and its own failures are swallowed:
       // a convenience never holds up nor fails the write it follows.
-      if (toolActuallyWrote(name, args)) {
-        try {
-          const paths = activityPaths(name, args, { declares: declaresArg, result });
-          if (paths.length > 0) {
-            const target = reg.resolveVault(args.vault);
-            void recordActivity(reg.configPath, target.name, paths, undefined, { source: vaultSource(target) }).catch(() => {});
-          }
-        } catch { /* the vault vanished between the write and here */ }
+      if (writtenVault) {
+        const paths = activityPaths(name, args, { declares: declaresArg, result });
+        if (paths.length > 0) {
+          void recordActivity(reg.configPath, writtenVault.name, paths, undefined, { source: vaultSource(writtenVault) }).catch(() => {});
+        }
       }
 
       // FIRST CONTACT — verify and repair this vault's derived artefacts, once

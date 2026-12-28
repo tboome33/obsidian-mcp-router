@@ -18,7 +18,9 @@ import { normalAddress, readServerMemory } from '../src/helpers/server-memory.mj
 import { panelMemorySource, panelRecentSource, withPanelGrant, withRecentReading } from '../src/helpers/panel-projects.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { STRICT_SEARCH_MAX_BYTES } from '../src/rest-client.mjs';
+import { mergeFrontmatterTool } from '../src/tools/merge-frontmatter.mjs';
 import { listVaults } from '../src/tools/list-vaults.mjs';
+import { readPanelRecent } from '../src/panel-server.mjs';
 import { computeExposedTools, _internals } from '../src/index.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
@@ -178,7 +180,8 @@ test('no history yet is an empty list; a history that cannot be read is said so,
   fs.writeFileSync(file, held(good, { ...good, path: 'b.md', at: '2028-02-29T10:00:00.000Z' }));
   assert.equal(recentWrites(configPath, 'work', 's', 5).status, 'found');
   for (const text of ['{ not json', '[]', 'null', '{"version":1}', '{"version":1,"vaults":[]}', '{"version":1,"vaults":{"work":{}}}', '{"vaults":{}}', '{"version":2,"vaults":{}}',
-    held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held({ ...good, at: '2026-02-30T10:00:00.000Z' }), held({ ...good, at: '2026-10-24' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' })]) {
+    held(null), held({ ...good, at: 'soon' }), held({ ...good, at: [good.at] }), held({ ...good, at: '2026-13-24T10:00:00.000Z' }), held({ ...good, at: '2026-02-30T10:00:00.000Z' }), held({ ...good, at: '2026-10-24' }), held(good, { ...good, source: 3 }), held({ ...good, source: 'work' }),
+    held(good, good), ...['', ' ', '/a.md', '../a.md', 'a/../../b.md', 'a//b.md', 'C:/a.md', '..\\a.md'].map((p) => held({ ...good, path: p }))]) {
     fs.writeFileSync(file, text);
     assert.deepEqual(recentWrites(configPath, 'work', 's', 5), { status: 'unreadable' }, text);
   }
@@ -191,10 +194,10 @@ test('no history yet is an empty list; a history that cannot be read is said so,
 
 test('note dates: one search that writes nothing, every note counted, newest first and by path between equal dates', async () => {
   const s = await serve();
-  s.answers.set('/work/search/', dates(['b.md', DAY], ['wiki/new.md', DAY + 5.5], ['a.md', DAY], ['old.md', 1]));
+  s.answers.set('/work/search/', dates(['b.md', DAY], ['wiki/new.md', DAY + 5.5], ['wiki/..odd <result>  name….md', 2], ['a.md', DAY], ['old.md', 1]));
   const got = undated(await readNoteDates(remote(s.base, 'work'), 3));
   assert.deepEqual(got, {
-    status: 'found', total: 4,
+    status: 'found', total: 5,
     files: [['wiki/new.md', DAY + 5], ['a.md', DAY], ['b.md', DAY]].map(([p, t]) => ({ path: p, at: new Date(t).toISOString() })),
   });
   assert.deepEqual(s.asked.map((a) => [a.line, a.body, a.headers['content-type']]), [['POST /work/search/', '{"var":"stat.mtime"}', 'application/vnd.olrapi.jsonlogic+json']]);
@@ -209,6 +212,7 @@ test('note dates: an answer that is not whole and certain is never a list', asyn
   const good = { filename: 'a.md', result: DAY };
   for (const body of [
     '{', '{}', 'null', [good, null], [good, good], [{ ...good, filename: 'a.png' }], [{ ...good, filename: 3 }], [{ ...good, result: '1' }],
+    ...['../a.md', '/a.md', 'a//b.md', './a.md', 'C:/a.md', '..\\a.md', 'a\0.md'].map((filename) => [{ ...good, filename }]),
     [{ ...good, result: -1 }], [{ ...good, result: true }], [{ ...good, result: 9e15 }], [good, { filename: 'b.md' }],
   ]) assert.deepEqual(await ask(json(body)), NO, JSON.stringify(body));
   assert.deepEqual(await ask(json([good], 206)), NO);
@@ -275,6 +279,65 @@ test('what the full router writes in a vault, the panel server finds; a family v
   }
   assert.ok(!p.lines().some((l) => l.includes(FAMILY)), p.lines().join());
   assert.match(await ask('work', 'both'), /list must be one of/);
+});
+
+test('a vault locked while a write is under way gets nothing of it: neither the file in its history, nor the keys left to write', async () => {
+  const p = await place();
+  const router = await launch(p, null);
+  const read = (vault) => router.call('read_recent_files', { vault, list: 'router-writes', limit: 5 }).then((r) => JSON.parse(r.content[0].text).recent.files);
+  let locked;
+  // No vault named: the primary, until the lock that comes while it answers.
+  const lockDuring = (url, method, answer) => p.answers.set(url, (req, res) => {
+    if (req.method !== method) return json({ errorCode: 40400 }, 404)(req, res);
+    p.answers.delete(url);
+    return router.call('lock_vault', { vault: 'garden' }).then((r) => { locked = r; answer(req, res); });
+  });
+  lockDuring('/work/vault/w.md', 'PUT', json('', 200));
+  const wrote = await router.call('write_file', { path: 'w.md', content: 'x' });
+  assert.ok(!wrote.isError, wrote.content[0].text);
+  assert.ok(locked && !locked.isError, locked?.content[0].text);
+  // Whichever name it goes under, wait for the history to be written.
+  for (let i = 0; i < 100 && !fs.existsSync(activityPathFor(p.configPath)); i += 1) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(await read('garden'), []);
+  await router.call('unlock_vaults');
+  let files = [];
+  for (let i = 0; i < 100 && !files.length; i += 1) { files = await read('work'); await new Promise((r) => setTimeout(r, 50)); }
+  assert.deepEqual(files.map((f) => f.path), ['w.md']);
+
+  const patched = [];
+  let calls = 0;
+  const lockable = { defaultVault: 'work', vaults: ['work', 'garden'], resolveVault(name) { calls += 1; const n = name ?? this.defaultVault; return { name: n, type: 'remote', baseUrl: `${p.base}/${n}`, apiKey: 'k', timeoutMs: 5000 }; } };
+  for (const n of ['work', 'garden']) {
+    p.answers.set(`/${n}/vault/m.md`, (req, res) => {
+      if (req.method === 'PATCH') { patched.push(n); lockable.defaultVault = 'garden'; }
+      return json('', 200)(req, res);
+    });
+  }
+  await mergeFrontmatterTool(lockable, { path: 'm.md', values: { a: 1, b: 2 } });
+  assert.ok(calls > 1);
+  assert.ok(patched.length > 0 && patched.every((n) => n === 'work'), patched.join());
+});
+
+test('note dates are not given when the second check ends after the delay', async () => {
+  const p = await place();
+  p.answers.set('/work/search/', dates(['a.md', DAY]));
+  p.owner('allow-recent', '--project', p.id, '--vault', 'work');
+  const home = Object.fromEntries(['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'OBSIDIAN_ROUTER_CONFIG'].map((k) => [k, process.env[k]]));
+  Object.assign(process.env, Object.fromEntries(Object.keys(home).map((k) => [k, p.env()[k]]).filter(([, v]) => v !== undefined)));
+  const real = Date.now;
+  let reads = 0;
+  const ask = (slow) => {
+    reads = 0;
+    const readFile = (f) => { reads += 1; if (slow && reads === 2) { const at = real() + 60000; Date.now = () => at; } return fs.readFileSync(f, 'utf8'); };
+    return readPanelRecent({ project: p.id, configPath: p.configPath, readFile }, { vault: 'work', list: 'note-dates', limit: 5 });
+  };
+  try {
+    assert.equal((await ask(false)).recent.status, 'found');
+    assert.deepEqual((await ask(true)).recent, { status: 'unreachable', vault: 'work', list: 'note-dates' });
+  } finally {
+    Date.now = real;
+    for (const [k, v] of Object.entries(home)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });
 
 test('a local vault carries the same mark for the router and for the panel server, before and after its config is migrated', async () => {
@@ -473,6 +536,7 @@ test('the server memory: anything but a figure of this moment is not measured, n
   for (const [total, available] of [[0, 0], [10, 11], [-1, 0], [10, -1], ['10', 1], [10, null], [10.5, 1], [10, undefined]]) assert.deepEqual(await ask(figure(total, available)), NO, `${total} ${available}`);
   for (const status of [401, 404, 421, 503]) assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5 }, status)), NO);
   assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5 }, 200, { Age: '3' })), NO);
+  assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5 }, 200, { 'Content-Range': 'bytes 0-9/99' })), NO);
   assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5 }, 307, { Location: `${s.base}/elsewhere` })), NO);
   assert.deepEqual(await ask(json('{')), NO);
   assert.deepEqual(await ask(json({ totalBytes: 10, availableBytes: 5, more: 'x'.repeat(5000) })), NO);

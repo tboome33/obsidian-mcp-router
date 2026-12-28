@@ -29,7 +29,7 @@ import { createHash } from 'node:crypto';
 import { acquireLockAsync, lockPathFor } from './file-lock.mjs';
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { isRecoveryCall, writeTargets } from './write-targets.mjs';
-import { canonicalVaultPath } from './vault-path-guard.mjs';
+import { canonicalVaultPath, isPlacedInVault } from './vault-path-guard.mjs';
 
 export const ACTIVITY_FILE = 'vault-activity.json';
 export const RECENT_MAX = 100;
@@ -155,7 +155,7 @@ export function readActivity(configPath, { readFile = (p) => fs.readFileSync(p, 
 
 /** A date exactly as this router writes it: 30 February parses, and comes back as another day. */
 const isoDate = (at) => !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at;
-const validEntry = (e) => typeof e?.path === 'string' && isoDate(e.at)
+const validEntry = (e) => isPlacedInVault(e?.path) && isoDate(e.at)
   && (e.source === undefined || (typeof e.source === 'string' && /^[0-9a-f]{32}$/.test(e.source)));
 
 /**
@@ -180,7 +180,7 @@ export function recentWrites(configPath, name, source, limit, { readFile = (p) =
   const vaults = data?.version === 1 ? data.vaults : null;
   if (!vaults || typeof vaults !== 'object' || Array.isArray(vaults)) return { status: 'unreadable' };
   const recent = Object.hasOwn(vaults, name) ? vaults[name]?.recent : [];
-  if (!Array.isArray(recent) || !recent.every(validEntry)) {
+  if (!Array.isArray(recent) || !recent.every(validEntry) || new Set(recent.map((e) => e.path)).size !== recent.length) {
     return { status: 'unreadable' };
   }
   const own = recent.filter((e) => e.source === source);

@@ -137,13 +137,16 @@ export async function readProjectResume({ fetchNote = fetchResume, ...server }) 
 
 /** Read one list of one vault's recent files. `args`: as `checkRecentArguments` gives them. */
 export async function readPanelRecent({ findLocal, ...server }, { vault, list, limit }) {
+  let deadlineAt = Infinity;
   const recent = await readAllowed(server, (cfg, here) => panelRecentSource(cfg, server.project, vault, here), async (cfg, target) => {
     if (list === 'router-writes') return { ...readRouterWrites(server.configPath, { name: vault, source: target.source }, limit), vault, list };
-    const deadlineAt = Date.now() + NOTE_DATES_TIMEOUT_MS;
+    deadlineAt = Date.now() + NOTE_DATES_TIMEOUT_MS;
     const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: NOTE_DATES_TIMEOUT_MS, findLocal });
     return { ...(endpoint ? await readNoteDates({ name: vault, ...endpoint }, limit, { deadlineAt }) : { status }), vault, list };
   });
-  return sanitizeResponse({ format: RECENT_FORMAT, recent }, { maxLen: NO_TRUNCATION });
+  // The second check counts in the delay too.
+  const late = recent.status === 'found' && Date.now() > deadlineAt;
+  return sanitizeResponse({ format: RECENT_FORMAT, recent: late ? { status: 'unreachable', vault, list } : recent }, { maxLen: NO_TRUNCATION });
 }
 
 /** Read the server's memory once, of the server the person allowed and no other. */

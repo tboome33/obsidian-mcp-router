@@ -19,6 +19,7 @@ import { applyHeadingPatch, HeadingPatchError } from './helpers/heading-patch.mj
 import { safeForMessage } from './helpers/sanitize.mjs';
 import { IDENTITY_RELATIVE_PATH, validateVaultIdentity } from './helpers/vault-identity.mjs';
 import { LISTING_MAX_ENTRIES } from './helpers/listing-entry.mjs';
+import { isPlacedInVault } from './helpers/vault-path-guard.mjs';
 
 const insecureAgent = new Agent({ connect: { rejectUnauthorized: false } });
 const secureAgent = new Agent();
@@ -1232,7 +1233,7 @@ export async function noteDatesStrict(vault, { deadlineAt, signal } = {}) {
   let entries;
   try { entries = JSON.parse(text); } catch { /* refused below */ }
   const seen = new Set();
-  const valid = (e) => typeof e?.filename === 'string' && /[^/]\.md$/i.test(e.filename) && !seen.has(e.filename) && seen.add(e.filename)
+  const valid = (e) => isPlacedInVault(e?.filename) && /[^/]\.md$/i.test(e.filename) && !seen.has(e.filename) && seen.add(e.filename)
     && typeof e.result === 'number' && e.result > 0 && !Number.isNaN(new Date(e.result).getTime());
   if (!Array.isArray(entries) || !entries.every(valid)) throw strictRefusal(vault, urlPath, 'not-note-dates');
   return entries.map(({ filename, result }) => ({ path: filename, mtime: result }));

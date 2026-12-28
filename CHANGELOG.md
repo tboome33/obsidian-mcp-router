@@ -56,6 +56,11 @@ public; their entries are not reproduced here.
   Files written before this version have no mark: `list_vaults` still gives them by the vault's name, as it did,
   and `read_recent_files` never gives them.
 
+### Fixed
+
+- A vault locked while a write without a vault name is under way no longer gets that file in its history, and
+  `merge_frontmatter` no longer writes its remaining keys to it.
+
 ### Fixed — a family vault that is not activated here
 
 - Where a workspace was still bound to the family vault without having activated it, a change made there could

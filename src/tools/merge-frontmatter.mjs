@@ -56,7 +56,9 @@ export async function mergeFrontmatterTool(registry, args = {}) {
   for (const [key, value] of Object.entries(values)) {
     try {
       await setFrontmatterTool(registry, {
-        vault: name,
+        // The vault taken above: a lock changed between two keys must not send
+        // the rest of them to another vault.
+        vault: resolvedVault?.name ?? name,
         path: filePath,
         key,
         value,
