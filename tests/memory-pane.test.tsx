@@ -333,3 +333,13 @@ test('a vault the router has no line for is neither local nor remote, nor said t
   expect([vaultOf('local').kind, vaultOf('local').state]).toEqual(['local', 'closed'])
   expect([vaultOf('remote').kind, vaultOf('remote').state]).toEqual(['remote', 'unreachable'])
 })
+
+test('a reading still on its timer when the session ends asks nothing', async ($, on) => {
+  const state = world(on)
+  await start($)
+  await run($)
+  expect(recentReads(state)).toBe(0)
+  await start($)
+  for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
+  expect(recentReads(state)).toBe(0)
+})

@@ -1607,6 +1607,10 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
 }
 
 async function readMemoryRecent($: EngineInterface, primary: string, mine: number) {
+  // Closed, or overtaken, since it was put on the timer: nothing is asked.
+  if (!isMemoryOpen || mine !== memoryReads) {
+    return
+  }
   let recent: MemoryRecent['recent'] = null
   try {
     const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
