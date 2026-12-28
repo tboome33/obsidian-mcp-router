@@ -397,7 +397,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "05153c330b7808a7",
+      "fingerprint": "18f16f9ca849bf66",
       "hermes-desktop": "unverified",
       "what": "Show the project and its primary vault in the memory pane, read-only."
     },
@@ -573,7 +573,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "4d1d770d2ccfdd58",
+      "fingerprint": "b25528faba3965be",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },

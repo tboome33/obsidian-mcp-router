@@ -1570,7 +1570,9 @@ async function stopMemory($: EngineInterface) {
   memoryTicker = null
   memoryReads += 1
   memoryEpoch += 1
-  await update($, memoryRecent, () => null)
+  const mine = memoryReads
+  // Opened again meanwhile: the files are its new reading's.
+  await update($, memoryRecent, now => (mine === memoryReads ? null : now))
 }
 
 function adoptMemory($: EngineInterface) {
@@ -4260,9 +4262,15 @@ export const register: Register = on => {
       // reads no module variable reactively — so a drawn one goes away.
       await $.ui.close({ id: PANE }).catch(() => undefined)
       await markClosed($)
-      // A plugin's own close is not seen by its own hook: stopped here too.
-      await $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
+      // A session begun meanwhile keeps its own memory pane.
+      if (start !== generation) {
+        return attached
+      }
+      // A plugin's own close is not seen by its own hook: stopped here too,
+      // and in the same step, before anything else can run.
+      const closing = $.ui.close({ id: MEMORY_PANE }).catch(() => undefined)
       await stopMemory($)
+      await closing
     } else if (APP_SURFACES.has(e.surface)) {
       host = 'app'
       await registerCommands($).catch(() => undefined)
