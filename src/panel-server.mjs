@@ -115,11 +115,13 @@ export const openTool = () => ({
  * ChatGPT connects twice: for a conversation, which says so, and to list what
  * can be opened, which does not (seen on 28 December 2026, version
  * 0.180.0-alpha.5.1). Without its name here, the panel is never offered there.
+ * What a connection says goes first; the name counts only when it says nothing.
  * The Codex command line carries the same name; the panel reads only.
  */
 export function showsPanels(capabilities, client) {
-  if (client?.name === 'codex-mcp-client') return true;
-  const types = capabilities?.extensions?.['io.modelcontextprotocol/ui']?.mimeTypes;
+  const said = capabilities?.extensions?.['io.modelcontextprotocol/ui'];
+  if (said === undefined) return client?.name === 'codex-mcp-client';
+  const types = said?.mimeTypes;
   return Array.isArray(types) && types.includes(PAGE_TYPE);
 }
 

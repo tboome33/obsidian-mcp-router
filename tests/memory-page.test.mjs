@@ -473,6 +473,9 @@ describe('the panel server', () => {
     assert.ok((await client.listTools()).tools.some((tool) => tool.name === 'open_memory_panel'));
     const { resources } = await client.listResources();
     assert.match((await client.readResource({ uri: resources[0].uri })).contents[0].text, /^<!doctype html>/i);
+    // What it says of itself goes before its name.
+    const other = await connect(t, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/other'] } } }, 'codex-mcp-client');
+    assert.equal((await other.listTools()).tools.length, 4);
   });
 
   test('answers a method it has not as any server without resources, to one that does not', async (t) => {
