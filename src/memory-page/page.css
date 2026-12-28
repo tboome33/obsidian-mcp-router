@@ -27,6 +27,7 @@ main { display: flex; flex: 1; flex-direction: column; min-height: 440px; }
 button { border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; background: var(--back); color: var(--ink); font: inherit; cursor: pointer; }
 button:hover { background: var(--soft); }
 button:focus-visible, .files:focus-visible { outline: 2px solid var(--tile); outline-offset: 2px; }
+button.retry { align-self: flex-start; }
 nav button { margin-bottom: -1px; border-radius: 10px 10px 0 0; }
 nav button.soon { color: var(--quiet); }
 nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); color: var(--ink); font-weight: 600; }

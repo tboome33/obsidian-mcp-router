@@ -26,6 +26,14 @@ export const RECENT_ASKED = 100;
 export const STATE_FORMAT = 2;
 export const FILES_FORMAT = 1;
 
+/** What the panel server can say. Anything else is not shown: it never measures that a vault is open. */
+const PROJECTS = ['known', 'unknown', 'refused'];
+const STATES = ['not-checked', 'disabled', 'incomplete'];
+const LISTS = ['found', 'unavailable', 'unusable'];
+const isVault = (v) => typeof v?.name === 'string' && v.name !== '' && typeof v.role === 'string' && STATES.includes(v.state);
+const isProject = (p) => PROJECTS.includes(p?.status)
+  && (p.status !== 'known' || (typeof p.label === 'string' && Array.isArray(p.vaults) && p.vaults.every(isVault)));
+
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
@@ -119,16 +127,24 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     try { return JSON.parse(words); } catch { return null; }
   }
 
-  async function readProject() {
+  const silent = (failure) => ({ status: 'silent', detail: failure?.message || null });
+
+  /** Why nothing can be asked, or null. */
+  async function reach() {
     try {
       await connect();
-      if (!canRead) return { status: 'no-access' };
-      const said = await call('read_panel_state', {});
-      const { project } = said?.format === STATE_FORMAT ? said : {};
-      const isWhole = typeof project?.status === 'string' && (project.status !== 'known' || Array.isArray(project.vaults));
-      return isWhole ? project : { status: 'unreadable' };
+      return canRead ? null : { status: 'no-access' };
     } catch (failure) {
-      return { status: 'silent', detail: failure?.message || null };
+      return silent(failure);
+    }
+  }
+
+  async function readProject() {
+    try {
+      const said = await call('read_panel_state', {});
+      return said?.format === STATE_FORMAT && isProject(said.project) ? said.project : { status: 'unreadable' };
+    } catch (failure) {
+      return silent(failure);
     }
   }
 
@@ -137,33 +153,45 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       const said = await call('read_recent_files', { vault, list: 'router-writes', limit: RECENT_ASKED });
       const { recent } = said?.format === FILES_FORMAT ? said : {};
       // An answer about another vault is never shown under this one's name.
-      if (typeof recent?.status !== 'string' || (recent.status === 'found' && recent.vault !== vault)) return { status: 'unreadable' };
-      return recent;
+      const isWhole = LISTS.includes(recent?.status)
+        && (recent.status !== 'found' || (recent.vault === vault && Array.isArray(recent.files)));
+      return isWhole ? recent : { status: 'unreadable' };
     } catch {
       return { status: 'unreadable' };
     }
   }
 
-  const primaryOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v?.role === 'primary')?.name ?? null : null);
+  const primaryOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
+  /** Nothing is asked once the panel is out of view: coming back asks again. */
+  const isAway = () => stopped || doc.hidden;
 
   async function read() {
-    if (isReading || stopped) return;
+    if (isReading || isAway()) return;
     isReading = true;
     win.clearTimeout(timer);
-    const project = await readProject();
-    if (!stopped) {
-      const vault = primaryOf(project);
-      // The files on screen stay while the same vault of the same project is read again.
-      const isSame = vault !== null && vault === primaryOf(facts.project) && project.label === facts.project.label;
+    try {
+      const closed = await reach();
+      if (isAway()) return;
+      const project = closed ?? await readProject();
+      if (stopped) return;
+      // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
+      const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
       facts = { project, recent: isSame ? facts.recent : null };
       draw();
-      if (vault !== null) {
-        const recent = await readRecent(vault);
-        if (!stopped) { facts = { project, recent }; draw(); }
-      }
+      const vault = primaryOf(project);
+      if (vault === null || isAway()) return;
+      const recent = await readRecent(vault);
+      if (stopped) return;
+      facts = { project, recent };
+      draw();
+    } catch {
+      // An answer that cannot be drawn leaves nothing of itself.
+      facts = { project: { status: 'unreadable' }, recent: null };
+      draw();
+    } finally {
+      isReading = false;
+      if (!isAway()) timer = win.setTimeout(read, AGAIN_MS);
     }
-    isReading = false;
-    if (!stopped && !doc.hidden) timer = win.setTimeout(read, AGAIN_MS);
   }
 
   doc.addEventListener('visibilitychange', () => {
@@ -179,7 +207,15 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return node;
   }
 
-  function vaultTile(screen) {
+  /** Ask again, with `shown` on screen meanwhile. A reading already under way draws its answer over it. */
+  function retryButton(label, shown) {
+    const button = make('button', 'retry', label);
+    button.type = 'button';
+    button.addEventListener('click', () => { facts = shown(); draw(); read(); });
+    return button;
+  }
+
+  function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
@@ -200,6 +236,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
       make('p', 'quiet', screen.recent.note),
+      facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
       screen.recent.files.length > 0 ? files : null,
       make('div', 'foot', make('span', 'badge', screen.badge)),
       make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`));
@@ -208,17 +245,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   function words(screen, retry) {
     const node = make('section', 'message', make('h2', '', screen.heading),
       ...screen.lines.map((line) => make('p', screen.tone === 'warning' ? 'warning' : '', line)));
-    if (screen.canRetry) {
-      const button = make('button', '', retry);
-      button.type = 'button';
-      button.addEventListener('click', () => {
-        // A reading already under way draws its answer over this.
-        facts = { project: { status: 'reading' }, recent: null };
-        draw();
-        read();
-      });
-      node.append(button);
-    }
+    if (screen.canRetry) node.append(retryButton(retry, () => ({ project: { status: 'reading' }, recent: null })));
     if (screen.isSoon) node.append(make('p', 'quiet', t('memory.page.elsewhere')));
     return node;
   }
@@ -254,7 +281,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     const top = doc.querySelector('.files')?.scrollTop ?? 0;
     const screen = at('screen');
     const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
-    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen) : words(view.screen, view.retry));
+    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : words(view.screen, view.retry));
     const files = doc.querySelector('.files');
     if (files) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.

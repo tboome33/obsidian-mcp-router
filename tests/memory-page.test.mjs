@@ -31,7 +31,7 @@ const files = (...paths) => ({ status: 'found', vault: 'comete', list: 'router-w
 const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state });
 
 /** A page in an application. `project` and `recent` answer the two readings; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
   const facts = { project, recent };
   const sent = [];
@@ -54,7 +54,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), context
         .then((answer) => listener({ source: parent, data: { jsonrpc: '2.0', id: m.id, ...answer } }));
     },
   };
-  Object.assign(document, { hidden: false });
+  Object.assign(document, { hidden });
   const win = {
     document, parent, navigator: { language: 'en-US' },
     addEventListener: (name, fn) => { assert.equal(name, 'message'); listener = fn; },
@@ -185,7 +185,11 @@ describe('the page', () => {
       [() => { throw new Error('coupé'); }, /Le routeur ne répond pas.*coupé/],
       [{ raw: structured({ format: STATE_FORMAT + 1, project: known([vault()]) }) }, /forme que ce panneau ne connaît pas/],
       [{ raw: { content: [{ type: 'text', text: 'pas du JSON' }] } }, /forme que ce panneau ne connaît pas/],
-      [{ status: 'known', label: 'x' }, /forme que ce panneau ne connaît pas/],
+      ...[
+        { status: 'known', label: 'x' }, { status: 'known', vaults: [] }, { status: 'blocked' }, known([null]), known([vault({ name: 7 })]),
+        // Only a measure could say these, and this server makes none.
+        known([vault({ state: 'open' })]), known([vault({ state: 'closed' })]),
+      ].map((form) => [form, /forme que ce panneau ne connaît pas/]),
     ]) {
       const p = open({ project });
       await settle();
@@ -201,13 +205,75 @@ describe('the page', () => {
   });
 
   test('files that cannot be shown leave the tile, and another vault\'s are never shown', async () => {
-    for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }]) {
+    for (const recent of [{ ...files('secret.md'), vault: 'autre' }, () => { throw new Error('non'); }, { raw: structured({ format: 9, recent: files('secret.md') }) }, { ...files('secret.md'), status: 'short' }, { ...files(), files: null }]) {
       const p = open({ recent });
       await settle();
       assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
       assert.equal(p.document.querySelectorAll('.files').length, 0);
       assert.doesNotMatch(p.text('screen'), /secret/);
+      // Not read is not "none": it can be asked again.
+      assert.equal(p.document.querySelectorAll('.tile button').length, 1);
     }
+  });
+
+  test('an answer after an unusable one is drawn', async () => {
+    const p = open({ project: known([null]) });
+    await settle();
+    p.facts.project = known([vault()]);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+  });
+
+  test('files that do not come can be asked again, the tile staying', async () => {
+    const p = open({ recent: () => new Promise(() => {}) });
+    await settle();
+    p.fire(ANSWER_MS);
+    await settle();
+    p.facts.recent = files('wiki/a.md');
+    const [retry] = p.document.querySelectorAll('.tile button');
+    p.click(retry);
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    await settle();
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+    assert.equal(p.document.querySelectorAll('.tile button').length, 0);
+  });
+
+  test('hidden before or during a reading, it asks nothing more until it is seen', async () => {
+    const p = open({ hidden: true });
+    await settle();
+    assert.equal(p.sent.length, 0);
+    let give;
+    p.facts.project = () => new Promise((r) => { give = r; });
+    p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, 1);
+    p.turn(true);
+    give(known([vault()]));
+    await settle();
+    assert.equal(p.calls().length, 1);
+    assert.equal(p.timers.size, 0);
+    p.facts.project = known([vault()]);
+    p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, 3);
+    let greet;
+    const q = open({ initialize: () => new Promise((r) => { greet = r; }) });
+    q.turn(true);
+    greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
+    await settle();
+    assert.deepEqual(q.calls(), []);
+  });
+
+  test('the files leave as soon as anything of the project changed', async () => {
+    const p = open();
+    await settle();
+    p.facts.recent = () => new Promise(() => {});
+    p.facts.project = known([vault({ kind: 'remote' })]);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    assert.equal(p.document.querySelectorAll('.path').length, 0);
   });
 
   test('reads again while in view: the same vault keeps its files, another one starts empty', async () => {
