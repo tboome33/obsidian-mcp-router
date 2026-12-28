@@ -154,10 +154,20 @@ test('the history follows the vault, not its name: neither reader gives the file
   assert.equal(recentWrites(configPath, 'work', vaultSource(now), 1).files.length, 1);
   assert.equal(recentWrites(configPath, 'work', vaultSource(now), 1).total, 4);
 
-  // list_vaults keeps its shape and its five entries, filtered BEFORE the cut; the unmarked one is still given there.
+  // list_vaults keeps its shape and its five entries, filtered BEFORE the cut; the unmarked one is not given there either.
   const { vaultActivity } = await listVaults({ vaults: [now, before], disabled: [], configPath, workspaceBinding: { vault: 'work', also: [] } }, null, { detail: 'full' });
   assert.equal(RECENT_LISTED, 5);
-  assert.deepEqual(vaultActivity.work, { lastWriteAt: at(5), recent: [...mine, 'old.md'].map((p, i) => ({ path: p, at: at(5 - i) })) });
+  assert.deepEqual(vaultActivity.work, { lastWriteAt: at(5), recent: mine.map((p, i) => ({ path: p, at: at(5 - i) })) });
+});
+
+test('files without a mark are given by neither reader, nor is their date, whether the vault is loaded or only bound', async () => {
+  const configPath = path.join(folder(), 'config.json');
+  const loaded = { name: 'work', type: 'remote', baseUrl: 'http://127.0.0.1:1/a', timeoutMs: 1000 };
+  for (const name of ['work', 'bound']) await recordActivity(configPath, name, ['old.md'], new Date(DAY).toISOString());
+  const { vaultActivity } = await listVaults({ vaults: [loaded], disabled: [], configPath, workspaceBinding: { vault: 'work', also: ['bound'] } }, null, { detail: 'full' });
+  const none = { lastWriteAt: null, recent: [] };
+  assert.deepEqual(vaultActivity, { work: none, bound: none });
+  assert.deepEqual(recentWrites(configPath, 'work', vaultSource(loaded), 100), { status: 'found', total: 0, files: [] });
 });
 
 test('a vault is the same one when its port moves, another when its folder, its id or its address changes', () => {

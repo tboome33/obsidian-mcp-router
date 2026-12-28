@@ -34,6 +34,7 @@ import { sharingRequirement, SHARING_REASONS } from '../src/helpers/vault-sharin
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { detectVaultContext, readRouterConfig, routerConfigUnreadable } from '../hooks/_helpers/workspace-vault.mjs';
 import { listVaults } from '../src/tools/list-vaults.mjs';
+import { vaultSource } from '../src/helpers/vault-activity.mjs';
 import { run as runScript } from '../scripts/family-access.mjs';
 import { resolveSearchScope, allVaultsRefusal, allVaultsForbidden, namedSearchForbidden } from '../src/helpers/search-scope.mjs';
 import { applyLockGuard } from '../src/index.mjs';
@@ -369,9 +370,10 @@ describe('list_vaults — the rest of the answer', () => {
     const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-lv-'));
     const configPath = path.join(configDir, 'config.json');
     fs.writeFileSync(configPath, '{}');
+    const mark = (name) => vaultSource({ type: 'local', path: path.join(WS, name) });
     fs.writeFileSync(path.join(configDir, 'vault-activity.json'), JSON.stringify({ version: 1, vaults: {
-      fam: { lastWriteAt: '2026-12-20T10:00:00Z', recent: [{ path: 'secret-note.md', at: '2026-12-20T10:00:00Z' }] },
-      p: { lastWriteAt: '2026-12-20T10:00:00Z', recent: [{ path: 'ok.md', at: '2026-12-20T10:00:00Z' }] },
+      fam: { lastWriteAt: '2026-12-20T10:00:00Z', recent: [{ path: 'secret-note.md', at: '2026-12-20T10:00:00Z', source: mark('fam') }] },
+      p: { lastWriteAt: '2026-12-20T10:00:00Z', recent: [{ path: 'ok.md', at: '2026-12-20T10:00:00Z', source: mark('p') }] },
     } }));
     const r = {
       ...registry({ workspaceBinding: { vault: 'p', also: ['fam'], alsoWritable: ['fam'] } }),
@@ -389,6 +391,7 @@ describe('list_vaults — the rest of the answer', () => {
     // Activated here: both come back.
     const on = await listVaults({ ...r, familyAccess: access(true, [KEY]) }, null, { detail: 'full' });
     assert.deepEqual(on.workspaceBinding.also, ['fam']);
+    assert.ok(JSON.stringify(on.vaultActivity).includes('secret-note'));
   });
   test('binding advice naming an inactive family vault is dropped: proposal, refusal, import report', async () => {
     const r = {

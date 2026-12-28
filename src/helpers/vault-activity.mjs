@@ -18,10 +18,8 @@
  * WHICH vault the name stood for at that write (`vaultSource`): a name given to
  * another vault later must not bring it the files of the first. Entries written
  * before it existed have none, and a router of that time drops it from every
- * entry it keeps: such an entry belongs to no vault for certain. ONE EXCEPTION,
- * accepted for the panel's tiles not to empty at the update: `list_vaults`,
- * which has always gone by the name, still gives it, so a name given to another
- * vault can still show old files of the first there.
+ * entry it keeps: such an entry belongs to no vault for certain, and no reader
+ * gives it.
  */
 import fs from 'node:fs';
 import path from 'node:path';

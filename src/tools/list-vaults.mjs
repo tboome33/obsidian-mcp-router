@@ -198,21 +198,17 @@ function activityInScope(registry, reached, hidden = () => false) {
 
   // A family vault not active here is out of scope even when bound: its
   // recent file names are its content.
-  // The files of the vault the name stands for NOW, and those of no known vault
-  // (written before the source was recorded); never another vault's. Far more is
-  // kept than listed here: `read_recent_files` gives it, one vault at a time.
-  const listed = (name) => {
+  // Only the files marked as those of the vault the name stands for NOW: one
+  // without a mark (written before the source was recorded) may be another's.
+  // Far more is kept than listed here: `read_recent_files` gives it, one vault
+  // at a time.
+  return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name) && !hidden(name)).map(([name, a]) => {
     // The first of that name, as `resolveVault` picks it.
     const vault = (registry.vaults ?? []).find((v) => v.name === name);
     const source = vault && vaultSource(vault);
-    return (e) => e?.source === undefined || e.source === source;
-  };
-  return Object.fromEntries(Object.entries(all).filter(([name]) => names.has(name) && !hidden(name)).map(([name, a]) => {
-    if (!Array.isArray(a?.recent)) return [name, a];
-    const own = a.recent.filter(listed(name));
+    const own = source && Array.isArray(a?.recent) ? a.recent.filter((e) => e?.source === source) : [];
     // The date goes with the files: the last write may have been the other vault's.
-    const lastWriteAt = own[0] === a.recent[0] ? a.lastWriteAt : own[0]?.at ?? null;
-    return [name, { ...a, lastWriteAt, recent: own.slice(0, RECENT_LISTED).map((e) => (e?.source ? { path: e.path, at: e.at } : e)) }];
+    return [name, { lastWriteAt: own[0]?.at ?? null, recent: own.slice(0, RECENT_LISTED).map(({ path: p, at }) => ({ path: p, at })) }];
   }));
 }
 
