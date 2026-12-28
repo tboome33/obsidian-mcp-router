@@ -290,10 +290,13 @@ describe('the page', () => {
     await settle();
     assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
     assert.equal(p.calls().length, 2);
-    let said = {};
+    let said = { hostCapabilities: [] };
     const q = open({ initialize: () => said });
     await settle();
-    assert.deepEqual(q.sent.map((m) => m.method), ['ui/initialize']);
+    said = {};
+    q.click(q.document.querySelector('#screen button'));
+    await settle();
+    assert.deepEqual(q.sent.map((m) => m.method), ['ui/initialize', 'ui/initialize']);
     said = { protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } };
     q.click(q.document.querySelector('#screen button'));
     await settle();

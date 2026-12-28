@@ -111,7 +111,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     const said = await ask('ui/initialize', {
       protocolVersion: PROTOCOL, appInfo: { name: 'obsidian-mcp-router-memory', version: '1.0.0' }, appCapabilities: {},
     });
-    if (!said.hostCapabilities || typeof said.hostCapabilities !== 'object') throw new Error('ui/initialize');
+    if (Object.prototype.toString.call(said.hostCapabilities) !== '[object Object]') throw new Error('ui/initialize');
     dress(said.hostContext);
     canRead = Boolean(said.hostCapabilities.serverTools);
     post({ method: 'ui/notifications/initialized', params: {} });
