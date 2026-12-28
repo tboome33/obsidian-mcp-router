@@ -575,19 +575,32 @@ test('another family vault withdraws the authorization, and choosing the first o
   assert.deepEqual(await s.state(), known('One', 'work', ['garden']));
 });
 
-test('over HTTP: the same answer, for that project only, without the environment of the HTTP server', { timeout: 20000 }, async () => {
+test('over HTTP: the same answer, for that project only; of the HTTP server\'s environment, only the address of the dedicated server', { timeout: 20000 }, async () => {
   const p = await place();
   const { id } = p.owner('allow', '--workspace', p.ws, '--label', 'Garden project');
-  const saved = { config: process.env.OBSIDIAN_ROUTER_CONFIG, secret: process.env.OBSIDIAN_ROUTER_HTTP_TOKEN };
-  process.env.OBSIDIAN_ROUTER_CONFIG = p.configPath;
-  process.env.OBSIDIAN_ROUTER_HTTP_TOKEN = TOKEN;
+  const agentAsked = [];
+  const agent = http.createServer((req, res) => {
+    agentAsked.push([req.url, req.headers['x-view-token']]);
+    res.end('{"totalBytes":1000,"availableBytes":400}');
+  });
+  await new Promise((r) => agent.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${agent.address().port}`;
+  p.owner('allow-server-memory', '--project', id, '--server', address);
+  // The token file stays empty: the one of the computer running the tests is never read.
+  const given = {
+    OBSIDIAN_ROUTER_CONFIG: p.configPath, OBSIDIAN_ROUTER_HTTP_TOKEN: TOKEN, OBSIDIAN_ROUTER_VIEW_AGENT_URL: address,
+    OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN: 'fictional-token', OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE: '',
+  };
+  const saved = Object.fromEntries(Object.keys(given).map((n) => [n, process.env[n]]));
+  Object.assign(process.env, given);
   const log = path.join(p.dir, 'http-effects.log');
   const stack = createServeHttp({
     token: TOKEN, port: 0, panelProject: id, childCwd: p.ws2, log: () => {},
     childEnv: { ...Object.fromEntries(HOME_VARS.map((n) => [n, p.env()[n] ?? ''])), NODE_OPTIONS: `--import=${TRIPWIRE}`, TRIPWIRE_LOG: log },
   });
   cleanups.push(() => {
-    for (const [name, value] of [['OBSIDIAN_ROUTER_CONFIG', saved.config], ['OBSIDIAN_ROUTER_HTTP_TOKEN', saved.secret]]) {
+    agent.closeAllConnections(); agent.close();
+    for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   });
@@ -603,7 +616,10 @@ test('over HTTP: the same answer, for that project only, without the environment
     const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.deepEqual(effects.filter(isEffect), []);
     const names = JSON.parse(effects.find((e) => e.kind === 'env').what);
-    assert.deepEqual(names.filter((n) => n.startsWith('OBSIDIAN_ROUTER_')), []);
+    assert.deepEqual(names.filter((n) => n.startsWith('OBSIDIAN_ROUTER_')).sort(), ['OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN', 'OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE', 'OBSIDIAN_ROUTER_VIEW_AGENT_URL']);
+    assert.deepEqual(agentAsked, []);
+    assert.equal((await client.callTool({ name: 'read_server_memory', arguments: {} })).structuredContent.memory.usedBytes, 600);
+    assert.deepEqual(agentAsked, [['/memory', 'fictional-token']]);
   } finally { await client.close(); stack.server.closeAllConnections(); await stack.close(); }
   process.env.OBSIDIAN_ROUTER_CONFIG = 'config.json';
   assert.throws(() => createServeHttp({ token: TOKEN, port: 0, panelProject: id }), /absolute/);
