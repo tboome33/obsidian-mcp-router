@@ -105,7 +105,7 @@ async function launch(p, args, { cwd = p.ws2, env = {} } = {}) {
     state: async () => {
       const r = (await rpc('tools/call', { name: 'read_panel_state', arguments: {} })).result;
       assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
-      // Every answer these tests obtain is one the memory page accepts to draw.
+      // Every answer read through here is one the memory page accepts to draw.
       assert.deepEqual(projectSaid(r.structuredContent.project), r.structuredContent.project);
       return r.structuredContent;
     },
@@ -616,6 +616,7 @@ test('over HTTP: the same answer, for that project only; of the HTTP server\'s e
     assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory']);
     const { structuredContent } = await client.callTool({ name: 'read_panel_state', arguments: {} });
     assert.deepEqual(structuredContent, known('Garden project', 'work', ['garden']));
+    assert.deepEqual(projectSaid(structuredContent.project), structuredContent.project);
     const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.deepEqual(effects.filter(isEffect), []);
     const names = JSON.parse(effects.find((e) => e.kind === 'env').what);
