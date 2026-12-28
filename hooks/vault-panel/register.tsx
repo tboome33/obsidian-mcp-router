@@ -4135,6 +4135,8 @@ export const register: Register = on => {
     localSettingQueue = Promise.resolve()
     await update($, localAutoOpen, old => start === generation && !server ? null : old)
     await update($, snapshot, () => null)
+    // Nor is its last failure this one's.
+    await update($, error, () => null)
     await update($, opening, () => NOTHING_OPENING)
     lastFailure = null
     redialNote = null
@@ -4157,8 +4159,12 @@ export const register: Register = on => {
     // Shipped on by default with the plugin, so it carries an opt-out like
     // the plugin's other hooks: no command, no pane, no router call.
     const optOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_PANEL')
-    isOptedOut = TRUTHY.has((optOut ?? '').trim().toLowerCase())
     const bandOptOut = await $.env.get('OBSIDIAN_ROUTER_NO_VAULT_BAND')
+    // A later start owns the session now, and may not have emptied it yet.
+    if (start !== generation) {
+      return next(e)
+    }
+    isOptedOut = TRUTHY.has((optOut ?? '').trim().toLowerCase())
     isBandOptedOut = TRUTHY.has((bandOptOut ?? '').trim().toLowerCase())
     isEnvKnown = true
     await startLanguage($).catch(() => undefined)

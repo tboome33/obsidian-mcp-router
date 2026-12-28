@@ -43,6 +43,7 @@ type State = {
   list: unknown
   recent: unknown
   isRecentHeld?: boolean
+  isListHeld?: boolean
   holdOpen?: Promise<void>
   onOpen?: () => void
   release?: () => void
@@ -59,7 +60,7 @@ function world(on: On, given: Partial<State> = {}): State {
   clocks.advance = ms => state.clock!.advance(ms)
   on('mcp.call', (_, e): any => {
     state.calls.push({ tool: e.tool, args: e.args })
-    if (state.isRecentHeld && e.tool === 'read_recent_files') return new Promise(() => undefined)
+    if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults')) return new Promise(() => undefined)
     const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : null
     if (answer === null) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
 
@@ -392,4 +393,23 @@ test('a session started while the pane was opening does not leave the old one po
   for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
   // Neither the files, nor the vaults: the new session's own reading is not overtaken.
   expect(state.calls.length).toBe(before)
+  // Nor later: the vault pane's own polling goes on, without this pane's files.
+  await state.clock?.advance(130_000)
+  for (let i = 0; i < 20; i += 1) await state.clock?.advance(1)
+  expect(state.calls.length > before).toBe(true)
+  expect(recentReads(state)).toBe(0)
+})
+
+test("the last session's failure is not said under the next one's project", async ($, on) => {
+  const state = world(on, { list: null })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^État inconnu$/ })).toBe(true)
+  // The next session's router has not answered yet.
+  state.isListHeld = true
+  await start($)
+  expect(await until(ui, { type: 'Text', text: /^Lecture en cours…$/ })).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^État inconnu$/ })).toBeFalsy()
+  await ui.unmount()
 })
