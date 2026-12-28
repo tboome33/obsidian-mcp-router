@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+/**
+ * One question of the memory panel in Hermes Desktop, and its answer.
+ *
+ *   node src/hermes-panel/ask.mjs --panel-project <id> [--config <path>] < question.json
+ *
+ * Hermes hands every tool of an MCP server to its assistant, the ones meant for
+ * a panel included. So the panel has its own way in, through its plugin, and
+ * nothing is added to the server the assistant uses.
+ *
+ * The question goes to the very panel server every application gets
+ * (../panel-server.mjs), held in this process: the same authorizations and the
+ * same page as in ChatGPT. The list of questions is closed:
+ *   { "page": true }                          -> { "page": "<!doctype html>..." }
+ *   { "tool": "...", "arguments": { ... } }   -> { "result": <the tool's result> }
+ * A failure exits 1 with nothing on stdout.
+ */
+
+import { readFileSync } from 'node:fs';
+import { parsePanelLaunch } from '../helpers/panel-launch.mjs';
+import { routerConfigPath } from '../helpers/workspace-hooks.mjs';
+
+/** The readings the page draws. The two other tools of that server are the assistant's. */
+const READINGS = new Set(['read_panel_state', 'read_recent_files']);
+
+const MAX_QUESTION = 10_000;
+
+async function answer(question, launch) {
+  // Loaded here: a missing dependency then ends as any other failure.
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const { createPanelServer } = await import('../panel-server.mjs');
+  const { PAGE_TYPE } = await import('../memory-page/page.mjs');
+  const server = createPanelServer({ project: launch.project, configPath: launch.configPath ?? routerConfigPath(), version: 'hermes' });
+  const client = new Client({ name: 'obsidian-router-panel', version: '1' }, {
+    capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [PAGE_TYPE] } } },
+  });
+  const [here, there] = InMemoryTransport.createLinkedPair();
+  await server.connect(there);
+  await client.connect(here);
+  if (question?.page === true) {
+    const { resources } = await client.listResources();
+    const { contents } = await client.readResource({ uri: resources[0].uri });
+    return { page: contents[0].text };
+  }
+  if (!READINGS.has(question?.tool)) throw new Error('not a question of the panel');
+  return { result: await client.callTool({ name: question.tool, arguments: question.arguments ?? {} }) };
+}
+
+try {
+  const launch = parsePanelLaunch(process.argv.slice(2));
+  if (!launch || launch.error) throw new Error('not started for a project');
+  const asked = readFileSync(0, 'utf8');
+  if (asked.length > MAX_QUESTION) throw new Error('too long');
+  process.stdout.write(JSON.stringify(await answer(JSON.parse(asked), launch)));
+} catch (err) {
+  // The code alone: a message may quote a path or a name.
+  process.stderr.write(`[obsidian-mcp-router] The panel's question was not answered (${err?.code ?? 'error'}).\n`);
+  process.exitCode = 1;
+}

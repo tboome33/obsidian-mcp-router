@@ -157,6 +157,14 @@ The dates come from the vault, in one request of 10 seconds at most, so a closed
 
 **Its panel (preview, read-only).** An application that says it shows MCP panels, such as ChatGPT, is also given the page of the new memory pane, with a tool to open it that the application should keep from its assistant. The first tab shows the project, its primary vault, its write rights and, once `allow-recent` covers that vault, the last files this computer's router wrote there. It reads again every minute while it is in view. The panel never says that a vault is open or closed, because this server contacts none to know: it says "not checked", or what the settings show (turned off, no address or no key). The page loads nothing from elsewhere, and says "no project" when the server was started without one. When the application does not let it read, it says so at once; in ChatGPT, use the Codex view. It has been seen in the ChatGPT desktop application, in both views, on an invented project: open "Gestion de la mémoire (Memory)" from the side panel's "Open" list, and restart ChatGPT after adding the server. The connection that fills that list announces nothing, so a client that announces nothing and is named like ChatGPT's (the Codex command line has the same name) is given the page and its opening tool too. Any other sees no difference.
 
+**The same page in Hermes Desktop (preview, tried only outside Hermes so far).** Hermes shows no MCP panel, and gives its assistant every tool of a server. So the panel comes as a plugin of its own, and nothing is added to the assistant's server. Allow the project first, as above, then write the plugin into the `plugins` folder of the Hermes agent that should show it:
+
+```
+node scripts/hermes-panel.mjs --project <id> --to <Hermes' plugins folder>
+```
+
+The command turns nothing on: you do that in Hermes, for that agent, with both halves of the plugin (the pane and its backend). One copy shows one project, and answers only the agent whose folder holds it. The pane reads through a short program started for each question, which knows two readings and nothing that writes. Out of view, it asks nothing. Run the command again after updating the router or moving it, or to show another project. To remove the panel, turn the plugin off in Hermes and delete its folder.
+
 One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown, and one that such a variable replaces is described as the config file has it.
 
 ## Slash commands & skills (Claude Code plugin)
@@ -1588,6 +1596,14 @@ node scripts/panel-project.mjs allow-server-memory --project <identifiant> --ser
 Les dates viennent du vault, en une seule requête de 10 secondes au plus : un vault fermé n'en donne donc pas. Elles disent quand une note a changé dans cette copie du vault, pas qui l'a changée : une synchronisation peut les déplacer. Une note datée exactement du 1er janvier 1970 est écartée par le plugin du vault lui-même. La liste du routeur commence avec cette version : les entrées plus anciennes ne sont pas rattachées à un vault de façon certaine, elles en sont donc absentes.
 
 **Son panneau (aperçu, en lecture seule).** Une application qui annonce savoir afficher des panneaux MCP, comme ChatGPT, reçoit aussi la page du nouveau panneau de la mémoire, avec un outil pour l'ouvrir que l'application doit cacher à son assistant. Le premier onglet montre le projet, son vault principal, ses droits d'écriture et, une fois que `allow-recent` couvre ce vault, les derniers fichiers que le routeur de cet ordinateur y a écrits. Il relit tout chaque minute tant qu'il est visible. Le panneau ne dit jamais qu'un vault est ouvert ou fermé, car ce serveur n'en contacte aucun pour le savoir : il dit « non vérifié », ou ce que montrent les réglages (désactivé, sans adresse ou sans clé). La page ne charge rien d'ailleurs, et dit « aucun projet » quand le serveur a été lancé sans projet. Quand l'application ne la laisse pas lire, elle le dit tout de suite ; dans ChatGPT, utilise la vue Codex. Elle a été vue dans l'application de bureau ChatGPT, dans ses deux vues, avec un projet inventé : ouvre « Gestion de la mémoire (Memory) » depuis la liste « Ouvrir » du volet latéral, et redémarre ChatGPT après avoir ajouté le serveur. La connexion qui remplit cette liste n'annonce rien : un client qui n'annonce rien et porte le nom de celui de ChatGPT (la ligne de commande Codex a le même) reçoit donc aussi la page et son outil d'ouverture. Les autres ne voient aucune différence.
+
+**La même page dans Hermes Desktop (aperçu, essayé seulement hors d'Hermes pour l'instant).** Hermes n'affiche aucun panneau MCP et donne à son assistant tous les outils d'un serveur. Le panneau est donc un plugin à part, et rien n'est ajouté au serveur de l'assistant. Autorisez d'abord le projet, comme ci-dessus, puis écrivez le plugin dans le dossier `plugins` de l'agent Hermes qui doit le montrer :
+
+```
+node scripts/hermes-panel.mjs --project <identifiant> --to <dossier plugins d'Hermes>
+```
+
+La commande n'active rien : c'est vous qui activez le plugin dans Hermes, pour cet agent, avec ses deux moitiés (le panneau et son programme). Une copie montre un seul projet et ne répond qu'à l'agent dont le dossier la contient. Le panneau lit au moyen d'un petit programme lancé à chaque question, qui connaît deux lectures et rien qui écrive. Hors de vue, il ne demande rien. Relancez la commande après une mise à jour ou un déplacement du router, ou pour montrer un autre projet. Pour retirer le panneau, désactivez le plugin dans Hermes et supprimez son dossier.
 
 Un serveur montre un seul projet : il ne sait pas quelle conversation l'appelle. Un vault déclaré seulement par une variable `VAULT_*` n'est pas montré, et celui qu'une telle variable remplace est décrit tel que le fichier de configuration le donne.
 
