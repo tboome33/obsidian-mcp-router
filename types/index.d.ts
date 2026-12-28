@@ -164,6 +164,8 @@ export type Snapshot = {
   isLockedHidden?: boolean
   /** The binding holds a link to the family vault, not activated here: what it is there (never its name). */
   hiddenLink?: 'primary' | 'secondary' | null
+  /** The router could not read the binding's file: no primary in this answer does not mean there is none. */
+  isBindingUnread?: boolean
   /** The binding came from the one-time .env import, nobody confirmed it. */
   isImported: boolean
   /** The main checkout this git worktree inherits its binding from (router v0.123.0+), or null. */
@@ -190,6 +192,14 @@ export type Snapshot = {
   /** The secondaries in the binding's own order, paused ones included. */
   order?: string[]
   fetchedAt: number
+}
+
+/** The last reading of the primary's recent files, for the memory pane; `recent` null: that reading failed. */
+export type MemoryRecent = {
+  vault: string
+  recent: { status: string; files?: { path: string; at: string }[] } | null
+  /** The permissions refused it: the rule that would allow it. */
+  refusedRule: string | null
 }
 
 /** The closed local vaults Obsidian was asked to open. */
@@ -270,6 +280,9 @@ declare module 'claude-code' {
       conventionsDraft: { vault: string; want: Record<string, boolean> } | null
       /** Why the last read of the hooks, or of the conventions, failed; cleared by the next read that works. */
       readFailures: { hooks: string | null; conventions: string | null; family?: string | null }
+      /** The memory pane: the primary's recent files, and the tab in sight. */
+      memoryRecent: MemoryRecent | null
+      memoryTab: string
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }

@@ -18,6 +18,12 @@ public; their entries are not reproduced here.
   when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between
   pages is dead. It does not compare the meaning of the sentences. Outdated statements found on the way are corrected
   (number of tools, content of the reference vault, commands to type).
+- **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
+  beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
+  last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
+  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
+  never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
+  ChatGPT and Hermes to show the same.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md`, with a short section in both halves of the README.
