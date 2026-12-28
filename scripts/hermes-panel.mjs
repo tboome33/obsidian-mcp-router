@@ -7,7 +7,8 @@
  * It copies src/hermes-panel/obsidian-router-panel/ into that folder and writes,
  * beside it, `panel.json`: this node, this router, its config and the one
  * project the panel shows. It allows nothing (scripts/panel-project.mjs does),
- * turns nothing on in Hermes and touches no other file. Run it again after
+ * turns nothing on in Hermes and touches no other file. It writes over a folder it
+ * wrote itself and refuses any other. Run it again after
  * updating the router or to show another project. To remove the panel, turn the
  * plugin off in Hermes and delete that folder.
  *
@@ -60,14 +61,14 @@ export function run(args) {
   const folder = path.join(to, NAME);
   // Only a folder this script wrote is written over: never a link, nor someone else's plugin.
   if (isThere(folder) && !isOurs(folder)) {
-    throw new Refusal(`${NAME} is already there and was not written by this command. Nothing was changed.`);
+    throw new Refusal(`${NAME} is already there and was not written by this command. Nothing was changed. If a run cut short left it, delete that folder and run this again.`);
   }
   for (const name of [...FILES, 'panel.json', 'dashboard', 'desktop']) {
     if (isThere(path.join(folder, name))?.isSymbolicLink()) throw new Refusal(`${NAME} holds a link. Nothing was changed.`);
   }
   const settings = { writtenBy: WRITTEN_BY, node: process.execPath, ask: path.join(home, 'ask.mjs'), project, config: routerConfigPath() };
   fs.mkdirSync(folder, { recursive: true });
-  // First, so that a copy cut short is still known as this command's, and is made whole by running it again.
+  // First, so that a copy cut short after this is known as this command's: running it again makes it whole.
   fs.writeFileSync(path.join(folder, 'panel.json'), `${JSON.stringify(settings, null, 2)}\n`);
   for (const name of FILES) {
     fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });

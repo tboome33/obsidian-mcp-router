@@ -296,6 +296,20 @@ describe('the pane in Hermes', () => {
     assert.ok(app.frame);
   });
 
+  test('a page that opened stays open: the limit of the opening is over', async () => {
+    const app = hermes({ rest: answers() });
+    app.draw();
+    const [limit] = app.waits.keys();
+    await app.settled();
+    const { frame } = app;
+    assert.ok(frame);
+    assert.equal(app.waits.size, 0);
+    limit(); // even if it came all the same
+    await app.settled();
+    assert.ok(app.frame === frame);
+    assert.equal(app.asked.length, 3);
+  });
+
   test('out of view there is no page and nothing is asked; back in view it reads', async () => {
     const app = hermes({ rest: answers() });
     app.visible.set(false);

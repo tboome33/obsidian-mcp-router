@@ -127,14 +127,21 @@ function Panel({ agent, rest }) {
   const [page, setPage] = useState({ status: 'opening' })
 
   useEffect(() => {
-    let isOver = false
     setPage({ status: 'opening' })
-    const late = setTimeout(() => { if (!isOver) { isOver = true; setPage({ status: 'failed' }) } }, OPENING_MS)
+    let isOver = false
+    // One end for each try, whichever comes first: the page, a refusal, the limit, or leaving.
+    const end = (next) => {
+      if (isOver) return
+      isOver = true
+      clearTimeout(limit)
+      if (next) setPage(next)
+    }
+    const limit = setTimeout(() => end({ status: 'failed' }), OPENING_MS)
     rest('/ask', { method: 'POST', body: { page: true }, timeoutMs: ANSWER_MS }).then(
-      (said) => { if (!isOver) setPage(typeof said?.page === 'string' ? { status: 'open', html: said.page } : { status: 'failed' }) },
-      () => { if (!isOver) setPage({ status: 'failed' }) },
+      (said) => end(typeof said?.page === 'string' ? { status: 'open', html: said.page } : { status: 'failed' }),
+      () => end({ status: 'failed' }),
     )
-    return () => { isOver = true; clearTimeout(late) }
+    return () => end()
   }, [attempt])
 
   if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest })
