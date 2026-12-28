@@ -96,14 +96,14 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     addEventListener: (name, fn) => { assert.equal(name, 'message'); listeners.add(fn); },
     removeEventListener: (name, fn) => listeners.delete(fn),
   };
-  const dark = { is: false };
+  const dark = { is: false, isMinimised: false };
   const context = {
     window, console,
     getComputedStyle: (node) => ({
       getPropertyValue: (name) => colours[name] ?? '',
       get color() { return colours[/^var\((.+)\)$/.exec(node.style.color)?.[1]] ?? ''; },
     }),
-    document: { documentElement: { classList: { contains: () => dark.is } } },
+    document: { get hidden() { return dark.isMinimised; }, documentElement: { classList: { contains: () => dark.is } } },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { observers.add(this); } disconnect() { observers.delete(this); } },
     IntersectionObserver: class {
       constructor(fn) { this.tell = () => fn([{ isIntersecting: !drawn.is }, { isIntersecting: drawn.is }]); }
@@ -316,6 +316,19 @@ describe('the pane in Hermes', () => {
     assert.match(app.frame.document.toString(), /Atelier Comète/);
   });
 
+  test('a window minimised while it opens is no failure: the limit starts again', async () => {
+    const app = hermes({ rest: (body) => (body.page ? { page: '<!doctype html><script>0</script>' } : answers()(body)) });
+    await app.settled();
+    app.dark.isMinimised = true;
+    for (const [limit] of [...app.waits]) { app.waits.delete(limit); limit(); }
+    await app.settled();
+    assert.ok(app.frame);
+    assert.equal(app.waits.size, 1);
+    app.dark.isMinimised = false;
+    for (const [limit] of [...app.waits]) limit();
+    assert.match(words(await app.settled()), /ne répond pas/);
+  });
+
   test('a page that opened stays open: the limit of the opening is over', async () => {
     const app = hermes({ rest: answers() });
     app.draw(); // drawn once, the pane learns that it is on screen
@@ -347,6 +360,11 @@ describe('the pane in Hermes', () => {
 
   test('behind Hermes\' settings, where the pane is kept but not drawn, there is no page either', async () => {
     const app = hermes({ rest: answers() });
+    app.drawn.is = false;
+    await app.settled();
+    assert.equal(app.asked.length, 0, 'already behind them when it comes');
+    app.drawn.is = true;
+    for (const one of app.drawn.watching) one.tell();
     await app.settled();
     assert.equal(app.asked.length, 3);
     app.drawn.is = false;

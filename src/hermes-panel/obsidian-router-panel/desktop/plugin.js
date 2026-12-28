@@ -131,6 +131,7 @@ function Panel({ agent, rest }) {
   useEffect(() => {
     setPage({ status: 'opening' })
     let isOver = false
+    let limit
     // One end for each try, whichever comes first: the page has started, a refusal, the limit, or leaving.
     const end = (next) => {
       if (isOver) return
@@ -138,7 +139,9 @@ function Panel({ agent, rest }) {
       clearTimeout(limit)
       if (next) setPage(next)
     }
-    const limit = setTimeout(() => end({ status: 'failed' }), OPENING_MS)
+    // In a minimised window the page waits to be seen before it starts: that is no failure.
+    const waitForIt = () => { limit = setTimeout(() => (document.hidden ? waitForIt() : end({ status: 'failed' })), OPENING_MS) }
+    waitForIt()
     ending.current = end
     rest('/ask', { method: 'POST', body: { page: true }, timeoutMs: ANSWER_MS }).then(
       (said) => {
