@@ -3,20 +3,30 @@
  *
  * It draws nothing of the project itself. It shows the router's own page (the
  * one ChatGPT shows) in Hermes' isolated frame, and answers what that page asks
- * an application: who it is, its look, and the two readings, which go through
- * this plugin's own backend. The frame reaches nothing of Hermes.
+ * an application: who it is, its look, its readings and the changes the person
+ * presses, which go through this plugin's own backend. The frame reaches
+ * nothing of Hermes.
+ *
+ * Where a change needs the person's yes, the backend makes nothing: it answers
+ * with a question. It is shown HERE, in Hermes' own window, and only a press on
+ * yes there is sent back. The page is told how it ended, never the question: a
+ * page that could answer would make the question worthless.
  *
  * Hermes loads this file as it is: no JSX, and no import but these two.
  */
-import { Button, SandboxedFrame, host, useI18n, useValue } from '@hermes/plugin-sdk'
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SandboxedFrame, host, useI18n, useValue } from '@hermes/plugin-sdk'
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const ID = 'obsidian-router-panel'
 const TITLE = 'Gestion de la mémoire (Memory)'
-const READINGS = ['read_panel_state', 'read_recent_files']
+const ASKED = ['read_panel_state', 'read_recent_files', 'read_panel_controls', 'change_panel_setting']
+const REFUSED = 'This panel cannot do that.'
 
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000
+
+/** Without a yes within this delay, nothing changes. With the two answers around it, under the 75 seconds the page waits. */
+const QUESTION_MS = 45000
 
 /** From the first request to the page's first word: Hermes may answer nothing, and a page may not start. */
 const OPENING_MS = 15000
@@ -48,6 +58,20 @@ const COLOURS = {
   '--color-border-secondary': '--ui-stroke-secondary',
 }
 
+const ended = (status) => ({ structuredContent: { format: 1, change: { status } } })
+
+/** The question as the backend gives it, in Hermes' window. Cancel has the focus: a stray Enter changes nothing. */
+function Question({ question, onAnswer }) {
+  return h(Dialog, { open: true, onOpenChange: (isOpen) => { if (!isOpen) onAnswer(false) } },
+    h(DialogContent, null,
+      h(DialogHeader, null,
+        h(DialogTitle, null, question.title),
+        h(DialogDescription, { asChild: true }, h('div', null, ...question.lines.map((line, i) => h('p', { key: i, style: { marginTop: i ? '8px' : 0 } }, line))))),
+      h(DialogFooter, null,
+        h(Button, { autoFocus: true, variant: 'secondary', onClick: () => onAnswer(false) }, question.no),
+        h(Button, { onClick: () => onAnswer(true) }, question.yes))))
+}
+
 /** A frame knows none of Hermes' variables: each colour is given as it is drawn here. */
 function lookAt(node) {
   const variables = {}
@@ -76,20 +100,49 @@ function Page({ html, locale, agent, rest, onStart }) {
   const probe = useRef(null)
   const now = useRef(null)
   now.current = { locale }
+  // The question on screen, and what ends it: true, false, or null when nobody answered.
+  const [asking, setAsking] = useState(null)
+  const settle = useRef(null)
 
   const context = () => ({ ...lookAt(probe.current), locale: now.current.locale })
   const say = (message) => frame.current?.contentWindow?.postMessage({ jsonrpc: '2.0', ...message }, '*')
 
   useLayoutEffect(() => {
     let isOver = false
+    // Another agent came in front: this page is about to go, and asks it nothing.
+    const isMine = () => !isOver && agent === agentInFront()
+
+    const askPerson = (question) => new Promise((resolve) => {
+      const limit = setTimeout(() => settle.current?.(null), QUESTION_MS)
+      settle.current = (said) => {
+        settle.current = null
+        clearTimeout(limit)
+        if (!isOver) setAsking(null)
+        resolve(said)
+      }
+      setAsking(question)
+    })
 
     const answer = async ({ method, params }) => {
       if (method === 'ui/initialize') {
         onStart()
         return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {} }, hostContext: context() }
       }
-      if (method !== 'tools/call' || !READINGS.includes(params?.name)) throw new Error('This panel only reads.')
+      if (method !== 'tools/call' || !ASKED.includes(params?.name)) throw new Error(REFUSED)
+      // One question at a time: two would leave the person unsure which one they answer.
+      if (params.name === 'change_panel_setting' && settle.current) return ended('busy')
       const said = await rest('/ask', { method: 'POST', body: { tool: params.name, arguments: params.arguments ?? {} }, timeoutMs: ANSWER_MS })
+      if (said?.confirm) {
+        const { operation, question } = said.confirm
+        if (!isMine()) return ended('declined')
+        const yes = await askPerson(question)
+        // A yes goes to the agent it was asked for, or nowhere: the backend forgets the change by itself.
+        if (!isMine()) return ended('declined')
+        const done = await rest('/answer', { method: 'POST', body: { operation, yes: yes === true }, timeoutMs: ANSWER_MS })
+        if (yes === null) return ended('no-answer')
+        if (!done?.result) throw new Error('')
+        return done.result
+      }
       if (!said?.result) throw new Error('')
       return said.result
     }
@@ -98,12 +151,10 @@ function Page({ html, locale, agent, rest, onStart }) {
       if (!source || source !== frame.current?.contentWindow || data?.jsonrpc !== '2.0') return
       if (data.id === undefined || typeof data.method !== 'string') return
       let reply
-      // Another agent came in front: this page is about to go, and asks it nothing.
-      const isMine = () => !isOver && agent === agentInFront()
       if (!isMine()) return
       try { reply = { result: await answer(data) } } catch (failure) {
         // Hermes' own words may hold an address; only ours are shown.
-        reply = { error: { code: -32000, message: failure?.message === 'This panel only reads.' ? failure.message : '' } }
+        reply = { error: { code: -32000, message: failure?.message === REFUSED ? failure.message : '' } }
       }
       if (isMine()) say({ id: data.id, ...reply })
     }
@@ -111,14 +162,15 @@ function Page({ html, locale, agent, rest, onStart }) {
     window.addEventListener('message', onMessage)
     const watch = new MutationObserver(() => say({ method: 'ui/notifications/host-context-changed', params: context() }))
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
-    return () => { isOver = true; window.removeEventListener('message', onMessage); watch.disconnect() }
+    return () => { isOver = true; settle.current?.(null); window.removeEventListener('message', onMessage); watch.disconnect() }
   }, [])
 
   useEffect(() => { say({ method: 'ui/notifications/host-context-changed', params: context() }) }, [locale])
 
   return h('div', { style: { height: '100%' } },
     h('span', { ref: probe, hidden: true }),
-    h(SandboxedFrame, { ref: frame, title: TITLE, src: `data:text/html;charset=utf-8,${encodeURIComponent(html)}` }))
+    h(SandboxedFrame, { ref: frame, title: TITLE, src: `data:text/html;charset=utf-8,${encodeURIComponent(html)}` }),
+    asking ? h(Question, { question: asking, onAnswer: (yes) => settle.current?.(yes) }) : null)
 }
 
 function Panel({ agent, rest }) {

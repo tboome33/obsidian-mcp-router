@@ -1,0 +1,401 @@
+/**
+ * Changing a project's settings from the memory panel of another application:
+ * the engine (src/helpers/panel-actions.mjs) and the panel server that asks the
+ * person, on a fictional config in a temporary folder.
+ */
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { writeTierFor } from '../src/helpers/vault-reach.mjs';
+import { controlsSaid } from '../src/memory-page/client.mjs';
+import { PAGE_TYPE, pageWords } from '../src/memory-page/page.mjs';
+import { createPanelServer } from '../src/panel-server.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OWNER = path.join(REPO, 'scripts', 'panel-project.mjs');
+const t = pageWords('fr');
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'panel-actions-')));
+const home = path.join(root, 'home');
+fs.mkdirSync(home);
+for (const name of ['HOME', 'USERPROFILE']) process.env[name] = home;
+process.env.HOMEDRIVE = path.parse(home).root.slice(0, 2);
+process.env.HOMEPATH = home.slice(2);
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+let serial = 0;
+const binding = (vault, also = [], more = {}) => ({ vault, also, locked: false, confirmedAt: '2026-01-01', confirmedVia: 'test', ...more });
+
+/** A project allowed to be shown, and changed from `apps`. */
+function place({ bound = binding('atelier', ['jardin', 'verrou', 'pause'], { alsoLocked: ['verrou'], alsoPaused: ['pause'] }), apps = 'chatgpt', extra = {} } = {}) {
+  serial += 1;
+  const dir = path.join(root, `p${serial}`);
+  const ws = path.join(dir, 'projet');
+  fs.mkdirSync(ws, { recursive: true });
+  const configPath = path.join(dir, 'config.json');
+  const key = canonicalWorkspaceKey(ws);
+  const write = (cfg) => fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2));
+  const read = () => JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  write({
+    portRegistry: {}, vaultNames: {},
+    remoteVaults: ['atelier', 'jardin', 'verrou', 'pause', 'ailleurs', 'foyer'].map((name) => ({ name, baseUrl: `https://${name}.invalid`, apiKey: `fictional-${name}` })),
+    familyAccess: { vault: 'foyer', allowWorkspaceActivation: false, activeWorkspaces: [] },
+    workspaceBindings: { [key]: bound }, ...extra,
+  });
+  const owner = (...args) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [OWNER, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: configPath } });
+    assert.equal(status, 0, stdout + stderr);
+    return JSON.parse(stdout);
+  };
+  const { id } = owner('allow', '--workspace', ws, '--label', 'Projet Comète');
+  if (apps) owner('allow-actions', '--project', id, '--app', apps);
+  const server = { project: id, configPath, application: 'chatgpt' };
+  return {
+    dir, ws, key, id, read, write, owner, server, configPath, env: path.join(ws, '.env'),
+    entry: () => read().workspaceBindings[key],
+    edit(fn) { const cfg = read(); fn(cfg.workspaceBindings[key], cfg); write(cfg); },
+    controls: () => readControls(server),
+    go(change, seal = readControls(server).seal) { return applyChange(server, change, seal).status; },
+  };
+}
+
+const rights = (value) => ({ action: 'rights', value });
+const enrich = (value) => ({ action: 'enrichment', value });
+const primary = (value, keepOld = true) => ({ action: 'primary', value, keepOld });
+
+describe('what may be asked', () => {
+  test('a closed list of shapes', () => {
+    for (const change of [rights('locked'), enrich('off'), primary('jardin', false)]) assert.deepEqual(checkChange(change), change);
+    for (const bad of [null, [], 'rights', {}, rights('all'), rights(undefined), enrich('FullAuto'), enrich('hybrid'), { action: 'primary', value: 'jardin' },
+      { ...rights('soft'), keepOld: true }, { ...rights('soft'), vault: 'ailleurs' }, { action: 'remove', value: 'jardin' }, { action: 'toString', value: 'x' }]) {
+      assert.equal(checkChange(bad), null, JSON.stringify(bad));
+    }
+  });
+
+  test('what the engine says is what the page accepts, and never the seal', () => {
+    const { said, seal } = place().controls();
+    assert.match(seal, /^[0-9a-f]{64}$/);
+    assert.ok(!JSON.stringify(said).includes(seal));
+    const { controls, project } = controlsSaid({ ...said.controls, reading: 'r' });
+    assert.deepEqual(controls, { status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'r' });
+    assert.equal(project.vaults[0].name, 'atelier');
+  });
+});
+
+describe('who may ask', () => {
+  test('only an application the person allowed, for this project, until withdrawn', () => {
+    const p = place({ apps: null });
+    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed' });
+    p.owner('allow-actions', '--project', p.id, '--app', 'hermes');
+    assert.equal(p.controls().said.controls.status, 'not-allowed');
+    assert.equal(readControls({ ...p.server, application: 'hermes' }).said.controls.status, 'allowed');
+    for (const application of [null, 'claude', 'constructor']) assert.equal(readControls({ ...p.server, application }).said.controls.status, 'not-allowed');
+    p.owner('allow-actions', '--project', p.id, '--app', 'chatgpt');
+    const { seal } = p.controls();
+    p.owner('revoke-actions', '--project', p.id, '--app', 'chatgpt');
+    const before = fs.readFileSync(p.configPath, 'utf8');
+    assert.equal(p.go(rights('soft'), seal), 'not-allowed');
+    assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
+    // Withdrawn and given again: another authorization, so another reading.
+    p.owner('allow-actions', '--project', p.id, '--app', 'chatgpt');
+    assert.equal(p.go(rights('soft'), seal), 'stale');
+    p.owner('revoke', '--project', p.id);
+    assert.equal(p.controls().said.controls.status, 'not-allowed');
+  });
+
+  test('another project\'s seal opens nothing', () => {
+    const one = place(); const two = place();
+    assert.equal(two.go(rights('soft'), one.controls().seal), 'stale');
+    for (const seal of [undefined, null, '', 'x']) assert.equal(applyChange(two.server, rights('soft'), seal).status, 'stale');
+  });
+});
+
+describe('the rights', () => {
+  test('are written for the primary, and the rest of the entry is as it was', () => {
+    const p = place();
+    const { primaryTier, ...before } = p.entry();
+    assert.equal(primaryTier, undefined);
+    assert.equal(p.go(rights('locked')), 'done');
+    const { primaryTier: after, ...rest } = p.entry();
+    assert.deepEqual(after, { vault: 'atelier', mode: 'locked' });
+    for (const k of Object.keys(before).filter((one) => !one.startsWith('confirmed'))) assert.deepEqual(rest[k], before[k], k);
+    assert.equal(p.go(rights('writable')), 'done');
+    assert.ok(!p.entry().primaryTier);
+  });
+
+  test('ask only where they widen', () => {
+    const p = place();
+    const question = (change) => prepareChange(p.server, change, p.controls().seal, t);
+    assert.deepEqual(question(rights('locked')), { question: null });
+    p.go(rights('locked'));
+    assert.match(question(rights('soft')).question.lines[0], /après ton accord/);
+    assert.match(question(rights('writable')).question.lines[0], /sans te demander/);
+    assert.deepEqual(question(rights('locked')), { status: 'refused' }, 'already so');
+  });
+});
+
+describe('what was shown has moved', () => {
+  for (const [what, edit] of [
+    ['the rights', (entry) => { entry.primaryTier = { vault: 'atelier', mode: 'soft' }; }],
+    ['the primary', (entry) => { entry.vault = 'jardin'; entry.also = ['atelier']; }],
+    ['a secondary\'s rights', (entry) => { entry.alsoWritable = ['jardin']; }],
+    ['a secondary gone', (entry) => { entry.also = ['verrou', 'pause']; }],
+    ['another vault behind the same name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'atelier').baseUrl = 'https://autre.invalid'; }],
+    ['another vault behind a secondary\'s name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://autre.invalid'; }],
+  ]) {
+    test(`${what}: nothing is written`, () => {
+      const p = place();
+      const { seal } = p.controls();
+      p.edit(edit);
+      const before = fs.readFileSync(p.configPath, 'utf8');
+      for (const change of [rights('locked'), enrich('off'), primary('jardin')]) {
+        assert.equal(prepareChange(p.server, change, seal, t).status, 'stale');
+        assert.equal(p.go(change, seal), 'stale');
+      }
+      assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
+      assert.ok(!fs.existsSync(p.env));
+    });
+  }
+
+  test('the enrichment of the folder counts too', () => {
+    const p = place();
+    const { seal } = p.controls();
+    fs.writeFileSync(p.env, 'OBSIDIAN_ROUTER_AUTO_ENRICH=off\n');
+    assert.equal(p.go(rights('locked'), seal), 'stale');
+  });
+
+  test('two windows on the same reading: the second one changes nothing', () => {
+    const p = place();
+    const { seal } = p.controls();
+    assert.equal(p.go(rights('locked'), seal), 'done');
+    assert.equal(p.go(rights('soft'), seal), 'stale');
+    assert.equal(p.entry().primaryTier.mode, 'locked');
+  });
+
+  test('another entry of the config does not stand in the way', () => {
+    const p = place();
+    const { seal } = p.controls();
+    p.edit((entry, cfg) => { cfg.workspaceBindings[canonicalWorkspaceKey(path.join(p.dir, 'autre'))] = binding('ailleurs'); });
+    assert.equal(p.go(rights('locked'), seal), 'done');
+    assert.equal(Object.keys(p.read().workspaceBindings).length, 2);
+  });
+});
+
+describe('the enrichment', () => {
+  test('goes in the project\'s folder, the other lines untouched', () => {
+    const p = place();
+    fs.writeFileSync(p.env, '# à moi\nAUTRE=1\nOBSIDIAN_ROUTER_AUTO_ENRICH=Hybrid\nFIN="x y"\n');
+    assert.equal(p.controls().said.controls.enrichment, 'Hybrid');
+    assert.equal(p.go(enrich('off')), 'done');
+    assert.equal(fs.readFileSync(p.env, 'utf8'), '# à moi\nAUTRE=1\nOBSIDIAN_ROUTER_AUTO_ENRICH=off\nFIN="x y"\n');
+    assert.equal(p.controls().said.controls.enrichment, 'off');
+    fs.rmSync(p.env);
+    assert.equal(p.go(enrich('Hybrid')), 'done');
+    assert.equal(p.controls().said.controls.enrichment, 'Hybrid');
+  });
+
+  test('asks only for the mode that saves by itself', () => {
+    const p = place();
+    fs.writeFileSync(p.env, 'OBSIDIAN_ROUTER_AUTO_ENRICH=off\n');
+    const question = (value) => prepareChange(p.server, enrich(value), p.controls().seal, t).question;
+    assert.equal(question('ClaudeAsk'), null);
+    assert.match(question('Hybrid').lines.join(' '), /sans te demander/);
+  });
+
+  test('is not offered where its file is not a plain one, or the folder is gone; the links stay', () => {
+    const p = place();
+    fs.mkdirSync(p.env);
+    assert.deepEqual([p.controls().said.controls.enrichment, p.controls().said.controls.links], [null, true]);
+    assert.equal(p.go(enrich('off')), 'refused');
+    fs.rmdirSync(p.env);
+    fs.rmdirSync(p.ws);
+    assert.equal(p.controls().said.controls.enrichment, null);
+  });
+
+  test('works without a primary to change', () => {
+    const p = place();
+    p.edit((entry) => { entry.vault = 'ailleurs'; });
+    assert.equal(p.go(enrich('off')), 'done');
+    assert.equal(p.go(rights('locked')), 'refused', 'a primary that may not be named here is not changed from here');
+    assert.equal(p.go(primary('jardin')), 'refused');
+  });
+});
+
+describe('another primary', () => {
+  test('the old one stays as a secondary, or leaves; the other settings hold', () => {
+    const p = place();
+    assert.equal(p.go(primary('jardin')), 'done');
+    let entry = p.entry();
+    assert.equal(entry.vault, 'jardin');
+    assert.deepEqual([...entry.also].sort(), ['atelier', 'pause', 'verrou']);
+    assert.deepEqual([entry.alsoLocked, entry.alsoPaused], [['verrou'], ['pause']]);
+    assert.equal(writeTierFor(entry, 'atelier') ?? 'soft', 'soft');
+    assert.equal(entry.confirmedVia, 'panel');
+    const q = place();
+    assert.equal(q.go(primary('jardin', false)), 'done');
+    entry = q.entry();
+    assert.deepEqual([entry.vault, [...entry.also].sort()], ['jardin', ['pause', 'verrou']]);
+  });
+
+  test('a read-only primary that is kept stays read-only', () => {
+    const p = place();
+    p.go(rights('locked'));
+    assert.match(prepareChange(p.server, primary('jardin'), p.controls().seal, t).question.lines[1], /toujours en lecture seule/);
+    assert.equal(p.go(primary('jardin')), 'done');
+    assert.ok(p.entry().alsoLocked.includes('atelier'));
+    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'atelier').writeTier, 'locked');
+    // And the rights of the former primary do not come back with it.
+    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'jardin').writeTier, 'writable');
+  });
+
+  test('only a secondary the panel shows and the assistant may write in', () => {
+    const p = place();
+    const before = fs.readFileSync(p.configPath, 'utf8');
+    for (const name of ['verrou', 'pause', 'ailleurs', 'foyer', 'atelier', 'inconnu', 'Jardin', '']) assert.equal(p.go(primary(name)), 'refused', name);
+    assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
+    const only = place({ bound: binding('atelier', ['jardin'], { locked: true }) });
+    assert.equal(only.go(primary('jardin')), 'refused', 'a project held to its primary');
+  });
+
+  test('a link that may not be named here is kept, and not told', () => {
+    const p = place({ bound: binding('atelier', ['jardin', 'foyer']) });
+    const { said, seal } = p.controls();
+    assert.ok(!JSON.stringify(said).includes('foyer'));
+    assert.equal(p.go(primary('jardin'), seal), 'done');
+    assert.ok(p.entry().also.includes('foyer'));
+  });
+
+  test('an entry that must be repaired, or stored twice, is not written over', () => {
+    const p = place();
+    p.edit((entry) => { entry.alsoPaused = ['jamais-lié']; entry.alsoWritable = ['verrou']; });
+    const { links } = p.controls().said.controls;
+    if (links) assert.equal(p.go(rights('locked')), 'done');
+    else assert.equal(p.go(rights('locked')), 'refused');
+    const twice = place();
+    twice.edit((entry, cfg) => { cfg.workspaceBindings[process.platform === 'win32' ? twice.key.toUpperCase() : `${twice.key}/`] = structuredClone(entry); });
+    assert.equal(twice.controls().said.controls.links ?? false, false);
+    assert.notEqual(twice.go(rights('locked')), 'done');
+  });
+});
+
+test('a config that cannot be read, or written now, says so and changes nothing', () => {
+  const p = place();
+  const { seal } = p.controls();
+  const good = fs.readFileSync(p.configPath, 'utf8');
+  fs.writeFileSync(p.configPath, '{');
+  assert.deepEqual(p.controls(), { said: { format: 1, controls: { status: 'unreadable' } }, seal: null });
+  assert.equal(prepareChange(p.server, rights('locked'), seal, t).status, 'failed');
+  assert.equal(p.go(rights('locked'), seal), 'failed');
+  assert.equal(fs.readFileSync(p.configPath, 'utf8'), '{');
+  fs.writeFileSync(p.configPath, good);
+  assert.equal(p.go(rights('locked'), seal), 'done');
+});
+
+/** The panel server and an application connected to it. `answer`: how the person answers its question. */
+async function connect(p, { application = 'chatgpt', panels = true, answer, questionMs, name = 'test-app' } = {}) {
+  const server = createPanelServer({ project: p.id, configPath: p.configPath, version: 'test', application, ...(questionMs ? { questionMs } : {}) });
+  const client = new Client({ name, version: '1' }, { capabilities: {
+    ...(panels ? { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [PAGE_TYPE] } } } : {}), ...(answer ? { elicitation: { form: {} } } : {}),
+  } });
+  const asked = [];
+  if (answer) client.setRequestHandler(ElicitRequestSchema, async ({ params }) => { asked.push(params); return answer(params); });
+  const [here, there] = InMemoryTransport.createLinkedPair();
+  await server.connect(there);
+  await client.connect(here);
+  const call = async (tool, args = {}) => (await client.callTool({ name: tool, arguments: args }));
+  return {
+    asked, call, client,
+    names: async () => (await client.listTools()).tools.map((one) => one.name),
+    reading: async () => (await call('read_panel_controls')).structuredContent.controls.reading,
+    change: async (change, reading) => (await call('change_panel_setting', { ...change, reading, language: 'fr' })).structuredContent.change.status,
+  };
+}
+const yes = () => ({ action: 'accept', content: {} });
+const PAGE_TOOLS = ['read_panel_controls', 'change_panel_setting'];
+
+describe('the panel server', () => {
+  test('offers the page\'s tools only to an application named at launch that shows panels', async () => {
+    const p = place();
+    const full = await connect(p);
+    assert.deepEqual((await full.names()).slice(-2), PAGE_TOOLS);
+    const { tools } = await full.client.listTools();
+    for (const one of tools.filter(({ name }) => PAGE_TOOLS.includes(name))) assert.deepEqual(one._meta.ui.visibility, ['app'], one.name);
+    // Not named, not showing panels, or a mere name: the tools are not there, and calling them says no more than for an invented one.
+    for (const given of [{ application: null }, { panels: false }, { panels: false, name: 'codex-mcp-client' }]) {
+      const s = await connect(p, given);
+      assert.ok(!(await s.names()).some((one) => PAGE_TOOLS.includes(one)), JSON.stringify(given));
+      const invented = await s.call('no_such_tool');
+      assert.equal(invented.isError, true);
+      for (const one of PAGE_TOOLS) assert.deepEqual(await s.call(one, { ...rights('locked'), reading: 'x' }), invented);
+    }
+  });
+
+  test('a narrowing is made without a question, a widening only after a yes', async () => {
+    const p = place();
+    let said = { action: 'decline' };
+    const s = await connect(p, { answer: () => said });
+    assert.equal(await s.change(rights('locked'), await s.reading()), 'done');
+    assert.equal(s.asked.length, 0);
+    for (const no of [{ action: 'decline' }, { action: 'cancel' }]) {
+      said = no;
+      assert.equal(await s.change(rights('writable'), await s.reading()), 'declined');
+    }
+    assert.equal(p.entry().primaryTier.mode, 'locked');
+    said = yes();
+    assert.equal(await s.change(rights('writable'), await s.reading()), 'done');
+    assert.ok(!p.entry().primaryTier);
+    assert.match(s.asked.at(-1).message, /atelier[\s\S]*sans te demander/);
+  });
+
+  test('no way to ask, or no answer in time: nothing changes, and a late yes is worth nothing', async () => {
+    const p = place();
+    const mute = await connect(p);
+    assert.equal(await mute.change(enrich('Hybrid'), await mute.reading()), 'cannot-ask');
+    let answerLate;
+    const slow = await connect(p, { answer: () => new Promise((r) => { answerLate = () => r(yes()); }), questionMs: 60 });
+    assert.equal(await slow.change(enrich('Hybrid'), await slow.reading()), 'no-answer');
+    answerLate();
+    await new Promise((r) => { setTimeout(r, 50); });
+    assert.ok(!fs.existsSync(p.env));
+  });
+
+  test('withdrawn, or moved, while the question is on screen: the yes changes nothing', async () => {
+    for (const [meanwhile, status] of [
+      [(p) => p.owner('revoke-actions', '--project', p.id), 'not-allowed'],
+      [(p) => p.edit((entry) => { entry.primaryTier = { vault: 'atelier', mode: 'locked' }; }), 'stale'],
+      [(p) => p.edit((entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://autre.invalid'; }), 'stale'],
+    ]) {
+      const p = place();
+      const s = await connect(p, { answer: () => { meanwhile(p); return yes(); } });
+      assert.equal(await s.change(primary('jardin'), await s.reading()), status);
+      assert.equal(p.entry().vault, 'atelier');
+    }
+  });
+
+  test('one question at a time, and a reading it never gave is no reading', async () => {
+    const p = place();
+    let give;
+    const s = await connect(p, { answer: () => new Promise((r) => { give = r; }) });
+    const reading = await s.reading();
+    const first = s.change(primary('jardin'), reading);
+    while (!give) await new Promise((r) => { setImmediate(r); });
+    assert.equal(await s.change(rights('locked'), reading), 'busy');
+    give({ action: 'decline' });
+    assert.equal(await first, 'declined');
+    assert.equal(await s.change(rights('locked'), 'invented'), 'stale');
+    assert.equal(await s.change(rights('locked'), undefined), 'stale');
+    assert.equal(await s.change({ ...rights('locked'), confirmed: true }, reading), 'refused');
+    // Another connection's reading is not one of this server's.
+    const other = await connect(p);
+    assert.equal(await s.change(rights('locked'), await other.reading()), 'stale');
+  });
+});

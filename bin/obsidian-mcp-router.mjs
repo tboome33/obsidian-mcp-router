@@ -319,7 +319,7 @@ if (!panelLaunch && Object.prototype.hasOwnProperty.call(PASSTHROUGH_SCRIPTS, pr
 if (panelLaunch) await runPanelServer(panelLaunch);
 else await runRouter();
 
-async function runPanelServer({ error, project, configPath }) {
+async function runPanelServer({ error, project, configPath, application }) {
   if (error) {
     process.stderr.write(`[obsidian-mcp-router] ${error}\n`);
     process.exit(2);
@@ -327,7 +327,7 @@ async function runPanelServer({ error, project, configPath }) {
   try {
     const { startPanelServer } = await import('../src/panel-server.mjs');
     const { version } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
-    await startPanelServer({ project, configPath: configPath ?? routerConfigPath(), version });
+    await startPanelServer({ project, configPath: configPath ?? routerConfigPath(), version, application });
   } catch (err) {
     // No repair here: opening a panel never installs anything.
     process.stderr.write(`[obsidian-mcp-router] The panel server could not start (${err?.code ?? 'error'}). `

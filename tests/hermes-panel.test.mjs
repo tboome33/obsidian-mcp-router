@@ -181,6 +181,7 @@ const said = (value) => ({ result: { content: [], structuredContent: { format: v
 const answers = (label = 'Atelier Comète') => (body) => {
   if (body.page) return { page: html };
   if (body.tool === 'read_panel_state') return said({ format: 2, project: { status: 'known', label, vaults: [vault] } });
+  if (body.tool === 'read_panel_controls') return { result: { isError: true, content: [] } };
   return said({ format: 1, recent: { status: 'found', vault: 'atelier', list: 'router-writes', total: 1, files: [{ path: 'wiki/comete.md', at: '2026-12-28T09:00:00.000Z' }] } });
 };
 const text = (app) => app.frame.document.getElementById('screen').textContent;
@@ -197,11 +198,11 @@ describe('the pane in Hermes', () => {
     assert.match(text(app), /atelier/);
     assert.match(text(app), /comete/);
     assert.deepEqual(app.asked.map(([where, { method, body, timeoutMs }]) => [where, method, body.page ? 'page' : body.tool, timeoutMs < ANSWER_MS]), [
-      ['/ask', 'POST', 'page', true], ['/ask', 'POST', 'read_panel_state', true], ['/ask', 'POST', 'read_recent_files', true],
+      ['/ask', 'POST', 'page', true], ['/ask', 'POST', 'read_panel_state', true], ['/ask', 'POST', 'read_panel_controls', true], ['/ask', 'POST', 'read_recent_files', true],
     ]);
   });
 
-  test('passes on the two readings and nothing else', async () => {
+  test('passes on what the page may ask and nothing else', async () => {
     const app = hermes({ rest: answers() });
     await app.settled();
     const count = app.asked.length;
@@ -213,7 +214,7 @@ describe('the pane in Hermes', () => {
     ]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method, params });
     await settle();
     assert.equal(app.asked.length, count);
-    assert.deepEqual(heard.map((one) => one.error?.message), Array(6).fill('This panel only reads.'));
+    assert.deepEqual(heard.map((one) => one.error?.message), Array(6).fill('This panel cannot do that.'));
   });
 
   test('hears its own page only', async () => {
@@ -288,7 +289,7 @@ describe('the pane in Hermes', () => {
     assert.equal(app.asked.length, count);
     app.state.focusedSessionOwner.set({ connectionId: 'pc', profile: 'boreal' });
     await app.settled();
-    assert.equal(app.asked.length, count + 3);
+    assert.equal(app.asked.length, count + 4);
   });
 
   test('an opening that never ends says so, can be tried again, and its late answer is dropped', async () => {
@@ -349,7 +350,7 @@ describe('the pane in Hermes', () => {
     limit(); // even if it came all the same
     await app.settled();
     assert.ok(app.frame === frame);
-    assert.equal(app.asked.length, 3);
+    assert.equal(app.asked.length, 4);
   });
 
   test('out of view there is no page and nothing is asked; back in view it reads', async () => {
@@ -359,7 +360,7 @@ describe('the pane in Hermes', () => {
     assert.equal(app.asked.length, 0);
     app.visible.set(true);
     await app.settled();
-    assert.equal(app.asked.length, 3);
+    assert.equal(app.asked.length, 4);
     app.visible.set(false);
     await app.settled();
     assert.ok(!app.frame);
@@ -374,7 +375,7 @@ describe('the pane in Hermes', () => {
     app.drawn.is = true;
     for (const one of app.drawn.watching) one.tell();
     await app.settled();
-    assert.equal(app.asked.length, 3);
+    assert.equal(app.asked.length, 4);
     app.drawn.is = false;
     for (const one of app.drawn.watching) one.tell();
     await app.settled();
@@ -383,7 +384,7 @@ describe('the pane in Hermes', () => {
     app.drawn.is = true;
     for (const one of app.drawn.watching) one.tell();
     await app.settled();
-    assert.equal(app.asked.length, 6);
+    assert.equal(app.asked.length, 8);
     app.visible.set(false);
     await app.settled();
     assert.equal(app.drawn.watching.size, 0);
@@ -517,7 +518,7 @@ const python = ['python3', 'python'].find((name) => /^Python 3/.test(spawnSync(n
 
 describe('the Python half', { skip: python ? false : 'no Python 3 on this machine' }, () => {
   const stand = folder('stand-ins');
-  fs.writeFileSync(path.join(stand, 'fastapi.py'), 'class HTTPException(Exception):\n    def __init__(self, code, detail):\n        self.code, self.detail = code, detail\n\nclass APIRouter:\n    def post(self, path):\n        assert path == "/ask"\n        return lambda f: f\n');
+  fs.writeFileSync(path.join(stand, 'fastapi.py'), 'class HTTPException(Exception):\n    def __init__(self, code, detail):\n        self.code, self.detail = code, detail\n\nclass APIRouter:\n    def post(self, path):\n        assert path in ("/ask", "/answer")\n        return lambda f: f\n');
   fs.writeFileSync(path.join(stand, 'hermes_constants.py'), 'import os\ndef get_hermes_home():\n    return os.environ["AGENT_HOME"]\n');
   fs.writeFileSync(path.join(stand, 'drive.py'), 'import importlib.util, json, sys\nspec = importlib.util.spec_from_file_location("api", sys.argv[1])\napi = importlib.util.module_from_spec(spec); spec.loader.exec_module(api)\nif len(sys.argv) > 2: api.LIMIT_SECONDS = float(sys.argv[2])\ntry: print(json.dumps({"answer": api.ask(json.load(sys.stdin))}))\nexcept api.HTTPException as e: print(json.dumps({"code": e.code, "detail": e.detail}))\n');
   const agent = folder('agents/one');

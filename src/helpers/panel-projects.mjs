@@ -20,7 +20,8 @@
  *                         "vaults": [{ "name", "identity" }] },
  *       "resume": absent | { "vault", "identity", "read": null | { "id", "at": "<ISO date>", "installation": "<id>" } },
  *       "recent": absent | [{ "name", "identity", "id", "at": "<ISO date>", "installation": "<id>" }],
- *       "serverMemory": absent | { "address", "id", "at": "<ISO date>", "installation": "<id>" } } } }
+ *       "serverMemory": absent | { "address", "id", "at": "<ISO date>", "installation": "<id>" },
+ *       "actions": absent | { "chatgpt"|"hermes": { "id", "at": "<ISO date>", "installation": "<id>" } } } } }
  *
  *   - THE ID IS THE PROJECT'S, THE GRANT IS SEPARATE. A revoked project keeps
  *     its id with `grant: null`; allowing it again needs no change in the
@@ -32,7 +33,9 @@
  *     writer of bindings), so binding it again asks again.
  *   - THE FAMILY VAULT needs no binding where the person activated it: it can
  *     be allowed there too, and leaves the grant when it is deactivated.
- *   - IT GRANTS SHOWING THE PANEL, nothing else. No write goes through it.
+ *   - IT GRANTS SHOWING THE PANEL, nothing else. CHANGING this project's
+ *     settings from the panel needs an authorization of its own, one
+ *     application at a time (`actions`; what can be changed: panel-actions.mjs).
  *   - THE RESUME NOTE (goal, last decision, next step) is an ordinary note of
  *     one vault, at a path made of the project's id. `resume` says WHICH vault
  *     holds it, settled by the person: a primary that changes later does not
@@ -41,7 +44,7 @@
  *   - THE RECENT FILES of a vault are the names of its notes, other projects'
  *     and other members' included: `recent` allows them one vault at a time,
  *     on top of the grant. `serverMemory` allows the figure of ONE server, by
- *     its address. Neither comes back by itself once the grant is lost.
+ *     its address. Like `actions`, neither comes back by itself once the grant is lost.
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
  *     the person allows it, against the family vault of that moment (`family`).
@@ -398,12 +401,40 @@ export function panelMemorySource(cfg, id, address, { installation }) {
   return { target: { address, readId: grant.id } };
 }
 
-/** What still holds, now, of the two authorizations above: a renewed grant brings back nothing else. */
+/** The applications whose panel a person may allow to change this project's settings. */
+export const ACTING_APPLICATIONS = Object.freeze(['chatgpt', 'hermes']);
+
+/** The authorization to change settings from the panel of `application`, if it holds here and now. */
+function actionsGrant(cfg, project, installation, application) {
+  if (!ACTING_APPLICATIONS.includes(application) || !isObject(project.actions) || !Object.hasOwn(project.actions, application)) return null;
+  const given = project.actions[application];
+  return grantHolds(cfg, project, installation) && isObject(given) && isProjectId(given.id) && given.installation === installation ? given : null;
+}
+
+/**
+ * May the panel of `application` change project `id`'s settings? `{ target }`,
+ * with what the panel shows at this moment and the workspace concerned, or
+ * `{ status }`. It says nothing of what may be changed: panel-actions.mjs does.
+ */
+export function panelActionsSource(cfg, id, application, { installation }) {
+  const { project: state } = panelProjectState(cfg, id, { installation });
+  if (state.status !== 'known') return state;
+  const project = readProject(cfg, id);
+  const given = actionsGrant(cfg, project, installation, application);
+  if (!given) return { status: 'not-allowed' };
+  // `identities`: which vaults these names are, now. Never answered to anyone.
+  return { target: { state, workspace: project.workspace, allowedId: given.id, identities: state.vaults.map((v) => sourceIdentity(cfg, v.name)) } };
+}
+
+/** What still holds, now, of the authorizations above: a renewed grant brings back nothing else. */
 function keptReadings(cfg, project, installation) {
   if (!project) return {};
+  const actions = Object.fromEntries(ACTING_APPLICATIONS.map((app) => [app, actionsGrant(cfg, project, installation, app)]).filter(([, given]) => given));
   const recent = (Array.isArray(project.recent) ? project.recent : []).filter((r) => recentGrant(cfg, project, installation, r?.name) === r);
   const serverMemory = memoryGrant(cfg, project, installation);
-  return { ...(recent.length ? { recent } : {}), ...(serverMemory ? { serverMemory } : {}) };
+  return {
+    ...(recent.length ? { recent } : {}), ...(serverMemory ? { serverMemory } : {}), ...(Object.keys(actions).length ? { actions } : {}),
+  };
 }
 
 /** Ids and grants, for the person, on their own computer. */
@@ -426,6 +457,7 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
         ? { vault: project.resume.vault, path: resumePath(id), readable: resumeReadable(cfg, project, installation) } : null,
       recent: shown.filter((name) => recentGrant(cfg, project, installation, name)),
       serverMemory: memoryGrant(cfg, project, installation)?.address ?? null,
+      actions: ACTING_APPLICATIONS.filter((app) => actionsGrant(cfg, project, installation, app)),
     };
   });
 }
@@ -568,12 +600,34 @@ export function withServerMemory(cfg, id, address, { installation, at, newId } =
     ? withProject(cfg, id, { ...rest, serverMemory: { address, id: newId, at, installation } }) : null;
 }
 
-/** Withdraw the authorization and every reading that goes with it. The project keeps its id. */
+/**
+ * Allow the panel of ONE application to change this project's settings. Pure.
+ * Null: the project is not allowed here, or no such application.
+ */
+export function withPanelActions(cfg, id, application, { installation, at, newId }) {
+  const project = readProject(cfg, id);
+  if (!project) return null;
+  const next = withProject(cfg, id, {
+    ...project, actions: { ...(isObject(project.actions) ? project.actions : {}), [application]: { id: newId, at, installation } },
+  });
+  return actionsGrant(next, readProject(next, id), installation, application) ? next : null;
+}
+
+/** Stop allowing the changes: from one application's panel, or from all when `application` is null. Null: unknown project. */
+export function withoutPanelActions(cfg, id, application = null) {
+  const project = readProject(cfg, id);
+  if (!project) return null;
+  const { actions, ...rest } = project;
+  const kept = application === null || !isObject(actions) ? [] : Object.entries(actions).filter(([app]) => app !== application);
+  return withProject(cfg, id, { ...rest, ...(kept.length ? { actions: Object.fromEntries(kept) } : {}) });
+}
+
+/** Withdraw the authorization and every other one that goes with it. The project keeps its id. */
 export function withoutPanelGrant(cfg, id) {
   const block = readPanelProjects(cfg);
   if (!block || !Object.hasOwn(block.projects, id)) return null;
-  const { recent, serverMemory, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
+  const { recent, serverMemory, actions, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
   const { resume } = project;
-  if (project.grant === null && !(isObject(resume) && resume.read) && recent === undefined && serverMemory === undefined) return cfg;
+  if (project.grant === null && !(isObject(resume) && resume.read) && recent === undefined && serverMemory === undefined && actions === undefined) return cfg;
   return withProject(cfg, id, { ...project, grant: null, ...(isObject(resume) ? { resume: { ...resume, read: null } } : {}) });
 }

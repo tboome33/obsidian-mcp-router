@@ -4,8 +4,11 @@
  * page, so it imports nothing and `memoryView` is handed to it.
  *
  * What is shown is decided in memory-view.mjs. This file asks the panel server
- * its two readings through the application, and draws the answer. It writes
- * nothing, sends nothing to the assistant and keeps nothing.
+ * its readings through the application, and draws the answer. A button pressed
+ * here asks that server for ONE change, naming the reading it was drawn on;
+ * the server decides, and has the person asked where a yes is needed: a page
+ * that says "they agreed" would be believed by nobody. It writes nothing
+ * itself, sends nothing to the assistant and keeps nothing.
  *
  * Every text goes in as text, never as markup: names come from the vaults.
  */
@@ -16,15 +19,19 @@ export const PROTOCOL = '2026-01-26';
 /** An application that does not answer within this delay is said to be silent. */
 export const ANSWER_MS = 15000;
 
+/** A change may wait for the person's yes, which the application asks: longer than any limit set on that question. */
+export const CHANGE_MS = 75000;
+
 /** While the panel is in view, the settings and the files are read again after this delay. */
 export const AGAIN_MS = 60000;
 
 /** Asked for more than is shown: copies left beside a note are not. */
 export const RECENT_ASKED = 100;
 
-/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`). */
+/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`, `CONTROLS_FORMAT` and `CHANGE_FORMAT`). */
 export const STATE_FORMAT = 2;
 export const FILES_FORMAT = 1;
+export const SETTINGS_FORMAT = 1;
 
 const one = (...values) => (v) => values.includes(v);
 const isName = (v) => typeof v === 'string' && v !== '';
@@ -70,6 +77,21 @@ export function writtenSaid(recent, vault) {
   return recent.vault === vault && recent.list === 'router-writes' && files ? { status: 'found', files } : null;
 }
 
+/**
+ * What `read_panel_controls` says may be changed, and the project it was judged
+ * on: the two are drawn together or not at all.
+ */
+export function controlsSaid(controls) {
+  if (controls?.status === 'not-allowed' || controls?.status === 'unreadable') return { controls: { status: controls.status } };
+  const said = take(controls, {
+    status: one('allowed'), links: isYesNo, enrichment: one('ClaudeAsk', 'Hybrid', 'off', null), reading: isName,
+  });
+  const project = projectSaid(controls?.project);
+  return said && project?.status === 'known' ? { controls: said, project } : null;
+}
+
+const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'declined', 'no-answer', 'cannot-ask');
+
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
@@ -92,6 +114,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   let language = 'en';
   let drawn = null;
   let facts = { project: { status: 'reading' }, recent: null };
+  let doing = {};
 
   const t = (key, vars = {}) => String(texts[language][key] ?? key)
     .replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
@@ -100,11 +123,11 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   const post = (message) => win.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
 
-  function ask(method, params) {
+  function ask(method, params, limit = ANSWER_MS) {
     serial += 1;
     const id = serial;
     return new Promise((resolve, reject) => {
-      const late = win.setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(t('memory.page.late')), { isLate: true })); }, ANSWER_MS);
+      const late = win.setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(t('memory.page.late')), { isLate: true })); }, limit);
       pending.set(id, (answer) => {
         win.clearTimeout(late);
         if (answer.error || !answer.result || typeof answer.result !== 'object') {
@@ -159,8 +182,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return greeting;
   }
 
-  async function call(name, args) {
-    const { isError, content, structuredContent } = await ask('tools/call', { name, arguments: args });
+  async function call(name, args, limit) {
+    const { isError, content, structuredContent } = await ask('tools/call', { name, arguments: args }, limit);
     const words = Array.isArray(content) ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join(' ').trim() : '';
     if (isError) throw new Error(words.slice(0, 300));
     if (structuredContent && typeof structuredContent === 'object') return structuredContent;
@@ -200,7 +223,43 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     }
   }
 
-  const primaryOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
+  /** What may be changed here; null where the application offers no change at all (an older server, or one not told which application it is in). */
+  async function readControls() {
+    try {
+      const said = await call('read_panel_controls', {});
+      return (said?.format === SETTINGS_FORMAT && controlsSaid(said.controls)) || { controls: { status: 'unreadable' } };
+    } catch {
+      return { controls: null };
+    }
+  }
+
+  /**
+   * One change, asked once and never again by itself: an answer that does not
+   * come proves nothing, so the state is read again and said to be uncertain.
+   */
+  async function change(wanted) {
+    const reading = facts.controls?.reading;
+    if (doing.isSent || !reading) return;
+    // A reading under way would draw over it, and give another name to the state on screen.
+    cycle += 1;
+    win.clearTimeout(timer);
+    const { page } = doing;
+    doing = { ...doing, isSent: true, isAskedElsewhere: true, ended: null };
+    draw();
+    let ended = 'unsure';
+    try {
+      const said = await call('change_panel_setting', { ...wanted, reading, language }, CHANGE_MS);
+      if (said?.format === SETTINGS_FORMAT && ENDED(said.change?.status)) ended = said.change.status;
+    } catch { /* unsure */ }
+    if (stopped) return;
+    doing = { page: ended === 'done' && wanted.action === 'primary' ? null : page, ended };
+    // Nothing of the old state can be pressed while the new one is read.
+    facts = { ...facts, controls: { status: 'reading' } };
+    draw();
+    read();
+  }
+
+  const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
   /**
    * One reading: the project, then its primary's files. A newer one, or the
@@ -209,23 +268,31 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   async function read() {
     cycle += 1;
     const mine = cycle;
-    const isOver = () => stopped || doc.hidden || mine !== cycle;
+    const isOver = () => stopped || doc.hidden || doing.isSent || mine !== cycle;
     if (isOver()) return;
     win.clearTimeout(timer);
     try {
       const closed = await reach();
       if (isOver()) return;
-      const project = closed ?? await readProject();
+      let project = closed ?? await readProject();
       if (isOver()) return;
+      let controls = null;
+      if (project.status === 'known') {
+        // What may be changed comes with the project it was judged on, which is then the one shown.
+        const may = await readControls();
+        if (isOver()) return;
+        controls = may.controls;
+        project = may.project ?? project;
+      }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
-      facts = { project, recent: isSame ? facts.recent : null };
+      facts = { project, controls, recent: isSame ? facts.recent : null };
       draw();
-      const vault = primaryOf(project);
+      const vault = primaryNameOf(project);
       if (vault === null) return;
       const recent = await readRecent(vault);
       if (isOver()) return;
-      facts = { project, recent };
+      facts = { project, controls, recent };
       draw();
     } catch {
       if (isOver()) return;
@@ -239,8 +306,11 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   // Out of view, what was read grows old: coming back starts from nothing.
   doc.addEventListener('visibilitychange', () => {
+    // A change on its way keeps its screen: the person may be answering its question elsewhere.
+    if (doing.isSent) return;
     if (!doc.hidden) { read(); return; }
     cycle += 1;
+    doing = {};
     win.clearTimeout(timer);
     facts = { project: { status: 'reading' }, recent: null };
     draw();
@@ -263,11 +333,63 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return button;
   }
 
+  /** A button that acts; `id` keeps the focus on it from one drawing to the next. */
+  function press(id, label, look, act, isOff = false) {
+    const button = make('button', look, label);
+    button.type = 'button';
+    button.id = id;
+    button.disabled = isOff;
+    button.addEventListener('click', act);
+    return button;
+  }
+
+  const show = (next) => { doing = next; draw(); };
+
+  /** One choice among several, the one in force marked. */
+  function choice(id, label, isChosen, act, isOff) {
+    const button = press(id, `${isChosen ? '◉' : '○'} ${label}`, isChosen ? 'choice chosen' : 'choice', () => { if (!isChosen) act(); }, isOff);
+    button.setAttribute('aria-pressed', String(isChosen));
+    return button;
+  }
+
+  function pageInTile(page, isBusy) {
+    const head = make('div', 'row', make('h3', '', page.title), press('back', page.back, '', () => show({}), isBusy));
+    if (page.kind === 'primary') {
+      let keep = null;
+      if (page.keep) {
+        const box = make('input');
+        box.type = 'checkbox';
+        box.id = 'keep-old';
+        box.checked = page.keep.isOn;
+        box.disabled = isBusy;
+        box.addEventListener('change', () => show({ ...doing, keepOld: box.checked, ended: null }));
+        keep = make('label', 'keep', box, make('span', '', page.keep.label));
+      }
+      return make('div', 'page', head, make('p', 'quiet', page.note), keep, ...page.choices.map(({ name, label }, i) => make('div', 'row line',
+        make('span', 'path', label),
+        press(`pick-${i}`, page.pick, '', () => change({ action: 'primary', value: name, keepOld: page.keep.isOn }), isBusy))));
+    }
+    const { enrichment } = page;
+    return make('div', 'page', head, make('p', 'quiet', page.scope),
+      ...(enrichment ? [
+        make('h3', '', enrichment.title),
+        make('div', 'choices', ...enrichment.options.map((o) => choice(`enrich-${o.mode}`, o.label, o.isChosen, () => change({ action: 'enrichment', value: o.mode }), isBusy))),
+        make('p', '', enrichment.text), make('p', 'quiet', enrichment.hint),
+      ] : []),
+      make('p', 'quiet', page.note));
+  }
+
   function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
     const tiers = screen.rights.tiers.map((r) => {
+      if (screen.rights.canChange) {
+        const button = choice(`tier-${r.tier}`, r.icon, r.isChosen, () => change({ action: 'rights', value: r.tier }), screen.isBusy);
+        button.title = r.label;
+        button.setAttribute('aria-label', r.label);
+        return button;
+      }
       const mark = make('span', r.isChosen ? 'tier chosen' : 'tier', `${r.isChosen ? '◉' : '○'} ${r.icon}`);
       // The words beside them say the right in force.
       mark.setAttribute('aria-hidden', 'true');
@@ -282,12 +404,16 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, make('span', '', screen.rights.text))),
       screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
-      make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
-      make('p', 'quiet', screen.recent.note),
-      facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
-      screen.recent.files.length > 0 ? files : null,
-      make('div', 'foot', make('span', 'badge', screen.badge)),
-      make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`));
+      screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
+      ...(screen.page ? [pageInTile(screen.page, screen.isBusy)] : [
+        make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
+        make('p', 'quiet', screen.recent.note),
+        facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
+        screen.recent.files.length > 0 ? files : null,
+      ]),
+      make('div', 'foot', make('div', 'doors', ...screen.doors.filter((d) => !d.isOpen).map((d) => press(`door-${d.page}`, d.label, '', () => show({ page: d.page }), screen.isBusy))),
+        make('span', 'badge', screen.badge)),
+      screen.soon ? make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`) : null);
   }
 
   function words(screen, retry) {
@@ -300,7 +426,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   function draw() {
     if (stopped) return;
-    const view = memoryView(facts, { t, now: now(), tab });
+    const view = memoryView(facts, { t, now: now(), tab, doing });
     // The same picture is left alone: the focus and the place in the list stay.
     const picture = JSON.stringify([language, view]);
     if (picture === drawn) return;
@@ -329,12 +455,15 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     const top = doc.querySelector('.files')?.scrollTop ?? 0;
     const screen = at('screen');
     const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
+    const heldId = held === null ? '' : doc.activeElement.id;
     screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : words(view.screen, view.retry));
     const files = doc.querySelector('.files');
     if (files) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
-    if (held !== null) (held === 'files' && files ? files : screen).focus();
-    at('said').textContent = view.screen.kind === 'vault' ? `${view.screen.name} : ${view.screen.stateText}` : view.screen.heading;
+    const same = heldId ? at(heldId) : null;
+    if (held !== null) (held === 'files' && files ? files : same && !same.disabled ? same : screen).focus();
+    at('said').textContent = view.screen.kind !== 'vault' ? view.screen.heading
+      : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
   }
 
   dress({ locale: win.navigator?.language });

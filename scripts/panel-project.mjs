@@ -17,6 +17,8 @@
  *   node scripts/panel-project.mjs revoke-recent --project <id> [--vault <name>]
  *   node scripts/panel-project.mjs allow-server-memory  --project <id> --server <address>
  *   node scripts/panel-project.mjs revoke-server-memory --project <id>
+ *   node scripts/panel-project.mjs allow-actions  --project <id> --app <chatgpt|hermes|chatgpt,hermes>
+ *   node scripts/panel-project.mjs revoke-actions --project <id> [--app <the same>]
  *
  * `allow` covers the vaults of that workspace NOW (the bound ones, and the family
  * vault where it is activated), and answers the id to
@@ -45,6 +47,13 @@
  * `allow-server-memory` lets them read how much memory the dedicated server at
  * that address has left. The address is the one of its view agent.
  *
+ * `allow-actions` lets the PANEL of the applications named change this
+ * project's settings: the primary's rights, which linked vault is the primary,
+ * the wiki enrichment. `allow` alone lets nothing be changed. What widens the
+ * assistant's rights is asked again each time. ChatGPT's server must also be
+ * told its application: add `--panel-app chatgpt` to its command.
+ * `revoke-actions` without `--app` withdraws every application's.
+ *
  * Exit 1 with `{ error }` on a refusal; the config is left as it was, except that a
  * refused `resume` withdraws the vaults the project no longer has, and says so. Errors never
  * quote the config: it holds every vault's API key.
@@ -66,8 +75,8 @@ import { readLocalRestEndpoint } from '../src/helpers/plugin-inventory.mjs';
 import { portEntryOf } from '../src/helpers/port-registry.mjs';
 import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
 import {
-  MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
-  resumePath, withRecentReading, withResumeReading, withResumeSource, withServerMemory, withoutPanelGrant, withoutRecentReading,
+  ACTING_APPLICATIONS, MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
+  resumePath, withPanelActions, withoutPanelActions, withRecentReading, withResumeReading, withResumeSource, withServerMemory, withoutPanelGrant, withoutRecentReading,
 } from '../src/helpers/panel-projects.mjs';
 import { normalAddress } from '../src/helpers/server-memory.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
@@ -81,6 +90,7 @@ const OPTIONS = {
   resume: ['--workspace', '--label', '--source'], 'allow-resume': ['--project'], 'revoke-resume': ['--project'],
   'allow-recent': ['--project', '--vault'], 'revoke-recent': ['--project', '--vault'],
   'allow-server-memory': ['--project', '--server'], 'revoke-server-memory': ['--project'],
+  'allow-actions': ['--project', '--app'], 'revoke-actions': ['--project', '--app'],
 };
 
 function parse(args) {
@@ -253,6 +263,20 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         const next = withServerMemory(cfg, id, address, given);
         if (next === null) throw new Refusal(allow ? 'this project is not allowed yet: run allow for its folder first. Nothing was changed.' : 'no project has that id. Nothing was changed.');
         answer = { id, serverMemory: address };
+        return next;
+      }
+      if (command === 'allow-actions' || command === 'revoke-actions') {
+        const allow = command === 'allow-actions';
+        const apps = values.has('--app') ? values.get('--app').split(',') : [];
+        if ((allow && apps.length === 0) || apps.some((app) => !ACTING_APPLICATIONS.includes(app))) {
+          throw new Refusal(`--app takes ${ACTING_APPLICATIONS.join(' or ')}, or both with a comma. Nothing was changed.`);
+        }
+        let next = apps.length === 0 ? withoutPanelActions(cfg, id) : cfg;
+        for (const app of apps) {
+          if (next) next = allow ? withPanelActions(next, id, app, { ...given, newId: newId() }) : withoutPanelActions(next, id, app);
+        }
+        if (!next) throw new Refusal(allow ? 'this project is not allowed yet: run allow for its folder first. Nothing was changed.' : 'no project has that id. Nothing was changed.');
+        answer = { id, actions: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id).actions ?? [] };
         return next;
       }
       const allowed = command === 'allow-resume';

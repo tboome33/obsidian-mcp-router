@@ -17,8 +17,10 @@ import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
-import { AGAIN_MS, ANSWER_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, STATE_FORMAT } from '../src/memory-page/client.mjs';
+import { AGAIN_MS, ANSWER_MS, CHANGE_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, SETTINGS_FORMAT, STATE_FORMAT } from '../src/memory-page/client.mjs';
+import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
+import { QUESTION_MS } from '../src/panel-server.mjs';
 import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
 
 const { html, uri } = memoryPage();
@@ -31,10 +33,17 @@ const known = (vaults, label = 'Atelier Comète') => ({ status: 'known', label, 
 const files = (...paths) => ({ status: 'found', vault: 'comete', list: 'router-writes', total: paths.length, files: paths.map((p) => ({ path: p, at: '2026-12-28T09:00:00.000Z' })) });
 const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state });
 
-/** A page in an application. `project` and `recent` answer the two readings; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+/** What a server says that offers no change: it has no such tool. */
+const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
+const FACTS = {
+  read_panel_state: ['project', STATE_FORMAT], read_recent_files: ['recent', FILES_FORMAT],
+  read_panel_controls: ['controls', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
+};
+
+/** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, change, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
-  const facts = { project, recent };
+  const facts = { project, recent, controls, change };
   const sent = [];
   const timers = new Map();
   let serial = 0;
@@ -47,7 +56,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), context
       const give = async () => {
         if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
         assert.equal(m.method, 'tools/call');
-        const [key, format] = m.params.name === 'read_panel_state' ? ['project', STATE_FORMAT] : ['recent', FILES_FORMAT];
+        const [key, format] = FACTS[m.params.name];
         const value = typeof facts[key] === 'function' ? await facts[key](m.params) : facts[key];
         return value.raw ?? structured({ format, [key]: value });
       };
@@ -89,7 +98,9 @@ describe('the page', () => {
   });
 
   test('reads the formats the server writes, and holds every text it can ask for', () => {
-    assert.deepEqual([STATE_FORMAT, FILES_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT]);
+    assert.deepEqual([STATE_FORMAT, FILES_FORMAT, SETTINGS_FORMAT, SETTINGS_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT, CONTROLS_FORMAT, CHANGE_FORMAT]);
+    // The page waits longer than the person is given to answer.
+    assert.ok(CHANGE_MS > QUESTION_MS + ANSWER_MS);
     const asked = [...script.matchAll(/\bt\((?:project\.reason === 'config-unreadable' \? )?'([\w.]+)'/g)].map((m) => m[1]);
     assert.ok(asked.length > 25, String(asked.length));
     for (const language of ['fr', 'en']) {
@@ -101,14 +112,15 @@ describe('the page', () => {
     }
   });
 
-  test('connects, then asks the two readings and nothing else', async () => {
+  test('connects, then asks its three readings and nothing else', async () => {
     const p = open();
     assert.equal(p.document.querySelector('h2').textContent, 'Reading…');
     await settle();
-    assert.deepEqual(p.sent.map((m) => m.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call']);
+    assert.deepEqual(p.sent.map((m) => m.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call', 'tools/call']);
     assert.equal(p.sent[0].params.protocolVersion, PROTOCOL);
     assert.deepEqual(p.calls(), [
       { name: 'read_panel_state', arguments: {} },
+      { name: 'read_panel_controls', arguments: {} },
       { name: 'read_recent_files', arguments: { vault: 'comete', list: 'router-writes', limit: RECENT_ASKED } },
     ]);
   });
@@ -149,7 +161,7 @@ describe('the page', () => {
     ]) {
       const p = open({ project });
       await settle();
-      assert.equal(p.calls().length, 1, project.status);
+      assert.equal(p.calls().filter((c) => c.name === 'read_recent_files').length, 0, project.status);
       assert.equal(p.document.querySelectorAll('.tile').length, 0);
       assert.doesNotMatch(p.text('screen'), /comete/);
       if (said) assert.equal(p.document.querySelector('h2').textContent, said);
@@ -277,7 +289,7 @@ describe('the page', () => {
     p.facts.project = known([vault()]);
     p.turn(false);
     await settle();
-    assert.equal(p.calls().length, 3);
+    assert.equal(p.calls().length, 4);
     let greet;
     const q = open({ initialize: () => new Promise((r) => { greet = r; }) });
     q.turn(true);
@@ -296,7 +308,7 @@ describe('the page', () => {
     p.turn(false);
     late[0](files('wiki/old.md'));
     await settle();
-    assert.equal(p.calls().length, 3);
+    assert.equal(p.calls().length, 4);
     assert.equal(p.document.querySelector('h2').textContent, 'Aucun projet à montrer');
     assert.doesNotMatch(p.text('screen'), /old|comete/);
     assert.equal([...p.timers.values()].filter((one) => one.ms === AGAIN_MS).length, 1);
@@ -310,7 +322,7 @@ describe('the page', () => {
     greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
     await settle();
     assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
-    assert.equal(p.calls().length, 2);
+    assert.equal(p.calls().length, 3);
     let said = { hostCapabilities: [] };
     const q = open({ initialize: () => said });
     await settle();
@@ -362,7 +374,7 @@ describe('the page', () => {
     const tile = p.document.querySelector('.tile');
     p.fire(AGAIN_MS);
     await settle();
-    assert.equal(p.calls().length, 4);
+    assert.equal(p.calls().length, 6);
     assert.equal(p.document.querySelector('.tile'), tile);
   });
 
@@ -371,11 +383,11 @@ describe('the page', () => {
     await settle();
     p.turn(true);
     await settle();
-    assert.equal(p.calls().length, 2);
+    assert.equal(p.calls().length, 3);
     assert.equal(p.timers.size, 0);
     p.turn(false);
     await settle();
-    assert.equal(p.calls().length, 4);
+    assert.equal(p.calls().length, 6);
   });
 
   test('the other tabs say that they are not there yet', async () => {

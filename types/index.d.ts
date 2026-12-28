@@ -202,6 +202,18 @@ export type MemoryRecent = {
   refusedRule: string | null
 }
 
+/** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
+export type MemoryDoing = {
+  page?: 'primary' | 'conventions' | null
+  keepOld?: boolean
+  asking?: { action: 'rights' | 'enrichment' | 'primary'; value: string; keepOld?: boolean } | null
+  /** What the change was drawn on: nothing is written if it has moved since. */
+  shown?: { digest: string; primary: string; also: string[]; mode: string } | null
+  isSent?: boolean
+  ended?: string | null
+  detail?: string | null
+}
+
 /** The closed local vaults Obsidian was asked to open. */
 export type Opening = {
   /** Asked for, not answering yet. */
@@ -283,6 +295,8 @@ declare module 'claude-code' {
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
       memoryTab: string
+      /** What the person is doing in the memory pane; null: nothing. */
+      memoryDoing: MemoryDoing | null
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }
