@@ -330,15 +330,19 @@ describe('audit middleware wire-up sanity', () => {
     // for a reason that has nothing to do with what this checks.
     const end = src.indexOf('\n  });\n', i);
     assert.ok(end > i, 'the end of the CallTool handler must be found');
-    const handlerRegion = src.slice(i, end);
+    // Whole-line comments left out: two of them quote the guard's condition.
+    const handlerRegion = src.slice(i, end).replace(/^\s*\/\/.*$/gm, '');
     assert.ok(
-      handlerRegion.includes('WRITE_TOOL_NAMES.has(name)'),
-      'CallTool must guard against write tools (readonly mode + audit middleware) — the WRITE_TOOL_NAMES.has(name) check ANCHORS both layers',
+      /if \(readonly && WRITE_TOOL_NAMES\.has\(name\)\) \{\s*throw /.test(handlerRegion),
+      'CallTool must refuse the write tools in read-only mode',
     );
-    assert.ok(
-      handlerRegion.includes('restAppendToFile'),
-      'audit append must call the REST helper directly (NOT the tool handler) to avoid recursion',
-    );
+    // Both: the append to the journal that exists, and the one that creates it.
+    for (const call of ['restAppendToFile(auditVault, rel, auditLine,', 'restAppendToFile(auditVault, journalRel, auditLine,']) {
+      assert.ok(
+        handlerRegion.includes(call),
+        `audit append must call the REST helper directly (NOT the tool handler) to avoid recursion: ${call}`,
+      );
+    }
     assert.ok(
       handlerRegion.includes("scaffoldCandidates('journal')"),
       'audit writes resolve the journal through scaffoldCandidates (v0.58.0+)',
