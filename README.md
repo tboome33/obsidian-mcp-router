@@ -163,7 +163,7 @@ The repo doubles as a **Claude Code plugin marketplace** that exposes **54 slash
 
 > 📄 **Quick reference PDF** (router overview + setup + config + every slash command with NL trigger phrases) — [English](./docs/quick-reference-en.pdf) · [Français](./docs/quick-reference-fr.pdf). Printable, accessible font sizes — for paper or screen reference.
 
-> 📖 **Feature guide (prose, by category)** — the tables in this README are a reference card; for a readable walkthrough of every feature (the need it answers, what it does, how to use it), see [`docs/features/`](./docs/features/README.md) (13 categorized pages, French).
+> 📖 **Feature guide (prose, by category)** — the tables in this README are a reference card; for a readable walkthrough of every feature (the need it answers, what it does, how to use it), see [`docs/features/`](./docs/features/README.md) (15 categorized pages, French).
 
 ### 🔧 17 MCP wrappers — one per core vault tool
 
@@ -299,6 +299,8 @@ Plus one Obsidian-specific reference skill (no slash command — knowledge surfa
 The hooks ship in [`hooks/`](./hooks/); `setup-vault.mjs` wires them automatically at bootstrap.
 
 **Vault panel** (since v0.101.0) — besides those command hooks, the plugin ships one function-hooks module, [`hooks/vault-panel/register.tsx`](./hooks/vault-panel/register.tsx), declared under `modules` in `hooks/hooks.json`. It adds a **Vaults** pane beside the chat and a `/vaults` command: a one-line summary, the workspace's primary vault, then one line per secondary vault with its write tier as a menu (read-only / write on request / read-write) — open ones first, closed ones folded away behind a single open-all — and, folded until asked for, the registered vaults that can be added, in local and remote tabs. Each button calls the router's own tools (`confirm_workspace_binding`, `set_secondary_vault_mode`); nothing changes until you click. A legend names the status marks, and each section says what a primary and a secondary vault are. Since v0.105.0 a one-line **band above the prompt** shows the primary, each secondary with its write badge (🔒 read-only, ✋ write on request, ✏️ read-write, separated by "|", ending in "… +N" when they do not all fit) and a button that shows or hides the pane. Since v0.106.0 an **⚙ Administration** console at the bottom of the pane picks the display language (any `locales/<code>.json`; French and English ship), shows whether WireGuard is installed and on (and opens the client, or the install page and the [remote vault + Selkies kit](./docs/deploy/remote-vault/README.md) when it is not), registers a vault by IP, port and API key (local, or remote over WireGuard), and takes one out of the router (`unregister_vault`). Since v0.107.0 the pane is titled obsidian-mcp-router with a GitHub link and an update badge (the console runs the update), `/vault-setup` opens it on creating a vault with its conventions, the band's names open their vault, its "+N" unfolds the rest upward, and ■ / ▶ pause and resume a secondary without removing it. It also lists the workspace's hooks: the three read-only ones always on, and an On / Off switch for each of the others, for this workspace only. See [Which hooks the plugin turns on by itself](#which-hooks-the-plugin-turns-on-by-itself).
+
+**New memory pane (preview, read-only)** — `/vault-memory` opens "Gestion de la mémoire" beside the vault panel; it never opens on its own. Its first tab shows the project, its primary vault, the vault's state, its write rights and the last files this computer's router wrote in it (up to 30). When the app's permissions refuse `read_recent_files`, it shows a short list and names the rule to add. The three other tabs, and every change, are announced as not available yet: `/vaults` still does them. In Claude only for now.
 
 **Auto-enrichment** — Claude proactively suggests wiki saves at three natural moments: **validation** (you say "OK" / "valide" → inline pin), **result obtained** (commit pushed, tests green → digest of candidates), and **topic switch** (mandatory checkpoint before Claude responds to the new topic). Domain-agnostic: works for development, personal life, research, family planning, anything.
 
@@ -1161,6 +1163,20 @@ Full design — the seven decisions behind it, the migration's journal-and-resum
 
 See [CHANGELOG.md](./CHANGELOG.md) for what each version changes.
 
+### Lighter answers ("compression")
+
+Everything an agent reads takes room in its context, its limited working memory. So the router removes useless spacing, and sends the longest `list_vaults` and `search` answers in part, saying what it left out. It is not a zip file, and no AI rewords your notes: the files in the vault do not change, and a note asked for in full arrives in full.
+
+**Automatic:**
+
+- The JSON is sent without the spaces and line breaks that only help a human reader. Those inside your notes are kept.
+- `list_vaults` answers with a summary and lists what it left out in `omitted`. `detail: "full"` returns everything.
+- A `search` answer over 40,000 characters is cut. Each note first keeps its 5 first matches; if that is not enough, the best-ranked notes are shown first. The answer says what is missing (`budget`, `matchesOmitted`). `truncated.continueWith` leads to the notes not shown; for the missing matches of a note, read the note. The cut never shortens an excerpt. `maxResponseChars: 0` removes the limit.
+
+**On request:** `get_file` can return a note's headings (`outline: true`) or one section (`section: "<heading>"`), and `search` can leave out the position of each excerpt (`excerptsOnly: true`), except for a match on the file name.
+
+There is no global switch: the fuller answer is asked for call by call. Examples, measured gains and limits: [feature sheet 15](./docs/features/15-reponses-allegees.md) (French).
+
 ### Conversion tools — runtime dependencies
 
 The `*_to_markdown` family is a JS/ESM port of [zcaceres/markdownify-mcp](https://github.com/zcaceres/markdownify-mcp) (MIT) — see `NOTICE` for the full credit. The actual file → markdown conversion is performed by Microsoft's `markitdown` Python CLI:
@@ -1577,7 +1593,7 @@ Le repo est aussi un **marketplace de plugin Claude Code** qui expose **54 slash
 
 > 📄 **PDF de référence rapide** (vue d'ensemble du router + setup + config + chaque slash command avec phrases déclencheuses en langage naturel) — [Français](./docs/quick-reference-fr.pdf) · [English](./docs/quick-reference-en.pdf). Imprimable, fontes lisibles — pour papier ou consultation écran.
 
-> 📖 **Guide des features (en prose, par catégorie)** — les tables de ce README sont un aide-mémoire ; pour une explication lisible de chaque feature (le besoin auquel elle répond, ce qu'elle fait, comment l'utiliser), voir [`docs/features/`](./docs/features/README.md) (13 fiches classées par catégorie, en français).
+> 📖 **Guide des features (en prose, par catégorie)** — les tables de ce README sont un aide-mémoire ; pour une explication lisible de chaque feature (le besoin auquel elle répond, ce qu'elle fait, comment l'utiliser), voir [`docs/features/`](./docs/features/README.md) (15 fiches classées par catégorie, en français).
 
 #### 🔧 17 wrappers MCP — un par outil de base du vault
 
@@ -1713,6 +1729,8 @@ Plus un skill de référence Obsidian (sans slash command — surfacé quand d'a
 Les hooks vivent dans [`hooks/`](./hooks/) ; `setup-vault.mjs` les câble automatiquement au bootstrap.
 
 **Panneau des vaults** (depuis la v0.101.0) — en plus de ces hooks de commande, le plugin livre un module de hooks-fonctions, [`hooks/vault-panel/register.tsx`](./hooks/vault-panel/register.tsx), déclaré sous `modules` dans `hooks/hooks.json`. Il ajoute un panneau **Vaults** à côté du chat et une commande `/vaults` : un résumé d'une ligne, le vault principal du workspace, puis une ligne par vault secondaire avec son niveau d'écriture dans un menu (lecture seule / écriture sur accord / lecture-écriture) — les ouverts d'abord, les fermés repliés derrière un seul bouton qui les ouvre tous — et, replié jusqu'à ce qu'on le demande, les vaults enregistrés qu'on peut ajouter, en deux onglets, locaux et distants. Chaque bouton appelle les outils du router lui-même (`confirm_workspace_binding`, `set_secondary_vault_mode`) ; rien ne change tant qu'on ne clique pas. Une légende nomme les pastilles d'état, et chaque section dit ce qu'est un vault principal et un vault secondaire. Depuis la v0.105.0, un **bandeau d'une ligne au-dessus de la zone de saisie** montre le principal, chaque secondaire avec son badge d'écriture (🔒 lecture seule, ✋ écriture sur accord, ✏️ lecture-écriture, séparés par « | », terminé par « … +N » quand tout ne tient pas) et un bouton qui affiche ou masque le panneau. Depuis la v0.106.0, une console **⚙ Administration** en bas du panneau choisit la langue d'affichage (n'importe quel `locales/<code>.json` ; français et anglais livrés), dit si WireGuard est installé et actif (et ouvre le client, ou la page d'installation et le [kit vault distant + Selkies](./docs/deploy/remote-vault/README.md) sinon), enregistre un vault par IP, port et clé API (local, ou distant par WireGuard), et en retire un du router (`unregister_vault`). Depuis la v0.107.0, le panneau s'intitule obsidian-mcp-router avec un lien GitHub et une pastille de mise à jour (la console fait la mise à jour), `/vault-setup` l'ouvre sur la création d'un vault avec ses conventions, les noms du bandeau ouvrent leur vault, son « +N » déplie le reste vers le haut, et ■ / ▶ mettent en pause et reprennent un secondaire sans le retirer. Elle liste aussi les hooks du workspace : les trois en lecture seule toujours actifs, et un interrupteur Activé / Désactivé pour chacun des autres, pour ce workspace seulement. Voir [Les hooks que le plugin active tout seul](#les-hooks-que-le-plugin-active-tout-seul).
+
+**Nouveau panneau de la mémoire (aperçu, en lecture seule)** — `/vault-memory` ouvre « Gestion de la mémoire » à côté du panneau des vaults ; il ne s'ouvre jamais de lui-même. Son premier onglet montre le projet, son vault principal, l'état du vault, ses droits d'écriture et les derniers fichiers que le routeur de cet ordinateur y a écrits (30 au plus). Si les autorisations de l'application refusent `read_recent_files`, il montre une liste courte et nomme la règle à ajouter. Les trois autres onglets et toutes les modifications sont annoncés « pas encore disponibles » : `/vaults` les fait toujours. Dans Claude seulement pour l'instant.
 
 **Auto-enrichissement** — Claude propose proactivement de saver dans le wiki à trois moments naturels : **validation** (tu dis "OK" / "valide" → pin inline), **résultat obtenu** (commit pushé, tests verts → digest de candidats), et **changement de sujet** (checkpoint obligatoire avant que Claude réponde au nouveau sujet). Agnostique du domaine : marche pour le dev, la vie perso, la recherche, la planification familiale, n'importe quoi.
 
@@ -2472,6 +2490,20 @@ Design complet — les sept décisions qui le fondent, la mécanique de journal 
 | `filter_relevant_blocks` | 2ᵉ passe de pertinence BM25 sur du markdown que tu as DÉJÀ (aucun fetch, aucun LLM, déterministe). Écarte les blocs hors-sujet vis-à-vis d'une `query` — une ingestion sait *pourquoi* elle a récupéré une page, donc elle peut retirer intros/bios/digressions avant la synthèse. Frontmatter et titres toujours conservés ; un bloc de code suit la pertinence de la prose qui l'introduit. Garde-fous : requête vide → no-op strict ; < 4 blocs scorables → intact ; filtrerait > 70 % → renvoie l'original intact. Réutilise le tokeniseur + l'IDF du router. Read-only. Emprunté à [Crawl4AI](https://github.com/unclecode/crawl4ai) (W-A). |
 
 Voir [CHANGELOG.md](./CHANGELOG.md) pour ce que change chaque version.
+
+### Des réponses plus légères (la « compression »)
+
+Tout ce qu'un agent lit prend de la place dans son contexte, sa mémoire de travail limitée. Le router retire donc les espaces inutiles, et envoie les plus longues réponses de `list_vaults` et de `search` en partie, en disant ce qu'il a laissé de côté. Ce n'est pas un fichier zip, et aucune IA ne reformule vos notes : les fichiers du vault ne changent pas, et une note demandée en entier arrive en entier.
+
+**Automatique :**
+
+- Le JSON est envoyé sans les espaces et les retours à la ligne qui n'aident qu'un lecteur humain. Ceux de vos notes sont conservés.
+- `list_vaults` répond par un résumé et liste ce qu'il a laissé de côté dans `omitted`. `detail: "full"` renvoie tout.
+- Une réponse de `search` de plus de 40 000 caractères est découpée. Chaque note garde d'abord ses 5 premiers passages ; si cela ne suffit pas, les notes les mieux classées sont montrées d'abord. La réponse dit ce qui manque (`budget`, `matchesOmitted`). `truncated.continueWith` mène aux notes non montrées ; pour les passages manquants d'une note, il faut lire la note. Le découpage ne raccourcit jamais un extrait. `maxResponseChars: 0` retire la limite.
+
+**Sur demande :** `get_file` peut renvoyer les titres d'une note (`outline: true`) ou une seule section (`section: "<titre>"`), et `search` peut omettre la position de chaque extrait (`excerptsOnly: true`), sauf quand c'est le nom du fichier qui correspond.
+
+Il n'y a pas d'interrupteur général : la réponse plus complète se demande appel par appel. Exemples, gains mesurés et limites : [fiche 15](./docs/features/15-reponses-allegees.md).
 
 ### Exemples d'usage
 

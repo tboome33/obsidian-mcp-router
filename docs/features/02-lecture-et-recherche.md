@@ -42,6 +42,8 @@ Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien mod
 { "vault": "tradingview", "path": "Sessions/2026-04-29.md" }
 ```
 
+**À savoir.** Pour une longue note, l'agent peut ne lire que le sommaire (`outline: true`) ou une seule section (`section: "<titre>"`) : voir la [fiche 15](15-reponses-allegees.md).
+
 ## `search` — recherche plein texte
 
 **Le besoin.** Retrouver une chaîne exacte — un ticker, un nom propre, un bout de commande — quel que soit le fichier où elle se trouve.
@@ -59,7 +61,7 @@ Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien mod
 { "vault": "*", "confirmAllVaults": true, "query": "money management" }
 ```
 
-**À savoir.** C'est une recherche **littérale** : elle trouve ce qui est écrit tel quel. Pour chercher par sens (« mes notes sur la gestion du risque » sans que ces mots exacts apparaissent), utilisez `search_smart` ci-dessous.
+**À savoir.** C'est une recherche **littérale** : elle trouve ce qui est écrit tel quel. Pour chercher par sens (« mes notes sur la gestion du risque » sans que ces mots exacts apparaissent), utilisez `search_smart` ci-dessous. Une réponse trop longue est découpée, et le dit : la [fiche 15](15-reponses-allegees.md) explique comment obtenir la suite.
 
 ## `search_smart` — recherche sémantique
 

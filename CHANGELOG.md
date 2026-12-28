@@ -19,6 +19,9 @@ public; their entries are not reproduced here.
   files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
+- The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
+  removes, what it never touches, how to get the full answer, and what was measured. New sheet
+  `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.
 - **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,
   Codex and Hermes Desktop. `contracts/host-capabilities.json` states, for each tool and each
   panel result, what is proven on each host; what has no proof is written `unverified`.
