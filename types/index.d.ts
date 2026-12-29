@@ -24,6 +24,8 @@ export type VaultRow = {
   /** Obsidian's own id for that folder, from the same list: what the 💎 opens
    * it by, so two vaults whose folders share a name stay apart. */
   obsidianId?: string | null
+  /** That very folder is in the list, its casing included. */
+  isListedExactly?: boolean
 }
 
 export type Secondary = VaultRow & { mode: SecondaryMode }

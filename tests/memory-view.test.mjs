@@ -553,7 +553,8 @@ describe('the other tabs', () => {
   });
 
   test('Secondary: the closed ones are opened together only where the application can, and one on its way is said to be', () => {
-    const together = (more) => acts(screenOf('secondary', {}, more)).find((a) => a.do.open);
+    const together = (more) => acts(screenOf('secondary', {}, { openable: ['verrou', 'cave'], ...more })).find((a) => a.do.open);
+    assert.equal(together({ canOpenAll: true, openable: ['verrou'] }), undefined);
     assert.equal(together({}), undefined);
     assert.equal(together({ canOpenAll: true }).label, 'Ouvrir les 2 vaults fermés');
     assert.equal(together({ canOpenAll: true, isOpening: ['cave'] }), undefined);
@@ -742,6 +743,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.reach.notKept'].includes(k) || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.reach.notKept'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

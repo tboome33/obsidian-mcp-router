@@ -1247,19 +1247,27 @@ async function obsidianRegistries($: EngineInterface) {
 
 // A folder path as Obsidian's list and the router's config may both spell it.
 const samePath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
+// The same, its casing kept but for a drive's letter.
+const folderPath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').replace(/^[a-z]:/, drive => drive.toUpperCase())
 
 // Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
 // vaults whose folders share a name cannot be mistaken for each other.
-async function obsidianFolders($: EngineInterface): Promise<Map<string, string> | null> {
+// `exact` is that very folder; `folded`, one that may differ from it by its
+// casing alone, null where two do: on a disk that tells them apart, another vault.
+async function obsidianFolders($: EngineInterface): Promise<{ exact: Map<string, string>; folded: Map<string, string | null> } | null> {
   for (const registry of await obsidianRegistries($)) {
     try {
       const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
+      const exact = new Map<string, string>()
+      const folded = new Map<string, string | null>()
+      for (const [id, entry] of Object.entries(parsed.vaults ?? {})) {
+        if (typeof entry?.path === 'string') {
+          exact.set(folderPath(entry.path), id)
+          folded.set(samePath(entry.path), folded.has(samePath(entry.path)) ? null : id)
+        }
+      }
 
-      return new Map(
-        Object.entries(parsed.vaults ?? {})
-          .filter((pair): pair is [string, { path: string }] => typeof pair[1]?.path === 'string')
-          .map(([id, v]) => [samePath(v.path), id]),
-      )
+      return { exact, folded }
     } catch {
       // Not here: the next place, if any. Unreadable everywhere is not
       // evidence that a vault is unknown — the 💎 stays, opening by name.
@@ -1302,9 +1310,10 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
   }
   const known = await obsidianFolders($)
   for (const r of rows) {
-    const id = r.path && known ? known.get(samePath(r.path)) : undefined
-    r.isKnownToObsidian = r.path && known ? id !== undefined : null
-    r.obsidianId = id ?? null
+    const exact = r.path && known ? known.exact.get(folderPath(r.path)) : undefined
+    r.isKnownToObsidian = r.path && known ? known.folded.has(samePath(r.path)) : null
+    r.obsidianId = exact ?? (r.path && known ? known.folded.get(samePath(r.path)) : null) ?? null
+    r.isListedExactly = exact !== undefined
   }
 }
 
@@ -1648,10 +1657,20 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
   if (!isMemoryOpen) {
     return
   }
-  $.clock.after(0, () => void readMemoryOthers($).catch(() => undefined))
+  const epoch = memoryEpoch
+  // Closed since, even if opened again: that opening plans its own.
+  $.clock.after(0, () => {
+    if (epoch === memoryEpoch) {
+      void readMemoryOthers($).catch(() => undefined)
+    }
+  })
   if (!hasMemorySettings) {
     hasMemorySettings = true
-    $.clock.after(0, () => void readMemorySettings($).catch(() => undefined))
+    $.clock.after(0, () => {
+      if (epoch === memoryEpoch) {
+        void readMemorySettings($).catch(() => undefined)
+      }
+    })
   }
   if (!primary) {
     return
@@ -1899,6 +1918,19 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 // What a question about the family vault rests on.
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation]) : '')
 
+// Opens one closed vault of this machine, by the id under which Obsidian lists
+// that very folder. Its list is read again: it may have forgotten the folder,
+// or know it by another id, since the button was drawn. False: not listed.
+async function openListed($: EngineInterface, row: VaultRow): Promise<boolean> {
+  const id = row.type !== 'remote' && row.path ? (await obsidianFolders($))?.exact.get(folderPath(row.path)) : undefined
+  if (!id) {
+    return false
+  }
+  await openInObsidian($, { ...row, obsidianId: id })
+
+  return true
+}
+
 // What the person's own scripts and this session do, without the router: how it ended, and why where it failed.
 async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>): Promise<{ ended: string; detail?: string | null } | null> {
   // The vault pane's actions say a failure in its own line: read there, right after.
@@ -1909,13 +1941,10 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   }
   if (change.action === 'open') {
     const row = vaultRow(await read($, snapshot), change.value)
-    // Asked of Obsidian's list again: it may have forgotten that folder, or know it by another id, since the button was drawn.
-    const id = row?.path ? (await obsidianFolders($))?.get(samePath(row.path)) : undefined
-    if (!row || !id) {
+    await update($, failure, () => null)
+    if (!row || !(await openListed($, row))) {
       return { ended: 'stale' }
     }
-    await update($, failure, () => null)
-    await openVault($, { ...row, obsidianId: id })
 
     return told('opening')
   }
@@ -2161,13 +2190,18 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     await refreshOrRedial($)
   } else if ('open' in what) {
     const snap = await read($, snapshot)
-    const closed = (snap?.secondaries ?? []).filter(v => v.type !== 'remote' && v.online === false).map(v => v.name)
-    if (snap?.primary && closed.length > 0) {
-      await openClosedVaults($, snap.primary.name, closed)
-      const why = await read($, failure)
-      if (why !== null) {
-        await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: why }))
+    // One by one, each as if its own button were pressed: the router's way of opening them all goes by the folder's name.
+    const left: string[] = []
+    let why: string | null = null
+    for (const row of (snap?.secondaries ?? []).filter(v => facts.controls?.openable?.includes(v.name))) {
+      await update($, failure, () => null)
+      if (!(await openListed($, row))) {
+        left.push(row.name)
       }
+      why = (await read($, failure)) ?? why
+    }
+    if (why !== null || left.length > 0) {
+      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: why ?? t('memory.open.unlisted', { names: left.join(', ') }) }))
     }
   } else if ('guide' in what) {
     await openUrl($, GUIDE_URL)

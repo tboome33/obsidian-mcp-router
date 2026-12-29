@@ -32,12 +32,14 @@ export const STATES_MS = 5000;
 export const OPEN_MS = 9000;
 const OPEN_EVERY_MS = 700;
 
-async function answers(cfg, name, { deadlineAt, findLocal, ping }) {
+async function answers(cfg, name, { deadlineAt, findLocal, ping, mayContact = () => true }) {
   const left = () => Math.max(1, deadlineAt - Date.now());
   const { endpoint } = await endpointOf(cfg, placeOf(cfg, name), { timeoutMs: left(), findLocal });
-  if (!endpoint) return false;
+  // Finding its address took time too: what allowed the contact is looked at again.
+  if (!endpoint || Date.now() >= deadlineAt || !mayContact()) return false;
   // Its own key accepted: something else on its port is not this vault.
-  return (await ping({ name, ...endpoint, timeoutMs: left() }, { deadlineAt })).identity === 'confirmed';
+  const { identity } = await ping({ name, ...endpoint, timeoutMs: left() }, { deadlineAt });
+  return identity === 'confirmed' && Date.now() <= deadlineAt;
 }
 
 /**
@@ -76,7 +78,7 @@ export async function applyOpening({ findLocal, ping = pingVault, launch = launc
     if (!now) return { status };
     if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
     const again = () => stillHolds(parseConfigText(readFile(server.configPath)), server, seal);
-    const isUp = (until) => answers(cfg, change.value, { deadlineAt: until, findLocal, ping }).catch(() => false);
+    const isUp = (until) => answers(cfg, change.value, { deadlineAt: until, findLocal, ping, mayContact: () => Boolean(again().now) }).catch(() => false);
     const wasUp = await isUp(Math.min(deadlineAt, Date.now() + 1500));
     // Withdrawn, or changed, while it was asked: nothing is said of it, and nothing is opened.
     const held = again();

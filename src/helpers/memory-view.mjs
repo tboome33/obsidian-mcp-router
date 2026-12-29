@@ -744,7 +744,7 @@ function secondaryTab(project, facts, here) {
   }
   if (doing.page === 'configure' && controls) return configurePage(project, facts, here, controls);
   const configure = controls ? act('configure', t('memory.configure'), { show: { page: 'configure' } }) : null;
-  const closed = vaults.filter((v) => v.state === 'closed' && !v.paused);
+  const closed = vaults.filter((v) => v.state === 'closed' && !v.paused && controls?.openable?.includes(v.name));
   const counted = ['local', 'remote'].map((kind) => [kind, vaults.filter((v) => v.kind === kind)]).filter(([, some]) => some.length > 0);
   const isOffering = controls?.status === 'allowed';
   return blocksScreen('secondary', t('memory.secondary.title', { count: vaults.length }), project, facts, here, {

@@ -748,6 +748,7 @@
   "memory.ask.hookWhat": "Cet automatisme écrit seul dans le vault, sans te demander à chaque fois.",
   "memory.badge.secondary": "secondaire",
   "memory.open": "Ouvrir",
+  "memory.open.unlisted": "Obsidian ne connaît pas encore le dossier de : {names}. Ouvre-le une fois à la main dans Obsidian.",
   "memory.openAll": "Ouvrir les {count} vaults fermés",
   "memory.check": "Vérifier l’état",
   "memory.checking": "Vérification en cours…",

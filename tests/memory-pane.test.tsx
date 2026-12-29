@@ -1512,6 +1512,8 @@ type Scripts = {
   hooks: { alwaysOn: string[]; optIn: { name: string; enabled: boolean; global: boolean }[] }
   /** The script whose next write is refused. */
   fails?: string
+  /** The addresses handed to the system. */
+  links: string[]
   /** The answers wait for the test. */
   until?: Promise<void>
 }
@@ -1520,6 +1522,7 @@ type Scripts = {
 function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
   const held: Scripts = {
     runs: [],
+    links: [],
     settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] },
     family: {
       familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: false, activeHere: false,
@@ -1535,6 +1538,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     await held.until
     const answer = (stdout: unknown, exitCode = 0) => ({ value: { exitCode, stdout: stdout === null ? '' : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const name = file.split('/').at(-1)!
+    held.links.push(...(e.argv as string[]).filter(a => a.startsWith('obsidian://')))
     if (e.argv[0] !== 'node' || !['panel-settings.mjs', 'family-access.mjs', 'workspace-hooks.mjs'].includes(name)) return answer(null)
     if (args[0] !== 'status') {
       held.runs.push([name, ...args])
@@ -1752,6 +1756,27 @@ test('cut for the whole computer and used nowhere else: turned on by one call, n
   await ui.press({ key: 'memory-yes' })
   await turns(state)
   expect(own.runs.map(r => r.slice(0, 4))).toEqual([['family-access.mjs', 'activate', '--on', '--with-option']])
+  await ui.unmount()
+})
+
+test('the closed ones opened together: each by its own id, and one no longer listed is named', async ($, on) => {
+  const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger']
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'verger', type: 'local', online: false, path: '/vaults/verger' }],
+    workspaceBinding: { ...MORE.workspaceBinding, also: ['recettes', 'potager', 'verger'], secondaryModes: { recettes: 'soft', potager: 'locked', verger: 'locked' } } }
+  const { state, ui, own } = await lots($, on, { list, known: folders })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  state.known = folders.slice(0, 2)
+  await ui.press({ key: 'memory-open-closed' })
+  expect(await until(ui, { type: 'Text', text: /dossier de : verger/ })).toBe(true)
+  expect(own.links).toEqual(['obsidian://open?vault=id1'])
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a folder listed under another casing is another folder: not offered to open', async ($, on) => {
+  const { state, ui } = await lots($, on, { known: ['/coffres/atelier', '/vaults/Potager'] })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await ui.find({ key: 'memory-open-potager' })).toBeFalsy()
   await ui.unmount()
 })
 

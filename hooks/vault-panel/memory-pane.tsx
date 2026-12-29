@@ -109,7 +109,7 @@ const stateOf = (row: VaultRow): PanelVault['state'] => {
 
 const kindOf = (row: VaultRow | undefined) => (row?.type === 'remote' || row?.type === 'local' ? (row.type as 'remote' | 'local') : null)
 // A vault of this machine, closed, whose folder Obsidian does list: what a press can open.
-const isOpenable = (row: VaultRow) => row.type === 'local' && row.online === false && Boolean(row.path) && row.isKnownToObsidian === true
+const isOpenable = (row: VaultRow) => row.type === 'local' && row.online === false && Boolean(row.path) && row.isListedExactly === true
 
 /** The files last read of a vault; the few of the vaults' own list where that reading was refused. */
 const recentFor = (name: string, held: MemoryRecent | undefined | null, snap: Snapshot): PanelRecent =>

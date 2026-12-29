@@ -343,7 +343,7 @@ describe('do they answer', () => {
     const p = place();
     const file = path.join(p.dir, 'workspace-hooks.json');
     assert.ok(p.said().hooks.chosen.every((h) => !h.isOn));
-    for (const said of ['{ broken', '{ "version": 2, "workspaces": {} }', '{ "version": 1, "workspaces": [] }']) {
+    for (const said of ['{ broken', '{ "version": 2, "workspaces": {} }', '{ "version": 1, "workspaces": [] }', '{ "version": 1, "workspaces": { "x": { "hooks": "tous" } } }']) {
       fs.writeFileSync(file, said);
       assert.equal(p.said().hooks, null, said);
     }
@@ -433,6 +433,15 @@ describe('opening a local vault', () => {
     });
     assert.equal((await applyOpening(server, open('armoire'), p.seal())).status, 'opening');
     assert.equal(calls, 1);
+  });
+
+  test('withdrawn while its address is looked for: it is not contacted', async () => {
+    const p = local();
+    let calls = 0;
+    const s = steps(p, { ping: async () => { calls += 1; return { identity: 'confirmed' }; } });
+    const findLocal = async (...given) => { p.owner('revoke-actions', '--project', p.id); return endpointFor(...given); };
+    assert.equal((await applyOpening({ ...s.server, findLocal }, open('armoire'), p.seal())).status, 'not-allowed');
+    assert.equal(calls, 0);
   });
 
   test('withdrawn during the very answer that says it is open: not said to be done', async () => {
