@@ -158,6 +158,8 @@ export type Snapshot = {
   isLocked: boolean
   /** The wiki's auto-enrichment mode in force (list_vaults.autoEnrichMode). */
   autoEnrichMode?: string | null
+  /** The digest of the binding entry this very reading came with. */
+  entryDigest?: string | null
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
   /** That lock is on a vault this workspace may not be told the name of. */

@@ -31,8 +31,8 @@ public; their entries are not reproduced here.
   that agent's plugins without one of its own libraries.
 - **First changes from the new memory panel**, in Claude, ChatGPT and Hermes Desktop: the write rights of the primary vault,
   a secondary vault that takes its place, and wiki enrichment, for the one project shown. What gives the assistant more is
-  asked first: in the tile (Claude), by the application in the conversation (ChatGPT, Codex view, once it has a first message), in a window of Hermes. No yes
-  within 45 seconds: nothing changes. Every change is judged again at the moment of writing, and refused if the
+  asked first: in the tile (Claude), by the application in the conversation (ChatGPT, Codex view, once it has a first message), in a window of Hermes. Without a yes
+  nothing changes; ChatGPT and Hermes wait for it 45 seconds. Every change is judged again at the moment of writing, and refused if the
   authorization is gone or the settings are no longer the ones shown. In ChatGPT and Hermes it must be allowed for each application
   (`scripts/panel-project.mjs allow-actions`, `revoke-actions`; `--panel-app chatgpt` on ChatGPT's server), and the
   assistant is offered no tool for it in Hermes, where every tool of a server reaches it. This is no barrier against an assistant that runs commands on the computer.

@@ -1102,6 +1102,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
     isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
+    entryDigest: data.workspaceBindingOnFile?.digest ?? null,
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
     // One line on screen whatever the folder is called: control and line-separator characters become spaces.
@@ -4536,9 +4537,10 @@ export const register: Register = on => {
       isRefusal: isRefusal(err),
       held: isCurrent ? held : null,
       family: family?.familyVault ?? null,
-      // Another session's write may already be in the entry and not on screen: then nothing is offered until the next reading.
+      // A write may already be in the entry and not on screen: the rights shown would be the old ones, and whether to ask would be
+      // judged on them. Nothing is offered until the next reading.
       isEntryKnown: typeof onFile?.digest === 'string' && !onFile.hidden && (onFile.aliases ?? 0) === 0 && onFile.vault !== null
-        && onFile.vault === snap?.primary?.name,
+        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest,
     })
     const shown = {
       digest: onFile?.digest ?? '',

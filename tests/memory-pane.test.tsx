@@ -336,6 +336,22 @@ test('a question whose subject moves while it is on screen goes away, and is not
   await ui.unmount()
 })
 
+test('an entry newer than the rights on screen: nothing is offered until both are read together', async ($, on) => {
+  const { state, ui } = await opened($, on, {
+    onWrite: () => {
+      state.isListHeld = true
+
+      return { workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, digest: 'empreinte-2' } }
+    },
+  })
+  expect(await ui.find({ key: 'memory-tier-soft' })).toBeTruthy()
+  await ui.press({ key: 'memory-tier-locked' })
+  await turns(state)
+  expect(writes(state).length).toBe(1)
+  expect(await ui.find({ key: 'memory-tier-soft' })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('what was shown has moved: said, read again, and never sent a second time', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => "set_primary_vault_mode: this workspace's binding entry now differs from the one this change was made for" })
   await ui.press({ key: 'memory-tier-locked' })
