@@ -324,6 +324,14 @@ test('a question whose subject moves while it is on screen goes away, and is not
   expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
   expect(await ui.find({ key: 'memory-yes' })).toBeFalsy()
   expect(await ui.find({ key: 'memory-tier-writable' })).toBeTruthy()
+  // What it was asked on comes back: the question does not.
+  await turns(state)
+  state.list = TWO
+  await run($)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
+  expect(await ui.find({ key: 'memory-tier-writable' })).toBeTruthy()
+  expect(await ui.find({ key: 'memory-yes' })).toBeFalsy()
   expect(writes(state)).toEqual([])
   await ui.unmount()
 })

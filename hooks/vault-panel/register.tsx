@@ -4549,6 +4549,14 @@ export const register: Register = on => {
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const isPast = Boolean(doing?.asking && doing.shown && shown.digest) && (doing!.shown!.digest !== shown.digest || doing!.shown!.mode !== shown.mode)
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
+    if (isPast) {
+      // For good: what it was asked on may come back, the question does not.
+      const { digest, mode } = doing!.shown!
+      $.clock.after(0, () =>
+        void update($, memoryDoing, was =>
+          was?.asking && was.shown?.digest === digest && was.shown.mode === mode ? { ...was, asking: null, shown: null, ended: 'stale' } : was,
+        ).catch(() => undefined))
+    }
     const now = { ...doing, asking, ...(isPast ? { ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
