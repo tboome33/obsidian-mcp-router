@@ -278,9 +278,11 @@ tests/check-private-names.test.mjs
 tests/check-single-history.test.mjs
 tests/host-capabilities.test.mjs
 tests/panel-actions.test.mjs
+tests/panel-conventions.test.mjs
 tests/panel-project-launch.test.mjs
 tests/project-resume.test.mjs
 tests/recent-files.test.mjs
 tests/memory-view.test.mjs
+tests/memory-look.test.mjs
 tests/memory-page.test.mjs
 tests/hermes-panel.test.mjs

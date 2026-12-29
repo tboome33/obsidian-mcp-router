@@ -185,10 +185,14 @@ describe('without a tile', () => {
 });
 
 describe('the tabs', () => {
-  test('four, the first one ready; the others say that they are not there yet, whatever the router does', () => {
+  test('three, the memories, the primary ready; the others say that they are not there yet; the workspace is a button', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
-    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false], ['workspace', false, false]]);
+    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false]]);
+    assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', tip: 'Les réglages de ce workspace, comme l’enrichissement du wiki.', isOpen: false });
+    const open = show(facts, { tab: 'workspace' });
+    assert.deepEqual([open.workspace.isOpen, open.tabs.some((tab) => tab.isSelected)], [true, false]);
+    assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
     for (const tab of MEMORY_TABS.slice(1)) {
       const { screen } = show(facts, { tab });
       assert.match(screen.heading, /pas encore disponible/);
@@ -218,6 +222,27 @@ describe('what may be changed', () => {
   const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk' };
   const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
 
+  test('each icon has its help: the right in force, what it allows, and the arrow only where there is one', () => {
+    const tips = (writeTier, here = {}, on = controls) => {
+      const { rights } = memoryView({ project: known([vault({ writeTier })]), controls: on }, { t: fr, now: NOW, ...here }).screen;
+      return rights.tip;
+    };
+    const arrow = /flèche/;
+    for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture sur accord\. .*après ton accord/], ['writable', /sans te demander/]]) {
+      assert.match(tips(tier), right);
+      assert.match(tips(tier), arrow);
+      assert.doesNotMatch(tips(tier, {}, null), arrow);
+      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), arrow);
+      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), arrow);
+      const { rights } = show({ project: known([vault({ writeTier: tier })]) }).screen;
+      assert.equal(rights.tip, `${rights.text}. ${rights.what}`, 'said once: the name, then what it allows');
+    }
+    assert.equal(tips('autre'), null);
+    const dot = (state) => show({ project: known([vault({ state })]) }).screen;
+    assert.equal(dot('open').stateTip, 'Ce vault est ouvert et il répond.');
+    assert.equal(dot('closed').stateTip, dot('closed').stateText);
+  });
+
   test('nothing where the application offers nothing: the panel is the one that only shows', () => {
     const { screen } = show({ project });
     assert.deepEqual([screen.canChange ?? false, screen.rights.canChange, screen.doors, screen.page], [false, false, [], null]);
@@ -244,7 +269,13 @@ describe('what may be changed', () => {
     assert.deepEqual(primaryChoices(project), ['jardin']);
     assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
     const { page } = tile({ page: 'primary' });
-    assert.deepEqual([page.choices, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], true]);
+    assert.deepEqual([page.choices, page.picked, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], 'jardin', true]);
+    // No way to the last files but its own « Annuler »: the mockup's link has no place there.
+    assert.deepEqual([page.back, page.cancel], [undefined, 'Annuler']);
+    const two = known([vault(), garden, { ...garden, name: 'verger' }]);
+    for (const [pick, picked] of [['verger', 'verger'], ['parti', 'jardin'], [undefined, 'jardin']]) {
+      assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked, picked);
+    }
     assert.equal(tile({ page: 'primary', keepOld: false }).page.keep.isOn, false);
     for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
       const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
@@ -258,17 +289,125 @@ describe('what may be changed', () => {
     for (const doing of [{ page: 'primary' }]) { tile(doing, {}, { t: en }); tile(doing, { links: false }, { t: en }); }
   });
 
-  test('the conventions: three modes, the one in force marked; a setting of the computer is said', () => {
+  const inWorkspace = (doing, more = {}, here = {}) => tile(doing, more, { tab: 'workspace', ...here });
+
+  test('the enrichment is the workspace\'s: three tabs, the one in force marked; a setting of the computer is said', () => {
     for (const mode of ENRICHMENTS) {
-      const { enrichment } = tile({ page: 'conventions' }, { enrichment: mode }).page;
+      const { enrichment } = inWorkspace({}, { enrichment: mode });
       assert.deepEqual(enrichment.options.filter((o) => o.isChosen).map((o) => o.mode), [mode]);
-      tile({ page: 'conventions' }, { enrichment: mode }, { t: en });
+      assert.deepEqual(enrichment.options.filter((o) => o.isShown).map((o) => o.mode), [mode]);
+      assert.deepEqual([enrichment.choose.isDone, enrichment.inForce], [true, null]);
+      // A tab in sight is not a mode in force: it is explained, and offered.
+      for (const other of ENRICHMENTS.filter((m) => m !== mode)) {
+        const seen = inWorkspace({ mode: other }, { enrichment: mode }).enrichment;
+        assert.deepEqual([seen.options.find((o) => o.isShown).mode, seen.options.find((o) => o.isChosen).mode, seen.choose.mode, seen.choose.isDone], [other, mode, other, false]);
+        assert.notEqual(seen.text, enrichment.text);
+      }
+      inWorkspace({}, { enrichment: mode }, { t: en });
     }
-    const { enrichment } = tile({ page: 'conventions' }, { inForce: 'FullAuto' }).page;
+    const { enrichment } = inWorkspace({}, { inForce: 'FullAuto' });
     assert.ok(enrichment.options.every((o) => !o.isChosen));
-    assert.match(enrichment.text, /enregistre tout sans demander/);
-    tile({ page: 'conventions' }, { inForce: 'FullAuto' }, { t: en });
-    for (const t of [fr, en]) assert.equal(tile({ page: 'conventions' }, { enrichment: null }, { t }).page.enrichment, null);
+    assert.match(enrichment.inForce, /enregistre tout sans demander/);
+    assert.equal(enrichment.choose.isDone, false);
+    inWorkspace({}, { inForce: 'FullAuto' }, { t: en });
+  });
+
+  test('the workspace\'s tab says why nothing can be set there, and keeps its tabs while the settings are read again', () => {
+    for (const t of [fr, en]) {
+      const notes = [null, { status: 'not-allowed' }, { status: 'unreadable' }, { status: 'reading' }, { ...controls, enrichment: null }]
+        .map((of) => show({ project, controls: of }, { tab: 'workspace', t }).screen);
+      assert.equal(new Set(notes.map((s) => s.note)).size, 5);
+      assert.ok(notes.every((s) => s.note && s.enrichment === null));
+    }
+    const again = show({ project, controls: { status: 'reading', enrichment: 'off' } }, { tab: 'workspace' }).screen;
+    assert.deepEqual([again.isBusy, again.enrichment.options.length, again.note], [true, 3, null]);
+  });
+
+  const lists = { status: 'found', items: [{ id: 'source-type', isOn: true }, { id: 'heading-hierarchy', isOn: false }, { id: 'languages', isOn: false }] };
+  const conventionsOf = (more = {}, conventions = lists, t = fr) => show({ project: known([vault(more), garden]), controls, conventions }, { doing: { page: 'conventions' }, t }).screen;
+
+  test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
+    const { page, soon } = conventionsOf();
+    assert.deepEqual(page.items.map((c) => [c.name, c.isOn, c.press]), [
+      ['Langues', false, null], ['Sources des pages', true, 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Activer « Titres en ordre »'],
+    ]);
+    assert.deepEqual([page.columns, page.items[0].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
+    assert.equal(page.count, '1 sur 3 activées');
+    assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
+    assert.match(page.items[0].what, /langues du vault.*obsidian-router:conventions/);
+    assert.equal(conventionsOf({}, lists, en).page.items.length, 3);
+  });
+
+  test('conventions that cannot be read or changed: said why, and never offered', () => {
+    const shut = { status: 'found', items: lists.items, canOpen: true };
+    for (const t of [fr, en]) {
+      const closed = conventionsOf({ state: 'closed' }, shut, t);
+      assert.deepEqual([closed.page.items, typeof closed.page.open, closed.soon], [[], 'string', null]);
+      assert.equal(conventionsOf({ state: 'closed' }, lists, t).page.open, null, 'nothing opens it here');
+      for (const state of ['unreachable', 'disabled', 'incomplete']) assert.deepEqual([conventionsOf({ state }, shut, t).page.items, conventionsOf({ state }, shut, t).page.open], [[], null]);
+      // The tile says why; nobody was asked, so nobody is said to be silent.
+      assert.deepEqual(['disabled', 'incomplete', 'unreachable'].map((state) => conventionsOf({ state }, shut, t).page.note.text), ['unread', 'unread', 'silent'].map((why) => t(`memory.conventions.${why}`)));
+      for (const writeTier of ['locked', null]) {
+        const { page } = conventionsOf({ writeTier }, lists, t);
+        assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [3, 0, 'string']);
+      }
+      assert.deepEqual([conventionsOf({}, { status: 'reading' }, t).page.items, conventionsOf({}, { status: 'failed' }, t).page.canRetry], [[], true]);
+    }
+    assert.match(conventionsOf({}, { status: 'failed', detail: 'port\nfermé' }).page.note.text, /port fermé/);
+    for (const t of [fr, en]) {
+      const other = conventionsOf({}, { status: 'elsewhere' }, t).page;
+      assert.deepEqual([other.note.text, other.items, other.canRetry], [t('memory.conventions.elsewhere'), [], true]);
+      const [denied, silent] = ['not-allowed', 'silent'].map((status) => conventionsOf({}, { status }, t).page);
+      assert.deepEqual([denied.canRetry, silent.canRetry, denied.items, silent.items], [false, true, [], []]);
+      assert.match(denied.note.text, /allow-conventions/);
+      assert.equal(silent.note.text, t('memory.conventions.silent'));
+    }
+  });
+
+  test('a convention: turning one off is asked, turning one on only where the vault is written on request', () => {
+    const of = (value, isOn, writeTier = 'writable', t = fr) => questionOf({ action: 'convention', value, isOn }, known([vault({ writeTier })]), t);
+    for (const t of [fr, en]) {
+      assert.equal(of('source-type', true, 'writable', t), null);
+      for (const [on, tier] of [[true, 'soft'], [false, 'soft'], [false, 'writable']]) assert.ok(of('source-type', on, tier, t).lines.length > 0);
+      assert.ok(of('languages', false, 'writable', t).lines.some((line) => line.includes('/obsidian-router:conventions')), 'it cannot be put back from here');
+      // The person is told what the rule does, with an example, and what it changes: whichever way it goes.
+      for (const isOn of [true, false]) {
+        assert.deepEqual(of('source-type', isOn, 'soft', t).lines, [t('convention.source-type.more'), t('convention.source-type.example'),
+          t(isOn ? 'memory.ask.conventionOnWhat' : 'memory.ask.conventionOffWhat'), t('memory.ask.conventionSoft')]);
+      }
+      // One of a newer router, unknown to these texts: no bare key is shown.
+      const asApplication = (key, vars) => (key.startsWith('convention.inconnue.') ? key : t(key, vars));
+      assert.deepEqual(of('inconnue', true, 'soft', asApplication).lines, [t('memory.ask.conventionOnWhat'), t('memory.ask.conventionSoft')]);
+    }
+    const offered = (change, more = {}, conventions = lists) => isOffered({ action: 'convention', ...change }, { project: known([vault(more)]), controls: { ...controls, links: false }, conventions });
+    assert.ok(offered({ value: 'heading-hierarchy', isOn: true }), 'whatever the project\'s links');
+    for (const [change, more, conventions] of [
+      [{ value: 'source-type', isOn: true }], [{ value: 'languages', isOn: true }], [{ value: 'inconnue', isOn: true }], [{ value: 'heading-hierarchy', isOn: 'oui' }],
+      [{ value: 'heading-hierarchy', isOn: true }, { writeTier: 'locked' }], [{ value: 'heading-hierarchy', isOn: true }, { state: 'closed' }],
+      [{ value: 'heading-hierarchy', isOn: true }, {}, null], [{ value: 'heading-hierarchy', isOn: true }, {}, { status: 'reading' }],
+    ]) assert.ok(!offered(change, more, conventions), JSON.stringify([change, more, conventions]));
+  });
+
+  test('the rights: the one in force alone; unfolded, one is ticked and a button confirms another', () => {
+    for (const t of [fr, en]) {
+      const folded = tile({}, {}, { t }).rights;
+      assert.deepEqual([folded.icon, folded.isOpen, folded.confirm, folded.canChange], ['✏️', false, null, true]);
+      const same = tile({ page: 'rights' }, {}, { t }).rights;
+      assert.deepEqual([same.isOpen, same.confirm, same.tiers.filter((r) => r.isPicked).map((r) => r.tier)], [true, null, ['writable']]);
+      assert.equal(new Set(same.tiers.map((r) => r.what)).size, 3);
+      const other = tile({ page: 'rights', tier: 'locked' }, {}, { t }).rights;
+      assert.deepEqual([other.confirm.tier, other.tiers.map((r) => r.isPicked)], ['locked', [true, false, false]]);
+      assert.equal(tile({ page: 'rights', tier: 'locked' }, { links: false }, { t }).rights.isOpen, false);
+    }
+  });
+
+  test('the conventions are the vault\'s: its page says so, sets nothing of the workspace, and does not change the primary', () => {
+    for (const t of [fr, en]) {
+      const screen = tile({ page: 'conventions' }, {}, { t });
+      assert.deepEqual([screen.page.kind, screen.page.enrichment, screen.doors.map((d) => d.page)], ['conventions', undefined, ['conventions']]);
+      assert.ok(screen.soon);
+    }
+    assert.match(tile({ page: 'conventions' }).page.scope, /tous les workspaces/);
   });
 
   test('only what is on offer is a change', () => {
@@ -302,17 +441,43 @@ describe('what may be changed', () => {
     assert.match(of({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /sans te demander.*vault secondaire/);
   });
 
-  test('a question on screen is alone; once what it is about is gone, so is it', () => {
+  test('a question on screen: nothing else is offered; once what it is about is gone, so is it', () => {
+    const asking = { action: 'rights', value: 'writable' };
+    const soft = known([vault({ writeTier: 'soft' }), garden]);
+    const of = (doing, more) => show({ project: soft, controls: { ...controls, ...more } }, { doing }).screen;
+    assert.deepEqual([of({ asking }).page.kind, of({ asking }).doors, of({ asking }).rights.canChange], ['question', [], false]);
+    assert.equal(tile({ asking }).page, null, 'already so');
+  });
+
+  test('the question about the enrichment goes under its tabs, on the one it is about', () => {
     const asking = { action: 'enrichment', value: 'Hybrid' };
-    const screen = tile({ page: 'conventions', asking });
-    assert.deepEqual([screen.page.kind, screen.doors, screen.rights.canChange], ['question', [], false]);
-    assert.notEqual(tile({ asking }, { enrichment: 'Hybrid' }).page?.kind, 'question');
+    for (const doing of [{ asking }, { mode: 'off', asking }]) {
+      const { enrichment } = inWorkspace(doing);
+      assert.deepEqual([enrichment.options.length, enrichment.options.find((o) => o.isShown).mode, enrichment.hint], [3, 'Hybrid', null]);
+      assert.match(enrichment.question.title, /enregistrer seul/);
+    }
+    assert.equal(inWorkspace({ asking }, { enrichment: 'Hybrid' }).enrichment.question, null);
+    assert.equal(tile({ asking }).page, null, 'never in the vault\'s tile');
+  });
+
+  test('the last files by date or by name: another order, the same files', () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `${String.fromCharCode(122 - (i % 26))}${i}.md`, at: '2026-12-20T10:00:00.000Z' }));
+    const of = (sort, t = fr, list = files) => show({ project, controls, recent: { status: 'found', files: list } }, { sort, t }).screen.recent;
+    const [byDate, byName] = [of('date'), of('name')];
+    assert.deepEqual(byDate.files.map((f) => f.path), files.slice(0, 30).map((f) => f.path));
+    assert.notDeepEqual(byName.files, byDate.files);
+    assert.deepEqual(byName.files.map((f) => f.path), byDate.files.map((f) => f.path).sort());
+    const mixed = ['b.md', 'Étoile.md', 'Zoo.md', 'a.md', 'foin.md', 'eau.md'].map((path) => ({ path, at: '2026-12-20T10:00:00.000Z' }));
+    assert.deepEqual(of('name', fr, mixed).files.map((f) => f.path), ['a.md', 'b.md', 'eau.md', 'Étoile.md', 'foin.md', 'Zoo.md']);
+    assert.deepEqual([byDate.sort.next, byName.sort.next], ['name', 'date']);
+    for (const sort of ['date', 'name']) assert.ok(of(sort, en).sort.label);
+    assert.equal(of('date', fr, files.slice(0, 1)).sort, null);
   });
 
   test('how a change ended is said once, and nothing can be pressed meanwhile', () => {
     for (const t of [fr, en]) {
-      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure'].map((ended) => tile({ ended }, {}, { t }).notice);
-      assert.equal(new Set(said.map((one) => one.text)).size, 10);
+      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure', 'no-bridge', 'slow', 'twice'].map((ended) => tile({ ended }, {}, { t }).notice);
+      assert.equal(new Set(said.map((one) => one.text)).size, 13);
       assert.ok(said.every((one) => ['plain', 'warning'].includes(one.tone)));
       assert.match(tile({ ended: 'failed', detail: 'port\nfermé' }, {}, { t }).notice.text, /port fermé/);
       assert.ok(tile({ isSent: true }, {}, { t }).isBusy);
@@ -322,12 +487,26 @@ describe('what may be changed', () => {
   });
 });
 
+test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {
+  const linked = (name, more) => vault({ name, role: 'secondary', ...more });
+  const { brain } = show({ project: known([vault(), linked('un'), linked('deux', { state: 'closed' }), linked('trois', { state: 'unreachable' }),
+    linked('quatre', { paused: true }), linked('cinq', { state: 'not-checked' }), linked('foyer', { family: true })]) }, { isBrainOpen: true });
+  assert.deepEqual([brain.isOpen, brain.label], [true, 'Masquer le cerveau']);
+  assert.deepEqual(brain.names.map((n) => `${n.number} ${n.name}`), ['1 un', '2 deux', '3 trois', '4 quatre', '5 cinq']);
+  assert.deepEqual(brain.drawing.zones.map((z) => z.state), ['open', 'closed', 'unreachable', 'paused', 'unknown']);
+  assert.deepEqual(brain.legend.map((l) => l.text), ['principal', 'ouvert', 'fermé', 'ne répond pas', 'en pause', 'non vérifié', 'automatismes', 'Family activé']);
+  assert.doesNotMatch(JSON.stringify(brain), /foyer/);
+  // Nothing is drawn of a project nobody could read.
+  assert.equal(show({ project: { status: 'silent' } }).brain.drawing, null);
+  assert.equal(show({ project: known([]) }).brain.drawing.primary, null);
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => k === 'memory.oldPanel' || k === 'memory.enrich.notKept' || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.oldPanel', 'memory.enrich.notKept', 'memory.conventions.oldRouter'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

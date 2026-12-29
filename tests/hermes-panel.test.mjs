@@ -16,6 +16,7 @@ import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
 
 import { FILES } from '../scripts/hermes-panel.mjs';
+import { CONVENTION_GUIDES } from '../src/helpers/panel-conventions.mjs';
 import { ANSWER_MS, CHANGE_MS } from '../src/memory-page/client.mjs';
 import { memoryPage } from '../src/memory-page/page.mjs';
 
@@ -84,6 +85,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
   const state = { focusedSessionOwner: atom({ connectionId: 'pc', profile: 'comete' }), connectionId: atom('pc'), profile: atom('comete') };
   const visible = atom(true);
   const asked = [];
+  const opened = [];
   const listeners = new Set();
   const observers = new Set();
   const drawn = { is: true, watching: new Set() };
@@ -132,6 +134,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
   context.plugin.register({
     register: (one) => { pane = one; },
     rest: async (...call) => { asked.push(call); return rest(call[1].body, call[0]); },
+    os: { openExternal: async (url) => { opened.push(url); return true; } },
   });
 
   /** The page itself, run in its own document, as a frame would. */
@@ -146,7 +149,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     return {
       on: true, document, contentWindow, timers,
       start: () => runInNewContext(/<script>([\s\S]*)<\/script>/.exec(document.toString())[1], { window: {
-        document, parent, navigator: { language: 'en' }, addEventListener: (name, fn) => { hear = fn; },
+        document, parent, navigator: { language: 'en' }, addEventListener: (name, fn) => { if (name === 'message') hear = fn; },
         setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: (fn) => timers.delete(fn),
       } }),
     };
@@ -154,7 +157,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
 
   const probe = { style: { color: '' } };
   const app = {
-    state, visible, drawn, minimise(is) { seen.isMinimised = is; for (const fn of [...seen.told]) fn(); }, seen, asked, waits, observers, listeners, dark, pane: () => pane, frame: null,
+    state, visible, drawn, minimise(is) { seen.isMinimised = is; for (const fn of [...seen.told]) fn(); }, seen, asked, opened, waits, observers, listeners, dark, pane: () => pane, frame: null,
     draw() {
       let shown = null; let isNew = false;
       const tree = render(pane.render(), (element) => {
@@ -215,6 +218,20 @@ describe('the pane in Hermes', () => {
     await settle();
     assert.equal(app.asked.length, count);
     assert.deepEqual(heard.map((one) => one.error?.message), Array(6).fill('This panel cannot do that.'));
+  });
+
+  test('opens the guide of a convention in the person\'s browser, and no other address', async () => {
+    const app = hermes({ rest: answers() });
+    await app.settled();
+    const heard = [];
+    app.frame.contentWindow.postMessage = (data) => heard.push(data);
+    const guide = `${CONVENTION_GUIDES}source-type.md`;
+    const others = [guide.replace('main', 'autre'), `${CONVENTION_GUIDES}../../../../x.md`, `${guide}?x=1`, `${guide}\nhttps://example.invalid`, guide.replace('https', 'file'), [guide], undefined];
+    for (const url of [guide, ...others]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method: 'ui/open-link', params: { url } });
+    await settle();
+    assert.deepEqual(app.opened, [guide]);
+    assert.deepEqual(heard.filter((one) => one.result).map((one) => one.result.isError), [false]);
+    assert.equal(heard.filter((one) => one.error).length, others.length);
   });
 
   test('hears its own page only', async () => {
@@ -630,6 +647,13 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
     const { names } = ask({}).answer;
     assert.ok(names.length > 0);
     assert.ok(!names.some((name) => /FICTIONAL|AGENT_HOME|^PATH$|PYTHON/i.test(name)), names.join());
+  });
+
+  test('says when it will stop waiting, its own start included', () => {
+    settings({ ask: program('until.mjs', 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => console.log(s));') });
+    const before = Date.now();
+    const { until } = ask({ page: true }, { limit: ['8'] }).answer;
+    assert.ok(until >= before + 8000 && until <= Date.now() + 8000, String(until - before));
   });
 
   test('a program that fails, says something else, is absent or is too slow: one same sentence', () => {

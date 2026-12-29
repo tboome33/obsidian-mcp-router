@@ -10,18 +10,20 @@
  * `index.mjs` or `registry.mjs`, so there is no project file read, no binding
  * imported, no default vault, no watcher and no vault upkeep to switch off.
  *
- * IT CHANGES SETTINGS IN ONE CASE. Told by its command line which application
+ * IT CHANGES SOMETHING IN ONE CASE. Told by its command line which application
  * it is set up in, and connected to one that shows its page, it also offers
- * that page two tools, declared as the page's and not the assistant's: what may
- * be changed, and the change itself (helpers/panel-actions.mjs holds the closed
- * list and the checks). Nothing is written before the person allowed it for
+ * that page three tools, declared as the page's and not the assistant's: what
+ * may be changed, the conventions of the primary vault, and the change itself
+ * (helpers/panel-actions.mjs holds the closed list and the checks). Nothing is written before the person allowed it for
  * this project and this application; what widens the assistant's rights is
  * written only after the application itself showed the question to the person
  * and brought back their yes.
  *
- * It writes in no vault and opens nothing. `read_panel_state` contacts nobody; each
- * of the others sends one request at most, to the one vault or server concerned,
- * once the person has allowed that very reading.
+ * In a vault it writes ONE thing, that same way: a convention turned on or off,
+ * in the vault's conventions file, once the person allowed that too
+ * (helpers/panel-conventions.mjs). It opens nothing. `read_panel_state` contacts
+ * nobody; each of the assistant's others sends one request at most, to the one
+ * vault or server concerned, once the person has allowed that very reading.
  *
  * The config is read again on every call and nothing of it is kept: a
  * withdrawn authorization is refused at the next call. The file also holds the
@@ -38,7 +40,7 @@ import {
 import { NO_TRUNCATION, safeForMessage, sanitizeResponse } from './helpers/sanitize.mjs';
 import { parseConfigText } from './helpers/workspace-bindings.mjs';
 import {
-  UNKNOWN_PROJECT, isProjectId, panelMemorySource, panelProjectState, panelRecentSource, panelResumeSource, readInstallationId, unknownProjectState, unreadableConfigState,
+  UNKNOWN_PROJECT, isProjectId, panelMemorySource, panelProjectState, panelRecentSource, panelResumeSource, readAllowed, readInstallationId, unknownProjectState, unreadableConfigState,
 } from './helpers/panel-projects.mjs';
 import { RESUME_FORMAT, fetchResume } from './helpers/project-resume.mjs';
 import {
@@ -46,7 +48,7 @@ import {
 } from './helpers/recent-files.mjs';
 import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
 import { endpointOf } from './helpers/vault-connection.mjs';
-import { CHANGE_FORMAT, applyChange, checkChange, prepareChange, readControls } from './helpers/panel-actions.mjs';
+import { CHANGE_FORMAT, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
 import { PAGE_TYPE, memoryPage, pageWords } from './memory-page/page.mjs';
 
 export const PANEL_TOOL = Object.freeze({
@@ -132,15 +134,24 @@ export const CONTROLS_TOOL = Object.freeze({
   _meta: PAGE_ONLY,
 });
 
+export const CONVENTIONS_TOOL = Object.freeze({
+  name: 'read_panel_conventions',
+  description: 'For the memory panel\'s own page: which conventions are on in the project\'s primary vault. Reads only.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: PAGE_ONLY,
+});
+
 export const CHANGE_TOOL = Object.freeze({
   name: 'change_panel_setting',
   description: 'For the memory panel\'s own page, when the person presses one of its buttons. Never call it yourself: tell the person to use the panel.',
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['rights', 'enrichment', 'primary'] },
+      action: { type: 'string', enum: ['rights', 'enrichment', 'primary', 'convention'] },
       value: { type: 'string', maxLength: 200 },
       keepOld: { type: 'boolean' },
+      isOn: { type: 'boolean' },
       reading: { type: 'string', maxLength: 64 },
       language: { type: 'string', enum: ['fr', 'en'] },
     },
@@ -163,7 +174,7 @@ const READINGS_KEPT = 20;
  */
 function pageChanges(server, given, questionMs) {
   const seals = new Map();
-  let isAsking = false;
+  let isChanging = false;
 
   function controls() {
     const { said, seal } = readControls(given);
@@ -190,23 +201,27 @@ function pageChanges(server, given, questionMs) {
   async function change({ reading, language, ...asked }) {
     const wanted = checkChange(asked);
     if (!wanted) return { status: 'refused' };
-    // One question at a time: two would leave the person unsure which one they answer.
-    if (isAsking) return { status: 'busy' };
+    // One at a time: two questions would leave the person unsure which one they answer.
+    if (isChanging) return { status: 'busy' };
     const seal = seals.get(reading);
     if (!seal) return { status: 'stale' };
-    const { status, question } = prepareChange(given, wanted, seal, pageWords(language));
-    if (status) return { status };
-    if (question) {
-      isAsking = true;
-      const said = await answerTo(question).finally(() => { isAsking = false; });
-      if (said !== 'yes') return { status: said };
+    isChanging = true;
+    try {
+      const { prepare, apply } = await stepsOf(wanted);
+      const { status, question } = await prepare(given, wanted, seal, pageWords(language));
+      if (status) return { status };
+      const said = question ? await answerTo(question) : 'yes';
+      // Looked at again at the moment of writing: the yes was given to what was shown.
+      return said === 'yes' ? await apply(given, wanted, seal) : { status: said };
+    } finally {
+      isChanging = false;
     }
-    // Looked at again, in the config's lock: the yes was given to what was shown.
-    return applyChange(given, wanted, seal);
   }
 
   return new Map([
     [CONTROLS_TOOL, controls],
+    // Loaded when asked: most servers never need what talks to a vault.
+    [CONVENTIONS_TOOL, async () => (await import('./helpers/panel-conventions.mjs')).readPanelConventions(given)],
     [CHANGE_TOOL, async (args) => ({ format: CHANGE_FORMAT, change: await change(args) })],
   ]);
 }
@@ -241,35 +256,6 @@ export function readPanelState({ project, configPath, readFile = (p) => fs.readF
   } catch {
     return unreadableConfigState();
   }
-}
-
-/**
- * One reading that needs its own authorization. The authorization is checked
- * again when the answer is there: withdrawn meanwhile, or for something else,
- * nothing of the answer is given.
- *
- * @param {(cfg: object, given: { installation: string|null }) => object} find `{ target }`, or what to answer
- * @param {(cfg: object, target: object) => Promise<object>} ask
- */
-async function readAllowed({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }, find, ask, lost = 'unavailable') {
-  if (project === UNKNOWN_PROJECT || !isProjectId(project)) return { status: 'unknown' };
-  const look = () => {
-    try {
-      const cfg = parseConfigText(readFile(configPath));
-      return { cfg, ...find(cfg, { installation: readInstallationId() }) };
-    } catch {
-      return { status: 'refused', reason: 'config-unreadable' };
-    }
-  };
-  const said = ({ cfg, target, ...rest }) => rest;
-  const before = look();
-  if (!before.target) return said(before);
-  const answer = await ask(before.cfg, before.target);
-  const after = look();
-  if (!after.target) return said(after);
-  // Withdrawn and given again meanwhile counts as another authorization.
-  if (['vault', 'identity', 'address', 'readId'].some((k) => after.target[k] !== before.target[k])) return { status: lost };
-  return answer;
 }
 
 /** Read the resume note once. */

@@ -37,9 +37,36 @@ public; their entries are not reproduced here.
   (`scripts/panel-project.mjs allow-actions`, `revoke-actions`; `--panel-app chatgpt` on ChatGPT's server), and the
   assistant is offered no tool for it in Hermes, where every tool of a server reaches it. This is no barrier against an assistant that runs commands on the computer.
   Seen in the real ChatGPT and Hermes Desktop applications (Windows) on an invented project; in Claude, by its plugin tests only.
+- **One look for the memory panel in the three applications**, that of the approved mockup: tabs, tile, rights as icons,
+  the list of files in a window of its own with the foot always in sight, and a brain (🧠 button) that shows the
+  primary vault, the linked ones, the automations and the family vault. Its colours and the brain come from one file
+  (`src/helpers/memory-look.mjs`), its words and logic from another. Three tabs, the three memories, stay in place with the
+  tile's head and foot while the last files scroll. Claude's desktop application cannot scroll a part of a pane: the list
+  there has a grey bar of its own (pulled by its thumb, clicked above or below it, or by its arrows), which the wheel does not move.
+  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only, and in the real
+  ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
+- **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
+  each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
+  keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
+  ← and "?" in a browser only; in Claude, by the plugin's tests only.
+- **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
+  sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
+  primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
+- **The conventions of the primary vault, in the memory panel** of the three applications: a table with "yes" or "no" for each,
+  its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every
+  workspace that uses it. In ChatGPT and Hermes this needs an authorization of its own, one vault at a time
+  (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), and `allow-actions` as well.
+  The question, where one is asked, explains what the convention does, with an example.
+  Turning one off is always asked first. The authorization is read again right before each write, and a write whose
+  answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
+  tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
+  Their descriptions speak of "the assistant", no longer of Claude.
+- **The rights in the memory panel take one icon**: the one in force, with an arrow that unfolds the three choices, one a line with
+  what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
+  by the application afterwards.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
-- In a panel narrower than 410 pixels, the four tabs of the memory page stay on one line.
+- In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.

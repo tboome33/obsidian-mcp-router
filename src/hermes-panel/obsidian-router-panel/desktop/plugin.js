@@ -19,8 +19,11 @@ import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from
 
 const ID = 'obsidian-router-panel'
 const TITLE = 'Gestion de la mémoire (Memory)'
-const ASKED = ['read_panel_state', 'read_recent_files', 'read_panel_controls', 'change_panel_setting']
+const ASKED = ['read_panel_state', 'read_recent_files', 'read_panel_controls', 'read_panel_conventions', 'change_panel_setting']
 const REFUSED = 'This panel cannot do that.'
+
+/** The only pages the panel may have opened in the person's browser: the guide of each convention. */
+const GUIDE = /^https:\/\/github\.com\/tboome33\/obsidian-mcp-router\/blob\/main\/docs\/conventions\/[a-z0-9-]+\.md$/
 
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000
@@ -95,7 +98,7 @@ function agentInFront() {
   return owner?.profile ? JSON.stringify([owner.connectionId, owner.profile]) : null
 }
 
-function Page({ html, locale, agent, rest, onStart }) {
+function Page({ html, locale, agent, rest, openLink, onStart }) {
   const frame = useRef(null)
   const probe = useRef(null)
   const now = useRef(null)
@@ -126,7 +129,11 @@ function Page({ html, locale, agent, rest, onStart }) {
     const answer = async ({ method, params }) => {
       if (method === 'ui/initialize') {
         onStart()
-        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {} }, hostContext: context() }
+        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() }
+      }
+      if (method === 'ui/open-link') {
+        if (typeof params?.url !== 'string' || !GUIDE.test(params.url)) throw new Error(REFUSED)
+        return { isError: (await openLink(params.url)) !== true }
       }
       if (method !== 'tools/call' || !ASKED.includes(params?.name)) throw new Error(REFUSED)
       // One question at a time: two would leave the person unsure which one they answer.
@@ -173,7 +180,7 @@ function Page({ html, locale, agent, rest, onStart }) {
     asking ? h(Question, { question: asking, onAnswer: (yes) => settle.current?.(yes) }) : null)
 }
 
-function Panel({ agent, rest }) {
+function Panel({ agent, rest, openLink }) {
   const { locale } = useI18n()
   const words = wordsOf(locale)
   const [attempt, setAttempt] = useState(0)
@@ -210,7 +217,7 @@ function Panel({ agent, rest }) {
     return () => end()
   }, [attempt])
 
-  if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest, onStart: () => ending.current() })
+  if (page.status === 'open') return h(Page, { html: page.html, locale, agent, rest, openLink, onStart: () => ending.current() })
   if (page.status === 'opening') return h('p', { role: 'status', style: { padding: '16px' } }, words.opening)
   return h('div', { role: 'alert', style: { padding: '16px' } },
     h('p', null, words.failed),
@@ -225,11 +232,11 @@ const UNDER_THE_BAND = `@media (min-width: 640px) {
 }`
 
 /** Out of view there is no page, so nothing is read; back in view it starts afresh, as for another agent. */
-function Pane({ rest, visible }) {
-  return useValue(visible) ? h(Shown, { rest }) : null
+function Pane({ visible, ...given }) {
+  return useValue(visible) ? h(Shown, given) : null
 }
 
-function Shown({ rest }) {
+function Shown({ rest, openLink }) {
   useValue(host.state.focusedSessionOwner)
   const { locale } = useI18n()
   const box = useRef(null)
@@ -247,7 +254,7 @@ function Shown({ rest }) {
     h('style', null, UNDER_THE_BAND),
     !isDrawn ? null : agent === null
       ? h('p', { role: 'status', style: { padding: '16px' } }, wordsOf(locale).whose)
-      : h(Panel, { key: agent, agent, rest }))
+      : h(Panel, { key: agent, agent, rest, openLink }))
 }
 
 export default {
@@ -258,7 +265,7 @@ export default {
     const visible = host.paneVisibility(`${ID}:pane`)
     ctx.register({
       id: 'pane', area: 'panes', title: TITLE, data: { placement: 'right', width: '420px' },
-      render: () => h(Pane, { rest: ctx.rest, visible }),
+      render: () => h(Pane, { rest: ctx.rest, openLink: (url) => ctx.os.openExternal(url), visible }),
     })
   },
 }
