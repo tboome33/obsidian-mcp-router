@@ -14,11 +14,13 @@
  *   { "page": true }                          -> { "page": "<!doctype html>..." }
  *   { "tool": "...", "arguments": { ... } }   -> { "result": <the tool's result> }
  *   { "controls": true }                      -> { "said": { ... }, "seal": "..." }
+ *   { "conventions": true }                   -> { "said": { ... } }
  *   { "change": { ... }, "seal": "...", "language": "fr"|"en", "confirmed": false|true }
  *                                              -> { "said": { ... }, "question": absent | { ... } }
  * and of the recent files, only what this computer's router wrote.
  *
- * The last two change this project's settings (../helpers/panel-actions.mjs).
+ * The last three are what may be changed here (../helpers/panel-actions.mjs,
+ * ../helpers/panel-conventions.mjs).
  * They are asked by the plugin's backend alone, never by the page: it keeps the
  * seal, and says `confirmed` only for the question it was given and that the
  * person answered in Hermes' own window. The panel server is not involved, so
@@ -36,21 +38,23 @@ const READINGS = new Set(['read_panel_state', 'read_recent_files']);
 const MAX_QUESTION = 10_000;
 
 async function answerChange({ change, seal, language, confirmed }, server) {
-  const { CHANGE_FORMAT, applyChange, checkChange, prepareChange } = await import('../helpers/panel-actions.mjs');
+  const { CHANGE_FORMAT, checkChange, stepsOf } = await import('../helpers/panel-actions.mjs');
   const { pageWords } = await import('../memory-page/page.mjs');
   const say = (status) => ({ said: { format: CHANGE_FORMAT, change: { status } } });
   const wanted = checkChange(change);
   if (!wanted) return say('refused');
-  const { status, question } = prepareChange(server, wanted, seal, pageWords(language));
+  const { prepare, apply } = await stepsOf(wanted);
+  const { status, question } = await prepare(server, wanted, seal, pageWords(language));
   if (status) return say(status);
   if (question && confirmed !== true) return { ...say('confirm'), question };
-  return say(applyChange(server, wanted, seal).status);
+  return say((await apply(server, wanted, seal)).status);
 }
 
 async function answer(question, launch) {
   const given = { project: launch.project, configPath: launch.configPath ?? routerConfigPath(), application: 'hermes' };
   // Loaded here: a missing dependency then ends as any other failure.
   if (question?.controls === true) return (await import('../helpers/panel-actions.mjs')).readControls(given);
+  if (question?.conventions === true) return { said: await (await import('../helpers/panel-conventions.mjs')).readPanelConventions(given) };
   if (question?.change !== undefined) return answerChange(question, given);
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');

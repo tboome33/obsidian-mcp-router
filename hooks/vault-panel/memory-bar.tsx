@@ -9,6 +9,8 @@ type Given = {
   total: number
   size: number
   top: number
+  /** The first one on screen once the list is at its end: lines of unequal heights do not always fit in the same number. */
+  last: number
   /** The bar's height, in cells. */
   rows: number
 }
@@ -17,10 +19,10 @@ type Held = { grab: number; top: number } | null
 
 const MemoryBar: ClientModule<Given, Held> = (given, surface) => {
   const { Box } = surface.elements
-  const { total, size, rows } = given
+  const { total, size, last, rows } = given
   const held = surface.state ?? null
   const top = held ? held.top : given.top
-  const within = (first: number) => Math.min(Math.max(0, first), total - size)
+  const within = (first: number) => Math.min(Math.max(0, first), last)
   const show = (first: number) => {
     if (first !== top) surface.post({ top: first })
   }

@@ -17,7 +17,7 @@ export const PAGE_TYPE = 'text/html;profile=mcp-app';
 export const PAGE_LANGUAGES = Object.freeze(['fr', 'en']);
 
 /** Of the panel's texts, those the shared logic and this page can ask for. */
-const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|config\.enrich\.(?:title|label\.)|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
+const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|convention\.|config\.enrich\.(?:title|label\.)|config\.conventions\.reading$|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
 
 const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const hashOf = (text) => createHash('sha256').update(text).digest('base64');

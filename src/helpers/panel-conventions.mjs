@@ -1,0 +1,159 @@
+/**
+ * The conventions of a project's primary vault, read and changed from the
+ * memory panel of another application (ChatGPT, Hermes).
+ *
+ * They are the VAULT's, not the project's: they hold for every workspace and
+ * every member that uses it. So they need an authorization of their own, one
+ * vault at a time (panel-projects.mjs, `conventions`). It covers reading which
+ * ones are on; changing one needs `actions` for that application as well, and
+ * a primary the assistant may write in.
+ *
+ * A change is one convention turned on or off, never a file or a text chosen by
+ * a page. It is judged twice, before the question and before writing, each time
+ * on the vault as it is then; and what allows it is read again right before
+ * every request that writes. The writing itself, its backup and its check are
+ * the router's own tool's (tools/install-conventions.mjs).
+ *
+ * Each step has ONE deadline for all its requests: the applications stop
+ * waiting after a while, and nothing may be written once they have.
+ */
+
+import fs from 'node:fs';
+import { attemptAtomicCas, writeFile, writeFileIfMatch } from '../rest-client.mjs';
+import { BACKUP_INFIX, installConventionsTool } from '../tools/install-conventions.mjs';
+import { readFailureCategory, readVaultConventionsOverRest } from '../tools/vault-conventions.mjs';
+import { detectConventions } from './claude-md-conventions.mjs';
+import { loadConventionCatalogue } from './convention-catalogue.mjs';
+import { isOffered, questionOf } from './memory-view.mjs';
+import { stillHolds } from './panel-actions.mjs';
+import { panelConventionsSource, readAllowed, readInstallationId } from './panel-projects.mjs';
+import { endpointOf } from './vault-connection.mjs';
+import { parseConfigText } from './workspace-bindings.mjs';
+
+export const CONVENTIONS_FORMAT = 1;
+
+/** One page for each convention: what it does, an example, its limits. */
+export const CONVENTION_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/';
+
+/** To read them, or to look before a question. With the two others, under the 60 seconds ChatGPT gives one call. */
+export const LOOK_MS = 4000;
+
+/** To look again, write and check. With the look before it, under the 12 seconds the Hermes plugin gives one request. */
+export const WRITE_MS = 7000;
+
+/** No write is sent with less than this left: it could not be checked in time. */
+const ROOM_TO_WRITE_MS = 2000;
+
+/** Every request to it ends at the deadline, whichever tool sends it. */
+const until = (deadlineAt, name, endpoint) => ({
+  name, ...endpoint, get timeoutMs() { return Math.max(1, deadlineAt - Date.now()); },
+});
+
+/** The library's conventions, on or off in this vault; null when that cannot be told for certain. */
+async function inForce(vault, deadlineAt) {
+  const offered = loadConventionCatalogue().catalogue.filter((c) => !c.retired);
+  const { candidates, unreadableLocations } = await readVaultConventionsOverRest(vault, {}, { withBackups: false, deadlineAt });
+  // Two files are two sets of rules, of which one is not followed: which one is the person's to say.
+  if (offered.length === 0 || unreadableLocations.length > 0 || candidates.length > 1) return null;
+  return detectConventions(candidates[0]?.content ?? '', offered).map(({ id, installed }) => ({ id, isOn: installed }));
+}
+
+const NOT_READ = { unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
+
+/**
+ * Which conventions are on in the project's primary vault.
+ *
+ * @param {{ project: string, configPath: string }} server
+ * @returns {Promise<{ format: number, conventions: { status: 'found', vault: string, guides: string, items: { id: string, isOn: boolean }[] }
+ *   | { status: 'not-allowed'|'silent'|'failed' } }>}
+ */
+export async function readPanelConventions({ findLocal, ...server }) {
+  const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, here), async (cfg, target) => {
+    const deadlineAt = Date.now() + LOOK_MS;
+    const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: LOOK_MS, findLocal });
+    if (!endpoint) return { status };
+    try {
+      const items = await inForce(until(deadlineAt, target.vault, endpoint), deadlineAt);
+      return items ? { status: 'found', vault: target.vault, guides: CONVENTION_GUIDES, items } : { status: 'failed' };
+    } catch (err) {
+      return { status: (err?.category ?? readFailureCategory(err)) === 'error' ? 'failed' : 'unreachable' };
+    }
+  });
+  const status = said.reason === 'not-authorized' ? 'not-allowed' : NOT_READ[said.status] ?? 'failed';
+  return { format: CONVENTIONS_FORMAT, conventions: said.status === 'found' ? said : { status } };
+}
+
+/** The state this change would be made in, or why it is not made. */
+async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), ...server }, change, seal, deadlineAt) {
+  const look = () => {
+    const cfg = parseConfigText(readFile(server.configPath));
+    const seen = stillHolds(cfg, server, seal);
+    if (!seen.now) return seen;
+    const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId() });
+    return target ? { cfg, now: seen.now, target } : { status: 'not-allowed' };
+  };
+  const seen = look();
+  if (!seen.target) return seen;
+  const { cfg, now, target } = seen;
+  const { endpoint } = await endpointOf(cfg, target, { timeoutMs: Math.max(1, deadlineAt - Date.now()), findLocal });
+  if (!endpoint) return { status: 'failed' };
+  const vault = until(deadlineAt, target.vault, endpoint);
+  const items = await inForce(vault, deadlineAt);
+  if (!items) return { status: 'failed' };
+  // Somebody else did it meanwhile: what the person saw is no longer so.
+  if (items.some((c) => c.id === change.value && c.isOn === change.isOn)) return { status: 'stale' };
+  if (!isOffered(change, { project: now.state, controls: now.controls, conventions: { status: 'found', items } })) return { status: 'refused' };
+  /** Why it may not be written any more, or null. */
+  const lost = () => {
+    try {
+      const again = look();
+      if (!again.target) return again.status;
+      return again.target.readId === target.readId ? null : 'stale';
+    } catch {
+      return 'failed';
+    }
+  };
+  return { now, vault, lost };
+}
+
+/** As `prepareChange` (panel-actions.mjs), for a convention. */
+export async function prepareConvention(server, change, seal, t) {
+  try {
+    const { now, status } = await judge(server, change, seal, Date.now() + LOOK_MS);
+    return now ? { question: questionOf(change, now.state, t) } : { status };
+  } catch {
+    return { status: 'failed' };
+  }
+}
+
+/**
+ * As `applyChange` (panel-actions.mjs), for a convention. `unsure`: the vault
+ * was sent the change, and did not say, or did not show, that it is made.
+ */
+export async function applyConvention(server, change, seal) {
+  const deadlineAt = Date.now() + WRITE_MS;
+  // Kept here: the tool reports a refused write in words of its own.
+  let held = null;
+  let isSent = false;
+  try {
+    const { vault, lost, status } = await judge(server, change, seal, deadlineAt);
+    if (!vault) return { status };
+    const guarded = (write) => async (to, file, ...rest) => {
+      held = lost() ?? (deadlineAt - Date.now() < ROOM_TO_WRITE_MS ? 'failed' : null);
+      if (held) throw new Error('not written');
+      // A backup beside the file changes nothing of the conventions.
+      isSent ||= !file.includes(BACKUP_INFIX);
+      return write(to, file, ...rest);
+    };
+    const { verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] }, {
+      writeFile: guarded(writeFile), writeFileIfMatch: guarded(writeFileIfMatch), attemptAtomicCas: guarded(attemptAtomicCas),
+    });
+    return { status: verified ? 'done' : 'unsure' };
+  } catch (err) {
+    if (held) return { status: held };
+    if (err?.kind === 'conflict') return { status: 'stale' };
+    // An answer that refuses proves that nothing was written; silence proves nothing.
+    const isRefusal = err?.kind === 'cas_unavailable' || (err?.status >= 400 && err?.status < 500);
+    return { status: isSent && !isRefusal ? 'unsure' : 'failed' };
+  }
+}

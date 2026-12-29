@@ -1,5 +1,5 @@
 import type { MemoryRecent, Snapshot, VaultRow } from '../../types'
-import type { Enrichment, MemoryView, MessageScreen, PanelChange, QuestionPage, PanelControls, PanelProject, PanelRecent, VaultScreen, WorkspaceScreen } from '../../src/helpers/memory-view.mjs'
+import type { Enrichment, MemoryView, MessageScreen, PanelChange, PanelConventions, QuestionPage, PanelControls, PanelProject, PanelRecent, VaultScreen, WorkspaceScreen } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
 import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/helpers/memory-look.mjs'
 
@@ -11,8 +11,11 @@ import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/hel
 // takes (`memoryFacts`), and its answer into elements (`drawMemory`): it reaches
 // neither the router nor the engine. register.tsx does.
 
-// Under this many cells the rights go on a line of their own.
+// Under this many cells the brain is drawn smaller, and the rights go on a line of their own.
 const STACKED_UNDER = 48
+const RIGHTS_STACKED_UNDER = 86
+// The rows the unfolded rights take: three choices with a sentence each, and the button.
+const RIGHTS_ROWS = 9.5
 const ACCENT = LOOK_COLORS.accent[0]
 // A line between two rows: thinner than a cell, in a grey of the person's theme.
 const LINE = 0.06
@@ -26,6 +29,22 @@ const FILE_ROWS = 1.12
 const AROUND_LIST = 12.8
 const BRAIN_ROWS = 19
 const FEWEST_FILES = 5
+// The conventions' page has its table's head above the list; its rows hold a name and a description that wraps.
+const AROUND_CONVENTIONS = 13.8
+const FEWEST_CONVENTIONS = 2
+const TABLE_HEAD = 1.03
+// What stands beside a description, in cells: the frame, the second column, the bar and the blanks between.
+const BESIDE_WHAT = 20
+const STATE_COLUMN = 11
+// Characters of the small text in a cell's width, a little under what is seen: a line too many is a blank, one too few hides the foot.
+const SMALL = 1.5
+
+/** The rows each convention takes, its name and its description wrapped. */
+export function conventionRows(whats: string[], columns: number) {
+  const width = Math.max(12, (columns - BESIDE_WHAT) * SMALL)
+
+  return whats.map(what => 1.35 + 0.88 * Math.max(1, Math.ceil(cells(what) / width)))
+}
 
 const cells = (text: string) => [...text].length
 
@@ -34,15 +53,30 @@ const cells = (text: string) => [...text].length
  * part of it: the list shows what fits, so that the tile's foot stays in view,
  * and a bar beside it moves it. Following the whole pane's scrolling instead made the tabs and
  * the foot tremble. No height known, or all of it fits: all of it.
+ * `heights`: the rows of each line, where they differ. As many are shown as fit from the first one on.
  */
-export function listWindow(given: { total: number; rows: number; taken: number; top: number }) {
-  const { total, rows, taken } = given
-  const room = Math.max(FEWEST_FILES, Math.floor((rows - AROUND_LIST - taken) / FILE_ROWS))
-  const size = rows > 0 && room < total ? room : total
-  const top = Math.min(Math.max(0, given.top), total - size)
+export function listWindow(given: { total: number; rows: number; taken: number; top: number; heights?: number[]; around?: number; fewest?: number }) {
+  const { total, rows, taken, heights, around = AROUND_LIST, fewest = FEWEST_FILES } = given
+  const room = rows > 0 ? rows - around - taken : Infinity
+  // How many lines fit from one of them on, going down or up.
+  const fitting = (from: number, step: 1 | -1) => {
+    let count = 0
+    let used = 0
+    for (let at = from; at >= 0 && at < total; at += step) {
+      used += heights?.[at] ?? FILE_ROWS
+      if (count >= fewest && used > room) break
+      count += 1
+    }
+
+    return count
+  }
+  // The first line shown once the list is at its end.
+  const last = total - fitting(total - 1, -1)
+  const top = Math.min(Math.max(0, given.top), last)
+  const size = fitting(top, 1)
 
   // One line stays from a page to the next.
-  return { top, size, isWhole: size === total, before: Math.max(0, top - size + 1), after: Math.min(total - size, top + size - 1) }
+  return { top, size, last, room, isWhole: size === total, before: Math.max(0, top - fitting(top, -1) + 1), after: Math.min(last, top + Math.max(1, size - 1)) }
 }
 
 /** The blanks each side of a tab's label, or null: no room for frames. Tighter only where the pane is too narrow. */
@@ -73,7 +107,10 @@ export function memoryFacts(from: {
   family?: string | null
   /** The router gave the binding as its file holds it, one entry whose every link may be named. */
   isEntryKnown?: boolean
-}): { project: PanelProject; recent?: PanelRecent; controls?: PanelControls } {
+  /** The conventions as last read, of whichever vault, and why the last reading failed. */
+  conventions?: { vault: string; items: { id: string; installed: boolean }[] } | null
+  conventionsFailure?: string | null
+}): { project: PanelProject; recent?: PanelRecent; controls?: PanelControls; conventions?: PanelConventions } {
   const { label, snap, error, held } = from
   // After a failed reading, what was read before is not shown as if it still held.
   if (error !== null) {
@@ -132,6 +169,14 @@ export function memoryFacts(from: {
       enrichment: ENRICHMENTS.includes(snap.autoEnrichMode as Enrichment) ? (snap.autoEnrichMode as Enrichment) : 'ClaudeAsk',
       inForce: snap.autoEnrichMode ?? 'ClaudeAsk',
     },
+    conventions: {
+      canOpen: row?.type === 'local',
+      ...(row && from.conventions?.vault === row.name
+        ? { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })) }
+        : from.conventionsFailure
+          ? { status: 'failed', detail: from.conventionsFailure }
+          : { status: 'reading' }),
+    },
   }
 }
 
@@ -152,17 +197,24 @@ export function drawMemory(
     top: number
     onTop: (top: number) => void
     onRetry: () => void
-    onPage: (page: 'primary' | 'conventions' | null) => void
+    onPage: (page: 'primary' | 'conventions' | 'rights' | null) => void
+    /** A right ticked in the unfolded list, not confirmed yet. */
+    onTier: (tier: 'locked' | 'soft' | 'writable') => void
     onKeepOld: (isOn: boolean) => void
     onPick: (name: string) => void
     onMode: (mode: Enrichment) => void
     onSort: (next: string) => void
     onChange: (change: PanelChange) => void
     onAnswer: (isYes: boolean) => void
+    /** A convention's own page of explanations. */
+    onHelp: (id: string) => void
+    /** Opens the closed primary. */
+    onOpen: () => void
+    onReadConventions: () => void
   },
 ) {
   const { Box, Text, Button, Svg, Select, Client } = els
-  const isNarrow = given.columns < STACKED_UNDER
+  const isNarrow = given.columns < RIGHTS_STACKED_UNDER
   const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
 
   const dot = (screen: VaultScreen) => {
@@ -185,28 +237,50 @@ export function drawMemory(
     </Button>
   )
 
-  // The three tiers as the mockup draws them: the icons alone, the words for a screen reader.
+  // The right in force alone, and an arrow that unfolds the three.
   const rights = (screen: VaultScreen) => (
     <Box key="memory-rights" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
       <Text size="caption" dimColor>
         {screen.rights.title}
       </Text>
-      {screen.rights.tiers.map(r => {
-        const mark = <Text size="caption">{`${r.isChosen ? '◉' : '○'} ${r.icon}`}</Text>
-
-        return screen.rights.canChange && !screen.isBusy && !r.isChosen ? (
-          bare(`memory-tier-${r.tier}`, r.label, mark, () => given.onChange({ action: 'rights', value: r.tier }))
-        ) : (
-          <Box key={`memory-right-${r.tier}`}>{mark}</Box>
-        )
-      })}
-      {!screen.rights.isKnown && (
-        <Text key="memory-rights-text" size="caption">
-          {screen.rights.text}
-        </Text>
-      )}
+      <Text key="memory-rights-text" size="caption">
+        {screen.rights.icon ?? screen.rights.text}
+      </Text>
+      {screen.rights.canChange &&
+        !screen.isBusy &&
+        bare('memory-rights-toggle', screen.rights.toggle, <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+          given.onPage(screen.rights.isOpen ? null : 'rights'),
+        )}
     </Box>
   )
+
+  // Unfolded: one box to tick a line, and nothing changes before the button.
+  const rightsChoice = (screen: VaultScreen) => {
+    const { confirm } = screen.rights
+
+    return (
+      <Box key="memory-rights-choice" flexDirection="column" gap={0.4}>
+        {screen.rights.tiers.map(r => {
+          const mark = <Text weight={r.isPicked ? 'semibold' : undefined}>{`${r.isPicked ? '☑' : '☐'} ${r.icon} ${r.label}`}</Text>
+
+          return (
+            <Box key={`memory-right-${r.tier}`} flexDirection="column">
+              <Box flexDirection="row">{r.isPicked || screen.isBusy ? <Box paddingX={0.65}>{mark}</Box> : bare(`memory-tier-${r.tier}`, r.label, mark, () => given.onTier(r.tier))}</Box>
+              <Box paddingLeft={3.5}>
+                <Text size="caption" dimColor>
+                  {r.what}
+                </Text>
+              </Box>
+            </Box>
+          )
+        })}
+        <Box flexDirection="row" justifyContent="flex-end" alignItems="center" minHeight={1.5}>
+          {confirm && !screen.isBusy && button('memory-rights-confirm', confirm.label, () => given.onChange({ action: 'rights', value: confirm.tier }), true)}
+        </Box>
+        {line('memory-rights-line')}
+      </Box>
+    )
+  }
 
   const button = (key: string, label: string, onPress: () => void, isMain = false) => (
     <Button key={key} label={label} variant={isMain ? 'primary' : 'secondary'} onPress={onPress} />
@@ -318,13 +392,125 @@ export function drawMemory(
       )
     }
 
+    const heights = conventionRows(page.items.map(c => c.what), given.columns)
+    const list = listWindow({
+      total: page.items.length,
+      rows: given.rows,
+      taken: besides(screen) + (page.note ? 1.5 : 0),
+      top: given.top,
+      heights,
+      around: AROUND_CONVENTIONS,
+      fewest: FEWEST_CONVENTIONS,
+    })
+    // The table reaches the foot: its lines share what they leave. On a pane too low, it is as tall as its lines.
+    const shown = heights.slice(list.top, list.top + list.size).reduce((sum, h) => sum + h, 0)
+    const tall = list.isWhole ? undefined : TABLE_HEAD + Math.max(list.room, shown)
+
     return (
-      <Box key="memory-page" flexDirection="column" gap={1}>
-        <Box key="memory-page-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
+      <Box key="memory-page" flexDirection="column" gap={0.5}>
+        <Box key="memory-page-head" flexDirection="row" gap={1} alignItems="center">
           <Text weight="semibold">{page.title}</Text>
-          {press('memory-back', page.back, () => given.onPage(null))}
+          {page.count && (
+            <Text size="caption" dimColor>
+              {page.count}
+            </Text>
+          )}
         </Box>
-        <Text key="memory-page-scope">{page.scope}</Text>
+        <Text key="memory-page-scope" size="caption">{page.scope}</Text>
+        {page.note && (
+          <Box key="memory-conventions-note" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+            <Text size="caption" color={page.note.tone === 'warning' ? 'warning' : undefined}>
+              {page.note.text}
+            </Text>
+            {page.open && press('memory-conventions-open', page.open, given.onOpen)}
+            {page.canRetry && press('memory-conventions-retry', view.retry, given.onReadConventions)}
+          </Box>
+        )}
+        {page.items.length > 0 && (
+          <Box flexDirection="row" gap={1}>
+            <Box key="memory-conventions" flexDirection="column" flexGrow={1} flexShrink={1} minHeight={tall}>
+              <Box key="memory-conventions-head" flexDirection="row" alignItems="stretch" backgroundColor={FAINT}>
+                <Box flexGrow={1} flexShrink={1} paddingX={0.5} paddingY={0.2}><Text size="caption" weight="semibold">{page.columns.name}</Text></Box>
+                {columnLine()}
+                <Box width={STATE_COLUMN} flexShrink={0} justifyContent="center" paddingY={0.2}><Text size="caption" weight="semibold">{page.columns.state}</Text></Box>
+              </Box>
+              {page.items.slice(list.top, list.top + list.size).map((one, at) => (
+                <Box key={`memory-convention-${one.id}`} flexDirection="column" flexGrow={1}>
+                  {at > 0 && line(`memory-convention-line-${one.id}`)}
+                  <Box flexDirection="row" alignItems="stretch" flexGrow={1}>
+                    <Box key={`memory-convention-text-${one.id}`} flexDirection="column" justifyContent="center" flexShrink={1} flexGrow={1} paddingX={0.5} paddingY={0.25}>
+                      <Box flexDirection="row" gap={1} alignItems="center">
+                        <Text weight="semibold">{one.name}</Text>
+                        {bare(`memory-convention-help-${one.id}`, one.help, <Box width={2} justifyContent="center"><Text weight="semibold" dimColor>?</Text></Box>, () => given.onHelp(one.id))}
+                      </Box>
+                      <Text size="caption" dimColor>
+                        {one.what}
+                      </Text>
+                    </Box>
+                    {columnLine()}
+                    <Box key={`memory-convention-choice-${one.id}`} width={STATE_COLUMN} flexDirection="row" gap={0.5} flexShrink={0} justifyContent="center" alignItems="center">
+                      {one.choices.map(choice => radio(one, choice, screen.isBusy))}
+                    </Box>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+            {barOf(list, page.items.length, tall ?? 0)}
+          </Box>
+        )}
+      </Box>
+    )
+  }
+
+  // The line between the table's two columns.
+  const columnLine = () => <Box width={LINE * 2} flexShrink={0} backgroundColor="promptBorder" />
+
+  // Yes or no: one of the two holds, and only the other can be pressed.
+  const radio = (one: { id: string; isOn: boolean; press: string | null }, choice: { isOn: boolean; label: string }, isBusy: boolean) => {
+    const isChosen = choice.isOn === one.isOn
+    const mark = (
+      <Text size="caption" weight={isChosen ? 'semibold' : undefined} color={isChosen && one.isOn ? ACCENT : undefined} dimColor={!isChosen}>
+        {`${isChosen ? '◉' : '○'} ${choice.label}`}
+      </Text>
+    )
+
+    return !isChosen && one.press && !isBusy ? (
+      bare(`memory-convention-switch-${one.id}`, one.press, mark, () => given.onChange({ action: 'convention', value: one.id, isOn: choice.isOn }))
+    ) : (
+      <Box key={`memory-convention-${choice.isOn ? 'yes' : 'no'}-${one.id}`} paddingX={0.65}>{mark}</Box>
+    )
+  }
+
+  // The rows of what may stand between the tile's head and its list, and under it.
+  const besides = (screen: VaultScreen) =>
+    (screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)) * 1.5 +
+    (screen.rights.isOpen ? RIGHTS_ROWS : 0) +
+    (isNarrow ? 1 : 0) +
+    brainRows
+
+  // The grey bar beside a list that does not fit, or nothing.
+  const barOf = (list: ReturnType<typeof listWindow>, total: number, tall: number) => {
+    if (list.isWhole) return null
+    const track = Math.max(1, tall - 2)
+    const arrow = (key: string, mark: string, label: string, to: number) =>
+      to === list.top ? (
+        <Text key={key} size="caption" dimColor>{mark}</Text>
+      ) : (
+        bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption">{mark}</Text></Box>, () => given.onTop(to))
+      )
+
+    return (
+      <Box key="memory-list-bar" flexDirection="column" alignItems="center" flexShrink={0} width={2}>
+        {arrow('memory-list-up', '▲', view.list.before, list.before)}
+        {Client ? (
+          <Client key="memory-list-track" module="./memory-bar.tsx" width={2} height={track} props={{ total, size: list.size, top: list.top, last: list.last, rows: track }} />
+        ) : (
+          <Box flexDirection="column" height={track} width={1}>
+            <Box height={(track * list.top) / total} flexShrink={0} />
+            <Box height={(track * list.size) / total} width={1} flexShrink={0} backgroundColor="#a0a0a0" />
+          </Box>
+        )}
+        {arrow('memory-list-down', '▼', view.list.after, list.after)}
       </Box>
     )
   }
@@ -348,6 +534,7 @@ export function drawMemory(
         {rights(screen)}
       </Box>
       {line('memory-head-line', true)}
+      {screen.rights.isOpen && rightsChoice(screen)}
       {screen.state !== 'open' && (
         <Text key="memory-state" color={screen.tone === 'bad' ? 'error' : 'warning'}>
           {screen.stateText}
@@ -375,6 +562,12 @@ export function drawMemory(
           <Box flexDirection="row">{door(screen, 'primary', (key, label, press) => button(key, label, press))}</Box>
           <Box flexDirection="row" gap={2} alignItems="center">
             {door(screen, 'conventions', (key, label, press) => button(key, label, press))}
+            {/* Where the page was opened: an arrow closes it. Its word is for a screen reader. */}
+            {screen.page?.kind === 'conventions' && !screen.isBusy && (
+              <Button key="memory-back" label={screen.page.back} variant="secondary" onPress={() => given.onPage(null)}>
+                <Text weight="semibold">←</Text>
+              </Button>
+            )}
             <Box flexDirection="row" gap={1} alignItems="center">
               <Text size="caption" color="claude">●</Text>
               <Text size="caption" dimColor>{screen.badge}</Text>
@@ -392,35 +585,7 @@ export function drawMemory(
 
   const recent = (screen: VaultScreen) => {
     const { files, sort } = screen.recent
-    const extra = screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)
-    const list = listWindow({
-      total: files.length,
-      rows: given.rows,
-      taken: extra * 1.5 + brainRows,
-      top: given.top,
-    })
-    const height = list.size * FILE_ROWS
-    const track = Math.max(1, height - 2.4)
-    const arrow = (key: string, mark: string, label: string, to: number) =>
-      to === list.top ? (
-        <Text key={key} size="caption" dimColor>{mark}</Text>
-      ) : (
-        bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption">{mark}</Text></Box>, () => given.onTop(to))
-      )
-    const bar = list.isWhole ? null : (
-      <Box key="memory-list-bar" flexDirection="column" alignItems="center" flexShrink={0} width={2}>
-        {arrow('memory-list-up', '▲', view.list.before, list.before)}
-        {Client ? (
-          <Client key="memory-list-track" module="./memory-bar.tsx" width={2} height={track} props={{ total: files.length, size: list.size, top: list.top, rows: track }} />
-        ) : (
-          <Box flexDirection="column" height={track} width={1}>
-            <Box height={(track * list.top) / files.length} flexShrink={0} />
-            <Box height={(track * list.size) / files.length} width={1} flexShrink={0} backgroundColor="#a0a0a0" />
-          </Box>
-        )}
-        {arrow('memory-list-down', '▼', view.list.after, list.after)}
-      </Box>
-    )
+    const list = listWindow({ total: files.length, rows: given.rows, taken: besides(screen), top: given.top })
 
     return (
       <Box key="memory-recent" flexDirection="column">
@@ -453,7 +618,7 @@ export function drawMemory(
           </Box>
         ))}
         </Box>
-        {bar}
+        {barOf(list, files.length, list.size * FILE_ROWS)}
         </Box>
         <Text key="memory-recent-note" size="caption" dimColor>
           {screen.recent.note}

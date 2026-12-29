@@ -46,8 +46,18 @@ public; their entries are not reproduced here.
   Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only; the page of
   ChatGPT and Hermes seen in a browser only.
 - **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
-  sight while the change is confirmed; "⚙ Conventions" is kept for the vault's conventions, not settable there yet. The new
+  sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
+- **The conventions of the primary vault, in the memory panel** of the three applications: a table with "yes" or "no" for each,
+  its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every
+  workspace that uses it. In ChatGPT and Hermes this needs an authorization of its own, one vault at a time
+  (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), to read them, and `allow-actions` as well to change
+  them. Turning one off is always asked first. The authorization is read again right before each write, and a write whose
+  answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
+  tests only; the page of ChatGPT and Hermes seen in a browser only.
+- **The rights in the memory panel take one icon**: the one in force, with an arrow that unfolds the three choices, one a line with
+  what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
+  by the application afterwards.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
 - In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.

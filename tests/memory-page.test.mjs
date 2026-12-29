@@ -19,6 +19,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
 import { AGAIN_MS, ANSWER_MS, CHANGE_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, SETTINGS_FORMAT, STATE_FORMAT } from '../src/memory-page/client.mjs';
 import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs';
+import { CONVENTIONS_FORMAT } from '../src/helpers/panel-conventions.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
 import { QUESTION_MS } from '../src/panel-server.mjs';
 import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
@@ -37,13 +38,13 @@ const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(
 const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
 const FACTS = {
   read_panel_state: ['project', STATE_FORMAT], read_recent_files: ['recent', FILES_FORMAT],
-  read_panel_controls: ['controls', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
+  read_panel_controls: ['controls', SETTINGS_FORMAT], read_panel_conventions: ['conventions', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, change, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
-  const facts = { project, recent, controls, change };
+  const facts = { project, recent, controls, conventions, change };
   const sent = [];
   const timers = new Map();
   let serial = 0;
@@ -55,6 +56,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       if (m.id === undefined || !m.method) return;
       const give = async () => {
         if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
+        if (m.method === 'ui/open-link') return {};
         assert.equal(m.method, 'tools/call');
         const [key, format] = FACTS[m.params.name];
         const value = typeof facts[key] === 'function' ? await facts[key](m.params) : facts[key];
@@ -100,7 +102,7 @@ describe('the page', () => {
   });
 
   test('reads the formats the server writes, and holds every text it can ask for', () => {
-    assert.deepEqual([STATE_FORMAT, FILES_FORMAT, SETTINGS_FORMAT, SETTINGS_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT, CONTROLS_FORMAT, CHANGE_FORMAT]);
+    assert.deepEqual([STATE_FORMAT, FILES_FORMAT, SETTINGS_FORMAT, SETTINGS_FORMAT, SETTINGS_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT, CONTROLS_FORMAT, CONVENTIONS_FORMAT, CHANGE_FORMAT]);
     // The page waits longer than the person is given to answer.
     assert.ok(CHANGE_MS > QUESTION_MS + ANSWER_MS);
     const asked = [...script.matchAll(/\bt\((?:project\.reason === 'config-unreadable' \? )?'([\w.]+)'/g)].map((m) => m[1]);
@@ -156,10 +158,9 @@ describe('the page', () => {
     assert.deepEqual([p.text('project-title'), p.text('project-name'), p.text('title')], ['Workspace :', 'Atelier Comète', 'Gestion de la mémoire']);
     assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
     assert.equal(p.document.querySelector('.dot').className, 'dot unknown');
-    assert.deepEqual([...p.document.querySelectorAll('.tier')].map((n) => n.className), ['tier', 'tier chosen', 'tier']);
-    // The icons say the rights, as in the mockup; the words are for a screen reader and a pointer.
-    assert.equal(p.document.querySelector('.rights').textContent, 'Droits dans ce workspace :○ 🔒◉ ✋○ ✏️');
-    assert.equal(p.document.querySelector('.tier.chosen').getAttribute('aria-label'), '◉ Écriture sur accord');
+    // The icon of the right in force, alone; the words are for a screen reader and a pointer.
+    assert.equal(p.document.querySelector('.rights').textContent, 'Droit dans le vault principal pour ce workspace :✋');
+    assert.equal(p.document.querySelector('.tier').getAttribute('aria-label'), 'Écriture sur accord');
     assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/a.md']);
     assert.match(p.text('screen'), /État non vérifié/);
     assert.match(p.text('screen'), /le panneau des vaults dans Claude/);
@@ -434,18 +435,132 @@ describe('the page', () => {
   const both = known([vault(), garden]);
   const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
 
+  /** Unfold the rights, tick one, confirm. */
+  const give = (p, tier) => {
+    if (!p.document.getElementById(`tier-${tier}`)) p.click(p.document.getElementById('rights-toggle'));
+    p.click(p.document.getElementById(`tier-${tier}`));
+    p.click(p.document.getElementById('rights-confirm'));
+  };
+
+  test('the rights: unfolded, one ticked, and nothing sent before the button', async () => {
+    const p = open({ project: both, controls: may(both) });
+    await settle();
+    const count = p.calls().length;
+    const lines = () => [...p.document.querySelectorAll('.choices button[role=radio]')].map((one) => one.textContent);
+    assert.deepEqual(lines(), []);
+    const toggle = () => p.document.getElementById('rights-toggle');
+    assert.deepEqual([toggle().textContent, toggle().getAttribute('aria-expanded')], ['✋ ▾', 'false']);
+    p.click(toggle());
+    assert.deepEqual(lines(), ['☐ 🔒 Lecture seule', '☑ ✋ Écriture sur accord', '☐ ✏️ Écriture automatique']);
+    assert.equal(p.document.querySelectorAll('.choices p').length, 3);
+    assert.equal(p.document.getElementById('rights-confirm'), null, 'nothing to confirm yet');
+    p.click(p.document.getElementById('tier-locked'));
+    assert.deepEqual(lines().map((one) => one[0]), ['☑', '☐', '☐']);
+    assert.equal(p.document.getElementById('rights-confirm').textContent, 'Confirmer le changement');
+    assert.equal(toggle().textContent, '✋ ▴', 'the one in force, until it is changed');
+    assert.equal(p.document.querySelectorAll('.path').length, 1, 'the last files stay under it');
+    p.click(toggle());
+    assert.deepEqual([lines(), p.calls().length], [[], count]);
+  });
+
+  const rules = (...on) => ({ status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages', 'log-discipline'].map((id) => ({ id, isOn: on.includes(id) })) });
+  const radio = (p, id) => p.document.getElementById(`convention-${id}`);
+  const answer = (p, id) => radio(p, id).dispatchEvent(new p.window.Event('change'));
+
+  test('the conventions: read when they are opened, in a table of two columns, and closed by the arrow at the foot', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules('log-discipline'), capabilities: { serverTools: {}, openLinks: {} } });
+    await settle();
+    assert.ok(!p.calls().some((c) => c.name === 'read_panel_conventions'), 'this reading contacts the vault');
+    p.click(p.document.getElementById('door-conventions'));
+    assert.ok(p.text('screen').includes(JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'))['config.conventions.reading']));
+    await settle();
+    assert.deepEqual([...p.document.querySelectorAll('th')].map((one) => one.textContent), ['Conventions', 'Activé']);
+    const lines = [...p.document.querySelectorAll('tbody tr')];
+    assert.equal(lines.length, 3);
+    for (const line of lines) {
+      assert.deepEqual([line.querySelectorAll('td').length, line.querySelectorAll('input[type=radio]').length, line.querySelector('.answers').textContent], [2, 2, 'ouinon']);
+      assert.ok(line.querySelector('td p').textContent.length > 10);
+    }
+    assert.deepEqual([radio(p, 'log-discipline-on').checked, radio(p, 'log-discipline-off').checked, radio(p, 'source-type-on').checked, radio(p, 'source-type-off').checked], [true, false, false, true]);
+    // Turning it on asks which languages, which this page cannot.
+    assert.deepEqual([radio(p, 'languages-on').disabled, radio(p, 'source-type-on').disabled], [true, false]);
+    p.click(p.document.getElementById('help-source-type'));
+    assert.deepEqual(p.sent.at(-1).params, { url: 'https://example.invalid/guides/source-type.md' });
+    const back = p.document.querySelector('.foot #back');
+    assert.deepEqual([back.textContent, back.getAttribute('aria-label')], ['←', 'Retour']);
+    assert.equal(p.document.getElementById('door-conventions'), null);
+    p.click(back);
+    assert.deepEqual([p.document.querySelectorAll('table').length, p.document.querySelectorAll('.path').length], [0, 1]);
+    assert.ok(p.document.getElementById('door-conventions'));
+  });
+
+  test('a convention changed: sent once, the table staying, and « changed » said beside the new state', async () => {
+    let end;
+    const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }) });
+    await settle();
+    p.click(p.document.getElementById('door-conventions'));
+    await settle();
+    assert.equal(p.document.querySelectorAll('.help').length, 0, 'an application that opens no link is given none');
+    answer(p, 'source-type-on');
+    assert.deepEqual(p.calls().at(-1).arguments, { action: 'convention', value: 'source-type', isOn: true, reading: 'lecture-1', language: 'fr' });
+    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
+    assert.equal(radio(p, 'source-type-on').checked, false, 'not said to be on before it is');
+    const count = p.calls().length;
+    answer(p, 'log-discipline-on');
+    assert.equal(p.calls().length, count);
+    let say;
+    p.facts.conventions = () => new Promise((r) => { say = r; });
+    end({ status: 'done' });
+    await settle();
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    say(rules('source-type'));
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.deepEqual([radio(p, 'source-type-on').checked, radio(p, 'source-type-on').disabled], [true, false]);
+  });
+
+  test('conventions that cannot be shown: the reason, and no line; another vault\'s are never shown', async () => {
+    for (const [conventions, said, canRetry] of [
+      [{ status: 'not-allowed' }, /allow-conventions/, false], [{ status: 'silent' }, /ne répond pas/, true], [{ status: 'failed' }, /n’ont pas pu être lues/, true],
+      [{ ...rules(), vault: 'autre' }, /n’ont pas pu être lues/, true], [{ ...rules(), items: [{ id: 'x' }] }, /n’ont pas pu être lues/, true],
+      [() => { throw new Error('coupé'); }, /n’ont pas pu être lues/, true], [{ raw: structured({ format: 9, conventions: rules() }) }, /n’ont pas pu être lues/, true],
+    ]) {
+      const p = open({ project: both, controls: may(both), conventions });
+      await settle();
+      p.click(p.document.getElementById('door-conventions'));
+      await settle();
+      assert.match(p.text('screen'), said);
+      assert.equal(p.document.querySelectorAll('table').length, 0);
+      assert.equal(p.document.querySelectorAll('.retry').length, canRetry ? 1 : 0);
+      if (!canRetry) continue;
+      p.facts.conventions = rules();
+      p.click(p.document.querySelector('.retry'));
+      await settle();
+      assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    }
+    const locked = known([vault({ writeTier: 'locked' }), garden]);
+    const p = open({ project: locked, controls: may(locked), conventions: rules() });
+    await settle();
+    p.click(p.document.getElementById('door-conventions'));
+    await settle();
+    assert.match(p.text('screen'), /Lecture seule dans ce workspace/);
+    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
+  });
+
   test('offers what the server says may be changed, and sends the press with the reading it was drawn on', async () => {
     let end;
     const p = open({ project: both, controls: may(both), change: () => new Promise((r) => { end = r; }) });
     await settle();
-    assert.equal(p.document.querySelectorAll('.rights button').length, 3);
-    p.click(button(p, '🔒'));
+    assert.equal(p.document.querySelectorAll('.rights button').length, 1);
+    give(p, 'locked');
     assert.deepEqual(p.calls().at(-1), { name: 'change_panel_setting', arguments: { action: 'rights', value: 'locked', reading: 'lecture-1', language: 'fr' } });
     const count = p.calls().length;
     // Until it ends: nothing to press, no reading, and one change only.
     assert.ok([...p.document.querySelectorAll('.tile button')].every((one) => one.disabled));
     assert.match(p.text('screen'), /Demande envoyée/);
-    p.click(button(p, '✏️'));
+    p.click(p.document.getElementById('rights-confirm'));
     assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
     p.turn(true); p.turn(false);
     await settle();
@@ -462,8 +577,9 @@ describe('the page', () => {
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
     assert.equal(p.text('said'), 'C’est changé.');
-    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
-    p.click(button(p, '✋'));
+    // Done, it folds back on the new one.
+    assert.equal(p.document.getElementById('rights-toggle').textContent, '🔒 ▾');
+    give(p, 'soft');
     assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
   });
 
@@ -473,14 +589,14 @@ describe('the page', () => {
     const after = known([vault({ writeTier: 'locked', ...moreOfPrimary }), garden]);
     p.facts.project = after;
     p.facts.controls = { status: 'unreadable' };
-    p.click(button(p, '🔒'));
+    give(p, 'locked');
     await settle();
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
     p.facts.controls = may(after, { reading: 'lecture-2' });
     p.fire(AGAIN_MS);
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+    assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
   });
 
   test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
@@ -527,8 +643,8 @@ describe('the page', () => {
     assert.equal(p.document.getElementById('keep-old').checked, true);
   });
 
-  test('the enrichment of this workspace, behind its own button; the vault\'s conventions, and the way back', async () => {
-    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+  test('the enrichment of this workspace, behind its own button; the conventions, in the vault\'s tile', async () => {
+    const p = open({ project: both, controls: may(both), conventions: { status: 'failed' }, change: { status: 'done' } });
     await settle();
     assert.deepEqual([...p.document.querySelectorAll('nav button')].map((one) => one.textContent), ['Principale', 'Secondaire', 'Family']);
     const gear = p.document.getElementById('workspace-open');
@@ -552,8 +668,6 @@ describe('the page', () => {
     p.click(button(p, 'Conventions'));
     assert.match(p.text('screen'), /tous les workspaces qui l’utilisent/);
     assert.deepEqual([p.document.querySelectorAll('.subtabs').length, Boolean(button(p, 'Changer de vault principal'))], [0, false]);
-    p.click(button(p, 'Dernière mise à jour'));
-    assert.equal(p.document.querySelectorAll('.path').length, 1);
   });
 
   test('the vault picked in the list is the one asked for; « Annuler » and the tab itself lead back', async () => {
@@ -593,7 +707,7 @@ describe('the page', () => {
       const p = open({ project: both, controls: may(both), change });
       await settle();
       const before = p.calls().length;
-      p.click(button(p, '🔒'));
+      give(p, 'locked');
       await settle();
       if ([...p.timers.values()].some((one) => one.ms === CHANGE_MS)) { p.fire(CHANGE_MS); await settle(); }
       assert.match(p.text('screen'), /Impossible de savoir/);
@@ -614,7 +728,7 @@ describe('the page', () => {
     const judged = known([vault({ writeTier: 'locked' }), garden]);
     const p = open({ project: both, controls: may(judged) });
     await settle();
-    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+    assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
   });
 
   test('follows the application\'s look, and refuses any other property', async () => {

@@ -346,22 +346,23 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-29",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the enrichment mode, the primary rights, the lock and the conventions, for this workspace",
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "c07a8cf75806cf31",
+        "for": "2fa3a58a985a5cea",
         "state": "done"
       },
       "code": [
         "conventionIds",
         "readConventions",
-        "readConventionsOnce"
+        "readConventionsOnce",
+        "showMemoryPage"
       ],
       "codex": "unverified",
-      "fingerprint": "c07a8cf75806cf31",
+      "fingerprint": "2fa3a58a985a5cea",
       "hermes-desktop": "unverified",
       "what": "Read the primary vault convention audit and display installed selections."
     },
@@ -395,9 +396,9 @@
         "sendMemoryChange"
       ],
       "codex": "unverified",
-      "fingerprint": "5c539583dbb0417c",
+      "fingerprint": "0bc2225bf328ff5d",
       "hermes-desktop": "unverified",
-      "what": "From the memory pane, change the primary's rights, the primary vault or the enrichment, with a yes where it widens an access."
+      "what": "From the memory pane, change the primary's rights, the primary vault, the enrichment or one of the primary vault's conventions, with a yes where it widens an access or removes text."
     },
     "panel:memory-pane": {
       "chatgpt-desktop": "unverified",
@@ -466,13 +467,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-26",
+          "date": "2026-12-29",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::a closed local vault Obsidian knows gets its own 💎, which launches it; one it does not know says so instead",
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "7d6dcdd636f57afe",
+        "for": "0b4ff7fec1748d9e",
         "state": "done"
       },
       "code": [
@@ -480,7 +481,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "7d6dcdd636f57afe",
+      "fingerprint": "0b4ff7fec1748d9e",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -820,13 +821,13 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-29",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::Enregistrer sends exactly the draft in ONE call — the ticked to install, the unticked to remove — then reads again and drops the draft",
           "result": "The test checks one save with both lists and an increased read count.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "14042fed2f6b58f6",
+        "for": "5170de511f2f4d35",
         "state": "done"
       },
       "code": [
@@ -835,7 +836,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "14042fed2f6b58f6",
+      "fingerprint": "5170de511f2f4d35",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },
@@ -918,20 +919,20 @@
       "chatgpt-desktop": "unverified",
       "claude": {
         "evidence": {
-          "date": "2026-12-25",
+          "date": "2026-12-29",
           "kind": "test",
           "ref": "tests/vault-panel.test.tsx::every convention's Documentation link opens its own page on GitHub",
           "result": "The launcher receives the documentation URL of each convention; the repository, hooks guide and WireGuard addresses are asserted by their own tests in the same file.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "dac8edd7f254c994",
+        "for": "71b5f05384222c6f",
         "state": "done"
       },
       "code": [
         "openUrl"
       ],
       "codex": "unverified",
-      "fingerprint": "dac8edd7f254c994",
+      "fingerprint": "71b5f05384222c6f",
       "hermes-desktop": "unverified",
       "what": "Open in the browser a web address the panel offers: convention page, repository, hooks guide, WireGuard installation, guide and prompt."
     },

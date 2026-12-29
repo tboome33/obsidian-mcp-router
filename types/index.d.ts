@@ -206,15 +206,17 @@ export type MemoryRecent = {
 
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | null
+  page?: 'primary' | 'conventions' | 'rights' | null
+  /** The right ticked in the unfolded list, not confirmed yet. */
+  tier?: 'locked' | 'soft' | 'writable' | null
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
-  asking?: { action: 'rights' | 'enrichment' | 'primary'; value: string; keepOld?: boolean } | null
+  asking?: { action: 'rights' | 'enrichment' | 'primary' | 'convention'; value: string; keepOld?: boolean; isOn?: boolean } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null } | null
   isSent?: boolean
   ended?: string | null
   detail?: string | null

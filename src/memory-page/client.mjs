@@ -28,7 +28,7 @@ export const AGAIN_MS = 60000;
 /** Asked for more than is shown: copies left beside a note are not. */
 export const RECENT_ASKED = 100;
 
-/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`, `CONTROLS_FORMAT` and `CHANGE_FORMAT`). */
+/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`, `CONTROLS_FORMAT`, `CONVENTIONS_FORMAT` and `CHANGE_FORMAT`). */
 export const STATE_FORMAT = 2;
 export const FILES_FORMAT = 1;
 export const SETTINGS_FORMAT = 1;
@@ -90,7 +90,15 @@ export function controlsSaid(controls) {
   return said && project?.status === 'known' ? { controls: said, project } : null;
 }
 
-const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'declined', 'no-answer', 'cannot-ask');
+/** What `read_panel_conventions` says of this vault, and only that; null when it cannot be its answer. */
+export function conventionsSaid(conventions, vault) {
+  if (conventions?.status !== 'found') return take(conventions, { status: one('not-allowed', 'silent', 'failed') });
+  const items = takeAll(conventions.items, { id: isName, isOn: isYesNo });
+  const found = take(conventions, { status: one('found'), vault: one(vault), guides: isName });
+  return found && items ? { status: 'found', guides: found.guides, items } : null;
+}
+
+const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'unsure', 'declined', 'no-answer', 'cannot-ask');
 
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
@@ -107,6 +115,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
   let serial = 0;
   let greeting = null;
   let canRead = false;
+  let canOpenLinks = false;
   let stopped = false;
   let cycle = 0;
   let timer = null;
@@ -166,7 +175,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     }
   });
 
-  // --- the two readings ----------------------------------------------------------
+  // --- the readings --------------------------------------------------------------
 
   async function greet() {
     const said = await ask('ui/initialize', {
@@ -175,6 +184,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     if (Object.prototype.toString.call(said.hostCapabilities) !== '[object Object]') throw new Error('ui/initialize');
     dress(said.hostContext);
     canRead = Boolean(said.hostCapabilities.serverTools);
+    canOpenLinks = Boolean(said.hostCapabilities.openLinks);
     post({ method: 'ui/notifications/initialized', params: {} });
   }
 
@@ -235,6 +245,23 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     }
   }
 
+  /** Asked only while they are in sight: this reading contacts the vault. */
+  async function readConventions(vault) {
+    try {
+      const said = await call('read_panel_conventions', {});
+      return (said?.format === SETTINGS_FORMAT && conventionsSaid(said.conventions, vault)) || { status: 'failed' };
+    } catch {
+      return { status: 'failed' };
+    }
+  }
+
+  /** The conventions, those already read staying in sight while they are read again. */
+  function openConventions() {
+    facts = { ...facts, conventions: facts.conventions?.status === 'found' ? facts.conventions : { status: 'reading' } };
+    show({ page: 'conventions' });
+    read();
+  }
+
   /**
    * One change, asked once and never again by itself: an answer that does not
    * come proves nothing, so the state is read again and said to be uncertain.
@@ -245,7 +272,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    const { page, mode, pick, keepOld } = doing;
+    const { page, tier, mode, pick, keepOld } = doing;
     doing = { ...doing, isSent: true, isAskedElsewhere: true, ended: null };
     draw();
     let ended = 'unsure';
@@ -256,7 +283,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     if (stopped) return;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
-    doing = { page: isDone && wanted.action === 'primary' ? null : page, mode, pick, keepOld, ended: isDone ? null : ended, isDone };
+    doing = { page: isDone && wanted.action !== 'convention' ? null : page, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone };
     // Nothing of the old state can be pressed while the new one is read.
     const { enrichment, inForce } = facts.controls;
     facts = { ...facts, controls: { status: 'reading', enrichment, inForce } };
@@ -272,7 +299,8 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
   /**
-   * One reading: the project, then its primary's files. A newer one, or the
+   * One reading: the project, its primary's conventions while they are in
+   * sight, then its primary's files. A newer one, or the
    * panel going out of view, ends it: it asks nothing more and shows nothing.
    */
   async function read() {
@@ -294,18 +322,25 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
         controls = may.controls;
         project = may.project ?? project;
       }
+      const vault = primaryNameOf(project);
+      let conventions = null;
+      if (vault !== primaryNameOf(facts.project)) {
+        // What was being prepared was for the vault that was there.
+        doing = { ended: doing.ended, isDone: doing.isDone };
+      } else {
+        // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
+        conventions = doing.page === 'conventions' && controls?.status === 'allowed' ? await readConventions(vault) : facts.conventions ?? null;
+        if (isOver()) return;
+      }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
       sayDone(controls);
-      // What was being prepared was for the vault that was there.
-      if (primaryNameOf(project) !== primaryNameOf(facts.project)) doing = { ended: doing.ended, isDone: doing.isDone };
-      facts = { project, controls, recent: isSame ? facts.recent : null };
+      facts = { project, controls, conventions, recent: isSame ? facts.recent : null };
       draw();
-      const vault = primaryNameOf(project);
       if (vault === null) return;
       const recent = await readRecent(vault);
       if (isOver()) return;
-      facts = { project, controls, recent };
+      facts = { project, controls, conventions, recent };
       draw();
     } catch {
       if (isOver()) return;
@@ -358,13 +393,6 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
 
   const show = (next) => { doing = next; draw(); };
 
-  /** One choice among several, the one in force marked. */
-  function choice(id, label, isChosen, act, isOff) {
-    const button = press(id, `${isChosen ? '◉' : '○'} ${label}`, isChosen ? 'choice chosen' : 'choice', () => { if (!isChosen) act(); }, isOff);
-    button.setAttribute('aria-pressed', String(isChosen));
-    return button;
-  }
-
   function pageInTile(page, isBusy) {
     if (page.kind === 'primary') {
       const { picked } = page;
@@ -395,9 +423,82 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
         make('div', 'act', press('cancel', page.cancel, '', () => show({}), isBusy),
           picked === null ? null : press('choose', page.pick, 'main', () => change({ action: 'primary', value: picked, keepOld: page.keep.isOn }), isBusy)));
     }
-    return make('div', 'page',
-      make('div', 'row', make('h3', '', page.title), press('back', page.back, '', () => show({}), isBusy)),
-      make('p', '', page.scope));
+    return conventionsTable(page, isBusy);
+  }
+
+  /** One convention a line: what it is, then yes or no. */
+  function conventionsTable(page, isBusy) {
+    const { guides } = facts.conventions ?? {};
+    const line = (item) => {
+      const name = make('strong', '', item.name);
+      name.id = `convention-${item.id}`;
+      let help = null;
+      if (canOpenLinks && guides) {
+        // The application opens it, in the person's browser; one that will not leaves things as they are.
+        help = press(`help-${item.id}`, '?', 'bare help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
+        help.title = item.help;
+        help.setAttribute('aria-label', item.help);
+      }
+      const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
+        const dot = make('input');
+        dot.type = 'radio';
+        dot.name = `convention-${item.id}`;
+        dot.id = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
+        dot.checked = isOn === item.isOn;
+        dot.disabled = isBusy || item.press === null;
+        dot.addEventListener('change', () => change({ action: 'convention', value: item.id, isOn }));
+        return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
+      }));
+      answers.setAttribute('role', 'radiogroup');
+      answers.setAttribute('aria-labelledby', name.id);
+      return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
+    };
+    const heads = [page.columns.name, page.columns.state].map((text) => {
+      const head = make('th', '', text);
+      head.setAttribute('scope', 'col');
+      return head;
+    });
+    const list = make('div', 'files table', make('table', '', make('thead', '', make('tr', '', ...heads)), make('tbody', '', ...page.items.map(line))));
+    list.id = 'conventions-list';
+    list.tabIndex = 0;
+    list.setAttribute('role', 'region');
+    list.setAttribute('aria-label', page.title);
+    return make('div', 'page whole',
+      make('h3', '', page.title, page.count ? make('span', 'quiet', page.count) : null),
+      make('p', 'quiet', page.scope),
+      page.note ? make('p', page.note.tone === 'warning' ? 'warning' : 'quiet', page.note.text) : null,
+      page.canRetry ? retryButton(t('link.retry'), () => ({ ...facts, conventions: { status: 'reading' } })) : null,
+      page.items.length > 0 ? list : null);
+  }
+
+  /** The right in force, and the arrow that unfolds the others. */
+  function rightsOf(rights, isBusy) {
+    if (!rights.isKnown) return make('span', '', rights.text);
+    if (!rights.canChange) {
+      const mark = make('span', 'tier', rights.icon);
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', rights.text);
+      mark.title = rights.text;
+      return mark;
+    }
+    const toggle = press('rights-toggle', `${rights.icon} ${rights.isOpen ? '▴' : '▾'}`, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights' }), isBusy);
+    toggle.title = rights.toggle;
+    toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
+    toggle.setAttribute('aria-expanded', String(rights.isOpen));
+    return toggle;
+  }
+
+  /** Unfolded: one box to tick a line, and nothing changes before the button. */
+  function rightsChoice({ title, tiers, confirm }, isBusy) {
+    const node = make('div', 'choices', ...tiers.map((r) => {
+      const button = press(`tier-${r.tier}`, `${r.isPicked ? '☑' : '☐'} ${r.icon} ${r.label}`, r.isPicked ? 'bare chosen' : 'bare', () => show({ page: 'rights', tier: r.tier }), isBusy);
+      button.setAttribute('role', 'radio');
+      button.setAttribute('aria-checked', String(r.isPicked));
+      return make('div', '', button, make('p', 'quiet', r.what));
+    }), confirm ? make('div', 'act', press('rights-confirm', confirm.label, 'main', () => change({ action: 'rights', value: confirm.tier }), isBusy)) : null);
+    node.setAttribute('role', 'radiogroup');
+    node.setAttribute('aria-label', title);
+    return node;
   }
 
   function workspaceBox(screen) {
@@ -429,33 +530,31 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
 
   function door(screen, page, look) {
     const found = screen.doors.find((d) => d.page === page && !d.isOpen);
-    return found ? press(`door-${page}`, found.label, look, () => show({ page }), screen.isBusy) : null;
+    return found ? press(`door-${page}`, found.label, look, () => (page === 'conventions' ? openConventions() : show({ page })), screen.isBusy) : null;
+  }
+
+  /** Where the page was opened, an arrow closes it. */
+  function backOf({ page, isBusy }) {
+    if (page?.kind !== 'conventions') return null;
+    const button = press('back', '←', '', () => show({}), isBusy);
+    button.title = page.back;
+    button.setAttribute('aria-label', page.back);
+    return button;
   }
 
   function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
-    const tiers = screen.rights.tiers.map((r) => {
-      if (screen.rights.canChange) {
-        const button = choice(`tier-${r.tier}`, r.icon, r.isChosen, () => change({ action: 'rights', value: r.tier }), screen.isBusy);
-        button.title = r.label;
-        button.setAttribute('aria-label', r.label);
-        return button;
-      }
-      const mark = make('span', r.isChosen ? 'tier chosen' : 'tier', `${r.isChosen ? '◉' : '○'} ${r.icon}`);
-      mark.setAttribute('role', 'img');
-      mark.setAttribute('aria-label', r.isChosen ? `◉ ${r.label}` : `○ ${r.label}`);
-      mark.title = r.label;
-      return mark;
-    });
     const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
+    files.id = 'files-list';
     files.tabIndex = 0;
     files.setAttribute('aria-label', screen.recent.title);
     return make('section', 'tile',
       make('div', 'head',
         make('h2', '', dot, make('span', '', screen.name)),
-        make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, screen.rights.isKnown ? null : make('span', '', screen.rights.text))),
+        make('div', 'rights', make('span', 'quiet', screen.rights.title), rightsOf(screen.rights, screen.isBusy))),
+      screen.rights.isOpen ? rightsChoice(screen.rights, screen.isBusy) : null,
       screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
@@ -465,7 +564,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
         screen.recent.files.length > 0 ? files : null,
         make('p', 'quiet', screen.recent.note),
       ]),
-      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', ''), make('span', 'badge', screen.badge))),
+      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', '') ?? backOf(screen), make('span', 'badge', screen.badge))),
       screen.soon ? make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`) : null);
   }
 
@@ -547,16 +646,15 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     const open = at('workspace-open');
     open.textContent = view.workspace.label;
     if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
-    const top = doc.querySelector('.files')?.scrollTop ?? 0;
+    const { id: listId, scrollTop: top } = doc.querySelector('.files') ?? {};
     const screen = at('screen');
-    const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
-    const heldId = held === null ? '' : doc.activeElement.id;
+    const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
     screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : view.screen.kind === 'workspace' ? workspaceBox(view.screen) : words(view.screen, view.retry));
     const files = doc.querySelector('.files');
-    if (files) files.scrollTop = top;
+    if (files && files.id === listId) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     const same = heldId ? at(heldId) : null;
-    if (held !== null) (held === 'files' && files ? files : same && !same.disabled ? same : screen).focus();
+    if (heldId !== null) (same && !same.disabled ? same : screen).focus();
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;

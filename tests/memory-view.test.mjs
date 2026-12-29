@@ -302,6 +302,72 @@ describe('what may be changed', () => {
     assert.deepEqual([again.isBusy, again.enrichment.options.length, again.note], [true, 3, null]);
   });
 
+  const lists = { status: 'found', items: [{ id: 'source-type', isOn: true }, { id: 'heading-hierarchy', isOn: false }, { id: 'languages', isOn: false }] };
+  const conventionsOf = (more = {}, conventions = lists, t = fr) => show({ project: known([vault(more), garden]), controls, conventions }, { doing: { page: 'conventions' }, t }).screen;
+
+  test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
+    const { page, soon } = conventionsOf();
+    assert.deepEqual(page.items.map((c) => [c.name, c.isOn, c.press]), [
+      ['Langues', false, null], ['Sources des pages', true, 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Activer « Titres en ordre »'],
+    ]);
+    assert.deepEqual([page.columns, page.items[0].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
+    assert.equal(page.count, '1 sur 3 activées');
+    assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
+    assert.match(page.items[0].what, /langues du vault.*obsidian-router:conventions/);
+    assert.equal(conventionsOf({}, lists, en).page.items.length, 3);
+  });
+
+  test('conventions that cannot be read or changed: said why, and never offered', () => {
+    const shut = { status: 'found', items: lists.items, canOpen: true };
+    for (const t of [fr, en]) {
+      const closed = conventionsOf({ state: 'closed' }, shut, t);
+      assert.deepEqual([closed.page.items, typeof closed.page.open, closed.soon], [[], 'string', null]);
+      assert.equal(conventionsOf({ state: 'closed' }, lists, t).page.open, null, 'nothing opens it here');
+      for (const state of ['unreachable', 'disabled', 'incomplete']) assert.deepEqual([conventionsOf({ state }, shut, t).page.items, conventionsOf({ state }, shut, t).page.open], [[], null]);
+      for (const writeTier of ['locked', null]) {
+        const { page } = conventionsOf({ writeTier }, lists, t);
+        assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [3, 0, 'string']);
+      }
+      assert.deepEqual([conventionsOf({}, { status: 'reading' }, t).page.items, conventionsOf({}, { status: 'failed' }, t).page.canRetry], [[], true]);
+    }
+    assert.match(conventionsOf({}, { status: 'failed', detail: 'port\nfermé' }).page.note.text, /port fermé/);
+    for (const t of [fr, en]) {
+      const [denied, silent] = ['not-allowed', 'silent'].map((status) => conventionsOf({}, { status }, t).page);
+      assert.deepEqual([denied.canRetry, silent.canRetry, denied.items, silent.items], [false, true, [], []]);
+      assert.match(denied.note.text, /allow-conventions/);
+      assert.equal(silent.note.text, t('memory.conventions.silent'));
+    }
+  });
+
+  test('a convention: turning one off is asked, turning one on only where the vault is written on request', () => {
+    const of = (value, isOn, writeTier = 'writable', t = fr) => questionOf({ action: 'convention', value, isOn }, known([vault({ writeTier })]), t);
+    for (const t of [fr, en]) {
+      assert.equal(of('source-type', true, 'writable', t), null);
+      for (const [on, tier] of [[true, 'soft'], [false, 'soft'], [false, 'writable']]) assert.ok(of('source-type', on, tier, t).lines.length > 0);
+      assert.ok(of('languages', false, 'writable', t).lines.some((line) => line.includes('/obsidian-router:conventions')), 'it cannot be put back from here');
+    }
+    const offered = (change, more = {}, conventions = lists) => isOffered({ action: 'convention', ...change }, { project: known([vault(more)]), controls: { ...controls, links: false }, conventions });
+    assert.ok(offered({ value: 'heading-hierarchy', isOn: true }), 'whatever the project\'s links');
+    for (const [change, more, conventions] of [
+      [{ value: 'source-type', isOn: true }], [{ value: 'languages', isOn: true }], [{ value: 'inconnue', isOn: true }], [{ value: 'heading-hierarchy', isOn: 'oui' }],
+      [{ value: 'heading-hierarchy', isOn: true }, { writeTier: 'locked' }], [{ value: 'heading-hierarchy', isOn: true }, { state: 'closed' }],
+      [{ value: 'heading-hierarchy', isOn: true }, {}, null], [{ value: 'heading-hierarchy', isOn: true }, {}, { status: 'reading' }],
+    ]) assert.ok(!offered(change, more, conventions), JSON.stringify([change, more, conventions]));
+  });
+
+  test('the rights: the one in force alone; unfolded, one is ticked and a button confirms another', () => {
+    for (const t of [fr, en]) {
+      const folded = tile({}, {}, { t }).rights;
+      assert.deepEqual([folded.icon, folded.isOpen, folded.confirm, folded.canChange], ['✏️', false, null, true]);
+      const same = tile({ page: 'rights' }, {}, { t }).rights;
+      assert.deepEqual([same.isOpen, same.confirm, same.tiers.filter((r) => r.isPicked).map((r) => r.tier)], [true, null, ['writable']]);
+      assert.equal(new Set(same.tiers.map((r) => r.what)).size, 3);
+      const other = tile({ page: 'rights', tier: 'locked' }, {}, { t }).rights;
+      assert.deepEqual([other.confirm.tier, other.tiers.map((r) => r.isPicked)], ['locked', [true, false, false]]);
+      assert.equal(tile({ page: 'rights', tier: 'locked' }, { links: false }, { t }).rights.isOpen, false);
+    }
+  });
+
   test('the conventions are the vault\'s: its page says so, sets nothing of the workspace, and does not change the primary', () => {
     for (const t of [fr, en]) {
       const screen = tile({ page: 'conventions' }, {}, { t });

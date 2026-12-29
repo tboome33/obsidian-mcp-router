@@ -116,6 +116,8 @@ def ask(body: dict):
     arguments = body.get("arguments") if isinstance(body.get("arguments"), dict) else {}
     if body.get("tool") == "read_panel_controls":
         return controls()
+    if body.get("tool") == "read_panel_conventions":
+        return as_result(put({"conventions": True}).get("said"))
     if body.get("tool") == "change_panel_setting":
         return change(arguments)
     # Rebuilt, so that nothing but a page or a reading can be asked this way.
