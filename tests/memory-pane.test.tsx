@@ -442,6 +442,37 @@ test('a reading under way when the vault closes does not bring its lines back', 
   await ui.unmount()
 })
 
+test('a reading put out of date while it is being kept leaves the draft of the other pane alone', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await other.press({ key: 'nav-config' })
+  expect(await until(other, { key: 'conv-heading-hierarchy' })).toBe(true)
+  await other.press({ key: 'conv-heading-hierarchy' })
+  const pending = await texts(other, 'conv-pending')
+  expect(pending.length).toBeGreaterThan(0)
+  await showConventions(ui, state)
+  // Another primary, whose conventions are read; it closes while the answer is being kept.
+  const boreal = JSON.parse(JSON.stringify(LIST).replaceAll('"atelier"', '"boreal"'))
+  const keeping = gate()
+  state.setHeld = { key: 'primaryConventions', until: keeping.until }
+  state.list = boreal
+  await run($)
+  await turns(state)
+  expect(state.setHeld).toBe(undefined)
+  state.list = { ...boreal, vaults: [{ ...boreal.vaults[0], online: false }, boreal.vaults[1]] }
+  await run($)
+  await turns(state)
+  keeping.open()
+  await turns(state)
+  state.list = LIST
+  await run($)
+  await turns(state)
+  expect(await until(other, { key: 'conv-pending' })).toBe(true)
+  expect(await texts(other, 'conv-pending')).toEqual(pending)
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('several files put in order meanwhile: a press reads again, and the table comes', async ($, on) => {
   const { state, ui } = await opened($, on, { audit: { ...AUDIT, canonicalFile: 'wiki-meta/conventions.md' } })
   await ui.press({ key: 'memory-door-conventions' })

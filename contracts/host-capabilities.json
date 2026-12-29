@@ -352,7 +352,7 @@
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "faaf7b56f0d29e03",
+        "for": "7c221b287ae0b27f",
         "state": "done"
       },
       "code": [
@@ -362,7 +362,7 @@
         "showMemoryPage"
       ],
       "codex": "unverified",
-      "fingerprint": "faaf7b56f0d29e03",
+      "fingerprint": "7c221b287ae0b27f",
       "hermes-desktop": "unverified",
       "what": "Read the primary vault convention audit and display installed selections."
     },
@@ -827,7 +827,7 @@
           "result": "The test checks one save with both lists and an increased read count.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "b1acfcc240aa1f31",
+        "for": "c37647c069600444",
         "state": "done"
       },
       "code": [
@@ -836,7 +836,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "b1acfcc240aa1f31",
+      "fingerprint": "c37647c069600444",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },

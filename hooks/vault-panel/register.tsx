@@ -2901,6 +2901,10 @@ async function readConventionsOnce($: EngineInterface): Promise<ConventionsState
     // only names listed ids) — dropping it here made the red line's "still to
     // be saved" untrue.
     await update($, conventionsDraft, now => {
+      // Put out of date while it was being kept: it settles nothing.
+      if (mine !== conventionsReads) {
+        return now
+      }
       if (!now || now.vault !== state.vault) {
         return null
       }
@@ -3018,7 +3022,7 @@ async function saveConventions($: EngineInterface) {
   savingConventions = mine
   try {
     await sendConventions($)
-    let seen: Promise<void> | null = null
+    let seen: Promise<unknown> | null = null
     while (seen !== latestConventionsRead && savingConventions === mine) {
       seen = latestConventionsRead
       await seen
