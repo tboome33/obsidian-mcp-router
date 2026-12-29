@@ -424,11 +424,15 @@ describe('the page', () => {
     p.turn(true); p.turn(false);
     await settle();
     assert.equal(p.calls().length, count);
-    p.facts.project = p.facts.controls = null;
     const after = known([vault({ writeTier: 'locked' }), garden]);
-    p.facts.project = after;
+    let answer;
+    p.facts.project = () => new Promise((r) => { answer = r; });
     p.facts.controls = may(after, { reading: 'lecture-2' });
     end({ status: 'done' });
+    await settle();
+    // Beside the old state, « changed » would read as false: it waits for the new one.
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    answer(after);
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
     assert.equal(p.text('said'), 'C’est changé.');

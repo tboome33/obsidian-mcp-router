@@ -91,6 +91,7 @@ import { assertDotenvScalar } from './dotenv-scalar.mjs';
 import { acquireLock, acquireLockAsync, lockPathFor } from './file-lock.mjs';
 import { parseDotenv } from './workspace-dotenv.mjs';
 import { realPathWithMissingTail } from './real-path.mjs';
+import { writeFileAtomicSync } from './write-file-atomic.mjs';
 
 /**
  * How long a writer waits for another PROCESS's lock. A writer holds the
@@ -271,6 +272,16 @@ export function readDotenvVarSync(envPath, key) {
 }
 
 /**
+ * The new text takes the file's place in one step: this file may hold keys the
+ * router knows nothing about, and a write cut half-way would lose them. A file
+ * marked read-only is refused first — on POSIX, `rename` would replace it.
+ */
+function replaceDotenv(envPath, text) {
+  if (fs.existsSync(envPath)) fs.accessSync(envPath, fs.constants.W_OK);
+  writeFileAtomicSync(envPath, text);
+}
+
+/**
  * The read-modify-write itself — SYNCHRONOUS, and called only with the lock
  * held. Creates the file if it doesn't exist. Preserves all other lines,
  * including comments and formatting.
@@ -331,7 +342,7 @@ function upsertDotenvVarUnlocked(envPath, key, value) {
   // Always end with a newline
   let out = lines.join('\n');
   if (!out.endsWith('\n')) out += '\n';
-  fs.writeFileSync(envPath, out, 'utf8');
+  replaceDotenv(envPath, out);
 }
 
 /** The removal itself — synchronous, lock held. True when at least one line went. */
@@ -349,7 +360,7 @@ function removeDotenvVarUnlocked(envPath, key) {
   if (filtered.length === lines.length) return false;
   let out = filtered.join('\n');
   if (!out.endsWith('\n')) out += '\n';
-  fs.writeFileSync(envPath, out, 'utf8');
+  replaceDotenv(envPath, out);
   return true;
 }
 

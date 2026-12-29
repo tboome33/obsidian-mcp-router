@@ -430,7 +430,7 @@ describe('GUARD — every workspace .env loader in the tree goes through applyWo
   test('the only files that name a .env file are the loader, the writers and two bystanders — a new reader is added HERE, by path', () => {
     const ALLOWED = new Set([
       'src/helpers/workspace-dotenv.mjs', // the one loader
-      'src/tools/auto-enrich.mjs', 'src/tools/lock.mjs', 'scripts/setup-vault.mjs', // the writers
+      'src/tools/auto-enrich.mjs', 'src/tools/lock.mjs', 'scripts/setup-vault.mjs', 'src/helpers/panel-actions.mjs', // the writers
       'src/helpers/dotenv-scalar.mjs', // a refusal message that names the file
       'src/helpers/export-gate.mjs', // a fixture list of the export gate
     ]);

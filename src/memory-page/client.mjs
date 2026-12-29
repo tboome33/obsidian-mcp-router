@@ -252,11 +252,18 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       if (said?.format === SETTINGS_FORMAT && ENDED(said.change?.status)) ended = said.change.status;
     } catch { /* unsure */ }
     if (stopped) return;
-    doing = { page: ended === 'done' && wanted.action === 'primary' ? null : page, ended };
+    // « Done » waits for the new state: beside the old one, it would read as false.
+    const isDone = ended === 'done';
+    doing = { page: isDone && wanted.action === 'primary' ? null : page, ended: isDone ? null : ended, isDone };
     // Nothing of the old state can be pressed while the new one is read.
     facts = { ...facts, controls: { status: 'reading' } };
     draw();
     read();
+  }
+
+  /** What was just changed is said with the state read after it. */
+  function sayDone() {
+    if (doing.isDone) doing = { ...doing, isDone: false, ended: 'done' };
   }
 
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
@@ -286,6 +293,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
+      sayDone();
       // What was being prepared was for the vault that was there.
       if (primaryNameOf(project) !== primaryNameOf(facts.project)) doing = { ended: doing.ended };
       facts = { project, controls, recent: isSame ? facts.recent : null };
@@ -298,6 +306,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       draw();
     } catch {
       if (isOver()) return;
+      sayDone();
       // An answer that cannot be drawn leaves nothing of itself.
       facts = { project: { status: 'unreadable' }, recent: null };
       draw();
