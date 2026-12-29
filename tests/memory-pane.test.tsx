@@ -313,7 +313,7 @@ test('the enrichment: the mode in force goes with it, and a mode the folder coul
 test('what was shown has moved: said, read again, and never sent a second time', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => "set_primary_vault_mode: this workspace's binding entry now differs from the one this change was made for" })
   await ui.press({ key: 'memory-tier-locked' })
-  expect(await until(ui, { type: 'Text', text: /ont changé depuis l’affichage/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /n’était plus à jour/ })).toBe(true)
   expect(writes(state).length).toBe(1)
   await ui.unmount()
 })

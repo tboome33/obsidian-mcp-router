@@ -275,9 +275,15 @@ export function readDotenvVarSync(envPath, key) {
  * The new text takes the file's place in one step: this file may hold keys the
  * router knows nothing about, and a write cut half-way would lose them. A file
  * marked read-only is refused first — on POSIX, `rename` would replace it.
+ *
+ * NOT on Windows for a file that exists: the replacement would take its folder's
+ * access list, and a `.env` its owner had closed to others would be open again.
+ * There the file is rewritten in place, and a write cut half-way stays possible.
  */
 function replaceDotenv(envPath, text) {
-  if (fs.existsSync(envPath)) fs.accessSync(envPath, fs.constants.W_OK);
+  const isThere = fs.existsSync(envPath);
+  if (isThere && process.platform === 'win32') { fs.writeFileSync(envPath, text, 'utf8'); return; }
+  if (isThere) fs.accessSync(envPath, fs.constants.W_OK);
   writeFileAtomicSync(envPath, text);
 }
 

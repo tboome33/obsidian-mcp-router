@@ -166,6 +166,16 @@ describe('what was shown has moved', () => {
     });
   }
 
+  test('the same names and rights, with another entry in service under one name: nothing is written', () => {
+    const remote = (name, more = {}) => ({ name, baseUrl: `https://${more.at ?? name}.invalid`, apiKey: `fictional-${name}`, enabled: more.enabled ?? true });
+    const p = place({ extra: { remoteVaults: [remote('atelier'), remote('jardin'), remote('jardin', { at: 'ancien', enabled: false }), remote('verrou'), remote('pause'), remote('foyer')] } });
+    const { seal, said } = p.controls();
+    p.edit((entry, cfg) => { for (const r of cfg.remoteVaults.filter((v) => v.name === 'jardin')) r.enabled = !r.enabled; });
+    assert.deepEqual(p.controls().said, said, 'nothing the person sees tells the two apart');
+    assert.equal(p.go(primary('jardin'), seal), 'stale');
+    assert.equal(p.entry().vault, 'atelier');
+  });
+
   test('the enrichment of the folder counts too', () => {
     const p = place();
     const { seal } = p.controls();
@@ -219,6 +229,30 @@ describe('the enrichment', () => {
     fs.rmdirSync(p.env);
     fs.rmdirSync(p.ws);
     assert.equal(p.controls().said.controls.enrichment, null);
+  });
+
+  test('is not offered where its file is a link, whose target stays as it is', (ctx) => {
+    const p = place();
+    const target = path.join(p.dir, 'autre.env');
+    fs.writeFileSync(target, 'AUTRE=1\n');
+    try { fs.symlinkSync(target, p.env, 'file'); } catch (err) { ctx.skip(`cannot create a link on this machine (${err.code})`); return; }
+    assert.equal(p.controls().said.controls.enrichment, null);
+    assert.equal(p.go(enrich('off')), 'refused');
+    assert.equal(fs.readFileSync(target, 'utf8'), 'AUTRE=1\n');
+  });
+
+  test('is not offered in the person\'s own home', () => {
+    const p = place();
+    fs.cpSync(path.join(home, '.obsidian-mcp-router'), path.join(p.ws, '.obsidian-mcp-router'), { recursive: true });
+    const kept = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    Object.assign(process.env, { HOME: p.ws, USERPROFILE: p.ws });
+    try {
+      assert.deepEqual([p.controls().said.controls.status, p.controls().said.controls.enrichment], ['allowed', null]);
+      assert.equal(p.go(enrich('off')), 'refused');
+    } finally {
+      Object.assign(process.env, kept);
+    }
+    assert.equal(p.controls().said.controls.enrichment, 'ClaudeAsk');
   });
 
   test('works without a primary to change', () => {
@@ -276,10 +310,11 @@ describe('another primary', () => {
 
   test('an entry that must be repaired, or stored twice, is not written over', () => {
     const p = place();
-    p.edit((entry) => { entry.alsoPaused = ['jamais-lié']; entry.alsoWritable = ['verrou']; });
-    const { links } = p.controls().said.controls;
-    if (links) assert.equal(p.go(rights('locked')), 'done');
-    else assert.equal(p.go(rights('locked')), 'refused');
+    p.edit((entry) => { entry.also = [...entry.also, entry.also[0]]; });
+    const before = fs.readFileSync(p.configPath, 'utf8');
+    assert.equal(p.controls().said.controls.links, false);
+    for (const change of [rights('locked'), primary('jardin')]) assert.equal(p.go(change), 'refused');
+    assert.equal(fs.readFileSync(p.configPath, 'utf8'), before);
     const twice = place();
     twice.edit((entry, cfg) => { cfg.workspaceBindings[process.platform === 'win32' ? twice.key.toUpperCase() : `${twice.key}/`] = structuredClone(entry); });
     assert.equal(twice.controls().said.controls.links ?? false, false);

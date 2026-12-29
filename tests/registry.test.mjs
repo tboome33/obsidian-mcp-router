@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 import { loadRegistry, _internals } from '../src/registry.mjs';
 import { lockVault, unlockVaults, _internals as lockInternals } from '../src/tools/lock.mjs';
@@ -1997,6 +1998,27 @@ describe('upsertDotenvVar / removeDotenvVar', () => {
     // And removal sees it too.
     assert.equal(await removeDotenvVar(envPath, 'FOO'), true);
     assert.equal(await fs.readFile(envPath, 'utf8'), 'B=2\n');
+  });
+
+  test('on Windows, a .env closed to others stays closed after a write and after a removal', async (t) => {
+    // A replacement takes the access list of its FOLDER: the file is rewritten
+    // in place there. `icacls` marks an inherited right with (I).
+    if (process.platform !== 'win32') { t.skip('Windows access lists only'); return; }
+    const icacls = (...args) => {
+      const run = spawnSync('icacls', [envPath, ...args], { encoding: 'utf8', timeout: 20_000 });
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      return run.stdout;
+    };
+    await fs.writeFile(envPath, 'KEEP=1\n', 'utf8');
+    assert.match(icacls(), /\(I\)/, 'the fixture starts with inherited rights');
+    icacls('/inheritance:r', '/grant:r', `${os.userInfo().username}:F`);
+    const closed = icacls();
+    assert.doesNotMatch(closed, /\(I\)/);
+    await upsertDotenvVar(envPath, 'FOO', 'bar');
+    assert.equal(icacls(), closed, 'the same rights after a write');
+    await removeDotenvVar(envPath, 'FOO');
+    assert.equal(icacls(), closed, 'and after a removal');
+    assert.equal(await fs.readFile(envPath, 'utf8'), 'KEEP=1\n');
   });
 
   test('a .env that is a SYMBOLIC LINK is refused, and its target untouched', async (t) => {

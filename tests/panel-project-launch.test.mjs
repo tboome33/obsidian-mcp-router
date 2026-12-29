@@ -21,6 +21,7 @@ import { isPausedSecondary, writeTierFor } from '../src/helpers/vault-reach.mjs'
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
+import { parsePanelLaunch } from '../src/helpers/panel-launch.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(REPO, 'bin', 'obsidian-mcp-router.mjs');
@@ -873,4 +874,15 @@ test('a folder of the family vault written for another system does not take the 
     remoteVaults: [{ name: 'homely', baseUrl: 'https://a.example.invalid', localPath: '/srv/notes' }, { name: 'work', baseUrl: 'https://b.example.invalid', localPath: `${drive}srv\\notes` }],
   };
   assert.equal(sharesFamilyKeysInConfig(cfg, 'work'), false);
+});
+
+test('--panel-app names one known application, once, and says nothing by itself', () => {
+  const project = ['--panel-project', 'unknown'];
+  assert.deepEqual(parsePanelLaunch([...project, '--panel-app', 'chatgpt']), { project: 'unknown', configPath: null, application: 'chatgpt' });
+  assert.deepEqual(parsePanelLaunch(project), { project: 'unknown', configPath: null });
+  for (const wrong of [['--panel-app'], ['--panel-app', 'hermes'], ['--panel-app', 'ChatGPT'], ['--panel-app=chatgpt'], ['--panel-app', '--config'], ['--panel-app', 'chatgpt', '--panel-app', 'chatgpt']]) {
+    const { error, ...rest } = parsePanelLaunch([...project, ...wrong]);
+    assert.ok(error, wrong.join(' '));
+    assert.deepEqual(rest, {}, 'an error, and no server');
+  }
 });
