@@ -81,6 +81,8 @@ export const MODE_PERSISTENT_HOMES =
  *     Refused for "FullAuto", which no workspace file may set: the mode is
  *     applied to the session anyway and the returned `persistRefused` says
  *     where to set it instead.
+ *   - ifMode (optional): refuse, and change nothing, unless this is the mode in
+ *     force now.
  *
  * Returns `{ mode, previousMode, persisted, envPath?, persistRefused, message }`.
  */
@@ -105,6 +107,11 @@ export async function setAutoEnrichMode(registry, args = {}) {
       `set_auto_enrich_mode: invalid mode "${safeForMessage(rawMode, 80)}". ` +
         `Valid modes: ${VALID_MODES.join(', ')}.`,
     );
+  }
+
+  // The caller's own precondition, before anything is applied.
+  if (args.ifMode !== undefined && (registry.autoEnrichMode ?? 'ClaudeAsk') !== args.ifMode) {
+    throw new Error('set_auto_enrich_mode: the mode moved meanwhile, so this change was not made. Nothing was changed.');
   }
 
   // Apply the mode in-memory BEFORE attempting persistence — even if the

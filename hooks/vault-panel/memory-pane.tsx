@@ -1,5 +1,6 @@
 import type { MemoryRecent, Snapshot, VaultRow } from '../../types'
-import type { MemoryView, MessageScreen, PanelProject, PanelRecent, VaultScreen } from '../../src/helpers/memory-view.mjs'
+import type { Enrichment, MemoryView, MessageScreen, PanelChange, PanelControls, PanelProject, PanelRecent, VaultScreen } from '../../src/helpers/memory-view.mjs'
+import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
 // decided in src/helpers/memory-view.mjs, which ChatGPT and Hermes will share.
@@ -27,7 +28,11 @@ export function memoryFacts(from: {
   error: string | null
   isRefusal: boolean
   held: MemoryRecent | null
-}): { project: PanelProject; recent?: PanelRecent } {
+  /** The family vault's name here, or null. */
+  family?: string | null
+  /** The router gave the binding as its file holds it, one entry whose every link may be named. */
+  isEntryKnown?: boolean
+}): { project: PanelProject; recent?: PanelRecent; controls?: PanelControls } {
   const { label, snap, error, held } = from
   // After a failed reading, what was read before is not shown as if it still held.
   if (error !== null) {
@@ -53,6 +58,17 @@ export function memoryFacts(from: {
               exclusive: snap.isLocked,
               state: stateOf(row),
             },
+            ...[...(snap.secondaries ?? []).map(s => ({ s, paused: false })), ...(snap.paused ?? []).map(s => ({ s, paused: true }))].map(
+              ({ s, paused }) => ({
+                name: s.name,
+                role: 'secondary' as const,
+                family: s.name === from.family,
+                kind: s.type === 'remote' || s.type === 'local' ? (s.type as 'remote' | 'local') : null,
+                writeTier: s.mode ?? null,
+                paused,
+                state: stateOf(s),
+              }),
+            ),
           ]
         : [],
       // Hidden, or not known to be absent: the same words, which do not say "none".
@@ -68,6 +84,13 @@ export function memoryFacts(from: {
       !row || held?.vault !== row.name
         ? { status: 'reading' }
         : (held.recent ?? { status: 'short', files: snap.activity?.[row.name]?.recent ?? [], rule: held.refusedRule }),
+    // This session's router makes the changes: the same tools as the vault pane's, under the same permissions.
+    controls: {
+      status: 'allowed',
+      links: from.isEntryKnown === true && !snap.inheritedFrom && !snap.lockedTo && !snap.isLockedHidden,
+      enrichment: ENRICHMENTS.includes(snap.autoEnrichMode as Enrichment) ? (snap.autoEnrichMode as Enrichment) : 'ClaudeAsk',
+      inForce: snap.autoEnrichMode ?? 'ClaudeAsk',
+    },
   }
 }
 
@@ -82,6 +105,10 @@ export function drawMemory(
     oldPanel: string
     onTab: (id: string) => void
     onRetry: () => void
+    onPage: (page: 'primary' | 'conventions' | null) => void
+    onKeepOld: (isOn: boolean) => void
+    onChange: (change: PanelChange) => void
+    onAnswer: (isYes: boolean) => void
   },
 ) {
   const { Box, Text, Button, Svg } = els
@@ -105,16 +132,117 @@ export function drawMemory(
       <Text size="caption" dimColor>
         {screen.rights.title}
       </Text>
-      {screen.rights.tiers.map(r => (
-        <Text key={`memory-tier-${r.tier}`} size="caption" dimColor={!r.isChosen}>
-          {`${r.isChosen ? '◉' : '○'} ${r.icon}`}
-        </Text>
-      ))}
+      {screen.rights.tiers.map(r =>
+        screen.rights.canChange && !screen.isBusy && !r.isChosen ? (
+          <Button
+            key={`memory-tier-${r.tier}`}
+            label={`○ ${r.icon}`}
+            plain
+            onPress={() => given.onChange({ action: 'rights', value: r.tier })}
+          />
+        ) : (
+          <Text key={`memory-tier-${r.tier}`} size="caption" dimColor={!r.isChosen}>
+            {`${r.isChosen ? '◉' : '○'} ${r.icon}`}
+          </Text>
+        ),
+      )}
       <Text key="memory-rights-text" size="caption">
         {screen.rights.text}
       </Text>
     </Box>
   )
+
+  const button = (key: string, label: string, onPress: () => void, isMain = false) => (
+    <Button key={key} label={label} variant={isMain ? 'primary' : 'secondary'} onPress={onPress} />
+  )
+
+  // What is open in the tile in place of the last files.
+  const pageOf = (screen: VaultScreen, page: NonNullable<VaultScreen['page']>) => {
+    // While a change is on its way nothing more can be pressed: the choices stay, as words.
+    const press = (key: string, label: string, onPress: () => void, isMain = false) =>
+      screen.isBusy ? (
+        <Text key={key} dimColor>
+          {label}
+        </Text>
+      ) : (
+        button(key, label, onPress, isMain)
+      )
+    if (page.kind === 'question') {
+      return (
+        <Box key="memory-question" flexDirection="column" gap={1}>
+          <Text key="memory-question-title" weight="semibold">
+            {page.title}
+          </Text>
+          {page.lines.map((line, at) => (
+            <Text key={`memory-question-${at}`}>{line}</Text>
+          ))}
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {press('memory-no', page.no, () => given.onAnswer(false))}
+            {press('memory-yes', page.yes, () => given.onAnswer(true), true)}
+          </Box>
+        </Box>
+      )
+    }
+    const head = (
+      <Box key="memory-page-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
+        <Text weight="semibold">{page.title}</Text>
+        {press('memory-back', page.back, () => given.onPage(null))}
+      </Box>
+    )
+    if (page.kind === 'primary') {
+      const isOn = page.keep?.isOn === true
+
+      return (
+        <Box key="memory-page" flexDirection="column" gap={1}>
+          {head}
+          <Text key="memory-page-note" size="caption" dimColor>
+            {page.note}
+          </Text>
+          {page.keep && press('memory-keep', `${isOn ? '☑' : '☐'} ${page.keep.label}`, () => given.onKeepOld(!isOn))}
+          {page.choices.map(choice => (
+            <Box key={`memory-choice-${choice.name}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
+              <Text>{choice.label}</Text>
+              {press(`memory-pick-${choice.name}`, page.pick, () => given.onChange({ action: 'primary', value: choice.name, keepOld: isOn }))}
+            </Box>
+          ))}
+        </Box>
+      )
+    }
+
+    return (
+      <Box key="memory-page" flexDirection="column" gap={1}>
+        {head}
+        <Text key="memory-page-scope" size="caption" dimColor>
+          {page.scope}
+        </Text>
+        {page.enrichment && (
+          <Box key="memory-enrich" flexDirection="column">
+            <Text weight="semibold">{page.enrichment.title}</Text>
+            <Box flexDirection="row" flexWrap="wrap" gap={1}>
+              {page.enrichment.options.map(o =>
+                o.isChosen ? (
+                  <Text key={`memory-enrich-${o.mode}`} weight="semibold">
+                    {`◉ ${o.label}`}
+                  </Text>
+                ) : (
+                  press(`memory-enrich-${o.mode}`, `○ ${o.label}`, () => given.onChange({ action: 'enrichment', value: o.mode }))
+                ),
+              )}
+            </Box>
+            <Text key="memory-enrich-text" size="caption">
+              {page.enrichment.text}
+            </Text>
+            <Text key="memory-enrich-hint" size="caption" dimColor>
+              {page.enrichment.hint}
+            </Text>
+          </Box>
+        )}
+        <Text key="memory-page-note" size="caption" dimColor>
+          {page.note}
+        </Text>
+      </Box>
+    )
+  }
 
   const tile = (screen: VaultScreen) => (
     <Box key="memory-main" flexDirection="column" gap={1} borderStyle="round" borderColor="claude" paddingX={1}>
@@ -142,6 +270,32 @@ export function drawMemory(
           {note.text}
         </Text>
       ))}
+      {screen.notice && (
+        <Text key="memory-notice" color={screen.notice.tone === 'warning' ? 'warning' : undefined}>
+          {screen.notice.text}
+        </Text>
+      )}
+      {screen.page ? pageOf(screen, screen.page) : recent(screen)}
+      <Box key="memory-foot" flexDirection="column" gap={1}>
+        <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {!screen.isBusy && screen.doors.filter(d => !d.isOpen).map(d => button(`memory-door-${d.page}`, d.label, () => given.onPage(d.page)))}
+          </Box>
+          <Box flexDirection="row" gap={1}>
+            <Text color="claude">●</Text>
+            <Text size="caption">{screen.badge}</Text>
+          </Box>
+        </Box>
+        {screen.soon && (
+          <Text key="memory-soon" size="caption" dimColor>
+            {`${screen.soon} ${given.oldPanel}`}
+          </Text>
+        )}
+      </Box>
+    </Box>
+  )
+
+  const recent = (screen: VaultScreen) => (
       <Box key="memory-recent" flexDirection="column">
         <Box flexDirection="row" gap={1} alignItems="center">
           <Text weight="semibold">{screen.recent.title}</Text>
@@ -167,16 +321,6 @@ export function drawMemory(
           </Box>
         ))}
       </Box>
-      <Box key="memory-foot" flexDirection="column">
-        <Box flexDirection="row" gap={1} justifyContent="flex-end">
-          <Text color="claude">●</Text>
-          <Text size="caption">{screen.badge}</Text>
-        </Box>
-        <Text key="memory-soon" size="caption" dimColor>
-          {`${screen.soon} ${given.oldPanel}`}
-        </Text>
-      </Box>
-    </Box>
   )
 
   const words = (screen: MessageScreen) => (

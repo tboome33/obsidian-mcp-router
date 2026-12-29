@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryRecent, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, MemoryRecent, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, memoryFacts } from './memory-pane'
-import { memoryView } from '../../src/helpers/memory-view.mjs'
+import { isOffered, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
+import type { PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
 const REFRESH_MS = 120_000
@@ -1101,6 +1102,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
     isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
+    entryDigest: data.workspaceBindingOnFile?.digest ?? null,
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
     // One line on screen whatever the folder is called: control and line-separator characters become spaces.
@@ -1554,6 +1556,7 @@ const MEMORY_PANE = 'memory-panel'
 const MEMORY_RECENT_ASKED = 100
 const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as const, null)
 const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
+const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
 let isMemoryOpen = false
 let memoryTicker: Timer | null = null
 // Each read of the last files: a later one supersedes it.
@@ -1571,6 +1574,8 @@ async function stopMemory($: EngineInterface) {
   memoryReads += 1
   memoryEpoch += 1
   const mine = memoryReads
+  // A question left on screen is not answered by a later opening.
+  await update($, memoryDoing, () => null)
   // Opened again meanwhile: the files are its new reading's.
   await update($, memoryRecent, now => (mine === memoryReads ? null : now))
 }
@@ -1647,7 +1652,106 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
 }
 
 async function showMemoryTab($: EngineInterface, id: string) {
+  // Leaving a question is not answering it.
+  await update($, memoryDoing, now => (now?.asking ? { page: now.page } : now))
   await update($, memoryTab, () => id)
+}
+
+type MemoryFacts = ReturnType<typeof memoryFacts>
+
+// One change pressed in the memory pane. What it was drawn on goes with it: the
+// router refuses the write if the binding, or the mode in force, is no longer
+// that one, and here nothing is sent again by itself. Where it widens what
+// Claude may do, the tile asks first, and only a press on yes sends it.
+async function pressMemoryChange($: EngineInterface, change: PanelChange, facts: MemoryFacts, shown: NonNullable<MemoryDoing['shown']>) {
+  if (!facts.controls || !isOffered(change, { project: facts.project, controls: facts.controls })) {
+    return
+  }
+  const keep = { page: change.action === 'primary' ? ('primary' as const) : change.action === 'enrichment' ? ('conventions' as const) : null }
+  if (questionOf(change, facts.project, t)) {
+    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null }))
+
+    return
+  }
+  await sendMemoryChange($, change, shown, keep.page)
+}
+
+async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
+  const now = await read($, memoryDoing)
+  if (!now?.asking || !now.shown) {
+    return
+  }
+  // Taken off before anything is sent: a second press finds no question.
+  await update($, memoryDoing, was => ({ ...was, asking: null, shown: null, ended: isYes ? null : 'declined' }))
+  if (isYes) {
+    await sendMemoryChange($, now.asking as PanelChange, now.shown, now.asking.action === 'enrichment' ? 'conventions' : null)
+  }
+}
+
+async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, page: MemoryDoing['page']) {
+  const epoch = memoryEpoch
+  let hasMoved = false
+  let why: string | null = null
+  // The binding moved: `act` would build the write again on what it has become, which nobody saw.
+  const once = (args: Record<string, unknown>) => (fresh: boolean) => {
+    if (fresh) {
+      hasMoved = true
+      throw new Error(t('memory.change.stale'))
+    }
+
+    return args
+  }
+  const entry = { ifBindingDigest: shown.digest }
+  const what =
+    change.action === 'rights'
+      ? {
+          tool: 'set_primary_vault_mode',
+          args: once({ vault: shown.primary, mode: change.value, ...entry }),
+          shows: (snap: Snapshot) => ({ ...snap, primaryMode: change.value }),
+        }
+      : change.action === 'enrichment'
+        ? {
+            tool: 'set_auto_enrich_mode',
+            args: once({ mode: change.value, persist: true, ifMode: shown.mode }),
+            shows: (snap: Snapshot) => ({ ...snap, autoEnrichMode: change.value }),
+          }
+        : {
+            tool: 'confirm_workspace_binding',
+            args: once({
+              vault: change.value,
+              also: [...(change.keepOld ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value),
+              ...entry,
+              ifNoOtherSpellings: true,
+              open: false,
+              [FROM_VAULT_PANEL]: true,
+            }),
+          }
+  await update($, memoryDoing, now => ({ page: now?.page ?? page, isSent: true }))
+  const outcome = await act($, {
+    doing: t('memory.change.sent'),
+    done: null,
+    ...what,
+    // The mode applies to this session even where its file could not be written: that half is said.
+    answer: text => {
+      if (change.action === 'enrichment' && (JSON.parse(text) as { persisted?: boolean }).persisted === false) {
+        why = t('memory.enrich.notKept')
+      }
+    },
+    isCurrent: () => epoch === memoryEpoch,
+    failed: reason => {
+      hasMoved ||= /mode moved meanwhile|several spellings/.test(reason) || reason === t('error.spellings')
+      why = reason
+    },
+  })
+  if (epoch !== memoryEpoch) {
+    return
+  }
+  const ended = outcome === 'failed' && hasMoved ? 'stale' : outcome === 'done' && why ? 'failed' : outcome
+  await update($, memoryDoing, now => ({
+    page: outcome === 'done' && change.action === 'primary' ? null : now?.page,
+    ended,
+    detail: ended === 'failed' ? why : null,
+  }))
 }
 
 // The desktop app's own server for a session's connectors, and its tool that
@@ -4406,6 +4510,11 @@ export const register: Register = on => {
     const err = await read($, error)
     const held = await read($, memoryRecent)
     const tab = await read($, memoryTab)
+    const doing = await read($, memoryDoing)
+    const family = await read($, familyAccess)
+    const isBusyNow = (await read($, busy)) !== null
+    // The entry of the very reading drawn here (`readRouter` keeps both together).
+    const onFile = lastOnFile
     // Read so that a change of language draws the pane again.
     await read($, language)
     // Restored by the app, opened by nobody: it is this pane all the same, and starts the reading it lacks.
@@ -4427,10 +4536,33 @@ export const register: Register = on => {
       error: isCurrent ? err : null,
       isRefusal: isRefusal(err),
       held: isCurrent ? held : null,
+      family: family?.familyVault ?? null,
+      // A write may already be in the entry and not on screen: the rights shown would be the old ones, and whether to ask would be
+      // judged on them. Nothing is offered until the next reading.
+      isEntryKnown: typeof onFile?.digest === 'string' && !onFile.hidden && (onFile.aliases ?? 0) === 0 && onFile.vault !== null
+        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest,
     })
+    const shown = {
+      digest: onFile?.digest ?? '',
+      primary: onFile?.vault ?? '',
+      also: onFile?.also ?? [],
+      mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
+    }
+    // A question is about what it was asked on: that gone, it is not turned into a question about something else.
+    const isPast = Boolean(doing?.asking && doing.shown && shown.digest) && (doing!.shown!.digest !== shown.digest || doing!.shown!.mode !== shown.mode)
+    const asking = isPast ? null : (doing?.asking as PanelChange | null)
+    if (isPast) {
+      // For good: what it was asked on may come back, the question does not.
+      const { digest, mode } = doing!.shown!
+      $.clock.after(0, () =>
+        void update($, memoryDoing, was =>
+          was?.asking && was.shown?.digest === digest && was.shown.mode === mode ? { ...was, asking: null, shown: null, ended: 'stale' } : was,
+        ).catch(() => undefined))
+    }
+    const now = { ...doing, asking, ...(isPast ? { ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab }),
+      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now }),
       { Box: els.Box, Text: els.Text, Button: els.Button, Svg: 'Svg' in els ? els.Svg : null },
       {
         columns: e.props.bodyColumns ?? 60,
@@ -4438,6 +4570,10 @@ export const register: Register = on => {
         oldPanel: t('memory.oldPanel'),
         onTab: id => void showMemoryTab($, id),
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
+        onPage: page => void update($, memoryDoing, () => ({ page })),
+        onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
+        onChange: change => void pressMemoryChange($, change, facts, shown).catch(() => undefined),
+        onAnswer: isYes => void answerMemoryQuestion($, isYes).catch(() => undefined),
       },
     )
   })

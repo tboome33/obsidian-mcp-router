@@ -297,6 +297,12 @@ export function planBindingWrite(ctx, { mode, primary, also = [], locked, confir
         : (source.alsoWritable?.includes(primary) ? 'writable' : 'soft'),
     }
     : null;
+  // A PRIMARY THE PERSON MADE READ-ONLY STAYS READ-ONLY WHEN IT IS KEPT AS A
+  // SECONDARY. Its tier names a role it leaves, so without this a change of
+  // primary turned "never write" into "write once I agree". Replace only: what
+  // a repair does with the old primary is described, tier included, elsewhere.
+  const stillStrict = !isRepair && ctx?.previous?.primaryTier?.mode === 'locked' && written.includes(previousPrimary)
+    ? [previousPrimary] : [];
   return {
     entry: {
       vault: primary,
@@ -307,7 +313,7 @@ export function planBindingWrite(ctx, { mode, primary, also = [], locked, confir
       // caller that has no preview to agree with. Anything else has already
       // been refused above — there is no falsy-means-absent path left.
       ...(confirmedAt === undefined ? {} : { confirmedAt }),
-      alsoLocked: keep(source?.alsoLocked),
+      alsoLocked: [...keep(source?.alsoLocked), ...stillStrict],
       alsoWritable: keep(source?.alsoWritable),
     },
     also: written,

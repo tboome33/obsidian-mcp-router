@@ -46,6 +46,7 @@ import {
   canonicalWorkspaceKey,
   updateConfigBindings,
   rawBindingEntry,
+  bindingEntryDigest,
   bindingIncoherences,
   hiddenBindingName,
   registryIncoherences,
@@ -89,6 +90,11 @@ export const TOOL_DEFINITION = {
         type: 'string',
         enum: [...PRIMARY_MODES],
         description: '"locked" | "soft" | "writable" — see the tool description for what each means.',
+      },
+      ifBindingDigest: {
+        type: 'string',
+        description: 'Precondition: list_vaults → workspaceBindingOnFile.digest. The mode is recorded only if this '
+          + 'workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing is written.',
       },
     },
     required: ['vault', 'mode'],
@@ -143,6 +149,12 @@ export async function setPrimaryVaultMode(registry, args = {}, seams = {}) {
   // session may have overtaken (the rule `set_secondary_vault_mode` learnt in
   // its first review).
   const next = updateConfigBindings(configPath, (cfg) => {
+    if (args.ifBindingDigest !== undefined && bindingEntryDigest(cfg, cwd) !== args.ifBindingDigest) {
+      throw new Error(
+        'set_primary_vault_mode: this workspace\'s binding entry now differs from the one this change was made for '
+        + '(another session changed it). NOTHING WAS RECORDED. Read list_vaults again, then ask the user again.',
+      );
+    }
     const existing = readBinding(cfg, cwd);
     if (!existing) {
       throw new Error(

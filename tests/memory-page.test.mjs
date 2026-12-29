@@ -17,8 +17,10 @@ import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
-import { AGAIN_MS, ANSWER_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, STATE_FORMAT } from '../src/memory-page/client.mjs';
+import { AGAIN_MS, ANSWER_MS, CHANGE_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, SETTINGS_FORMAT, STATE_FORMAT } from '../src/memory-page/client.mjs';
+import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
+import { QUESTION_MS } from '../src/panel-server.mjs';
 import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
 
 const { html, uri } = memoryPage();
@@ -31,10 +33,17 @@ const known = (vaults, label = 'Atelier Comète') => ({ status: 'known', label, 
 const files = (...paths) => ({ status: 'found', vault: 'comete', list: 'router-writes', total: paths.length, files: paths.map((p) => ({ path: p, at: '2026-12-28T09:00:00.000Z' })) });
 const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state });
 
-/** A page in an application. `project` and `recent` answer the two readings; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+/** What a server says that offers no change: it has no such tool. */
+const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
+const FACTS = {
+  read_panel_state: ['project', STATE_FORMAT], read_recent_files: ['recent', FILES_FORMAT],
+  read_panel_controls: ['controls', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
+};
+
+/** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, change, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
-  const facts = { project, recent };
+  const facts = { project, recent, controls, change };
   const sent = [];
   const timers = new Map();
   let serial = 0;
@@ -47,7 +56,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), context
       const give = async () => {
         if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
         assert.equal(m.method, 'tools/call');
-        const [key, format] = m.params.name === 'read_panel_state' ? ['project', STATE_FORMAT] : ['recent', FILES_FORMAT];
+        const [key, format] = FACTS[m.params.name];
         const value = typeof facts[key] === 'function' ? await facts[key](m.params) : facts[key];
         return value.raw ?? structured({ format, [key]: value });
       };
@@ -89,7 +98,9 @@ describe('the page', () => {
   });
 
   test('reads the formats the server writes, and holds every text it can ask for', () => {
-    assert.deepEqual([STATE_FORMAT, FILES_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT]);
+    assert.deepEqual([STATE_FORMAT, FILES_FORMAT, SETTINGS_FORMAT, SETTINGS_FORMAT], [PANEL_STATE_FORMAT, RECENT_FORMAT, CONTROLS_FORMAT, CHANGE_FORMAT]);
+    // The page waits longer than the person is given to answer.
+    assert.ok(CHANGE_MS > QUESTION_MS + ANSWER_MS);
     const asked = [...script.matchAll(/\bt\((?:project\.reason === 'config-unreadable' \? )?'([\w.]+)'/g)].map((m) => m[1]);
     assert.ok(asked.length > 25, String(asked.length));
     for (const language of ['fr', 'en']) {
@@ -101,14 +112,15 @@ describe('the page', () => {
     }
   });
 
-  test('connects, then asks the two readings and nothing else', async () => {
+  test('connects, then asks its three readings and nothing else', async () => {
     const p = open();
     assert.equal(p.document.querySelector('h2').textContent, 'Reading…');
     await settle();
-    assert.deepEqual(p.sent.map((m) => m.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call']);
+    assert.deepEqual(p.sent.map((m) => m.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call', 'tools/call']);
     assert.equal(p.sent[0].params.protocolVersion, PROTOCOL);
     assert.deepEqual(p.calls(), [
       { name: 'read_panel_state', arguments: {} },
+      { name: 'read_panel_controls', arguments: {} },
       { name: 'read_recent_files', arguments: { vault: 'comete', list: 'router-writes', limit: RECENT_ASKED } },
     ]);
   });
@@ -149,7 +161,7 @@ describe('the page', () => {
     ]) {
       const p = open({ project });
       await settle();
-      assert.equal(p.calls().length, 1, project.status);
+      assert.equal(p.calls().filter((c) => c.name === 'read_recent_files').length, 0, project.status);
       assert.equal(p.document.querySelectorAll('.tile').length, 0);
       assert.doesNotMatch(p.text('screen'), /comete/);
       if (said) assert.equal(p.document.querySelector('h2').textContent, said);
@@ -277,7 +289,7 @@ describe('the page', () => {
     p.facts.project = known([vault()]);
     p.turn(false);
     await settle();
-    assert.equal(p.calls().length, 3);
+    assert.equal(p.calls().length, 4);
     let greet;
     const q = open({ initialize: () => new Promise((r) => { greet = r; }) });
     q.turn(true);
@@ -296,7 +308,7 @@ describe('the page', () => {
     p.turn(false);
     late[0](files('wiki/old.md'));
     await settle();
-    assert.equal(p.calls().length, 3);
+    assert.equal(p.calls().length, 4);
     assert.equal(p.document.querySelector('h2').textContent, 'Aucun projet à montrer');
     assert.doesNotMatch(p.text('screen'), /old|comete/);
     assert.equal([...p.timers.values()].filter((one) => one.ms === AGAIN_MS).length, 1);
@@ -310,7 +322,7 @@ describe('the page', () => {
     greet({ protocolVersion: PROTOCOL, hostCapabilities: { serverTools: {} } });
     await settle();
     assert.equal(p.sent.filter((m) => m.method === 'ui/initialize').length, 1);
-    assert.equal(p.calls().length, 2);
+    assert.equal(p.calls().length, 3);
     let said = { hostCapabilities: [] };
     const q = open({ initialize: () => said });
     await settle();
@@ -362,7 +374,7 @@ describe('the page', () => {
     const tile = p.document.querySelector('.tile');
     p.fire(AGAIN_MS);
     await settle();
-    assert.equal(p.calls().length, 4);
+    assert.equal(p.calls().length, 6);
     assert.equal(p.document.querySelector('.tile'), tile);
   });
 
@@ -371,11 +383,11 @@ describe('the page', () => {
     await settle();
     p.turn(true);
     await settle();
-    assert.equal(p.calls().length, 2);
+    assert.equal(p.calls().length, 3);
     assert.equal(p.timers.size, 0);
     p.turn(false);
     await settle();
-    assert.equal(p.calls().length, 4);
+    assert.equal(p.calls().length, 6);
   });
 
   test('the other tabs say that they are not there yet', async () => {
@@ -389,6 +401,141 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.tile').length, 0);
     p.click(tabs[0]);
     assert.equal(p.document.querySelectorAll('.tile').length, 1);
+  });
+
+  const may = (project, more = {}) => ({ status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, ...more });
+  const garden = vault({ name: 'jardin', role: 'secondary' });
+  const both = known([vault(), garden]);
+  const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
+
+  test('offers what the server says may be changed, and sends the press with the reading it was drawn on', async () => {
+    let end;
+    const p = open({ project: both, controls: may(both), change: () => new Promise((r) => { end = r; }) });
+    await settle();
+    assert.equal(p.document.querySelectorAll('.rights button').length, 3);
+    p.click(button(p, '🔒'));
+    assert.deepEqual(p.calls().at(-1), { name: 'change_panel_setting', arguments: { action: 'rights', value: 'locked', reading: 'lecture-1', language: 'fr' } });
+    const count = p.calls().length;
+    // Until it ends: nothing to press, no reading, and one change only.
+    assert.ok([...p.document.querySelectorAll('.tile button')].every((one) => one.disabled));
+    assert.match(p.text('screen'), /Demande envoyée/);
+    p.click(button(p, '✏️'));
+    assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
+    p.turn(true); p.turn(false);
+    await settle();
+    assert.equal(p.calls().length, count);
+    const after = known([vault({ writeTier: 'locked' }), garden]);
+    let answer;
+    p.facts.project = () => new Promise((r) => { answer = r; });
+    p.facts.controls = may(after, { reading: 'lecture-2' });
+    end({ status: 'done' });
+    await settle();
+    // Beside the old state, « changed » would read as false: it waits for the new one.
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    answer(after);
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.equal(p.text('said'), 'C’est changé.');
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+    p.click(button(p, '✋'));
+    assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
+  });
+
+  for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary, moved too', { name: 'boreal' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    await settle();
+    const after = known([vault({ writeTier: 'locked', ...moreOfPrimary }), garden]);
+    p.facts.project = after;
+    p.facts.controls = { status: 'unreadable' };
+    p.click(button(p, '🔒'));
+    await settle();
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    p.facts.controls = may(after, { reading: 'lecture-2' });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+  });
+
+  test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.querySelectorAll('.files').length, 0);
+    const box = p.document.getElementById('keep-old');
+    assert.equal(box.checked, true);
+    p.click(button(p, 'Choisir'));
+    assert.deepEqual(p.calls().at(-1).arguments, { action: 'primary', value: 'jardin', keepOld: true, reading: 'lecture-1', language: 'fr' });
+    await settle();
+    assert.match(p.text('screen'), /Rien n’a changé/);
+    assert.ok(button(p, 'Choisir'), 'a no leaves the page as it was');
+    const again = p.document.getElementById('keep-old');
+    again.checked = false;
+    again.dispatchEvent(new p.window.Event('change'));
+    p.facts.change = { status: 'done' };
+    p.click(button(p, 'Choisir'));
+    assert.equal(p.calls().at(-1).arguments.keepOld, false);
+    await settle();
+    assert.ok(!button(p, 'Choisir'));
+  });
+
+  test('the choice is named after its vault, and one prepared for another primary is forgotten', async () => {
+    const p = open({ project: both, controls: may(both) });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(button(p, 'Choisir').getAttribute('aria-label'), 'Choisir : jardin');
+    const box = p.document.getElementById('keep-old');
+    box.checked = false;
+    box.dispatchEvent(new p.window.Event('change'));
+    const other = known([vault({ name: 'boreal' }), garden]);
+    p.facts.project = other;
+    p.facts.controls = may(other);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.ok(!button(p, 'Choisir'));
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.getElementById('keep-old').checked, true);
+  });
+
+  test('the conventions of this project, and the way back', async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    await settle();
+    p.click(button(p, 'Conventions'));
+    assert.equal(p.document.querySelectorAll('.choices button').length, 3);
+    p.click(p.document.getElementById('enrich-off'));
+    assert.deepEqual(p.calls().at(-1).arguments, { action: 'enrichment', value: 'off', reading: 'lecture-1', language: 'fr' });
+    await settle();
+    p.click(button(p, 'Dernière mise à jour'));
+    assert.equal(p.document.querySelectorAll('.path').length, 1);
+  });
+
+  test('an answer that never comes, fails or cannot be read is said to be uncertain, and the state is read again', async () => {
+    for (const change of [() => new Promise(() => {}), () => { throw new Error('coupé'); }, { status: 'maybe' }, { raw: structured({ format: 9, change: { status: 'done' } }) }]) {
+      const p = open({ project: both, controls: may(both), change });
+      await settle();
+      const before = p.calls().length;
+      p.click(button(p, '🔒'));
+      await settle();
+      if ([...p.timers.values()].some((one) => one.ms === CHANGE_MS)) { p.fire(CHANGE_MS); await settle(); }
+      assert.match(p.text('screen'), /Impossible de savoir/);
+      assert.deepEqual(p.calls().slice(before).map((c) => c.name), ['change_panel_setting', 'read_panel_state', 'read_panel_controls', 'read_recent_files']);
+    }
+  });
+
+  test('what the page cannot check is not offered: no button, today\'s sentence', async () => {
+    for (const controls of [noControls, { status: 'not-allowed' }, { status: 'unreadable' }, may(both, { links: 'yes' }), may(both, { reading: undefined }), may({ status: 'unknown' }), may(known([null]))]) {
+      const p = open({ project: both, controls });
+      await settle();
+      assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+      assert.equal(p.document.querySelectorAll('.tile button').length, 0, JSON.stringify(controls));
+    }
+  });
+
+  test('the project drawn is the one the changes were judged on', async () => {
+    const judged = known([vault({ writeTier: 'locked' }), garden]);
+    const p = open({ project: both, controls: may(judged) });
+    await settle();
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
   });
 
   test('follows the application\'s look, and refuses any other property', async () => {

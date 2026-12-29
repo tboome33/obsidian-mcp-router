@@ -17,7 +17,7 @@ export const PAGE_TYPE = 'text/html;profile=mcp-app';
 export const PAGE_LANGUAGES = Object.freeze(['fr', 'en']);
 
 /** Of the panel's texts, those the shared logic and this page can ask for. */
-const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
+const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|config\.enrich\.(?:title|label\.)|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
 
 const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const hashOf = (text) => createHash('sha256').update(text).digest('base64');
@@ -26,6 +26,12 @@ const plain = (name) => source(name).replace(/^export /gm, '');
 const textsOf = (language) => Object.fromEntries(
   Object.entries(JSON.parse(source(`../../locales/${language}.json`))).filter(([key]) => isPageText(key)),
 );
+
+/** The panel's words in one of the page's languages, for a question asked outside the page. */
+export function pageWords(language) {
+  const texts = textsOf(PAGE_LANGUAGES.includes(language) ? language : 'en');
+  return (key, vars = {}) => String(texts[key] ?? key).replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
+}
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
