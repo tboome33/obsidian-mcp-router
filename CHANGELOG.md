@@ -45,6 +45,16 @@ public; their entries are not reproduced here.
   there has a grey bar of its own (pulled by its thumb, clicked above or below it, or by its arrows), which the wheel does not move.
   Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only, and in the real
   ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
+- **The Secondary and Family tabs, the workspace's settings and the administration, in the memory panel** of the three applications.
+  Secondary: a tile for each linked vault, with its right, its last files, a pause, its opening when it is closed on this computer, and
+  its conventions; "Configure" links or unlinks a vault, keeps the project to its primary, and says how far the assistant may search.
+  Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
+  in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace": the family vault, the number of recent files of
+  each kind of tile (1 to 100), Claude's hooks, and the administration. Every change is made on the settings that were shown, or
+  not at all. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
+  its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
+  Seen in a browser with invented data for ChatGPT and Hermes, and by the plugin's tests only in Claude: not yet in the real applications.
+- **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`).
 - **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,

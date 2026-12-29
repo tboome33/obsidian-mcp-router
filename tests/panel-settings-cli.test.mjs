@@ -1,0 +1,83 @@
+/**
+ * scripts/panel-settings.mjs — how the memory panel is shown for one
+ * workspace, read and written by Claude's panel. The rest of the config, every
+ * vault's key included, is neither changed nor quoted.
+ */
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import { homeSafeEnv } from './_home-safe-spawn.mjs';
+
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'panel-settings.mjs');
+const SECRET = 'cle-inventee-a-ne-pas-montrer';
+const VAULTS = ['atelier', 'recettes', 'potager'].map((name) => ({ name, path: `/vaults/${name}`, apiKey: SECRET }));
+
+let home;
+let config;
+before(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-settings-')); config = path.join(home, 'config.json'); });
+after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+const write = (value) => fs.writeFileSync(config, typeof value === 'string' ? value : JSON.stringify(value));
+const held = () => JSON.parse(fs.readFileSync(config, 'utf8'));
+function run(...args) {
+  const ran = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: homeSafeEnv(home, { OBSIDIAN_ROUTER_CONFIG: config }) });
+  assert.ok(!`${ran.stdout}${ran.stderr}`.includes(SECRET), 'a key is never printed');
+  return { code: ran.status, said: JSON.parse(ran.stdout) };
+}
+const HERE = ['--workspace', path.join(os.tmpdir(), 'projet-un')];
+const THERE = ['--workspace', path.join(os.tmpdir(), 'projet-deux')];
+const DEFAULTS = { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
+
+test('nothing kept yet: the defaults, and nothing is written', () => {
+  write({ vaults: VAULTS });
+  const before = fs.readFileSync(config, 'utf8');
+  assert.deepEqual(run('status', ...HERE), { code: 0, said: DEFAULTS });
+  assert.equal(fs.readFileSync(config, 'utf8'), before);
+});
+
+test('each choice is kept for its own workspace, beside the others, and the vaults stay as they were', () => {
+  write({ vaults: VAULTS });
+  assert.equal(run('count', '--place', 'secondary', '--most', '7', ...HERE).said.counts.secondary, 7);
+  assert.equal(run('family-tab', '--hidden', ...HERE).said.hidesFamily, true);
+  assert.deepEqual(run('status', ...HERE).said, { ...DEFAULTS, counts: { ...DEFAULTS.counts, secondary: 7 }, hidesFamily: true });
+  assert.deepEqual(run('status', ...THERE).said, DEFAULTS);
+  assert.equal(run('family-tab', '--shown', ...HERE).said.hidesFamily, false);
+  assert.deepEqual(held().vaults, VAULTS);
+});
+
+test('the rights written for the whole computer are told, those a link would make writable apart', () => {
+  write({ vaults: VAULTS, alsoLocked: ['recettes'], alsoWritable: ['potager'] });
+  const { said } = run('status', ...HERE);
+  assert.deepEqual([[...said.fixed].sort(), said.writableEverywhere], [['potager', 'recettes'], ['potager']]);
+});
+
+test('a bad call changes nothing and says why', () => {
+  write({ vaults: VAULTS });
+  const before = fs.readFileSync(config, 'utf8');
+  for (const args of [
+    ['count', '--place', 'ailleurs', '--most', '5', ...HERE], ['count', '--place', 'primary', '--most', '0', ...HERE],
+    ['count', '--place', 'primary', '--most', '101', ...HERE], ['count', '--place', 'primary', '--most', '2.5', ...HERE],
+    ['count', '--place', 'primary', ...HERE], ['family-tab', ...HERE], ['family-tab', '--hidden', '--shown', ...HERE],
+    ['autre', ...HERE], ['status'],
+  ]) {
+    const { code, said } = run(...args);
+    assert.equal(code, 1, args.join(' '));
+    assert.match(said.error, /--place|--most|--hidden|--workspace|the command must/, args.join(' '));
+  }
+  assert.equal(fs.readFileSync(config, 'utf8'), before);
+});
+
+test('settings of a newer version, or a config that cannot be read: nothing is written over', () => {
+  for (const value of [{ vaults: VAULTS, panelSettings: { version: 99, workspaces: {} } }, `{ "apiKey": "${SECRET}", `]) {
+    write(value);
+    const before = fs.readFileSync(config, 'utf8');
+    assert.equal(run('count', '--place', 'primary', '--most', '5', ...HERE).code, 1);
+    assert.equal(fs.readFileSync(config, 'utf8'), before);
+  }
+});

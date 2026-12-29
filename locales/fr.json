@@ -869,6 +869,8 @@
   "memory.family.server": "Je veux mon propre serveur",
   "memory.family.serverWhat": "Le guide t’accompagne pas à pas : le serveur, l’accès protégé, l’installation d’Obsidian, puis son enregistrement ici.",
   "memory.family.membersSoon": "Gérer les membres : pas encore disponible ici.",
+  "memory.family.switchOff": "Le vault familial est coupé pour tout l’ordinateur, et d’autres workspaces l’avaient activé : le rétablir ici le leur rendrait aussi. Ce réglage général se change dans l’Administration, rubrique « Vault familial ».",
+  "memory.reach.notKept": "La limite vaut pour cette session, mais elle n’a pas pu être enregistrée : elle disparaîtra au prochain démarrage.",
   "memory.guide": "Ouvrir le guide",
   "memory.workspace.family": "Vault familial",
   "memory.workspace.familyOn": "L’assistant a accès au vault familial depuis ce workspace.",

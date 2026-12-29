@@ -1,0 +1,225 @@
+# The memory panel in Claude, ChatGPT and Hermes: install, use, remove
+
+> 🇫🇷 Version française ci-dessous · [🇫🇷 aller à la version française](#-version-française)
+
+"Gestion de la mémoire" (memory management) is one panel, drawn the same way in three desktop applications. It shows the vaults of one project and lets you change their settings. This page says how to install it in each application, what each one can do, and how to remove it.
+
+## What it holds
+
+| Place | What you do there |
+|---|---|
+| **Primary** tab | See the primary vault, its write right and its last files. Choose another primary. |
+| **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. "Configure" links or unlinks a vault, limits the project to its primary, and says how far the assistant may search. |
+| **Family** tab | See the family vault once it is in use in this project, and narrow its files to one folder. |
+| **🛠 Workspace** button | Wiki enrichment, access to the family vault, the number of recent files, the hooks, and the way to the administration. |
+| **🧠** button | A drawing of the project's memory. Each zone leads to its tab. |
+
+## What each application can do
+
+| Action | Claude | ChatGPT and Hermes |
+|---|---|---|
+| Change a right, pause a vault, unlink one | Yes | Yes, after `allow-actions` |
+| Link a vault | Yes | Yes, after `allow-linking` as well |
+| Know whether a vault is open | At each reading | When you press "Check their state" |
+| Open a closed vault of this computer | Yes, one or all | Yes, one at a time |
+| Stop using the family vault here | Yes | Yes |
+| Choose the family vault, or start using it here | Yes | No: the panel says where |
+| Turn a hook on or off | Yes | No: hooks run in Claude only |
+| Create, register or unregister a vault | Yes, in the previous panel's forms | No: the panel gives the steps |
+
+Not available yet, in any of the three: managing the family's members, a key that starts an action, and KivesHub. The panel says so where it matters.
+
+## Claude Desktop
+
+**Install.** The panel comes with the plugin. If you already have the plugin, [update it](how-to-update.md). Otherwise:
+
+```
+claude plugin marketplace add tboome33/obsidian-mcp-router
+claude plugin install obsidian-router@obsidian-mcp-router-marketplace --scope user
+```
+
+Quit Claude completely, start it again, open your project, then type `/vault-memory`. The panel does not show in the terminal.
+
+**Remove.** This takes away the whole plugin: the panel, the router and the skills.
+
+```
+claude plugin uninstall obsidian-router@obsidian-mcp-router-marketplace --keep-data
+```
+
+Without `--keep-data`, the plugin's own data goes too. Your vaults and their notes are not touched either way.
+
+## Before ChatGPT or Hermes: allow one project
+
+These two applications cannot say which project they are in. You allow one, on the computer where the router runs, from the folder of a clone of this repository (`npm install` done once):
+
+```
+node scripts/panel-project.mjs allow --workspace <absolute folder> --label "<name shown>"
+```
+
+The answer gives the project's id. By itself this only lets the panel **show** the project. Each thing below is allowed apart, and only if you want it:
+
+| Command | What it allows |
+|---|---|
+| `allow-recent --project <id> --vault <name>` | The last files of that vault, by name |
+| `allow-actions --project <id> --app chatgpt` | Changing the project's settings from that application |
+| `allow-linking --project <id> --app chatgpt` | Seeing the names of this computer's other vaults, to link one |
+| `allow-conventions --project <id> --vault <name>` | Seeing that vault's conventions, and changing them with `allow-actions` |
+
+Use `--app hermes` for Hermes. The names shown may reach the application's model.
+
+## ChatGPT
+
+**Install.** Add a server to ChatGPT that starts this command:
+
+```
+node <folder of the clone>/bin/obsidian-mcp-router.mjs --panel-project <id> --panel-app chatgpt
+```
+
+With the Codex command line, which shares its servers with ChatGPT's Codex view:
+
+```
+codex mcp add memory-panel -- node <folder of the clone>/bin/obsidian-mcp-router.mjs --panel-project <id> --panel-app chatgpt
+```
+
+Restart ChatGPT. Open "Gestion de la mémoire (Memory)" from the side panel's "Open" list, in the Codex view. A change that needs your yes is asked in the conversation, so send a first message before.
+
+**Remove.**
+
+```
+codex mcp remove memory-panel
+node scripts/panel-project.mjs revoke --project <id>
+```
+
+The first line takes the server out of ChatGPT, the second withdraws every authorization of the project, for Hermes too. To withdraw ChatGPT's alone, use `revoke-actions --project <id> --app chatgpt`.
+
+## Hermes Desktop
+
+**Install.** Write the panel's plugin into the `plugins` folder of the agent that should show it:
+
+```
+node scripts/hermes-panel.mjs --project <id> --to <Hermes' plugins folder>
+```
+
+Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the plugin on. Run the command again after each update of the router.
+
+**Remove.** Turn the plugin off in the same place, then delete the `obsidian-router-panel` folder that the command wrote. `node scripts/panel-project.mjs revoke --project <id>` withdraws every authorization of the project, for ChatGPT too.
+
+## If something looks wrong
+
+- **"Not checked"** does not mean closed. In ChatGPT and Hermes, nothing contacts a vault before you press "Check their state".
+- **A right that cannot be changed** may be set for the whole computer. The tile says so.
+- **"Your request was not applied"**: the settings moved since they were shown. Look at them again, then retry.
+
+---
+
+# 🇫🇷 Version française
+
+# Le panneau de la mémoire dans Claude, ChatGPT et Hermes : installer, utiliser, retirer
+
+« Gestion de la mémoire » est un seul panneau, dessiné de la même façon dans trois applications de bureau. Il montre les vaults d'un projet et permet de changer leurs réglages. Cette page dit comment l'installer dans chaque application, ce que chacune peut faire, et comment le retirer.
+
+## Ce qu'il contient
+
+| Endroit | Ce que vous y faites |
+|---|---|
+| Onglet **Principale** | Voir le vault principal, son droit d'écriture et ses derniers fichiers. Choisir un autre vault principal. |
+| Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. « Configurer » lie ou retire un vault, limite le projet à son vault principal, et dit jusqu'où l'assistant peut chercher. |
+| Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
+| Bouton **🛠 Workspace** | L'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents, les hooks, et l'accès à l'administration. |
+| Bouton **🧠** | Un dessin de la mémoire du projet. Chaque zone mène à son onglet. |
+
+## Ce que chaque application peut faire
+
+| Action | Claude | ChatGPT et Hermes |
+|---|---|---|
+| Changer un droit, mettre un vault en pause, le retirer | Oui | Oui, après `allow-actions` |
+| Lier un vault | Oui | Oui, après `allow-linking` en plus |
+| Savoir si un vault est ouvert | À chaque lecture | Quand vous cliquez sur « Vérifier l’état » |
+| Ouvrir un vault fermé de cet ordinateur | Oui, un seul ou tous | Oui, un à la fois |
+| Couper le vault familial ici | Oui | Oui |
+| Choisir le vault familial, ou l'activer ici | Oui | Non : le panneau dit où le faire |
+| Activer ou couper un hook | Oui | Non : les hooks ne tournent que dans Claude |
+| Créer, enregistrer ou retirer un vault du routeur | Oui, dans les formulaires du panneau précédent | Non : le panneau donne les étapes |
+
+Pas encore disponible, dans aucune des trois : gérer les membres de la famille, lancer une action par une touche, et KivesHub. Le panneau le dit là où c'est utile.
+
+## Claude Desktop
+
+**Installer.** Le panneau est fourni avec le plugin. Si vous avez déjà le plugin, [mettez-le à jour](how-to-update.md). Sinon :
+
+```
+claude plugin marketplace add tboome33/obsidian-mcp-router
+claude plugin install obsidian-router@obsidian-mcp-router-marketplace --scope user
+```
+
+Quittez complètement Claude, relancez-le, ouvrez votre projet, puis tapez `/vault-memory`. Le panneau ne s'affiche pas dans le terminal.
+
+**Retirer.** Cette commande enlève tout le plugin : le panneau, le routeur et les skills.
+
+```
+claude plugin uninstall obsidian-router@obsidian-mcp-router-marketplace --keep-data
+```
+
+Sans `--keep-data`, les données du plugin partent aussi. Dans les deux cas, vos vaults et leurs notes ne sont pas touchés.
+
+## Avant ChatGPT ou Hermes : autoriser un projet
+
+Ces deux applications ne peuvent pas dire dans quel projet elles se trouvent. Vous en autorisez un, sur l'ordinateur où tourne le routeur, depuis le dossier d'un clone de ce dépôt (avec `npm install` lancé une fois) :
+
+```
+node scripts/panel-project.mjs allow --workspace <dossier absolu> --label "<nom affiché>"
+```
+
+La réponse donne l'identifiant du projet. À elle seule, cette commande permet seulement au panneau de **montrer** le projet. Chaque chose ci-dessous s'autorise à part, et seulement si vous la voulez :
+
+| Commande | Ce qu'elle autorise |
+|---|---|
+| `allow-recent --project <identifiant> --vault <nom>` | Les derniers fichiers de ce vault, par leur nom |
+| `allow-actions --project <identifiant> --app chatgpt` | Changer les réglages du projet depuis cette application |
+| `allow-linking --project <identifiant> --app chatgpt` | Voir le nom des autres vaults de cet ordinateur, pour en lier un |
+| `allow-conventions --project <identifiant> --vault <nom>` | Voir les conventions de ce vault, et les changer avec `allow-actions` |
+
+Pour Hermes, écrivez `--app hermes`. Les noms affichés peuvent parvenir au modèle de l'application.
+
+## ChatGPT
+
+**Installer.** Ajoutez à ChatGPT un serveur qui lance cette commande :
+
+```
+node <dossier du clone>/bin/obsidian-mcp-router.mjs --panel-project <identifiant> --panel-app chatgpt
+```
+
+Avec la ligne de commande Codex, qui partage ses serveurs avec la vue Codex de ChatGPT :
+
+```
+codex mcp add memory-panel -- node <dossier du clone>/bin/obsidian-mcp-router.mjs --panel-project <identifiant> --panel-app chatgpt
+```
+
+Redémarrez ChatGPT. Ouvrez « Gestion de la mémoire (Memory) » depuis la liste « Ouvrir » du volet latéral, dans la vue Codex. Un changement qui demande votre oui pose sa question dans la conversation : envoyez donc d'abord un premier message.
+
+**Retirer.**
+
+```
+codex mcp remove memory-panel
+node scripts/panel-project.mjs revoke --project <identifiant>
+```
+
+La première ligne enlève le serveur de ChatGPT, la seconde retire toutes les autorisations du projet, y compris pour Hermes. Pour ne retirer que celle de ChatGPT, utilisez `revoke-actions --project <identifiant> --app chatgpt`.
+
+## Hermes Desktop
+
+**Installer.** Écrivez le plugin du panneau dans le dossier `plugins` de l'agent qui doit le montrer :
+
+```
+node scripts/hermes-panel.mjs --project <identifiant> --to <dossier plugins d'Hermes>
+```
+
+Dans Hermes, ouvrez ensuite Hermes Market → Plugins, choisissez cet agent et activez le plugin. Relancez la commande après chaque mise à jour du routeur.
+
+**Retirer.** Désactivez le plugin au même endroit, puis supprimez le dossier `obsidian-router-panel` que la commande a écrit. `node scripts/panel-project.mjs revoke --project <identifiant>` retire toutes les autorisations du projet, y compris pour ChatGPT.
+
+## Si quelque chose semble anormal
+
+- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, aucun vault n'est contacté avant que vous cliquiez sur « Vérifier ».
+- **Un droit qui ne se change pas** peut être fixé pour tout l'ordinateur. La tuile le dit.
+- **« Ta demande n'a pas été appliquée »** : les réglages ont bougé depuis leur affichage. Regardez-les de nouveau, puis réessayez.

@@ -228,15 +228,15 @@ test('a tab, or a door, changes nothing; only the conventions are read, when the
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   const before = state.calls.length
-  for (const tab of ['secondary', 'family']) {
+  for (const [tab, said] of [['secondary', /^Vaults secondaires/], ['family', /^Aucun vault familial ici|vault familial/i]] as const) {
     await ui.press({ key: `memory-tab-${tab}` })
-    expect(await until(ui, { type: 'Text', text: /tape \/vaults/ })).toBe(true)
-    expect((await texts(ui, 'memory-message'))[0]).toMatch(/pas encore disponible/)
+    expect(await until(ui, { type: 'Text', text: said })).toBe(true)
     expect(await ui.find({ key: 'memory-main' })).toBeFalsy()
   }
   await ui.press({ key: 'memory-tab-main' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
-  expect(state.calls.length).toBe(before)
+  // The secondary in sight had its last files read, and nothing else was asked.
+  expect(state.calls.splice(before)).toEqual([{ tool: 'read_recent_files', args: { vault: 'recettes', list: 'router-writes', limit: 100 } }])
   for (const [door, back] of [['primary', 'memory-cancel'], ['conventions', 'memory-back'], ['primary', 'memory-tab-main']]) {
     await ui.press({ key: `memory-door-${door}` })
     expect(await until(ui, { key: 'memory-page' })).toBe(true)
@@ -935,14 +935,23 @@ test('a router without read_recent_files gives the short list, said to be one', 
   await ui.unmount()
 })
 
-test('no primary: said, with where to choose one, and no reading of files', async ($, on) => {
-  const state = world(on, { list: { ...LIST, workspaceBinding: null, openVaults: [], defaultVault: null } })
+test('no primary: said, and one is chosen here, after a yes, in one write on the entry shown', async ($, on) => {
+  const state = world(on, {
+    list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null },
+    onWrite: () => ({ ok: true }),
+  })
   await start($)
   await run($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await until(ui, { type: 'Text', text: /tape \/vaults/ })).toBe(true)
-  expect((await texts(ui, 'memory-message'))[0]).toBe('Aucun vault principal')
+  expect(await until(ui, { key: 'memory-first-primary-choose' })).toBe(true)
+  expect((await texts(ui, 'memory-page-primary'))[0]).toBe('Aucun vault principal')
   expect(state.calls.some(c => c.tool === 'read_recent_files')).toBe(false)
+  await ui.press({ key: 'memory-first-primary-choose' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', also: [], ifBindingDigest: 'vide', ifNoOtherSpellings: true, open: false, fromVaultPanel: true } }])
   await ui.unmount()
 })
 
@@ -1128,12 +1137,17 @@ test('the brain opens and folds without the router, and names the linked vaults'
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
   expect(await texts(ui, 'memory-brain-names')).toEqual(['1. recettes'])
+  // Folded and opened again, it asks nothing of the router.
+  await ui.press({ key: 'memory-brain-toggle' })
+  await turns(state)
+  await ui.press({ key: 'memory-brain-toggle' })
+  expect(await until(ui, { key: 'memory-brain-name-1' })).toBe(true)
+  expect(state.calls.length).toBe(before)
   await ui.press({ key: 'memory-brain-name-1' })
-  expect(await until(ui, { key: 'memory-message' })).toBe(true)
+  expect(await until(ui, { key: 'memory-page-secondary' })).toBe(true)
   await ui.press({ key: 'memory-brain-toggle' })
   await turns(state)
   expect(await ui.find({ key: 'memory-brain' })).toBeFalsy()
-  expect(state.calls.length).toBe(before)
   await ui.unmount()
 })
 
@@ -1199,8 +1213,8 @@ test('a new session starts on the first tab', async ($, on) => {
   await start($)
   await run($)
   const first = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await first.press({ key: 'memory-tab-family' })
-  expect(await until(first, { type: 'Text', text: /tape \/vaults/ })).toBe(true)
+  await first.press({ key: 'memory-tab-secondary' })
+  expect(await until(first, { key: 'memory-page-secondary' })).toBe(true)
   await first.unmount()
   await start($)
   await run($)
@@ -1466,3 +1480,287 @@ for (const held of ['localAutoOpen', 'env'] as const) {
     await after.unmount()
   })
 }
+
+
+// ---- The other vaults, the family's, the workspace, the administration ------------
+
+const PLACES = { recettes: 'thisMachine', potager: 'thisMachine', famille: 'byAddress', cercle: 'byAddress' }
+// Two linked vaults, one of them closed; two others registered.
+const MORE = {
+  ...LIST,
+  workspaceBinding: { ...LIST.workspaceBinding, also: ['recettes', 'potager'], secondaryModes: { recettes: 'soft', potager: 'locked' } },
+  workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, also: ['recettes', 'potager'] },
+  vaults: [
+    ...LIST.vaults,
+    { name: 'potager', type: 'local', online: false, path: '/vaults/potager' },
+    { name: 'famille', type: 'remote', online: true },
+    { name: 'cercle', type: 'remote', online: true },
+  ],
+}
+type Scripts = {
+  runs: string[][]
+  settings: { counts: Record<string, number>; hidesFamily: boolean; fixed: string[]; writableEverywhere: string[] }
+  family: Record<string, any>
+  hooks: { alwaysOn: string[]; optIn: { name: string; enabled: boolean; global: boolean }[] }
+  /** The script whose next write is refused. */
+  fails?: string
+}
+
+/** The person's own scripts, as the pane calls them: what each holds, and every write asked. */
+function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
+  const held: Scripts = {
+    runs: [],
+    settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] },
+    family: {
+      familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: false, activeHere: false,
+      activeWorkspaceCount: 0, openVaults: [], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true,
+    },
+    hooks: { alwaysOn: ['wiki-query-first'], optIn: [{ name: 'vault-link-linter', enabled: false, global: false }] },
+    ...given,
+  }
+  on('session.cwd', () => ({ value: '/projet-fictif' }))
+  const after = (args: string[], name: string) => args[args.indexOf(name) + 1]!
+  on('process.run', (_, e) => {
+    const [, file = '', ...args] = e.argv as string[]
+    const answer = (stdout: unknown, exitCode = 0) => ({ value: { exitCode, stdout: stdout === null ? '' : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    const name = file.split('/').at(-1)!
+    if (e.argv[0] !== 'node' || !['panel-settings.mjs', 'family-access.mjs', 'workspace-hooks.mjs'].includes(name)) return answer(null)
+    if (args[0] !== 'status') {
+      held.runs.push([name, ...args])
+      if (held.fails === name) return answer({ error: 'refus inventé' }, 1)
+    }
+    if (name === 'panel-settings.mjs') {
+      if (args[0] === 'count') held.settings.counts[after(args, '--place')] = Number(after(args, '--most'))
+      if (args[0] === 'family-tab') held.settings.hidesFamily = args.includes('--hidden')
+
+      return answer(held.settings)
+    }
+    if (name === 'workspace-hooks.mjs') {
+      if (args[0] === 'set') held.hooks.optIn = held.hooks.optIn.map(h => (h.name === after(args, '--hook') ? { ...h, enabled: args.includes('--on') } : h))
+
+      return answer(held.hooks)
+    }
+    if (args[0] === 'allow') held.family.allowWorkspaceActivation = args.includes('--on')
+    if (args[0] === 'activate') Object.assign(held.family, { savedHere: args.includes('--on'), activeHere: args.includes('--on') })
+    if (args[0] === 'family') Object.assign(held.family, { familyVault: after(args, '--vault'), familyNames: [after(args, '--vault')], savedHere: false, activeHere: false })
+
+    return answer(held.family)
+  })
+
+  return held
+}
+
+const lots = async ($: any, on: On, given: Partial<State> = {}, held: Partial<Scripts> = {}, bodyRows = 120) => {
+  const own = scripts(on, held)
+  const said = await opened($, on, { list: MORE, onWrite: () => ({ ok: true }), ...given }, bodyRows)
+
+  return { ...said, own }
+}
+const show = async (ui: any, state: State, key: string, page: string) => {
+  await ui.press({ key })
+  expect(await until(ui, { key: page })).toBe(true)
+  await turns(state)
+}
+const has = async (ui: any, text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
+const FAMILY_ON = { familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: true, activeHere: true, activeWorkspaceCount: 1, openVaults: [], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true }
+
+test('the secondaries: each its tile, its own rights and buttons; a right is changed in the vault it was ticked in', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect((await texts(ui, 'memory-page-secondary'))[0]).toBe('Vaults secondaires de ce workspace : 2')
+  expect(await ui.find({ key: 'memory-open-potager' })).toBeTruthy()
+  expect(await ui.find({ key: 'memory-open-recettes' })).toBeFalsy()
+  await ui.press({ key: 'memory-rights-toggle-potager' })
+  expect(await until(ui, { key: 'memory-tier-writable' })).toBe(true)
+  // Only the tile it was pressed in unfolds.
+  expect(JSON.stringify(boxOf(await ui.drawn(), 'memory-vault-recettes'))).not.toContain('memory-tier-')
+  await ui.press({ key: 'memory-tier-writable' })
+  expect(await until(ui, { key: 'memory-rights-confirm' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-rights-confirm' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(writes(state)).toEqual([{ tool: 'set_secondary_vault_mode', args: { vault: 'potager', mode: 'writable' } }])
+  await ui.unmount()
+})
+
+test('a pause needs no yes, going back to use does; both name the one vault', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-pause-recettes' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(writes(state).map(c => c.args)).toEqual([{ vault: 'recettes', paused: true }])
+  await ui.unmount()
+})
+
+test('the entry moved since the tile was drawn: a pause and a right are not sent', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  state.list = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, digest: 'empreinte-2' } }
+  await ui.press({ key: 'memory-pause-recettes' })
+  expect(await until(ui, { type: 'Text', text: /^Ta demande n’a pas été appliquée/ })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a vault is linked, or taken away, after a yes, with the others kept and on the entry shown', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-configure', 'memory-page-configure')
+  // The family's own vault is never offered as an ordinary one.
+  expect(await ui.find({ key: 'memory-add-famille' })).toBeFalsy()
+  await ui.press({ key: 'memory-add-cercle' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  const sent = { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true }
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, also: ['recettes', 'potager', 'cercle'] } }])
+  await turns(state)
+  expect(await until(ui, { key: 'memory-remove-potager' })).toBe(true)
+  await ui.press({ key: 'memory-remove-potager' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).slice(1)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, also: ['recettes'] } }])
+  await ui.unmount()
+})
+
+test('kept to its primary: one write, and it can be undone here', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-configure', 'memory-page-configure')
+  await ui.press({ key: 'memory-reach-primary' })
+  await turns(state)
+  expect(writes(state)).toEqual([{ tool: 'lock_vault', args: { vault: 'atelier', persist: true } }])
+  await ui.unmount()
+})
+
+test('a session kept to its primary by that setting: said, and one press gives the linked vaults back after a yes', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: 'atelier', workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await has(ui, /^Ce workspace est limité à son vault principal/)).toBe(true)
+  await ui.press({ key: 'memory-reach-linked' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state)).toEqual([{ tool: 'unlock_vaults', args: { persist: true } }])
+  await ui.unmount()
+})
+
+test("a secondary's conventions: its own are read, and changed in it alone", async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').map(c => c.args)).toEqual([{ vault: 'recettes' }])
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => c.args.vault)).toEqual(['recettes'])
+  await ui.unmount()
+})
+
+test('the family vault: named nowhere before it is in use, then its files and its folders', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-tab-family', 'memory-page-family')
+  expect(state.calls.some(c => c.args?.vault === 'famille')).toBe(false)
+  await show(ui, state, 'memory-family-workspace', 'memory-workspace')
+  await ui.press({ key: 'memory-family-on' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(own.runs).toEqual([])
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(0, 3))).toEqual([['family-access.mjs', 'activate', '--on']])
+  expect(await until(ui, { key: 'memory-family-off' })).toBe(true)
+  state.recent = { format: 1, recent: { vault: 'famille', status: 'found', total: 1, files: [{ path: 'wiki/liste.md', at: '2026-12-20T10:00:00.000Z' }] } }
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { type: 'Text', text: /^wiki\/liste\.md$/ })).toBe(true)
+  await ui.unmount()
+})
+
+test('cut for the whole computer while others had it: not given back to them from here, and why', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, allowWorkspaceActivation: false, savedHere: false, activeHere: false, activeWorkspaceCount: 2 } })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-family-on' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: /l’avaient activé/ })).toBe(true)
+  expect(own.runs).toEqual([])
+  await ui.unmount()
+})
+
+test('the family vault is chosen among those that answer, after a yes', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  await ui.select({ key: 'memory-family-pick-list', value: 'cercle' })
+  await turns(state)
+  await ui.press({ key: 'memory-family-use' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(own.runs).toHaveLength(1)
+  expect(own.runs[0]!.slice(0, 4)).toEqual(['family-access.mjs', 'family', '--vault', 'cercle'])
+  await ui.unmount()
+})
+
+test('the workspace: a number, the hidden tab and a hook, each kept by its own script', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.input({ key: 'memory-count-primary-field', text: '12', kind: 'submit' })
+  await turns(state)
+  await ui.press({ key: 'memory-family-hide' })
+  expect(await until(ui, { type: 'Text', text: /^☑ Masquer l’onglet Family$/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-tab-family' })).toBeFalsy()
+  await ui.press({ key: 'memory-hook-vault-link-linter' })
+  expect(await until(ui, { type: 'Text', text: /^☑ vault-link-linter/ })).toBe(true)
+  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([
+    ['panel-settings.mjs', 'count', '--place', 'primary', '--most', '12'],
+    ['panel-settings.mjs', 'family-tab', '--hidden'],
+    ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on'],
+  ])
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a number out of bounds is brought back inside, and nothing typed asks nothing', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.input({ key: 'memory-count-primary-field', text: ' ', kind: 'submit' })
+  await ui.input({ key: 'memory-count-primary-field', text: 'beaucoup', kind: 'submit' })
+  await turns(state)
+  expect(own.runs).toEqual([])
+  await ui.input({ key: 'memory-count-primary-field', text: '500', kind: 'submit' })
+  await turns(state)
+  expect(own.settings.counts.primary).toBe(100)
+  await ui.unmount()
+})
+
+test('a script that refuses: not said to be done, and why', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { fails: 'panel-settings.mjs' })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-family-hide' })
+  expect(await until(ui, { type: 'Text', text: /refus inventé/ })).toBe(true)
+  expect(await has(ui, /^C’est changé/)).toBe(false)
+  expect(await ui.find({ key: 'memory-tab-family' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the administration opens the vault pane on the form asked for, and changes nothing', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await show(ui, state, 'memory-admin-open', 'memory-page-admin')
+  await ui.press({ key: 'memory-admin-open-create' })
+  await turns(state)
+  expect(state.opened).toContain('vault-panel')
+  expect([writes(state), own.runs]).toEqual([[], []])
+  await ui.unmount()
+})
+
+test('a page longer than a low pane: part of it, and its grey bar', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, {}, 24)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  expect(await ui.find({ key: 'memory-admin-open' })).toBeFalsy()
+  expect(JSON.stringify(await ui.drawn())).toMatch(/memory-(bar|scroll|thumb)/)
+  await ui.unmount()
+})

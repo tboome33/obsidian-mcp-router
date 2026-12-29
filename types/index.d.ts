@@ -204,9 +204,25 @@ export type MemoryRecent = {
   refusedRule: string | null
 }
 
+/** How the memory panel is shown in this workspace, and the rights written for the whole computer (scripts/panel-settings.mjs). */
+export type PanelSettings = {
+  counts: { primary: number; secondary: number; family: number }
+  hidesFamily: boolean
+  /** Rights no workspace can change, and those of them that a link makes writable at once. */
+  fixed: string[]
+  writableEverywhere: string[]
+}
+
+/** A vault's conventions as the router's audit gives them. */
+export type VaultConventions = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
+
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | 'rights' | null
+  page?: 'primary' | 'conventions' | 'rights' | 'configure' | 'family-vault' | null
+  /** Whose page or rights, when it is not the primary's. */
+  vault?: string | null
+  /** The folder the family vault's files are narrowed to. */
+  who?: string | null
   /** The right ticked in the unfolded list, not confirmed yet. */
   tier?: 'locked' | 'soft' | 'writable' | null
   /** The vault picked in the list, not chosen yet. */
@@ -214,11 +230,11 @@ export type MemoryDoing = {
   keepOld?: boolean
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
-  asking?: { action: 'rights' | 'enrichment' | 'primary' | 'convention'; value: string; keepOld?: boolean; isOn?: boolean } | null
+  asking?: { action: string; value: string; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
   shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null } | null
   isSent?: boolean
-  /** The vault the last change was made in: « changed » is not said beside another one. */
+  /** The primary the last change was made in: « changed » is not said beside another one. */
   of?: string | null
   ended?: string | null
   detail?: string | null
@@ -304,6 +320,12 @@ declare module 'claude-code' {
       readFailures: { hooks: string | null; conventions: string | null; family?: string | null }
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
+      /** The last files of the other vaults in sight, each as last read. */
+      memoryOthers: Record<string, MemoryRecent>
+      /** The conventions of the vault whose page is open, when it is not the primary; `failure`: why they could not be read. */
+      memoryConventions: { vault: string; found: VaultConventions | null; failure: string | null } | null
+      /** null: not read, or not readable from here. */
+      panelSettings: PanelSettings | null
       memoryTab: string
       memoryTop: number
       /** The brain, unfolded under the memory pane's title. */

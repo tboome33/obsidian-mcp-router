@@ -1,5 +1,8 @@
-import type { MemoryRecent, Snapshot, VaultRow } from '../../types'
-import type { Enrichment, MemoryView, MessageScreen, PanelChange, PanelConventions, QuestionPage, PanelControls, PanelProject, PanelRecent, VaultScreen, WorkspaceScreen } from '../../src/helpers/memory-view.mjs'
+import type { FamilyAccess, MemoryRecent, PanelSettings, Secondary, Snapshot, VaultRow, WorkspaceHooks } from '../../types'
+import type {
+  Act, Block, BlocksScreen, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage,
+  Rights, VaultScreen, WorkspaceScreen,
+} from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
 import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/helpers/memory-look.mjs'
 
@@ -16,6 +19,11 @@ const STACKED_UNDER = 48
 const RIGHTS_STACKED_UNDER = 86
 // The rows the unfolded rights take: three choices with a sentence each, and the button.
 const RIGHTS_ROWS = 9.5
+// Around a page made of blocks: the head of the pane, the page's own title and its buttons, a frame's edges.
+const AROUND_BLOCKS = 11
+// What a frame and its title take, and the blank under a block.
+const FRAME_ROWS = 2.6
+const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 // A line between two rows: thinner than a cell, in a grey of the person's theme.
 const LINE = 0.06
@@ -89,7 +97,7 @@ export function tabPad(labels: string[], columns: number): number | null {
   return [2, 1].find(pad => words + labels.length * 2 * (pad + 1) <= columns) ?? null
 }
 
-const stateOf = (row: VaultRow) => {
+const stateOf = (row: VaultRow): PanelVault['state'] => {
   if (row.online === true) return 'open'
   if (row.online === null) return 'not-checked'
 
@@ -99,6 +107,14 @@ const stateOf = (row: VaultRow) => {
   return row.type === 'local' ? 'closed' : 'not-checked'
 }
 
+const kindOf = (row: VaultRow | undefined) => (row?.type === 'remote' || row?.type === 'local' ? (row.type as 'remote' | 'local') : null)
+// A vault of this machine, closed, whose folder Obsidian may list: what a press can open.
+const isOpenable = (row: VaultRow) => row.type === 'local' && row.online === false && Boolean(row.path) && row.isKnownToObsidian !== false
+
+/** The files last read of a vault; the few of the vaults' own list where that reading was refused. */
+const recentFor = (name: string, held: MemoryRecent | undefined | null, snap: Snapshot): PanelRecent =>
+  !held ? { status: 'reading' } : (held.recent ?? { status: 'short', files: snap.activity?.[name]?.recent ?? [], rule: held.refusedRule })
+
 /** The facts as this session's own router gives them, in the form every application uses. */
 export function memoryFacts(from: {
   label: string
@@ -106,8 +122,17 @@ export function memoryFacts(from: {
   error: string | null
   isRefusal: boolean
   held: MemoryRecent | null
-  /** The family vault's name here, or null. */
-  family?: string | null
+  /** The last files of the vaults that are not the primary, each as read. */
+  others?: Record<string, MemoryRecent>
+  /** The family vault and where it stands, as the person's own script says; null: not known. */
+  family?: FamilyAccess | null
+  /** How the panel is shown here, and the rights written for the whole computer; null: not known. */
+  settings?: PanelSettings | null
+  hooks?: WorkspaceHooks | null
+  /** The closed vaults Obsidian was asked to open. */
+  waiting?: string[]
+  /** The vault whose conventions are asked for, where it is not the primary. */
+  asked?: string | null
   /** The router gave the binding as its file holds it, one entry whose every link may be named. */
   isEntryKnown?: boolean
   /** The conventions as last read, of whichever vault, and why the last reading failed. */
@@ -115,7 +140,7 @@ export function memoryFacts(from: {
   conventionsFailure?: string | null
   /** The sentence for a router too old to say where the rules are. */
   oldRouter?: string
-}): { project: PanelProject; recent?: PanelRecent; controls?: PanelControls; conventions?: PanelConventions } {
+}): { project: PanelProject; recent?: PanelRecent; others?: Record<string, PanelRecent>; controls?: PanelControls; conventions?: PanelConventions } {
   const { label, snap, error, held } = from
   // After a failed reading, what was read before is not shown as if it still held.
   if (error !== null) {
@@ -126,6 +151,23 @@ export function memoryFacts(from: {
   }
   if (!snap) return { project: { status: 'reading', label } }
   const row = snap.primary
+  const fam = from.family && !from.family.invalid ? from.family : null
+  const familyName = fam?.familyVault ?? null
+  const linked: Secondary[] = [...(snap.secondaries ?? []), ...(snap.paused ?? [])]
+  const free = snap.available ?? []
+  const rows: VaultRow[] = [...(row ? [row] : []), ...linked, ...free]
+  // In use here and not linked: a vault of this workspace all the same.
+  const familyRow = familyName !== null && fam?.activeHere && familyName !== row?.name && !linked.some(v => v.name === familyName)
+    ? rows.find(v => v.name === familyName) : undefined
+  // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
+  const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
+  const isHeldBack = Boolean(familyRow && from.settings?.fixed.includes(familyRow.name) && !from.settings.writableEverywhere.includes(familyRow.name))
+  // Nothing holds a write back in a vault that is not linked, unless the whole computer says so.
+  const familyVault: PanelVault[] = familyRow
+    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: isHeldBack ? ('locked' as const) : ('writable' as const) }]
+    : []
+  const familyNames = [familyName, ...(fam?.familyNames ?? [])]
+  const conventionsOf = from.asked ? rows.find(v => v.name === from.asked) : row
 
   return {
     project: {
@@ -136,7 +178,8 @@ export function memoryFacts(from: {
             {
               name: row.name,
               role: 'primary',
-              kind: row.type === 'remote' || row.type === 'local' ? row.type : null,
+              family: row.name === familyName,
+              kind: kindOf(row),
               writeTier: snap.primaryMode ?? null,
               exclusive: snap.isLocked,
               state: stateOf(row),
@@ -145,38 +188,55 @@ export function memoryFacts(from: {
               ({ s, paused }) => ({
                 name: s.name,
                 role: 'secondary' as const,
-                family: s.name === from.family,
-                kind: s.type === 'remote' || s.type === 'local' ? (s.type as 'remote' | 'local') : null,
+                family: s.name === familyName,
+                kind: kindOf(s),
                 writeTier: s.mode ?? null,
                 paused,
                 state: stateOf(s),
               }),
             ),
+            ...familyVault,
           ]
-        : [],
+        : familyVault,
       // Hidden, or not known to be absent: the same words, which do not say "none".
       primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread ? 'hidden' : 'none',
-      lockedTo: snap.lockedTo,
+      lockedTo: isOwnLock ? null : snap.lockedTo,
       lockedHidden: snap.isLockedHidden === true,
       inheritedFrom: snap.inheritedFrom ?? null,
       isImported: snap.isImported,
     },
     // An older router has no `read_recent_files`, and the permissions may refuse
     // it: the few files `list_vaults` gave are then shown, said to be a short list.
-    recent:
-      !row || held?.vault !== row.name
-        ? { status: 'reading' }
-        : (held.recent ?? { status: 'short', files: snap.activity?.[row.name]?.recent ?? [], rule: held.refusedRule }),
+    recent: !row || held?.vault !== row.name ? { status: 'reading' } : recentFor(row.name, held, snap),
+    others: Object.fromEntries(rows.filter(v => v !== row).map(v => [v.name, recentFor(v.name, from.others?.[v.name], snap)])),
     // This session's router makes the changes: the same tools as the vault pane's, under the same permissions.
     controls: {
       status: 'allowed',
-      links: from.isEntryKnown === true && !snap.inheritedFrom && !snap.lockedTo && !snap.isLockedHidden,
+      links: from.isEntryKnown === true && !snap.inheritedFrom && (!snap.lockedTo || isOwnLock) && !snap.isLockedHidden,
       enrichment: ENRICHMENTS.includes(snap.autoEnrichMode as Enrichment) ? (snap.autoEnrichMode as Enrichment) : 'ClaudeAsk',
       inForce: snap.autoEnrichMode ?? 'ClaudeAsk',
+      search: snap.searchScope ?? null,
+      fixed: linked.map(v => v.name).filter(name => from.settings?.fixed.includes(name)),
+      openable: rows.filter(isOpenable).map(v => v.name),
+      // One that would be writable at once, for every project, is linked where that is said.
+      candidates: free
+        .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
+        .map(v => ({ name: v.name, kind: kindOf(v)! })),
+      ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
+      ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : {}),
+      ...(fam ? {
+        family: familyName === null ? ('none' as const) : ('ready' as const),
+        familyName,
+        familyVaults: fam.vaults.map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isReachable: rows.find(v => v.name === name)?.online !== false })),
+      } : {}),
+      canOpenAll: true,
+      isOpening: from.waiting ?? [],
+      hasGuides: true,
+      hasConsole: true,
     },
     conventions: {
-      canOpen: row?.type === 'local',
-      ...(row && from.conventions?.vault === row.name
+      canOpen: conventionsOf ? isOpenable(conventionsOf) : false,
+      ...(conventionsOf && from.conventions?.vault === conventionsOf.name
         ? from.conventions.doubt
           ? { status: from.conventions.doubt === 'unknown' ? ('failed' as const) : from.conventions.doubt, detail: from.conventions.doubt === 'unknown' ? (from.oldRouter ?? null) : null }
           : { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })) }
@@ -187,26 +247,30 @@ export function memoryFacts(from: {
   }
 }
 
+/** A page of blocks cut in the lines it can be shown by: a frame is drawn again around those of its lines that are in sight. */
+type Piece = { key: string; rows: number; box: { id: string; title: string; count: string | null } | null; draw: () => unknown }
+
 /** `els`: the drawing surface's own elements; `Svg` where it has one. */
 export function drawMemory(
   view: MemoryView,
-  els: { Box: any; Text: any; Button: any; Svg: any; Select: any; Client: any },
+  els: { Box: any; Text: any; Button: any; Svg: any; Select: any; Client: any; Input?: any },
   given: {
     columns: number
     /** How many rows the pane shows, 0 when nobody said. */
     rows: number
     marks: { open: string; closed: string; unreachable: string }
-    /** Where Claude still offers what this pane does not: the vault pane. */
-    oldPanel: string
     onTab: (id: string) => void
     onBrain: () => void
     /** The first file on screen. */
     top: number
     onTop: (top: number) => void
     onRetry: () => void
-    onPage: (page: 'primary' | 'conventions' | 'rights' | null) => void
+    /** What a press asks, as the shared description says it. */
+    onDo: (what: Do) => void
+    /** A page of a vault's tile; `vault`: whose, null for the primary. */
+    onPage: (page: 'primary' | 'conventions' | 'rights' | null, vault: string | null) => void
     /** A right ticked in the unfolded list, not confirmed yet. */
-    onTier: (tier: 'locked' | 'soft' | 'writable') => void
+    onTier: (tier: 'locked' | 'soft' | 'writable', vault: string | null) => void
     onKeepOld: (isOn: boolean) => void
     onPick: (name: string) => void
     onMode: (mode: Enrichment) => void
@@ -215,25 +279,29 @@ export function drawMemory(
     onAnswer: (isYes: boolean) => void
     /** A convention's own page of explanations. */
     onHelp: (id: string) => void
-    /** Opens the closed primary. */
-    onOpen: () => void
+    /** Opens a closed vault; null: the primary. */
+    onOpen: (vault: string | null) => void
+    /** The words of the control for a number, where nothing can be typed. */
+    words: { set: string; less: (label: string) => string; more: (label: string) => string }
     onReadConventions: () => void
   },
 ) {
-  const { Box, Text, Button, Svg, Select, Client } = els
+  const { Box, Text, Button, Svg, Select, Client, Input } = els
   const isNarrow = given.columns < RIGHTS_STACKED_UNDER
   const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
 
-  const dot = (screen: VaultScreen) => {
+  // Several vaults on one screen: each one's parts are told apart by its name.
+  const of = (vault: string | null) => (vault === null ? '' : `-${vault}`)
+  const dot = (screen: { tone: string; stateText: string }, vault: string | null = null) => {
     const isOk = screen.tone === 'ok'
     const isBad = screen.tone === 'bad'
     if (Svg) {
       const source = isOk ? given.marks.open : isBad ? given.marks.unreachable : given.marks.closed
 
-      return <Svg key="memory-dot" source={source} alt={screen.stateText} width={12} height={12} />
+      return <Svg key={`memory-dot${of(vault)}`} source={source} alt={screen.stateText} width={12} height={12} />
     }
 
-    return <Text key="memory-dot">{isOk ? '●' : isBad ? '✕' : '○'}</Text>
+    return <Text key={`memory-dot${of(vault)}`}>{isOk ? '●' : isBad ? '✕' : '○'}</Text>
   }
 
   const line = (key: string, isStrong = false) => <Box key={key} height={LINE} flexShrink={0} backgroundColor={isStrong ? 'promptBorder' : FAINT} />
@@ -246,8 +314,10 @@ export function drawMemory(
 
   // Help while the pointer rests on an icon. `tipOn` is what it rests on, `tip` the bubble, which moves
   // nothing. What is drawn after a bubble hides it: so it opens upwards, or is drawn at the very end.
+  // A group's name has at most 64 characters.
+  const scopeOf = (id: string) => `memory-tip-${id}`.slice(0, 64)
   const tipOn = (id: string, ...inside: unknown[]) => (
-    <Box key={`memory-tip-on-${id}`} flexDirection="row" gap={1} alignItems="center" flexShrink={0} hover={{ scope: `memory-tip-${id}` }}>
+    <Box key={`memory-tip-on-${id}`} flexDirection="row" gap={1} alignItems="center" flexShrink={0} hover={{ scope: scopeOf(id) }}>
       {inside as never}
     </Box>
   )
@@ -259,7 +329,7 @@ export function drawMemory(
         {...place}
         width={Math.max(8, Math.min(TIP_COLUMNS, given.columns - 6, Math.ceil(cells(text) / SMALL) + 3))}
         display="none"
-        hover={{ scope: `memory-tip-${id}`, display: 'flex' }}
+        hover={{ scope: scopeOf(id), display: 'flex' }}
         borderStyle="round"
         borderColor="promptBorder"
         backgroundColor="inverseText"
@@ -270,37 +340,37 @@ export function drawMemory(
     ) : null
 
   // The right in force alone, and an arrow that unfolds the three.
-  const rights = (screen: VaultScreen) => (
-    <Box key="memory-rights" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
+  const rights = (one: Rights, isBusy: boolean) => (
+    <Box key={`memory-rights${of(one.vault)}`} flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
       <Text size="caption" dimColor>
-        {screen.rights.title}
+        {one.title}
       </Text>
       {tipOn(
-        'rights',
-        <Text key="memory-rights-text" size="caption">
-          {screen.rights.icon ?? screen.rights.text}
+        `rights${of(one.vault)}`,
+        <Text key={`memory-rights-text${of(one.vault)}`} size="caption">
+          {one.icon ?? one.text}
         </Text>,
-        screen.rights.canChange &&
-          !screen.isBusy &&
-          bare('memory-rights-toggle', [`${screen.rights.text}.`, screen.rights.what, screen.rights.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
-            given.onPage(screen.rights.isOpen ? null : 'rights'),
+        one.canChange &&
+          !isBusy &&
+          bare(`memory-rights-toggle${of(one.vault)}`, [`${one.text}.`, one.what, one.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="caption">{one.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+            given.onPage(one.isOpen ? null : 'rights', one.vault),
           ),
       )}
     </Box>
   )
 
   // Unfolded: one box to tick a line, and nothing changes before the button.
-  const rightsChoice = (screen: VaultScreen) => {
-    const { confirm } = screen.rights
+  const rightsChoice = (one: Rights, isBusy: boolean) => {
+    const { confirm } = one
 
     return (
       <Box key="memory-rights-choice" flexDirection="column" gap={0.4}>
-        {screen.rights.tiers.map(r => {
+        {one.tiers.map(r => {
           const mark = <Text weight={r.isPicked ? 'semibold' : undefined}>{`${r.isPicked ? '☑' : '☐'} ${r.icon} ${r.label}`}</Text>
 
           return (
             <Box key={`memory-right-${r.tier}`} flexDirection="column">
-              <Box flexDirection="row">{r.isPicked || screen.isBusy ? <Box paddingX={0.65}>{mark}</Box> : bare(`memory-tier-${r.tier}`, r.label, mark, () => given.onTier(r.tier))}</Box>
+              <Box flexDirection="row">{r.isPicked || isBusy ? <Box paddingX={0.65}>{mark}</Box> : bare(`memory-tier-${r.tier}`, r.label, mark, () => given.onTier(r.tier, one.vault))}</Box>
               <Box paddingLeft={3.5}>
                 <Text size="caption" dimColor>
                   {r.what}
@@ -310,7 +380,7 @@ export function drawMemory(
           )
         })}
         <Box flexDirection="row" justifyContent="flex-end" alignItems="center" minHeight={1.5}>
-          {confirm && !screen.isBusy && button('memory-rights-confirm', confirm.label, () => given.onChange({ action: 'rights', value: confirm.tier }), true)}
+          {confirm && !isBusy && button('memory-rights-confirm', confirm.label, () => given.onChange({ action: 'rights', value: confirm.tier, ...(one.vault === null ? {} : { vault: one.vault }) }), true)}
         </Box>
         {line('memory-rights-line')}
       </Box>
@@ -420,7 +490,7 @@ export function drawMemory(
             {page.note}
           </Text>
           <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
-            {press('memory-cancel', page.cancel, () => given.onPage(null))}
+            {press('memory-cancel', page.cancel, () => given.onPage(null, null))}
             {picked !== null && press('memory-choose', page.pick, () => given.onChange({ action: 'primary', value: picked, keepOld: isOn }), true)}
           </Box>
         </Box>
@@ -457,7 +527,7 @@ export function drawMemory(
             <Text size="caption" color={page.note.tone === 'warning' ? 'warning' : undefined}>
               {page.note.text}
             </Text>
-            {page.open && press('memory-conventions-open', page.open, given.onOpen)}
+            {page.open && press('memory-conventions-open', page.open, () => given.onOpen(page.vault))}
             {page.canRetry && press('memory-conventions-retry', view.retry, given.onReadConventions)}
           </Box>
         )}
@@ -485,7 +555,7 @@ export function drawMemory(
                     </Box>
                     {columnLine()}
                     <Box key={`memory-convention-choice-${one.id}`} width={STATE_COLUMN} flexDirection="row" gap={0.5} flexShrink={0} justifyContent="center" alignItems="center">
-                      {one.choices.map(choice => radio(one, choice, screen.isBusy))}
+                      {one.choices.map(choice => radio(one, choice, screen.isBusy, page.vault))}
                     </Box>
                   </Box>
                 </Box>
@@ -502,7 +572,7 @@ export function drawMemory(
   const columnLine = () => <Box width={LINE * 2} flexShrink={0} backgroundColor="promptBorder" />
 
   // Yes or no: one of the two holds, and only the other can be pressed.
-  const radio = (one: { id: string; isOn: boolean; press: string | null }, choice: { isOn: boolean; label: string }, isBusy: boolean) => {
+  const radio = (one: { id: string; isOn: boolean; press: string | null }, choice: { isOn: boolean; label: string }, isBusy: boolean, vault: string | null) => {
     const isChosen = choice.isOn === one.isOn
     const mark = (
       <Text size="caption" weight={isChosen ? 'semibold' : undefined} color={isChosen && one.isOn ? ACCENT : undefined} dimColor={!isChosen}>
@@ -511,7 +581,7 @@ export function drawMemory(
     )
 
     return !isChosen && one.press && !isBusy ? (
-      bare(`memory-convention-switch-${one.id}`, one.press, mark, () => given.onChange({ action: 'convention', value: one.id, isOn: choice.isOn }))
+      bare(`memory-convention-switch-${one.id}`, one.press, mark, () => given.onChange({ action: 'convention', value: one.id, isOn: choice.isOn, ...(vault === null ? {} : { vault }) }))
     ) : (
       <Box key={`memory-convention-${choice.isOn ? 'yes' : 'no'}-${one.id}`} paddingX={0.65}>{mark}</Box>
     )
@@ -520,6 +590,7 @@ export function drawMemory(
   // The rows of what may stand between the tile's head and its list, and under it.
   const besides = (screen: VaultScreen) =>
     (screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)) * 1.5 +
+    rowsOf(screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))) +
     (screen.rights.isOpen ? RIGHTS_ROWS : 0) +
     (isNarrow ? 1 : 0) +
     brainRows
@@ -555,7 +626,7 @@ export function drawMemory(
   const door = (screen: VaultScreen, page: 'primary' | 'conventions', draw: (key: string, label: string, press: () => void) => unknown) => {
     const found = screen.isBusy ? undefined : screen.doors.find(d => d.page === page && !d.isOpen)
 
-    return found ? (draw(`memory-door-${page}`, found.label, () => given.onPage(page)) as never) : null
+    return found ? (draw(`memory-door-${page}`, found.label, () => given.onPage(page, screen.rights.vault)) as never) : null
   }
 
   const tile = (screen: VaultScreen) => (
@@ -567,11 +638,11 @@ export function drawMemory(
             {screen.name}
           </Text>
         </Box>
-        {rights(screen)}
-        {tip('rights', screen.rights.tip, { bottom: 1.5, right: 0 })}
+        {rights(screen.rights, screen.isBusy)}
+        {tip(`rights${of(screen.rights.vault)}`, screen.rights.tip, { bottom: 1.5, right: 0 })}
       </Box>
       {line('memory-head-line', true)}
-      {screen.rights.isOpen && rightsChoice(screen)}
+      {screen.rights.isOpen && rightsChoice(screen.rights, screen.isBusy)}
       {screen.state !== 'open' && (
         <Text key="memory-state" color={screen.tone === 'bad' ? 'error' : 'warning'}>
           {screen.stateText}
@@ -592,16 +663,20 @@ export function drawMemory(
           {screen.notice.text}
         </Text>
       )}
+      {screen.blocks.flatMap(block => piecesOf(block, screen.isBusy)).map(piece => piece.draw())}
       {screen.page ? pageOf(screen, screen.page) : recent(screen)}
       <Box key="memory-rest" flexGrow={1} />
       <Box key="memory-foot" flexDirection="column" gap={1}>
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
-          <Box flexDirection="row">{door(screen, 'primary', (key, label, press) => button(key, label, press))}</Box>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {screen.acts.map(act => actButton(act, screen.isBusy))}
+            {door(screen, 'primary', (key, label, press) => button(key, label, press))}
+          </Box>
           <Box flexDirection="row" gap={2} alignItems="center">
             {door(screen, 'conventions', (key, label, press) => tipOn('conventions', button(key, label, press)))}
             {/* Where the page was opened: an arrow closes it. Its word is for a screen reader. */}
             {screen.page?.kind === 'conventions' && !screen.isBusy && tipOn('back',
-              <Button key="memory-back" label={screen.page.back} variant="secondary" onPress={() => given.onPage(null)}>
+              <Button key="memory-back" label={screen.page.back} variant="secondary" onPress={() => given.onPage(null, null)}>
                 <Text weight="semibold">←</Text>
               </Button>,
             )}
@@ -615,7 +690,7 @@ export function drawMemory(
         </Box>
         {screen.soon && (
           <Text key="memory-soon" size="caption" dimColor>
-            {`${screen.soon} ${given.oldPanel}`}
+            {screen.soon}
           </Text>
         )}
       </Box>
@@ -663,23 +738,269 @@ export function drawMemory(
         <Text key="memory-recent-note" size="caption" dimColor>
           {screen.recent.note}
         </Text>
+        {screen.recent.canRetry && <Box flexDirection="row">{button('memory-recent-retry', view.retry, given.onRetry)}</Box>}
       </Box>
     )
   }
 
+  // ---- The pages made of blocks ---------------------------------------------------
+  const wide = Math.max(12, (given.columns - 8) * SMALL)
+  const linesOf = (text: string, width = wide) => Math.max(1, Math.ceil(cells(text) / width))
+  const rowsOf = (pieces: Piece[]) => pieces.reduce((sum, piece) => sum + piece.rows, 0)
+
+  const actButton = (act: Act, isBusy: boolean) => {
+    // Its sign alone would say nothing to a screen reader.
+    const label = act.id === 'back' ? (act.tip ?? act.label) : act.label
+    if (isBusy || act.isOff) return <Text key={`memory-${act.id}`} dimColor>{act.label}</Text>
+    const drawn = (
+      <Button key={`memory-${act.id}`} label={label} variant={act.look === 'main' ? 'primary' : 'secondary'} onPress={() => given.onDo(act.do)}>
+        {act.id === 'back' ? <Text weight="semibold">{act.label}</Text> : undefined}
+      </Button>
+    )
+
+    return act.tip ? (
+      <Box key={`memory-act-${act.id}`} flexDirection="row">
+        {tipOn(act.id, drawn)}
+        {tip(act.id, act.tip, act.id === 'back' ? { bottom: 2, left: 0 } : { bottom: 2, right: 0 })}
+      </Box>
+    ) : drawn
+  }
+  const toned = (tone: string) => ({ color: tone === 'warning' ? 'warning' : undefined, dimColor: tone === 'quiet', weight: tone === 'strong' ? 'semibold' : undefined, size: tone === 'quiet' ? 'caption' : undefined })
+
+  // A mark to press, its words, and under them what it means.
+  const marked = (key: string, mark: string, one: { label: string; what: string | null; do: Do | null }, isOn: boolean, isBusy: boolean) => {
+    const words = <Text weight={isOn ? 'semibold' : undefined}>{`${mark} ${one.label}`}</Text>
+
+    return (
+      <Box key={`${key}-line`} flexDirection="column">
+        <Box flexDirection="row">{one.do && !isBusy ? bare(key, one.label, words, () => given.onDo(one.do!)) : <Box key={key} paddingX={0.65}>{words}</Box>}</Box>
+        {one.what && <Box paddingLeft={3.5}><Text size="caption" dimColor>{one.what}</Text></Box>}
+      </Box>
+    )
+  }
+  const markedRows = (one: { what: string | null }) => 1.3 + (one.what ? 0.9 * linesOf(one.what) : 0)
+  const listed = (key: string, options: Option[], isBusy: boolean) => options.map(o => marked(`${key}-${o.id}`, o.isChosen ? '◉' : '○', { ...o, do: o.isChosen ? null : o.do }, o.isChosen, isBusy))
+
+  const picker = (block: Extract<Block, { type: 'select' }>, isBusy: boolean) => {
+    const pick = (name: string) => given.onDo({ show: { ...block.show, pick: name } })
+
+    return (
+      <Box key={`memory-${block.id}`} flexDirection="column" gap={0.3}>
+        <Text size="caption" dimColor>{block.label}</Text>
+        {isBusy ? (
+          <Text>{block.options.find(o => o.name === block.picked)?.label ?? block.picked}</Text>
+        ) : Select ? (
+          <Select key={`memory-${block.id}-list`} options={block.options.map(o => ({ value: o.name, label: o.label }))} value={block.picked} onSelect={pick} />
+        ) : (
+          block.options.map(o => button(`memory-${block.id}-${o.name}`, `${o.name === block.picked ? '◉' : '○'} ${o.label}`, () => pick(o.name)))
+        )}
+      </Box>
+    )
+  }
+
+  const counter = (block: Extract<Block, { type: 'number' }>, isBusy: boolean) => {
+    const ask = (count: number) => {
+      const asked = Math.min(block.max, Math.max(block.min, Math.round(count)))
+      if (Number.isFinite(asked) && asked !== block.value) given.onDo({ change: { action: 'count', value: `${block.place}:${asked}` } })
+    }
+    const step = (key: string, sign: string, label: string, by: number) =>
+      block.value + by < block.min || block.value + by > block.max ? <Text key={key} dimColor>{sign}</Text> : bare(key, label, <Box width={2} justifyContent="center"><Text weight="semibold">{sign}</Text></Box>, () => ask(block.value + by))
+
+    return (
+      <Box key={`memory-${block.id}`} flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+        <Text>{block.label}</Text>
+        {isBusy || block.place === null ? (
+          <Text key={`memory-${block.id}-value`} weight="semibold">{String(block.value)}</Text>
+        ) : Input ? (
+          <Box width={16} flexShrink={0}>
+            <Input key={`memory-${block.id}-field`} value={String(block.value)} submitLabel={given.words.set} onSubmit={(value: string) => ask(value.trim() === '' ? NaN : Number(value))} />
+          </Box>
+        ) : (
+          <Box flexDirection="row" gap={1} alignItems="center">
+            {step(`memory-${block.id}-less`, '−', given.words.less(block.label), -1)}
+            <Text key={`memory-${block.id}-value`} weight="semibold">{String(block.value)}</Text>
+            {step(`memory-${block.id}-more`, '+', given.words.more(block.label), 1)}
+          </Box>
+        )}
+      </Box>
+    )
+  }
+
+  // One vault among several.
+  const smallTile = (one: Extract<Block, { type: 'vault' }>, isBusy: boolean) => (
+    <Box key={`memory-vault-${one.id}`} flexDirection="column" gap={0.4} borderStyle="round" borderColor="promptBorder" paddingX={1}>
+      <Box flexDirection={isNarrow ? 'column' : 'row'} justifyContent="space-between" gap={isNarrow ? 0 : 2} alignItems={isNarrow ? 'flex-start' : 'center'}>
+        <Box flexDirection="row" gap={1} alignItems="center" flexShrink={1}>
+          {tipOn(`state-${one.id}`, dot(one, one.id), tip(`state-${one.id}`, one.stateTip, { bottom: 1.4, left: 0 }))}
+          <Text weight="semibold" wrap="truncate-end" dimColor={one.isPaused}>{one.name}</Text>
+        </Box>
+        {rights(one.rights, isBusy)}
+        {tip(`rights-${one.id}`, one.rights.tip, { bottom: 1.5, right: 0 })}
+      </Box>
+      {one.rights.isOpen && rightsChoice(one.rights, isBusy)}
+      {one.lines.map((said, at) => <Text key={`memory-vault-line-${at}`} {...toned(said.tone)}>{said.text}</Text>)}
+      {one.files.map((file, at) => (
+        <Box key={`memory-vault-file-${at}`} flexDirection="row" justifyContent="space-between" gap={2}>
+          <Box flexShrink={1}><Text size="caption">{file.path}</Text></Box>
+          <Box flexShrink={0}><Text size="caption" dimColor>{file.when}</Text></Box>
+        </Box>
+      ))}
+      {one.note && <Text size="caption" dimColor>{one.note}</Text>}
+      {one.acts.length > 0 && <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">{one.acts.map(act => actButton(act, isBusy))}</Box>}
+    </Box>
+  )
+
+  // Two lists side by side, a line of each at a time: a long one is moved as any other list is.
+  const beside = (columns: Block[], isBusy: boolean, box: Piece['box']): Piece[] => {
+    const all = columns.map(column =>
+      column.type === 'names'
+        ? {
+            title: column.title,
+            lines: column.rows.length === 0
+              ? [<Text size="caption" dimColor>{column.empty}</Text>]
+              : column.rows.map(row => (
+                  <Box key={`memory-name-${column.id}-${row.name}`} flexDirection="row" justifyContent="space-between" gap={1} alignItems="center">
+                    <Text wrap="truncate-end">{row.name}</Text>
+                    {row.act && (isBusy ? <Text size="caption" dimColor>{row.act.label}</Text> : bare(`memory-${row.act.id}`, row.act.tip ?? row.act.label, <Text size="caption" color={ACCENT}>{row.act.label}</Text>, () => given.onDo(row.act!.do)))}
+                  </Box>
+                )),
+          }
+        : { title: column.type === 'box' ? column.title : '', lines: (column.type === 'box' ? column.blocks : [column]).flatMap(block => piecesOf(block, isBusy)).map(piece => piece.draw()) },
+    )
+    const line = (key: string, rows: number, one: (column: (typeof all)[number]) => unknown): Piece => ({
+      key, rows, box,
+      draw: () => (
+        <Box key={key} flexDirection="row" gap={3}>
+          {all.map((column, at) => <Box key={`${key}-${at}`} flexDirection="column" width={`${Math.floor(100 / all.length) - 2}%`} flexShrink={1}>{one(column) as never}</Box>)}
+        </Box>
+      ),
+    })
+
+    return [
+      line('memory-columns-head', 1.2, column => <Text size="caption" weight="semibold">{column.title}</Text>),
+      ...Array.from({ length: Math.max(...all.map(column => column.lines.length)) }, (_, at) => line(`memory-columns-${at}`, 1.7, column => column.lines[at] ?? null)),
+    ]
+  }
+
+  function piecesOf(block: Block, isBusy: boolean, box: Piece['box'] = null): Piece[] {
+    const one = (key: string, rows: number, draw: () => unknown): Piece[] => [{ key, rows: rows + BLOCK_GAP, box, draw }]
+    switch (block.type) {
+      case 'text':
+        return one(`memory-text-${block.text.slice(0, 24)}`, linesOf(block.text) + (block.acts.length > 0 ? 1.6 : 0), () => (
+          <Box key={`memory-text-${block.text.slice(0, 24)}`} flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+            <Box flexShrink={1}><Text {...toned(block.tone)}>{block.text}</Text></Box>
+            {block.acts.map(act => actButton(act, isBusy))}
+          </Box>
+        ))
+      case 'acts':
+        return one(`memory-acts-${block.acts[0]?.id}`, 1.8, () => (
+          <Box key={`memory-acts-${block.acts[0]?.id}`} flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">{block.acts.map(act => actButton(act, isBusy))}</Box>
+        ))
+      case 'choice':
+        return one(`memory-${block.id}`, block.options.reduce((sum, o) => sum + markedRows(o), 0), () => <Box key={`memory-${block.id}`} flexDirection="column" gap={0.3}>{listed(`memory-${block.id}`, block.options, isBusy)}</Box>)
+      case 'chips':
+        return one(`memory-${block.id}`, 1.5 * linesOf([block.label, ...block.options.map(o => o.label)].join('    ')), () => (
+          <Box key={`memory-${block.id}`} flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+            <Text size="caption" dimColor>{block.label}</Text>
+            {block.options.map(o => {
+              const words = <Text size="caption" weight={o.isChosen ? 'bold' : undefined} color={o.isChosen ? ACCENT : undefined}>{o.label}</Text>
+
+              return isBusy || o.isChosen || !o.do ? <Box key={`memory-${block.id}-${o.id}`} paddingX={0.65}>{words}</Box> : bare(`memory-${block.id}-${o.id}`, o.label, words, () => given.onDo(o.do!))
+            })}
+          </Box>
+        ))
+      case 'check':
+        return one(`memory-${block.id}`, markedRows(block), () => marked(`memory-${block.id}`, block.isOn ? '☑' : '☐', block, block.isOn, isBusy))
+      case 'number':
+        return one(`memory-${block.id}`, 1.8, () => counter(block, isBusy))
+      case 'select':
+        return one(`memory-${block.id}`, 2.8, () => picker(block, isBusy))
+      case 'names':
+        return beside([block], isBusy, box)
+      case 'columns':
+        return beside(block.columns, isBusy, box)
+      case 'meter':
+        return one('memory-meter', 4 + rowsOfLines(block.lines), () => (
+          <Box key="memory-meter" flexDirection="column" gap={0.4} borderStyle="round" borderColor="promptBorder" paddingX={1}>
+            <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between">
+              <Text weight="semibold">{block.title}</Text>
+              <Text size="caption" color={block.isLow ? 'warning' : undefined}>{block.label}</Text>
+            </Box>
+            {block.percent !== null && <Box height={0.3} backgroundColor="promptBorder"><Box height={0.3} width={`${block.percent}%`} backgroundColor={block.isLow ? 'warning' : 'success'} /></Box>}
+            {block.lines.map((said, at) => <Text key={`memory-meter-${at}`} size="caption" dimColor>{said}</Text>)}
+          </Box>
+        ))
+      case 'box':
+        return block.blocks.flatMap(inside => piecesOf(inside, isBusy, { id: block.id, title: block.title, count: block.count }))
+      case 'vault':
+        return one(`memory-vault-${block.id}`, 3 + (isNarrow ? 1 : 0) + (block.rights.isOpen ? RIGHTS_ROWS : 0) + rowsOfLines(block.lines.map(l => l.text)) + block.files.length * 1.2 + (block.note ? 1.2 : 0) + (block.acts.length > 0 ? 2 : 0), () => smallTile(block, isBusy))
+    }
+  }
+  const rowsOfLines = (lines: string[]) => lines.reduce((sum, said) => sum + 1.2 * linesOf(said), 0)
+
+  // What fits of a long page, with the grey bar beside it; the lines of one frame stay in it.
+  const sheet = (pieces: Piece[], taken: number) => {
+    const heights = pieces.map((piece, at) => piece.rows + (piece.box && piece.box.id !== pieces[at - 1]?.box?.id ? FRAME_ROWS : 0))
+    const list = listWindow({ total: pieces.length, rows: given.rows, taken: taken + brainRows, top: given.top, heights, around: AROUND_BLOCKS, fewest: 1 })
+    const groups: { box: Piece['box']; pieces: Piece[] }[] = []
+    for (const piece of pieces.slice(list.top, list.top + list.size)) {
+      const last = groups.at(-1)
+      if (last && piece.box && last.box?.id === piece.box.id) last.pieces.push(piece)
+      else groups.push({ box: piece.box, pieces: [piece] })
+    }
+
+    return (
+      <Box key="memory-sheet" flexDirection="row" gap={1}>
+        <Box flexDirection="column" gap={BLOCK_GAP} flexGrow={1} flexShrink={1} minHeight={list.isWhole ? undefined : list.room}>
+          {groups.map(({ box, pieces: some }) =>
+            box ? (
+              <Box key={`memory-box-${box.id}`} flexDirection="column" gap={BLOCK_GAP} borderStyle="round" borderColor="promptBorder" paddingX={1}>
+                <Box flexDirection="row" gap={1} alignItems="center">
+                  <Text weight="semibold">{box.title}</Text>
+                  {box.count && <Text size="caption" dimColor>{box.count}</Text>}
+                </Box>
+                {some.map(piece => piece.draw())}
+              </Box>
+            ) : (
+              some.map(piece => piece.draw())
+            ),
+          )}
+        </Box>
+        {barOf(list, pieces.length, list.room)}
+      </Box>
+    )
+  }
+
+  const noticeOf = (notice: BlocksScreen['notice']) =>
+    notice && (
+      <Text key="memory-notice" weight="semibold" color={notice.tone === 'warning' ? 'warning' : undefined}>
+        {notice.text}
+      </Text>
+    )
+
+  const blocksPage = (screen: BlocksScreen) => (
+    <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5}>
+      <Box key="memory-blocks-head" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+        <Box flexDirection="row" gap={1} alignItems="center">
+          {screen.back && actButton(screen.back, screen.isBusy)}
+          <Text key="memory-heading" weight="semibold">{screen.heading}</Text>
+        </Box>
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>{screen.acts.map(act => actButton(act, screen.isBusy))}</Box>
+      </Box>
+      {noticeOf(screen.notice)}
+      {screen.question ? acting(screen.isBusy).ask(screen.question) : sheet([...screen.blocks, ...screen.items].flatMap(block => piecesOf(block, screen.isBusy)), screen.notice ? 1.5 : 0)}
+    </Box>
+  )
+
   const workspace = (screen: WorkspaceScreen) => {
     const { enrichment } = screen
     const { press, ask } = acting(screen.isBusy)
-
-    return (
-      <Box key="memory-workspace" flexDirection="column" gap={1} borderStyle="round" borderColor="inactive" paddingX={1} paddingY={0.5}>
-        <Text weight="semibold">{screen.title}</Text>
+    const first: Piece = {
+      key: 'memory-enrichment', box: { id: 'workspace', title: screen.title, count: null },
+      rows: linesOf(screen.scope) + (enrichment ? 9.5 + linesOf(enrichment.text) + (enrichment.question ? 4 : 0) : 2),
+      draw: () => (
+      <Box key="memory-enrichment" flexDirection="column" gap={1}>
         <Text key="memory-page-scope">{screen.scope}</Text>
-        {screen.notice && (
-          <Text key="memory-notice" weight="semibold" color={screen.notice.tone === 'warning' ? 'warning' : undefined}>
-            {screen.notice.text}
-          </Text>
-        )}
         {screen.note && <Text key="memory-workspace-note" dimColor>{screen.note}</Text>}
         {enrichment && (
           <Box key="memory-enrich" flexDirection="column" gap={1}>
@@ -717,10 +1038,14 @@ export function drawMemory(
             )}
           </Box>
         )}
-        {line('memory-workspace-line')}
-        <Text key="memory-workspace-soon" size="caption" dimColor>
-          {`${screen.soon} ${given.oldPanel}`}
-        </Text>
+      </Box>
+      ),
+    }
+
+    return (
+      <Box key="memory-workspace" flexDirection="column" gap={0.5}>
+        {noticeOf(screen.notice)}
+        {screen.question ? ask(screen.question) : sheet([first, ...screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))], screen.notice ? 1.5 : 0)}
       </Box>
     )
   }
@@ -739,11 +1064,6 @@ export function drawMemory(
         <Box flexDirection="row">
           <Button key="memory-retry" label={view.retry} variant="secondary" onPress={given.onRetry} />
         </Box>
-      )}
-      {screen.isSoon && (
-        <Text key="memory-old-panel" size="caption" dimColor>
-          {given.oldPanel}
-        </Text>
       )}
     </Box>
   )
@@ -802,7 +1122,7 @@ export function drawMemory(
       {brain.drawing && brain.isOpen && brainPicture()}
       {tabs}
       <Box key="memory-air" height={0.3} />
-      {view.screen.kind === 'vault' ? tile(view.screen) : view.screen.kind === 'workspace' ? workspace(view.screen) : words(view.screen)}
+      {view.screen.kind === 'vault' ? tile(view.screen) : view.screen.kind === 'workspace' ? workspace(view.screen) : view.screen.kind === 'blocks' ? blocksPage(view.screen) : words(view.screen)}
       {brain.drawing && tip('brain', brain.label, { top: UNDER_TITLE, left: 0 })}
       {tip('workspace', view.workspace.tip, { top: UNDER_TITLE + (isTitleOnTwoLines ? 2 : 0), right: 0 })}
     </Box>

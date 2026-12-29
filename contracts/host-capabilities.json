@@ -352,19 +352,20 @@
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "7c221b287ae0b27f",
+        "for": "85a3e7226b9720c8",
         "state": "done"
       },
       "code": [
         "conventionIds",
         "readConventions",
         "readConventionsOnce",
-        "showMemoryPage"
+        "showMemoryPage",
+        "readOtherConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "7c221b287ae0b27f",
+      "fingerprint": "85a3e7226b9720c8",
       "hermes-desktop": "unverified",
-      "what": "Read the primary vault convention audit and display installed selections."
+      "what": "Read one vault's convention audit and display installed selections."
     },
     "panel:local-auto-open": {
       "chatgpt-desktop": "unverified",
@@ -393,12 +394,15 @@
       "code": [
         "pressMemoryChange",
         "answerMemoryQuestion",
-        "sendMemoryChange"
+        "sendMemoryChange",
+        "doInMemory",
+        "doMemoryHere",
+        "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "ddb017c33f635248",
+      "fingerprint": "16e27125d9b078ad",
       "hermes-desktop": "unverified",
-      "what": "From the memory pane, change the primary's rights, the primary vault, the enrichment or one of the primary vault's conventions, with a yes where it widens an access or removes text."
+      "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
     "panel:memory-pane": {
       "chatgpt-desktop": "unverified",
@@ -408,12 +412,15 @@
         "adoptMemory",
         "forgetMemory",
         "stopMemory",
-        "ui.close"
+        "ui.close",
+        "showMemoryTab",
+        "readMemoryOthers",
+        "readMemorySettings"
       ],
       "codex": "unverified",
-      "fingerprint": "8940ff5301777933",
+      "fingerprint": "16eb875c432f8f1b",
       "hermes-desktop": "unverified",
-      "what": "Show the project and its primary vault in the memory pane."
+      "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
     "panel:open-closed": {
       "chatgpt-desktop": "unverified",
@@ -473,7 +480,7 @@
           "result": "One launch carries the registered Obsidian vault ID.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "0b4ff7fec1748d9e",
+        "for": "9ccd1f5ca5b08a55",
         "state": "done"
       },
       "code": [
@@ -481,7 +488,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "0b4ff7fec1748d9e",
+      "fingerprint": "9ccd1f5ca5b08a55",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -827,7 +834,7 @@
           "result": "The test checks one save with both lists and an increased read count.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "c37647c069600444",
+        "for": "072950c41f0e7604",
         "state": "done"
       },
       "code": [
@@ -836,7 +843,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "c37647c069600444",
+      "fingerprint": "072950c41f0e7604",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },
@@ -1459,7 +1466,6 @@
     "cancelConventions": "Discards local draft choices without uninstalling anything.",
     "editDraft": "Changes only the pending selection, not the router binding.",
     "showAdminSection": "Selects the displayed administration section and view state.",
-    "showMemoryTab": "Selects the memory pane's tab; it changes this pane's own drawing state only: no router call, no stored setting.",
     "toggleConvention": "Toggles a draft choice without installing a convention."
   }
 }
