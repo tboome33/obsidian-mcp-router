@@ -1733,7 +1733,8 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const now = await readConventions($)
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
-  return Boolean(drawn && drawn.installed !== change.isOn)
+  // And that vault is still the one on screen, now that the answer is here.
+  return Boolean(drawn && drawn.installed !== change.isOn) && (await read($, snapshot))?.primary?.name === vault
 }
 
 async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, page: MemoryDoing['page']) {
@@ -4670,7 +4671,7 @@ export const register: Register = on => {
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const askedOn = doing?.asking || doing?.tier ? doing.shown : null
     const isPast = Boolean(askedOn) && (
-      (shown.primary !== '' && askedOn!.primary !== shown.primary)
+      (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode)))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {

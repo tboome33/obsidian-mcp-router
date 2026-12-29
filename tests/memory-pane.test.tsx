@@ -527,6 +527,53 @@ test('the vault on screen changes under a question, or under a press: nothing is
   await ui.unmount()
 })
 
+test('the vault on screen changes during the last look itself: nothing is written', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  const look = gate()
+  state.auditUntil = look.until
+  const pressed = ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  state.list = {
+    ...LIST,
+    workspaceBinding: { ...LIST.workspaceBinding, vault: 'recettes', also: ['atelier'] },
+    workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, vault: 'recettes', also: ['atelier'], digest: 'empreinte-2' },
+  }
+  await run($)
+  expect(JSON.stringify(await ui.drawn())).toMatch(/recettes/)
+  // Its reading is not asked for yet: that is on a timer, which has not moved.
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').map(c => c.args.vault)).toEqual(['atelier', 'atelier'])
+  look.open()
+  await pressed
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+for (const [name, entry] of Object.entries({
+  'another one takes its place': { workspaceBinding: { ...LIST.workspaceBinding, vault: 'recettes', also: ['atelier'] } },
+  'none is left': { workspaceBinding: null },
+})) {
+  test(`a question with no digest to go by, and ${name}: it is gone, and does not come back with its vault`, async ($, on) => {
+    const hidden = { ...LIST, workspaceBindingOnFile: { hidden: true, digest: null, vault: null, also: [], aliases: 0 } }
+    const { state, ui } = await opened($, on, { list: hidden })
+    await showConventions(ui, state)
+    await ui.press({ key: 'memory-convention-switch-source-type' })
+    expect(await until(ui, { key: 'memory-question' })).toBe(true)
+    state.list = { ...hidden, ...entry }
+    await run($)
+    await turns(state)
+    expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+    state.list = hidden
+    await run($)
+    await turns(state)
+    expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
+    expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+    await ui.unmount()
+  })
+}
+
 test('several files put in order meanwhile: a press reads again, and the table comes', async ($, on) => {
   const { state, ui } = await opened($, on, { audit: { ...AUDIT, canonicalFile: 'wiki-meta/conventions.md' } })
   await ui.press({ key: 'memory-door-conventions' })
