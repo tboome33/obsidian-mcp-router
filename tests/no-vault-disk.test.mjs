@@ -933,6 +933,8 @@ describe('diskPath — the set of files in src/ that name it is pinned', () => {
     assert.deepEqual(found.sort(), [
       'helpers/embedding-staleness.mjs',
       'helpers/family-access.mjs',
+      // The folder of a remote vault, compared with the family vault's to leave its other names out of a list; no note is opened.
+      'helpers/panel-family-names.mjs',
       'helpers/vault-slug.mjs',
       'registry.mjs',
     ]);

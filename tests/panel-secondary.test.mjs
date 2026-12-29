@@ -12,9 +12,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { run } from '../scripts/panel-project.mjs';
 import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
-import { readInstallationId, listPanelProjects } from '../src/helpers/panel-projects.mjs';
+import { askable, readInstallationId, listPanelProjects } from '../src/helpers/panel-projects.mjs';
 import { readPanelSettings } from '../src/helpers/panel-settings.mjs';
-import { applyOpening, askable, readPanelStates } from '../src/helpers/panel-states.mjs';
+import { applyOpening, readPanelStates } from '../src/helpers/panel-states.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { pageWords } from '../src/memory-page/page.mjs';
 
@@ -189,6 +189,53 @@ describe('another vault linked from the panel', () => {
     assert.deepEqual([kept.recent.map((r) => r.name), kept.conventions.map((r) => r.name)], [['verrou'], []]);
   });
 
+  test('unlinked by something else than a panel, then linked again from one: the same', () => {
+    const p = place({ right: 'linking' });
+    p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');
+    const cfg = p.read(); cfg.workspaceBindings[p.key].also = ['verrou', 'pause']; p.write(cfg);
+    assert.equal(p.read().panelProjects.projects[p.id].recent.length, 1);
+    assert.equal(p.go(add('jardin')), 'done');
+    assert.deepEqual(p.read().panelProjects.projects[p.id].recent, []);
+  });
+
+  test('the family vault under a name only its own files tell: a local vault served at the port of another entry', () => {
+    const p = place({
+      right: 'linking',
+      edit(cfg, { dir }) {
+        const plugin = path.join(dir, 'maison', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+        fs.mkdirSync(plugin, { recursive: true });
+        fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+        // The config still holds the ports of before.
+        cfg.portRegistry = { [path.join(dir, 'maison')]: { https: 45900, http: 46900 } };
+        cfg.remoteVaults.push(remote('second', { baseUrl: 'http://localhost:46100' }));
+        cfg.familyAccess.vault = 'maison';
+      },
+    });
+    assert.ok(p.said().candidates.some((v) => v.name === 'ailleurs'));
+    assert.ok(!p.said().candidates.some((v) => ['maison', 'second'].includes(v.name)));
+    assert.equal(p.go(add('second')), 'refused');
+  });
+
+  test('nor when it is linked again elsewhere: what was allowed of a vault goes with its link', () => {
+    const p = place();
+    p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');
+    assert.equal(p.go(remove('jardin')), 'done');
+    const cfg = p.read(); cfg.workspaceBindings[p.key].also.push('jardin'); p.write(cfg);
+    assert.equal(p.shown('jardin'), null);
+    const kept = p.read().panelProjects.projects[p.id];
+    assert.deepEqual([kept.recent, kept.grant.vaults.map((v) => v.name).includes('jardin')], [[], false]);
+    // The primary replaced and not kept leaves in the same way; kept, it stays.
+    assert.equal(p.go({ action: 'primary', value: 'verrou', keepOld: false }), 'refused', 'a strict one is not promoted');
+    const q = place();
+    assert.equal(q.go({ action: 'primary', value: 'jardin', keepOld: true }), 'done');
+    assert.ok(q.shown('atelier'));
+    const r = place();
+    r.owner('allow-recent', '--project', r.id, '--vault', 'atelier');
+    assert.equal(r.go({ action: 'primary', value: 'jardin', keepOld: false }), 'done');
+    const left = r.read().panelProjects.projects[r.id];
+    assert.deepEqual([left.recent, left.grant.vaults.some((v) => v.name === 'atelier')], [[], false]);
+  });
+
   test('another vault behind the name since it was shown: nothing is written', () => {
     const p = place({ right: 'linking' });
     const seal = p.seal();
@@ -292,6 +339,15 @@ describe('do they answer', () => {
     assert.ok(!Number.isNaN(Date.parse(states.at)));
   });
 
+  test('Claude\'s hooks: none set is none on; a file that cannot be read says nothing', () => {
+    const p = place();
+    const file = path.join(p.dir, 'workspace-hooks.json');
+    assert.ok(p.said().hooks.chosen.every((h) => !h.isOn));
+    fs.writeFileSync(file, '{ broken');
+    assert.equal(p.said().hooks, null);
+    fs.rmSync(file);
+  });
+
   test('restricted to its primary, only that one is contacted', () => {
     const p = place();
     p.go(reach('primary'));
@@ -347,6 +403,23 @@ describe('opening a local vault', () => {
     assert.equal((await applyOpening(silent.server, open('armoire'), p.seal())).status, 'opening');
     const broken = steps(p, { launch: () => ({ launched: false }) });
     assert.equal((await applyOpening(broken.server, open('armoire'), p.seal())).status, 'failed');
+  });
+
+  test('restricted to its primary, no other is opened', () => {
+    const p = local();
+    const cfg = p.read(); cfg.workspaceBindings[p.key].locked = true; p.write(cfg);
+    assert.deepEqual(p.said().openable, []);
+  });
+
+  test('withdrawn once it was started: the vault is not contacted again', async () => {
+    const p = local();
+    let calls = 0;
+    const { server } = steps(p, {
+      ping: async () => { calls += 1; return { identity: calls > 1 ? 'confirmed' : 'unreachable' }; },
+      launch: () => { p.owner('revoke-actions', '--project', p.id); return { launched: true }; },
+    });
+    assert.equal((await applyOpening(server, open('armoire'), p.seal())).status, 'opening');
+    assert.equal(calls, 1);
   });
 
   test('withdrawn while it was asked: nothing is started', async () => {

@@ -52,10 +52,10 @@ import { familyAccessMalformed, withWorkspaceActivation } from './family-access.
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isOffered, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
-import { UNKNOWN_PROJECT, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, vaultIdentity, withVaultShown } from './panel-projects.mjs';
+import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
-import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, readState, readUserSettings } from './workspace-hooks.mjs';
+import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, parseState, userSettingsPath } from './workspace-hooks.mjs';
 import {
   bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding,
 } from './workspace-bindings.mjs';
@@ -147,7 +147,7 @@ function look(cfg, { project: id, application }) {
     search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
-    openable: state.vaults.filter((v) => v.kind === 'local' && v.state === 'not-checked' && !v.paused)
+    openable: askable(state).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
     candidates: linkingId === null || !links ? null
@@ -168,9 +168,18 @@ function look(cfg, { project: id, application }) {
  * where none of them runs. Null: they could not be read.
  */
 function hooksOf(configPath, workspace) {
+  // A file that is not there turns nothing on; one that cannot be read says nothing at all.
+  const read = (file) => {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null;
+      throw err;
+    }
+  };
   try {
-    const on = enabledHooks(readState(path.join(path.dirname(configPath), 'workspace-hooks.json')), workspace);
-    const everywhere = globallyWiredHooks(readUserSettings());
+    const on = enabledHooks(parseState(read(path.join(path.dirname(configPath), 'workspace-hooks.json'))), workspace);
+    const everywhere = globallyWiredHooks(read(userSettingsPath()));
     return { always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
   } catch {
     return null;
@@ -261,14 +270,16 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
     case 'search':
       return withBinding(cfg, workspace, { ...binding, searchScope: change.value });
     case 'remove':
-      return linked(binding.vault, without(binding.also, change.value));
+      return withVaultLeft(linked(binding.vault, without(binding.also, change.value)), id, change.value);
     case 'add': {
       // Linked and shown by one write, or not at all.
       const next = linked(binding.vault, [...binding.also, change.value]);
       return withVaultShown(next, id, change.value, { installation: readInstallationId(), aliases });
     }
-    default:
-      return linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also]);
+    default: {
+      const next = linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also]);
+      return change.keepOld ? next : withVaultLeft(next, id, shown);
+    }
   }
 }
 

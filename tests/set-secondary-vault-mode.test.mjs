@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { setSecondaryVaultMode, SECONDARY_MODES, TOOL_DEFINITION } from '../src/tools/set-secondary-vault-mode.mjs';
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
-import { canonicalWorkspaceKey, readBinding, readRefusals, withBinding, withRefusal } from '../src/helpers/workspace-bindings.mjs';
+import { bindingEntryDigest, canonicalWorkspaceKey, readBinding, readRefusals, withBinding, withRefusal } from '../src/helpers/workspace-bindings.mjs';
 import { alsoWriteTierFor, isPausedSecondary, isVaultReachable } from '../src/helpers/vault-reach.mjs';
 
 const CWD = process.cwd();
@@ -62,6 +62,18 @@ describe('set_secondary_vault_mode — the tool definition', () => {
     assert.deepEqual(TOOL_DEFINITION.inputSchema.required, ['vault']);
     assert.equal(TOOL_DEFINITION.inputSchema.additionalProperties, false);
   });
+});
+
+test('ifBindingDigest: the entry it was drawn on, or nothing is written, a pause included', async () => {
+  const s = seams();
+  const digest = bindingEntryDigest(s.current(), CWD);
+  for (const change of [{ mode: 'locked' }, { paused: true }]) {
+    await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', ...change, ifBindingDigest: 'another' }, s.seam), /binding entry now differs/);
+  }
+  assert.equal(s.written.length, 0);
+  await setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: true, ifBindingDigest: digest }, s.seam);
+  assert.deepEqual(readBinding(s.current(), CWD).alsoPaused, ['ref']);
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: false, ifBindingDigest: digest }, s.seam), /binding entry now differs/);
 });
 
 describe('set_secondary_vault_mode — recording the user\'s answer', () => {

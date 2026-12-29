@@ -150,6 +150,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   let doing = {};
   // Which vaults answered when the person asked, and in which project: kept while it is the very same one.
   let checked = null;
+  /** The last check of the vaults' states asked for. */
+  let checks = 0;
 
   const t = (key, vars = {}) => String(texts[language][key] ?? key)
     .replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
@@ -303,6 +305,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   /** Asks each vault whether it answers: only when the person presses the button. */
   async function checkStates() {
     if (doing.isSent || doing.isChecking) return;
+    checks += 1;
+    const mine = checks;
     const of = signature(facts.project);
     show({ ...doing, isChecking: true, ended: null });
     let found = null;
@@ -310,7 +314,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       const said = await call('read_panel_states', {});
       found = said?.format === SETTINGS_FORMAT ? statesSaid(said.states) : null;
     } catch { /* said below */ }
-    if (stopped || doc.hidden) return;
+    // Out of view since, even for a moment: this answer belongs to a panel that started again, and so does its "in progress".
+    if (stopped || mine !== checks) return;
     // About the vaults that were on screen: another project, and it says nothing.
     if (found && of === signature(facts.project)) checked = { of, ...found };
     show({ ...doing, isChecking: false, ended: found ? null : 'unread' });
@@ -416,6 +421,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
         draw();
       }
       for (const name of othersInSight(project)) {
+        // Left meanwhile, the tab needs no more of them.
+        if (!othersInSight(project).includes(name)) break;
         const recent = await readRecent(name);
         if (isOver()) return;
         facts = { ...facts, others: { ...facts.others, [name]: recent } };
@@ -443,6 +450,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     if (doing.isSent) return;
     if (!doc.hidden) { read(); return; }
     cycle += 1;
+    checks += 1;
     doing = {};
     checked = null;
     win.clearTimeout(timer);

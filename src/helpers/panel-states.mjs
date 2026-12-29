@@ -19,7 +19,7 @@ import { pingVault } from '../rest-client.mjs';
 import { isVaultKnownToObsidian, launchObsidianVault } from './obsidian-launcher.mjs';
 import { isOffered } from './memory-view.mjs';
 import { stillHolds } from './panel-actions.mjs';
-import { panelActionsSource, placeOf, readAllowed } from './panel-projects.mjs';
+import { askable, panelActionsSource, placeOf, readAllowed } from './panel-projects.mjs';
 import { endpointOf } from './vault-connection.mjs';
 import { parseConfigText } from './workspace-bindings.mjs';
 
@@ -38,12 +38,6 @@ async function answers(cfg, name, { deadlineAt, findLocal, ping }) {
   if (!endpoint) return false;
   // Its own key accepted: something else on its port is not this vault.
   return (await ping({ name, ...endpoint, timeoutMs: left() }, { deadlineAt })).identity === 'confirmed';
-}
-
-/** The vaults that may be asked, in a project as its panel shows it. */
-export function askable(state) {
-  const isRestricted = state.vaults.some((v) => v.role === 'primary' && v.exclusive);
-  return state.vaults.filter((v) => v.state === 'not-checked' && !v.paused && (v.role === 'primary' || !isRestricted));
 }
 
 /**
@@ -91,6 +85,8 @@ export async function applyOpening({ findLocal, ping = pingVault, launch = launc
     if (!launch(entry.id, { timeoutMs: 2000 }).launched) return { status: 'failed' };
     while (Date.now() + OPEN_EVERY_MS < deadlineAt) {
       await new Promise((resolve) => { setTimeout(resolve, OPEN_EVERY_MS); });
+      // Asked for already; no longer allowed, or no longer that vault: it is not contacted again.
+      if (!stillHolds(parseConfigText(readFile(server.configPath)), server, seal).now) return { status: 'opening' };
       if (await isUp(deadlineAt)) return { status: 'done' };
     }
     return { status: 'opening' };

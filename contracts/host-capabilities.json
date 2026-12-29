@@ -400,7 +400,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "16e27125d9b078ad",
+      "fingerprint": "d460fd3f412b4b23",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -418,7 +418,7 @@
         "readMemorySettings"
       ],
       "codex": "unverified",
-      "fingerprint": "16eb875c432f8f1b",
+      "fingerprint": "8516b7e6ac76a80d",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -1227,7 +1227,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "c2967905f3c535f0",
+      "fingerprint": "9ae56e2638148607",
       "hermes-desktop": "unverified"
     },
     "tool:merge_frontmatter": {
@@ -1381,28 +1381,28 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "67bac7774b75ef0c",
+      "fingerprint": "494dd90199e5bf10",
       "hermes-desktop": "unverified"
     },
     "tool:set_search_scope_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "99b8863307a38712",
+      "fingerprint": "7d9fca8f835de2eb",
       "hermes-desktop": "unverified"
     },
     "tool:set_secondary_vault_mode": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "030f6223ca32010e",
+      "fingerprint": "b48c1cb9c6058b71",
       "hermes-desktop": "unverified"
     },
     "tool:unlock_vaults": {
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "715a3e2d899395ef",
+      "fingerprint": "6a0250634457a872",
       "hermes-desktop": "unverified"
     },
     "tool:unregister_vault": {

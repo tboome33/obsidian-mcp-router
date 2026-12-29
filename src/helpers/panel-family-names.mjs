@@ -7,7 +7,7 @@
  * script and by the panel's list of vaults to link.
  */
 
-import { familyAccessForRegistry, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess } from './family-access.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates, localFamilyCandidate } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
 import { readLocalRestEndpoint } from './plugin-inventory.mjs';
 import { portEntryOf } from './port-registry.mjs';
@@ -15,7 +15,7 @@ import { registeredVaultPaths, vaultSlug } from './vault-slug.mjs';
 
 /** @returns {string[]} */
 export function familyAliases(cfg) {
-  if (readFamilyAccess(cfg).vault === null) return [];
+  // Read whether or not a family vault is set: how long the answer takes says nothing of it.
   const local = registeredVaultPaths(cfg).map((folder) => {
     const ports = portEntryOf(cfg, folder);
     const real = readLocalRestEndpoint(folder, { registryPorts: ports });

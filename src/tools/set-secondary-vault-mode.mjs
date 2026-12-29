@@ -71,6 +71,7 @@ import {
   registryFactsFor,
   bindingRepairFor,
   BINDING_REPAIR_REQUIRED_CODE,
+  assertBindingAsRead,
 } from '../helpers/workspace-bindings.mjs';
 import { isGatedDeployment, gatedDeploymentRefusal } from '../helpers/workspace-dotenv.mjs';
 import { _internals as registryInternals } from '../registry.mjs';
@@ -122,6 +123,10 @@ export const TOOL_DEFINITION = {
         type: 'boolean',
         description: 'true pauses this secondary for this workspace (unreachable, tier kept); false resumes it. '
           + 'Give `mode`, `paused`, or both.',
+      },
+      ifBindingDigest: {
+        type: 'string',
+        description: 'Precondition: list_vaults → workspaceBindingOnFile.digest. The change is recorded only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing is written.',
       },
     },
     required: ['vault'],
@@ -211,6 +216,7 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
   // decide if this session's ROUTING may move — see the block below.
   let wrote = false;
   const next = updateConfigBindings(configPath, (cfg) => {
+    assertBindingAsRead(cfg, cwd, args.ifBindingDigest, 'set_secondary_vault_mode');
     const existing = readBinding(cfg, cwd);
     if (!existing) {
       throw new Error(

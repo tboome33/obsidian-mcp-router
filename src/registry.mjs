@@ -173,6 +173,8 @@ export function remoteVaultDescriptor(r) {
     //   - family-access (the family vault's identity): YES — it COMPARES the
     //     folder (as written and as resolved through links) to tell a second
     //     name of the family vault; it reads nothing inside it.
+    //   - panel-family-names (the vaults a panel offers to link): YES — the
+    //     same comparison, to leave the family vault's other names out.
     //   - click-to-open's data.json read: NO — a container's plugin config
     //     holds the port INSIDE the container, not the one this machine
     //     reaches; `insecurePort` stays the declared answer.

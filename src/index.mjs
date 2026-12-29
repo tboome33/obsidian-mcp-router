@@ -719,6 +719,10 @@ const TOOLS = [
           description:
             'If true, record the lock on this workspace\'s binding in the user\'s router config (what survives a restart) and write OBSIDIAN_ROUTER_LOCKED=<vault> into <cwd>/.env as a portable hint. Default: false (volatile, this session only).',
         },
+        ifBindingDigest: {
+          type: 'string',
+          description: 'With persist: true only. Precondition: list_vaults → workspaceBindingOnFile.digest. The lock is made only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing changes.',
+        },
       },
       required: ['vault'],
       additionalProperties: false,
@@ -735,6 +739,10 @@ const TOOLS = [
           type: 'boolean',
           description:
             'If true, lift the lock on this workspace\'s binding in the router config AND remove the OBSIDIAN_ROUTER_LOCKED line from <cwd>/.env. Default: false (in-memory only).',
+        },
+        ifBindingDigest: {
+          type: 'string',
+          description: 'With persist: true only. Precondition: list_vaults → workspaceBindingOnFile.digest. The lock is lifted only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing changes.',
         },
       },
       additionalProperties: false,

@@ -540,8 +540,12 @@ describe('the other tabs', () => {
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
     assert.match(textIn(none), /Aucun vault secondaire/);
     assert.equal(none.acts[0].id, 'configure');
-    assert.match(textIn(screenOf('secondary', {}, {}, { project: known([vault()]), controls: null })), /Aucun n’est visible/);
+    assert.match(textIn(screenOf('secondary', {}, {}, { project: known([vault()]), controls: null })), /Aucun vault secondaire à montrer ici/);
+    // The advice only where there is one to add.
+    assert.match(textIn(none), /Tu peux en ajouter/);
+    assert.doesNotMatch(textIn(screenOf('secondary', {}, { candidates: null }, { project: known([vault()]) })), /Tu peux en ajouter/);
     assert.match(screenOf('secondary', {}, {}, { project: known([], { primaryAbsence: 'none' }) }).lines[0], /Choisis d’abord/);
+    assert.match(textIn(show({ project: known([vault()]), controls: { ...controls, hooks: null } }, { tab: 'workspace' }).screen), /n’ont pas pu être lus/);
     assert.match(screenOf('secondary', {}, {}, { project: known([]) }).lines[0], /ne peut pas être affiché/);
     for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', {}, {}, { controls: { status } })).length, 0, status);
     assert.match(textIn(screenOf('secondary', {}, {}, { controls: null })), /ajouter ou retirer un vault/);
@@ -564,6 +568,8 @@ describe('the other tabs', () => {
     const meter = (memory) => screenOf('secondary', {}, {}, { memory }).blocks.find((b) => b.type === 'meter');
     assert.deepEqual([meter(said(5)).label, meter(said(5)).percent, meter(said(5)).lines.length], ['5 Go utilisés sur 8', 63, 1]);
     assert.match(meter(said(7, true)).lines[1], /Bientôt pleine/);
+    const small = memoryOf({ status: 'measured', totalBytes: 1.25 * 1024 ** 3, usedBytes: 0.75 * 1024 ** 3, low: false });
+    assert.equal(meter(small).percent, 60, 'the bytes, not the rounded figures');
     assert.deepEqual([meter(memoryOf({ status: 'not-measured' })).percent, meter(memoryOf({ status: 'not-measured' })).label], [null, 'non mesurée']);
     for (const status of ['not-allowed', 'not-configured', 'refused']) assert.equal(meter(memoryOf({ status })), undefined);
   });
@@ -736,6 +742,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter'].includes(k) || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.reach.notKept'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

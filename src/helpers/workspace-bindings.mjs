@@ -438,6 +438,25 @@ export function bindingEntryDigest(config, cwd, seams = {}) {
   return bindingSnapshot(config, cwd, seams).digest;
 }
 
+/** The refusal of a write made for an entry that is no longer the one on file. */
+export const BINDING_MOVED_CODE = 'EBINDINGMOVED';
+
+/**
+ * The precondition `ifBindingDigest` of the tools that change one setting of
+ * the entry. To be asked INSIDE the config's lock, of the file as it is there.
+ * Not given: no condition. The vault panel reads these words to say that the
+ * settings moved.
+ */
+export function assertBindingAsRead(cfg, cwd, digest, tool) {
+  if (digest === undefined || bindingEntryDigest(cfg, cwd) === digest) return;
+  const err = new Error(
+    `${tool}: this workspace's binding entry now differs from the one this change was made for `
+    + '(another session changed it). NOTHING WAS RECORDED. Read list_vaults again, then ask the user again.',
+  );
+  err.code = BINDING_MOVED_CODE;
+  throw err;
+}
+
 /**
  * This workspace's binding entry AS THE FILE HOLDS IT — before
  * `normalizeBinding` repairs anything — or null when the file has none.
@@ -1443,8 +1462,9 @@ export const NEVER_MEMBERSHIP_CODE = 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL';
  * one function every binding writer goes through (confirm_workspace_binding,
  * lock_vault --persist, the setup CLI's link and attach that provision_vault
  * drives, the load-time migration, the tier setters), so a writer added
- * tomorrow is held without knowing about it. Only confirm_workspace_binding
- * passes `allowGrowUnderNever`, and only on the vault panel's mark.
+ * tomorrow is held without knowing about it. Two pass `allowGrowUnderNever`:
+ * confirm_workspace_binding, on the vault panel's mark, and panel-actions.mjs,
+ * for a link the person said yes to under a question that names the vault.
  *
  * Read from what is stored: the entry's own scope (an unreadable value reads
  * "never"), else the inherited one (a worktree whose main checkout says

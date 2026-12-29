@@ -982,6 +982,39 @@ describe('the page', () => {
     assert.deepEqual([lastChange(p).action, lastChange(p).value], ['search', 'never']);
   });
 
+  test('a check asked before the panel was hidden says nothing after the return, and does not end the new one', async () => {
+    const late = [];
+    const p = open({ project: many, controls: may(many), recent: written, states: () => new Promise((r) => { late.push(r); }) });
+    await settle();
+    await go(p, 'tab-secondary');
+    p.click(at(p, 'check'));
+    await settle();
+    p.turn(true);
+    p.turn(false);
+    await settle();
+    p.click(at(p, 'check'));
+    await settle();
+    late[0]({ status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'open' }, { name: 'cave', state: 'open' }] });
+    await settle();
+    assert.equal(at(p, 'check').disabled, true, 'the second one is still on its way');
+    assert.equal(p.document.querySelectorAll('.tile .dot.ok').length, 0);
+    late[1]({ status: 'found', at: '2026-12-28T10:01:00.000Z', vaults: [{ name: 'jardin', state: 'open' }] });
+    await settle();
+    assert.equal(at(p, 'check').disabled, false);
+    assert.equal(p.document.querySelectorAll('.tile .dot.ok').length, 1);
+  });
+
+  test('Secondary left while its vaults were being read: the next ones are not asked', async () => {
+    let release;
+    const p = open({ project: many, controls: may(many), recent: (params) => (params.arguments.vault === 'jardin' ? new Promise((r) => { release = () => r(written(params)); }) : written(params)) });
+    await settle();
+    await go(p, 'tab-secondary');
+    await go(p, 'tab-main');
+    release();
+    await settle();
+    assert.ok(!readings(p).includes('cave'));
+  });
+
   test('the server\'s memory: asked in that tab alone, drawn only when it was measured', async () => {
     const measured = { status: 'measured', totalBytes: 8 * 1024 ** 3, usedBytes: 6 * 1024 ** 3, availableBytes: 2 * 1024 ** 3, low: false };
     const p = open({ project: many, controls: may(many), recent: written, memory: measured });

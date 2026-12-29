@@ -62,7 +62,7 @@
  *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook', value: string, isOn: boolean }} PanelChange
  *   (`count`: `primary:30`, a place and a number)
  * How much memory the dedicated server has left, where the person allowed that figure.
- * @typedef {{ status: 'found', usedGb: number, totalGb: number, isLow: boolean } | { status: 'unmeasured' }} PanelMemory
+ * @typedef {{ status: 'found', usedGb: number, totalGb: number, percent: number|null, isLow: boolean } | { status: 'unmeasured' }} PanelMemory
  * The conventions of the vault whose page is open, null where the application cannot reach them.
  * `detail`: why they could not be read, in words. `canOpen`: the application can open that vault.
  * `not-allowed`: the person has not allowed this application to read them; `silent`: the vault does not answer;
@@ -681,7 +681,9 @@ export function memoryOf(said) {
   if (said?.status === 'not-measured') return { status: 'unmeasured' };
   if (said?.status !== 'measured') return null;
   const gigabytes = (bytes) => Math.round(bytes / 1024 ** 3);
-  return { status: 'found', usedGb: gigabytes(said.usedBytes), totalGb: gigabytes(said.totalBytes), isLow: said.low === true };
+  // The share of the bytes themselves: rounded first, 0.75 of 1.25 would fill the bar.
+  const percent = said.totalBytes > 0 && said.usedBytes >= 0 ? Math.min(100, Math.round((said.usedBytes / said.totalBytes) * 100)) : null;
+  return { status: 'found', usedGb: gigabytes(said.usedBytes), totalGb: gigabytes(said.totalBytes), percent, isLow: said.low === true };
 }
 
 /** The dedicated server's memory, only where a figure may be given: never an empty bar for one nobody measured. */
@@ -691,7 +693,7 @@ function memoryBlock(memory, t) {
   return {
     type: 'meter', title: t('memory.server.title'), isLow: isFound && memory.isLow,
     label: isFound ? t('memory.server.used', { used: memory.usedGb, total: memory.totalGb }) : t('memory.server.unmeasured'),
-    percent: isFound && memory.totalGb > 0 ? Math.min(100, Math.round((memory.usedGb / memory.totalGb) * 100)) : null,
+    percent: isFound ? memory.percent : null,
     lines: [t('memory.server.what'), ...(isFound && memory.isLow ? [t('memory.server.low')] : [])],
   };
 }
@@ -758,7 +760,8 @@ function secondaryTab(project, facts, here) {
       facts.checkedAt && vaults.length > 0 && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
       memoryBlock(facts.memory, t),
       vaults.length === 0 && text(t('memory.secondary.none'), 'strong'),
-      vaults.length === 0 && text(t(controls ? 'memory.secondary.noneWhat' : 'memory.secondary.noneHere')),
+      // Said to whoever can do it, and only where there is one to add.
+      vaults.length === 0 && controls?.links && controls.candidates?.length > 0 && text(t('memory.secondary.noneWhat')),
     ],
     items: vaults.map((v) => secondaryTile(project, v, facts, here, controls)),
   });
@@ -915,6 +918,7 @@ function workspaceBlocks(project, given, t) {
       ...Object.keys(RECENT_DEFAULTS).map((place) => ({ type: 'number', id: `count-${place}`, label: t(`memory.workspace.count.${place}`), value: counts[place], min: 1, max: RECENT_MOST, place })),
       text(t('memory.workspace.countsWhat'), 'quiet'),
     ]),
+    hooks === null && text(t('memory.workspace.hooksUnread'), 'quiet'),
     hooks && box('hooks', t('memory.workspace.hooks'), [
       text(t(hooks.canChange ? 'memory.workspace.hooksWhat' : 'memory.workspace.hooksElsewhere'), 'quiet'),
       ...hooks.always.map((name) => ({ type: 'check', id: `hook-${name}`, label: `${name} · ${t('memory.workspace.always')}`, what: t(`hook.${name}`), isOn: true, do: null })),

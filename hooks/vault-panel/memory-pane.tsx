@@ -108,8 +108,8 @@ const stateOf = (row: VaultRow): PanelVault['state'] => {
 }
 
 const kindOf = (row: VaultRow | undefined) => (row?.type === 'remote' || row?.type === 'local' ? (row.type as 'remote' | 'local') : null)
-// A vault of this machine, closed, whose folder Obsidian may list: what a press can open.
-const isOpenable = (row: VaultRow) => row.type === 'local' && row.online === false && Boolean(row.path) && row.isKnownToObsidian !== false
+// A vault of this machine, closed, whose folder Obsidian does list: what a press can open.
+const isOpenable = (row: VaultRow) => row.type === 'local' && row.online === false && Boolean(row.path) && row.isKnownToObsidian === true
 
 /** The files last read of a vault; the few of the vaults' own list where that reading was refused. */
 const recentFor = (name: string, held: MemoryRecent | undefined | null, snap: Snapshot): PanelRecent =>
@@ -161,10 +161,11 @@ export function memoryFacts(from: {
     ? rows.find(v => v.name === familyName) : undefined
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
-  const isHeldBack = Boolean(familyRow && from.settings?.fixed.includes(familyRow.name) && !from.settings.writableEverywhere.includes(familyRow.name))
-  // Nothing holds a write back in a vault that is not linked, unless the whole computer says so.
+  // Nothing holds a write back in a vault that is not linked, unless the whole computer says so: not read, neither is known.
+  const familyTier = !familyRow || !from.settings ? null
+    : from.settings.fixed.includes(familyRow.name) && !from.settings.writableEverywhere.includes(familyRow.name) ? ('locked' as const) : ('writable' as const)
   const familyVault: PanelVault[] = familyRow
-    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: isHeldBack ? ('locked' as const) : ('writable' as const) }]
+    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: familyTier }]
     : []
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
   const conventionsOf = from.asked ? rows.find(v => v.name === from.asked) : row

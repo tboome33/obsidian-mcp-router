@@ -466,6 +466,12 @@ export function placeOf(cfg, name) {
   return { kind, folder, remote, state };
 }
 
+/** The vaults that may be contacted, in a project as its panel shows it: in use there, and in service. */
+export function askable(state) {
+  const isRestricted = state.vaults.some((v) => v.role === 'primary' && v.exclusive);
+  return state.vaults.filter((v) => v.state === 'not-checked' && !v.paused && (v.role === 'primary' || !isRestricted));
+}
+
 /**
  * The registered vaults that could be linked to this project: not linked yet,
  * in service, told apart from any other, and never the family vault, under any of its names (`aliases`).
@@ -491,13 +497,29 @@ export function withVaultShown(cfg, id, name, { installation, aliases = [] }) {
   const project = readProject(cfg, id);
   const identity = vaultIdentity(cfg, name);
   if (!project || !grantHolds(cfg, project, installation) || identity === null || !nameableVaults(cfg, project, aliases).includes(name)) return null;
-  const { resume } = project;
+  const without = withoutVault(project, name);
+  return withProject(cfg, id, { ...without, grant: { ...without.grant, vaults: [...without.grant.vaults, { name, identity }] } });
+}
+
+/** A project of which nothing about vault `name` is allowed any more. */
+function withoutVault(project, name) {
+  const { resume, grant } = project;
   const fresh = Object.fromEntries(VAULT_READINGS.filter((kind) => Array.isArray(project[kind])).map((kind) => [kind, project[kind].filter((r) => r?.name !== name)]));
-  return withProject(cfg, id, {
+  return {
     ...project, ...fresh,
     ...(isObject(resume) && resume.vault === name ? { resume: { ...resume, read: null } } : {}),
-    grant: { ...project.grant, vaults: [...project.grant.vaults.filter((v) => v?.name !== name), { name, identity }] },
-  });
+    ...(Array.isArray(grant?.vaults) ? { grant: { ...grant, vaults: grant.vaults.filter((v) => v?.name !== name) } } : {}),
+  };
+}
+
+/**
+ * Vault `name` has just been unlinked from a panel: what was allowed of it goes
+ * with it, and does not wake up by itself if it is linked again some day. One
+ * that is still the project's (the family vault, in use there) keeps it. Pure.
+ */
+export function withVaultLeft(cfg, id, name) {
+  const project = readProject(cfg, id);
+  return !project || projectVaults(cfg, project).includes(name) ? cfg : withProject(cfg, id, withoutVault(project, name));
 }
 
 /**

@@ -28,7 +28,7 @@ import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
 import { setAutoEnrichMode, canonicalizeMode, VALID_MODES } from '../src/tools/auto-enrich.mjs';
 import { applyLockGuard, validateLock, validateAutoEnrichMode } from '../src/index.mjs';
 import { buildDefaultVaultStatus } from '../src/tools/list-vaults.mjs';
-import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { bindingEntryDigest, canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { acquireLock, lockPathFor } from '../src/helpers/file-lock.mjs';
 import { disabledSinceStart, DISABLED_SINCE_START } from '../src/helpers/vault-slug.mjs';
 import { blankStringsAndComments } from './_source-scan.mjs';
@@ -939,6 +939,35 @@ describe('lockVault / unlockVaults — tool handlers', () => {
     const volatile = await lockVault(reg, { vault: 'beta' });
     assert.equal(volatile.locked, true);
     assert.equal(reg.lockedVault, 'beta', 'a volatile lock does not touch the binding, so beta stays a locked secondary');
+  });
+
+  test('ifBindingDigest: a lock and an unlock are made on the entry that was read, or change nothing at all', async () => {
+    const cfgPath = path.join(tmpDir, 'digest-condition.json');
+    const key = canonicalWorkspaceKey(tmpDir);
+    const envPath = path.join(tmpDir, '.env');
+    const envBefore = await fs.readFile(envPath, 'utf8').catch(() => null);
+    const read = async () => JSON.parse(await fs.readFile(cfgPath, 'utf8'));
+    await fs.writeFile(cfgPath, JSON.stringify({
+      portRegistry: {}, remoteVaults: [{ name: 'alpha', baseUrl: 'https://a/' }, { name: 'beta', baseUrl: 'https://b/' }],
+      workspaceBindings: { [key]: { vault: 'alpha', also: ['beta'], locked: false, confirmedVia: 'tool', confirmedAt: '2026-09-05' } },
+    }), 'utf8');
+    const reg = { ...makeRegistry(), configPath: cfgPath, workspaceBinding: { vault: 'alpha', also: ['beta'], locked: false, alsoLocked: [], alsoWritable: [] }, alsoWritable: [], alsoLocked: [] };
+    const digest = async () => bindingEntryDigest(await read(), tmpDir);
+    const prevCwd = process.cwd();
+    process.chdir(tmpDir);
+    try {
+      const original = await fs.readFile(cfgPath, 'utf8');
+      await assert.rejects(lockVault(reg, { vault: 'alpha', persist: true, ifBindingDigest: 'another' }), /binding entry now differs/);
+      await assert.rejects(lockVault(reg, { vault: 'alpha', ifBindingDigest: await digest() }), /goes with persist: true/);
+      assert.deepEqual([reg.lockedVault, await fs.readFile(cfgPath, 'utf8'), await fs.readFile(envPath, 'utf8').catch(() => null)], [null, original, envBefore]);
+      const before = await digest();
+      assert.equal((await lockVault(reg, { vault: 'alpha', persist: true, ifBindingDigest: before })).persisted, true);
+      assert.equal((await read()).workspaceBindings[key].locked, true);
+      await assert.rejects(unlockVaults(reg, { persist: true, ifBindingDigest: before }), /binding entry now differs/);
+      assert.deepEqual([reg.lockedVault, (await read()).workspaceBindings[key].locked], ['alpha', true]);
+      await unlockVaults(reg, { persist: true, ifBindingDigest: await digest() });
+      assert.deepEqual([reg.lockedVault, (await read()).workspaceBindings[key].locked], [null, false]);
+    } finally { process.chdir(prevCwd); }
   });
 
   test('lockVault persist:true — the FILE decides: a tier recorded there by another session refuses, rolls the in-memory lock back, and writes no .env', async () => {

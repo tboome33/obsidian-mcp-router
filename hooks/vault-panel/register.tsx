@@ -1756,6 +1756,7 @@ async function readMemoryOthers($: EngineInterface) {
   }
   memoryOtherReads += 1
   const mine = memoryOtherReads
+  const epoch = memoryEpoch
   const tab = await read($, memoryTab)
   const snap = await read($, snapshot)
   const fam = await read($, familyAccess)
@@ -1764,11 +1765,11 @@ async function readMemoryOthers($: EngineInterface) {
   const isFamilyHere = Boolean(family && snap && family !== snap.primary?.name && ((fam?.activeHere && vaultRow(snap, family)) || snap.secondaries.some(v => v.name === family)))
   const names = !snap ? [] : tab === 'secondary' ? snap.secondaries.map(v => v.name) : tab === 'family' && family && isFamilyHere ? [family] : []
   for (const name of names) {
-    if (!isMemoryOpen || mine !== memoryOtherReads) {
+    if (!isMemoryOpen || mine !== memoryOtherReads || epoch !== memoryEpoch) {
       return
     }
     const found = await lastFilesOf($, name)
-    await update($, memoryOthers, now => (mine === memoryOtherReads ? { ...now, [name]: found } : now))
+    await update($, memoryOthers, now => (mine === memoryOtherReads && epoch === memoryEpoch ? { ...now, [name]: found } : now))
   }
 }
 
@@ -1831,6 +1832,8 @@ async function showMemoryTab($: EngineInterface, id: string) {
   await update($, memoryDoing, now => (now?.isSent ? now : null))
   await update($, memoryTop, () => 0)
   await update($, memoryTab, () => id)
+  // What the tab just left was still asking for, one vault after the other, is asked no more.
+  memoryOtherReads += 1
   // What another window may have changed since is asked again where it is shown.
   if (id === 'workspace' || id === 'family') {
     void readMemorySettings($).catch(() => undefined)
@@ -1884,8 +1887,11 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && (isOther ? vaultRow(snap, vault) !== null : snap?.primary?.name === vault)
 }
 
+// What a question about the family vault rests on.
+const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation]) : '')
+
 // What the person's own scripts and this session do, without the router: how it ended, and why where it failed.
-async function doMemoryHere($: EngineInterface, change: PanelChange): Promise<{ ended: string; detail?: string | null } | null> {
+async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>): Promise<{ ended: string; detail?: string | null } | null> {
   // The vault pane's actions say a failure in its own line: read there, right after.
   const told = async (done: string) => {
     const why = await read($, failure)
@@ -1924,7 +1930,8 @@ async function doMemoryHere($: EngineInterface, change: PanelChange): Promise<{ 
   }
   if (change.action === 'family' || change.action === 'family-vault') {
     const fam = await read($, familyAccess)
-    if (!fam) {
+    // The yes was given about that family vault, under that general switch.
+    if (!fam || familySeen(fam) !== shown.family) {
       return { ended: 'stale' }
     }
     const outcome = await changeFamily($, fam, change)
@@ -1990,9 +1997,9 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
   })
   switch (change.action) {
     case 'rights':
-      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
     case 'pause':
-      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
     case 'add':
       return bind(shown.primary, [...shown.also.filter(n => n !== change.value), change.value], snap => {
         const row = snap.available.find(v => v.name === change.value)
@@ -2005,25 +2012,12 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
       }))
     case 'reach':
       return change.value === 'primary'
-        ? { tool: 'lock_vault', args: once({ vault: shown.primary, persist: true }), shows: (snap: Snapshot) => ({ ...snap, isLocked: true, lockedTo: shown.primary }) }
-        : { tool: 'unlock_vaults', args: once({ persist: true }), shows: (snap: Snapshot) => ({ ...snap, isLocked: false, lockedTo: null }) }
+        ? { tool: 'lock_vault', args: once({ vault: shown.primary, persist: true, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => ({ ...snap, isLocked: true, lockedTo: shown.primary }) }
+        : { tool: 'unlock_vaults', args: once({ persist: true, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => ({ ...snap, isLocked: false, lockedTo: null }) }
     case 'search':
-      return { tool: 'set_search_scope_mode', args: once({ mode: change.value, [FROM_VAULT_PANEL]: true }), shows: (snap: Snapshot) => ({ ...snap, searchScope: change.value }) }
+      return { tool: 'set_search_scope_mode', args: once({ mode: change.value, ifBindingDigest: shown.digest, [FROM_VAULT_PANEL]: true }), shows: (snap: Snapshot) => ({ ...snap, searchScope: change.value }) }
     default:
       return bind(change.value, [...('keepOld' in change && change.keepOld && shown.primary ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value))
-  }
-}
-
-// Written without a condition on the entry: it is read again first, and nothing is sent if it has moved since it was drawn.
-const UNCONDITIONED = new Set(['pause', 'reach', 'search'])
-
-async function isEntryAsDrawn($: EngineInterface, digest: string) {
-  try {
-    const now = (JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults).workspaceBindingOnFile
-
-    return digest !== '' && now?.digest === digest
-  } catch {
-    return false
   }
 }
 
@@ -2034,7 +2028,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.page ?? page, vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld })
   if (['open', 'hook', 'count', 'family-tab', 'family', 'family-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
-    const ended = await doMemoryHere($, change).catch(err => ({ ended: 'failed', detail: message(err) }))
+    const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
     if (epoch === memoryEpoch) {
       await update($, memoryDoing, now => ({ ...stay(now), ...(change.action === 'family-vault' && ended?.ended === 'done' ? { page: null, pick: null } : {}), ...ended }))
     }
@@ -2081,9 +2075,8 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
             }
           : linkWrite(change, shown, once)
   await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
-  const isAsDrawn = change.action === 'convention'
-    ? await isConventionAsDrawn($, change, other ?? shown.primary, other !== null)
-    : !(UNCONDITIONED.has(change.action) || (change.action === 'rights' && other !== null)) || (await isEntryAsDrawn($, shown.digest))
+  // Every other write carries its own condition, which the router checks under the lock it writes with.
+  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, other ?? shown.primary, other !== null))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),
@@ -5030,12 +5023,14 @@ export const register: Register = on => {
       also: onFile?.also ?? [],
       mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
       tier: snap?.primaryMode ?? null,
+      family: familySeen(isCurrent ? family : null),
     }
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const askedOn = doing?.asking || doing?.tier ? doing.shown : null
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
-      || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode)))
+      || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
+      || (doing?.asking?.action.startsWith('family') === true && shown.family !== '' && askedOn!.family !== shown.family))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {
       // For good: what it was asked on may come back, the question does not.

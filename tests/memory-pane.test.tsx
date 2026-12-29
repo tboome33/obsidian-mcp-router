@@ -72,6 +72,8 @@ type State = {
   envHeld?: Promise<void>
   /** The closes of this pane wait for the test. */
   closeHeld?: { id: string; until: Promise<void> }
+  /** The folders Obsidian lists. */
+  known?: string[]
   /** The next write of this state waits for the test. */
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
@@ -84,7 +86,7 @@ function world(on: On, given: Partial<State> = {}): State {
   const state: State = { calls: [], closed: [], opened: [], list: LIST, recent: RECENT, audit: AUDIT, ...given }
   on('env.get', async (_, e) => {
     // Read as it was asked, answered when the test lets it.
-    const value = state.env?.[e.name]
+    const value = state.env?.[e.name] ?? (e.name === 'HOME' ? '/maison' : undefined)
     await state.envHeld
 
     return { value }
@@ -97,6 +99,12 @@ function world(on: On, given: Partial<State> = {}): State {
     }
 
     return next(e)
+  })
+  // Obsidian's own list of the folders it knows.
+  on('fs.read', (_, e, next) => {
+    if (!/obsidian[\\/]obsidian\.json$/.test(e.path)) return next(e)
+
+    return { value: JSON.stringify({ vaults: Object.fromEntries((state.known ?? ['/coffres/atelier', '/vaults/potager']).map((path, i) => [`id${i}`, { path }])) }) }
   })
   state.clock = mock.clock(on)
   clocks.advance = ms => state.clock!.advance(ms)
@@ -1504,6 +1512,8 @@ type Scripts = {
   hooks: { alwaysOn: string[]; optIn: { name: string; enabled: boolean; global: boolean }[] }
   /** The script whose next write is refused. */
   fails?: string
+  /** The answers wait for the test. */
+  until?: Promise<void>
 }
 
 /** The person's own scripts, as the pane calls them: what each holds, and every write asked. */
@@ -1520,8 +1530,9 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
   }
   on('session.cwd', () => ({ value: '/projet-fictif' }))
   const after = (args: string[], name: string) => args[args.indexOf(name) + 1]!
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     const [, file = '', ...args] = e.argv as string[]
+    await held.until
     const answer = (stdout: unknown, exitCode = 0) => ({ value: { exitCode, stdout: stdout === null ? '' : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const name = file.split('/').at(-1)!
     if (e.argv[0] !== 'node' || !['panel-settings.mjs', 'family-access.mjs', 'workspace-hooks.mjs'].includes(name)) return answer(null)
@@ -1579,7 +1590,7 @@ test('the secondaries: each its tile, its own rights and buttons; a right is cha
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-rights-confirm' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
-  expect(writes(state)).toEqual([{ tool: 'set_secondary_vault_mode', args: { vault: 'potager', mode: 'writable' } }])
+  expect(writes(state)).toEqual([{ tool: 'set_secondary_vault_mode', args: { vault: 'potager', mode: 'writable', ifBindingDigest: 'empreinte-1' } }])
   await ui.unmount()
 })
 
@@ -1588,17 +1599,59 @@ test('a pause needs no yes, going back to use does; both name the one vault', as
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await ui.press({ key: 'memory-pause-recettes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
-  expect(writes(state).map(c => c.args)).toEqual([{ vault: 'recettes', paused: true }])
+  expect(writes(state).map(c => c.args)).toEqual([{ vault: 'recettes', paused: true, ifBindingDigest: 'empreinte-1' }])
   await ui.unmount()
 })
 
-test('the entry moved since the tile was drawn: a pause and a right are not sent', async ($, on) => {
-  const { state, ui } = await lots($, on)
+test('the entry moved since the tile was drawn: the router refuses, it is said, and nothing is sent again', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: tool => `${tool}: this workspace's binding entry now differs from the one this change was made for (another session changed it). NOTHING WAS RECORDED.` })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  state.list = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, digest: 'empreinte-2' } }
   await ui.press({ key: 'memory-pause-recettes' })
   expect(await until(ui, { type: 'Text', text: /^Ta demande n’a pas été appliquée/ })).toBe(true)
-  expect(writes(state)).toEqual([])
+  await turns(state)
+  expect(writes(state).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a closed vault Obsidian does not list is not offered to open', async ($, on) => {
+  const { state, ui } = await lots($, on, { known: ['/coffres/atelier'] })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await ui.find({ key: 'memory-open-potager' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-pause-potager' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('another family vault chosen while the question was on screen: the yes activates nothing', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-tab-family', 'memory-page-family')
+  // Read again as the page opens, and answered under the question.
+  const hold = gate()
+  own.until = hold.until
+  await show(ui, state, 'memory-family-workspace', 'memory-workspace')
+  await ui.press({ key: 'memory-family-on' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  Object.assign(own.family, { familyVault: 'cercle', familyNames: ['cercle'] })
+  hold.open()
+  await turns(state)
+  await until(ui, { type: 'Text', text: /^Ta demande n’a pas été appliquée/ })
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(own.runs).toEqual([])
+  await ui.unmount()
+})
+
+test('a tab left while its vaults were being read: the next ones are not asked', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  state.calls.length = 0
+  state.isRecentHeld = true
+  await ui.press({ key: 'memory-tab-secondary' })
+  await turns(state)
+  await ui.press({ key: 'memory-tab-main' })
+  state.isRecentHeld = false
+  // The one that hangs is given up.
+  await state.clock!.advance(60_000)
+  await turns(state)
+  expect(state.calls.filter(c => c.tool === 'read_recent_files' && c.args.vault === 'recettes').length).toBe(1)
+  expect(state.calls.some(c => c.tool === 'read_recent_files' && c.args.vault === 'potager')).toBe(false)
   await ui.unmount()
 })
 
@@ -1631,7 +1684,7 @@ test('kept to its primary: one write, and it can be undone here', async ($, on) 
   await show(ui, state, 'memory-configure', 'memory-page-configure')
   await ui.press({ key: 'memory-reach-primary' })
   await turns(state)
-  expect(writes(state)).toEqual([{ tool: 'lock_vault', args: { vault: 'atelier', persist: true } }])
+  expect(writes(state)).toEqual([{ tool: 'lock_vault', args: { vault: 'atelier', persist: true, ifBindingDigest: 'empreinte-1' } }])
   await ui.unmount()
 })
 
@@ -1643,7 +1696,7 @@ test('a session kept to its primary by that setting: said, and one press gives t
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
-  expect(writes(state)).toEqual([{ tool: 'unlock_vaults', args: { persist: true } }])
+  expect(writes(state)).toEqual([{ tool: 'unlock_vaults', args: { persist: true, ifBindingDigest: 'empreinte-1' } }])
   await ui.unmount()
 })
 

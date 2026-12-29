@@ -60,12 +60,12 @@ The answer gives the project's id. By itself this only lets the panel **show** t
 
 | Command | What it allows |
 |---|---|
-| `allow-recent --project <id> --vault <name>` | The last files of that vault, by name |
-| `allow-actions --project <id> --app chatgpt` | Changing the project's settings from that application |
+| `allow-recent --project <id> --vault <name>` | Reading the names, paths and dates of the files of that vault: those this computer's router wrote there, for any project, **and all its notes**, its other members' included. The panel shows the first kind only |
+| `allow-actions --project <id> --app chatgpt` | Changing the project's settings from that application, asking its vaults whether they answer, and opening in Obsidian those of this computer |
 | `allow-linking --project <id> --app chatgpt` | Seeing the names of this computer's other vaults, to link one |
-| `allow-conventions --project <id> --vault <name>` | Seeing that vault's conventions, and changing them with `allow-actions` |
+| `allow-conventions --project <id> --vault <name>` | Seeing that vault's conventions. The panel shows and changes them only with `allow-actions` as well. A convention belongs to the vault: a change holds for every workspace and every member that uses it |
 
-Use `--app hermes` for Hermes. The names shown may reach the application's model.
+Use `--app hermes` for Hermes. `allow-recent` and `allow-conventions` hold for every application that shows this project. The names shown may reach the application's model.
 
 ## ChatGPT
 
@@ -90,7 +90,7 @@ codex mcp remove memory-panel
 node scripts/panel-project.mjs revoke --project <id>
 ```
 
-The first line takes the server out of ChatGPT, the second withdraws every authorization of the project, for Hermes too. To withdraw ChatGPT's alone, use `revoke-actions --project <id> --app chatgpt`.
+The first line takes the server out of ChatGPT, the second withdraws every authorization of the project, for Hermes too. To stop only the changes made from ChatGPT, use `revoke-actions --project <id> --app chatgpt`: it withdraws the linking too. What the panel may read stays allowed, because it is given for the project, not for one application.
 
 ## Hermes Desktop
 
@@ -106,7 +106,8 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 
 ## If something looks wrong
 
-- **"Not checked"** does not mean closed. In ChatGPT and Hermes, nothing contacts a vault before you press "Check their state".
+- **"Not checked"** does not mean closed. In ChatGPT and Hermes, the panel asks the vaults whether they answer only when you press "Check their state", and only those in use in the project. Reading the last files or the conventions, where you allowed it, contacts the vault concerned but does not change the state shown.
+- **A vault that does not answer** is not always closed: Obsidian may be open with its plugin turned off.
 - **A right that cannot be changed** may be set for the whole computer. The tile says so.
 - **"Your request was not applied"**: the settings moved since they were shown. Look at them again, then retry.
 
@@ -174,12 +175,12 @@ La réponse donne l'identifiant du projet. À elle seule, cette commande permet 
 
 | Commande | Ce qu'elle autorise |
 |---|---|
-| `allow-recent --project <identifiant> --vault <nom>` | Les derniers fichiers de ce vault, par leur nom |
-| `allow-actions --project <identifiant> --app chatgpt` | Changer les réglages du projet depuis cette application |
+| `allow-recent --project <identifiant> --vault <nom>` | Lire les noms, les emplacements et les dates des fichiers de ce vault : ceux que le routeur de cet ordinateur y a écrits, pour n'importe quel projet, **et toutes ses notes**, y compris celles de ses autres membres. Le panneau ne montre que les premiers |
+| `allow-actions --project <identifiant> --app chatgpt` | Changer les réglages du projet depuis cette application, demander à ses vaults s'ils répondent, et ouvrir dans Obsidian ceux de cet ordinateur |
 | `allow-linking --project <identifiant> --app chatgpt` | Voir le nom des autres vaults de cet ordinateur, pour en lier un |
-| `allow-conventions --project <identifiant> --vault <nom>` | Voir les conventions de ce vault, et les changer avec `allow-actions` |
+| `allow-conventions --project <identifiant> --vault <nom>` | Voir les conventions de ce vault. Le panneau ne les montre et ne les change que si `allow-actions` est donné aussi. Une convention appartient au vault : un changement vaut pour tous les workspaces et tous les membres qui l'utilisent |
 
-Pour Hermes, écrivez `--app hermes`. Les noms affichés peuvent parvenir au modèle de l'application.
+Pour Hermes, écrivez `--app hermes`. `allow-recent` et `allow-conventions` valent pour toutes les applications qui montrent ce projet. Les noms affichés peuvent parvenir au modèle de l'application.
 
 ## ChatGPT
 
@@ -204,7 +205,7 @@ codex mcp remove memory-panel
 node scripts/panel-project.mjs revoke --project <identifiant>
 ```
 
-La première ligne enlève le serveur de ChatGPT, la seconde retire toutes les autorisations du projet, y compris pour Hermes. Pour ne retirer que celle de ChatGPT, utilisez `revoke-actions --project <identifiant> --app chatgpt`.
+La première ligne enlève le serveur de ChatGPT, la seconde retire toutes les autorisations du projet, y compris pour Hermes. Pour arrêter seulement les changements faits depuis ChatGPT, utilisez `revoke-actions --project <identifiant> --app chatgpt` : la commande retire aussi le droit de lier un vault. Ce que le panneau peut lire reste autorisé, car cela se donne pour le projet, pas pour une application.
 
 ## Hermes Desktop
 
@@ -220,6 +221,7 @@ Dans Hermes, ouvrez ensuite Hermes Market → Plugins, choisissez cet agent et a
 
 ## Si quelque chose semble anormal
 
-- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, aucun vault n'est contacté avant que vous cliquiez sur « Vérifier ».
+- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, le panneau demande aux vaults s'ils répondent seulement quand vous cliquez sur « Vérifier l’état », et seulement à ceux qui servent dans le projet. Lire les derniers fichiers ou les conventions, là où vous l'avez autorisé, contacte le vault concerné, mais ne change pas l'état affiché.
+- **Un vault qui ne répond pas** n'est pas toujours fermé : Obsidian peut être ouvert avec son plugin désactivé.
 - **Un droit qui ne se change pas** peut être fixé pour tout l'ordinateur. La tuile le dit.
 - **« Ta demande n'a pas été appliquée »** : les réglages ont bougé depuis leur affichage. Regardez-les de nouveau, puis réessayez.

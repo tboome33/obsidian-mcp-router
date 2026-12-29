@@ -52,6 +52,8 @@ import {
   describeUnresolvedSecondaries,
   writerBindableNames,
   authoritativeLockedVault,
+  assertBindingAsRead,
+  BINDING_MOVED_CODE,
 } from '../helpers/workspace-bindings.mjs';
 import {
   disabledVaultNames,
@@ -80,6 +82,13 @@ const promotionRefusal = (vault) =>
   + 'Lock without persist (the lock stays for this session only), edit `alsoLocked` in config.json '
   + 'if this workspace is meant to maintain that vault, or clear the binding first.';
 
+/** The condition is on what the config holds: a volatile lock writes nothing there. */
+function conditionNeedsPersist(tool, { persist, ifBindingDigest }) {
+  if (ifBindingDigest !== undefined && persist !== true) {
+    throw new Error(`${tool}: \`ifBindingDigest\` is a condition on the recorded binding, so it goes with persist: true. Nothing was changed.`);
+  }
+}
+
 /**
  * Lock the router to a single vault.
  *
@@ -87,9 +96,12 @@ const promotionRefusal = (vault) =>
  *   - vault (required): name of the vault to lock to.
  *   - persist (optional): if true, write OBSIDIAN_ROUTER_LOCKED=<vault>
  *     into <cwd>/.env so the lock survives router restarts.
+ *   - ifBindingDigest (optional, with persist): lock only if this workspace's
+ *     binding entry is still the one with that digest.
  */
 export async function lockVault(registry, args = {}) {
-  const { vault, persist } = args;
+  const { vault, persist, ifBindingDigest } = args;
+  conditionNeedsPersist('lock_vault', args);
 
   if (!vault || typeof vault !== 'string') {
     throw new Error(
@@ -235,9 +247,9 @@ export async function lockVault(registry, args = {}) {
     // workspace file for a lock the config then refused to record. (Codex,
     // round on fd9e1cd.)
     try {
-      bindingRecorded = recordLockInBinding(registry, cwd, vault);
+      bindingRecorded = recordLockInBinding(registry, cwd, vault, { ifBindingDigest });
     } catch (err) {
-      if (err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
+      if (err?.code !== BINDING_MOVED_CODE && err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
         && err?.code !== FAMILY_BINDING_CODE && err?.code !== NEVER_MEMBERSHIP_CODE) throw err;
       // The preflight promised "no half-state", and the stale path keeps that
       // promise by hand: the in-memory lock applied above is taken back, so a
@@ -344,7 +356,8 @@ export async function lockVault(registry, args = {}) {
  *     is cleared — a persisted .env entry would re-lock at next startup.
  */
 export async function unlockVaults(registry, args = {}) {
-  const { persist } = args;
+  const { persist, ifBindingDigest } = args;
+  conditionNeedsPersist('unlock_vaults', args);
 
   const oldSource = registry.lockSource;
   const wasLocked = registry.lockedVault;
@@ -396,10 +409,10 @@ export async function unlockVaults(registry, args = {}) {
     // and before the throwing branch below so an unwritable config cannot mask
     // the dotenv failure, which is the one that actually re-locks on restart.
     try {
-      bindingLifted = recordLockInBinding(registry, process.cwd(), null) !== null;
+      bindingLifted = recordLockInBinding(registry, process.cwd(), null, { ifBindingDigest }) !== null;
     } catch (err) {
-      // A protected binding refuses the whole call: the lock in force stays.
-      if (err?.code === FAMILY_BINDING_CODE) {
+      // A protected binding, or one that moved, refuses the whole call: the lock in force stays.
+      if (err?.code === FAMILY_BINDING_CODE || err?.code === BINDING_MOVED_CODE) {
         registry.lockedVault = wasLocked;
         registry.lockSource = oldSource;
         throw err;
@@ -576,7 +589,7 @@ export async function unlockVaults(registry, args = {}) {
  * @param {string|null} vault the vault to lock to, or null to lift the lock
  * @returns {{ vault: string|null, locked: boolean, also: string[] }|null}
  */
-function recordLockInBinding(registry, cwd, vault, seams = {}) {
+function recordLockInBinding(registry, cwd, vault, { ifBindingDigest, ...seams } = {}) {
   if (!registry?.configPath) return null;
   try {
     let wrote = false;
@@ -588,6 +601,7 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
       // secondaries survive, whose confirmation this was — is derived from
       // the binding as it is NOW, not from a copy read before the lock was
       // taken. That was the shape of the merge review's BLOCKER.
+      assertBindingAsRead(cfg, cwd, ifBindingDigest, vault ? 'lock_vault' : 'unlock_vaults');
       const existing = readBinding(cfg, cwd);
       if (vault) {
         // AN ENTRY THE ROUTER CANNOT READ AS WRITTEN IS NOT REBUILT FROM
@@ -833,7 +847,8 @@ function recordLockInBinding(registry, cwd, vault, seams = {}) {
     // A "never" search scope refusing a new primary is refused on purpose
     // too: same path, the rollback above runs (Codex, review round 12).
     if (err?.code === PROMOTION_REFUSED_CODE || err?.code === BINDING_REPAIR_REQUIRED_CODE
-      || err?.code === FAMILY_BINDING_CODE || err?.code === NEVER_MEMBERSHIP_CODE) throw err;
+      || err?.code === FAMILY_BINDING_CODE || err?.code === NEVER_MEMBERSHIP_CODE
+      || err?.code === BINDING_MOVED_CODE) throw err;
     return null;
   }
 }
