@@ -636,7 +636,7 @@ export const FR: Record<string, string> = {
   "memory.conventions.count": "{on} sur {total} activées",
   "memory.conventions.closed": "Vault fermé : ses conventions ne peuvent pas être lues.",
   "memory.conventions.silent": "Ce vault ne répond pas : ses conventions ne peuvent pas être lues.",
-  "memory.conventions.notAllowedHere": "Cette application n’a pas encore le droit de lire les conventions de ce vault. Pour l’autoriser, suis la notice du routeur (commande « allow-conventions »).",
+  "memory.conventions.notAllowedHere": "Ce panneau ne peut pas lire les conventions ici. Avec la notice du routeur, vérifie le vault principal du projet et son autorisation (commande « allow-conventions »).",
   "memory.conventions.unread": "Les conventions de ce vault n’ont pas pu être lues.",
   "memory.conventions.readOnly": "Lecture seule dans ce workspace : passe le vault en écriture pour changer ses conventions.",
   "memory.conventions.unknownRights": "Les droits de ce vault ne sont pas connus ici : ses conventions ne peuvent pas être changées.",

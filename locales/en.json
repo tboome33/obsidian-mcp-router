@@ -668,7 +668,7 @@
   "memory.conventions.count": "{on} of {total} on",
   "memory.conventions.closed": "Vault closed: its conventions cannot be read.",
   "memory.conventions.silent": "This vault does not answer: its conventions cannot be read.",
-  "memory.conventions.notAllowedHere": "This application may not read this vault’s conventions yet. To allow it, follow the router’s guide (command “allow-conventions”).",
+  "memory.conventions.notAllowedHere": "This panel cannot read the conventions here. With the router’s guide, check the project’s primary vault and its authorization (command “allow-conventions”).",
   "memory.conventions.unread": "This vault’s conventions could not be read.",
   "memory.conventions.readOnly": "Read-only in this workspace: allow writing in the vault to change its conventions.",
   "memory.conventions.unknownRights": "This vault’s rights are not known here: its conventions cannot be changed.",
