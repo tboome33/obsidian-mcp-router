@@ -2004,11 +2004,14 @@ describe('upsertDotenvVar / removeDotenvVar', () => {
     // A replacement takes the access list of its FOLDER: the file is rewritten
     // in place there. `icacls` marks an inherited right with (I).
     if (process.platform !== 'win32') { t.skip('Windows access lists only'); return; }
-    const icacls = (...args) => {
-      const run = spawnSync('icacls', [envPath, ...args], { encoding: 'utf8', timeout: 20_000 });
+    const rights = (target, ...args) => {
+      const run = spawnSync('icacls', [target, ...args], { encoding: 'utf8', timeout: 20_000 });
       assert.equal(run.status, 0, run.stderr || run.stdout);
       return run.stdout;
     };
+    const icacls = (...args) => rights(envPath, ...args);
+    // A temporary folder does not hand its rights down on every machine (GitHub's runners): this one does.
+    rights(tmpDir, '/grant', `${os.userInfo().username}:(OI)(CI)F`);
     await fs.writeFile(envPath, 'KEEP=1\n', 'utf8');
     assert.match(icacls(), /\(I\)/, 'the fixture starts with inherited rights');
     icacls('/inheritance:r', '/grant:r', `${os.userInfo().username}:F`);
