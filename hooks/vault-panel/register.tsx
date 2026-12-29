@@ -1741,6 +1741,8 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   let hasMoved = false
   let why: string | null = null
+  // An end the other applications have words for: said as they say it.
+  let known: string | null = null
   // The binding moved: `act` would build the write again on what it has become, which nobody saw.
   const once = (args: Record<string, unknown>) => (fresh: boolean) => {
     if (fresh) {
@@ -1810,6 +1812,10 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     isCurrent: () => epoch === memoryEpoch,
     failed: reason => {
       hasMoved ||= /mode moved meanwhile|several spellings/.test(reason) || reason === t('error.spellings')
+      if (change.action === 'convention') {
+        // Without an answer, the vault may have been written all the same.
+        known = /compare-and-swap route/.test(reason) ? 'no-bridge' : /holds more than one copy of/.test(reason) ? 'twice' : /timed out|did not answer/i.test(reason) ? 'unsure' : null
+      }
       why = reason
     },
   })
@@ -1823,7 +1829,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
       return
     }
   }
-  const ended = outcome === 'failed' && hasMoved ? 'stale' : outcome === 'done' && why ? 'failed' : outcome
+  const ended = outcome === 'failed' && hasMoved ? 'stale' : outcome === 'failed' && known ? known : outcome === 'done' && why ? 'failed' : outcome
   await update($, memoryDoing, now => ({
     page: outcome === 'done' && (change.action === 'primary' || change.action === 'rights') ? null : now?.page,
     mode: now?.mode,

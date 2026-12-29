@@ -281,14 +281,56 @@ describe('changing', () => {
       await new Promise((r) => { setTimeout(r, WRITE_MS - 1500); });
       return 404;
     };
-    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.equal((await p.go(turn('source-type', true))).status, 'slow');
     assert.deepEqual(p.vault.writes(), ['PUT /vault-cas/CLAUDE.md']);
+  });
+
+  test('turned off where the protected write is missing, or where it is written twice: said for what it is', async () => {
+    const p = await place({ tier: 'writable' });
+    await p.go(turn('source-type', true));
+    const on = p.vault.files.get('CLAUDE.md');
+    p.vault.before = (method, at) => (at.startsWith('/vault-cas/') ? 404 : undefined);
+    assert.equal((await p.go(turn('source-type', false))).status, 'no-bridge');
+    assert.equal(p.vault.files.get('CLAUDE.md'), on);
+    p.vault.before = () => undefined;
+    p.vault.files.set('CLAUDE.md', `${on}\n${on.slice(START.length)}`);
+    p.vault.asked.length = 0;
+    assert.deepEqual(await p.go(turn('source-type', false)), { asked: null, status: 'twice' });
+    assert.deepEqual(p.vault.writes(), []);
+    p.vault.files.set('CLAUDE.md', on);
+    assert.equal((await p.go(turn('source-type', false))).status, 'done', 'control');
+    const client = fs.readFileSync(path.join(REPO, 'src', 'memory-page', 'client.mjs'), 'utf8');
+    for (const status of ['no-bridge', 'slow', 'twice']) assert.ok(client.includes(`'${status}'`), status);
+  });
+
+  test('a vault too slow for the change leaves no copy behind it', async () => {
+    const p = await place({ tier: 'writable' });
+    await p.go(turn('source-type', true));
+    const held = [...p.vault.files.keys()];
+    const given = p.seal();
+    p.vault.asked.length = 0;
+    const change = turn('source-type', false);
+    const { apply } = await stepsOf(change);
+    const wait = (ms) => { p.vault.before = () => new Promise((r) => { setTimeout(r, ms); }); };
+    // As many readings as before the copy: made to end where there is room to write, and not for the copy too.
+    wait(1);
+    let reads = 0;
+    p.vault.before = (method) => { if (method === 'GET') reads += 1; else if (reads > 0 && !p.reads) p.reads = reads; };
+    assert.equal((await apply(p.server, change, given)).status, 'done', 'control: quick enough');
+    for (const name of [...p.vault.files.keys()]) if (!held.includes(name)) p.vault.files.delete(name);
+    p.vault.before = () => undefined;
+    await p.go(turn('source-type', true));
+    p.vault.asked.length = 0;
+    wait(Math.round((WRITE_MS - 2400) / p.reads));
+    assert.equal((await apply(p.server, change, p.seal())).status, 'slow');
+    assert.deepEqual(p.vault.writes(), []);
+    assert.deepEqual([...p.vault.files.keys()], held);
   });
 
   test('the application stops waiting sooner than the step would: nothing is sent', async () => {
     const p = await place({ tier: 'writable' });
     p.server.deadlineAt = Date.now() + 1500;
-    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.equal((await p.go(turn('source-type', true))).status, 'slow');
     assert.deepEqual(p.vault.writes(), []);
     p.server.deadlineAt = Date.now() + 12_000;
     assert.equal((await p.go(turn('source-type', true))).status, 'done', 'control');

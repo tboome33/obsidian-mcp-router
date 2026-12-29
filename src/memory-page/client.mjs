@@ -98,7 +98,7 @@ export function conventionsSaid(conventions, vault) {
   return found && items ? { status: 'found', guides: found.guides, items } : null;
 }
 
-const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'unsure', 'declined', 'no-answer', 'cannot-ask');
+const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'unsure', 'declined', 'no-answer', 'cannot-ask', 'no-bridge', 'slow', 'twice');
 
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
@@ -443,11 +443,15 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
       const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
         const dot = make('input');
         dot.type = 'radio';
-        dot.name = `convention-${item.id}`;
+        // Not one group: there, an arrow key would choose, and so send the change. Each is reached with Tab, and chosen with Space.
+        dot.name = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
         dot.id = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
         dot.checked = isOn === item.isOn;
         dot.disabled = isBusy || item.press === null;
-        dot.addEventListener('change', () => change({ action: 'convention', value: item.id, isOn }));
+        dot.addEventListener('change', () => {
+          dot.checked = isOn === item.isOn;
+          change({ action: 'convention', value: item.id, isOn });
+        });
         return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
       }));
       answers.setAttribute('role', 'radiogroup');

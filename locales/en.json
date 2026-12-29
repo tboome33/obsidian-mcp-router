@@ -722,6 +722,9 @@
   "memory.change.refused": "This change is not possible here: nothing was changed.",
   "memory.change.not-allowed": "Changes are no longer allowed from this application: nothing was changed.",
   "memory.change.failed": "The change could not be made in full.",
+  "memory.change.no-bridge": "Nothing changed. To turn a convention off, this vault needs the “obsidian-mcp-router-bridge” plugin, on and up to date.",
+  "memory.change.slow": "This vault answers too slowly: nothing changed.",
+  "memory.change.twice": "Nothing changed: this convention is written several times in the vault. Keep one text in Obsidian, then try again.",
   "memory.change.unsure": "It is not known whether the change was made. Check the settings before trying again.",
   "memory.change.notAllowedHere": "Here, the panel shows without changing anything. To allow changes to this project, follow the router's guide (“allow-actions” command).",
   "memory.change.unreadable": "What can be changed from here could not be read."

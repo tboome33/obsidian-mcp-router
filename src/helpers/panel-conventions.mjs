@@ -43,6 +43,13 @@ export const WRITE_MS = 7000;
 /** No write is sent with less than this left: it could not be checked in time. */
 const ROOM_TO_WRITE_MS = 2000;
 
+/**
+ * Before the copy, room as well for what follows it: written, read back, then
+ * the change. A slow vault is told by what its readings took, so that no copy
+ * is left there for a change that will not be sent.
+ */
+const roomBeforeCopy = (spent) => ROOM_TO_WRITE_MS + spent / 5;
+
 /** Every request to it ends at the deadline, whichever tool sends it. */
 const until = (deadlineAt, name, endpoint) => ({
   name, ...endpoint, get timeoutMs() { return Math.max(1, deadlineAt - Date.now()); },
@@ -56,7 +63,9 @@ async function inForce(vault, deadlineAt) {
   // And the installer writes in none but the older file: beside the other, the table would be half of the truth.
   if (canonicalFile || candidates.length > 1) return { status: 'elsewhere' };
   if (offered.length === 0 || unreadableLocations.length > 0) return { status: 'failed' };
-  return { items: detectConventions(candidates[0]?.content ?? '', offered).map(({ id, installed }) => ({ id, isOn: installed })) };
+  const found = detectConventions(candidates[0]?.content ?? '', offered);
+  // `twice`: written more than once, so that taking one out would leave it on. Which one is theirs is for the person to say.
+  return { items: found.map(({ id, installed }) => ({ id, isOn: installed })), twice: found.filter((c) => c.duplicate).map((c) => c.id) };
 }
 
 const NOT_READ = { elsewhere: 'elsewhere', unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
@@ -99,11 +108,12 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
   const { endpoint } = await endpointOf(cfg, target, { timeoutMs: Math.max(1, deadlineAt - Date.now()), findLocal });
   if (!endpoint) return { status: 'failed' };
   const vault = until(deadlineAt, target.vault, endpoint);
-  const { items } = await inForce(vault, deadlineAt);
+  const { items, twice } = await inForce(vault, deadlineAt);
   if (!items) return { status: 'failed' };
   // Somebody else did it meanwhile: what the person saw is no longer so.
   if (items.some((c) => c.id === change.value && c.isOn === change.isOn)) return { status: 'stale' };
   if (!isOffered(change, { project: now.state, controls: now.controls, conventions: { status: 'found', items } })) return { status: 'refused' };
+  if (!change.isOn && twice.includes(change.value)) return { status: 'twice' };
   /** Why it may not be written any more, or null. */
   const lost = () => {
     try {
@@ -135,6 +145,7 @@ export async function prepareConvention(server, change, seal, t) {
  * was sent the change, and did not say, or did not show, that it is made.
  */
 export async function applyConvention(server, change, seal) {
+  const startedAt = Date.now();
   const deadlineAt = endOf(server, WRITE_MS);
   // Kept here: the tool reports a refused write in words of its own.
   let held = null;
@@ -143,10 +154,12 @@ export async function applyConvention(server, change, seal) {
     const { vault, lost, status } = await judge(server, change, seal, deadlineAt);
     if (!vault) return { status };
     vault.beforeWrite = (urlPath) => {
-      held = lost() ?? (deadlineAt - Date.now() < ROOM_TO_WRITE_MS ? 'failed' : null);
-      if (held) throw new Error('not written');
       // A backup beside the file changes nothing of the conventions.
-      isSent ||= !urlPath.includes(BACKUP_INFIX);
+      const isCopy = urlPath.includes(BACKUP_INFIX);
+      const room = isCopy ? roomBeforeCopy(Date.now() - startedAt) : ROOM_TO_WRITE_MS;
+      held = lost() ?? (deadlineAt - Date.now() < room ? 'slow' : null);
+      if (held) throw new Error('not written');
+      isSent ||= !isCopy;
     };
     const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] });
     // Somebody else did it since the look above: not this change.
@@ -155,8 +168,9 @@ export async function applyConvention(server, change, seal) {
   } catch (err) {
     if (held) return { status: held };
     if (err?.kind === 'conflict') return { status: 'stale' };
+    if (err?.kind === 'cas_unavailable') return { status: 'no-bridge' };
     // An answer that refuses proves that nothing was written; silence proves nothing.
-    const isRefusal = err?.kind === 'cas_unavailable' || (err?.status >= 400 && err?.status < 500);
+    const isRefusal = err?.status >= 400 && err?.status < 500;
     return { status: isSent && !isRefusal ? 'unsure' : 'failed' };
   }
 }

@@ -447,8 +447,8 @@ describe('what may be changed', () => {
 
   test('how a change ended is said once, and nothing can be pressed meanwhile', () => {
     for (const t of [fr, en]) {
-      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure'].map((ended) => tile({ ended }, {}, { t }).notice);
-      assert.equal(new Set(said.map((one) => one.text)).size, 10);
+      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure', 'no-bridge', 'slow', 'twice'].map((ended) => tile({ ended }, {}, { t }).notice);
+      assert.equal(new Set(said.map((one) => one.text)).size, 13);
       assert.ok(said.every((one) => ['plain', 'warning'].includes(one.tone)));
       assert.match(tile({ ended: 'failed', detail: 'port\nfermé' }, {}, { t }).notice.text, /port fermé/);
       assert.ok(tile({ isSent: true }, {}, { t }).isBusy);

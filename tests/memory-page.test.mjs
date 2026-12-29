@@ -483,6 +483,8 @@ describe('the page', () => {
     }
     assert.deepEqual([radio(p, 'log-discipline-on').checked, radio(p, 'log-discipline-off').checked, radio(p, 'source-type-on').checked, radio(p, 'source-type-off').checked], [true, false, false, true]);
     // Turning it on asks which languages, which this page cannot.
+    // In one group an arrow key would choose, and send the change with it.
+    assert.notEqual(radio(p, 'source-type-on').name, radio(p, 'source-type-off').name);
     assert.deepEqual([radio(p, 'languages-on').disabled, radio(p, 'source-type-on').disabled], [true, false]);
     p.click(p.document.getElementById('help-source-type'));
     assert.deepEqual(p.sent.at(-1).params, { url: 'https://example.invalid/guides/source-type.md' });

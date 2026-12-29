@@ -574,6 +574,23 @@ for (const [name, entry] of Object.entries({
   })
 }
 
+for (const [reason, said] of [
+  ['the removal was NOT written. A removal is only written through the router bridge\'s compare-and-swap route', /obsidian-mcp-router-bridge/],
+  ['CLAUDE.md holds more than one copy of source-type (lines 4, 9).', /plusieurs fois/],
+  ['[atelier] timed out after 15000ms calling /vault-cas/CLAUDE.md', /Impossible de savoir/],
+] as const) {
+  test(`the same words as in the other applications: ${said.source}`, async ($, on) => {
+    const { state, ui } = await opened($, on)
+    state.onWrite = () => reason
+    await showConventions(ui, state)
+    await ui.press({ key: 'memory-convention-switch-source-type' })
+    expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+    await ui.press({ key: 'memory-yes' })
+    expect(await until(ui, { type: 'Text', text: said })).toBe(true)
+    await ui.unmount()
+  })
+}
+
 test('several files put in order meanwhile: a press reads again, and the table comes', async ($, on) => {
   const { state, ui } = await opened($, on, { audit: { ...AUDIT, canonicalFile: 'wiki-meta/conventions.md' } })
   await ui.press({ key: 'memory-door-conventions' })

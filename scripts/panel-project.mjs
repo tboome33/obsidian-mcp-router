@@ -47,8 +47,8 @@
  * without `--vault` withdraws every vault's.
  *
  * `allow-conventions` lets the PANEL read which writing conventions are on in ONE
- * vault, while it is the project's primary. Where `allow-actions` is given too, the
- * panel can also turn them on and off: they then change for every workspace and
+ * vault, while it is the project's primary. The page shows them where
+ * `allow-actions` is given too: it can then turn them on and off, and they change for every workspace and
  * every member that uses this vault. `revoke-conventions` without `--vault`
  * withdraws every vault's.
  *

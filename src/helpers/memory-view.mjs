@@ -389,6 +389,7 @@ function workspacePage(project, controls, doing, t) {
 const ENDS = Object.freeze({
   done: 'plain', declined: 'plain', 'no-answer': 'warning', 'cannot-ask': 'warning', busy: 'warning',
   stale: 'warning', refused: 'warning', 'not-allowed': 'warning', failed: 'warning', unsure: 'warning',
+  'no-bridge': 'warning', slow: 'warning', twice: 'warning',
 });
 
 function noticeOf(doing, t) {
