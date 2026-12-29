@@ -39,31 +39,38 @@
  * session, where the application knows it.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {{ status: 'allowed', links: boolean, enrichment: Enrichment|null, inForce?: string|null }
- *   | { status: 'reading'|'not-allowed'|'unreadable' }} PanelControls
+ *   | { status: 'reading'|'not-allowed'|'unreadable', enrichment?: Enrichment|null, inForce?: string|null }} PanelControls
+ *   (`reading` may keep the last `enrichment`: it stays on screen, and nothing can be pressed)
  * @typedef {{ action: 'rights', value: Tier } | { action: 'enrichment', value: Enrichment }
  *   | { action: 'primary', value: string, keepOld: boolean }} PanelChange
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
- * @typedef {{ page?: 'primary'|'conventions'|null, keepOld?: boolean, asking?: PanelChange|null,
+ * @typedef {{ page?: 'primary'|'conventions'|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
  *   isSent?: boolean, isAskedElsewhere?: boolean, ended?: string|null, detail?: string|null }} PanelDoing
- *   (`detail`: what the application said of a failure)
+ *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
+ *   `mode`: the enrichment tab in sight)
  *
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean, isSoon: boolean }} MessageScreen
  * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string,
  *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, isChosen: boolean }[], text: string, isKnown: boolean, canChange: boolean },
  *   notes: { text: string, tone: 'plain'|'warning' }[],
- *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string },
+ *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string, sort: { label: string, title: string, next: 'date'|'name' }|null },
  *   doors: { page: 'primary'|'conventions', label: string, isOpen: boolean }[],
  *   page: PrimaryPage | ConventionsPage | QuestionPage | null, notice: { text: string, tone: 'plain'|'warning' }|null,
  *   isBusy: boolean, badge: string, soon: string|null }} VaultScreen
- * @typedef {{ kind: 'primary', title: string, back: string, choices: { name: string, label: string }[], pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
- * @typedef {{ kind: 'conventions', title: string, back: string, scope: string, enrichment: { title: string,
- *   options: { mode: Enrichment, label: string, isChosen: boolean }[], text: string, hint: string }|null, note: string }} ConventionsPage
+ * @typedef {{ kind: 'primary', title: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
+ * @typedef {{ kind: 'conventions', title: string, back: string, scope: string }} ConventionsPage
+ * What belongs to the workspace, in its own tab; the conventions belong to the vault, in its tile.
+ * @typedef {{ kind: 'workspace', title: string, scope: string, note: string|null, enrichment: { title: string,
+ *   options: { mode: Enrichment, label: string, isChosen: boolean, isShown: boolean }[], text: string, inForce: string|null,
+ *   choose: { mode: Enrichment, label: string, isDone: boolean }, hint: string|null, question: QuestionPage|null }|null,
+ *   notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean, soon: string }} WorkspaceScreen
+ *   (`isChosen`: in force; `isShown`: the tab in sight; `question`: put under the tabs, which stay)
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean, isReady: boolean }[],
- *   screen: MessageScreen | VaultScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
+ *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
  * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
  * while no project is known. A vault's name goes back to the tab it is in.
  * @typedef {{ isOpen: boolean, label: string, alt: string, names: { number: number, name: string, tab: string }[],
@@ -77,7 +84,7 @@ export const PRIMARY_RECENT = 30;
 export const MEMORY_TABS = Object.freeze(['main', 'secondary', 'family', 'workspace']);
 
 /** The tabs this version draws; the others say that they are not there yet. */
-const READY_TABS = new Set(['main']);
+const READY_TABS = new Set(['main', 'workspace']);
 
 const TIERS = Object.freeze([
   { tier: 'locked', icon: '🔒' },
@@ -92,6 +99,10 @@ const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
+
+const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** A name as a reader sorts it: capitals and accents beside the plain letter. */
+const nameKey = (path) => path.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 const two = (n) => String(n).padStart(2, '0');
 
@@ -137,18 +148,21 @@ function withoutProject(project, t) {
   }
 }
 
-function recentOf(recent, now, t) {
+function recentOf(recent, now, t, sort) {
   const title = t('memory.recent');
-  const nothing = (note) => ({ title, count: null, files: [], note });
+  const nothing = (note) => ({ title, count: null, files: [], note, sort: null });
   const status = recent?.status ?? 'reading';
   if (status === 'reading') return nothing(t('memory.recent.reading'));
   if (status !== 'found' && status !== 'short') {
     return nothing(t(status === 'unavailable' ? 'memory.recent.notAllowed' : 'memory.recent.unreadable'));
   }
-  const files = (Array.isArray(recent.files) ? recent.files : [])
+  const latest = (Array.isArray(recent.files) ? recent.files : [])
     .filter((f) => typeof f?.path === 'string' && f.path !== '' && !isBackup(f.path))
-    .slice(0, PRIMARY_RECENT)
-    .map((f) => ({ path: oneLine(f.path), when: when(f.at, now, t) }));
+    .slice(0, PRIMARY_RECENT);
+  // The last ones first: sorting orders what is shown, and never changes which files are.
+  const isByName = sort === 'name';
+  if (isByName) latest.sort((a, b) => order(nameKey(a.path), nameKey(b.path)) || order(a.path, b.path));
+  const files = latest.map((f) => ({ path: oneLine(f.path), when: when(f.at, now, t) }));
   const refused = status === 'short' && recent.rule ? t('memory.recent.shortRefused', { rule: oneLine(recent.rule) }) : null;
   if (files.length === 0) return nothing(refused ?? t(status === 'short' ? 'memory.recent.shortNone' : 'memory.recent.none'));
   return {
@@ -156,6 +170,7 @@ function recentOf(recent, now, t) {
     count: files.length === 1 ? t('memory.recent.one') : t('memory.recent.many', { count: files.length }),
     files,
     note: refused ?? t(status === 'short' ? 'memory.recent.short' : 'memory.recent.source'),
+    sort: files.length < 2 ? null : { label: t(isByName ? 'memory.sort.name' : 'memory.sort.date'), title: t(isByName ? 'memory.sort.toDate' : 'memory.sort.toName'), next: isByName ? 'date' : 'name' },
   };
 }
 
@@ -238,32 +253,55 @@ export function questionOf(change, project, t) {
 
 /** The page open inside the tile, in place of the last files. */
 function pageOf(project, controls, doing, t) {
-  const back = t('memory.back');
-  if (doing.asking && isOffered(doing.asking, { project, controls })) {
-    const question = questionOf(doing.asking, project, t);
-    if (question) return { kind: 'question', ...question };
-  }
+  // One about the enrichment is asked in the workspace's own tab.
+  const question = doing.asking?.action === 'enrichment' ? null : askedOf(project, controls, doing, t);
+  if (question) return question;
   if (doing.page === 'primary') {
     const primary = primaryOf(project);
     const choices = controls.links ? primaryChoices(project) : [];
     return {
-      kind: 'primary', title: t('memory.primary.title'), back, choices: choices.map((name) => ({ name, label: oneLine(name) })),
+      kind: 'primary', title: t('memory.primary.title'), cancel: t('memory.ask.no'), label: t('memory.primary.label'),
+      choices: choices.map((name) => ({ name, label: oneLine(name) })),
+      picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
       keep: choices.length > 0 ? { label: t('memory.primary.keep', { vault: oneLine(primary.name) }), isOn: doing.keepOld !== false } : null,
       note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
-  if (doing.page !== 'conventions') return null;
+  return doing.page !== 'conventions' ? null : { kind: 'conventions', title: t('memory.conventions.title'), back: t('memory.back'), scope: t('memory.conventions.scope') };
+}
+
+/** The question waiting for a yes, while its change is still one the panel offers. */
+function askedOf(project, controls, doing, t) {
+  const asked = doing.asking && isOffered(doing.asking, { project, controls }) ? questionOf(doing.asking, project, t) : null;
+  return asked && { kind: 'question', ...asked };
+}
+
+function workspaceTab(project, controls, doing, t) {
+  const has = ENRICHMENTS.includes(controls?.enrichment);
+  const screen = {
+    kind: 'workspace', title: t('config.enrich.title'), scope: t('memory.enrich.scope'), enrichment: null, note: null,
+    notice: noticeOf(doing, t), isBusy: doing.isSent === true || controls?.status === 'reading', soon: t('memory.workspace.soon'),
+  };
+  if (!controls) return { ...screen, note: t('memory.soon', { what: t('memory.action.enrichment') }) };
+  if (controls.status === 'not-allowed') return { ...screen, note: t('memory.change.notAllowedHere') };
+  if (controls.status === 'unreadable') return { ...screen, note: t('memory.change.unreadable') };
+  if (!has) return { ...screen, note: t(controls.status === 'reading' ? 'memory.reading' : 'memory.enrich.elsewhere') };
   const inForce = controls.inForce ?? controls.enrichment;
+  const question = askedOf(project, controls, doing, t);
+  const shown = [question && doing.asking.value, doing.mode, inForce].find((mode) => ENRICHMENTS.includes(mode)) ?? ENRICHMENTS[0];
   return {
-    kind: 'conventions', title: t('memory.conventions.title'), back, scope: t('memory.conventions.scope'),
-    enrichment: controls.enrichment === null ? null : {
-      title: t('config.enrich.title'),
-      options: ENRICHMENTS.map((mode) => ({ mode, label: t(`config.enrich.label.${mode}`), isChosen: mode === inForce })),
-      text: t(ENRICHMENTS.includes(inForce) ? `memory.enrich.${inForce}` : 'memory.enrich.other'),
-      hint: t('memory.enrich.hint'),
+    ...screen,
+    enrichment: {
+      title: t('memory.enrich.title'),
+      options: ENRICHMENTS.map((mode) => ({ mode, label: t(`config.enrich.label.${mode}`), isChosen: mode === inForce, isShown: mode === shown })),
+      text: t(`memory.enrich.${shown}`),
+      inForce: ENRICHMENTS.includes(inForce) ? null : t('memory.enrich.other'),
+      choose: { mode: shown, label: t(shown === inForce ? 'memory.enrich.isChosen' : 'memory.enrich.choose'), isDone: shown === inForce },
+      // The question says it itself.
+      hint: question ? null : t('memory.enrich.hint'),
+      question,
     },
-    note: controls.enrichment === null ? t('memory.enrich.elsewhere') : t('memory.conventions.soon'),
   };
 }
 
@@ -290,17 +328,19 @@ function changesOf(project, vault, controls, doing, t) {
   const page = pageOf(project, controls, doing, t);
   // A question on screen is answered before anything else is offered.
   const isAsking = page?.kind === 'question';
+  // The conventions are not the place to change the primary.
+  const doors = page?.kind === 'conventions' ? ['conventions'] : ['primary', 'conventions'];
   return {
     canChange: controls.links && !isAsking,
-    doors: isAsking ? [] : ['primary', 'conventions'].map((id) => ({ page: id, label: t(`memory.door.${id}`), isOpen: doing.page === id })),
+    doors: isAsking ? [] : doors.map((id) => ({ page: id, label: t(`memory.door.${id}`), isOpen: doing.page === id })),
     page,
     notice: noticeOf(doing, t) ?? (controls.links ? null : { text: t('memory.links.elsewhere'), tone: 'plain' }),
     isBusy: doing.isSent === true,
-    soon: vault.state === 'closed' ? soon() : null,
+    soon: page?.kind === 'conventions' ? soon(t('memory.action.conventions')) : vault.state === 'closed' ? soon() : null,
   };
 }
 
-function mainTab(project, recent, now, t, controls, doing) {
+function mainTab(project, recent, now, t, controls, doing, sort) {
   const vault = primaryOf(project);
   if (!vault) {
     if (project.primaryAbsence === 'none') {
@@ -326,7 +366,7 @@ function mainTab(project, recent, now, t, controls, doing) {
       canChange,
     },
     notes: notesOf(project, vault, t),
-    recent: recentOf(recent, now, t),
+    recent: recentOf(recent, now, t, sort),
     badge: t('primary.badge'),
     // What is missing is named, so that nobody looks for it: as text, never as a dead button.
     ...changes,
@@ -355,10 +395,10 @@ function brainOf(project, isOpen, t) {
 
 /**
  * @param {{ project: PanelProject, recent?: PanelRecent|null, controls?: PanelControls|null }} facts
- * @param {{ t: Words, now: number, tab?: string, doing?: PanelDoing, isBrainOpen?: boolean }} here
+ * @param {{ t: Words, now: number, tab?: string, doing?: PanelDoing, isBrainOpen?: boolean, sort?: string }} here
  * @returns {MemoryView}
  */
-export function memoryView({ project, recent = null, controls = null }, { t, now, tab = 'main', doing = {}, isBrainOpen = false }) {
+export function memoryView({ project, recent = null, controls = null }, { t, now, tab = 'main', doing = {}, isBrainOpen = false, sort = 'date' }) {
   const selected = MEMORY_TABS.includes(tab) ? tab : 'main';
   const label = project.label ? oneLine(project.label) : null;
   return {
@@ -366,7 +406,7 @@ export function memoryView({ project, recent = null, controls = null }, { t, now
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
     tabs: MEMORY_TABS.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, isReady: READY_TABS.has(id) })),
     screen: READY_TABS.has(selected)
-      ? withoutProject(project, t) ?? mainTab(project, recent, now, t, controls, doing)
+      ? withoutProject(project, t) ?? (selected === 'workspace' ? workspaceTab(project, controls, doing, t) : mainTab(project, recent, now, t, controls, doing, sort))
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),
     retry: t('link.retry'),
     list: { before: t('memory.list.before'), after: t('memory.list.after') },

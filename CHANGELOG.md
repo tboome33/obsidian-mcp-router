@@ -40,9 +40,13 @@ public; their entries are not reproduced here.
 - **One look for the memory panel in the three applications**, that of the approved mockup: tabs, tile, rights as icons,
   the list of files in a window of its own with the foot always in sight, and a brain (🧠 button) that shows the
   primary vault, the linked ones, the automations and the family vault. Its colours and the brain come from one file
-  (`src/helpers/memory-look.mjs`), its words and logic from another. In Claude the list moves with two arrows, for a pane
-  there cannot scroll a part of itself. Seen in the real Claude Desktop (Windows) with invented vaults; the page of ChatGPT and Hermes
-  seen in a browser only.
+  (`src/helpers/memory-look.mjs`), its words and logic from another. In Claude the list moves with a bar of its own
+  (pulled by its thumb, clicked above or below it, or by its arrows), for a pane there cannot scroll a part of itself.
+  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull and clicks in the tests only; the page of
+  ChatGPT and Hermes seen in a browser only.
+- **Each setting of the memory panel in its place**: wiki enrichment is in the "Workspace" tab, as three tabs that stay in
+  sight while the change is confirmed; "⚙ Conventions" is kept for the vault's conventions, not settable there yet. The new
+  primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
 - In a panel narrower than 410 pixels, the four tabs of the memory page stay on one line.

@@ -45,6 +45,8 @@ nav button[aria-current] { color: var(--accent); font-weight: 700; }
 #brain .legend { color: var(--quiet); }
 .square { margin-right: 6px; }
 .tile { display: flex; flex-direction: column; flex: 1 0 auto; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
+.tile.workspace { flex: none; border-color: var(--edge); }
+.later { border-top: 1px solid var(--line); padding-top: 8px; }
 .message { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid light-dark(#cfcfcf, #555555); }
 .head h2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -65,15 +67,21 @@ nav button[aria-current] { color: var(--accent); font-weight: 700; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; font-size: 13px; }
 .end { display: flex; align-items: center; gap: 12px; margin-left: auto; color: var(--quiet); }
 .end button { color: inherit; }
-.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 4px; border-bottom: 1px solid var(--edge); }
+.subtabs button { margin-bottom: -1px; border-color: var(--edge); border-radius: 12px 12px 0 0; background: var(--back); color: var(--quiet); }
+.subtabs button[aria-current] { border-color: var(--accent); border-bottom-color: var(--back); color: var(--accent); font-weight: 700; }
+.act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.act .chosen { color: var(--accent); font-weight: 600; }
+.pick { display: flex; flex-direction: column; gap: 4px; }
+select { width: 100%; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); color: var(--ink); font: inherit; }
+button.main { background: light-dark(#6040b0, #7a5cc8); color: #ffffff; }
+button.sort { color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: default; }
 .tile button { font-size: 13px; }
 .rights .choice { padding: 2px 5px; background: none; }
 .rights .choice:hover { background: var(--soft); filter: none; }
-.choices .chosen { color: var(--accent); font-weight: 600; }
 .page { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
-.row.line { padding: 6px 0; border-top: 1px solid var(--line); }
 .keep { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .keep input { accent-color: var(--accent); }
 .notice { font-weight: 600; }

@@ -1558,6 +1558,7 @@ const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as 
 const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
 const memoryBrain = atom({ plugin: 'obsidian-router', key: 'memoryBrain' } as const, false)
 const memoryTop = atom({ plugin: 'obsidian-router', key: 'memoryTop' } as const, 0)
+const memorySort = atom({ plugin: 'obsidian-router', key: 'memorySort' } as const, 'date')
 const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
 let isMemoryOpen = false
 let memoryTicker: Timer | null = null
@@ -1655,8 +1656,8 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
 }
 
 async function showMemoryTab($: EngineInterface, id: string) {
-  // Leaving a question is not answering it.
-  await update($, memoryDoing, now => (now?.asking ? { page: now.page } : now))
+  // The tab in sight, pressed again, closes the page open in it; leaving a question is not answering it.
+  await update($, memoryDoing, now => (now?.isSent ? now : null))
   await update($, memoryTab, () => id)
 }
 
@@ -1670,7 +1671,7 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   if (!facts.controls || !isOffered(change, { project: facts.project, controls: facts.controls })) {
     return
   }
-  const keep = { page: change.action === 'primary' ? ('primary' as const) : change.action === 'enrichment' ? ('conventions' as const) : null }
+  const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
   if (questionOf(change, facts.project, t)) {
     await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null }))
 
@@ -1687,7 +1688,7 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
   // Taken off before anything is sent: a second press finds no question.
   await update($, memoryDoing, was => ({ ...was, asking: null, shown: null, ended: isYes ? null : 'declined' }))
   if (isYes) {
-    await sendMemoryChange($, now.asking as PanelChange, now.shown, now.asking.action === 'enrichment' ? 'conventions' : null)
+    await sendMemoryChange($, now.asking as PanelChange, now.shown, null)
   }
 }
 
@@ -1729,7 +1730,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
               [FROM_VAULT_PANEL]: true,
             }),
           }
-  await update($, memoryDoing, now => ({ page: now?.page ?? page, isSent: true }))
+  await update($, memoryDoing, now => ({ page: now?.page ?? page, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, isSent: true }))
   const outcome = await act($, {
     doing: t('memory.change.sent'),
     done: null,
@@ -1752,6 +1753,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const ended = outcome === 'failed' && hasMoved ? 'stale' : outcome === 'done' && why ? 'failed' : outcome
   await update($, memoryDoing, now => ({
     page: outcome === 'done' && change.action === 'primary' ? null : now?.page,
+    mode: now?.mode,
+    pick: now?.pick,
+    keepOld: now?.keepOld,
     ended,
     detail: ended === 'failed' ? why : null,
   }))
@@ -4516,6 +4520,7 @@ export const register: Register = on => {
     const doing = await read($, memoryDoing)
     const isBrainOpen = await read($, memoryBrain)
     const top = await read($, memoryTop)
+    const sort = await read($, memorySort)
     const family = await read($, familyAccess)
     const isBusyNow = (await read($, busy)) !== null
     // The entry of the very reading drawn here (`readRouter` keeps both together).
@@ -4567,8 +4572,15 @@ export const register: Register = on => {
     const now = { ...doing, asking, ...(isPast ? { ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen }),
-      { Box: els.Box, Text: els.Text, Button: els.Button, Svg: 'Svg' in els ? els.Svg : null },
+      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen, sort }),
+      {
+        Box: els.Box,
+        Text: els.Text,
+        Button: els.Button,
+        Svg: 'Svg' in els ? els.Svg : null,
+        Select: 'Select' in els ? els.Select : null,
+        Client: 'Client' in els ? els.Client : null,
+      },
       {
         columns: e.props.bodyColumns ?? 60,
         rows: e.props.scroll?.bodyRows ?? 0,
@@ -4581,10 +4593,23 @@ export const register: Register = on => {
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: page => void update($, memoryDoing, () => ({ page })),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
+        onPick: pick => void update($, memoryDoing, now => ({ ...now, pick, ended: null })),
+        onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),
+        onSort: order => void update($, memorySort, () => order).then(() => update($, memoryTop, () => 0)),
         onChange: change => void pressMemoryChange($, change, facts, shown).catch(() => undefined),
         onAnswer: isYes => void answerMemoryQuestion($, isYes).catch(() => undefined),
       },
     )
+  })
+
+  // The violet bar, pulled or clicked (memory-bar.tsx): the first file to show.
+  on('ui.message', { element: 'memory-list-track' }, async ($, e, next) => {
+    const first = (e.data as { top?: unknown } | null)?.top
+    if (e.requestId === MEMORY_PANE && Number.isInteger(first)) {
+      await update($, memoryTop, () => Math.max(0, first as number))
+    }
+
+    return next(e)
   })
 
   // LOOSENING THE SEARCH SCOPE IS THE PERSON'S CLICK, NOT THE MODEL'S. The

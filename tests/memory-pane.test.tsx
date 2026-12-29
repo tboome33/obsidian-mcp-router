@@ -208,7 +208,7 @@ test('a tab, or a door, never reaches the router', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   const before = state.calls.length
-  for (const tab of ['secondary', 'family', 'workspace']) {
+  for (const tab of ['secondary', 'family']) {
     await ui.press({ key: `memory-tab-${tab}` })
     expect(await until(ui, { type: 'Text', text: /tape \/vaults/ })).toBe(true)
     expect((await texts(ui, 'memory-message'))[0]).toMatch(/pas encore disponible/)
@@ -217,10 +217,10 @@ test('a tab, or a door, never reaches the router', async ($, on) => {
   await ui.press({ key: 'memory-tab-main' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   expect(state.calls.length).toBe(before)
-  for (const door of ['primary', 'conventions']) {
+  for (const [door, back] of [['primary', 'memory-cancel'], ['conventions', 'memory-back'], ['primary', 'memory-tab-main']]) {
     await ui.press({ key: `memory-door-${door}` })
     expect(await until(ui, { key: 'memory-page' })).toBe(true)
-    await ui.press({ key: 'memory-back' })
+    await ui.press({ key: back! })
     expect(await until(ui, { key: 'memory-recent' })).toBe(true)
   }
   expect(state.calls.length).toBe(before)
@@ -229,11 +229,11 @@ test('a tab, or a door, never reaches the router', async ($, on) => {
 
 const TWO = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, primaryMode: 'locked' } }
 const writes = (state: State) => state.calls.filter(c => !READS.has(c.tool))
-async function opened($: any, on: On, given: Partial<State> = {}) {
+async function opened($: any, on: On, given: Partial<State> = {}, bodyRows: number = PANE.props.scroll.bodyRows) {
   const state = world(on, given)
   await start($)
   await run($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows } }, surface: 'desktop' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   await turns(state)
 
@@ -283,9 +283,10 @@ test('another primary: one write, the old one kept unless it is unticked', async
   const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })
   const choose = async (keep: boolean) => {
     await ui.press({ key: 'memory-door-primary' })
-    expect(await until(ui, { key: 'memory-pick-recettes' })).toBe(true)
+    expect(await until(ui, { key: 'memory-pick-list' })).toBe(true)
+    expect(await ui.find({ key: 'memory-back' })).toBeFalsy()
     if (!keep) await ui.press({ key: 'memory-keep' })
-    await ui.press({ key: 'memory-pick-recettes' })
+    await ui.press({ key: 'memory-choose' })
     expect(await until(ui, { key: 'memory-yes' })).toBe(true)
     await ui.press({ key: 'memory-yes' })
     await turns(state)
@@ -300,13 +301,31 @@ test('another primary: one write, the old one kept unless it is unticked', async
 
 test('the enrichment: the mode in force goes with it, and a mode the folder could not keep is said', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => ({ mode: 'off', persisted: false }) })
-  await ui.press({ key: 'memory-door-conventions' })
+  await ui.press({ key: 'memory-tab-workspace' })
   expect(await until(ui, { key: 'memory-enrich-off' })).toBe(true)
   await ui.press({ key: 'memory-enrich-off' })
+  expect(await until(ui, { type: 'Text', text: /ne propose rien/ })).toBe(true)
+  // A tab only shows: the button under it chooses.
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-enrich-choose' })
   expect(await until(ui, { type: 'Text', text: /pas gardé pour les suivantes/ })).toBe(true)
   expect(writes(state)).toEqual([{ tool: 'set_auto_enrich_mode', args: { mode: 'off', persist: true, ifMode: 'ClaudeAsk' } }])
   await ui.press({ key: 'memory-enrich-Hybrid' })
+  expect(await until(ui, { type: 'Text', text: /enregistre seul les faits/ })).toBe(true)
+  await ui.press({ key: 'memory-enrich-choose' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  // The three tabs stay under the question, and another one leaves it.
+  for (const mode of ['ClaudeAsk', 'Hybrid', 'off']) expect(await ui.find({ key: `memory-enrich-${mode}` })).toBeTruthy()
+  await ui.press({ key: 'memory-enrich-ClaudeAsk' })
+  expect(await until(ui, { key: 'memory-enrich-one' })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state).length).toBe(1)
+  // The vault's conventions are another page: nothing of the workspace there, nor the button of the primary.
+  await ui.press({ key: 'memory-tab-main' })
+  expect(await until(ui, { key: 'memory-recent' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { type: 'Text', text: /tous les workspaces/ })).toBe(true)
+  for (const key of ['memory-enrich', 'memory-door-primary']) expect(await ui.find({ key })).toBeFalsy()
   await ui.unmount()
 })
 
@@ -371,7 +390,7 @@ for (const [what, more] of Object.entries({
     const { ui } = await opened($, on, { list: { ...LIST, ...more } })
     expect(await ui.find({ key: 'memory-tier-locked' })).toBeFalsy()
     expect((await texts(ui, 'memory-main')).join(' ')).toMatch(/ne se changent pas d’ici/)
-    await ui.press({ key: 'memory-door-conventions' })
+    await ui.press({ key: 'memory-tab-workspace' })
     expect(await until(ui, { key: 'memory-enrich-off' })).toBe(true)
     await ui.unmount()
   })
@@ -463,6 +482,52 @@ test('a narrow pane puts the rights under the name', async ($, on) => {
     expect(boxOf(await ui.drawn(), 'memory-head')?.props?.flexDirection).toBe(direction)
     await ui.unmount()
   }
+})
+
+test('the violet bar is pulled by its thumb, and a click above or below it goes one page', async ($, on) => {
+  const files = Array.from({ length: 30 }, (_, i) => ({ path: `wiki/note-${i + 1}.md`, at: '2026-12-20T10:00:00.000Z' }))
+  const { state, ui } = await opened($, on, { recent: { format: 1, recent: { ...RECENT.recent, total: 30, files } } }, 24)
+  const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/')).map(line => Number(/\d+/.exec(line)![0]))
+  const size = (await shown()).length
+  const rows = size * 1.12 - 2.4
+  const at = async (type: 'down' | 'move' | 'up', y: number) => {
+    await ui.pointer({ type, x: 1, y: Math.floor(y), fine: { x: 1, y }, button: 'left', in: 'memory-list-track' } as any)
+    await turns(state)
+  }
+  expect(size).toBe(9)
+  // Under the thumb: one page on, a line kept.
+  await at('down', rows - 0.1)
+  await at('up', rows - 0.1)
+  expect((await shown())[0]).toBe(size)
+  // Above it: back.
+  await at('down', 0.05)
+  await at('up', 0.05)
+  expect((await shown())[0]).toBe(1)
+  // Held by its top, pulled half way, then far past the end: it stops at the last file.
+  await at('down', 0.1)
+  await at('move', rows / 2)
+  const half = (await shown())[0]!
+  expect(half).toBeGreaterThan(10)
+  expect(half).toBeLessThan(20)
+  await at('move', rows * 3)
+  expect((await shown()).at(-1)).toBe(30)
+  await at('up', rows * 3)
+  // Let go, it follows the pointer no more.
+  await at('move', 0)
+  expect((await shown()).at(-1)).toBe(30)
+  await ui.unmount()
+})
+
+test('the last files by name, then by date again, from the first one', async ($, on) => {
+  const { ui } = await opened($, on)
+  const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/'))
+  expect(await shown()).toEqual(['wiki/etabli.md', 'wiki/colle.md'])
+  await ui.press({ key: 'memory-sort' })
+  expect(await until(ui, { type: 'Text', text: /^Tri : nom/ })).toBe(true)
+  expect(await shown()).toEqual(['wiki/colle.md', 'wiki/etabli.md'])
+  await ui.press({ key: 'memory-sort' })
+  expect(await until(ui, { type: 'Text', text: /^Tri : date/ })).toBe(true)
+  await ui.unmount()
 })
 
 test('more files than the pane holds: the tile keeps its foot, and two arrows reach every one of them', async ($, on) => {

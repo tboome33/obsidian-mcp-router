@@ -1,5 +1,5 @@
 import type { MemoryRecent, Snapshot, VaultRow } from '../../types'
-import type { Enrichment, MemoryView, MessageScreen, PanelChange, PanelControls, PanelProject, PanelRecent, VaultScreen } from '../../src/helpers/memory-view.mjs'
+import type { Enrichment, MemoryView, MessageScreen, PanelChange, QuestionPage, PanelControls, PanelProject, PanelRecent, VaultScreen, WorkspaceScreen } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
 import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/helpers/memory-look.mjs'
 
@@ -137,7 +137,7 @@ export function memoryFacts(from: {
 /** `els`: the drawing surface's own elements; `Svg` where it has one. */
 export function drawMemory(
   view: MemoryView,
-  els: { Box: any; Text: any; Button: any; Svg: any },
+  els: { Box: any; Text: any; Button: any; Svg: any; Select: any; Client: any },
   given: {
     columns: number
     /** How many rows the pane shows, 0 when nobody said. */
@@ -153,11 +153,14 @@ export function drawMemory(
     onRetry: () => void
     onPage: (page: 'primary' | 'conventions' | null) => void
     onKeepOld: (isOn: boolean) => void
+    onPick: (name: string) => void
+    onMode: (mode: Enrichment) => void
+    onSort: (next: string) => void
     onChange: (change: PanelChange) => void
     onAnswer: (isYes: boolean) => void
   },
 ) {
-  const { Box, Text, Button, Svg } = els
+  const { Box, Text, Button, Svg, Select, Client } = els
   const isNarrow = given.columns < STACKED_UNDER
   const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
 
@@ -208,90 +211,119 @@ export function drawMemory(
     <Button key={key} label={label} variant={isMain ? 'primary' : 'secondary'} onPress={onPress} />
   )
 
-  // What is open in the tile in place of the last files.
-  const pageOf = (screen: VaultScreen, page: NonNullable<VaultScreen['page']>) => {
+  // Real tabs, as in the vault pane: a frame cut under its sides, on a line that runs across the pane.
+  // `isMarked`: the frame of the one in sight is violet too.
+  const tabRow = (key: string, all: { id: string; label: string; isSelected: boolean }[], columns: number, onPress: ((id: string) => void) | null, isMarked = false) => {
+    const pad = tabPad(all.map(tab => tab.label), columns)
+
+    return (
+      <Box key={`${key}s`} flexDirection="column">
+        {pad !== null && (
+          <Box key={`${key}s-line`} position="absolute" top={2} left={0} right={0} height={1} overflow="hidden">
+            <Box position="absolute" top={0} left={-1} right={-1} height={2} borderStyle="single" borderColor="inactive" />
+          </Box>
+        )}
+        <Box flexDirection="row" flexWrap={pad === null ? 'wrap' : undefined} gap={1} alignItems="flex-start">
+          {all.map(tab => {
+            const blanks = ' '.repeat(pad ?? 1)
+            const text = (
+              <Text weight={tab.isSelected ? 'bold' : undefined} color={tab.isSelected ? ACCENT : undefined} dimColor={!tab.isSelected}>
+                {`${blanks}${tab.label}${blanks}`}
+              </Text>
+            )
+            const label = onPress ? bare(`${key}-${tab.id}`, tab.label, text, () => onPress(tab.id)) : text
+
+            return pad === null ? (
+              label
+            ) : (
+              <Box key={`${key}-frame-${tab.id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
+                <Box borderStyle="round" borderColor={isMarked && tab.isSelected ? ACCENT : 'inactive'} flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
+                  {label}
+                </Box>
+              </Box>
+            )
+          })}
+        </Box>
+        {pad === null && line(`${key}s-line`, true)}
+      </Box>
+    )
+  }
+
+  const acting = (isBusy: boolean) => {
     // While a change is on its way nothing more can be pressed: the choices stay, as words.
     const press = (key: string, label: string, onPress: () => void, isMain = false) =>
-      screen.isBusy ? (
+      isBusy ? (
         <Text key={key} dimColor>
           {label}
         </Text>
       ) : (
         button(key, label, onPress, isMain)
       )
-    if (page.kind === 'question') {
-      return (
-        <Box key="memory-question" flexDirection="column" gap={1}>
-          <Text key="memory-question-title" weight="semibold">
-            {page.title}
-          </Text>
-          {page.lines.map((line, at) => (
-            <Text key={`memory-question-${at}`}>{line}</Text>
-          ))}
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            {press('memory-no', page.no, () => given.onAnswer(false))}
-            {press('memory-yes', page.yes, () => given.onAnswer(true), true)}
-          </Box>
+    const ask = (question: QuestionPage) => (
+      <Box key="memory-question" flexDirection="column" gap={1}>
+        <Text key="memory-question-title" weight="semibold">
+          {question.title}
+        </Text>
+        {question.lines.map((line, at) => (
+          <Text key={`memory-question-${at}`}>{line}</Text>
+        ))}
+        <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
+          {press('memory-no', question.no, () => given.onAnswer(false))}
+          {press('memory-yes', question.yes, () => given.onAnswer(true), true)}
         </Box>
-      )
-    }
-    const head = (
-      <Box key="memory-page-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
-        <Text weight="semibold">{page.title}</Text>
-        {press('memory-back', page.back, () => given.onPage(null))}
       </Box>
     )
+
+    return { press, ask }
+  }
+
+  // What is open in the tile in place of the last files.
+  const pageOf = (screen: VaultScreen, page: NonNullable<VaultScreen['page']>) => {
+    const { press, ask } = acting(screen.isBusy)
+    if (page.kind === 'question') return ask(page)
     if (page.kind === 'primary') {
       const isOn = page.keep?.isOn === true
+      const { picked } = page
 
       return (
         <Box key="memory-page" flexDirection="column" gap={1}>
-          {head}
+          <Text weight="semibold">{page.title}</Text>
+          {picked !== null && (
+            <Box key="memory-pick" flexDirection="column" gap={0.3}>
+              <Text size="caption" dimColor>{page.label}</Text>
+              {screen.isBusy ? (
+                <Text>{picked}</Text>
+              ) : Select ? (
+                <Select
+                  key="memory-pick-list"
+                  options={page.choices.map(choice => ({ value: choice.name, label: choice.label }))}
+                  value={picked}
+                  onSelect={given.onPick}
+                />
+              ) : (
+                page.choices.map(choice => button(`memory-pick-${choice.name}`, `${choice.name === picked ? '◉' : '○'} ${choice.label}`, () => given.onPick(choice.name)))
+              )}
+            </Box>
+          )}
+          {page.keep && <Box flexDirection="row">{press('memory-keep', `${isOn ? '☑' : '☐'} ${page.keep.label}`, () => given.onKeepOld(!isOn))}</Box>}
           <Text key="memory-page-note" size="caption" dimColor>
             {page.note}
           </Text>
-          {page.keep && press('memory-keep', `${isOn ? '☑' : '☐'} ${page.keep.label}`, () => given.onKeepOld(!isOn))}
-          {page.choices.map(choice => (
-            <Box key={`memory-choice-${choice.name}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
-              <Text>{choice.label}</Text>
-              {press(`memory-pick-${choice.name}`, page.pick, () => given.onChange({ action: 'primary', value: choice.name, keepOld: isOn }))}
-            </Box>
-          ))}
+          <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
+            {press('memory-cancel', page.cancel, () => given.onPage(null))}
+            {picked !== null && press('memory-choose', page.pick, () => given.onChange({ action: 'primary', value: picked, keepOld: isOn }), true)}
+          </Box>
         </Box>
       )
     }
 
     return (
       <Box key="memory-page" flexDirection="column" gap={1}>
-        {head}
-        <Text key="memory-page-scope" size="caption" dimColor>
-          {page.scope}
-        </Text>
-        {page.enrichment && (
-          <Box key="memory-enrich" flexDirection="column">
-            <Text weight="semibold">{page.enrichment.title}</Text>
-            <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              {page.enrichment.options.map(o =>
-                o.isChosen ? (
-                  <Text key={`memory-enrich-${o.mode}`} weight="semibold" color={ACCENT}>
-                    {`◉ ${o.label}`}
-                  </Text>
-                ) : (
-                  press(`memory-enrich-${o.mode}`, `○ ${o.label}`, () => given.onChange({ action: 'enrichment', value: o.mode }))
-                ),
-              )}
-            </Box>
-            <Text key="memory-enrich-text" size="caption">
-              {page.enrichment.text}
-            </Text>
-            <Text key="memory-enrich-hint" size="caption" dimColor>
-              {page.enrichment.hint}
-            </Text>
-          </Box>
-        )}
-        <Text key="memory-page-note" size="caption" dimColor>
-          {page.note}
-        </Text>
+        <Box key="memory-page-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" gap={1} alignItems="center">
+          <Text weight="semibold">{page.title}</Text>
+          {press('memory-back', page.back, () => given.onPage(null))}
+        </Box>
+        <Text key="memory-page-scope">{page.scope}</Text>
       </Box>
     )
   }
@@ -360,7 +392,7 @@ export function drawMemory(
   )
 
   const recent = (screen: VaultScreen) => {
-    const { files } = screen.recent
+    const { files, sort } = screen.recent
     const extra = screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)
     const list = listWindow({
       total: files.length,
@@ -379,23 +411,30 @@ export function drawMemory(
     const bar = list.isWhole ? null : (
       <Box key="memory-list-bar" flexDirection="column" alignItems="center" flexShrink={0} width={2} backgroundColor="#6040b01f">
         {arrow('memory-list-up', '▲', view.list.before, list.before)}
-        <Box flexDirection="column" height={track} width={1}>
-          <Box height={(track * list.top) / files.length} flexShrink={0} />
-          <Box height={(track * list.size) / files.length} width={1} flexShrink={0} backgroundColor="#8f7cc0" />
-        </Box>
+        {Client ? (
+          <Client key="memory-list-track" module="./memory-bar.tsx" width={2} height={track} props={{ total: files.length, size: list.size, top: list.top, rows: track }} />
+        ) : (
+          <Box flexDirection="column" height={track} width={1}>
+            <Box height={(track * list.top) / files.length} flexShrink={0} />
+            <Box height={(track * list.size) / files.length} width={1} flexShrink={0} backgroundColor="#8f7cc0" />
+          </Box>
+        )}
         {arrow('memory-list-down', '▼', view.list.after, list.after)}
       </Box>
     )
 
     return (
       <Box key="memory-recent" flexDirection="column">
-        <Box flexDirection="row" gap={1} alignItems="center">
-          <Text weight="semibold">{screen.recent.title}</Text>
-          {screen.recent.count && (
-            <Text key="memory-count" size="caption" dimColor>
-              {screen.recent.count}
-            </Text>
-          )}
+        <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <Text weight="semibold">{screen.recent.title}</Text>
+            {screen.recent.count && (
+              <Text key="memory-count" size="caption" dimColor>
+                {screen.recent.count}
+              </Text>
+            )}
+          </Box>
+          {sort && bare('memory-sort', sort.title, <Text size="caption" color={ACCENT}>{`${sort.label} ⇅`}</Text>, () => given.onSort(sort.next))}
         </Box>
         <Box flexDirection="row" gap={1}>
         <Box key="memory-files" flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -424,6 +463,64 @@ export function drawMemory(
     )
   }
 
+  const workspace = (screen: WorkspaceScreen) => {
+    const { enrichment } = screen
+    const { press, ask } = acting(screen.isBusy)
+
+    return (
+      <Box key="memory-workspace" flexDirection="column" gap={1} borderStyle="round" borderColor="inactive" paddingX={1} paddingY={0.5}>
+        <Text weight="semibold">{screen.title}</Text>
+        <Text key="memory-page-scope">{screen.scope}</Text>
+        {screen.notice && (
+          <Text key="memory-notice" weight="semibold" color={screen.notice.tone === 'warning' ? 'warning' : undefined}>
+            {screen.notice.text}
+          </Text>
+        )}
+        {screen.note && <Text key="memory-workspace-note" dimColor>{screen.note}</Text>}
+        {enrichment && (
+          <Box key="memory-enrich" flexDirection="column" gap={1}>
+            <Text>{enrichment.title}</Text>
+            {tabRow(
+              'memory-enrich',
+              enrichment.options.map(o => ({ id: o.mode, label: `${o.isChosen ? '✓ ' : ''}${o.label}`, isSelected: o.isShown })),
+              given.columns - 4,
+              screen.isBusy ? null : id => given.onMode(id as Enrichment),
+              true,
+            )}
+            {enrichment.inForce && (
+              <Text key="memory-enrich-other" size="caption" color="warning">
+                {enrichment.inForce}
+              </Text>
+            )}
+            {enrichment.question ? (
+              ask(enrichment.question)
+            ) : (
+              <Box key="memory-enrich-one" flexDirection="column" gap={1}>
+                <Text>{enrichment.text}</Text>
+                <Text size="caption" dimColor>
+                  {enrichment.hint}
+                </Text>
+                <Box flexDirection="row" justifyContent="flex-end">
+                  {enrichment.choose.isDone ? (
+                    <Text weight="semibold" color={ACCENT}>
+                      {enrichment.choose.label}
+                    </Text>
+                  ) : (
+                    press('memory-enrich-choose', enrichment.choose.label, () => given.onChange({ action: 'enrichment', value: enrichment.choose.mode }), true)
+                  )}
+                </Box>
+              </Box>
+            )}
+          </Box>
+        )}
+        {line('memory-workspace-line')}
+        <Text key="memory-workspace-soon" size="caption" dimColor>
+          {`${screen.soon} ${given.oldPanel}`}
+        </Text>
+      </Box>
+    )
+  }
+
   const words = (screen: MessageScreen) => (
     <Box key="memory-message" flexDirection="column" gap={1}>
       <Text key="memory-heading" weight="semibold">
@@ -447,41 +544,7 @@ export function drawMemory(
     </Box>
   )
 
-  // Real tabs, as in the vault pane: a frame cut under its sides, on a line that runs across the pane.
-  const pad = tabPad(view.tabs.map(tab => tab.label), given.columns)
-  const tabs = (
-    <Box key="memory-tabs" flexDirection="column">
-      {pad !== null && (
-        <Box key="memory-tabs-line" position="absolute" top={2} left={0} right={0} height={1} overflow="hidden">
-          <Box position="absolute" top={0} left={-1} right={-1} height={2} borderStyle="single" borderColor="inactive" />
-        </Box>
-      )}
-      <Box flexDirection="row" flexWrap={pad === null ? 'wrap' : undefined} gap={1} alignItems="flex-start">
-        {view.tabs.map(tab => {
-          const blanks = ' '.repeat(pad ?? 1)
-          const label = bare(
-            `memory-tab-${tab.id}`,
-            tab.label,
-            <Text weight={tab.isSelected ? 'bold' : undefined} color={tab.isSelected ? ACCENT : undefined} dimColor={!tab.isSelected}>
-              {`${blanks}${tab.label}${blanks}`}
-            </Text>,
-            () => given.onTab(tab.id),
-          )
-
-          return pad === null ? (
-            label
-          ) : (
-            <Box key={`memory-tab-frame-${tab.id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
-              <Box borderStyle="round" borderColor="inactive" flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
-                {label}
-              </Box>
-            </Box>
-          )
-        })}
-      </Box>
-      {pad === null && line('memory-tabs-line', true)}
-    </Box>
-  )
+  const tabs = tabRow('memory-tab', view.tabs, given.columns, given.onTab)
 
   const { brain } = view
   const brainPicture = () => {
@@ -530,7 +593,7 @@ export function drawMemory(
       {brain.drawing && brain.isOpen && brainPicture()}
       {tabs}
       <Box key="memory-air" height={0.3} />
-      {view.screen.kind === 'vault' ? tile(view.screen) : words(view.screen)}
+      {view.screen.kind === 'vault' ? tile(view.screen) : view.screen.kind === 'workspace' ? workspace(view.screen) : words(view.screen)}
     </Box>
   )
 }

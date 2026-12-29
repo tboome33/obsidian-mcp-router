@@ -509,7 +509,11 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(both) });
     await settle();
     p.click(button(p, 'Changer de vault principal'));
-    assert.equal(button(p, 'Choisir').getAttribute('aria-label'), 'Choisir : jardin');
+    assert.deepEqual([...p.document.querySelectorAll('#pick-list option')].map((o) => o.textContent), ['jardin']);
+    // The list, then what becomes of the present primary: never the other way round.
+    const order = [...p.document.querySelectorAll('#pick-list, #keep-old, #choose')].map((one) => one.id);
+    assert.deepEqual(order, ['pick-list', 'keep-old', 'choose']);
+    assert.ok(!button(p, 'Dernière mise à jour'));
     const box = p.document.getElementById('keep-old');
     box.checked = false;
     box.dispatchEvent(new p.window.Event('change'));
@@ -523,16 +527,62 @@ describe('the page', () => {
     assert.equal(p.document.getElementById('keep-old').checked, true);
   });
 
-  test('the conventions of this project, and the way back', async () => {
+  test('the enrichment of this workspace, in its own tab; the vault\'s conventions, and the way back', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' } });
     await settle();
-    p.click(button(p, 'Conventions'));
-    assert.equal(p.document.querySelectorAll('.choices button').length, 3);
+    p.click(p.document.getElementById('tab-workspace'));
+    const inSight = () => [...p.document.querySelectorAll('.subtabs button')].map((one) => [one.textContent, one.hasAttribute('aria-current')]);
+    assert.deepEqual(inSight(), [['✓ Demander', true], ['Hybride', false], ['Désactivé', false]]);
+    assert.ok(!button(p, 'Changer de vault principal'));
+    const before = p.calls().length;
     p.click(p.document.getElementById('enrich-off'));
+    assert.equal(p.calls().length, before, 'a tab only shows');
+    assert.deepEqual(inSight(), [['✓ Demander', false], ['Hybride', false], ['Désactivé', true]]);
+    p.click(button(p, 'Choisir ce mode'));
+    assert.deepEqual(inSight().map(([, is]) => is), [false, false, true], 'the tabs stay while it is sent');
+    const isOff = () => p.document.getElementById('enrich-off').disabled;
+    assert.equal(isOff(), true);
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'enrichment', value: 'off', reading: 'lecture-1', language: 'fr' });
     await settle();
+    assert.equal(p.document.querySelectorAll('.subtabs button').length, 3);
+    p.click(p.document.getElementById('tab-main'));
+    p.click(button(p, 'Conventions'));
+    assert.match(p.text('screen'), /tous les workspaces qui l’utilisent/);
+    assert.deepEqual([p.document.querySelectorAll('.subtabs').length, Boolean(button(p, 'Changer de vault principal'))], [0, false]);
     p.click(button(p, 'Dernière mise à jour'));
     assert.equal(p.document.querySelectorAll('.path').length, 1);
+  });
+
+  test('the vault picked in the list is the one asked for; « Annuler » and the tab itself lead back', async () => {
+    const three = known([vault(), garden, { ...garden, name: 'verger' }]);
+    const p = open({ project: three, controls: may(three), change: { status: 'declined' } });
+    await settle();
+    const files = () => p.document.querySelectorAll('.files').length;
+    p.click(button(p, 'Changer de vault principal'));
+    const list = p.document.getElementById('pick-list');
+    Object.defineProperty(list, 'value', { value: 'verger' });
+    list.dispatchEvent(new p.window.Event('change'));
+    p.click(p.document.getElementById('choose'));
+    assert.equal(p.calls().at(-1).arguments.value, 'verger');
+    await settle();
+    assert.equal(p.document.querySelector('#pick-list option[selected]').textContent, 'verger', 'a no leaves the page as it was');
+    p.click(p.document.getElementById('cancel'));
+    assert.equal(files(), 1);
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(files(), 0);
+    p.click(p.document.getElementById('tab-main'));
+    assert.equal(files(), 1);
+  });
+
+  test('the last files in the other order', async () => {
+    const p = open({ project: both, controls: may(both), recent: files('z.md', 'a.md') });
+    await settle();
+    const paths = () => [...p.document.querySelectorAll('.path')].map((one) => one.textContent);
+    const first = paths();
+    p.click(p.document.getElementById('sort'));
+    assert.deepEqual([first, paths()], [['z.md', 'a.md'], ['a.md', 'z.md']]);
+    p.click(p.document.getElementById('sort'));
+    assert.deepEqual(paths(), first);
   });
 
   test('an answer that never comes, fails or cannot be read is said to be uncertain, and the state is read again', async () => {

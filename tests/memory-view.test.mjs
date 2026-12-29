@@ -185,11 +185,12 @@ describe('without a tile', () => {
 });
 
 describe('the tabs', () => {
-  test('four, the first one ready; the others say that they are not there yet, whatever the router does', () => {
+  test('four, the primary and the workspace ready; the others say that they are not there yet, whatever the router does', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
-    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false], ['workspace', false, false]]);
-    for (const tab of MEMORY_TABS.slice(1)) {
+    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false], ['workspace', false, true]]);
+    assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
+    for (const tab of MEMORY_TABS.slice(1, 3)) {
       const { screen } = show(facts, { tab });
       assert.match(screen.heading, /pas encore disponible/);
       assert.equal(screen.isSoon, true);
@@ -244,7 +245,13 @@ describe('what may be changed', () => {
     assert.deepEqual(primaryChoices(project), ['jardin']);
     assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
     const { page } = tile({ page: 'primary' });
-    assert.deepEqual([page.choices, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], true]);
+    assert.deepEqual([page.choices, page.picked, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], 'jardin', true]);
+    // No way to the last files but its own « Annuler »: the mockup's link has no place there.
+    assert.deepEqual([page.back, page.cancel], [undefined, 'Annuler']);
+    const two = known([vault(), garden, { ...garden, name: 'verger' }]);
+    for (const [pick, picked] of [['verger', 'verger'], ['parti', 'jardin'], [undefined, 'jardin']]) {
+      assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked, picked);
+    }
     assert.equal(tile({ page: 'primary', keepOld: false }).page.keep.isOn, false);
     for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
       const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
@@ -258,17 +265,47 @@ describe('what may be changed', () => {
     for (const doing of [{ page: 'primary' }]) { tile(doing, {}, { t: en }); tile(doing, { links: false }, { t: en }); }
   });
 
-  test('the conventions: three modes, the one in force marked; a setting of the computer is said', () => {
+  const inWorkspace = (doing, more = {}, here = {}) => tile(doing, more, { tab: 'workspace', ...here });
+
+  test('the enrichment is the workspace\'s: three tabs, the one in force marked; a setting of the computer is said', () => {
     for (const mode of ENRICHMENTS) {
-      const { enrichment } = tile({ page: 'conventions' }, { enrichment: mode }).page;
+      const { enrichment } = inWorkspace({}, { enrichment: mode });
       assert.deepEqual(enrichment.options.filter((o) => o.isChosen).map((o) => o.mode), [mode]);
-      tile({ page: 'conventions' }, { enrichment: mode }, { t: en });
+      assert.deepEqual(enrichment.options.filter((o) => o.isShown).map((o) => o.mode), [mode]);
+      assert.deepEqual([enrichment.choose.isDone, enrichment.inForce], [true, null]);
+      // A tab in sight is not a mode in force: it is explained, and offered.
+      for (const other of ENRICHMENTS.filter((m) => m !== mode)) {
+        const seen = inWorkspace({ mode: other }, { enrichment: mode }).enrichment;
+        assert.deepEqual([seen.options.find((o) => o.isShown).mode, seen.options.find((o) => o.isChosen).mode, seen.choose.mode, seen.choose.isDone], [other, mode, other, false]);
+        assert.notEqual(seen.text, enrichment.text);
+      }
+      inWorkspace({}, { enrichment: mode }, { t: en });
     }
-    const { enrichment } = tile({ page: 'conventions' }, { inForce: 'FullAuto' }).page;
+    const { enrichment } = inWorkspace({}, { inForce: 'FullAuto' });
     assert.ok(enrichment.options.every((o) => !o.isChosen));
-    assert.match(enrichment.text, /enregistre tout sans demander/);
-    tile({ page: 'conventions' }, { inForce: 'FullAuto' }, { t: en });
-    for (const t of [fr, en]) assert.equal(tile({ page: 'conventions' }, { enrichment: null }, { t }).page.enrichment, null);
+    assert.match(enrichment.inForce, /enregistre tout sans demander/);
+    assert.equal(enrichment.choose.isDone, false);
+    inWorkspace({}, { inForce: 'FullAuto' }, { t: en });
+  });
+
+  test('the workspace\'s tab says why nothing can be set there, and keeps its tabs while the settings are read again', () => {
+    for (const t of [fr, en]) {
+      const notes = [null, { status: 'not-allowed' }, { status: 'unreadable' }, { status: 'reading' }, { ...controls, enrichment: null }]
+        .map((of) => show({ project, controls: of }, { tab: 'workspace', t }).screen);
+      assert.equal(new Set(notes.map((s) => s.note)).size, 5);
+      assert.ok(notes.every((s) => s.note && s.enrichment === null));
+    }
+    const again = show({ project, controls: { status: 'reading', enrichment: 'off' } }, { tab: 'workspace' }).screen;
+    assert.deepEqual([again.isBusy, again.enrichment.options.length, again.note], [true, 3, null]);
+  });
+
+  test('the conventions are the vault\'s: its page says so, sets nothing of the workspace, and does not change the primary', () => {
+    for (const t of [fr, en]) {
+      const screen = tile({ page: 'conventions' }, {}, { t });
+      assert.deepEqual([screen.page.kind, screen.page.enrichment, screen.doors.map((d) => d.page)], ['conventions', undefined, ['conventions']]);
+      assert.ok(screen.soon);
+    }
+    assert.match(tile({ page: 'conventions' }).page.scope, /tous les workspaces/);
   });
 
   test('only what is on offer is a change', () => {
@@ -302,11 +339,37 @@ describe('what may be changed', () => {
     assert.match(of({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /sans te demander.*vault secondaire/);
   });
 
-  test('a question on screen is alone; once what it is about is gone, so is it', () => {
+  test('a question on screen: nothing else is offered; once what it is about is gone, so is it', () => {
+    const asking = { action: 'rights', value: 'writable' };
+    const soft = known([vault({ writeTier: 'soft' }), garden]);
+    const of = (doing, more) => show({ project: soft, controls: { ...controls, ...more } }, { doing }).screen;
+    assert.deepEqual([of({ asking }).page.kind, of({ asking }).doors, of({ asking }).rights.canChange], ['question', [], false]);
+    assert.equal(tile({ asking }).page, null, 'already so');
+  });
+
+  test('the question about the enrichment goes under its tabs, on the one it is about', () => {
     const asking = { action: 'enrichment', value: 'Hybrid' };
-    const screen = tile({ page: 'conventions', asking });
-    assert.deepEqual([screen.page.kind, screen.doors, screen.rights.canChange], ['question', [], false]);
-    assert.notEqual(tile({ asking }, { enrichment: 'Hybrid' }).page?.kind, 'question');
+    for (const doing of [{ asking }, { mode: 'off', asking }]) {
+      const { enrichment } = inWorkspace(doing);
+      assert.deepEqual([enrichment.options.length, enrichment.options.find((o) => o.isShown).mode, enrichment.hint], [3, 'Hybrid', null]);
+      assert.match(enrichment.question.title, /enregistrer seul/);
+    }
+    assert.equal(inWorkspace({ asking }, { enrichment: 'Hybrid' }).enrichment.question, null);
+    assert.equal(tile({ asking }).page, null, 'never in the vault\'s tile');
+  });
+
+  test('the last files by date or by name: another order, the same files', () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `${String.fromCharCode(122 - (i % 26))}${i}.md`, at: '2026-12-20T10:00:00.000Z' }));
+    const of = (sort, t = fr, list = files) => show({ project, controls, recent: { status: 'found', files: list } }, { sort, t }).screen.recent;
+    const [byDate, byName] = [of('date'), of('name')];
+    assert.deepEqual(byDate.files.map((f) => f.path), files.slice(0, 30).map((f) => f.path));
+    assert.notDeepEqual(byName.files, byDate.files);
+    assert.deepEqual(byName.files.map((f) => f.path), byDate.files.map((f) => f.path).sort());
+    const mixed = ['b.md', 'Étoile.md', 'Zoo.md', 'a.md', 'foin.md', 'eau.md'].map((path) => ({ path, at: '2026-12-20T10:00:00.000Z' }));
+    assert.deepEqual(of('name', fr, mixed).files.map((f) => f.path), ['a.md', 'b.md', 'eau.md', 'Étoile.md', 'foin.md', 'Zoo.md']);
+    assert.deepEqual([byDate.sort.next, byName.sort.next], ['name', 'date']);
+    for (const sort of ['date', 'name']) assert.ok(of(sort, en).sort.label);
+    assert.equal(of('date', fr, files.slice(0, 1)).sort, null);
   });
 
   test('how a change ended is said once, and nothing can be pressed meanwhile', () => {

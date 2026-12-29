@@ -112,6 +112,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
   let timer = null;
   let tab = 'main';
   let isBrainOpen = false;
+  let sort = 'date';
   let language = 'en';
   let drawn = null;
   let facts = { project: { status: 'reading' }, recent: null };
@@ -244,7 +245,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    const { page } = doing;
+    const { page, mode, pick, keepOld } = doing;
     doing = { ...doing, isSent: true, isAskedElsewhere: true, ended: null };
     draw();
     let ended = 'unsure';
@@ -255,9 +256,10 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     if (stopped) return;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
-    doing = { page: isDone && wanted.action === 'primary' ? null : page, ended: isDone ? null : ended, isDone };
+    doing = { page: isDone && wanted.action === 'primary' ? null : page, mode, pick, keepOld, ended: isDone ? null : ended, isDone };
     // Nothing of the old state can be pressed while the new one is read.
-    facts = { ...facts, controls: { status: 'reading' } };
+    const { enrichment, inForce } = facts.controls;
+    facts = { ...facts, controls: { status: 'reading', enrichment, inForce } };
     draw();
     read();
   }
@@ -364,9 +366,10 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
   }
 
   function pageInTile(page, isBusy) {
-    const head = make('div', 'row', make('h3', '', page.title), press('back', page.back, '', () => show({}), isBusy));
     if (page.kind === 'primary') {
+      const { picked } = page;
       let keep = null;
+      let list = null;
       if (page.keep) {
         const box = make('input');
         box.type = 'checkbox';
@@ -376,21 +379,52 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
         box.addEventListener('change', () => show({ ...doing, keepOld: box.checked, ended: null }));
         keep = make('label', 'keep', box, make('span', '', page.keep.label));
       }
-      return make('div', 'page', head, make('p', 'quiet', page.note), keep, ...page.choices.map(({ name, label }) => {
-        // Named after its vault: the focus stays with it when the list moves, and a screen reader tells them apart.
-        const pick = press(`pick-${name}`, page.pick, '', () => change({ action: 'primary', value: name, keepOld: page.keep.isOn }), isBusy);
-        pick.setAttribute('aria-label', `${page.pick} : ${label}`);
-        return make('div', 'row line', make('span', 'path', label), pick);
-      }));
+      if (picked !== null) {
+        const select = make('select', '', ...page.choices.map(({ name, label }) => {
+          const option = make('option', '', label);
+          option.value = name;
+          option.selected = name === picked;
+          return option;
+        }));
+        select.id = 'pick-list';
+        select.disabled = isBusy;
+        select.addEventListener('change', () => show({ ...doing, pick: select.value, ended: null }));
+        list = make('label', 'pick', make('span', 'quiet', page.label), select);
+      }
+      return make('div', 'page', make('h3', '', page.title), list, keep, make('p', 'quiet', page.note),
+        make('div', 'act', press('cancel', page.cancel, '', () => show({}), isBusy),
+          picked === null ? null : press('choose', page.pick, 'main', () => change({ action: 'primary', value: picked, keepOld: page.keep.isOn }), isBusy)));
     }
-    const { enrichment } = page;
-    return make('div', 'page', head, make('p', 'quiet', page.scope),
+    return make('div', 'page',
+      make('div', 'row', make('h3', '', page.title), press('back', page.back, '', () => show({}), isBusy)),
+      make('p', '', page.scope));
+  }
+
+  function workspaceBox(screen) {
+    const { enrichment, isBusy } = screen;
+    return make('section', 'tile workspace', make('h2', '', screen.title), make('p', '', screen.scope),
+      screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
+      screen.note ? make('p', 'quiet', screen.note) : null,
       ...(enrichment ? [
-        make('h3', '', enrichment.title),
-        make('div', 'choices', ...enrichment.options.map((o) => choice(`enrich-${o.mode}`, o.label, o.isChosen, () => change({ action: 'enrichment', value: o.mode }), isBusy))),
+        make('p', '', enrichment.title),
+        make('div', 'subtabs', ...enrichment.options.map((o) => {
+          const button = press(`enrich-${o.mode}`, `${o.isChosen ? '✓ ' : ''}${o.label}`, '', () => show({ mode: o.mode }), isBusy);
+          if (o.isShown) button.setAttribute('aria-current', 'true');
+          return button;
+        })),
+        enrichment.inForce ? make('p', 'warning', enrichment.inForce) : null,
         make('p', '', enrichment.text), make('p', 'quiet', enrichment.hint),
+        make('div', 'act', enrichment.choose.isDone ? make('span', 'chosen', enrichment.choose.label)
+          : press('enrich-choose', enrichment.choose.label, 'main', () => change({ action: 'enrichment', value: enrichment.choose.mode }), isBusy)),
       ] : []),
-      make('p', 'quiet', page.note));
+      make('p', 'quiet later', `${screen.soon} ${t('memory.page.elsewhere')}`));
+  }
+
+  function sortButton(by) {
+    if (!by) return null;
+    const button = press('sort', `${by.label} ⇅`, 'bare sort', () => { sort = by.next; doc.querySelector('.files').scrollTop = 0; draw(); });
+    button.title = by.title;
+    return button;
   }
 
   function door(screen, page, look) {
@@ -426,7 +460,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
       ...(screen.page ? [pageInTile(screen.page, screen.isBusy)] : [
-        make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
+        make('div', 'row', make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null), sortButton(screen.recent.sort)),
         facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
         screen.recent.files.length > 0 ? files : null,
         make('p', 'quiet', screen.recent.note),
@@ -451,7 +485,8 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     return node;
   }
 
-  const goTo = (id) => { tab = id; draw(); };
+  // The tab in sight, pressed again, closes the page open in it.
+  const goTo = (id) => { if (!doing.isSent) doing = {}; tab = id; draw(); };
 
   function drawBrain(brain) {
     const toggle = at('brain-toggle');
@@ -480,7 +515,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
 
   function draw() {
     if (stopped) return;
-    const view = memoryView(facts, { t, now: now(), tab, doing, isBrainOpen });
+    const view = memoryView(facts, { t, now: now(), tab, doing, isBrainOpen, sort });
     // The same picture is left alone: the focus and the place in the list stay.
     const shown = JSON.stringify([language, view]);
     if (shown === drawn) return;
@@ -513,13 +548,14 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     const screen = at('screen');
     const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
     const heldId = held === null ? '' : doc.activeElement.id;
-    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : words(view.screen, view.retry));
+    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : view.screen.kind === 'workspace' ? workspaceBox(view.screen) : words(view.screen, view.retry));
     const files = doc.querySelector('.files');
     if (files) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     const same = heldId ? at(heldId) : null;
     if (held !== null) (held === 'files' && files ? files : same && !same.disabled ? same : screen).focus();
-    at('said').textContent = view.screen.kind !== 'vault' ? view.screen.heading
+    at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
+      : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
   }
 

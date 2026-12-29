@@ -207,7 +207,11 @@ export type MemoryRecent = {
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
   page?: 'primary' | 'conventions' | null
+  /** The vault picked in the list, not chosen yet. */
+  pick?: string | null
   keepOld?: boolean
+  /** The enrichment tab in sight. */
+  mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
   asking?: { action: 'rights' | 'enrichment' | 'primary'; value: string; keepOld?: boolean } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
   shown?: { digest: string; primary: string; also: string[]; mode: string } | null
@@ -301,6 +305,8 @@ declare module 'claude-code' {
       memoryBrain: boolean
       /** The first file of the memory pane's list on screen. */
       memoryTop: number
+      /** The order of that list: `date` or `name`. */
+      memorySort: string
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
       /** The footer's automatic update switch, as stored across sessions. */
