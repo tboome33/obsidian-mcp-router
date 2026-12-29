@@ -555,6 +555,8 @@
 
   "memory.title": "Gestion de la mémoire",
   "memory.projectUnknown": "projet inconnu",
+  "memory.list.before": "Fichiers plus récents",
+  "memory.list.after": "Fichiers plus anciens",
   "memory.brain.show": "Afficher le cerveau",
   "memory.brain.hide": "Masquer le cerveau",
   "memory.brain.alt": "La mémoire de ce workspace, dessinée comme un cerveau",

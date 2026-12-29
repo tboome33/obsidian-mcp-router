@@ -555,6 +555,8 @@
 
   "memory.title": "Memory",
   "memory.projectUnknown": "unknown project",
+  "memory.list.before": "More recent files",
+  "memory.list.after": "Older files",
   "memory.brain.show": "Show the brain",
   "memory.brain.hide": "Hide the brain",
   "memory.brain.alt": "The memory of this workspace, drawn as a brain",

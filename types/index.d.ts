@@ -301,6 +301,7 @@ declare module 'claude-code' {
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
       memoryTab: string
+      memoryTop: number
       /** The brain, unfolded under the memory pane's title. */
       memoryBrain: boolean
       /** The first file of the memory pane's list on screen. */

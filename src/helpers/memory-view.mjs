@@ -71,7 +71,7 @@
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean, isReady: boolean }[],
  *   workspace: { id: 'workspace', label: string, isOpen: boolean },
- *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, brain: Brain }} MemoryView
+ *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
  *   (`workspace`: the button at the top right, beside the tabs that are the three memories)
  * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
  * while no project is known. A vault's name goes back to the tab it is in.
@@ -414,6 +414,7 @@ export function memoryView({ project, recent = null, controls = null }, { t, now
       ? withoutProject(project, t) ?? (isWorkspace ? workspacePage(project, controls, doing, t) : mainTab(project, recent, now, t, controls, doing, sort))
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),
     retry: t('link.retry'),
+    list: { before: t('memory.list.before'), after: t('memory.list.after') },
     brain: brainOf(project, isBrainOpen, t),
   };
 }

@@ -484,6 +484,40 @@ test('a narrow pane puts the rights under the name', async ($, on) => {
   }
 })
 
+test('the grey bar is pulled by its thumb, and a click above or below it goes one page', async ($, on) => {
+  const files = Array.from({ length: 30 }, (_, i) => ({ path: `wiki/note-${i + 1}.md`, at: '2026-12-20T10:00:00.000Z' }))
+  const { state, ui } = await opened($, on, { recent: { format: 1, recent: { ...RECENT.recent, total: 30, files } } }, 24)
+  const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/')).map(line => Number(/\d+/.exec(line)![0]))
+  const size = (await shown()).length
+  const rows = size * 1.12 - 2.4
+  const at = async (type: 'down' | 'move' | 'up', y: number) => {
+    await ui.pointer({ type, x: 1, y: Math.floor(y), fine: { x: 1, y }, button: 'left', in: 'memory-list-track' } as any)
+    await turns(state)
+  }
+  expect(size).toBe(9)
+  // Under the thumb: one page on, a line kept.
+  await at('down', rows - 0.1)
+  await at('up', rows - 0.1)
+  expect((await shown())[0]).toBe(size)
+  // Above it: back.
+  await at('down', 0.05)
+  await at('up', 0.05)
+  expect((await shown())[0]).toBe(1)
+  // Held by its top, pulled half way, then far past the end: it stops at the last file.
+  await at('down', 0.1)
+  await at('move', rows / 2)
+  const half = (await shown())[0]!
+  expect(half).toBeGreaterThan(10)
+  expect(half).toBeLessThan(20)
+  await at('move', rows * 3)
+  expect((await shown()).at(-1)).toBe(30)
+  await at('up', rows * 3)
+  // Let go, it follows the pointer no more.
+  await at('move', 0)
+  expect((await shown()).at(-1)).toBe(30)
+  await ui.unmount()
+})
+
 test('the last files by name, then by date again, from the first one', async ($, on) => {
   const { ui } = await opened($, on)
   const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/'))
@@ -496,49 +530,44 @@ test('the last files by name, then by date again, from the first one', async ($,
   await ui.unmount()
 })
 
-test('more files than the pane holds: scrolling the pane moves the list alone, to the last file', async ($, on) => {
+test('more files than the pane holds: the tile keeps its foot, and two arrows reach every one of them', async ($, on) => {
   const files = Array.from({ length: 30 }, (_, i) => ({ path: `wiki/note-${i + 1}.md`, at: '2026-12-20T10:00:00.000Z' }))
-  const state = world(on, { recent: { format: 1, recent: { ...RECENT.recent, total: 30, files } } })
-  await start($)
-  await run($)
-  const bodyRows = 24
-  const at = async (offset: number) => {
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset, bodyRows } }, surface: 'desktop' })
-    expect(await until(ui, { key: 'memory-files' })).toBe(true)
+  const { state, ui } = await opened($, on, { recent: { format: 1, recent: { ...RECENT.recent, total: 30, files } } })
+  const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/'))
+  const page = (await shown()).length
+  const seen = new Set(await shown())
+  const before = state.calls.length
+  expect(seen.size).toBeLessThan(30)
+  // The pane is never taller than what it shows: nothing for the application to scroll, so nothing that trembles.
+  expect(boxOf(await ui.drawn(), 'memory-tall')).toBeUndefined()
+  expect(await ui.find({ key: 'memory-list-up' })).toBeFalsy()
+  for (let i = 0; i < 30 && (await ui.find({ key: 'memory-list-down' })); i += 1) {
+    await ui.press({ key: 'memory-list-down' })
     await turns(state)
-    const drawn = await ui.drawn()
-    const shown = (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/')).map(line => Number(/\d+/.exec(line)![0]))
-    // The tabs, the workspace's button, the tile's head and its foot are in what follows the scrolling.
-    const pinned = boxOf(drawn, 'memory-pinned')
-    for (const key of ['memory-workspace-open', 'memory-head', 'memory-files', 'memory-door-primary', 'memory-door-conventions']) {
-      expect(JSON.stringify(pinned)).toContain(`"${key}"`)
-    }
-    const { height } = boxOf(drawn, 'memory-tall')!.props as { height: number }
-    const { top } = pinned!.props as { top: number }
-    await ui.unmount()
-
-    return { shown, height, top }
-  }
-  const first = await at(0)
-  expect([first.shown[0], first.top]).toEqual([1, 0])
-  expect(first.shown.length).toBeLessThan(30)
-  // The most the application can scroll is what the pane is taller by: there, the last file is on screen.
-  const most = first.height - bodyRows
-  const seen = new Set<number>()
-  for (let offset = 0; offset <= most; offset += 1) {
-    const now = await at(offset)
-    expect([now.top, now.height, now.shown.length]).toEqual([offset, first.height, first.shown.length])
-    for (const file of now.shown) seen.add(file)
+    for (const path of await shown()) seen.add(path)
   }
   expect(seen.size).toBe(30)
-  const past = await at(most + 9)
-  expect([past.top, past.shown.at(-1)]).toEqual([most, 30])
+  // The end is the last file, never blank lines past it.
+  const last = await shown()
+  expect([last.length, last.at(-1)]).toEqual([page, 'wiki/note-30.md'])
+  expect(await ui.find({ key: 'memory-list-down' })).toBeFalsy()
+  while (await ui.find({ key: 'memory-list-up' })) {
+    await ui.press({ key: 'memory-list-up' })
+    await turns(state)
+  }
+  expect((await shown())[0]).toBe('wiki/note-1.md')
+  // Moving in the list is only drawing.
+  expect(state.calls.length).toBe(before)
+  await ui.unmount()
 })
 
 test('what the list shows: all that fits, never past an end, and everything where no height is known', () => {
-  expect(listWindow({ total: 30, rows: 0, taken: 0, offset: 9 })).toEqual({ top: 0, size: 30, hidden: 0, offset: 0 })
-  expect(listWindow({ total: 3, rows: 10, taken: 0, offset: 0 }).hidden).toBe(0)
-  expect(listWindow({ total: 30, rows: 10, taken: 0, offset: 99 })).toEqual({ top: 25, size: 5, hidden: 28, offset: 28 })
+  expect(listWindow({ total: 30, rows: 0, taken: 0, top: 9 })).toEqual({ top: 0, size: 30, isWhole: true, before: 0, after: 0 })
+  expect(listWindow({ total: 3, rows: 10, taken: 0, top: 0 }).isWhole).toBe(true)
+  const low = listWindow({ total: 30, rows: 10, taken: 0, top: 99 })
+  expect(low.size).toBe(5)
+  expect(low.top).toBe(25)
+  expect(low.after).toBe(25)
 })
 
 test('three tabs, the memories; the workspace is a button beside the title, which leads back by a tab', async ($, on) => {

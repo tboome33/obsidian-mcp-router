@@ -41,9 +41,9 @@ public; their entries are not reproduced here.
   the list of files in a window of its own with the foot always in sight, and a brain (🧠 button) that shows the
   primary vault, the linked ones, the automations and the family vault. Its colours and the brain come from one file
   (`src/helpers/memory-look.mjs`), its words and logic from another. Three tabs, the three memories, stay in place with the
-  tile's head and foot while the last files scroll. Claude's desktop application cannot scroll a part of a pane: the wheel and
-  its own bar scroll the pane, whose drawing follows, so that bar runs along the whole pane.
-  Seen in the real Claude Desktop (Windows) with invented vaults, the list's scrolling to its last file in the tests only; the page of
+  tile's head and foot while the last files scroll. Claude's desktop application cannot scroll a part of a pane: the list
+  there has a grey bar of its own (pulled by its thumb, clicked above or below it, or by its arrows), which the wheel does not move.
+  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only; the page of
   ChatGPT and Hermes seen in a browser only.
 - **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
   sight while the change is confirmed; "⚙ Conventions" is kept for the vault's conventions, not settable there yet. The new
