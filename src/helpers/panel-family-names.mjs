@@ -15,7 +15,7 @@ import { registeredVaultPaths, vaultSlug } from './vault-slug.mjs';
 
 /** @returns {string[]} */
 export function familyAliases(cfg) {
-  // Read whether or not a family vault is set: how long the answer takes says nothing of it.
+  // Read whether or not a family vault is set, so that no reading is left out where there is none.
   const local = registeredVaultPaths(cfg).map((folder) => {
     const ports = portEntryOf(cfg, folder);
     const real = readLocalRestEndpoint(folder, { registryPorts: ports });

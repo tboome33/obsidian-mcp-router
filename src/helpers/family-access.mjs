@@ -725,6 +725,20 @@ export function withWorkspaceActivation(cfg, cwd, isOn) {
 }
 
 /**
+ * Activate the family vault for one workspace and, where the general option is
+ * off, turn it on by the same write. Refused where another workspace had
+ * activated it: the option would give it back to that one too.
+ */
+export function withWorkspaceActivationAndOption(cfg, cwd) {
+  const current = readFamilyAccess(cfg);
+  if (current.allowWorkspaceActivation) return withWorkspaceActivation(cfg, cwd, true);
+  if (current.activeWorkspaces.some((k) => k !== canonicalWorkspaceKey(cwd))) {
+    throw refusal('activating the family vault is turned off for the whole computer, and other workspaces had activated it: turning it on here would give it back to them too');
+  }
+  return withWorkspaceActivation(withActivationAllowed(cfg, true), cwd, true);
+}
+
+/**
  * Turn the session journal on or off in the family vault. It is the hooks'
  * copy of every request; notes people save are not concerned.
  */

@@ -52,7 +52,8 @@ public; their entries are not reproduced here.
   in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace": the family vault, the number of recent files of
   each kind of tile (1 to 100), Claude's hooks, and the administration. A change of the project's links and rights is made on the entry that was shown, or
   not at all: `set_secondary_vault_mode`, `set_search_scope_mode`, `lock_vault` and `unlock_vaults` take the condition `ifBindingDigest`
-  for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
+  for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there,
+  unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
   its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
   Seen in a browser with invented data for ChatGPT and Hermes, and by the plugin's tests only in Claude: not yet in the real applications.
 - **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`).

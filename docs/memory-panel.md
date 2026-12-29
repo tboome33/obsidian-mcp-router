@@ -20,7 +20,7 @@
 |---|---|---|
 | Change a right, pause a vault, unlink one | Yes | Yes, after `allow-actions` |
 | Link a vault | Yes | Yes, after `allow-linking` as well |
-| Know whether a vault is open | At each reading | When you press "Check their state" |
+| Know whether a vault answers | At each reading | When you press "Check their state" |
 | Open a closed vault of this computer | Yes, one or all | Yes, one at a time |
 | Stop using the family vault here | Yes | Yes |
 | Choose the family vault, or start using it here | Yes | No: the panel says where |
@@ -106,7 +106,7 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 
 ## If something looks wrong
 
-- **"Not checked"** does not mean closed. In ChatGPT and Hermes, the panel asks the vaults whether they answer only when you press "Check their state", and only those in use in the project. Reading the last files or the conventions, where you allowed it, contacts the vault concerned but does not change the state shown.
+- **"Not checked"** does not mean closed. In ChatGPT and Hermes, the panel asks the vaults whether they answer only when you press "Check their state", and only those in use in the project. The last files come from this computer's own record of what the router wrote, without contacting the vault. Reading the conventions, where you allowed it, contacts that vault but does not change the state shown.
 - **A vault that does not answer** is not always closed: Obsidian may be open with its plugin turned off.
 - **A right that cannot be changed** may be set for the whole computer. The tile says so.
 - **"Your request was not applied"**: the settings moved since they were shown. Look at them again, then retry.
@@ -135,7 +135,7 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 |---|---|---|
 | Changer un droit, mettre un vault en pause, le retirer | Oui | Oui, après `allow-actions` |
 | Lier un vault | Oui | Oui, après `allow-linking` en plus |
-| Savoir si un vault est ouvert | À chaque lecture | Quand vous cliquez sur « Vérifier l’état » |
+| Savoir si un vault répond | À chaque lecture | Quand vous cliquez sur « Vérifier l’état » |
 | Ouvrir un vault fermé de cet ordinateur | Oui, un seul ou tous | Oui, un à la fois |
 | Couper le vault familial ici | Oui | Oui |
 | Choisir le vault familial, ou l'activer ici | Oui | Non : le panneau dit où le faire |
@@ -221,7 +221,7 @@ Dans Hermes, ouvrez ensuite Hermes Market → Plugins, choisissez cet agent et a
 
 ## Si quelque chose semble anormal
 
-- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, le panneau demande aux vaults s'ils répondent seulement quand vous cliquez sur « Vérifier l’état », et seulement à ceux qui servent dans le projet. Lire les derniers fichiers ou les conventions, là où vous l'avez autorisé, contacte le vault concerné, mais ne change pas l'état affiché.
+- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, le panneau demande aux vaults s'ils répondent seulement quand vous cliquez sur « Vérifier l’état », et seulement à ceux qui servent dans le projet. Les derniers fichiers viennent de ce que cet ordinateur a noté des écritures du routeur, sans contacter le vault. Lire les conventions, là où vous l'avez autorisé, contacte ce vault, mais ne change pas l'état affiché.
 - **Un vault qui ne répond pas** n'est pas toujours fermé : Obsidian peut être ouvert avec son plugin désactivé.
 - **Un droit qui ne se change pas** peut être fixé pour tout l'ordinateur. La tuile le dit.
 - **« Ta demande n'a pas été appliquée »** : les réglages ont bougé depuis leur affichage. Regardez-les de nouveau, puis réessayez.

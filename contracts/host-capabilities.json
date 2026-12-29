@@ -400,7 +400,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "d460fd3f412b4b23",
+      "fingerprint": "00b4ccbc75a6e6f4",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -418,7 +418,7 @@
         "readMemorySettings"
       ],
       "codex": "unverified",
-      "fingerprint": "8516b7e6ac76a80d",
+      "fingerprint": "48b9aaa9f5c1142e",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -651,7 +651,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "a0f26ede98c39d64",
+      "fingerprint": "3fb3a1e00af33c9c",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -1227,7 +1227,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "9ae56e2638148607",
+      "fingerprint": "276becbf4cfab0d4",
       "hermes-desktop": "unverified"
     },
     "tool:merge_frontmatter": {
@@ -1402,7 +1402,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "6a0250634457a872",
+      "fingerprint": "e33d4cb3c91e3a99",
       "hermes-desktop": "unverified"
     },
     "tool:unregister_vault": {

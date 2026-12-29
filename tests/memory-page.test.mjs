@@ -596,8 +596,16 @@ describe('the page', () => {
     }
     assert.deepEqual([radio(p, 'log-discipline-on').checked, radio(p, 'log-discipline-off').checked, radio(p, 'source-type-on').checked, radio(p, 'source-type-off').checked], [true, false, false, true]);
     // Turning it on asks which languages, which this page cannot.
-    // In one group an arrow key would choose, and send the change with it.
-    assert.notEqual(radio(p, 'source-type-on').name, radio(p, 'source-type-off').name);
+    // One question, one group; an arrow key moves the focus and chooses nothing, which would send the change.
+    assert.equal(radio(p, 'source-type-on').name, radio(p, 'source-type-off').name);
+    assert.notEqual(radio(p, 'source-type-on').name, radio(p, 'log-discipline-on').name);
+    const before = p.calls().length;
+    let isFocused = false;
+    radio(p, 'source-type-on').focus = () => { isFocused = true; };
+    const arrow = new p.window.Event('keydown', { bubbles: true, cancelable: true });
+    arrow.key = 'ArrowLeft';
+    radio(p, 'source-type-off').dispatchEvent(arrow);
+    assert.deepEqual([arrow.defaultPrevented, isFocused, radio(p, 'source-type-off').checked, p.calls().length], [true, true, true, before]);
     assert.deepEqual([radio(p, 'languages-on').disabled, radio(p, 'source-type-on').disabled], [true, false]);
     p.click(p.document.getElementById('help-source-type'));
     assert.deepEqual(p.sent.at(-1).params, { url: 'https://example.invalid/guides/source-type.md' });

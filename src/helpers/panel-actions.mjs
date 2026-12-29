@@ -55,7 +55,7 @@ import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
-import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, parseState, userSettingsPath } from './workspace-hooks.mjs';
+import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
 import {
   bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding,
 } from './workspace-bindings.mjs';
@@ -147,7 +147,7 @@ function look(cfg, { project: id, application }) {
     search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
-    openable: askable(state).filter((v) => v.kind === 'local')
+    openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
     candidates: linkingId === null || !links ? null
@@ -157,7 +157,7 @@ function look(cfg, { project: id, application }) {
   return {
     id, workspace, state, controls, aliases,
     seal: createHash('sha256').update(JSON.stringify([
-      workspace, state, controls, allowedId, linkingId, identities, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+      workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
     ])).digest('hex'),
   };
 }
@@ -178,7 +178,10 @@ function hooksOf(configPath, workspace) {
     }
   };
   try {
-    const on = enabledHooks(parseState(read(path.join(path.dirname(configPath), 'workspace-hooks.json'))), workspace);
+    const chosen = read(path.join(path.dirname(configPath), 'workspace-hooks.json'));
+    // Written by another version: what it turns on is not known.
+    if (chosen !== null && !isKnownState(chosen)) return null;
+    const on = enabledHooks(parseState(chosen), workspace);
     const everywhere = globallyWiredHooks(read(userSettingsPath()));
     return { always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
   } catch {

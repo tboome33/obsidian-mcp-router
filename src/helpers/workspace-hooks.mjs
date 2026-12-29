@@ -82,6 +82,10 @@ export function userSettingsPath(home = os.homedir()) {
 
 export const workspaceKey = (workspace) => normalizePathForCompare(path.resolve(String(workspace)));
 
+/** Is this file's content in the form this version writes? */
+export const isKnownState = (raw) => isPlain(raw) && raw.version === FILE_VERSION && isPlain(raw.workspaces);
+const isPlain = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /** An empty state, or the file's, keeping only what this version understands. */
 export function parseState(raw) {
   const empty = { version: FILE_VERSION, workspaces: {} };

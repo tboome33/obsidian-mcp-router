@@ -47,11 +47,11 @@ export async function readPanelStates({ application, findLocal, ping = pingVault
   const find = (cfg, here) => {
     const { target, ...why } = panelActionsSource(cfg, server.project, application, here);
     // Which vaults, and which they are: another answer afterwards, and nothing is said.
-    return target ? { target: { identity: JSON.stringify([target.state, target.identities]), readId: target.allowedId, state: target.state } } : why;
+    return target ? { target: { identity: JSON.stringify([target.state, target.identities, target.isRestricted]), readId: target.allowedId, vaults: askable(target) } } : why;
   };
-  const said = await readAllowed(server, find, async (cfg, { state }) => {
+  const said = await readAllowed(server, find, async (cfg, { vaults: asked }) => {
     const deadlineAt = Date.now() + timeoutMs;
-    const vaults = await Promise.all(askable(state).map(async ({ name, kind }) => {
+    const vaults = await Promise.all(asked.map(async ({ name, kind }) => {
       const isOpen = await answers(cfg, name, { deadlineAt, findLocal, ping }).catch(() => false);
       return { name, state: isOpen ? 'open' : kind === 'local' ? 'closed' : 'unreachable' };
     }));
@@ -75,19 +75,22 @@ export async function applyOpening({ findLocal, ping = pingVault, launch = launc
     const { now, status } = stillHolds(cfg, server, seal);
     if (!now) return { status };
     if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
+    const again = () => stillHolds(parseConfigText(readFile(server.configPath)), server, seal);
     const isUp = (until) => answers(cfg, change.value, { deadlineAt: until, findLocal, ping }).catch(() => false);
-    if (await isUp(Math.min(deadlineAt, Date.now() + 1500))) return { status: 'done' };
+    const wasUp = await isUp(Math.min(deadlineAt, Date.now() + 1500));
+    // Withdrawn, or changed, while it was asked: nothing is said of it, and nothing is opened.
+    const held = again();
+    if (!held.now) return { status: held.status };
+    if (wasUp) return { status: 'done' };
     const entry = known(placeOf(cfg, change.value).folder, { includeId: true });
     if (entry.state !== 'known' || typeof entry.id !== 'string' || entry.id.trim() === '') return { status: 'refused' };
-    // Withdrawn, or changed, while it was asked: nothing is opened.
-    const again = stillHolds(parseConfigText(readFile(server.configPath)), server, seal);
-    if (!again.now) return { status: again.status };
-    if (!launch(entry.id, { timeoutMs: 2000 }).launched) return { status: 'failed' };
+    const left = deadlineAt - Date.now();
+    if (left <= 0 || !launch(entry.id, { timeoutMs: Math.min(2000, left) }).launched) return { status: 'failed' };
     while (Date.now() + OPEN_EVERY_MS < deadlineAt) {
       await new Promise((resolve) => { setTimeout(resolve, OPEN_EVERY_MS); });
       // Asked for already; no longer allowed, or no longer that vault: it is not contacted again.
-      if (!stillHolds(parseConfigText(readFile(server.configPath)), server, seal).now) return { status: 'opening' };
-      if (await isUp(deadlineAt)) return { status: 'done' };
+      if (!again().now) return { status: 'opening' };
+      if (await isUp(deadlineAt)) return { status: again().now ? 'done' : 'opening' };
     }
     return { status: 'opening' };
   } catch {

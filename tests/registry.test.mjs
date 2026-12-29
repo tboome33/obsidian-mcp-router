@@ -961,6 +961,13 @@ describe('lockVault / unlockVaults — tool handlers', () => {
       await assert.rejects(lockVault(reg, { vault: 'alpha', ifBindingDigest: await digest() }), /goes with persist: true/);
       assert.deepEqual([reg.lockedVault, await fs.readFile(cfgPath, 'utf8'), await fs.readFile(envPath, 'utf8').catch(() => null)], [null, original, envBefore]);
       const before = await digest();
+      // Nobody could compare: neither a lock of this session alone, nor a hint for later.
+      const unread = { ...reg, configPath: path.join(tmpDir, 'absent', 'config.json') };
+      await assert.rejects(lockVault(unread, { vault: 'alpha', persist: true, ifBindingDigest: before }), /was not checked/);
+      assert.deepEqual([unread.lockedVault, await fs.readFile(envPath, 'utf8').catch(() => null)], [null, envBefore]);
+      const lockedThere = { ...unread, lockedVault: 'alpha', lockSource: { origin: 'binding', variable: null } };
+      await assert.rejects(unlockVaults(lockedThere, { persist: true, ifBindingDigest: before }), /was not checked/);
+      assert.equal(lockedThere.lockedVault, 'alpha');
       assert.equal((await lockVault(reg, { vault: 'alpha', persist: true, ifBindingDigest: before })).persisted, true);
       assert.equal((await read()).workspaceBindings[key].locked, true);
       await assert.rejects(unlockVaults(reg, { persist: true, ifBindingDigest: before }), /binding entry now differs/);

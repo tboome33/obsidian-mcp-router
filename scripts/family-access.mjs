@@ -13,7 +13,7 @@
  *   node scripts/family-access.mjs status   --workspace <dir>
  *   node scripts/family-access.mjs allow    --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
  *   node scripts/family-access.mjs journal  --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
- *   node scripts/family-access.mjs activate --workspace <dir> --on|--off [--expect-vault <name>]
+ *   node scripts/family-access.mjs activate --workspace <dir> --on|--off [--with-option] [--expect-vault <name>]
  *   node scripts/family-access.mjs forget-link --workspace <dir> [--primary <name>] [--expect-vault <name>]
  *   node scripts/family-access.mjs family   --vault <name> | --none [--workspace <dir>]
  *   node scripts/family-access.mjs open     --vault <name> --on|--off [--workspace <dir>]
@@ -27,6 +27,9 @@
  * change is refused if the config names another one by the time it is made
  * (another window may have changed it), so a click never acts on a vault it
  * did not show.
+ *
+ * `activate --on --with-option` also turns the general option on, by the same
+ * write, where no other workspace had activated the family vault.
  *
  * `family` (declaring which vault is the family vault, or none) keeps a copy
  * of the config as it was, `config.json.bak-family-<timestamp>-<random>`: it is
@@ -85,6 +88,7 @@ import {
   FAMILY_REFUSAL_CODE,
   withActivationAllowed,
   withWorkspaceActivation,
+  withWorkspaceActivationAndOption,
   withFamilyJournal,
   withFamilyVault,
   withOpenVault,
@@ -95,7 +99,7 @@ import {
 // ("--workspace") is a value, never an option (Codex, 2026-12-20). An unknown
 // token, a repeated option or a missing value is refused.
 const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--primary', '--name', '--base-url', '--description']);
-const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure']);
+const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure', '--with-option']);
 const parsedArgs = new WeakMap();
 function parse(args) {
   if (parsedArgs.has(args)) return parsedArgs.get(args);
@@ -357,7 +361,12 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
   } else if (command === 'activate') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');
     const isOn = onOff(args);
-    change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withWorkspaceActivation(cfg, workspace, isOn); };
+    const withOption = flag(args, '--with-option');
+    if (withOption && !isOn) throw new Refusal('--with-option goes with --on');
+    change = (cfg) => {
+      expectFamily(args, cfg); refuseMalformed(cfg);
+      return withOption ? withWorkspaceActivationAndOption(cfg, workspace) : withWorkspaceActivation(cfg, workspace, isOn);
+    };
   } else if (command === 'forget-link') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');
     change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withoutHiddenLink(cfg, workspace, option(args, '--primary')); };

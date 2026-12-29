@@ -648,9 +648,9 @@ describe('the other tabs', () => {
     const neutral = screenOf('family');
     assert.match(neutral.lines[0], /n’est pas disponible ici/);
     assert.deepEqual(screenOf('family', {}, {}, { controls: null }), neutral);
-    const ready = screenOf('family', {}, { family: 'ready', familyName: 'foyer', familyVaults: [{ name: 'foyer', kind: 'local', isReachable: true }] });
+    const ready = screenOf('family', {}, { family: 'ready', familyName: 'foyer', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }] });
     assert.deepEqual(acts(ready).map((a) => a.id), ['family-workspace', 'family-change']);
-    const vaults = [{ name: 'libre', kind: 'local', isReachable: true }, { name: 'loin', kind: 'remote', isReachable: true }, { name: 'muet', kind: 'local', isReachable: false }];
+    const vaults = [{ name: 'libre', kind: 'local', isSilent: false }, { name: 'loin', kind: 'remote', isSilent: false }, { name: 'muet', kind: 'local', isSilent: true }];
     const none = screenOf('family', { pick: 'loin' }, { family: 'none', familyVaults: vaults, familyName: null, hasGuides: true });
     assert.deepEqual([none.heading, none.back], ['Aucun vault familial pour l’instant', null]);
     assert.equal(acts(none).find((a) => a.id === 'family-use').do.change.value, 'loin');

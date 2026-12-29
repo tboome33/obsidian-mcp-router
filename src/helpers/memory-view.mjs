@@ -48,7 +48,7 @@
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   candidates?: { name: string, kind: 'local'|'remote' }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
- *   family?: 'ready'|'none', familyVaults?: { name: string, kind: 'local'|'remote', isReachable: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
@@ -849,8 +849,9 @@ function familyTab(project, facts, here) {
 function familyChoice(project, facts, here, controls) {
   const { t, doing } = here;
   const some = controls.familyVaults.filter((v) => v.name !== controls.familyName);
-  const reachable = some.filter((v) => v.isReachable);
-  const silent = some.filter((v) => !v.isReachable);
+  // Asked, and no answer; one that was not asked is not said to be so.
+  const silent = some.filter((v) => v.isSilent);
+  const reachable = some.filter((v) => !v.isSilent);
   const picked = reachable.some((v) => v.name === doing.pick) ? doing.pick : reachable[0]?.name ?? null;
   const kindOf = (v) => t(v.kind === 'local' ? 'memory.family.local' : 'memory.family.remote');
   return blocksScreen('family-vault', t(controls.familyName ? 'memory.family.changeTitle' : 'memory.family.none'), project, facts, here, {

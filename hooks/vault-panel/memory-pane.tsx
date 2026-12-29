@@ -220,7 +220,8 @@ export function memoryFacts(from: {
       fixed: linked.map(v => v.name).filter(name => from.settings?.fixed.includes(name)),
       openable: rows.filter(isOpenable).map(v => v.name),
       // One that would be writable at once, for every project, is linked where that is said.
-      candidates: free
+      // That setting not read, no one can be told apart from it: none is offered, but as the primary, which it does not concern.
+      candidates: (from.settings || !row ? free : [])
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
         .map(v => ({ name: v.name, kind: kindOf(v)! })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
@@ -228,7 +229,7 @@ export function memoryFacts(from: {
       ...(fam ? {
         family: familyName === null ? ('none' as const) : ('ready' as const),
         familyName,
-        familyVaults: fam.vaults.map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isReachable: rows.find(v => v.name === name)?.online !== false })),
+        familyVaults: fam.vaults.map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
       } : {}),
       canOpenAll: true,
       isOpening: from.waiting ?? [],

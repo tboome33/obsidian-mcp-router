@@ -1248,6 +1248,27 @@ async function obsidianRegistries($: EngineInterface) {
 // A folder path as Obsidian's list and the router's config may both spell it.
 const samePath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
 
+// Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
+// vaults whose folders share a name cannot be mistaken for each other.
+async function obsidianFolders($: EngineInterface): Promise<Map<string, string> | null> {
+  for (const registry of await obsidianRegistries($)) {
+    try {
+      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
+
+      return new Map(
+        Object.entries(parsed.vaults ?? {})
+          .filter((pair): pair is [string, { path: string }] => typeof pair[1]?.path === 'string')
+          .map(([id, v]) => [samePath(v.path), id]),
+      )
+    } catch {
+      // Not here: the next place, if any. Unreadable everywhere is not
+      // evidence that a vault is unknown — the 💎 stays, opening by name.
+    }
+  }
+
+  return null
+}
+
 // Marks every local row with its folder and whether Obsidian lists it: the 💎
 // link (obsidian://open?vault=…) only opens a vault Obsidian already knows,
 // and for one it does not, Obsidian pops "vault not found" up — the panel says
@@ -1279,23 +1300,7 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
       // No config to read: those rows keep no folder, and no 💎.
     }
   }
-  // Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
-  // vaults whose folders share a name cannot be mistaken for each other.
-  let known: Map<string, string> | null = null
-  for (const registry of await obsidianRegistries($)) {
-    try {
-      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
-      known = new Map(
-        Object.entries(parsed.vaults ?? {})
-          .filter((pair): pair is [string, { path: string }] => typeof pair[1]?.path === 'string')
-          .map(([id, v]) => [samePath(v.path), id]),
-      )
-      break
-    } catch {
-      // Not here: the next place, if any. Unreadable everywhere is not
-      // evidence that a vault is unknown — the 💎 stays, opening by name.
-    }
-  }
+  const known = await obsidianFolders($)
   for (const r of rows) {
     const id = r.path && known ? known.get(samePath(r.path)) : undefined
     r.isKnownToObsidian = r.path && known ? id !== undefined : null
@@ -1822,6 +1827,10 @@ async function readPanelSettings($: EngineInterface) {
 }
 
 async function readMemorySettings($: EngineInterface) {
+  // Planned while the panel was open, and closed since.
+  if (!isMemoryOpen) {
+    return
+  }
   await Promise.all([readPanelSettings($), readFamily($), readHooks($)])
   // Which vault is the family's is known only now.
   await readMemoryOthers($)
@@ -1900,11 +1909,13 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   }
   if (change.action === 'open') {
     const row = vaultRow(await read($, snapshot), change.value)
-    if (!row) {
+    // Asked of Obsidian's list again: it may have forgotten that folder, or know it by another id, since the button was drawn.
+    const id = row?.path ? (await obsidianFolders($))?.get(samePath(row.path)) : undefined
+    if (!row || !id) {
       return { ended: 'stale' }
     }
     await update($, failure, () => null)
-    await openVault($, row)
+    await openVault($, { ...row, obsidianId: id })
 
     return told('opening')
   }
@@ -1951,18 +1962,13 @@ async function changeFamily($: EngineInterface, fam: FamilyAccess, change: Panel
   if (change.value === 'off') {
     return setFamily($, fam, ['activate', '--off', ...expecting(fam)], () => t('memory.change.done'))
   }
-  if (!fam.allowWorkspaceActivation) {
-    // The general switch gives the vault back to every workspace that had asked for it: not a thing to do here without saying so.
-    if ((fam.activeWorkspaceCount ?? 0) > (fam.savedHere ? 1 : 0)) {
-      return { ended: 'failed', detail: t('memory.family.switchOff') }
-    }
-    const allowed = await setFamily($, fam, ['allow', '--on', ...expecting(fam)], () => t('memory.change.sent'))
-    if (allowed !== 'done') {
-      return allowed
-    }
+  // The general switch gives the vault back to every workspace that had asked for it: not a thing to do here without saying so.
+  if (!fam.allowWorkspaceActivation && (fam.activeWorkspaceCount ?? 0) > (fam.savedHere ? 1 : 0)) {
+    return { ended: 'failed', detail: t('memory.family.switchOff') }
   }
 
-  return setFamily($, fam, ['activate', '--on', ...expecting(fam)], () => t('memory.change.done'))
+  // Both by one write, or neither; the script looks at the other workspaces again, under the config's lock.
+  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam)], () => t('memory.change.done'))
 }
 
 // One secondary's row changed, wherever it is drawn.

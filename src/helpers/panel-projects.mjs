@@ -455,6 +455,8 @@ export function panelActionsSource(cfg, id, application, { installation }) {
   return {
     target: {
       state, workspace: project.workspace, allowedId: given.id, linkingId: linking?.id ?? null, project,
+      // As the binding says it: the primary it is restricted to may be one this panel does not show.
+      isRestricted: panelProjectBinding(cfg, project)?.locked === true,
       identities: state.vaults.map((v) => sourceIdentity(cfg, v.name)),
     },
   };
@@ -466,9 +468,8 @@ export function placeOf(cfg, name) {
   return { kind, folder, remote, state };
 }
 
-/** The vaults that may be contacted, in a project as its panel shows it: in use there, and in service. */
-export function askable(state) {
-  const isRestricted = state.vaults.some((v) => v.role === 'primary' && v.exclusive);
+/** The vaults that may be contacted, of those a panel shows (`panelActionsSource`'s target): in use there, and in service. */
+export function askable({ state, isRestricted }) {
   return state.vaults.filter((v) => v.state === 'not-checked' && !v.paused && (v.role === 'primary' || !isRestricted));
 }
 

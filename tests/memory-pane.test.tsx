@@ -1552,6 +1552,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
       return answer(held.hooks)
     }
     if (args[0] === 'allow') held.family.allowWorkspaceActivation = args.includes('--on')
+    if (args.includes('--with-option')) held.family.allowWorkspaceActivation = true
     if (args[0] === 'activate') Object.assign(held.family, { savedHere: args.includes('--on'), activeHere: args.includes('--on') })
     if (args[0] === 'family') Object.assign(held.family, { familyVault: after(args, '--vault'), familyNames: [after(args, '--vault')], savedHere: false, activeHere: false })
 
@@ -1740,6 +1741,26 @@ test('cut for the whole computer while others had it: not given back to them fro
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: /l’avaient activé/ })).toBe(true)
   expect(own.runs).toEqual([])
+  await ui.unmount()
+})
+
+test('cut for the whole computer and used nowhere else: turned on by one call, not two', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, allowWorkspaceActivation: false, savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-family-on' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(0, 4))).toEqual([['family-access.mjs', 'activate', '--on', '--with-option']])
+  await ui.unmount()
+})
+
+test('Obsidian forgot the folder since the button was drawn: nothing is launched', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  state.known = []
+  await ui.press({ key: 'memory-open-potager' })
+  expect(await until(ui, { type: 'Text', text: /^Ta demande n’a pas été appliquée/ })).toBe(true)
   await ui.unmount()
 })
 

@@ -343,15 +343,28 @@ describe('do they answer', () => {
     const p = place();
     const file = path.join(p.dir, 'workspace-hooks.json');
     assert.ok(p.said().hooks.chosen.every((h) => !h.isOn));
-    fs.writeFileSync(file, '{ broken');
-    assert.equal(p.said().hooks, null);
+    for (const said of ['{ broken', '{ "version": 2, "workspaces": {} }', '{ "version": 1, "workspaces": [] }']) {
+      fs.writeFileSync(file, said);
+      assert.equal(p.said().hooks, null, said);
+    }
     fs.rmSync(file);
   });
 
   test('restricted to its primary, only that one is contacted', () => {
     const p = place();
     p.go(reach('primary'));
-    assert.deepEqual(askable(state(p)).map((v) => v.name), ['atelier']);
+    assert.deepEqual(askable({ state: state(p), isRestricted: true }).map((v) => v.name), ['atelier']);
+  });
+
+  test('restricted to a primary this panel does not show: the others are not contacted either', async () => {
+    const p = place();
+    const cfg = p.read(); cfg.workspaceBindings[p.key].locked = true;
+    const held = cfg.panelProjects.projects[p.id].grant; held.vaults = held.vaults.filter((v) => v.name !== 'atelier'); p.write(cfg);
+    assert.equal(p.shown('atelier'), null);
+    assert.ok(p.shown('jardin'));
+    let calls = 0;
+    const { states } = await readPanelStates({ ...p.server, findLocal: endpointFor, ping: async () => { calls += 1; return { identity: 'confirmed' }; } });
+    assert.deepEqual([states.vaults, calls], [[], 0]);
   });
 
   test('not allowed, or withdrawn while they were asked: nothing is said', async () => {
@@ -420,6 +433,16 @@ describe('opening a local vault', () => {
     });
     assert.equal((await applyOpening(server, open('armoire'), p.seal())).status, 'opening');
     assert.equal(calls, 1);
+  });
+
+  test('withdrawn during the very answer that says it is open: not said to be done', async () => {
+    const p = local();
+    const late = steps(p, { ping: async () => { p.owner('revoke-actions', '--project', p.id); return { identity: 'confirmed' }; } });
+    assert.equal((await applyOpening(late.server, open('armoire'), p.seal())).status, 'not-allowed');
+    const q = local();
+    let calls = 0;
+    const after = steps(q, { ping: async () => { calls += 1; if (calls === 1) return { identity: 'unreachable' }; q.owner('revoke-actions', '--project', q.id); return { identity: 'confirmed' }; } });
+    assert.equal((await applyOpening(after.server, open('armoire'), q.seal())).status, 'opening');
   });
 
   test('withdrawn while it was asked: nothing is started', async () => {

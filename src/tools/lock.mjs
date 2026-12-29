@@ -89,6 +89,15 @@ function conditionNeedsPersist(tool, { persist, ifBindingDigest }) {
   }
 }
 
+// A call made on a condition is either done on the entry it names or not made
+// at all: where the config could not be read or written, nobody compared.
+const CONDITION_UNCHECKED_CODE = 'ECONDITIONUNCHECKED';
+function conditionUnchecked(tool, why = 'your router config could not be read or written') {
+  const err = new Error(`${tool}: ${why}, so \`ifBindingDigest\` was not checked. Nothing was changed: neither the lock in force, nor your config, nor the .env.`);
+  err.code = CONDITION_UNCHECKED_CODE;
+  return err;
+}
+
 /**
  * Lock the router to a single vault.
  *
@@ -223,6 +232,12 @@ export async function lockVault(registry, args = {}) {
       return ra === rb;
     };
     if (samePath(cwd, os.homedir())) {
+      if (ifBindingDigest !== undefined) {
+        // Asked on a condition nobody compared: nothing is left of it.
+        registry.lockedVault = before.lockedVault;
+        registry.lockSource = before.lockSource;
+        throw conditionUnchecked('lock_vault', 'this session was started from your home directory, where no lock is recorded');
+      }
       throw new Error(
         `lock_vault: refusing to persist OBSIDIAN_ROUTER_LOCKED in your home directory (${cwd}/.env). ` +
           `That's almost always unintended — Claude Code was launched from your home rather than a project folder. ` +
@@ -248,8 +263,9 @@ export async function lockVault(registry, args = {}) {
     // round on fd9e1cd.)
     try {
       bindingRecorded = recordLockInBinding(registry, cwd, vault, { ifBindingDigest });
+      if (bindingRecorded === null && ifBindingDigest !== undefined) throw conditionUnchecked('lock_vault');
     } catch (err) {
-      if (err?.code !== BINDING_MOVED_CODE && err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
+      if (err?.code !== BINDING_MOVED_CODE && err?.code !== CONDITION_UNCHECKED_CODE && err?.code !== PROMOTION_REFUSED_CODE && err?.code !== BINDING_REPAIR_REQUIRED_CODE
         && err?.code !== FAMILY_BINDING_CODE && err?.code !== NEVER_MEMBERSHIP_CODE) throw err;
       // The preflight promised "no half-state", and the stale path keeps that
       // promise by hand: the in-memory lock applied above is taken back, so a
@@ -410,9 +426,10 @@ export async function unlockVaults(registry, args = {}) {
     // the dotenv failure, which is the one that actually re-locks on restart.
     try {
       bindingLifted = recordLockInBinding(registry, process.cwd(), null, { ifBindingDigest }) !== null;
+      if (!bindingLifted && ifBindingDigest !== undefined) throw conditionUnchecked('unlock_vaults');
     } catch (err) {
-      // A protected binding, or one that moved, refuses the whole call: the lock in force stays.
-      if (err?.code === FAMILY_BINDING_CODE || err?.code === BINDING_MOVED_CODE) {
+      // A protected binding, one that moved, or a call on a condition that was not met or not checked, refuses the whole call: the lock in force stays.
+      if (err?.code === FAMILY_BINDING_CODE || ifBindingDigest !== undefined) {
         registry.lockedVault = wasLocked;
         registry.lockSource = oldSource;
         throw err;

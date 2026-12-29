@@ -599,6 +599,15 @@ describe('scripts/family-access.mjs', () => {
     const off = runScript(['allow', '--off', '--workspace', WS], configPath);
     assert.equal(off.activeHere, false);
     assert.equal(off.savedHere, true);
+    // The option with it, by one write; never where that gives it back to another workspace.
+    assert.throws(() => runScript(['activate', '--workspace', WS, '--off', '--with-option'], configPath), /goes with --on/);
+    const both = runScript(['activate', '--workspace', WS, '--on', '--with-option', '--expect-vault', 'fam'], configPath);
+    assert.deepEqual([both.allowWorkspaceActivation, both.activeHere], [true, true]);
+    runScript(['activate', '--workspace', path.join(home, 'autre'), '--on'], configPath);
+    runScript(['allow', '--off'], configPath);
+    const before = fs.readFileSync(configPath, 'utf8');
+    assert.throws(() => runScript(['activate', '--workspace', WS, '--on', '--with-option'], configPath), /give it back to them/);
+    assert.equal(fs.readFileSync(configPath, 'utf8'), before);
   });
 });
 

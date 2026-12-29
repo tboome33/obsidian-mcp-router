@@ -560,6 +560,26 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   /** Something named, ticked or chosen, and what it means under it. */
   const marked = (node, label, what) => make('div', 'choice', make('label', 'keep', node, make('span', '', label)), what ? make('p', 'quiet', what) : null);
 
+  /**
+   * The choices of one question, as one group of radios for a screen reader and
+   * for Tab. An arrow key moves among them without choosing, since choosing
+   * sends the change: Space chooses.
+   */
+  function oneOf(name, nodes) {
+    const chosen = nodes.map((node) => node.checked);
+    nodes.forEach((node) => {
+      node.name = name;
+      node.addEventListener('change', () => nodes.forEach((one, i) => { one.checked = chosen[i]; }));
+      node.addEventListener('keydown', (event) => {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const live = nodes.filter((one) => !one.disabled);
+        live[(live.indexOf(node) + step + live.length) % live.length]?.focus();
+      });
+    });
+  }
+
   function group(look, label, ...inside) {
     const node = make('div', look, ...inside);
     node.setAttribute('role', 'group');
@@ -584,7 +604,11 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   const BLOCKS = {
     text: ({ text, tone, acts }, isBusy) => (acts.length === 0 ? make('p', tones[tone], text) : make('div', 'row', make('p', tones[tone], text), ...acts.map((a) => button(a, isBusy)))),
     acts: ({ acts }, isBusy) => make('div', 'act', ...acts.map((a) => button(a, isBusy))),
-    choice: ({ id, label, options }, isBusy) => group('options', label, ...options.map((o) => marked(mark('radio', `${id}-${o.id}`, o.isChosen, o.do, isBusy), o.label, o.what))),
+    choice({ id, label, options }, isBusy) {
+      const dots = options.map((o) => mark('radio', `${id}-${o.id}`, o.isChosen, o.do, isBusy));
+      oneOf(id, dots);
+      return group('options', label, ...options.map((o, i) => marked(dots[i], o.label, o.what)));
+    },
     chips: ({ id, label, options }, isBusy) => group('chips', label, make('span', 'quiet', label), ...options.map((o) => {
       const chip = press(`${id}-${o.id}`, o.label, o.isChosen ? 'chip chosen' : 'chip', () => perform(o.do), isBusy);
       chip.setAttribute('aria-pressed', String(o.isChosen));
@@ -703,11 +727,11 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
         help.setAttribute('aria-label', item.help);
         explain(help, item.help);
       }
+      const dots = [];
       const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
         const dot = make('input');
         dot.type = 'radio';
-        // Not one group: there, an arrow key would choose, and so send the change. Each is reached with Tab, and chosen with Space.
-        dot.name = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
+        dots.push(dot);
         dot.id = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
         dot.checked = isOn === item.isOn;
         dot.disabled = isBusy || item.press === null;
@@ -717,7 +741,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
         });
         return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
       }));
-      answers.setAttribute('role', 'group');
+      oneOf(`convention-${item.id}`, dots);
+      answers.setAttribute('role', 'radiogroup');
       answers.setAttribute('aria-labelledby', name.id);
       return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
     };
