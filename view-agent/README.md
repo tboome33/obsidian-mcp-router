@@ -1,13 +1,13 @@
 # view-agent — obsidian-mcp-router's view-link provider
 
+🇫🇷 [Lire cette page en français](README.fr.md)
+
 > **Lives in the router's repository since obsidian-mcp-router v0.104.0**, under `view-agent/`
 > (imported with its history from the former standalone repository
 > `tboome33/obsidian-mcp-router-view-agent`). It is **not** part of the Claude Code plugin's
 > runtime: it is a separate service, deployed on the host where the Obsidian GUIs run.
 >
 > **Reference implementation** of the [`/view` provider contract](docs/CONTRACT.md) for [obsidian-mcp-router](https://github.com/tboome33/obsidian-mcp-router) — mints **ephemeral, one-click browser links** to a vault's live Obsidian GUI, navigated to a specific note, credentials baked into the URL.
->
-> 🇫🇷 *Implémentation de référence du contrat `/view` du router — fabrique des **liens navigateur éphémères en un clic** vers le GUI Obsidian d'un vault, navigué sur la note demandée, identifiants inclus dans l'URL. [Résumé français ci-dessous.](#-version-française)*
 
 ```
 Claude (any MCP client)
@@ -154,7 +154,7 @@ Configuration keys beyond the reference's `bind` / `port` / `token_file`:
 | `detect.gui_url` | `https://{host}:{port}/` | Reader-side GUI URL; `{host}` = the `rest` host (the `self_url` host when that is loopback). Must be `http(s)://{host}:{port}` plus an optional path: the redirect lands exactly on the host and port whose publication was checked, never a fixed host or a proxy. Not used when the `docker-exec` entries in `vaults` for the same container (same name, same `docker_path`) all carry the same valid `http(s)` `public_url` (ASCII: write an internationalized address in its encoded form; an IPv6 address without a zone such as `%eth0`, which means nothing on the reader's device; no empty port or port 0) whose host is not one the agent knows as its own (loopback, `bind`, the `self_url` host, `detect.local_hosts`): that address, typically a proxy's name, is reused. For one of its own hosts, the published ports decide. The agent checks which container it navigates, not which desktop a proxy serves: keeping `public_url` pointed at that container's GUI is up to you. |
 | `detect.cache_s` | `10` | Seconds a Docker inventory is reused (a Docker failure: at most 5 s). |
 | `detect.docker_path` / `detect.curl_path` | `docker` / `curl` | Binaries for detected vaults (curl runs inside the container). |
-| `vaults.<name>.open_scheme` | `http` | `docker-exec`: `https` when `open_port` is the REST API's TLS port (curl `-k`, on loopback). |
+| `vaults.<name>.open_scheme` | `http` | `docker-exec`: `https` when `open_port` is the REST API's TLS port (curl `-k`, on loopback). A detected vault uses it when its `rest` hint is in `https`. |
 
 The `/view` answer also reports `open_mode` and `source` (`config`, `container <name>` or `desktop <host>`) for diagnosis.
 
@@ -188,24 +188,6 @@ docs/CONTRACT.md           the /view provider contract (normative)
 deploy/                    systemd units, cron launcher, direct-provider preflight
 tests/                     unittest suites (no cloudflared, no Docker required)
 ```
-
----
-
-## 🇫🇷 Version française
-
-**Quoi** — l'implémentation de référence du contrat `/view` d'[obsidian-mcp-router](https://github.com/tboome33/obsidian-mcp-router) : quand l'IA écrit ou ouvre une note d'un vault distant, le router demande à cet agent un **lien navigateur éphémère** vers le GUI Obsidian du vault (conteneur streamé type Selkies), **navigué sur la note**, identifiants inclus dans l'URL — un clic, rien à taper. Le tunnel (Cloudflare quick tunnel) se ferme tout seul après la fenêtre d'inactivité : le GUI n'est jamais exposé en permanence.
-
-**Modèle provider** — le router ne dépend QUE du contrat HTTP documenté dans [docs/CONTRACT.md](docs/CONTRACT.md) (`GET /view?vault=&note=` → `{"url": …}`), pas de cette implémentation. Ce dépôt en est *un* fournisseur possible ; écrivez le vôtre (autre tunneling, web app à magic-links signés…) et le router n'y verra que du feu.
-
-**Sécurité (défense en profondeur)** — ① l'agent n'écoute que sur un réseau **privé** (loopback ou IP VPN/WireGuard, pare-feu sur le port) ; ② **token partagé** optionnel (`view-agent.token` ↔ `OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN`, en-tête `X-View-Token`) pour que seul le router puisse fabriquer des liens ; ③ tunnels **éphémères** à hostname imprévisible ; ④ l'auth basique du GUI reste le dernier verrou. Un lien fabriqué se traite comme un cookie de session.
-
-**Second provider, sans tunnel** — `view-agent-direct.py` sert le cas où le lecteur joint **déjà** le GUI par un réseau privé (WireGuard). `/view` rend un lien **signé HMAC** vers l'agent lui-même (`/go?…`), stable dans l'historique du chat ; au clic, l'agent vérifie la signature, navigue Obsidian sur la note (appel `/open` depuis le loopback du conteneur, par `docker exec`) puis redirige vers le GUI. Aucun identifiant dans le lien. Config : `config.direct.example.json` ; contrôles préalables : `deploy/preflight-direct.sh`.
-
-**Vaults de bureau** (`open_mode: "obsidian-uri"`) : un vault servi par l'Obsidian de bureau du lecteur n'a pas de GUI web et ne peut pas être piloté depuis l'hôte de l'agent. `/go` vérifie alors signature et chemin, puis répond `302 obsidian://open?vault=<obsidian_vault>&file=<note>` : c'est l'Obsidian du lecteur qui ouvre la note. Utile seulement depuis la machine où tourne cet Obsidian ; l'ancre de titre n'est pas transmise.
-
-**Détection des vaults** (`detect`) : un vault absent de `vaults` est classé à partir de deux indices optionnels que le router ajoute à `/view` ([contrat → Vault hints](docs/CONTRACT.md#vault-hints)) : `rest`, l'origine de la Local REST API du vault telle que le router la joint, et `obsidian_name`, son nom dans Obsidian. Si l'hôte de `rest` est celui de l'agent (loopback, `bind`, hôte de `self_url`, `detect.local_hosts`), l'agent cherche **le** conteneur en marche qui publie ce port : `docker-exec` sur son ID hexadécimal, port interne, puis redirection vers le `public_url` (`http(s)` valide, en ASCII ; une adresse IPv6 sans zone comme `%eth0`, qui n'a pas de sens sur l'appareil du lecteur ; ni port vide ni port 0) commun à toutes les entrées `vaults` de ce même conteneur (même nom, même `docker_path`) s'il y en a un et que son hôte (le nom d'un proxy, par exemple) n'est pas un de ceux que l'agent connaît comme siens (la même liste) — l'agent vérifie quel conteneur il pilote, pas quel bureau sert un proxy : tenir cette adresse à jour revient à l'opérateur —, sinon vers le port publié de sa GUI (`detect.gui_container_ports`, URL selon `detect.gui_url`) ; si ce port GUI est publié sur plusieurs ports hôte (un conteneur partagé, une origine par vault), le plus petit est retenu. Si l'hôte figure dans `detect.desktop_hosts` (IP, CIDR ou nom), le vault est ouvert dans l'Obsidian de bureau : `obsidian-uri` avec `obsidian_name`, obligatoire. Sinon, ou si les indices manquent ou sont invalides : `400` explicite, jamais de lien deviné. Une entrée `vaults` prime toujours. La détection exige `token_file` et un secret de signature. Les indices voyagent dans le lien `/go` sous sa signature, et `/go` reclasse au clic : un conteneur recréé est retrouvé, un conteneur arrêté donne une page d'erreur explicite. Docker n'est interrogé que par `docker ps --no-trunc -q` puis `docker inspect --type container <ids>`, chaque ID étant d'abord vérifié (64 chiffres hexadécimaux). Deux conteneurs sur un port, pas de port GUI (ni `public_url` configuré pour ce conteneur), hôte distant non listé : `400` avec la raison ; Docker injoignable ou plus lent que l'échéance de détection de 5 s (attente du verrou comprise) : `503`. Un vault détecté, même sans note, reçoit toujours un lien `/go` signé. `detect.gui_url` doit être de la forme `http(s)://{host}:{port}` suivie d'un chemin facultatif : la redirection tombe exactement sur l'hôte et le port vérifiés, jamais sur un hôte fixe ou un proxy. Un indice `rest` en `https` fait naviguer en `https` sur la boucle locale du conteneur (`curl -k`) ; pour un vault configuré, c'est `open_scheme: "https"`.
-
-**Démarrage** — `cp config.example.json config.json` (tout y est commenté), `openssl rand -hex 24 > view-agent.token`, `python3 view-agent.py config.json`, puis côté router : `OBSIDIAN_ROUTER_VIEW_AGENT_URL` + `OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN`. Déploiement durable via systemd ou cron (`deploy/`). Tests : `python3 -m unittest discover -s tests` (sans cloudflared). **Python 3.8+ stdlib uniquement.**
 
 ## License
 

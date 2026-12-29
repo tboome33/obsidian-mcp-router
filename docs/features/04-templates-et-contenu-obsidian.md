@@ -1,5 +1,7 @@
 # 4 · Templates et contenu Obsidian
 
+🇬🇧 [Read this page in English](04-templates-et-contenu-obsidian.en.md)
+
 Au-delà du markdown brut, Obsidian a ses propres formats riches : templates Templater, canvas visuels, bases de données `.base`, et un dialecte markdown à lui. Le router sait produire et manipuler tout ça.
 
 ## `execute_template` — exécuter un template Templater

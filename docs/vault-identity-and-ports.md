@@ -1,5 +1,7 @@
 # Vault identity, ownership, and where ports come from
 
+🇫🇷 [Lire cette page en français](vault-identity-and-ports.fr.md)
+
 > Shipped in v0.94.0. This page is the reference for the four things that changed together: a vault
 > now has an identity that survives being renamed, an installation has one too, ports for new vaults
 > are drawn from a band and checked against the machine, and only a vault's owner may rewrite them.

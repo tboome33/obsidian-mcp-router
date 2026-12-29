@@ -1,5 +1,7 @@
 # 11 · Sécurité et isolation
 
+🇬🇧 [Read this page in English](11-securite-et-isolation.en.md)
+
 Un routeur qui voit **tous** vos vaults doit aussi savoir se restreindre : à un seul vault le temps d'une session, à un sous-ensemble pour un utilisateur donné, à la lecture seule pour un invité. Et refuser structurellement les accidents — suppression hallucinée, requête vers le réseau interne, vault sensible servi sur un lien exposé.
 
 ## Lock mode — verrouiller la session sur un seul vault

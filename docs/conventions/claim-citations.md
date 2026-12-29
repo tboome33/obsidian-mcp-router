@@ -1,5 +1,7 @@
 # claim-citations — dire quelles lignes de la source justifient une affirmation
 
+🇬🇧 [Read this page in English](claim-citations.en.md)
+
 > Avec cette convention, un paragraphe qui s'appuie sur un passage précis d'une source longue se termine par un petit repère qui donne le nom du fichier source et les numéros de lignes concernés.
 
 ## Ce que fait la convention, et quand elle s'applique

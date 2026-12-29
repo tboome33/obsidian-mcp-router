@@ -1,5 +1,7 @@
 # heading-hierarchy — un plan lisible dans chaque page
 
+🇬🇧 [Read this page in English](heading-hierarchy.en.md)
+
 > Avec cette convention, chaque page a un seul grand titre, puis des sections et des sous-sections dans l'ordre, et les pages de décision portent en plus des champs obligatoires.
 
 ## Ce que fait la convention, et quand elle s'applique

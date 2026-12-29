@@ -1,5 +1,7 @@
 # The `/view` provider contract
 
+🇫🇷 [Lire cette page en français](CONTRACT.fr.md)
+
 This document is the **normative contract** between [obsidian-mcp-router](https://github.com/tboome33/obsidian-mcp-router) and a *view-link provider*. The router is coupled to **this HTTP contract only** — not to any particular implementation, host, or tunneling technology. This repo ships two providers — `view-agent.py`, the reference (container GUIs + Cloudflare quick tunnels), and `view-agent-direct.py` (signed links to a GUI the reader can already reach, no tunnel; see [Providers without a tunnel](#providers-without-a-tunnel)); anything that honours this page can replace it (a future web app could serve signed per-note magic links through the very same contract).
 
 The router consumes the contract from `src/helpers/view-link.mjs` (`fetchViewLink`), in two modes:

@@ -1,5 +1,7 @@
 # Les conventions du router
 
+🇬🇧 [Read this page in English](README.en.md)
+
 > Cette page liste les quatorze conventions que le router sait installer dans un vault, avec une ligne par convention et un lien vers sa fiche détaillée.
 
 ## Une convention, c'est quoi ?

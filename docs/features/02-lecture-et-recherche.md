@@ -1,5 +1,7 @@
 # 2 · Lecture et recherche
 
+🇬🇧 [Read this page in English](02-lecture-et-recherche.en.md)
+
 Tout ce qui permet d'**explorer et de lire** le contenu des vaults sans rien modifier. C'est par là que commence chaque session : découvrir ce qui existe, retrouver une note, la lire.
 
 ## `list_vaults` — le point de départ de chaque session
@@ -118,7 +120,7 @@ Autrement dit, le filtre ne retire que ce qu'il a **vraiment lu** et dont l'éta
 
 ```jsonc
 "validitySummary": {
-  "asOf": "2026-09-15",        // le jour retenu, une fois pour tout l'appel
+  "asOf": "2026-12-31",        // le jour retenu, une fois pour tout l'appel
   "annotatedEntries": 5,        // combien de résultats RENDUS portent une fenêtre
   "inspectedPages": 12,         // pages réellement lues pour établir ces fenêtres
   "unverifiedPages": 0,         // pages connues mais non établies (budget, lecture)

@@ -1,5 +1,7 @@
 # temporal-validity — dire de quand à quand une page s'applique
 
+🇬🇧 [Read this page in English](temporal-validity.en.md)
+
 > Avec cette convention, une page peut déclarer le premier et le dernier jour où ce qu'elle décrit s'applique, pour qu'une règle périmée ne soit pas prise pour une règle en vigueur.
 
 ## Ce que fait la convention, et quand elle s'applique

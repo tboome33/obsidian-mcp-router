@@ -1,5 +1,7 @@
 # Deploy — Obsidian vault as a container on the server (vault-hosting Phase 1)
 
+🇫🇷 [Lire cette page en français](README.fr.md)
+
 > Runbook for running an Obsidian vault as a `linuxserver/obsidian` (Selkies) container on a host
 > (the server), wired back to the router via a `VAULT_*` env line. This is the **keystone** of the
 > vault-hosting roadmap — one container serves three things from a single plain-markdown

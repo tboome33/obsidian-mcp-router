@@ -1,5 +1,7 @@
 # description-frontmatter — une phrase qui dit ce qu'on apprend dans la page
 
+🇬🇧 [Read this page in English](description-frontmatter.en.md)
+
 > Avec cette convention, chaque page du wiki porte une phrase de description, rangée dans son en-tête, qui dit ce que le lecteur apprend en l'ouvrant.
 
 ## Ce que fait la convention, et quand elle s'applique

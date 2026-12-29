@@ -1,5 +1,7 @@
 # path-disambiguation — ne pas confondre le dossier du projet et celui du vault
 
+🇬🇧 [Read this page in English](path-disambiguation.en.md)
+
 > Avec cette convention, avant d'écrire l'emplacement d'un fichier, Claude se demande d'abord si ce fichier appartient au projet ou au vault, et préfère donner un lien plutôt qu'un emplacement deviné.
 
 ## Ce que fait la convention, et quand elle s'applique

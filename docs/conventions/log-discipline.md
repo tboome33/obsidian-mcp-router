@@ -1,5 +1,7 @@
 # log-discipline — un journal court, le détail ailleurs
 
+🇬🇧 [Read this page in English](log-discipline.en.md)
+
 > Avec cette convention, le journal du vault reste un index d'une entrée courte par étape, et le récit détaillé de chaque session va dans un fichier à part, relié par un lien.
 
 ## Ce que fait la convention, et quand elle s'applique

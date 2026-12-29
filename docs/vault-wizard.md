@@ -1,5 +1,7 @@
 # Vault-creation wizard — playbook (harness-agnostic)
 
+🇫🇷 [Lire cette page en français](vault-wizard.fr.md)
+
 This is the manual an LLM agent WITHOUT a skill system (Codex, Hermes, Deepseek, a
 raw MCP client…) reads to drive the guided vault-creation wizard. The Claude Code
 skill [`meta-attach-vault`](../skills/meta-attach-vault/SKILL.md) is one frontend

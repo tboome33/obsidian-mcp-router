@@ -13,6 +13,11 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- **The documentation exists in French and in English.** Each page keeps its name and has its translation beside
+  it (`.en.md` or `.fr.md`), with a link from one to the other. A new test fails when a page has no translation,
+  when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between
+  pages is dead. It does not compare the meaning of the sentences. Outdated statements found on the way are corrected
+  (number of tools, content of the reference vault, commands to type).
 - **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
   beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
   last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
@@ -69,7 +74,7 @@ public; their entries are not reproduced here.
 - In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
-  `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.
+  `docs/features/15-reponses-allegees.md`, with a short section in both halves of the README.
 - **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,
   Codex and Hermes Desktop. `contracts/host-capabilities.json` states, for each tool and each
   panel result, what is proven on each host; what has no proof is written `unverified`.

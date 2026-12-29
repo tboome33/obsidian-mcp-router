@@ -1,5 +1,7 @@
 # Remote vaults
 
+🇫🇷 [Lire cette page en français](remote-vaults.fr.md)
+
 The router treats local and remote Obsidian vaults the same way: it just calls HTTPS endpoints. The only difference is **who runs Obsidian**.
 
 ## Use cases

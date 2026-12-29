@@ -1,5 +1,7 @@
 # Écrire dans un vault depuis un script
 
+🇬🇧 [Read this page in English](writing-to-a-vault.en.md)
+
 Ce document répond à une seule question : **par où passe une écriture, et laquelle protège vraiment contre l'écrasement.**
 
 Il existe parce que la réponse est contre-intuitive, et qu'une session l'a apprise en cassant la règle qu'elle connaissait par cœur.
