@@ -1639,7 +1639,7 @@ async function readMissingConventions($: EngineInterface, primary: string) {
   const isWanted = isMemoryOpen && (await read($, memoryDoing))?.page === 'conventions'
   if (isWanted && row?.name === primary && row.online === false) {
     // Closed under the open page: its file may change before it is back.
-    await update($, primaryConventions, () => null)
+    await dropConventions($, t('memory.conventions.closed'))
 
     return
   }
@@ -1656,9 +1656,9 @@ async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions
     return
   }
   // Those of the last opening may be long out of date: no line of them is shown.
-  await update($, primaryConventions, () => null)
-  await update($, readFailures, now => ({ ...now, conventions: null }))
-  if ((await read($, snapshot))?.primary?.online !== false) {
+  const isClosed = (await read($, snapshot))?.primary?.online === false
+  await dropConventions($, isClosed ? t('memory.conventions.closed') : null)
+  if (!isClosed) {
     await readConventions($)
   }
 }
@@ -1729,8 +1729,8 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
 async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string) {
-  await readConventions($)
-  const now = await read($, primaryConventions)
+  // Its own answer, never what an earlier reading left: overtaken, it proves nothing.
+  const now = await readConventions($)
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
   return Boolean(drawn && drawn.installed !== change.isOn)
@@ -2818,7 +2818,15 @@ const expecting = (fam: FamilyAccess) => (fam.familyVault ? ['--expect-vault', f
 let conventionsReads = 0
 // The newest read, under way or done: what a save waits for before it lets go
 // (see saveConventions).
-let latestConventionsRead: Promise<void> = Promise.resolve()
+let latestConventionsRead: Promise<unknown> = Promise.resolve()
+
+// What was read is not shown any more, nor what a reading under way will answer:
+// it was asked before. `why`: said in its place until the next reading.
+async function dropConventions($: EngineInterface, why: string | null) {
+  conventionsReads += 1
+  await update($, primaryConventions, () => null)
+  await update($, readFailures, now => ({ ...now, conventions: why }))
+}
 
 function readConventions($: EngineInterface) {
   const reading = readConventionsOnce($)
@@ -2827,17 +2835,18 @@ function readConventions($: EngineInterface) {
   return reading
 }
 
-async function readConventionsOnce($: EngineInterface) {
+// Gives what IT read: null where it failed, or where a newer reading has taken its place.
+async function readConventionsOnce($: EngineInterface): Promise<ConventionsState | null> {
   conventionsReads += 1
   const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
   if (mine !== conventionsReads) {
-    return
+    return null
   }
   if (!vault) {
     await update($, primaryConventions, () => null)
 
-    return
+    return null
   }
   try {
     const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
@@ -2875,10 +2884,10 @@ async function readConventionsOnce($: EngineInterface) {
       }
     }
     if (mine !== conventionsReads) {
-      return
+      return null
     }
-    await update($, primaryConventions, () => state)
-    await update($, readFailures, now => ({ ...now, conventions: null }))
+    await update($, primaryConventions, now => (mine === conventionsReads ? state : now))
+    await update($, readFailures, now => (mine === conventionsReads ? { ...now, conventions: null } : now))
     // The draft keeps only what the file just read does NOT hold yet. A box
     // whose wish is met — by a save, or by someone else's edit of the file —
     // leaves the draft here: kept, it would come back as pending the day the
@@ -2904,12 +2913,16 @@ async function readConventionsOnce($: EngineInterface) {
 
       return Object.keys(want).length > 0 ? { vault: now.vault, want } : null
     })
+
+    return mine === conventionsReads ? state : null
   } catch (err) {
     if (mine !== conventionsReads) {
-      return
+      return null
     }
     await update($, primaryConventions, () => null)
     await update($, readFailures, now => ({ ...now, conventions: t('config.conventions.readFailed', { error: message(err) }) }))
+
+    return null
   }
 }
 

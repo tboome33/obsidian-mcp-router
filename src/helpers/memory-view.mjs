@@ -310,7 +310,7 @@ function conventionsPage(project, controls, conventions, t) {
   }
   if (conventions.status === 'reading') return { ...page, note: { text: t('config.conventions.reading'), tone: 'plain' } };
   if (conventions.status === 'not-allowed') return { ...page, note: { text: t('memory.conventions.notAllowedHere'), tone: 'plain' } };
-  if (conventions.status === 'elsewhere') return { ...page, note: { text: t('memory.conventions.elsewhere'), tone: 'plain' } };
+  if (conventions.status === 'elsewhere') return { ...page, note: { text: t('memory.conventions.elsewhere'), tone: 'plain' }, canRetry: true };
   if (conventions.status === 'silent') return { ...page, note: { text: t('memory.conventions.silent'), tone: 'warning' }, canRetry: true };
   if (conventions.status !== 'found') {
     return { ...page, note: { text: conventions.detail ? oneLine(conventions.detail) : t('memory.conventions.unread'), tone: 'warning' }, canRetry: true };

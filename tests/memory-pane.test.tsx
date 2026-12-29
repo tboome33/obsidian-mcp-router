@@ -61,6 +61,8 @@ type State = {
   isRecentHeld?: boolean
   isListHeld?: boolean
   isAuditHeld?: boolean
+  /** The next audit is answered when the test lets it, with what the vault held when it was asked. */
+  auditUntil?: Promise<void>
   holdOpen?: Promise<void>
   onOpen?: () => void
   /** What the router answers to a write: a text is a refusal. */
@@ -107,6 +109,12 @@ function world(on: On, given: Partial<State> = {}): State {
       const text = `obsidian-router: $.mcp.call(${e.server}, ${e.tool}) refused: The server-side auto mode classifier gave no verdict.`
 
       return { value: { content: [{ type: 'text', text }], isError: true } }
+    }
+    if (state.auditUntil && e.tool === 'audit_vault_conventions') {
+      const released = state.auditUntil
+      state.auditUntil = undefined
+
+      return released.then(() => ({ value: { content: [{ type: 'text', text: JSON.stringify(answer) }], isError: false } }))
     }
     if (state.onWrite && !READS.has(e.tool)) {
       const said = state.onWrite(e.tool, e.args)
@@ -381,6 +389,66 @@ test('the rules moved since the table was drawn: nothing is written, and the pag
   expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
   expect(writes(state)).toEqual([])
   expect((await texts(ui, 'memory-conventions-note')).join(' ')).toMatch(/plusieurs fichiers/)
+  await ui.unmount()
+})
+
+test('the last look overtaken by another reading: it proves nothing, and nothing is written', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  const look = gate()
+  state.auditUntil = look.until
+  state.audit = { ...AUDIT, candidates: [], conventionsFile: null, canonicalFile: 'wiki-meta/conventions.md' }
+  const asked = state.calls.length
+  const pressed = ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  expect(state.calls.slice(asked).map(c => c.tool)).toEqual(['audit_vault_conventions'])
+  // The other pane reads them too, and has no answer yet.
+  const second = gate()
+  state.auditUntil = second.until
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await other.press({ key: 'nav-config' })
+  await turns(state)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').length).toBe(3)
+  look.open()
+  await pressed
+  expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
+  expect(writes(state)).toEqual([])
+  second.open()
+  await turns(state)
+  await other.unmount()
+  await turns(state)
+  await ui.unmount()
+})
+
+test('a reading under way when the vault closes does not bring its lines back', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  const late = gate()
+  state.auditUntil = late.until
+  const pressed = ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  state.list = { ...LIST, vaults: [{ name: 'atelier', type: 'local', path: '/coffres/atelier', online: false }, LIST.vaults[1]] }
+  await run($)
+  await turns(state)
+  late.open()
+  await pressed
+  await turns(state)
+  state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [] }] }
+  state.list = LIST
+  await run($)
+  expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
+  await turns(state)
+  expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
+  await ui.unmount()
+})
+
+test('several files put in order meanwhile: a press reads again, and the table comes', async ($, on) => {
+  const { state, ui } = await opened($, on, { audit: { ...AUDIT, canonicalFile: 'wiki-meta/conventions.md' } })
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-conventions-retry' })).toBe(true)
+  state.audit = AUDIT
+  await ui.press({ key: 'memory-conventions-retry' })
+  expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
   await ui.unmount()
 })
 

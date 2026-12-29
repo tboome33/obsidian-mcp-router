@@ -352,7 +352,7 @@
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "1481e8ff4efb90c2",
+        "for": "faaf7b56f0d29e03",
         "state": "done"
       },
       "code": [
@@ -362,7 +362,7 @@
         "showMemoryPage"
       ],
       "codex": "unverified",
-      "fingerprint": "1481e8ff4efb90c2",
+      "fingerprint": "faaf7b56f0d29e03",
       "hermes-desktop": "unverified",
       "what": "Read the primary vault convention audit and display installed selections."
     },
