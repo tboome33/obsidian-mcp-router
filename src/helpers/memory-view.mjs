@@ -60,7 +60,7 @@
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean, isSoon: boolean }} MessageScreen
  * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string, stateTip: string,
  *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, what: string, isChosen: boolean, isPicked: boolean }[], icon: string|null, text: string,
- *     isKnown: boolean, canChange: boolean, isOpen: boolean, toggle: string, tip: string|null, confirm: { tier: Tier, label: string }|null },
+ *     isKnown: boolean, canChange: boolean, isOpen: boolean, toggle: string, tip: string|null, what: string|null, confirm: { tier: Tier, label: string }|null },
  *   notes: { text: string, tone: 'plain'|'warning' }[],
  *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string, sort: { label: string, title: string, next: 'date'|'name' }|null },
  *   doors: { page: 'primary'|'conventions', label: string, tip: string|null, isOpen: boolean }[],
@@ -427,6 +427,8 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   };
 }
 
+const whatOf = (tier, t) => t(tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${tier}`);
+
 function mainTab(project, recent, now, t, controls, conventions, doing, sort) {
   const vault = primaryOf(project);
   if (!vault) {
@@ -461,9 +463,11 @@ function mainTab(project, recent, now, t, controls, conventions, doing, sort) {
       canChange,
       isOpen: isUnfolded,
       toggle: t(isUnfolded ? 'memory.rights.fold' : 'memory.rights.unfold'),
+      // What it allows, without its name: for whoever already heard the name.
+      what: chosen ? whatOf(chosen.tier, t) : null,
       tip: chosen ? [
         `${t(`mode.${chosen.tier}`)}.`,
-        t(chosen.tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${chosen.tier}`),
+        whatOf(chosen.tier, t),
         ...(canChange && !isUnfolded && !changes.isBusy ? [t('memory.tip.change')] : []),
       ].join(' ') : null,
       confirm: isUnfolded && picked && picked !== chosen ? { tier: picked.tier, label: t('memory.rights.confirm') } : null,

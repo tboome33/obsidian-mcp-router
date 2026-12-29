@@ -453,6 +453,7 @@ describe('the page', () => {
     const fire = (type, target, more = {}) => target.dispatchEvent(Object.assign(new p.window.Event(type, { bubbles: true }), more));
     const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
     Object.defineProperty(p.document.documentElement, 'clientWidth', { value: 400 });
+    Object.defineProperty(p.document.documentElement, 'clientHeight', { value: 300, writable: true });
     bubble.getBoundingClientRect = box(0, 0, 200, 40);
     assert.equal(bubble.hidden, true);
 
@@ -474,8 +475,16 @@ describe('the page', () => {
     get('brain-toggle').getBoundingClientRect = box(10, 20, 20, 20);
     fire('pointerover', get('brain-toggle'));
     assert.deepEqual([bubble.textContent, ...place()], [brain.label, '8px', '46px']);
+    p.document.documentElement.clientHeight = 60;
+    fire('pointerover', get('brain-toggle'));
+    assert.deepEqual(place(), ['8px', '16px'], 'no room under either: it stays inside');
     fire('pointerover', p.document.querySelector('.path'));
     assert.equal(bubble.hidden, true, 'gone with the pointer');
+    // Its name says which right it is; the rest is said once.
+    assert.equal(rights.getAttribute('aria-description'), screen.rights.what);
+    fire('pointerover', rights);
+    p.say({ method: 'ui/notifications/host-context-changed', params: { styles: { variables: { '--font-sans': 'serif' } } } });
+    assert.equal(bubble.hidden, true, 'other letters move its icon');
     fire('pointerover', rights, { pointerType: 'touch' });
     assert.equal(bubble.hidden, true, 'a finger has no hover');
 

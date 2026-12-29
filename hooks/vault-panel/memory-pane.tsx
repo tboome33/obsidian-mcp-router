@@ -282,7 +282,7 @@ export function drawMemory(
         </Text>,
         screen.rights.canChange &&
           !screen.isBusy &&
-          bare('memory-rights-toggle', `${screen.rights.text}. ${screen.rights.toggle}`, <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+          bare('memory-rights-toggle', [`${screen.rights.text}.`, screen.rights.what, screen.rights.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
             given.onPage(screen.rights.isOpen ? null : 'rights'),
           ),
       )}

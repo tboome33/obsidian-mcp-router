@@ -234,6 +234,8 @@ describe('what may be changed', () => {
       assert.doesNotMatch(tips(tier, {}, null), arrow);
       assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), arrow);
       assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), arrow);
+      const { rights } = show({ project: known([vault({ writeTier: tier })]) }).screen;
+      assert.equal(rights.tip, `${rights.text}. ${rights.what}`, 'said once: the name, then what it allows');
     }
     assert.equal(tips('autre'), null);
     const dot = (state) => show({ project: known([vault({ state })]) }).screen;

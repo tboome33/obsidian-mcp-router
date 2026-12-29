@@ -151,6 +151,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
 
   function dress(context) {
     if (!context || typeof context !== 'object') return;
+    // Other letters or colours: what the bubble stands beside may move.
+    showTip(null);
     if (typeof context.locale === 'string') language = /^fr\b/i.test(context.locale) ? 'fr' : 'en';
     if (context.theme === 'light' || context.theme === 'dark') root.style.setProperty('color-scheme', context.theme);
     for (const [name, value] of Object.entries(context.styles?.variables ?? {})) {
@@ -386,15 +388,16 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     const under = node.getBoundingClientRect();
     const own = bubble.getBoundingClientRect();
     move('left', Math.max(8, Math.min(under.left + under.width / 2 - own.width / 2, root.clientWidth - own.width - 8)));
-    move('top', under.top - own.height - 6 >= 4 ? under.top - own.height - 6 : under.bottom + 6);
+    const above = under.top - own.height - 6;
+    move('top', above >= 4 ? above : Math.max(4, Math.min(under.bottom + 6, root.clientHeight - own.height - 4)));
   }
 
-  /** Gives a part its bubble, in the application's own place of `title`: the look and the words are the panel's. */
-  function explain(node, text) {
+  /** Gives a part its bubble, in the application's own place of `title`. `spoken`: what its name does not say already. */
+  function explain(node, text, spoken = text) {
     if (!text) return node;
     node.setAttribute('data-tip', text);
     // Read aloud too, unless its name already says it.
-    if (node.getAttribute('aria-label') === text) node.removeAttribute('aria-description'); else node.setAttribute('aria-description', text);
+    if (node.getAttribute('aria-label') === spoken) node.removeAttribute('aria-description'); else node.setAttribute('aria-description', spoken);
     return node;
   }
 
@@ -519,12 +522,12 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
       const mark = make('span', 'tier', rights.icon);
       mark.setAttribute('role', 'img');
       mark.setAttribute('aria-label', rights.text);
-      return explain(mark, rights.tip);
+      return explain(mark, rights.tip, rights.what);
     }
     const toggle = press('rights-toggle', `${rights.icon} ${rights.isOpen ? '▴' : '▾'}`, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights' }), isBusy);
     toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
     toggle.setAttribute('aria-expanded', String(rights.isOpen));
-    return explain(toggle, rights.tip);
+    return explain(toggle, rights.tip, rights.what);
   }
 
   /** Unfolded: one box to tick a line, and nothing changes before the button. */

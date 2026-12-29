@@ -320,7 +320,7 @@ test('unfolded, the three rights stand one a line with what each gives; ticking 
   const { state, ui } = await opened($, on, { list: TWO, onWrite: () => ({ ok: true }) })
   await ui.press({ key: 'memory-rights-toggle' })
   expect(await until(ui, { key: 'memory-rights-choice' })).toBe(true)
-  expect((await ui.find({ key: 'memory-rights-toggle' }))?.props.label).toMatch(/^Lecture seule\. /)
+  expect((await ui.find({ key: 'memory-rights-toggle' }))?.props.label).toMatch(/^Lecture seule\. L’assistant peut lire ce vault .* (Changer ce droit|Replier les droits)$/)
   const marks = async () => (await texts(ui, 'memory-rights-choice')).filter(line => /^[☑☐]/.test(line)).map(line => line[0])
   expect(await marks()).toEqual(['☑', '☐', '☐'])
   // The one in force: nothing to confirm.
