@@ -1814,7 +1814,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
       hasMoved ||= /mode moved meanwhile|several spellings/.test(reason) || reason === t('error.spellings')
       if (change.action === 'convention') {
         // Without an answer, the vault may have been written all the same.
-        known = /compare-and-swap route/.test(reason) ? 'no-bridge' : /holds more than one copy of/.test(reason) ? 'twice' : /timed out|did not answer/i.test(reason) ? 'unsure' : null
+        known = /compare-and-swap route/.test(reason) && /answered HTTP 404/.test(reason) ? 'no-bridge' : /holds more than one copy of/.test(reason) ? 'twice' : /timed out|did not answer/i.test(reason) || reason === t('config.conventions.notVerified') ? 'unsure' : null
       }
       why = reason
     },

@@ -292,6 +292,9 @@ describe('changing', () => {
     p.vault.before = (method, at) => (at.startsWith('/vault-cas/') ? 404 : undefined);
     assert.equal((await p.go(turn('source-type', false))).status, 'no-bridge');
     assert.equal(p.vault.files.get('CLAUDE.md'), on);
+    // The route is there and will not take this content: the plugin is not to blame.
+    p.vault.before = (method, at) => (at.startsWith('/vault-cas/') ? 413 : undefined);
+    assert.equal((await p.go(turn('source-type', false))).status, 'failed');
     p.vault.before = () => undefined;
     p.vault.files.set('CLAUDE.md', `${on}\n${on.slice(START.length)}`);
     p.vault.asked.length = 0;

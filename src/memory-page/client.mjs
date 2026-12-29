@@ -454,7 +454,7 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
         });
         return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
       }));
-      answers.setAttribute('role', 'radiogroup');
+      answers.setAttribute('role', 'group');
       answers.setAttribute('aria-labelledby', name.id);
       return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
     };

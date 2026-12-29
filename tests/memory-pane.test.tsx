@@ -575,11 +575,13 @@ for (const [name, entry] of Object.entries({
 }
 
 for (const [reason, said] of [
-  ['the removal was NOT written. A removal is only written through the router bridge\'s compare-and-swap route', /obsidian-mcp-router-bridge/],
+  ['the removal was NOT written. A removal is only written through the router bridge\'s compare-and-swap route, and that route answered HTTP 404', /obsidian-mcp-router-bridge/],
+  ['the removal was NOT written. A removal is only written through the router bridge\'s compare-and-swap route, and that route answered HTTP 413', /pas pu être fait en entier/],
+  [{ removed: ['source-type'], written: true, verified: false }, /Impossible de savoir\b/],
   ['CLAUDE.md holds more than one copy of source-type (lines 4, 9).', /plusieurs fois/],
   ['[atelier] timed out after 15000ms calling /vault-cas/CLAUDE.md', /Impossible de savoir/],
 ] as const) {
-  test(`the same words as in the other applications: ${said.source}`, async ($, on) => {
+  test(`the same words as in the other applications: ${said.source} (${typeof reason === 'string' ? reason.slice(-30) : 'not verified'})`, async ($, on) => {
     const { state, ui } = await opened($, on)
     state.onWrite = () => reason
     await showConventions(ui, state)

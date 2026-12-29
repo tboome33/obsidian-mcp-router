@@ -168,7 +168,8 @@ export async function applyConvention(server, change, seal) {
   } catch (err) {
     if (held) return { status: held };
     if (err?.kind === 'conflict') return { status: 'stale' };
-    if (err?.kind === 'cas_unavailable') return { status: 'no-bridge' };
+    // Any other answer than "not found" comes from a route that is there: the plugin is not what is missing.
+    if (err?.kind === 'cas_unavailable') return { status: err.status === 404 ? 'no-bridge' : 'failed' };
     // An answer that refuses proves that nothing was written; silence proves nothing.
     const isRefusal = err?.status >= 400 && err?.status < 500;
     return { status: isSent && !isRefusal ? 'unsure' : 'failed' };
