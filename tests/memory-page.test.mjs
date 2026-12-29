@@ -441,6 +441,22 @@ describe('the page', () => {
     assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
   });
 
+  for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary, moved too', { name: 'boreal' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    await settle();
+    const after = known([vault({ writeTier: 'locked', ...moreOfPrimary }), garden]);
+    p.facts.project = after;
+    p.facts.controls = { status: 'unreadable' };
+    p.click(button(p, '🔒'));
+    await settle();
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    p.facts.controls = may(after, { reading: 'lecture-2' });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.match(p.document.querySelector('.rights .chosen').textContent, /🔒/);
+  });
+
   test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
     await settle();

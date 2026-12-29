@@ -131,11 +131,13 @@ export function prepareChange({ readFile = (p) => fs.readFileSync(p, 'utf8'), ..
   }
 }
 
-function changed(cfg, { workspace, state }, change) {
+/** The config with the change made, or null when what it changes moved at the last moment. */
+function changed(cfg, { workspace, state, controls }, change) {
   if (change.action === 'enrichment') {
     // Inside the config's lock too: the authorization cannot go away meanwhile.
-    upsertDotenvVarSync(envFile(workspace), ENRICH_KEY, change.value);
-    return cfg;
+    // The router's own tools write that file under its lock alone, hence the second look.
+    const isSame = () => enrichmentOf(workspace) === controls.enrichment;
+    return upsertDotenvVarSync(envFile(workspace), ENRICH_KEY, change.value, { onlyIf: isSame }) ? cfg : null;
   }
   // From the entry as it is, not from what is shown: a vault that may not be named here stays where it was.
   const binding = readBinding(cfg, workspace);
@@ -162,8 +164,8 @@ export function applyChange(server, change, seal) {
         return cfg;
       }
       const next = changed(cfg, now, change);
-      status = 'written';
-      return next;
+      status = next ? 'written' : 'stale';
+      return next ?? cfg;
     });
     return { status: status === 'written' ? 'done' : status };
   } catch (err) {

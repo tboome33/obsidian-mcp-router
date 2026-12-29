@@ -4546,9 +4546,13 @@ export const register: Register = on => {
       also: onFile?.also ?? [],
       mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
     }
+    // A question is about what it was asked on: that gone, it is not turned into a question about something else.
+    const isPast = Boolean(doing?.asking && doing.shown && shown.digest) && (doing!.shown!.digest !== shown.digest || doing!.shown!.mode !== shown.mode)
+    const asking = isPast ? null : (doing?.asking as PanelChange | null)
+    const now = { ...doing, asking, ...(isPast ? { ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: { ...doing, asking: doing?.asking as PanelChange | null, isSent: doing?.isSent === true || isBusyNow } }),
+      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now }),
       { Box: els.Box, Text: els.Text, Button: els.Button, Svg: 'Svg' in els ? els.Svg : null },
       {
         columns: e.props.bodyColumns ?? 60,

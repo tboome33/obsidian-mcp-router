@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -181,6 +182,21 @@ describe('what was shown has moved', () => {
     const { seal } = p.controls();
     fs.writeFileSync(p.env, 'OBSIDIAN_ROUTER_AUTO_ENRICH=off\n');
     assert.equal(p.go(rights('locked'), seal), 'stale');
+  });
+
+  test('the enrichment written by one of the router\'s own tools at the last moment: it stays', async () => {
+    const p = place();
+    // It holds the file's own lock, not the config's, and ends while the change waits for that lock.
+    const other = `import fs from 'node:fs';
+      import { takeDotenvLock } from ${JSON.stringify(new URL('../src/helpers/dotenv-writer.mjs', import.meta.url).href)};
+      const release = takeDotenvLock(process.argv[1]);
+      process.stdout.write('held');
+      setTimeout(() => { fs.writeFileSync(process.argv[1], 'OBSIDIAN_ROUTER_AUTO_ENRICH=off\\n'); release(); }, 600);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', other, p.env], { stdio: ['ignore', 'pipe', 'inherit'] });
+    await once(child.stdout, 'data');
+    assert.equal(p.go(enrich('Hybrid')), 'stale');
+    assert.equal(fs.readFileSync(p.env, 'utf8'), 'OBSIDIAN_ROUTER_AUTO_ENRICH=off\n');
+    if (child.exitCode === null) await once(child, 'exit');
   });
 
   test('two windows on the same reading: the second one changes nothing', () => {

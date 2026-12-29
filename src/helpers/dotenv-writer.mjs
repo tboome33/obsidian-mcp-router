@@ -374,17 +374,23 @@ function removeDotenvVarUnlocked(envPath, key) {
  * Set or update KEY=VALUE in the .env file at envPath, synchronously (the
  * setup script's face). A refused value or a symlinked file takes no lock.
  *
+ * `onlyIf` is asked with the lock held, just before the write: any other writer
+ * of this file has ended by then. False when it said no and nothing was written.
+ *
  * @param {string} envPath
  * @param {string} key
  * @param {string} value
- * @param {{ waitMs?: number, lock?: () => (() => void)|null }} [opts] test seams for the lock
+ * @param {{ onlyIf?: () => boolean, waitMs?: number, lock?: () => (() => void)|null }} [opts] the last two: test seams for the lock
+ * @returns {boolean}
  */
-export function upsertDotenvVarSync(envPath, key, value, opts = {}) {
+export function upsertDotenvVarSync(envPath, key, value, { onlyIf = () => true, ...opts } = {}) {
   assertDotenvScalar(value, key, envPath);
   assertDotenvNotSymlink(envPath);
   const release = takeDotenvLock(envPath, opts);
   try {
+    if (!onlyIf()) return false;
     upsertDotenvVarUnlocked(envPath, key, value);
+    return true;
   } finally {
     release();
   }

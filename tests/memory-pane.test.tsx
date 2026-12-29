@@ -310,6 +310,24 @@ test('the enrichment: the mode in force goes with it, and a mode the folder coul
   await ui.unmount()
 })
 
+test('a question whose subject moves while it is on screen goes away, and is not put about something else', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: TWO })
+  await ui.press({ key: 'memory-tier-writable' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  // Another session made another vault the primary, with the same rights: the same press could be offered for it.
+  state.list = {
+    ...TWO,
+    workspaceBinding: { ...TWO.workspaceBinding, vault: 'recettes', also: ['atelier'] },
+    workspaceBindingOnFile: { ...TWO.workspaceBindingOnFile, vault: 'recettes', also: ['atelier'], digest: 'empreinte-2' },
+  }
+  await run($)
+  expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-yes' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-tier-writable' })).toBeTruthy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('what was shown has moved: said, read again, and never sent a second time', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => "set_primary_vault_mode: this workspace's binding entry now differs from the one this change was made for" })
   await ui.press({ key: 'memory-tier-locked' })
