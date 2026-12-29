@@ -61,6 +61,10 @@ test('every convention the router ships says what it is for, in every language o
       const what = texts[`convention.${id}.what`];
       assert.equal(typeof what, 'string', `${file}: convention.${id}.what is missing`);
       assert.ok(what.length > 20, `${file}: convention.${id}.what is a sentence`);
+      // Before it is turned on or off, the memory panel explains it at more length, with an example.
+      const more = texts[`convention.${id}.more`];
+      assert.ok(more?.length > what.length, `${file}: convention.${id}.more says more than the sentence`);
+      assert.match(texts[`convention.${id}.example`] ?? '', /^Ex[ea]mple ?: ./, `${file}: convention.${id}.example`);
     }
     // And none describes a convention that is not shipped.
     const described = Object.keys(texts).filter((k) => /^convention\..+\.what$/.test(k)).map((k) => k.slice('convention.'.length, -'.what'.length));

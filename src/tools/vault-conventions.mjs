@@ -28,7 +28,7 @@ import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
-import { SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
+import { CANONICAL_CONVENTIONS_PATH, SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
   MEMBERS_ONLY_BLOCKERS, effectiveConventionsConfiguration, isEstablished, loadConventionLibrary, locatedIssues, restObservationClient,
@@ -211,6 +211,8 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
   /** Backups named the router's way, listed, and NOT read: counted apart from "other". */
   let unreadableBackups = 0;
   const unreadableLocations = [];
+  /** The file the rules are moving to: seen in the listing, never read here. */
+  let canonicalFile = null;
   const folder = (dir) => (dir === '' ? '/' : `${dir}/`);
   const unreadable = (path, code, reason) => unreadableLocations.push({ path, code, ...(reason && { reason }) });
   const readBackups = new Set();
@@ -247,6 +249,7 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
     }
     // Malformed backup-looking names: counted, never requested, never echoed.
     for (const raw of judged.rejected ?? []) if (looksLikeBackup(raw)) unreadBackups += 1;
+    if (judged.entries.some((e) => !e.dir && foldEntryName(dir === '' ? e.name : `${dir}/${e.name}`) === foldEntryName(CANONICAL_CONVENTIONS_PATH))) canonicalFile = CANONICAL_CONVENTIONS_PATH;
 
     const own = CLAUDE_MD_CANDIDATES.filter((c) => (dir === '' ? !c.includes('/') : c.startsWith(`${dir}/`)));
     for (const rel of own) {
@@ -290,7 +293,7 @@ export async function readVaultConventionsOverRest(vault, deps = {}, { ids = new
   // Candidate order, not listing order: resolveClaudeMd reports `present` in
   // this order and a stable order keeps the brief stable.
   candidates.sort((a, b) => CLAUDE_MD_CANDIDATES.indexOf(a.path) - CLAUDE_MD_CANDIDATES.indexOf(b.path));
-  return { candidates, backups, unreadBackups, unreadableBackups, unreadableLocations };
+  return { candidates, backups, unreadBackups, unreadableBackups, unreadableLocations, canonicalFile };
 }
 
 /**
@@ -313,8 +316,9 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
   let unreadBackups;
   let unreadableBackups;
   let unreadableLocations;
+  let canonicalFile;
   try {
-    ({ candidates, backups, unreadBackups, unreadableBackups, unreadableLocations } = await readVaultConventionsOverRest(vault, deps, { ids }));
+    ({ candidates, backups, unreadBackups, unreadableBackups, unreadableLocations, canonicalFile } = await readVaultConventionsOverRest(vault, deps, { ids }));
   } catch (err) {
     // The PRIMARY read. Its failure used to leave this function as it came —
     // message included — while the reference vault's, below, was already
@@ -374,6 +378,8 @@ export async function auditVaultConventionsTool(registry, args = {}, ctx = {}, d
     // nothing above says a file is absent from it.
     complete: unreadableLocations.length === 0,
     unreadableLocations,
+    // Rules in force too, that nothing above speaks of (`get_vault_rules` reads them all).
+    canonicalFile,
     ...(errors.length > 0 && { libraryErrors: errors }),
     note: 'Read-only. Some findings carry a repair; a repair is a step to propose to the user and apply only on their go-ahead — never automatically.',
   };

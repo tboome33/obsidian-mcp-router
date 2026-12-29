@@ -4302,7 +4302,7 @@ test('the conventions of a new vault are listed one per line: a box, the name, w
   }
   await ui.press({ key: 'convention-source-type' })
   expect((await ui.find({ type: 'Button', key: 'convention-source-type' }))?.props?.label).toBe('☑ source-type')
-  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -7661,7 +7661,7 @@ test('each convention of the primary vault is a line: its box, its name, what it
     expect(textOf(row.find(n => keyOf(n) === `conv-what-${id}`) as Drawn).length).toBeGreaterThan(20)
     expect(row.find(n => keyOf(n) === `conv-doc-${id}`)?.props?.label).toBe('Documentation')
   }
-  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
   // The section keeps its title and its count of what the FILE holds.
   expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
   // Nothing pending: no summary, no Enregistrer, no Annuler.
@@ -8130,6 +8130,33 @@ const ALL_CONVENTION_IDS = [
   'temporal-validity',
   'wiki-query-first',
 ]
+
+test('the Configuration tab: a list that is not the whole of the rules shows no box, and loses nothing of the draft', async ($, on) => {
+  const { state } = conventionsVault(on, ['source-type'], {})
+  const whole = state.answers!.audit_vault_conventions as () => Record<string, unknown>
+  await begin($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  const reopen = async () => {
+    await ui.press({ key: 'nav-vaults' })
+    await ui.press({ key: 'nav-config' })
+  }
+  await ui.press({ key: 'nav-config' })
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  await ui.press({ key: 'conv-source-type' })
+  const pending = await pendingLine(ui)
+  expect(pending).not.toBeNull()
+  for (const more of [{ complete: false, candidates: [] }, { canonicalFile: 'wiki-meta/conventions.md', candidates: [] }]) {
+    state.answers!.audit_vault_conventions = () => ({ ...whole(), ...more })
+    await reopen()
+    await eventually(() => ui.find({ key: 'config-conventions-doubt' }))
+    expect(await ui.find({ type: 'Button', key: 'conv-source-type' })).toBeFalsy()
+  }
+  state.answers!.audit_vault_conventions = whole
+  await reopen()
+  await eventually(() => ui.find({ type: 'Button', key: 'conv-source-type' }))
+  expect(await pendingLine(ui)).toBe(pending)
+  await ui.unmount()
+})
 
 test("every convention's Documentation link opens its own page on GitHub", async ($, on) => {
   const { state, launched } = conventionsVault(on, ['source-type'], { env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' } })

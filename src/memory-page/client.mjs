@@ -28,7 +28,7 @@ export const AGAIN_MS = 60000;
 /** Asked for more than is shown: copies left beside a note are not. */
 export const RECENT_ASKED = 100;
 
-/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`, `CONTROLS_FORMAT` and `CHANGE_FORMAT`). */
+/** The formats this page can read (`PANEL_STATE_FORMAT`, `RECENT_FORMAT`, `CONTROLS_FORMAT`, `CONVENTIONS_FORMAT` and `CHANGE_FORMAT`). */
 export const STATE_FORMAT = 2;
 export const FILES_FORMAT = 1;
 export const SETTINGS_FORMAT = 1;
@@ -90,16 +90,24 @@ export function controlsSaid(controls) {
   return said && project?.status === 'known' ? { controls: said, project } : null;
 }
 
-const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'declined', 'no-answer', 'cannot-ask');
+/** What `read_panel_conventions` says of this vault, and only that; null when it cannot be its answer. */
+export function conventionsSaid(conventions, vault) {
+  if (conventions?.status !== 'found') return take(conventions, { status: one('not-allowed', 'silent', 'elsewhere', 'failed') });
+  const items = takeAll(conventions.items, { id: isName, isOn: isYesNo });
+  const found = take(conventions, { status: one('found'), vault: one(vault), guides: isName });
+  return found && items ? { status: 'found', guides: found.guides, items } : null;
+}
+
+const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'unsure', 'declined', 'no-answer', 'cannot-ask', 'no-bridge', 'slow', 'twice');
 
 /** Only the names of the standard's look, and never a rule that could load something. */
 const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, brainDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -107,10 +115,13 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   let serial = 0;
   let greeting = null;
   let canRead = false;
+  let canOpenLinks = false;
   let stopped = false;
   let cycle = 0;
   let timer = null;
   let tab = 'main';
+  let isBrainOpen = false;
+  let sort = 'date';
   let language = 'en';
   let drawn = null;
   let facts = { project: { status: 'reading' }, recent: null };
@@ -140,6 +151,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   function dress(context) {
     if (!context || typeof context !== 'object') return;
+    // Other letters or colours: what the bubble stands beside may move.
+    showTip(null);
     if (typeof context.locale === 'string') language = /^fr\b/i.test(context.locale) ? 'fr' : 'en';
     if (context.theme === 'light' || context.theme === 'dark') root.style.setProperty('color-scheme', context.theme);
     for (const [name, value] of Object.entries(context.styles?.variables ?? {})) {
@@ -164,7 +177,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     }
   });
 
-  // --- the two readings ----------------------------------------------------------
+  // --- the readings --------------------------------------------------------------
 
   async function greet() {
     const said = await ask('ui/initialize', {
@@ -173,6 +186,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     if (Object.prototype.toString.call(said.hostCapabilities) !== '[object Object]') throw new Error('ui/initialize');
     dress(said.hostContext);
     canRead = Boolean(said.hostCapabilities.serverTools);
+    canOpenLinks = Boolean(said.hostCapabilities.openLinks);
     post({ method: 'ui/notifications/initialized', params: {} });
   }
 
@@ -233,6 +247,23 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     }
   }
 
+  /** Asked only while they are in sight: this reading contacts the vault. */
+  async function readConventions(vault) {
+    try {
+      const said = await call('read_panel_conventions', {});
+      return (said?.format === SETTINGS_FORMAT && conventionsSaid(said.conventions, vault)) || { status: 'failed' };
+    } catch {
+      return { status: 'failed' };
+    }
+  }
+
+  /** Read anew each time: those of the last opening may be long out of date. */
+  function openConventions() {
+    facts = { ...facts, conventions: { status: 'reading' } };
+    show({ page: 'conventions' });
+    read();
+  }
+
   /**
    * One change, asked once and never again by itself: an answer that does not
    * come proves nothing, so the state is read again and said to be uncertain.
@@ -243,8 +274,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    const { page } = doing;
-    doing = { ...doing, isSent: true, isAskedElsewhere: true, ended: null };
+    const { page, tier, mode, pick, keepOld } = doing;
+    doing = { ...doing, isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t) !== null, ended: null };
     draw();
     let ended = 'unsure';
     try {
@@ -254,9 +285,10 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     if (stopped) return;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
-    doing = { page: isDone && wanted.action === 'primary' ? null : page, ended: isDone ? null : ended, isDone };
+    doing = { page: isDone && wanted.action !== 'convention' ? null : page, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, action: wanted.action };
     // Nothing of the old state can be pressed while the new one is read.
-    facts = { ...facts, controls: { status: 'reading' } };
+    const { enrichment, inForce } = facts.controls;
+    facts = { ...facts, controls: { status: 'reading', enrichment, inForce } };
     draw();
     read();
   }
@@ -269,7 +301,8 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
   /**
-   * One reading: the project, then its primary's files. A newer one, or the
+   * One reading: the project, its primary's conventions while they are in
+   * sight, then its primary's files. A newer one, or the
    * panel going out of view, ends it: it asks nothing more and shows nothing.
    */
   async function read() {
@@ -291,18 +324,26 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         controls = may.controls;
         project = may.project ?? project;
       }
+      const vault = primaryNameOf(project);
+      let conventions = null;
+      if (vault !== primaryNameOf(facts.project)) {
+        // What was being prepared was for the vault that was there, and so was what was changed in it.
+        const isOfIt = doing.action !== 'primary' && (doing.isDone || doing.ended === 'done');
+        doing = isOfIt ? {} : { ended: doing.ended, isDone: doing.isDone, action: doing.action };
+      } else {
+        // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
+        conventions = doing.page === 'conventions' && controls?.status === 'allowed' ? await readConventions(vault) : facts.conventions ?? null;
+        if (isOver()) return;
+      }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = JSON.stringify(project) === JSON.stringify(facts.project);
       sayDone(controls);
-      // What was being prepared was for the vault that was there.
-      if (primaryNameOf(project) !== primaryNameOf(facts.project)) doing = { ended: doing.ended, isDone: doing.isDone };
-      facts = { project, controls, recent: isSame ? facts.recent : null };
+      facts = { project, controls, conventions, recent: isSame ? facts.recent : null };
       draw();
-      const vault = primaryNameOf(project);
       if (vault === null) return;
       const recent = await readRecent(vault);
       if (isOver()) return;
-      facts = { project, controls, recent };
+      facts = { project, controls, conventions, recent };
       draw();
     } catch {
       if (isOver()) return;
@@ -316,6 +357,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   // Out of view, what was read grows old: coming back starts from nothing.
   doc.addEventListener('visibilitychange', () => {
+    showTip(null);
     // A change on its way keeps its screen: the person may be answering its question elsewhere.
     if (doing.isSent) return;
     if (!doc.hidden) { read(); return; }
@@ -334,6 +376,51 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     node.append(...inside.filter((one) => one !== null && one !== ''));
     return node;
   }
+
+  /** The bubble of a part that has one, above it or, for want of room, under it; null takes it away. */
+  function showTip(node) {
+    const bubble = at('tip');
+    bubble.hidden = !node;
+    if (!node) return;
+    bubble.textContent = node.getAttribute('data-tip');
+    const move = (side, value) => bubble.style.setProperty(side, `${Math.round(value)}px`);
+    // Measured from the left edge, where it has its whole width: that of the page without its scrollbar.
+    move('max-width', Math.min(300, root.clientWidth - 16));
+    move('left', 0);
+    const under = node.getBoundingClientRect();
+    const own = bubble.getBoundingClientRect();
+    move('left', Math.max(8, Math.min(under.left + under.width / 2 - own.width / 2, root.clientWidth - own.width - 8)));
+    const above = under.top - own.height - 6;
+    move('top', above >= 4 ? above : Math.max(4, Math.min(under.bottom + 6, root.clientHeight - own.height - 4)));
+  }
+
+  /** Gives a part its bubble, in the application's own place of `title`. `spoken`: what its name does not say already. */
+  function explain(node, text, spoken = text) {
+    if (!text) return node;
+    node.setAttribute('data-tip', text);
+    // Read aloud too, unless its name already says it.
+    if (node.getAttribute('aria-label') === spoken) node.removeAttribute('aria-description'); else node.setAttribute('aria-description', spoken);
+    return node;
+  }
+
+  const tipAround = (node) => node?.closest?.('[data-tip]') ?? null;
+  // A finger has no hover: its press acts, and leaves no bubble behind.
+  doc.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') showTip(tipAround(e.target)); });
+  doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) showTip(null); });
+  doc.addEventListener('pointercancel', () => showTip(null));
+  // Reached with the keyboard, a part explains itself as well; given back its focus by a drawing, it does not.
+  let isRefocusing = false;
+  function refocus(node) {
+    isRefocusing = true;
+    node?.focus();
+    isRefocusing = false;
+  }
+  doc.addEventListener('focusin', (e) => { if (!isRefocusing && e.target.matches(':focus-visible')) showTip(tipAround(e.target)); });
+  doc.addEventListener('focusout', () => showTip(null));
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') showTip(null); });
+  doc.addEventListener('scroll', () => showTip(null), true);
+  // The application gives the page another width, or takes the person elsewhere, while the pointer stays still.
+  for (const name of ['resize', 'blur']) win.addEventListener(name, () => showTip(null));
 
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
@@ -355,17 +442,11 @@ export function start(win, { memoryView, texts, now = Date.now }) {
 
   const show = (next) => { doing = next; draw(); };
 
-  /** One choice among several, the one in force marked. */
-  function choice(id, label, isChosen, act, isOff) {
-    const button = press(id, `${isChosen ? '◉' : '○'} ${label}`, isChosen ? 'choice chosen' : 'choice', () => { if (!isChosen) act(); }, isOff);
-    button.setAttribute('aria-pressed', String(isChosen));
-    return button;
-  }
-
   function pageInTile(page, isBusy) {
-    const head = make('div', 'row', make('h3', '', page.title), press('back', page.back, '', () => show({}), isBusy));
     if (page.kind === 'primary') {
+      const { picked } = page;
       let keep = null;
+      let list = null;
       if (page.keep) {
         const box = make('input');
         box.type = 'checkbox';
@@ -375,57 +456,165 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         box.addEventListener('change', () => show({ ...doing, keepOld: box.checked, ended: null }));
         keep = make('label', 'keep', box, make('span', '', page.keep.label));
       }
-      return make('div', 'page', head, make('p', 'quiet', page.note), keep, ...page.choices.map(({ name, label }) => {
-        // Named after its vault: the focus stays with it when the list moves, and a screen reader tells them apart.
-        const pick = press(`pick-${name}`, page.pick, '', () => change({ action: 'primary', value: name, keepOld: page.keep.isOn }), isBusy);
-        pick.setAttribute('aria-label', `${page.pick} : ${label}`);
-        return make('div', 'row line', make('span', 'path', label), pick);
-      }));
+      if (picked !== null) {
+        const select = make('select', '', ...page.choices.map(({ name, label }) => {
+          const option = make('option', '', label);
+          option.value = name;
+          option.selected = name === picked;
+          return option;
+        }));
+        select.id = 'pick-list';
+        select.disabled = isBusy;
+        select.addEventListener('change', () => show({ ...doing, pick: select.value, ended: null }));
+        list = make('label', 'pick', make('span', 'quiet', page.label), select);
+      }
+      return make('div', 'page', make('h3', '', page.title), list, keep, make('p', 'quiet', page.note),
+        make('div', 'act', press('cancel', page.cancel, '', () => show({}), isBusy),
+          picked === null ? null : press('choose', page.pick, 'main', () => change({ action: 'primary', value: picked, keepOld: page.keep.isOn }), isBusy)));
     }
-    const { enrichment } = page;
-    return make('div', 'page', head, make('p', 'quiet', page.scope),
+    return conventionsTable(page, isBusy);
+  }
+
+  /** One convention a line: what it is, then yes or no. */
+  function conventionsTable(page, isBusy) {
+    const { guides } = facts.conventions ?? {};
+    const line = (item) => {
+      const name = make('strong', '', item.name);
+      name.id = `convention-${item.id}`;
+      let help = null;
+      if (canOpenLinks && guides) {
+        // The application opens it, in the person's browser; one that will not leaves things as they are.
+        help = press(`help-${item.id}`, '?', 'bare help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
+        help.setAttribute('aria-label', item.help);
+        explain(help, item.help);
+      }
+      const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
+        const dot = make('input');
+        dot.type = 'radio';
+        // Not one group: there, an arrow key would choose, and so send the change. Each is reached with Tab, and chosen with Space.
+        dot.name = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
+        dot.id = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
+        dot.checked = isOn === item.isOn;
+        dot.disabled = isBusy || item.press === null;
+        dot.addEventListener('change', () => {
+          dot.checked = isOn === item.isOn;
+          change({ action: 'convention', value: item.id, isOn });
+        });
+        return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
+      }));
+      answers.setAttribute('role', 'group');
+      answers.setAttribute('aria-labelledby', name.id);
+      return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
+    };
+    const heads = [page.columns.name, page.columns.state].map((text) => {
+      const head = make('th', '', text);
+      head.setAttribute('scope', 'col');
+      return head;
+    });
+    const list = make('div', 'files table', make('table', '', make('thead', '', make('tr', '', ...heads)), make('tbody', '', ...page.items.map(line))));
+    list.id = 'conventions-list';
+    list.tabIndex = 0;
+    list.setAttribute('role', 'region');
+    list.setAttribute('aria-label', page.title);
+    return make('div', 'page whole',
+      make('h3', '', page.title, page.count ? make('span', 'quiet', page.count) : null),
+      make('p', 'quiet', page.scope),
+      page.note ? make('p', page.note.tone === 'warning' ? 'warning' : 'quiet', page.note.text) : null,
+      page.canRetry ? retryButton(t('link.retry'), () => ({ ...facts, conventions: { status: 'reading' } })) : null,
+      page.items.length > 0 ? list : null);
+  }
+
+  /** The right in force, and the arrow that unfolds the others. */
+  function rightsOf(rights, isBusy) {
+    if (!rights.isKnown) return make('span', '', rights.text);
+    if (!rights.canChange) {
+      const mark = make('span', 'tier', rights.icon);
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', rights.text);
+      return explain(mark, rights.tip, rights.what);
+    }
+    const toggle = press('rights-toggle', `${rights.icon} ${rights.isOpen ? '▴' : '▾'}`, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights' }), isBusy);
+    toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
+    toggle.setAttribute('aria-expanded', String(rights.isOpen));
+    return explain(toggle, rights.tip, rights.what);
+  }
+
+  /** Unfolded: one box to tick a line, and nothing changes before the button. */
+  function rightsChoice({ title, tiers, confirm }, isBusy) {
+    const node = make('div', 'choices', ...tiers.map((r) => {
+      const button = press(`tier-${r.tier}`, `${r.isPicked ? '☑' : '☐'} ${r.icon} ${r.label}`, r.isPicked ? 'bare chosen' : 'bare', () => show({ page: 'rights', tier: r.tier }), isBusy);
+      button.setAttribute('aria-pressed', String(r.isPicked));
+      return make('div', '', button, make('p', 'quiet', r.what));
+    }), confirm ? make('div', 'act', press('rights-confirm', confirm.label, 'main', () => change({ action: 'rights', value: confirm.tier }), isBusy)) : null);
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', title);
+    return node;
+  }
+
+  function workspaceBox(screen) {
+    const { enrichment, isBusy } = screen;
+    return make('section', 'tile workspace', make('h2', '', screen.title), make('p', '', screen.scope),
+      screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
+      screen.note ? make('p', 'quiet', screen.note) : null,
       ...(enrichment ? [
-        make('h3', '', enrichment.title),
-        make('div', 'choices', ...enrichment.options.map((o) => choice(`enrich-${o.mode}`, o.label, o.isChosen, () => change({ action: 'enrichment', value: o.mode }), isBusy))),
+        make('p', '', enrichment.title),
+        make('div', 'subtabs', ...enrichment.options.map((o) => {
+          const button = press(`enrich-${o.mode}`, `${o.isChosen ? '✓ ' : ''}${o.label}`, '', () => show({ mode: o.mode }), isBusy);
+          if (o.isShown) button.setAttribute('aria-current', 'true');
+          return button;
+        })),
+        enrichment.inForce ? make('p', 'warning', enrichment.inForce) : null,
         make('p', '', enrichment.text), make('p', 'quiet', enrichment.hint),
+        make('div', 'act', enrichment.choose.isDone ? make('span', 'chosen', enrichment.choose.label)
+          : press('enrich-choose', enrichment.choose.label, 'main', () => change({ action: 'enrichment', value: enrichment.choose.mode }), isBusy)),
       ] : []),
-      make('p', 'quiet', page.note));
+      make('p', 'quiet later', `${screen.soon} ${t('memory.page.elsewhere')}`));
+  }
+
+  function sortButton(by) {
+    if (!by) return null;
+    const button = press('sort', `${by.label} ⇅`, 'bare sort', () => { sort = by.next; doc.querySelector('.files').scrollTop = 0; draw(); });
+    return explain(button, by.title);
+  }
+
+  function door(screen, page, look) {
+    const found = screen.doors.find((d) => d.page === page && !d.isOpen);
+    return found ? explain(press(`door-${page}`, found.label, look, () => (page === 'conventions' ? openConventions() : show({ page })), screen.isBusy), found.tip) : null;
+  }
+
+  /** Where the page was opened, an arrow closes it. */
+  function backOf({ page, isBusy }) {
+    if (page?.kind !== 'conventions') return null;
+    const button = press('back', '←', '', () => show({}), isBusy);
+    button.setAttribute('aria-label', page.back);
+    return explain(button, page.back);
   }
 
   function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
-    const tiers = screen.rights.tiers.map((r) => {
-      if (screen.rights.canChange) {
-        const button = choice(`tier-${r.tier}`, r.icon, r.isChosen, () => change({ action: 'rights', value: r.tier }), screen.isBusy);
-        button.title = r.label;
-        button.setAttribute('aria-label', r.label);
-        return button;
-      }
-      const mark = make('span', r.isChosen ? 'tier chosen' : 'tier', `${r.isChosen ? '◉' : '○'} ${r.icon}`);
-      // The words beside them say the right in force.
-      mark.setAttribute('aria-hidden', 'true');
-      return mark;
-    });
+    // Its name says it already.
+    explain(dot, screen.stateTip, screen.stateText);
     const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
+    files.id = 'files-list';
     files.tabIndex = 0;
     files.setAttribute('aria-label', screen.recent.title);
     return make('section', 'tile',
       make('div', 'head',
         make('h2', '', dot, make('span', '', screen.name)),
-        make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, make('span', '', screen.rights.text))),
+        make('div', 'rights', make('span', 'quiet', screen.rights.title), rightsOf(screen.rights, screen.isBusy))),
+      screen.rights.isOpen ? rightsChoice(screen.rights, screen.isBusy) : null,
       screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
       ...(screen.page ? [pageInTile(screen.page, screen.isBusy)] : [
-        make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
-        make('p', 'quiet', screen.recent.note),
+        make('div', 'row', make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null), sortButton(screen.recent.sort)),
         facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
         screen.recent.files.length > 0 ? files : null,
+        make('p', 'quiet', screen.recent.note),
       ]),
-      make('div', 'foot', make('div', 'doors', ...screen.doors.filter((d) => !d.isOpen).map((d) => press(`door-${d.page}`, d.label, '', () => show({ page: d.page }), screen.isBusy))),
-        make('span', 'badge', screen.badge)),
+      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', '') ?? backOf(screen), make('span', 'badge', screen.badge))),
       screen.soon ? make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`) : null);
   }
 
@@ -437,18 +626,59 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return node;
   }
 
+  /** A drawing of memory-look.mjs, made of elements: its names stay text. */
+  function picture([name, attributes, ...inside]) {
+    const node = doc.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attributes)) if (key !== 'xmlns') node.setAttribute(key, String(value));
+    node.append(...inside.map((one) => (typeof one === 'string' ? one : picture(one))));
+    return node;
+  }
+
+  // The tab in sight, pressed again, closes the page open in it.
+  const goTo = (id) => { if (!doing.isSent) doing = {}; tab = id; draw(); };
+
+  function drawBrain(brain) {
+    const toggle = at('brain-toggle');
+    toggle.hidden = !brain.drawing;
+    toggle.textContent = `🧠 ${brain.isOpen ? '▴' : '▾'}`;
+    toggle.setAttribute('aria-label', brain.label);
+    explain(toggle, brain.label);
+    toggle.setAttribute('aria-expanded', String(brain.isOpen));
+    const place = at('brain');
+    place.hidden = !brain.drawing || !brain.isOpen;
+    if (place.hidden) { place.replaceChildren(); return; }
+    const drawing = picture(brainDrawing(brain.drawing));
+    drawing.setAttribute('role', 'img');
+    drawing.setAttribute('aria-label', brain.alt);
+    // A pointer's shortcut: the tabs and the names below are there for the keyboard.
+    drawing.addEventListener('click', ({ target }) => { const to = target.getAttribute('data-tab'); if (to) goTo(to); });
+    place.replaceChildren(drawing,
+      make('div', 'names', ...brain.names.map((one) => press(`brain-${one.number}`, `${one.number}. ${one.name}`, 'bare', () => goTo(one.tab)))),
+      make('div', 'legend', ...brain.legend.map((one) => {
+        const square = make('span', 'square', '■');
+        square.style.setProperty('color', legendColor(one.key));
+        square.setAttribute('aria-hidden', 'true');
+        return make('span', '', square, one.text);
+      })));
+  }
+
   function draw() {
     if (stopped) return;
-    const view = memoryView(facts, { t, now: now(), tab, doing });
+    const view = memoryView(facts, { t, now: now(), tab, doing, isBrainOpen, sort });
     // The same picture is left alone: the focus and the place in the list stay.
-    const picture = JSON.stringify([language, view]);
-    if (picture === drawn) return;
-    drawn = picture;
+    const shown = JSON.stringify([language, view]);
+    if (shown === drawn) return;
+    drawn = shown;
+    // Its part is about to be drawn anew.
+    showTip(null);
     root.lang = language;
     doc.title = view.title;
     at('project-title').textContent = view.project.title;
     at('project-name').textContent = view.project.name;
     at('title').textContent = view.title;
+    const heldName = at('brain').contains(doc.activeElement) ? doc.activeElement.id : null;
+    drawBrain(view.brain);
+    if (heldName) refocus(at(heldName));
     const tabs = at('tabs');
     tabs.setAttribute('aria-label', view.title);
     // Kept from one drawing to the next, so that the focus stays on them.
@@ -458,27 +688,33 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         button = make('button');
         button.type = 'button';
         button.id = `tab-${one.id}`;
-        button.addEventListener('click', () => { tab = one.id; draw(); });
+        button.addEventListener('click', () => goTo(one.id));
         tabs.append(button);
       }
       button.textContent = one.label;
       button.className = one.isReady ? '' : 'soon';
       if (one.isSelected) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     }
-    const top = doc.querySelector('.files')?.scrollTop ?? 0;
+    const open = at('workspace-open');
+    open.textContent = view.workspace.label;
+    explain(open, view.workspace.tip);
+    if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
+    const { id: listId, scrollTop: top } = doc.querySelector('.files') ?? {};
     const screen = at('screen');
-    const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
-    const heldId = held === null ? '' : doc.activeElement.id;
-    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : words(view.screen, view.retry));
+    const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
+    screen.replaceChildren(view.screen.kind === 'vault' ? vaultTile(view.screen, view.retry) : view.screen.kind === 'workspace' ? workspaceBox(view.screen) : words(view.screen, view.retry));
     const files = doc.querySelector('.files');
-    if (files) files.scrollTop = top;
+    if (files && files.id === listId) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     const same = heldId ? at(heldId) : null;
-    if (held !== null) (held === 'files' && files ? files : same && !same.disabled ? same : screen).focus();
-    at('said').textContent = view.screen.kind !== 'vault' ? view.screen.heading
+    if (heldId !== null) refocus(same && !same.disabled ? same : screen);
+    at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
+      : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
   }
 
+  at('workspace-open').addEventListener('click', () => goTo('workspace'));
+  at('brain-toggle').addEventListener('click', () => { isBrainOpen = !isBrainOpen; draw(); });
   dress({ locale: win.navigator?.language });
   draw();
   read();

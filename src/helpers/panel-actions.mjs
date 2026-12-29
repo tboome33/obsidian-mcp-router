@@ -7,6 +7,9 @@
  *               ClaudeAsk, Hybrid. Never FullAuto, which no project may set
  *   primary     a secondary the panel shows takes the primary's place; the old
  *               primary stays as a secondary (`keepOld`) or leaves
+ *   convention  one of the primary vault's conventions, on or off. It is written
+ *               in the vault, not in the settings: panel-conventions.mjs makes
+ *               it, with the same checks and an authorization of its own
  *
  * WHAT HOLDS A CHANGE BACK, in this order, all of it looked at again inside the
  * config's own lock, at the moment of writing:
@@ -47,8 +50,10 @@ const ENRICH_KEY = 'OBSIDIAN_ROUTER_AUTO_ENRICH';
 
 /** The only shapes a change may have: anything else is not one. */
 export function checkChange(given) {
-  const { action, value, keepOld, ...others } = given && typeof given === 'object' && !Array.isArray(given) ? given : {};
+  const { action, value, keepOld, isOn, ...others } = given && typeof given === 'object' && !Array.isArray(given) ? given : {};
   if (Object.keys(others).length > 0 || typeof value !== 'string') return null;
+  if (action === 'convention') return keepOld === undefined && typeof isOn === 'boolean' ? { action, value, isOn } : null;
+  if (isOn !== undefined) return null;
   if (action === 'rights' && keepOld === undefined) return ['locked', 'soft', 'writable'].includes(value) ? { action, value } : null;
   if (action === 'enrichment' && keepOld === undefined) return ENRICHMENTS.includes(value) ? { action, value } : null;
   return action === 'primary' && typeof keepOld === 'boolean' ? { action, value, keepOld } : null;
@@ -110,11 +115,17 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
   }
 }
 
-/** Why this change is not made, or the state it would be made in. */
-function judge(cfg, server, change, seal) {
+/** Is everything the person was shown still so, and still theirs to change? `{ now }`, or why not. */
+export function stillHolds(cfg, server, seal) {
   const now = look(cfg, server);
   if (!now) return { status: 'not-allowed' };
-  if (typeof seal !== 'string' || now.seal !== seal) return { status: 'stale' };
+  return typeof seal === 'string' && now.seal === seal ? { now } : { status: 'stale' };
+}
+
+/** Why this change is not made, or the state it would be made in. */
+function judge(cfg, server, change, seal) {
+  const { now, status } = stillHolds(cfg, server, seal);
+  if (!now) return { status };
   return isOffered(change, { project: now.state, controls: now.controls }) ? { now } : { status: 'refused' };
 }
 
@@ -171,4 +182,14 @@ export function applyChange(server, change, seal) {
   } catch (err) {
     return { status: /another process is writing/.test(String(err?.message)) ? 'busy' : 'failed' };
   }
+}
+
+/**
+ * The two steps of this change, in the same form whatever it is: `prepare`, then
+ * `apply` once the yes is there. Both may contact the vault, so both are awaited.
+ */
+export async function stepsOf(change) {
+  if (change.action !== 'convention') return { prepare: prepareChange, apply: applyChange };
+  const { applyConvention, prepareConvention } = await import('./panel-conventions.mjs');
+  return { prepare: prepareConvention, apply: applyConvention };
 }

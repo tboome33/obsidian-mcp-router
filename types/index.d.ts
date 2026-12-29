@@ -206,12 +206,20 @@ export type MemoryRecent = {
 
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | null
+  page?: 'primary' | 'conventions' | 'rights' | null
+  /** The right ticked in the unfolded list, not confirmed yet. */
+  tier?: 'locked' | 'soft' | 'writable' | null
+  /** The vault picked in the list, not chosen yet. */
+  pick?: string | null
   keepOld?: boolean
-  asking?: { action: 'rights' | 'enrichment' | 'primary'; value: string; keepOld?: boolean } | null
+  /** The enrichment tab in sight. */
+  mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
+  asking?: { action: 'rights' | 'enrichment' | 'primary' | 'convention'; value: string; keepOld?: boolean; isOn?: boolean } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null } | null
   isSent?: boolean
+  /** The vault the last change was made in: « changed » is not said beside another one. */
+  of?: string | null
   ended?: string | null
   detail?: string | null
 }
@@ -287,7 +295,7 @@ declare module 'claude-code' {
        * (`more`). Bound by "Lier ce workspace", in one write; nothing before. */
       setupDraft: { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; allRadios: boolean; more: boolean }
       /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
-      primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
+      primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null } | null
       /** The Configuration tab's unsaved change to those conventions: for each
        * box the person ticked or unticked, the state they want. Nothing is
        * written before "Enregistrer"; "Annuler" drops it. Null: no change. */
@@ -297,6 +305,12 @@ declare module 'claude-code' {
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
       memoryTab: string
+      memoryTop: number
+      /** The brain, unfolded under the memory pane's title. */
+      memoryBrain: boolean
+      /** The first file of the memory pane's list on screen. */
+      /** The order of that list: `date` or `name`. */
+      memorySort: string
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
       /** The footer's automatic update switch, as stored across sessions. */

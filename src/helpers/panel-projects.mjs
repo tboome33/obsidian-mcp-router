@@ -20,6 +20,7 @@
  *                         "vaults": [{ "name", "identity" }] },
  *       "resume": absent | { "vault", "identity", "read": null | { "id", "at": "<ISO date>", "installation": "<id>" } },
  *       "recent": absent | [{ "name", "identity", "id", "at": "<ISO date>", "installation": "<id>" }],
+ *       "conventions": absent | [ the same as "recent" ],
  *       "serverMemory": absent | { "address", "id", "at": "<ISO date>", "installation": "<id>" },
  *       "actions": absent | { "chatgpt"|"hermes": { "id", "at": "<ISO date>", "installation": "<id>" } } } } }
  *
@@ -45,6 +46,9 @@
  *     and other members' included: `recent` allows them one vault at a time,
  *     on top of the grant. `serverMemory` allows the figure of ONE server, by
  *     its address. Like `actions`, neither comes back by itself once the grant is lost.
+ *   - THE CONVENTIONS are the vault's, for all who use it: `conventions` allows
+ *     reading which ones are on, one vault at a time; with `actions`, changing
+ *     them too, while that vault is the primary (panel-conventions.mjs).
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
  *     the person allows it, against the family vault of that moment (`family`).
@@ -73,7 +77,7 @@ import {
 } from './vault-slug.mjs';
 import { isPausedSecondary, writeTierFor } from './vault-reach.mjs';
 import {
-  PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding,
+  PANEL_PROJECTS_KEY, PANEL_PROJECTS_VERSION, boundVaults, panelProjectBinding, parseConfigText,
 } from './workspace-bindings.mjs';
 import { safeForMessage } from './sanitize.mjs';
 import { vaultSource } from './vault-activity.mjs';
@@ -346,10 +350,13 @@ export function panelResumeSource(cfg, id, { installation }) {
   return { target: { vault, identity, readId: read.id, path: resumePath(id), folder: entry.folder, remote: entry.remote } };
 }
 
-/** The authorization to read this vault's recent files, if it holds here and now. No disk. */
-function recentGrant(cfg, project, installation, name) {
-  if (!grantHolds(cfg, project, installation) || !Array.isArray(project.recent) || !allowedVaults(cfg, project).includes(name)) return null;
-  return project.recent.find((r) => isObject(r) && r.name === name && r.installation === installation
+/** What is allowed one vault at a time, on top of the grant. */
+const VAULT_READINGS = Object.freeze(['recent', 'conventions']);
+
+/** The authorization of this kind for this vault, if it holds here and now. No disk. */
+function vaultReadingGrant(cfg, project, installation, kind, name) {
+  if (!grantHolds(cfg, project, installation) || !Array.isArray(project[kind]) || !allowedVaults(cfg, project).includes(name)) return null;
+  return project[kind].find((r) => isObject(r) && r.name === name && r.installation === installation
     && r.identity === sourceIdentity(cfg, name)) ?? null;
 }
 
@@ -360,11 +367,23 @@ function recentGrant(cfg, project, installation, name) {
  * one whose files were not allowed.
  */
 export function panelRecentSource(cfg, id, name, { installation }) {
+  return vaultReadingSource(cfg, id, 'recent', name, { installation });
+}
+
+/** The same, to read the conventions of project `id`'s primary vault. */
+export function panelConventionsSource(cfg, id, { installation }) {
   const { project: state } = panelProjectState(cfg, id, { installation });
   if (state.status !== 'known') return state;
-  const grant = recentGrant(cfg, readProject(cfg, id), installation, name);
+  const primary = state.vaults.find((v) => v.role === 'primary')?.name;
+  return primary === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'conventions', primary, { installation });
+}
+
+function vaultReadingSource(cfg, id, kind, name, { installation }) {
+  const { project: state } = panelProjectState(cfg, id, { installation });
+  if (state.status !== 'known') return state;
+  const grant = vaultReadingGrant(cfg, readProject(cfg, id), installation, kind, name);
   if (!grant) return { status: 'unavailable' };
-  const { kind, folder, remote, state: served } = servedEntry(cfg, name);
+  const { kind: type, folder, remote, state: served } = servedEntry(cfg, name);
   const { paused } = describeVault(cfg, panelProjectBinding(cfg, readProject(cfg, id)), name);
   if (paused || served !== 'not-checked') return { status: 'unusable' };
   const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
@@ -376,9 +395,9 @@ export function panelRecentSource(cfg, id, name, { installation }) {
       folder,
       remote,
       // The mark the router put on its own writes there, from the same facts.
-      source: vaultSource(kind === 'local'
-        ? { type: kind, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
-        : { type: kind, baseUrl: remoteEndpoint(remote).baseUrl }),
+      source: vaultSource(type === 'local'
+        ? { type, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
+        : { type, baseUrl: remoteEndpoint(remote).baseUrl }),
     },
   };
 }
@@ -426,14 +445,44 @@ export function panelActionsSource(cfg, id, application, { installation }) {
   return { target: { state, workspace: project.workspace, allowedId: given.id, identities: state.vaults.map((v) => sourceIdentity(cfg, v.name)) } };
 }
 
+/**
+ * One reading that needs its own authorization. The authorization is checked
+ * again when the answer is there: withdrawn meanwhile, or for something else,
+ * nothing of the answer is given.
+ *
+ * @param {(cfg: object, given: { installation: string|null }) => object} find `{ target }`, or what to answer
+ * @param {(cfg: object, target: object) => Promise<object>} ask
+ */
+export async function readAllowed({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }, find, ask, lost = 'unavailable') {
+  if (project === UNKNOWN_PROJECT || !isProjectId(project)) return { status: 'unknown' };
+  const look = () => {
+    try {
+      const cfg = parseConfigText(readFile(configPath));
+      return { cfg, ...find(cfg, { installation: readInstallationId() }) };
+    } catch {
+      return { status: 'refused', reason: 'config-unreadable' };
+    }
+  };
+  const said = ({ cfg, target, ...rest }) => rest;
+  const before = look();
+  if (!before.target) return said(before);
+  const answer = await ask(before.cfg, before.target);
+  const after = look();
+  if (!after.target) return said(after);
+  // Withdrawn and given again meanwhile counts as another authorization.
+  if (['vault', 'identity', 'address', 'readId'].some((k) => after.target[k] !== before.target[k])) return { status: lost };
+  return answer;
+}
+
 /** What still holds, now, of the authorizations above: a renewed grant brings back nothing else. */
 function keptReadings(cfg, project, installation) {
   if (!project) return {};
   const actions = Object.fromEntries(ACTING_APPLICATIONS.map((app) => [app, actionsGrant(cfg, project, installation, app)]).filter(([, given]) => given));
-  const recent = (Array.isArray(project.recent) ? project.recent : []).filter((r) => recentGrant(cfg, project, installation, r?.name) === r);
+  const readings = VAULT_READINGS.map((kind) => [kind, (Array.isArray(project[kind]) ? project[kind] : [])
+    .filter((r) => vaultReadingGrant(cfg, project, installation, kind, r?.name) === r)]).filter(([, kept]) => kept.length);
   const serverMemory = memoryGrant(cfg, project, installation);
   return {
-    ...(recent.length ? { recent } : {}), ...(serverMemory ? { serverMemory } : {}), ...(Object.keys(actions).length ? { actions } : {}),
+    ...Object.fromEntries(readings), ...(serverMemory ? { serverMemory } : {}), ...(Object.keys(actions).length ? { actions } : {}),
   };
 }
 
@@ -455,7 +504,7 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
       waiting: nameableVaults(cfg, project, aliases).filter((name) => !shown.includes(name)),
       resume: isObject(project.resume) && nameableVaults(cfg, project, aliases).includes(project.resume.vault)
         ? { vault: project.resume.vault, path: resumePath(id), readable: resumeReadable(cfg, project, installation) } : null,
-      recent: shown.filter((name) => recentGrant(cfg, project, installation, name)),
+      ...Object.fromEntries(VAULT_READINGS.map((kind) => [kind, shown.filter((name) => vaultReadingGrant(cfg, project, installation, kind, name))])),
       serverMemory: memoryGrant(cfg, project, installation)?.address ?? null,
       actions: ACTING_APPLICATIONS.filter((app) => actionsGrant(cfg, project, installation, app)),
     };
@@ -568,26 +617,26 @@ export function withResumeReading(cfg, id, { installation, at, newId, allowed })
 }
 
 /**
- * Allow the recent files of ONE vault to be read by the applications that start
- * this project's server. Pure.
+ * Allow ONE thing of ONE vault, its `recent` files or its `conventions`, to the
+ * applications that start this project's server. Pure.
  *
  * @returns {object|null} null when the vault is not among those allowed here
  */
-export function withRecentReading(cfg, id, name, { installation, at, newId }) {
+export function withVaultReading(cfg, id, kind, name, { installation, at, newId }) {
   const project = readProject(cfg, id);
   if (!project) return null;
-  const others = (Array.isArray(project.recent) ? project.recent : []).filter((r) => r?.name !== name);
-  const next = withProject(cfg, id, { ...project, recent: [...others, { name, identity: sourceIdentity(cfg, name), id: newId, at, installation }] });
-  return recentGrant(next, readProject(next, id), installation, name) ? next : null;
+  const others = (Array.isArray(project[kind]) ? project[kind] : []).filter((r) => r?.name !== name);
+  const next = withProject(cfg, id, { ...project, [kind]: [...others, { name, identity: sourceIdentity(cfg, name), id: newId, at, installation }] });
+  return vaultReadingGrant(next, readProject(next, id), installation, kind, name) ? next : null;
 }
 
-/** Stop allowing the recent files: of one vault, or of all when `name` is null. Null: unknown project. */
-export function withoutRecentReading(cfg, id, name = null) {
+/** Stop allowing it: for one vault, or for all when `name` is null. Null: unknown project. */
+export function withoutVaultReading(cfg, id, kind, name = null) {
   const project = readProject(cfg, id);
   if (!project) return null;
-  const { recent, ...rest } = project;
-  const kept = name === null || !Array.isArray(recent) ? [] : recent.filter((r) => r?.name !== name);
-  return withProject(cfg, id, { ...rest, ...(kept.length ? { recent: kept } : {}) });
+  const { [kind]: given, ...rest } = project;
+  const kept = name === null || !Array.isArray(given) ? [] : given.filter((r) => r?.name !== name);
+  return withProject(cfg, id, { ...rest, ...(kept.length ? { [kind]: kept } : {}) });
 }
 
 /** Allow the memory of the server at `address`, or stop allowing it (null). Null: no grant to add it to. */
@@ -626,8 +675,9 @@ export function withoutPanelActions(cfg, id, application = null) {
 export function withoutPanelGrant(cfg, id) {
   const block = readPanelProjects(cfg);
   if (!block || !Object.hasOwn(block.projects, id)) return null;
-  const { recent, serverMemory, actions, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
+  const { recent, conventions, serverMemory, actions, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
   const { resume } = project;
-  if (project.grant === null && !(isObject(resume) && resume.read) && recent === undefined && serverMemory === undefined && actions === undefined) return cfg;
+  const isBare = [recent, conventions, serverMemory, actions].every((given) => given === undefined);
+  if (project.grant === null && !(isObject(resume) && resume.read) && isBare) return cfg;
   return withProject(cfg, id, { ...project, grant: null, ...(isObject(resume) ? { resume: { ...resume, read: null } } : {}) });
 }

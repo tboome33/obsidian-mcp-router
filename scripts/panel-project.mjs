@@ -15,6 +15,8 @@
  *   node scripts/panel-project.mjs revoke-resume --project <id>
  *   node scripts/panel-project.mjs allow-recent  --project <id> --vault <name>
  *   node scripts/panel-project.mjs revoke-recent --project <id> [--vault <name>]
+ *   node scripts/panel-project.mjs allow-conventions  --project <id> --vault <name>
+ *   node scripts/panel-project.mjs revoke-conventions --project <id> [--vault <name>]
  *   node scripts/panel-project.mjs allow-server-memory  --project <id> --server <address>
  *   node scripts/panel-project.mjs revoke-server-memory --project <id>
  *   node scripts/panel-project.mjs allow-actions  --project <id> --app <chatgpt|hermes|chatgpt,hermes>
@@ -43,6 +45,12 @@
  * those the router of this computer wrote there, for any project, AND those of
  * ALL the notes of that vault, its other members' included. `revoke-recent`
  * without `--vault` withdraws every vault's.
+ *
+ * `allow-conventions` lets the PANEL read which writing conventions are on in ONE
+ * vault, while it is the project's primary. The page shows them where
+ * `allow-actions` is given too: it can then turn them on and off, and they change for every workspace and
+ * every member that uses this vault. `revoke-conventions` without `--vault`
+ * withdraws every vault's.
  *
  * `allow-server-memory` lets them read how much memory the dedicated server at
  * that address has left. The address is the one of its view agent.
@@ -76,7 +84,7 @@ import { portEntryOf } from '../src/helpers/port-registry.mjs';
 import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
 import {
   ACTING_APPLICATIONS, MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
-  resumePath, withPanelActions, withoutPanelActions, withRecentReading, withResumeReading, withResumeSource, withServerMemory, withoutPanelGrant, withoutRecentReading,
+  resumePath, withPanelActions, withoutPanelActions, withResumeReading, withResumeSource, withServerMemory, withVaultReading, withoutPanelGrant, withoutVaultReading,
 } from '../src/helpers/panel-projects.mjs';
 import { normalAddress } from '../src/helpers/server-memory.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
@@ -89,6 +97,7 @@ const OPTIONS = {
   allow: ['--workspace', '--label'], list: [], revoke: ['--project'],
   resume: ['--workspace', '--label', '--source'], 'allow-resume': ['--project'], 'revoke-resume': ['--project'],
   'allow-recent': ['--project', '--vault'], 'revoke-recent': ['--project', '--vault'],
+  'allow-conventions': ['--project', '--vault'], 'revoke-conventions': ['--project', '--vault'],
   'allow-server-memory': ['--project', '--server'], 'revoke-server-memory': ['--project'],
   'allow-actions': ['--project', '--app'], 'revoke-actions': ['--project', '--app'],
 };
@@ -246,14 +255,19 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         return next;
       }
       const given = { installation: readInstallationId(), at: now(), newId: newId() };
-      if (command === 'allow-recent' || command === 'revoke-recent') {
+      const ofVault = /^(allow|revoke)-(recent|conventions)$/.exec(command);
+      if (ofVault) {
         const vault = values.get('--vault');
-        const allow = command === 'allow-recent';
-        if (allow && !vault) throw new Refusal('--vault <name> is required: the recent files are allowed one vault at a time');
-        const next = allow ? withRecentReading(cfg, id, vault, given) : withoutRecentReading(cfg, id, vault ?? null);
+        const allow = ofVault[1] === 'allow';
+        const kind = ofVault[2];
+        if (allow && !vault) throw new Refusal(`--vault <name> is required: the ${kind === 'recent' ? 'recent files' : kind} are allowed one vault at a time`);
+        const next = allow ? withVaultReading(cfg, id, kind, vault, given) : withoutVaultReading(cfg, id, kind, vault ?? null);
+        const covers = kind === 'recent'
+          ? `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included`
+          : `which writing conventions are on in "${vault}" while it is the primary; with allow-actions, changing them for every workspace and member that uses it`;
         // The same words for a vault that does not exist and for one that may not be shown.
         if (next === null) throw new Refusal(allow ? 'this vault is not among those allowed for that project (see: list). Nothing was changed.' : 'no project has that id. Nothing was changed.');
-        answer = { id, ...(allow ? { covers: `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included` } : {}), recent: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id).recent ?? [] };
+        answer = { id, ...(allow ? { covers } : {}), [kind]: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id)[kind] ?? [] };
         return next;
       }
       if (command === 'allow-server-memory' || command === 'revoke-server-memory') {

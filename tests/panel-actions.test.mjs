@@ -371,13 +371,13 @@ async function connect(p, { application = 'chatgpt', panels = true, answer, ques
   };
 }
 const yes = () => ({ action: 'accept', content: {} });
-const PAGE_TOOLS = ['read_panel_controls', 'change_panel_setting'];
+const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'change_panel_setting'];
 
 describe('the panel server', () => {
   test('offers the page\'s tools only to an application named at launch that shows panels', async () => {
     const p = place();
     const full = await connect(p);
-    assert.deepEqual((await full.names()).slice(-2), PAGE_TOOLS);
+    assert.deepEqual((await full.names()).slice(-3), PAGE_TOOLS);
     const { tools } = await full.client.listTools();
     for (const one of tools.filter(({ name }) => PAGE_TOOLS.includes(name))) assert.deepEqual(one._meta.ui.visibility, ['app'], one.name);
     // Not named, not showing panels, or a mere name: the tools are not there, and calling them says no more than for an invented one.
@@ -386,7 +386,7 @@ describe('the panel server', () => {
       assert.ok(!(await s.names()).some((one) => PAGE_TOOLS.includes(one)), JSON.stringify(given));
       const invented = await s.call('no_such_tool');
       assert.equal(invented.isError, true);
-      for (const one of PAGE_TOOLS) assert.deepEqual(await s.call(one, { ...rights('locked'), reading: 'x' }), invented);
+      for (const one of PAGE_TOOLS) assert.deepEqual(await s.call(one, one === 'change_panel_setting' ? { ...rights('locked'), reading: 'x' } : {}), invented);
     }
   });
 
@@ -539,12 +539,12 @@ describe('the plugin of Hermes, its backend included', { skip: python ? false : 
   });
 });
 
-test('Hermes\' assistant gets no way to change a setting: neither tool is in the server it is given', async () => {
+test('Hermes\' assistant gets no way to change a setting: none of these tools is in the server it is given', async () => {
   const p = place({ apps: 'chatgpt,hermes' });
   // The command line `hermes-panel.mjs` and the documentation give Hermes: the project alone.
   for (const given of [{ application: null }, { application: null, panels: false }]) {
     const s = await connect(p, given);
-    assert.deepEqual((await s.names()).filter((one) => /control|change|set|write/.test(one)), []);
+    assert.deepEqual((await s.names()).filter((one) => /control|convention|change|set|write/.test(one)), []);
   }
   const { stderr, status } = spawnSync(process.execPath, [path.join(REPO, 'bin', 'obsidian-mcp-router.mjs'), '--panel-project', p.id, '--panel-app', 'hermes', '--config', p.configPath], { encoding: 'utf8', input: '', timeout: 30_000 });
   assert.notEqual(status, 0, 'the server refuses to be started as Hermes\' with changes');

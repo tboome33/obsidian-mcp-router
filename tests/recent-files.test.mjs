@@ -15,7 +15,7 @@ import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { RECENT_LISTED, activityPathFor, recentWrites, recordActivity, vaultSource } from '../src/helpers/vault-activity.mjs';
 import { checkRecentArguments, readNoteDates } from '../src/helpers/recent-files.mjs';
 import { normalAddress, readServerMemory } from '../src/helpers/server-memory.mjs';
-import { panelMemorySource, panelRecentSource, withPanelGrant, withRecentReading } from '../src/helpers/panel-projects.mjs';
+import { panelMemorySource, panelRecentSource, withPanelGrant, withVaultReading } from '../src/helpers/panel-projects.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { STRICT_SEARCH_MAX_BYTES } from '../src/rest-client.mjs';
 import { mergeFrontmatterTool } from '../src/tools/merge-frontmatter.mjs';
@@ -368,7 +368,7 @@ test('a local vault carries the same mark for the router and for the panel serve
     const cfg = { vaultNames: { [vault]: 'desk' }, ...registered, workspaceBindings: { [key]: { vault: 'desk', also: [], locked: false } } };
     fs.writeFileSync(configPath, JSON.stringify(cfg));
     const granted = withPanelGrant(cfg, { workspace: key, bindingKey: key, label: 'One', newId: id, at: 'x', ...here }).next;
-    const { target } = panelRecentSource(withRecentReading(granted, id, 'desk', { newId: id, at: 'x', ...here }), id, 'desk', here);
+    const { target } = panelRecentSource(withVaultReading(granted, id, 'recent', 'desk', { newId: id, at: 'x', ...here }), id, 'desk', here);
     const { vaults } = await loadRegistry({ configPath });
     const loaded = vaults.find((v) => v.name === 'desk');
     assert.equal(loaded.type, 'local');
