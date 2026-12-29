@@ -407,6 +407,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
   doc.addEventListener('focusout', () => showTip(null));
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') showTip(null); });
   doc.addEventListener('scroll', () => showTip(null), true);
+  // The application gives the page another width while the pointer stays still.
+  win.addEventListener('resize', () => showTip(null));
 
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {

@@ -50,6 +50,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   const timers = new Map();
   let serial = 0;
   let listener;
+  let resized;
   const parent = {
     postMessage(message, target) {
       const m = JSON.parse(JSON.stringify(message));
@@ -70,7 +71,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   Object.assign(document, { hidden });
   const win = {
     document, parent, navigator: { language: 'en-US' },
-    addEventListener: (name, fn) => { assert.equal(name, 'message'); listener = fn; },
+    addEventListener: (name, fn) => { if (name === 'resize') { resized = fn; return; } assert.equal(name, 'message'); listener = fn; },
     setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
     clearTimeout: (id) => { timers.delete(id); },
   };
@@ -85,6 +86,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       timers.delete(id);
       fn();
     },
+    resize: () => resized(),
     click: (node) => node.dispatchEvent(new window.Event('click')),
     turn(hidden) { document.hidden = hidden; document.dispatchEvent(new window.Event('visibilitychange')); },
   };
@@ -485,6 +487,9 @@ describe('the page', () => {
     }
     fire('keydown', rights, { key: 'Escape' });
     assert.equal(bubble.hidden, true);
+    fire('pointerover', rights);
+    p.resize();
+    assert.equal(bubble.hidden, true, 'its icon is no longer where the bubble was put');
     fire('pointerover', rights);
     p.click(rights);
     assert.equal(bubble.hidden, true, 'its icon is drawn anew');

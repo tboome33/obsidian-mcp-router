@@ -149,7 +149,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     return {
       on: true, document, contentWindow, timers,
       start: () => runInNewContext(/<script>([\s\S]*)<\/script>/.exec(document.toString())[1], { window: {
-        document, parent, navigator: { language: 'en' }, addEventListener: (name, fn) => { hear = fn; },
+        document, parent, navigator: { language: 'en' }, addEventListener: (name, fn) => { if (name === 'message') hear = fn; },
         setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; }, clearTimeout: (fn) => timers.delete(fn),
       } }),
     };
