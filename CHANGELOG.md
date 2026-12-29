@@ -46,8 +46,9 @@ public; their entries are not reproduced here.
   Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only, and in the real
   ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
 - **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
-  each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes the keyboard shows it too.
-  Seen in a browser with invented data for the page; in Claude, by the plugin's tests only.
+  each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
+  keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
+  ← and "?" in a browser only; in Claude, by the plugin's tests only.
 - **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
   sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.

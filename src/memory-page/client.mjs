@@ -357,6 +357,7 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
 
   // Out of view, what was read grows old: coming back starts from nothing.
   doc.addEventListener('visibilitychange', () => {
+    showTip(null);
     // A change on its way keeps its screen: the person may be answering its question elsewhere.
     if (doing.isSent) return;
     if (!doc.hidden) { read(); return; }
@@ -383,7 +384,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     if (!node) return;
     bubble.textContent = node.getAttribute('data-tip');
     const move = (side, value) => bubble.style.setProperty(side, `${Math.round(value)}px`);
-    // Measured from the left edge, where it has its whole width.
+    // Measured from the left edge, where it has its whole width: that of the page without its scrollbar.
+    move('max-width', Math.min(300, root.clientWidth - 16));
     move('left', 0);
     const under = node.getBoundingClientRect();
     const own = bubble.getBoundingClientRect();
@@ -405,13 +407,20 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
   // A finger has no hover: its press acts, and leaves no bubble behind.
   doc.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') showTip(tipAround(e.target)); });
   doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) showTip(null); });
-  // Reached with the keyboard, a part explains itself as well.
-  doc.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) showTip(tipAround(e.target)); });
+  doc.addEventListener('pointercancel', () => showTip(null));
+  // Reached with the keyboard, a part explains itself as well; given back its focus by a drawing, it does not.
+  let isRefocusing = false;
+  function refocus(node) {
+    isRefocusing = true;
+    node?.focus();
+    isRefocusing = false;
+  }
+  doc.addEventListener('focusin', (e) => { if (!isRefocusing && e.target.matches(':focus-visible')) showTip(tipAround(e.target)); });
   doc.addEventListener('focusout', () => showTip(null));
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') showTip(null); });
   doc.addEventListener('scroll', () => showTip(null), true);
-  // The application gives the page another width while the pointer stays still.
-  win.addEventListener('resize', () => showTip(null));
+  // The application gives the page another width, or takes the person elsewhere, while the pointer stays still.
+  for (const name of ['resize', 'blur']) win.addEventListener(name, () => showTip(null));
 
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
@@ -585,7 +594,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
-    explain(dot, screen.stateTip);
+    // Its name says it already.
+    explain(dot, screen.stateTip, screen.stateText);
     const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
     files.id = 'files-list';
     files.tabIndex = 0;
@@ -668,7 +678,7 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     at('title').textContent = view.title;
     const heldName = at('brain').contains(doc.activeElement) ? doc.activeElement.id : null;
     drawBrain(view.brain);
-    if (heldName) at(heldName)?.focus();
+    if (heldName) refocus(at(heldName));
     const tabs = at('tabs');
     tabs.setAttribute('aria-label', view.title);
     // Kept from one drawing to the next, so that the focus stays on them.
@@ -697,7 +707,7 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     if (files && files.id === listId) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     const same = heldId ? at(heldId) : null;
-    if (heldId !== null) (same && !same.disabled ? same : screen).focus();
+    if (heldId !== null) refocus(same && !same.disabled ? same : screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;

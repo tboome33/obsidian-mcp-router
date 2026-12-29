@@ -50,7 +50,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   const timers = new Map();
   let serial = 0;
   let listener;
-  let resized;
+  const told = new Map();
   const parent = {
     postMessage(message, target) {
       const m = JSON.parse(JSON.stringify(message));
@@ -71,7 +71,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   Object.assign(document, { hidden });
   const win = {
     document, parent, navigator: { language: 'en-US' },
-    addEventListener: (name, fn) => { if (name === 'resize') { resized = fn; return; } assert.equal(name, 'message'); listener = fn; },
+    addEventListener: (name, fn) => { if (name === 'resize' || name === 'blur') { told.set(name, fn); return; } assert.equal(name, 'message'); listener = fn; },
     setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
     clearTimeout: (id) => { timers.delete(id); },
   };
@@ -86,7 +86,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       timers.delete(id);
       fn();
     },
-    resize: () => resized(),
+    tell: (name) => told.get(name)(),
     click: (node) => node.dispatchEvent(new window.Event('click')),
     turn(hidden) { document.hidden = hidden; document.dispatchEvent(new window.Event('visibilitychange')); },
   };
@@ -452,10 +452,13 @@ describe('the page', () => {
     const bubble = get('tip');
     const fire = (type, target, more = {}) => target.dispatchEvent(Object.assign(new p.window.Event(type, { bubbles: true }), more));
     const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
-    Object.defineProperty(p.document.documentElement, 'clientWidth', { value: 400 });
+    Object.defineProperty(p.document.documentElement, 'clientWidth', { value: 400, writable: true });
     Object.defineProperty(p.document.documentElement, 'clientHeight', { value: 300, writable: true });
     bubble.getBoundingClientRect = box(0, 0, 200, 40);
     assert.equal(bubble.hidden, true);
+    // What a drawing cannot be asked here: over everything, out of the way of clicks, and not read twice.
+    assert.match(html, /#tip \{ position: fixed;[^}]*pointer-events: none;/);
+    assert.equal(bubble.getAttribute('aria-hidden'), 'true');
 
     // The words are those of the common description, on every icon; the application's own bubble would be a second one.
     const texts = JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'));
@@ -472,6 +475,11 @@ describe('the page', () => {
     rights.getBoundingClientRect = box(370, 100, 20, 20);
     fire('pointerover', rights);
     assert.deepEqual([bubble.hidden, bubble.textContent, ...place()], [false, screen.rights.tip, '192px', '54px']);
+    assert.equal(bubble.style.getPropertyValue('max-width'), '300px');
+    p.document.documentElement.clientWidth = 283;
+    fire('pointerover', rights);
+    assert.equal(bubble.style.getPropertyValue('max-width'), '267px', 'the scrollbar takes its part');
+    p.document.documentElement.clientWidth = 400;
     get('brain-toggle').getBoundingClientRect = box(10, 20, 20, 20);
     fire('pointerover', get('brain-toggle'));
     assert.deepEqual([bubble.textContent, ...place()], [brain.label, '8px', '46px']);
@@ -497,11 +505,30 @@ describe('the page', () => {
     fire('keydown', rights, { key: 'Escape' });
     assert.equal(bubble.hidden, true);
     fire('pointerover', rights);
-    p.resize();
+    p.tell('resize');
     assert.equal(bubble.hidden, true, 'its icon is no longer where the bubble was put');
+    for (const [why, leave] of Object.entries({ blur: () => p.tell('blur'), cancelled: () => fire('pointercancel', rights), left: () => fire('pointerout', rights), 'out of view': () => p.turn(false) })) {
+      fire('pointerover', rights);
+      assert.equal(bubble.hidden, false);
+      leave();
+      assert.equal(bubble.hidden, true, why);
+    }
+    await settle();
     fire('pointerover', rights);
     p.click(rights);
     assert.equal(bubble.hidden, true, 'its icon is drawn anew');
+
+    // Drawn again under the keyboard's focus, a part keeps the focus and says nothing more.
+    const page = p.document.getElementById('screen');
+    const proto = Object.getPrototypeOf(Object.getPrototypeOf(get('rights-toggle')));
+    const held = { focus: Object.getOwnPropertyDescriptor(proto, 'focus'), matches: Object.getOwnPropertyDescriptor(proto, 'matches') };
+    let given = 0;
+    Object.defineProperty(proto, 'focus', { configurable: true, value() { given += 1; this.matches = () => true; fire('focusin', this); } });
+    Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => get('rights-toggle') ?? page });
+    p.click(get('rights-toggle'));
+    assert.deepEqual([given, bubble.hidden], [1, true]);
+    if (held.focus) Object.defineProperty(proto, 'focus', held.focus); else delete proto.focus;
+    delete p.document.activeElement;
 
     p.click(get('door-conventions'));
     await settle();

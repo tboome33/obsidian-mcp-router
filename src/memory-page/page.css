@@ -120,5 +120,5 @@ main:focus { outline: none; }
 /* Read aloud when it changes; the screen shows the same in full. */
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Help while the pointer rests on an icon: one bubble for the page, so that no list cuts it. */
-#tip { position: fixed; z-index: 2; top: 0; left: 0; max-width: min(300px, calc(100vw - 16px)); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); font-size: 13px; pointer-events: none; }
+#tip { position: fixed; z-index: 2; top: 0; left: 0; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); font-size: 13px; pointer-events: none; }
 .badge::before { content: '● '; color: var(--tile); }

@@ -269,13 +269,13 @@ async function pickRight(ui: any, tier: string) {
 }
 
 // Every bubble drawn, by name; the icon that shows it is in the same hover group.
-function groupsOf(tree: any, found = { on: new Set<string>(), tips: new Map<string, any>() }) {
+function groupsOf(tree: any, found = { on: [] as string[], tips: [] as [string, any][] }) {
   if (Array.isArray(tree)) tree.forEach(child => groupsOf(child, found))
   else if (tree && typeof tree === 'object') {
     const hover = tree.hover ?? tree.props?.hover
     if (hover?.scope?.startsWith('memory-tip-')) {
-      if (hover.display) found.tips.set(hover.scope.slice('memory-tip-'.length), tree)
-      else found.on.add(hover.scope.slice('memory-tip-'.length))
+      if (hover.display) found.tips.push([hover.scope.slice('memory-tip-'.length), tree])
+      else found.on.push(hover.scope.slice('memory-tip-'.length))
     }
     groupsOf(tree.children, found)
   }
@@ -287,15 +287,16 @@ test('an icon explains itself: a bubble that moves nothing, lit by its own icon,
   const { state, ui } = await opened($, on, { list: TWO })
   const seen = async () => {
     const { on: icons, tips } = groupsOf(await ui.drawn())
-    expect([...tips.keys()].filter(name => !icons.has(name))).toEqual([])
-    expect([...icons].filter(name => !tips.has(name))).toEqual([])
-    for (const card of tips.values()) {
+    // As many bubbles as icons, name for name: one twice would be seen.
+    expect(tips.map(([name]) => name).sort()).toEqual([...icons].sort())
+    expect(new Set(icons).size).toBe(icons.length)
+    for (const [, card] of tips) {
       const { props } = card
       expect([props.position, props.display, (card.hover ?? props.hover).display]).toEqual(['absolute', 'none', 'flex'])
       expect(props.width <= 40).toBe(true)
     }
 
-    return Object.fromEntries([...tips].map(([name, card]) => [name, textsOf(card).join('')]))
+    return Object.fromEntries(tips.map(([name, card]) => [name, textsOf(card).join('')]))
   }
   const main = await seen()
   expect(Object.keys(main).sort()).toEqual(['brain', 'conventions', 'rights', 'sort', 'state', 'workspace'])
