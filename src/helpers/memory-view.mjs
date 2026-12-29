@@ -230,7 +230,7 @@ export function primaryChoices(project) {
 const NEEDS_A_VALUE = 'languages';
 
 /** Why a vault's conventions cannot be read, or null. */
-const SHUT = { closed: 'closed', disabled: 'silent', incomplete: 'silent', unreachable: 'silent' };
+const SHUT = { closed: 'closed', disabled: 'unread', incomplete: 'unread', unreachable: 'silent' };
 
 /** Is this change one the panel offers in this state? What is already so is no change. */
 export function isOffered(change, { project, controls, conventions = null }) {

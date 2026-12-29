@@ -324,6 +324,8 @@ describe('what may be changed', () => {
       assert.deepEqual([closed.page.items, typeof closed.page.open, closed.soon], [[], 'string', null]);
       assert.equal(conventionsOf({ state: 'closed' }, lists, t).page.open, null, 'nothing opens it here');
       for (const state of ['unreachable', 'disabled', 'incomplete']) assert.deepEqual([conventionsOf({ state }, shut, t).page.items, conventionsOf({ state }, shut, t).page.open], [[], null]);
+      // The tile says why; nobody was asked, so nobody is said to be silent.
+      assert.deepEqual(['disabled', 'incomplete', 'unreachable'].map((state) => conventionsOf({ state }, shut, t).page.note.text), ['unread', 'unread', 'silent'].map((why) => t(`memory.conventions.${why}`)));
       for (const writeTier of ['locked', null]) {
         const { page } = conventionsOf({ writeTier }, lists, t);
         assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [3, 0, 'string']);
