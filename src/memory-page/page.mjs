@@ -1,0 +1,64 @@
+/**
+ * The memory panel as ONE page, for an application that shows MCP panels.
+ *
+ * The panel server hands it over (`resources/read`). It holds everything it
+ * needs: the shared logic (helpers/memory-view.mjs), the drawing (client.mjs),
+ * its look and the texts of both languages. It holds nothing about the project
+ * or its vaults: those come later, from the server's own readings. It may load
+ * nothing and contact nobody, and the page says so itself.
+ */
+
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+
+export const PAGE_TYPE = 'text/html;profile=mcp-app';
+
+/** The languages the page can speak; any other is given English. */
+export const PAGE_LANGUAGES = Object.freeze(['fr', 'en']);
+
+/** Of the panel's texts, those the shared logic and this page can ask for. */
+const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|config\.enrich\.(?:title|label\.)|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
+
+const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const hashOf = (text) => createHash('sha256').update(text).digest('base64');
+const plain = (name) => source(name).replace(/^export /gm, '');
+
+const textsOf = (language) => Object.fromEntries(
+  Object.entries(JSON.parse(source(`../../locales/${language}.json`))).filter(([key]) => isPageText(key)),
+);
+
+/** The panel's words in one of the page's languages, for a question asked outside the page. */
+export function pageWords(language) {
+  const texts = textsOf(PAGE_LANGUAGES.includes(language) ? language : 'en');
+  return (key, vars = {}) => String(texts[key] ?? key).replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
+}
+
+function build() {
+  const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, texts: ${texts} });\n`;
+  const style = source('./page.css');
+  if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
+  const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory</title><style>${style}</style></head><body>
+<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><h1 id="title"></h1></header>
+<nav id="tabs"></nav>
+<main id="screen" tabindex="-1"></main>
+<p id="said" role="status"></p>
+<script>${script}</script></body></html>
+`;
+  // Named after its content: an application that kept an older page asks for the new one.
+  const uri = `ui://obsidian-mcp-router/memory-${createHash('sha256').update(html).digest('hex').slice(0, 16)}.html`;
+  return Object.freeze({ html, uri });
+}
+
+let built = null;
+
+/** The page and its address, built once. */
+export function memoryPage() {
+  built ??= build();
+  return built;
+}

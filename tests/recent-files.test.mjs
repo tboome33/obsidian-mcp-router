@@ -21,6 +21,7 @@ import { STRICT_SEARCH_MAX_BYTES } from '../src/rest-client.mjs';
 import { mergeFrontmatterTool } from '../src/tools/merge-frontmatter.mjs';
 import { listVaults } from '../src/tools/list-vaults.mjs';
 import { readPanelRecent } from '../src/panel-server.mjs';
+import { writtenSaid } from '../src/memory-page/client.mjs';
 import { computeExposedTools, _internals } from '../src/index.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
@@ -127,7 +128,12 @@ async function launch(p, id, more = {}) {
   const call = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
   return {
     rpc, call, stderr: () => err,
-    recent: async (vault, list, limit = 100) => (await call('read_recent_files', { vault, list, limit })).structuredContent.recent,
+    recent: async (vault, list, limit = 100) => {
+      const { recent } = (await call('read_recent_files', { vault, list, limit })).structuredContent;
+      // What the memory page asks for, it accepts to draw.
+      if (list === 'router-writes') assert.ok(writtenSaid(recent, vault), JSON.stringify(recent));
+      return recent;
+    },
     memory: async () => (await call('read_server_memory')).structuredContent.memory,
     effects: () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
   };

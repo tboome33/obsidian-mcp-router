@@ -91,6 +91,7 @@ import { assertDotenvScalar } from './dotenv-scalar.mjs';
 import { acquireLock, acquireLockAsync, lockPathFor } from './file-lock.mjs';
 import { parseDotenv } from './workspace-dotenv.mjs';
 import { realPathWithMissingTail } from './real-path.mjs';
+import { writeFileAtomicSync } from './write-file-atomic.mjs';
 
 /**
  * How long a writer waits for another PROCESS's lock. A writer holds the
@@ -271,6 +272,22 @@ export function readDotenvVarSync(envPath, key) {
 }
 
 /**
+ * The new text takes the file's place in one step: this file may hold keys the
+ * router knows nothing about, and a write cut half-way would lose them. A file
+ * marked read-only is refused first — on POSIX, `rename` would replace it.
+ *
+ * NOT on Windows for a file that exists: the replacement would take its folder's
+ * access list, and a `.env` its owner had closed to others would be open again.
+ * There the file is rewritten in place, and a write cut half-way stays possible.
+ */
+function replaceDotenv(envPath, text) {
+  const isThere = fs.existsSync(envPath);
+  if (isThere && process.platform === 'win32') { fs.writeFileSync(envPath, text, 'utf8'); return; }
+  if (isThere) fs.accessSync(envPath, fs.constants.W_OK);
+  writeFileAtomicSync(envPath, text);
+}
+
+/**
  * The read-modify-write itself — SYNCHRONOUS, and called only with the lock
  * held. Creates the file if it doesn't exist. Preserves all other lines,
  * including comments and formatting.
@@ -331,7 +348,7 @@ function upsertDotenvVarUnlocked(envPath, key, value) {
   // Always end with a newline
   let out = lines.join('\n');
   if (!out.endsWith('\n')) out += '\n';
-  fs.writeFileSync(envPath, out, 'utf8');
+  replaceDotenv(envPath, out);
 }
 
 /** The removal itself — synchronous, lock held. True when at least one line went. */
@@ -349,7 +366,7 @@ function removeDotenvVarUnlocked(envPath, key) {
   if (filtered.length === lines.length) return false;
   let out = filtered.join('\n');
   if (!out.endsWith('\n')) out += '\n';
-  fs.writeFileSync(envPath, out, 'utf8');
+  replaceDotenv(envPath, out);
   return true;
 }
 
@@ -357,17 +374,23 @@ function removeDotenvVarUnlocked(envPath, key) {
  * Set or update KEY=VALUE in the .env file at envPath, synchronously (the
  * setup script's face). A refused value or a symlinked file takes no lock.
  *
+ * `onlyIf` is asked with the lock held, just before the write: any other writer
+ * of this file has ended by then. False when it said no and nothing was written.
+ *
  * @param {string} envPath
  * @param {string} key
  * @param {string} value
- * @param {{ waitMs?: number, lock?: () => (() => void)|null }} [opts] test seams for the lock
+ * @param {{ onlyIf?: () => boolean, waitMs?: number, lock?: () => (() => void)|null }} [opts] the last two: test seams for the lock
+ * @returns {boolean}
  */
-export function upsertDotenvVarSync(envPath, key, value, opts = {}) {
+export function upsertDotenvVarSync(envPath, key, value, { onlyIf = () => true, ...opts } = {}) {
   assertDotenvScalar(value, key, envPath);
   assertDotenvNotSymlink(envPath);
   const release = takeDotenvLock(envPath, opts);
   try {
+    if (!onlyIf()) return false;
     upsertDotenvVarUnlocked(envPath, key, value);
+    return true;
   } finally {
     release();
   }

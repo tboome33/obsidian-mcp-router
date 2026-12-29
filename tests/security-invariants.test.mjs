@@ -313,7 +313,7 @@ describe('GUARD: every write tool runs caller paths through the containment guar
     // `` `^\s*${key}\s*=` `` — interpolation on the LEFT — because they filter
     // lines out rather than write values in, and they are correctly not writers.
     const VALUE_LINE = /(\$\{[A-Za-z_$][\w$]*\}|[A-Z][A-Z0-9_]{2,})=\$\{/;
-    const WRITE_PRIMITIVE = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream)\s*\(/;
+    const WRITE_PRIMITIVE = /\b(?:writeFileAtomicSync|replaceDotenv|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream)\s*\(/;
     const offenders = [];
     const writerFunctions = [];
     const walk = (dir) => {

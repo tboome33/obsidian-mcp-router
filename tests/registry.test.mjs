@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 import { loadRegistry, _internals } from '../src/registry.mjs';
 import { lockVault, unlockVaults, _internals as lockInternals } from '../src/tools/lock.mjs';
@@ -1999,6 +2000,30 @@ describe('upsertDotenvVar / removeDotenvVar', () => {
     assert.equal(await fs.readFile(envPath, 'utf8'), 'B=2\n');
   });
 
+  test('on Windows, a .env closed to others stays closed after a write and after a removal', async (t) => {
+    // A replacement takes the access list of its FOLDER: the file is rewritten
+    // in place there. `icacls` marks an inherited right with (I).
+    if (process.platform !== 'win32') { t.skip('Windows access lists only'); return; }
+    const rights = (target, ...args) => {
+      const run = spawnSync('icacls', [target, ...args], { encoding: 'utf8', timeout: 20_000 });
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      return run.stdout;
+    };
+    const icacls = (...args) => rights(envPath, ...args);
+    // A temporary folder does not hand its rights down on every machine (GitHub's runners): this one does.
+    rights(tmpDir, '/grant', `${os.userInfo().username}:(OI)(CI)F`);
+    await fs.writeFile(envPath, 'KEEP=1\n', 'utf8');
+    assert.match(icacls(), /\(I\)/, 'the fixture starts with inherited rights');
+    icacls('/inheritance:r', '/grant:r', `${os.userInfo().username}:F`);
+    const closed = icacls();
+    assert.doesNotMatch(closed, /\(I\)/);
+    await upsertDotenvVar(envPath, 'FOO', 'bar');
+    assert.equal(icacls(), closed, 'the same rights after a write');
+    await removeDotenvVar(envPath, 'FOO');
+    assert.equal(icacls(), closed, 'and after a removal');
+    assert.equal(await fs.readFile(envPath, 'utf8'), 'KEEP=1\n');
+  });
+
   test('a .env that is a SYMBOLIC LINK is refused, and its target untouched', async (t) => {
     // A clone chose where the link points; writing through it edits a file
     // outside the workspace. (Codex, round on b59eb00.)
@@ -2779,6 +2804,19 @@ describe('setAutoEnrichMode — tool handler', () => {
     assert.equal(result.mode, 'Hybrid');
     assert.equal(result.previousMode, 'ClaudeAsk');
     assert.equal(result.persisted, false);
+  });
+
+  test('ifMode: another mode in force refuses the call, and nothing changes', async () => {
+    const reg = { autoEnrichMode: 'Hybrid' };
+    const envPath = path.join(tmpDir, '.env');
+    await fs.rm(envPath, { force: true });
+    await assert.rejects(async () => setAutoEnrichMode(reg, { mode: 'off', persist: true, ifMode: 'ClaudeAsk' }), /moved meanwhile/);
+    assert.equal(reg.autoEnrichMode, 'Hybrid');
+    await assert.rejects(fs.access(envPath));
+    await setAutoEnrichMode(reg, { mode: 'off', ifMode: 'Hybrid' });
+    assert.equal(reg.autoEnrichMode, 'off');
+    // Nothing set is the default mode.
+    await setAutoEnrichMode({}, { mode: 'off', ifMode: 'ClaudeAsk' });
   });
 
   test('canonicalizes case + alias inputs', async () => {

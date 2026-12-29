@@ -24,6 +24,27 @@ public; their entries are not reproduced here.
   files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
+- **The same first tab as a page, for an application that shows MCP panels** (ChatGPT): the panel server
+  (`--panel-project`) hands it over, with `open_memory_panel`, to an application that announces panels when it
+  connects, or that announces nothing about them and is named like ChatGPT's client (the connection that
+  fills its "Open" list is one of these; the Codex command line has the same name), and to no other. Read-only; the
+  page loads nothing from elsewhere. Seen in the ChatGPT desktop application on an invented project.
+- **The same page in Hermes Desktop, as a plugin** (`scripts/hermes-panel.mjs` writes it): Hermes shows no MCP panel, and
+  gives its assistant every tool of a server, so the panel has its own way in (`src/hermes-panel/`), limited to two
+  readings. One copy shows one project, to the one agent it was put in. Seen in the real Hermes Desktop (1.0.8, Windows) on an
+  invented project. In that version a second agent with its own copy got no answer: Hermes started
+  that agent's plugins without one of its own libraries.
+- **First changes from the new memory panel**, in Claude, ChatGPT and Hermes Desktop: the write rights of the primary vault,
+  a secondary vault that takes its place, and wiki enrichment, for the one project shown. What gives the assistant more is
+  asked first: in the tile (Claude), by the application in the conversation (ChatGPT, Codex view, once it has a first message), in a window of Hermes. Without a yes
+  nothing changes; ChatGPT and Hermes wait for it 45 seconds. Every change is judged again at the moment of writing, and refused if the
+  authorization is gone or the settings are no longer the ones shown. In ChatGPT and Hermes it must be allowed for each application
+  (`scripts/panel-project.mjs allow-actions`, `revoke-actions`; `--panel-app chatgpt` on ChatGPT's server), and the
+  assistant is offered no tool for it in Hermes, where every tool of a server reaches it. This is no barrier against an assistant that runs commands on the computer.
+  Seen in the real ChatGPT and Hermes Desktop applications (Windows) on an invented project; in Claude, by its plugin tests only.
+- `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
+  nothing changes, when the binding or the mode is no longer the expected one.
+- In a panel narrower than 410 pixels, the four tabs of the memory page stay on one line.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md`, with a short section in both halves of the README.

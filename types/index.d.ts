@@ -158,6 +158,8 @@ export type Snapshot = {
   isLocked: boolean
   /** The wiki's auto-enrichment mode in force (list_vaults.autoEnrichMode). */
   autoEnrichMode?: string | null
+  /** The digest of the binding entry this very reading came with. */
+  entryDigest?: string | null
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
   /** That lock is on a vault this workspace may not be told the name of. */
@@ -200,6 +202,18 @@ export type MemoryRecent = {
   recent: { status: string; files?: { path: string; at: string }[] } | null
   /** The permissions refused it: the rule that would allow it. */
   refusedRule: string | null
+}
+
+/** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
+export type MemoryDoing = {
+  page?: 'primary' | 'conventions' | null
+  keepOld?: boolean
+  asking?: { action: 'rights' | 'enrichment' | 'primary'; value: string; keepOld?: boolean } | null
+  /** What the change was drawn on: nothing is written if it has moved since. */
+  shown?: { digest: string; primary: string; also: string[]; mode: string } | null
+  isSent?: boolean
+  ended?: string | null
+  detail?: string | null
 }
 
 /** The closed local vaults Obsidian was asked to open. */
@@ -283,6 +297,8 @@ declare module 'claude-code' {
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
       memoryTab: string
+      /** What the person is doing in the memory pane; null: nothing. */
+      memoryDoing: MemoryDoing | null
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }

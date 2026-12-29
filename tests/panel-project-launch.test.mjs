@@ -14,12 +14,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServeHttp } from '../scripts/serve-http.mjs';
 import { loadRegistry } from '../src/registry.mjs';
+import { projectSaid } from '../src/memory-page/client.mjs';
 import { familyAccessForRegistry, familyIdentityCandidates, isFamilyVault, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig, withActivationAllowed, withFamilyVault, withWorkspaceActivation } from '../src/helpers/family-access.mjs';
 import { canonicalWorkspaceKey, normalizeBinding, updateConfigBindings, withBinding, withoutUnboundGrants } from '../src/helpers/workspace-bindings.mjs';
 import { isPausedSecondary, writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
 import { HOME_VARS, homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
+import { parsePanelLaunch } from '../src/helpers/panel-launch.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(REPO, 'bin', 'obsidian-mcp-router.mjs');
@@ -104,6 +106,8 @@ async function launch(p, args, { cwd = p.ws2, env = {} } = {}) {
     state: async () => {
       const r = (await rpc('tools/call', { name: 'read_panel_state', arguments: {} })).result;
       assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
+      // Every answer read through here is one the memory page accepts to draw.
+      assert.deepEqual(projectSaid(r.structuredContent.project), r.structuredContent.project);
       return r.structuredContent;
     },
     stderr: () => err,
@@ -613,6 +617,7 @@ test('over HTTP: the same answer, for that project only; of the HTTP server\'s e
     assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ['read_panel_state', 'read_project_resume', 'read_recent_files', 'read_server_memory']);
     const { structuredContent } = await client.callTool({ name: 'read_panel_state', arguments: {} });
     assert.deepEqual(structuredContent, known('Garden project', 'work', ['garden']));
+    assert.deepEqual(projectSaid(structuredContent.project), structuredContent.project);
     const effects = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.deepEqual(effects.filter(isEffect), []);
     const names = JSON.parse(effects.find((e) => e.kind === 'env').what);
@@ -869,4 +874,15 @@ test('a folder of the family vault written for another system does not take the 
     remoteVaults: [{ name: 'homely', baseUrl: 'https://a.example.invalid', localPath: '/srv/notes' }, { name: 'work', baseUrl: 'https://b.example.invalid', localPath: `${drive}srv\\notes` }],
   };
   assert.equal(sharesFamilyKeysInConfig(cfg, 'work'), false);
+});
+
+test('--panel-app names one known application, once, and says nothing by itself', () => {
+  const project = ['--panel-project', 'unknown'];
+  assert.deepEqual(parsePanelLaunch([...project, '--panel-app', 'chatgpt']), { project: 'unknown', configPath: null, application: 'chatgpt' });
+  assert.deepEqual(parsePanelLaunch(project), { project: 'unknown', configPath: null });
+  for (const wrong of [['--panel-app'], ['--panel-app', 'hermes'], ['--panel-app', 'ChatGPT'], ['--panel-app=chatgpt'], ['--panel-app', '--config'], ['--panel-app', 'chatgpt', '--panel-app', 'chatgpt']]) {
+    const { error, ...rest } = parsePanelLaunch([...project, ...wrong]);
+    assert.ok(error, wrong.join(' '));
+    assert.deepEqual(rest, {}, 'an error, and no server');
+  }
 });

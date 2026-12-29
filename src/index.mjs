@@ -1064,6 +1064,11 @@ const TOOLS = [
           description:
             'One of "ClaudeAsk" | "Hybrid" | "FullAuto" | "off". Case-insensitive.',
         },
+        ifMode: {
+          type: 'string',
+          description:
+            'Precondition: the mode expected to be in force now (list_vaults → autoEnrichMode). When it is another one, the call is refused and nothing changes. It says nothing of the mode written in <cwd>/.env.',
+        },
         persist: {
           type: 'boolean',
           description:

@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { MEMORY_TABS, PRIMARY_RECENT, memoryView } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, PRIMARY_RECENT, isOffered, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -153,6 +153,7 @@ describe('without a tile', () => {
   test('the panel server\'s own answers are taken as they are, and name nothing', () => {
     const unknown = show(unknownProjectState());
     assert.equal(unknown.project.name, 'projet inconnu');
+    assert.equal(show({ project: { status: 'reading' } }).project.name, '…', 'not called unknown before it was asked');
     assert.equal(unknown.screen.heading, 'Aucun projet à montrer');
     assert.equal(unknown.screen.canRetry, false);
     assert.match(show(unreadableConfigState()).screen.lines[0], /réglages du routeur/);
@@ -197,12 +198,136 @@ describe('the tabs', () => {
   });
 });
 
+test('an answer in an unknown form, and a view that lets nothing be read, show no project', () => {
+  const unreadable = show({ project: { status: 'unreadable' } }).screen;
+  assert.deepEqual([unreadable.heading, unreadable.canRetry], ['État inconnu', true]);
+  const closed = show({ project: { status: 'no-access' } }).screen;
+  // Asking again would change nothing there.
+  assert.deepEqual([closed.heading, closed.canRetry, closed.lines.length], ['État inconnu', false, 2]);
+  assert.match(closed.lines[1], /vue Codex/);
+  const unread = show({ project: { status: 'unread', detail: 'refusé' } }).screen;
+  assert.deepEqual([unread.canRetry, unread.lines], [true, ['Le projet n’a pas pu être lu.', 'Détail technique : refusé']]);
+  show({ project: { status: 'unread' } }, { t: en });
+  show({ project: { status: 'unreadable' } }, { t: en });
+  show({ project: { status: 'no-access' } }, { t: en });
+});
+
+describe('what may be changed', () => {
+  const garden = vault({ name: 'jardin', role: 'secondary', writeTier: 'soft', state: 'not-checked' });
+  const project = known([vault(), garden, vault({ name: 'verrou', role: 'secondary', writeTier: 'locked' }), vault({ name: 'pause', role: 'secondary', paused: true }), vault({ name: 'foyer', role: null, family: true })]);
+  const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk' };
+  const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
+
+  test('nothing where the application offers nothing: the panel is the one that only shows', () => {
+    const { screen } = show({ project });
+    assert.deepEqual([screen.canChange ?? false, screen.rights.canChange, screen.doors, screen.page], [false, false, [], null]);
+    assert.match(screen.soon, /Pas encore disponible ici/);
+    for (const status of ['not-allowed', 'unreadable', 'reading']) {
+      const { screen: closed } = show({ project, controls: { status } }, { doing: { page: 'primary' } });
+      assert.deepEqual([closed.rights.canChange, closed.doors.length, closed.page], [false, 0, null], status);
+    }
+    assert.match(show({ project, controls: { status: 'not-allowed' } }).screen.soon, /allow-actions/);
+    show({ project, controls: { status: 'not-allowed' } }, { t: en });
+    show({ project, controls: { status: 'unreadable' } }, { t: en });
+    show({ project, controls: { status: 'unreadable' } });
+  });
+
+  test('allowed: the rights are buttons, and two doors lead to the rest', () => {
+    const screen = tile({});
+    assert.equal(screen.rights.canChange, true);
+    assert.deepEqual(screen.doors.map((d) => [d.page, d.label]), [['primary', 'Changer de vault principal'], ['conventions', '⚙ Conventions']]);
+    assert.doesNotMatch(screen.soon ?? '', /changer les droits|changer de vault principal|régler les conventions/);
+    tile({}, {}, { t: en });
+  });
+
+  test('a new primary is one of the secondaries the assistant may write in', () => {
+    assert.deepEqual(primaryChoices(project), ['jardin']);
+    assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
+    const { page } = tile({ page: 'primary' });
+    assert.deepEqual([page.choices, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], true]);
+    assert.equal(tile({ page: 'primary', keepOld: false }).page.keep.isOn, false);
+    for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
+      const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
+      assert.deepEqual([none.choices, none.keep], [[], null]);
+      assert.match(none.note, said);
+      show({ project: facts, controls }, { doing: { page: 'primary' }, t: en });
+    }
+    const elsewhere = tile({ page: 'primary' }, { links: false });
+    assert.deepEqual([elsewhere.rights.canChange, elsewhere.page.choices], [false, []]);
+    assert.match(elsewhere.page.note, /ne se changent pas d’ici/);
+    for (const doing of [{ page: 'primary' }]) { tile(doing, {}, { t: en }); tile(doing, { links: false }, { t: en }); }
+  });
+
+  test('the conventions: three modes, the one in force marked; a setting of the computer is said', () => {
+    for (const mode of ENRICHMENTS) {
+      const { enrichment } = tile({ page: 'conventions' }, { enrichment: mode }).page;
+      assert.deepEqual(enrichment.options.filter((o) => o.isChosen).map((o) => o.mode), [mode]);
+      tile({ page: 'conventions' }, { enrichment: mode }, { t: en });
+    }
+    const { enrichment } = tile({ page: 'conventions' }, { inForce: 'FullAuto' }).page;
+    assert.ok(enrichment.options.every((o) => !o.isChosen));
+    assert.match(enrichment.text, /enregistre tout sans demander/);
+    tile({ page: 'conventions' }, { inForce: 'FullAuto' }, { t: en });
+    for (const t of [fr, en]) assert.equal(tile({ page: 'conventions' }, { enrichment: null }, { t }).page.enrichment, null);
+  });
+
+  test('only what is on offer is a change', () => {
+    const offered = (change, more = {}) => isOffered(change, { project, controls: { ...controls, ...more } });
+    assert.ok(offered({ action: 'rights', value: 'soft' }));
+    assert.ok(!offered({ action: 'rights', value: 'writable' }), 'already so');
+    assert.ok(!offered({ action: 'rights', value: 'soft' }, { links: false }));
+    assert.ok(offered({ action: 'primary', value: 'jardin', keepOld: true }));
+    for (const value of ['atelier', 'verrou', 'pause', 'foyer', 'x']) assert.ok(!offered({ action: 'primary', value, keepOld: true }), value);
+    assert.ok(offered({ action: 'enrichment', value: 'Hybrid' }, { links: false }));
+    assert.ok(!offered({ action: 'enrichment', value: 'Hybrid' }, { enrichment: null }));
+    assert.ok(!offered({ action: 'enrichment', value: 'ClaudeAsk' }));
+    assert.ok(!isOffered({ action: 'rights', value: 'soft' }, { project, controls: { status: 'not-allowed' } }));
+  });
+
+  test('a yes is asked for what widens, and says what it gives', () => {
+    const of = (change, tier = 'writable', t = fr) => questionOf(change, known([vault({ writeTier: tier }), garden]), t);
+    for (const t of [fr, en]) {
+      assert.equal(of({ action: 'rights', value: 'locked' }, 'writable', t), null);
+      assert.equal(of({ action: 'rights', value: 'soft' }, 'writable', t), null);
+      for (const [change, tier] of [
+        [{ action: 'rights', value: 'soft' }, 'locked'], [{ action: 'rights', value: 'writable' }, 'soft'], [{ action: 'rights', value: 'writable' }, null],
+        [{ action: 'primary', value: 'jardin', keepOld: true }], [{ action: 'primary', value: 'jardin', keepOld: true }, 'locked'], [{ action: 'primary', value: 'jardin', keepOld: false }],
+        [{ action: 'enrichment', value: 'Hybrid' }],
+      ]) {
+        const { title, lines, yes, no } = of(change, tier, t);
+        assert.ok(title && lines.length > 0 && yes && no);
+      }
+      for (const value of ['off', 'ClaudeAsk']) assert.equal(of({ action: 'enrichment', value }, 'writable', t), null);
+    }
+    assert.match(of({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /sans te demander.*vault secondaire/);
+  });
+
+  test('a question on screen is alone; once what it is about is gone, so is it', () => {
+    const asking = { action: 'enrichment', value: 'Hybrid' };
+    const screen = tile({ page: 'conventions', asking });
+    assert.deepEqual([screen.page.kind, screen.doors, screen.rights.canChange], ['question', [], false]);
+    assert.notEqual(tile({ asking }, { enrichment: 'Hybrid' }).page?.kind, 'question');
+  });
+
+  test('how a change ended is said once, and nothing can be pressed meanwhile', () => {
+    for (const t of [fr, en]) {
+      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure'].map((ended) => tile({ ended }, {}, { t }).notice);
+      assert.equal(new Set(said.map((one) => one.text)).size, 10);
+      assert.ok(said.every((one) => ['plain', 'warning'].includes(one.tone)));
+      assert.match(tile({ ended: 'failed', detail: 'port\nfermé' }, {}, { t }).notice.text, /port fermé/);
+      assert.ok(tile({ isSent: true }, {}, { t }).isBusy);
+      assert.notEqual(tile({ isSent: true }, {}, { t }).notice.text, tile({ isSent: true, isAskedElsewhere: true }, {}, { t }).notice.text);
+    }
+    assert.equal(tile({ ended: 'constructor' }).notice, null);
+  });
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
-  // Drawn by Claude alone.
-  const elsewhere = new Set(['memory.oldPanel']);
-  assert.deepEqual(texts.filter((k) => !asked.has(k) && !elsewhere.has(k)), []);
+  // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
+  const isElsewhere = (k) => k === 'memory.oldPanel' || k === 'memory.enrich.notKept' || k.startsWith('memory.page.');
+  assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });
