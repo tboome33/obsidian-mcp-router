@@ -93,7 +93,9 @@ describe('the page', () => {
     const hash = (text) => createHash('sha256').update(text).digest('base64');
     assert.equal(policy, `default-src 'none'; script-src 'sha256-${hash(script)}'; style-src 'sha256-${hash(between('style'))}'; connect-src 'none'; base-uri 'none'; form-action 'none'`);
     assert.equal(html.split('<script').length, 2);
-    assert.doesNotMatch(html, /innerHTML|insertAdjacent|localStorage|sessionStorage|\bfetch\(|https?:|\bimport\b[ (]|^export /m);
+    // The name of the drawing's own kind of element: an address nobody opens.
+    const own = html.replaceAll(/(['"])http:\/\/www\.w3\.org\/2000\/svg\1/g, '');
+    assert.doesNotMatch(own, /innerHTML|insertAdjacent|localStorage|sessionStorage|\bfetch\(|https?:|\bimport\b[ (]|^export /m);
     assert.match(uri, /^ui:\/\/obsidian-mcp-router\/memory-[0-9a-f]{16}\.html$/);
   });
 
@@ -125,6 +127,28 @@ describe('the page', () => {
     ]);
   });
 
+  test('opens the brain, names the linked vaults as text, and leads to their tab without a call', async () => {
+    const p = open({ project: known([vault(), vault({ name: '<b>jardin</b>', role: 'secondary' })]) });
+    assert.equal(p.document.getElementById('brain-toggle').hidden, true);
+    await settle();
+    const toggle = p.document.getElementById('brain-toggle');
+    const brain = p.document.getElementById('brain');
+    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher le cerveau']);
+    const before = p.calls().length;
+    p.click(toggle);
+    assert.deepEqual([brain.hidden, toggle.getAttribute('aria-expanded')], [false, 'true']);
+    assert.equal(brain.querySelectorAll('svg path[data-tab="secondary"]').length, 1);
+    assert.equal(brain.querySelector('.names').textContent, '1. <b>jardin</b>');
+    assert.equal(brain.querySelector('b'), null);
+    assert.match(brain.querySelector('.legend').textContent, /principal.*non vérifié.*automatismes/);
+    p.click(p.document.getElementById('brain-1'));
+    assert.equal(p.document.querySelector('nav [aria-current]').id, 'tab-secondary');
+    assert.equal(brain.hidden, false);
+    p.click(toggle);
+    assert.equal(brain.hidden, true);
+    assert.equal(p.calls().length, before);
+  });
+
   test('draws the primary in the application\'s language, never as open', async () => {
     const p = open();
     await settle();
@@ -133,7 +157,9 @@ describe('the page', () => {
     assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
     assert.equal(p.document.querySelector('.dot').className, 'dot unknown');
     assert.deepEqual([...p.document.querySelectorAll('.tier')].map((n) => n.className), ['tier', 'tier chosen', 'tier']);
-    assert.match(p.document.querySelector('.rights').textContent, /Écriture sur accord$/);
+    // The icons say the rights, as in the mockup; the words are for a screen reader and a pointer.
+    assert.equal(p.document.querySelector('.rights').textContent, 'Droits dans ce workspace :○ 🔒◉ ✋○ ✏️');
+    assert.equal(p.document.querySelector('.tier.chosen').getAttribute('aria-label'), '◉ Écriture sur accord');
     assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/a.md']);
     assert.match(p.text('screen'), /État non vérifié/);
     assert.match(p.text('screen'), /le panneau des vaults dans Claude/);

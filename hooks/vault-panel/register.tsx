@@ -1556,6 +1556,8 @@ const MEMORY_PANE = 'memory-panel'
 const MEMORY_RECENT_ASKED = 100
 const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as const, null)
 const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
+const memoryBrain = atom({ plugin: 'obsidian-router', key: 'memoryBrain' } as const, false)
+const memoryTop = atom({ plugin: 'obsidian-router', key: 'memoryTop' } as const, 0)
 const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
 let isMemoryOpen = false
 let memoryTicker: Timer | null = null
@@ -1576,6 +1578,7 @@ async function stopMemory($: EngineInterface) {
   const mine = memoryReads
   // A question left on screen is not answered by a later opening.
   await update($, memoryDoing, () => null)
+  await update($, memoryTop, () => 0)
   // Opened again meanwhile: the files are its new reading's.
   await update($, memoryRecent, now => (mine === memoryReads ? null : now))
 }
@@ -4511,6 +4514,8 @@ export const register: Register = on => {
     const held = await read($, memoryRecent)
     const tab = await read($, memoryTab)
     const doing = await read($, memoryDoing)
+    const isBrainOpen = await read($, memoryBrain)
+    const top = await read($, memoryTop)
     const family = await read($, familyAccess)
     const isBusyNow = (await read($, busy)) !== null
     // The entry of the very reading drawn here (`readRouter` keeps both together).
@@ -4562,13 +4567,17 @@ export const register: Register = on => {
     const now = { ...doing, asking, ...(isPast ? { ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now }),
+      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen }),
       { Box: els.Box, Text: els.Text, Button: els.Button, Svg: 'Svg' in els ? els.Svg : null },
       {
         columns: e.props.bodyColumns ?? 60,
+        rows: e.props.scroll?.bodyRows ?? 0,
         marks: MARK,
         oldPanel: t('memory.oldPanel'),
         onTab: id => void showMemoryTab($, id),
+        top,
+        onTop: first => void update($, memoryTop, () => first),
+        onBrain: () => void update($, memoryBrain, isOpen => !isOpen),
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: page => void update($, memoryDoing, () => ({ page })),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),

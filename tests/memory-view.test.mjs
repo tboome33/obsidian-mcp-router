@@ -322,6 +322,20 @@ describe('what may be changed', () => {
   });
 });
 
+test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {
+  const linked = (name, more) => vault({ name, role: 'secondary', ...more });
+  const { brain } = show({ project: known([vault(), linked('un'), linked('deux', { state: 'closed' }), linked('trois', { state: 'unreachable' }),
+    linked('quatre', { paused: true }), linked('cinq', { state: 'not-checked' }), linked('foyer', { family: true })]) }, { isBrainOpen: true });
+  assert.deepEqual([brain.isOpen, brain.label], [true, 'Masquer le cerveau']);
+  assert.deepEqual(brain.names.map((n) => `${n.number} ${n.name}`), ['1 un', '2 deux', '3 trois', '4 quatre', '5 cinq']);
+  assert.deepEqual(brain.drawing.zones.map((z) => z.state), ['open', 'closed', 'unreachable', 'paused', 'unknown']);
+  assert.deepEqual(brain.legend.map((l) => l.text), ['principal', 'ouvert', 'fermé', 'ne répond pas', 'en pause', 'non vérifié', 'automatismes', 'Family activé']);
+  assert.doesNotMatch(JSON.stringify(brain), /foyer/);
+  // Nothing is drawn of a project nobody could read.
+  assert.equal(show({ project: { status: 'silent' } }).brain.drawing, null);
+  assert.equal(show({ project: known([]) }).brain.drawing.primary, null);
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));

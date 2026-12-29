@@ -1,4 +1,5 @@
-/* The memory panel's look. The application's own colours win where it gives them. */
+/* The memory panel's look. The application's own colours win where it gives them; the accent, the tile and the
+   lines are the panel's own, the same in every application (helpers/memory-look.mjs). */
 :root {
   color-scheme: light dark;
   --back: var(--color-background-primary, light-dark(#ffffff, #1c1c1c));
@@ -7,71 +8,91 @@
   --quiet: var(--color-text-secondary, light-dark(#5f5f5f, #b0b0b0));
   --warn: var(--color-text-warning, light-dark(#855400, #e5b567));
   --bad: var(--color-text-danger, light-dark(#b42318, #ff9a8f));
-  --line: var(--color-border-secondary, light-dark(#dddddd, #454545));
-  --tile: light-dark(#c4532d, #d97757);
-  --rest: 450px;
+  --accent: light-dark(#6040b0, #b39df0);
+  --tile: light-dark(#c4532f, #d97757);
+  --edge: light-dark(#777777, #8a8a8a);
+  --line: light-dark(#e4e4e4, #3d3d3d);
+  --thumb: light-dark(#8f7cc0, #8f7cc0);
+  --track: light-dark(#ece8f6, #322c42);
 }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; background: var(--back); color: var(--ink); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
+[hidden] { display: none !important; }
+/* The tile takes the height the rest leaves, and in it the list alone scrolls. */
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; padding: 16px; background: var(--back); color: var(--ink); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
+main { display: flex; flex-direction: column; flex: 1 0 auto; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 h1, h2 { font-size: 15px; font-weight: 600; }
 h3 { font-size: 14px; font-weight: 600; }
 h3 .quiet { margin-left: 8px; font-weight: 400; }
 header p { font-size: 13px; }
-header h1 { margin: 10px 0 8px; }
+#heading { display: flex; align-items: center; gap: 14px; margin: 6px 0; }
 .quiet, header p span:first-child { color: var(--quiet); font-size: 13px; }
 .warning { color: var(--warn); }
 .bad { color: var(--bad); }
-nav { display: flex; flex-wrap: wrap; gap: 0 6px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
-button { border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; background: var(--back); color: var(--ink); font: inherit; cursor: pointer; }
-button:hover { background: var(--soft); }
-button:focus-visible, .files:focus-visible { outline: 2px solid var(--tile); outline-offset: 2px; }
+nav { display: flex; flex-wrap: wrap; gap: 0 8px; margin-bottom: 16px; border-bottom: 1px solid var(--edge); }
+button { border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; background: var(--soft); color: var(--ink); font: inherit; cursor: pointer; }
+button:hover { filter: brightness(0.95); }
+button:focus-visible, .files:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.retry { align-self: flex-start; }
-nav button { margin-bottom: -1px; border-radius: 10px 10px 0 0; }
-nav button.soon { color: var(--quiet); }
-nav button[aria-current] { border-color: var(--quiet) var(--quiet) var(--back); color: var(--ink); font-weight: 600; }
-.tile { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
+button.bare, #brain-toggle { padding: 2px 6px; background: none; }
+button.bare:hover, #brain-toggle:hover { background: var(--soft); filter: none; }
+nav button { margin-bottom: -1px; border-color: var(--edge); border-radius: 12px 12px 0 0; padding: 8px 18px; background: var(--back); color: var(--quiet); }
+nav button[aria-current] { color: var(--accent); font-weight: 700; }
+#brain { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; text-align: center; font-size: 13px; }
+#brain svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
+#brain [data-tab] { cursor: pointer; }
+#brain .names, #brain .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
+#brain .legend { color: var(--quiet); }
+.square { margin-right: 6px; }
+.tile { display: flex; flex-direction: column; flex: 1 0 auto; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
 .message { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid light-dark(#cfcfcf, #555555); }
 .head h2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rights { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
-.tier { opacity: 0.5; white-space: nowrap; }
-.tier.chosen { opacity: 1; }
+.tier { white-space: nowrap; }
 .dot { flex: none; width: 10px; height: 10px; border: 2px solid var(--quiet); border-radius: 50%; }
 .dot.ok { border-color: #2da44e; background: #2da44e; }
 .dot.off { background: var(--quiet); }
 .dot.bad { border-color: #cf222e; background: #cf222e; }
-/* The list alone scrolls: it takes what the rest, estimated, leaves. In a panel too low for that, the page scrolls instead. */
-.files { list-style: none; max-height: calc(100vh - var(--rest)); overflow-y: auto; border-top: 1px solid var(--line); }
-.files li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.files { flex: 1 1 0; min-height: 150px; list-style: none; overflow-y: auto; }
+.files li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 10px 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.files li:first-child { border-top: 0; }
+.files::-webkit-scrollbar { width: 14px; }
+.files::-webkit-scrollbar-track { background: var(--track); }
+.files::-webkit-scrollbar-thumb { border: 3px solid var(--track); border-radius: 7px; background: var(--thumb); }
 .head h2 span, .path, p { min-width: 0; overflow-wrap: anywhere; }
 .when { flex: none; color: var(--quiet); white-space: nowrap; }
-.foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
-.doors, .choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.badge { margin-left: auto; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; font-size: 13px; }
+.end { display: flex; align-items: center; gap: 12px; margin-left: auto; color: var(--quiet); }
+.end button { color: inherit; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
 button:disabled { opacity: 0.5; cursor: default; }
 .tile button { font-size: 13px; }
-.rights .choice { padding: 2px 7px; }
-.choice.chosen { border-color: var(--tile); font-weight: 600; }
+.rights .choice { padding: 2px 5px; background: none; }
+.rights .choice:hover { background: var(--soft); filter: none; }
+.choices .chosen { color: var(--accent); font-weight: 600; }
 .page { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
 .row.line { padding: 6px 0; border-top: 1px solid var(--line); }
 .keep { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.keep input { accent-color: var(--accent); }
 .notice { font-weight: 600; }
 /* Only a narrow panel tightens its tabs: the four stay on one line down to 300 pixels, in both languages; under that, or with larger letters, they wrap. */
-@media (max-width: 410px) {
+@media (max-width: 470px) {
   nav { gap: 0 3px; }
-  nav button { padding: 5px 7px; font-size: 13px; white-space: nowrap; }
+  nav button { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
 }
 @media (max-width: 340px) {
   body { padding: 16px 10px; }
   nav { gap: 0 2px; }
-  nav button { padding: 5px 4px; font-size: 12px; }
-  :root { --rest: 600px; }
+  nav button { padding: 6px 4px; font-size: 12px; }
   .files li { flex-wrap: wrap; gap: 0; }
   .path { flex-basis: 100%; }
+  .rights { gap: 4px 2px; }
+  .rights .quiet { flex-basis: 100%; }
 }
-@media (max-height: 590px), (max-width: 340px) and (max-height: 750px) { .files { max-height: none; overflow: visible; } }
+/* Too low for a list of its own: the whole page scrolls. */
+@media (max-height: 520px) { .files { flex: none; overflow: visible; } }
 main:focus { outline: none; }
 /* Read aloud when it changes; the screen shows the same in full. */
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

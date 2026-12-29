@@ -37,6 +37,12 @@ public; their entries are not reproduced here.
   (`scripts/panel-project.mjs allow-actions`, `revoke-actions`; `--panel-app chatgpt` on ChatGPT's server), and the
   assistant is offered no tool for it in Hermes, where every tool of a server reaches it. This is no barrier against an assistant that runs commands on the computer.
   Seen in the real ChatGPT and Hermes Desktop applications (Windows) on an invented project; in Claude, by its plugin tests only.
+- **One look for the memory panel in the three applications**, that of the approved mockup: tabs, tile, rights as icons,
+  the list of files in a window of its own with the foot always in sight, and a brain (🧠 button) that shows the
+  primary vault, the linked ones, the automations and the family vault. Its colours and the brain come from one file
+  (`src/helpers/memory-look.mjs`), its words and logic from another. In Claude the list moves with two arrows, for a pane
+  there cannot scroll a part of itself. Seen in the real Claude Desktop (Windows) with invented vaults; the page of ChatGPT and Hermes
+  seen in a browser only.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
 - In a panel narrower than 410 pixels, the four tabs of the memory page stay on one line.

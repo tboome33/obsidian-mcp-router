@@ -97,9 +97,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, texts, now = Date.now }) {
+export function start(win, { memoryView, brainDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -111,6 +111,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
   let cycle = 0;
   let timer = null;
   let tab = 'main';
+  let isBrainOpen = false;
   let language = 'en';
   let drawn = null;
   let facts = { project: { status: 'reading' }, recent: null };
@@ -392,6 +393,11 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       make('p', 'quiet', page.note));
   }
 
+  function door(screen, page, look) {
+    const found = screen.doors.find((d) => d.page === page && !d.isOpen);
+    return found ? press(`door-${page}`, found.label, look, () => show({ page }), screen.isBusy) : null;
+  }
+
   function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
@@ -404,8 +410,9 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         return button;
       }
       const mark = make('span', r.isChosen ? 'tier chosen' : 'tier', `${r.isChosen ? '◉' : '○'} ${r.icon}`);
-      // The words beside them say the right in force.
-      mark.setAttribute('aria-hidden', 'true');
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', r.isChosen ? `◉ ${r.label}` : `○ ${r.label}`);
+      mark.title = r.label;
       return mark;
     });
     const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
@@ -414,18 +421,17 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return make('section', 'tile',
       make('div', 'head',
         make('h2', '', dot, make('span', '', screen.name)),
-        make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, make('span', '', screen.rights.text))),
+        make('div', 'rights', make('span', 'quiet', screen.rights.title), ...tiers, screen.rights.isKnown ? null : make('span', '', screen.rights.text))),
       screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       screen.notice ? make('p', screen.notice.tone === 'warning' ? 'warning' : 'notice', screen.notice.text) : null,
       ...(screen.page ? [pageInTile(screen.page, screen.isBusy)] : [
         make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null),
-        make('p', 'quiet', screen.recent.note),
         facts.recent?.status === 'unreadable' ? retryButton(retry, () => ({ ...facts, recent: null })) : null,
         screen.recent.files.length > 0 ? files : null,
+        make('p', 'quiet', screen.recent.note),
       ]),
-      make('div', 'foot', make('div', 'doors', ...screen.doors.filter((d) => !d.isOpen).map((d) => press(`door-${d.page}`, d.label, '', () => show({ page: d.page }), screen.isBusy))),
-        make('span', 'badge', screen.badge)),
+      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', 'bare'), make('span', 'badge', screen.badge))),
       screen.soon ? make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`) : null);
   }
 
@@ -437,18 +443,56 @@ export function start(win, { memoryView, texts, now = Date.now }) {
     return node;
   }
 
+  /** A drawing of memory-look.mjs, made of elements: its names stay text. */
+  function picture([name, attributes, ...inside]) {
+    const node = doc.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attributes)) if (key !== 'xmlns') node.setAttribute(key, String(value));
+    node.append(...inside.map((one) => (typeof one === 'string' ? one : picture(one))));
+    return node;
+  }
+
+  const goTo = (id) => { tab = id; draw(); };
+
+  function drawBrain(brain) {
+    const toggle = at('brain-toggle');
+    toggle.hidden = !brain.drawing;
+    toggle.textContent = `🧠 ${brain.isOpen ? '▴' : '▾'}`;
+    toggle.title = brain.label;
+    toggle.setAttribute('aria-label', brain.label);
+    toggle.setAttribute('aria-expanded', String(brain.isOpen));
+    const place = at('brain');
+    place.hidden = !brain.drawing || !brain.isOpen;
+    if (place.hidden) { place.replaceChildren(); return; }
+    const drawing = picture(brainDrawing(brain.drawing));
+    drawing.setAttribute('role', 'img');
+    drawing.setAttribute('aria-label', brain.alt);
+    // A pointer's shortcut: the tabs and the names below are there for the keyboard.
+    drawing.addEventListener('click', ({ target }) => { const to = target.getAttribute('data-tab'); if (to) goTo(to); });
+    place.replaceChildren(drawing,
+      make('div', 'names', ...brain.names.map((one) => press(`brain-${one.number}`, `${one.number}. ${one.name}`, 'bare', () => goTo(one.tab)))),
+      make('div', 'legend', ...brain.legend.map((one) => {
+        const square = make('span', 'square', '■');
+        square.style.setProperty('color', legendColor(one.key));
+        square.setAttribute('aria-hidden', 'true');
+        return make('span', '', square, one.text);
+      })));
+  }
+
   function draw() {
     if (stopped) return;
-    const view = memoryView(facts, { t, now: now(), tab, doing });
+    const view = memoryView(facts, { t, now: now(), tab, doing, isBrainOpen });
     // The same picture is left alone: the focus and the place in the list stay.
-    const picture = JSON.stringify([language, view]);
-    if (picture === drawn) return;
-    drawn = picture;
+    const shown = JSON.stringify([language, view]);
+    if (shown === drawn) return;
+    drawn = shown;
     root.lang = language;
     doc.title = view.title;
     at('project-title').textContent = view.project.title;
     at('project-name').textContent = view.project.name;
     at('title').textContent = view.title;
+    const heldName = at('brain').contains(doc.activeElement) ? doc.activeElement.id : null;
+    drawBrain(view.brain);
+    if (heldName) at(heldName)?.focus();
     const tabs = at('tabs');
     tabs.setAttribute('aria-label', view.title);
     // Kept from one drawing to the next, so that the focus stays on them.
@@ -458,7 +502,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
         button = make('button');
         button.type = 'button';
         button.id = `tab-${one.id}`;
-        button.addEventListener('click', () => { tab = one.id; draw(); });
+        button.addEventListener('click', () => goTo(one.id));
         tabs.append(button);
       }
       button.textContent = one.label;
@@ -479,6 +523,7 @@ export function start(win, { memoryView, texts, now = Date.now }) {
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
   }
 
+  at('brain-toggle').addEventListener('click', () => { isBrainOpen = !isBrainOpen; draw(); });
   dress({ locale: win.navigator?.language });
   draw();
   read();

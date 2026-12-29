@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { memoryFacts } from '../hooks/vault-panel/memory-pane'
+import { listWindow, memoryFacts, tabPad } from '../hooks/vault-panel/memory-pane'
 
 // The memory pane in Claude (/vault-memory): what it asks of the router, what
 // it draws, and the only presses that change something.
@@ -187,7 +187,7 @@ test('/vault-memory shows the project, its primary, its rights and its last file
     expect(await until(ui, { type: 'Text', text: /^wiki\/colle\.md$/ })).toBe(true)
     expect(await texts(ui, 'memory-project')).toEqual(['Workspace :', 'projet-fictif'])
     expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
-    expect(await texts(ui, 'memory-rights')).toEqual(['Droits dans ce workspace :', '◉ ✏️', 'Écriture automatique'])
+    expect(await texts(ui, 'memory-rights')).toEqual(['Droits dans ce workspace :', '○ 🔒', '○ ✋', '◉ ✏️'])
     for (const tier of ['locked', 'soft']) expect(await ui.find({ key: `memory-tier-${tier}` })).toBeTruthy()
     const recent = await texts(ui, 'memory-recent')
     expect(recent.slice(0, 2)).toEqual(['Dernières mises à jour', '2 fichiers'])
@@ -463,6 +463,68 @@ test('a narrow pane puts the rights under the name', async ($, on) => {
     expect(boxOf(await ui.drawn(), 'memory-head')?.props?.flexDirection).toBe(direction)
     await ui.unmount()
   }
+})
+
+test('more files than the pane holds: the tile keeps its foot, and two arrows reach every one of them', async ($, on) => {
+  const files = Array.from({ length: 30 }, (_, i) => ({ path: `wiki/note-${i + 1}.md`, at: '2026-12-20T10:00:00.000Z' }))
+  const { state, ui } = await opened($, on, { recent: { format: 1, recent: { ...RECENT.recent, total: 30, files } } })
+  const shown = async () => (await texts(ui, 'memory-files')).filter(line => line.startsWith('wiki/'))
+  const page = (await shown()).length
+  const seen = new Set(await shown())
+  const before = state.calls.length
+  expect(seen.size).toBeLessThan(30)
+  expect(await ui.find({ key: 'memory-list-up' })).toBeFalsy()
+  for (let i = 0; i < 30 && (await ui.find({ key: 'memory-list-down' })); i += 1) {
+    await ui.press({ key: 'memory-list-down' })
+    await turns(state)
+    for (const path of await shown()) seen.add(path)
+  }
+  expect(seen.size).toBe(30)
+  // The end is the last file, never blank lines past it.
+  const last = await shown()
+  expect([last.length, last.at(-1)]).toEqual([page, 'wiki/note-30.md'])
+  expect(await ui.find({ key: 'memory-list-down' })).toBeFalsy()
+  while (await ui.find({ key: 'memory-list-up' })) {
+    await ui.press({ key: 'memory-list-up' })
+    await turns(state)
+  }
+  expect((await shown())[0]).toBe('wiki/note-1.md')
+  // Moving in the list is only drawing.
+  expect(state.calls.length).toBe(before)
+  await ui.unmount()
+})
+
+test('what the list shows: all that fits, never past an end, and everything where no height is known', () => {
+  expect(listWindow({ total: 30, rows: 0, taken: 0, top: 9 })).toEqual({ top: 0, size: 30, isWhole: true, before: 0, after: 0 })
+  expect(listWindow({ total: 3, rows: 10, taken: 0, top: 0 }).isWhole).toBe(true)
+  const low = listWindow({ total: 30, rows: 10, taken: 0, top: 99 })
+  expect(low.size).toBe(5)
+  expect(low.top).toBe(25)
+  expect(low.after).toBe(25)
+})
+
+test('the brain opens and folds without the router, and names the linked vaults', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  const before = state.calls.length
+  expect(await ui.find({ key: 'memory-brain' })).toBeFalsy()
+  await ui.press({ key: 'memory-brain-toggle' })
+  expect(await until(ui, { key: 'memory-brain' })).toBe(true)
+  expect(await texts(ui, 'memory-brain-names')).toEqual(['1. recettes'])
+  await ui.press({ key: 'memory-brain-name-1' })
+  expect(await until(ui, { key: 'memory-message' })).toBe(true)
+  await ui.press({ key: 'memory-brain-toggle' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-brain' })).toBeFalsy()
+  expect(state.calls.length).toBe(before)
+  await ui.unmount()
+})
+
+test('the tabs tighten only in a pane too narrow for them, then lose their frames', () => {
+  const labels = ['Principale', 'Secondaire', 'Family', 'Workspace']
+  expect(tabPad(labels, 90)).toBe(2)
+  expect(tabPad(labels, 62)).toBe(2)
+  expect(tabPad(labels, 61)).toBe(1)
+  expect(tabPad(labels, 40)).toBe(null)
 })
 
 test('nothing in the console: the command says so, and a restored pane is closed', async ($, on) => {

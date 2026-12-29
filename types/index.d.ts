@@ -297,6 +297,10 @@ declare module 'claude-code' {
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
       memoryTab: string
+      /** The brain, unfolded under the memory pane's title. */
+      memoryBrain: boolean
+      /** The first file of the memory pane's list on screen. */
+      memoryTop: number
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
       /** The footer's automatic update switch, as stored across sessions. */

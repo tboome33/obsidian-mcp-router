@@ -1,15 +1,55 @@
 import type { MemoryRecent, Snapshot, VaultRow } from '../../types'
 import type { Enrichment, MemoryView, MessageScreen, PanelChange, PanelControls, PanelProject, PanelRecent, VaultScreen } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
+import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
-// decided in src/helpers/memory-view.mjs, which ChatGPT and Hermes will share.
+// decided in src/helpers/memory-view.mjs, its colours and its brain in
+// memory-look.mjs, both shared with the page ChatGPT and Hermes show. A pane
+// takes no page, so the frames are drawn here, to look like that page's.
 // This file only turns the vault pane's own reading into the facts that module
 // takes (`memoryFacts`), and its answer into elements (`drawMemory`): it reaches
 // neither the router nor the engine. register.tsx does.
 
 // Under this many cells the rights go on a line of their own.
-const STACKED_UNDER = 64
+const STACKED_UNDER = 48
+const ACCENT = LOOK_COLORS.accent[0]
+// A line between two rows: thinner than a cell, in a grey of the person's theme.
+const LINE = 0.06
+// What stands above and below the tile, in rows: the tile takes the rest of the pane.
+const AROUND_TILE = 5.6
+
+// Seen on a light ground as on a dark one.
+const FAINT = '#8080802e'
+// The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
+const FILE_ROWS = 1.12
+const AROUND_LIST = 12.8
+const BRAIN_ROWS = 19
+const FEWEST_FILES = 5
+
+const cells = (text: string) => [...text].length
+
+/**
+ * The part of the list on screen. The desktop scrolls a whole pane, never one
+ * part of it: the list shows what fits, so that the tile's foot stays in view,
+ * and two arrows move it. No height known, or all of it fits: all of it.
+ */
+export function listWindow(given: { total: number; rows: number; taken: number; top: number }) {
+  const { total, rows, taken } = given
+  const room = Math.max(FEWEST_FILES, Math.floor((rows - AROUND_LIST - taken) / FILE_ROWS))
+  const size = rows > 0 && room < total ? room : total
+  const top = Math.min(Math.max(0, given.top), total - size)
+
+  // One line stays from a page to the next.
+  return { top, size, isWhole: size === total, before: Math.max(0, top - size + 1), after: Math.min(total - size, top + size - 1) }
+}
+
+/** The blanks each side of a tab's label, or null: no room for frames. Tighter only where the pane is too narrow. */
+export function tabPad(labels: string[], columns: number): number | null {
+  const words = labels.reduce((sum, label) => sum + cells(label), 0) + labels.length - 1
+
+  return [2, 1].find(pad => words + labels.length * 2 * (pad + 1) <= columns) ?? null
+}
 
 const stateOf = (row: VaultRow) => {
   if (row.online === true) return 'open'
@@ -100,10 +140,16 @@ export function drawMemory(
   els: { Box: any; Text: any; Button: any; Svg: any },
   given: {
     columns: number
+    /** How many rows the pane shows, 0 when nobody said. */
+    rows: number
     marks: { open: string; closed: string; unreachable: string }
     /** Where Claude still offers what this pane does not: the vault pane. */
     oldPanel: string
     onTab: (id: string) => void
+    onBrain: () => void
+    /** The first file on screen. */
+    top: number
+    onTop: (top: number) => void
     onRetry: () => void
     onPage: (page: 'primary' | 'conventions' | null) => void
     onKeepOld: (isOn: boolean) => void
@@ -113,6 +159,7 @@ export function drawMemory(
 ) {
   const { Box, Text, Button, Svg } = els
   const isNarrow = given.columns < STACKED_UNDER
+  const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
 
   const dot = (screen: VaultScreen) => {
     const isOk = screen.tone === 'ok'
@@ -126,29 +173,34 @@ export function drawMemory(
     return <Text key="memory-dot">{isOk ? '●' : isBad ? '✕' : '○'}</Text>
   }
 
-  // The three tiers as the mockup draws them, the one in force named in words.
+  const line = (key: string, isStrong = false) => <Box key={key} height={LINE} flexShrink={0} backgroundColor={isStrong ? 'promptBorder' : FAINT} />
+  // A press with no button drawn around it: `label` is what a screen reader says.
+  const bare = (key: string, label: string, inside: unknown, onPress: () => void) => (
+    <Button key={key} label={label} plain onPress={onPress}>
+      {inside as never}
+    </Button>
+  )
+
+  // The three tiers as the mockup draws them: the icons alone, the words for a screen reader.
   const rights = (screen: VaultScreen) => (
-    <Box key="memory-rights" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+    <Box key="memory-rights" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
       <Text size="caption" dimColor>
         {screen.rights.title}
       </Text>
-      {screen.rights.tiers.map(r =>
-        screen.rights.canChange && !screen.isBusy && !r.isChosen ? (
-          <Button
-            key={`memory-tier-${r.tier}`}
-            label={`○ ${r.icon}`}
-            plain
-            onPress={() => given.onChange({ action: 'rights', value: r.tier })}
-          />
+      {screen.rights.tiers.map(r => {
+        const mark = <Text size="caption">{`${r.isChosen ? '◉' : '○'} ${r.icon}`}</Text>
+
+        return screen.rights.canChange && !screen.isBusy && !r.isChosen ? (
+          bare(`memory-tier-${r.tier}`, r.label, mark, () => given.onChange({ action: 'rights', value: r.tier }))
         ) : (
-          <Text key={`memory-tier-${r.tier}`} size="caption" dimColor={!r.isChosen}>
-            {`${r.isChosen ? '◉' : '○'} ${r.icon}`}
-          </Text>
-        ),
+          <Box key={`memory-right-${r.tier}`}>{mark}</Box>
+        )
+      })}
+      {!screen.rights.isKnown && (
+        <Text key="memory-rights-text" size="caption">
+          {screen.rights.text}
+        </Text>
       )}
-      <Text key="memory-rights-text" size="caption">
-        {screen.rights.text}
-      </Text>
     </Box>
   )
 
@@ -221,7 +273,7 @@ export function drawMemory(
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
               {page.enrichment.options.map(o =>
                 o.isChosen ? (
-                  <Text key={`memory-enrich-${o.mode}`} weight="semibold">
+                  <Text key={`memory-enrich-${o.mode}`} weight="semibold" color={ACCENT}>
                     {`◉ ${o.label}`}
                   </Text>
                 ) : (
@@ -244,9 +296,16 @@ export function drawMemory(
     )
   }
 
+  // What opens a page of the tile: not while a change is on its way, nor for the page in sight.
+  const door = (screen: VaultScreen, page: 'primary' | 'conventions', draw: (key: string, label: string, press: () => void) => unknown) => {
+    const found = screen.isBusy ? undefined : screen.doors.find(d => d.page === page && !d.isOpen)
+
+    return found ? (draw(`memory-door-${page}`, found.label, () => given.onPage(page)) as never) : null
+  }
+
   const tile = (screen: VaultScreen) => (
-    <Box key="memory-main" flexDirection="column" gap={1} borderStyle="round" borderColor="claude" paddingX={1}>
-      <Box key="memory-head" flexDirection={isNarrow ? 'column' : 'row'} justifyContent="space-between" gap={isNarrow ? 0 : 2}>
+    <Box key="memory-main" flexDirection="column" gap={0.5} borderStyle="round" borderColor="claude" paddingX={1} minHeight={Math.max(0, given.rows - AROUND_TILE - brainRows)}>
+      <Box key="memory-head" flexDirection={isNarrow ? 'column' : 'row'} justifyContent="space-between" gap={isNarrow ? 0 : 2} alignItems={isNarrow ? 'flex-start' : 'center'}>
         <Box flexDirection="row" gap={1} alignItems="center" flexShrink={1}>
           {dot(screen)}
           <Text key="memory-name" weight="semibold" wrap="truncate-end">
@@ -255,6 +314,7 @@ export function drawMemory(
         </Box>
         {rights(screen)}
       </Box>
+      {line('memory-head-line', true)}
       {screen.state !== 'open' && (
         <Text key="memory-state" color={screen.tone === 'bad' ? 'error' : 'warning'}>
           {screen.stateText}
@@ -276,14 +336,18 @@ export function drawMemory(
         </Text>
       )}
       {screen.page ? pageOf(screen, screen.page) : recent(screen)}
+      <Box key="memory-rest" flexGrow={1} />
       <Box key="memory-foot" flexDirection="column" gap={1}>
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            {!screen.isBusy && screen.doors.filter(d => !d.isOpen).map(d => button(`memory-door-${d.page}`, d.label, () => given.onPage(d.page)))}
-          </Box>
-          <Box flexDirection="row" gap={1}>
-            <Text color="claude">●</Text>
-            <Text size="caption">{screen.badge}</Text>
+          <Box flexDirection="row">{door(screen, 'primary', (key, label, press) => button(key, label, press))}</Box>
+          <Box flexDirection="row" gap={2} alignItems="center">
+            {door(screen, 'conventions', (key, label, press) =>
+              bare(key, label, <Text size="caption" dimColor>{label}</Text>, press),
+            )}
+            <Box flexDirection="row" gap={1} alignItems="center">
+              <Text size="caption" color="claude">●</Text>
+              <Text size="caption" dimColor>{screen.badge}</Text>
+            </Box>
           </Box>
         </Box>
         {screen.soon && (
@@ -295,7 +359,35 @@ export function drawMemory(
     </Box>
   )
 
-  const recent = (screen: VaultScreen) => (
+  const recent = (screen: VaultScreen) => {
+    const { files } = screen.recent
+    const extra = screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)
+    const list = listWindow({
+      total: files.length,
+      rows: given.rows,
+      taken: extra * 1.5 + brainRows,
+      top: given.top,
+    })
+    const height = list.size * FILE_ROWS
+    const track = Math.max(1, height - 2.4)
+    const arrow = (key: string, mark: string, label: string, to: number) =>
+      to === list.top ? (
+        <Text key={key} size="caption" dimColor>{mark}</Text>
+      ) : (
+        bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption" color={ACCENT}>{mark}</Text></Box>, () => given.onTop(to))
+      )
+    const bar = list.isWhole ? null : (
+      <Box key="memory-list-bar" flexDirection="column" alignItems="center" flexShrink={0} width={2} backgroundColor="#6040b01f">
+        {arrow('memory-list-up', '▲', view.list.before, list.before)}
+        <Box flexDirection="column" height={track} width={1}>
+          <Box height={(track * list.top) / files.length} flexShrink={0} />
+          <Box height={(track * list.size) / files.length} width={1} flexShrink={0} backgroundColor="#8f7cc0" />
+        </Box>
+        {arrow('memory-list-down', '▼', view.list.after, list.after)}
+      </Box>
+    )
+
+    return (
       <Box key="memory-recent" flexDirection="column">
         <Box flexDirection="row" gap={1} alignItems="center">
           <Text weight="semibold">{screen.recent.title}</Text>
@@ -305,23 +397,32 @@ export function drawMemory(
             </Text>
           )}
         </Box>
-        <Text key="memory-recent-note" size="caption" dimColor>
-          {screen.recent.note}
-        </Text>
-        {screen.recent.files.map((file, at) => (
-          <Box key={`memory-file-${at}`} flexDirection="row" justifyContent="space-between" gap={2}>
-            <Box flexShrink={1}>
-              <Text size="caption">{file.path}</Text>
-            </Box>
-            <Box flexShrink={0}>
-              <Text size="caption" dimColor>
-                {file.when}
-              </Text>
+        <Box flexDirection="row" gap={1}>
+        <Box key="memory-files" flexDirection="column" flexGrow={1} flexShrink={1}>
+        {files.slice(list.top, list.top + list.size).map((file, at) => (
+          <Box key={`memory-file-${list.top + at}`} flexDirection="column">
+            {at > 0 && line(`memory-file-line-${at}`)}
+            <Box flexDirection="row" justifyContent="space-between" gap={2} paddingY={0.2}>
+              <Box flexShrink={1}>
+                <Text size="caption">{file.path}</Text>
+              </Box>
+              <Box flexShrink={0}>
+                <Text size="caption" dimColor>
+                  {file.when}
+                </Text>
+              </Box>
             </Box>
           </Box>
         ))}
+        </Box>
+        {bar}
+        </Box>
+        <Text key="memory-recent-note" size="caption" dimColor>
+          {screen.recent.note}
+        </Text>
       </Box>
-  )
+    )
+  }
 
   const words = (screen: MessageScreen) => (
     <Box key="memory-message" flexDirection="column" gap={1}>
@@ -346,8 +447,74 @@ export function drawMemory(
     </Box>
   )
 
+  // Real tabs, as in the vault pane: a frame cut under its sides, on a line that runs across the pane.
+  const pad = tabPad(view.tabs.map(tab => tab.label), given.columns)
+  const tabs = (
+    <Box key="memory-tabs" flexDirection="column">
+      {pad !== null && (
+        <Box key="memory-tabs-line" position="absolute" top={2} left={0} right={0} height={1} overflow="hidden">
+          <Box position="absolute" top={0} left={-1} right={-1} height={2} borderStyle="single" borderColor="inactive" />
+        </Box>
+      )}
+      <Box flexDirection="row" flexWrap={pad === null ? 'wrap' : undefined} gap={1} alignItems="flex-start">
+        {view.tabs.map(tab => {
+          const blanks = ' '.repeat(pad ?? 1)
+          const label = bare(
+            `memory-tab-${tab.id}`,
+            tab.label,
+            <Text weight={tab.isSelected ? 'bold' : undefined} color={tab.isSelected ? ACCENT : undefined} dimColor={!tab.isSelected}>
+              {`${blanks}${tab.label}${blanks}`}
+            </Text>,
+            () => given.onTab(tab.id),
+          )
+
+          return pad === null ? (
+            label
+          ) : (
+            <Box key={`memory-tab-frame-${tab.id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
+              <Box borderStyle="round" borderColor="inactive" flexDirection="column" paddingBottom={1} flexShrink={0} minHeight={5}>
+                {label}
+              </Box>
+            </Box>
+          )
+        })}
+      </Box>
+      {pad === null && line('memory-tabs-line', true)}
+    </Box>
+  )
+
+  const { brain } = view
+  const brainPicture = () => {
+    // Its own proportions, narrower in a narrow pane.
+    const width = given.columns < STACKED_UNDER ? 280 : 400
+
+    return (
+      <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
+          {brain.drawing && Svg && <Svg key="memory-brain-picture" source={pictureOf(brainDrawing(brain.drawing))} alt={brain.alt} width={width} height={Math.round((width * 285) / 400)} />}
+          <Box key="memory-brain-names" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
+            {brain.names.map(one =>
+              bare(
+                `memory-brain-name-${one.number}`,
+                one.name,
+                <Text size="caption">{`${one.number}. ${one.name}`}</Text>,
+                () => given.onTab(one.tab),
+              ),
+            )}
+          </Box>
+        <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
+          {brain.legend.map(one => (
+            <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">
+              <Text size="caption" color={legendColor(one.key)}>■</Text>
+              <Text size="caption" dimColor>{one.text}</Text>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    )
+  }
+
   return (
-    <Box flexDirection="column" gap={1}>
+    <Box flexDirection="column" gap={0.5}>
       <Box key="memory-project" flexDirection="row" gap={1}>
         <Text size="caption" dimColor>
           {view.project.title}
@@ -356,20 +523,13 @@ export function drawMemory(
           {view.project.name}
         </Text>
       </Box>
-      <Text key="memory-title" weight="semibold">
-        {view.title}
-      </Text>
-      <Box key="memory-tabs" flexDirection="row" flexWrap="wrap" gap={1}>
-        {view.tabs.map(tab => (
-          <Button
-            key={`memory-tab-${tab.id}`}
-            label={tab.label}
-            variant={tab.isSelected ? 'primary' : 'secondary'}
-            dimColor={!tab.isReady}
-            onPress={() => given.onTab(tab.id)}
-          />
-        ))}
+      <Box key="memory-title" flexDirection="row" gap={2} alignItems="center">
+        <Text weight="semibold">{view.title}</Text>
+        {brain.drawing && bare('memory-brain-toggle', brain.label, <Text>{`🧠 ${brain.isOpen ? '▴' : '▾'}`}</Text>, given.onBrain)}
       </Box>
+      {brain.drawing && brain.isOpen && brainPicture()}
+      {tabs}
+      <Box key="memory-air" height={0.3} />
       {view.screen.kind === 'vault' ? tile(view.screen) : words(view.screen)}
     </Box>
   )

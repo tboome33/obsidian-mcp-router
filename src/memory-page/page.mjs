@@ -2,8 +2,8 @@
  * The memory panel as ONE page, for an application that shows MCP panels.
  *
  * The panel server hands it over (`resources/read`). It holds everything it
- * needs: the shared logic (helpers/memory-view.mjs), the drawing (client.mjs),
- * its look and the texts of both languages. It holds nothing about the project
+ * needs: the shared logic (helpers/memory-view.mjs), the shared colours and brain
+ * (helpers/memory-look.mjs), the drawing (client.mjs), its look and the texts of both languages. It holds nothing about the project
  * or its vaults: those come later, from the server's own readings. It may load
  * nothing and contact nobody, and the page says so itself.
  */
@@ -35,7 +35,7 @@ export function pageWords(language) {
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
-  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, texts: ${texts} });\n`;
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, brainDrawing, legendColor, texts: ${texts} });\n`;
   const style = source('./page.css');
   if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
   const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
@@ -44,7 +44,8 @@ function build() {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory</title><style>${style}</style></head><body>
-<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><h1 id="title"></h1></header>
+<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button></div></header>
+<section id="brain" hidden></section>
 <nav id="tabs"></nav>
 <main id="screen" tabindex="-1"></main>
 <p id="said" role="status"></p>

@@ -51,7 +51,7 @@
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean, isSoon: boolean }} MessageScreen
  * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string,
- *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, isChosen: boolean }[], text: string, canChange: boolean },
+ *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, isChosen: boolean }[], text: string, isKnown: boolean, canChange: boolean },
  *   notes: { text: string, tone: 'plain'|'warning' }[],
  *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string },
  *   doors: { page: 'primary'|'conventions', label: string, isOpen: boolean }[],
@@ -63,7 +63,12 @@
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean, isReady: boolean }[],
- *   screen: MessageScreen | VaultScreen, retry: string }} MemoryView
+ *   screen: MessageScreen | VaultScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
+ * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
+ * while no project is known. A vault's name goes back to the tab it is in.
+ * @typedef {{ isOpen: boolean, label: string, alt: string, names: { number: number, name: string, tab: string }[],
+ *   legend: { key: string, text: string }[],
+ *   drawing: { primary: string|null, zones: { state: string }[], isFamilyOn: boolean, words: { primary: string, hooks: string, family: string } }|null }} Brain
  */
 
 /** How many recent files the primary's tile shows. */
@@ -316,6 +321,8 @@ function mainTab(project, recent, now, t, controls, doing) {
       title: t('memory.rights'),
       tiers: TIERS.map((r) => ({ ...r, label: t(`mode.${r.tier}`), isChosen: r === chosen })),
       text: chosen ? t(`mode.${chosen.tier}`) : t('memory.rights.unknown'),
+      // Known, the icons say it; the words are then for a screen reader and a pointer.
+      isKnown: chosen !== undefined,
       canChange,
     },
     notes: notesOf(project, vault, t),
@@ -326,12 +333,32 @@ function mainTab(project, recent, now, t, controls, doing) {
   };
 }
 
+/** What the brain shows of the vaults: nothing the tabs would not say. */
+function brainOf(project, isOpen, t) {
+  const vaults = project.status === 'known' ? project.vaults : [];
+  // The family vault is the heart, never a numbered zone: its name stays in its own tab.
+  const linked = vaults.filter((v) => v.role === 'secondary' && !v.family);
+  const zones = linked.map((v) => ({ state: v.paused ? 'paused' : TONES[v.state] ? v.state : 'unknown' }));
+  const primary = primaryOf({ vaults });
+  const isFamilyOn = vaults.some((v) => v.family);
+  const keys = [...(primary ? ['primary'] : []), ...['open', 'closed', 'unreachable', 'paused', 'unknown'].filter((k) => zones.some((z) => z.state === k)), 'hooks', ...(isFamilyOn ? ['family'] : [])];
+  return {
+    isOpen, label: t(isOpen ? 'memory.brain.hide' : 'memory.brain.show'), alt: t('memory.brain.alt'),
+    names: linked.map((v, i) => ({ number: i + 1, name: oneLine(v.name), tab: 'secondary' })),
+    legend: keys.map((key) => ({ key, text: t(`memory.brain.${key}`) })),
+    drawing: project.status !== 'known' ? null : {
+      primary: primary ? oneLine(primary.name) : null, zones, isFamilyOn,
+      words: { primary: t('memory.brain.primary'), hooks: t('memory.brain.hooksShort'), family: t('memory.tab.family') },
+    },
+  };
+}
+
 /**
  * @param {{ project: PanelProject, recent?: PanelRecent|null, controls?: PanelControls|null }} facts
- * @param {{ t: Words, now: number, tab?: string, doing?: PanelDoing }} here
+ * @param {{ t: Words, now: number, tab?: string, doing?: PanelDoing, isBrainOpen?: boolean }} here
  * @returns {MemoryView}
  */
-export function memoryView({ project, recent = null, controls = null }, { t, now, tab = 'main', doing = {} }) {
+export function memoryView({ project, recent = null, controls = null }, { t, now, tab = 'main', doing = {}, isBrainOpen = false }) {
   const selected = MEMORY_TABS.includes(tab) ? tab : 'main';
   const label = project.label ? oneLine(project.label) : null;
   return {
@@ -342,5 +369,7 @@ export function memoryView({ project, recent = null, controls = null }, { t, now
       ? withoutProject(project, t) ?? mainTab(project, recent, now, t, controls, doing)
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),
     retry: t('link.retry'),
+    list: { before: t('memory.list.before'), after: t('memory.list.after') },
+    brain: brainOf(project, isBrainOpen, t),
   };
 }
