@@ -522,11 +522,13 @@ describe('the page', () => {
     const page = p.document.getElementById('screen');
     const proto = Object.getPrototypeOf(Object.getPrototypeOf(get('rights-toggle')));
     const held = { focus: Object.getOwnPropertyDescriptor(proto, 'focus'), matches: Object.getOwnPropertyDescriptor(proto, 'matches') };
-    let given = 0;
-    Object.defineProperty(proto, 'focus', { configurable: true, value() { given += 1; this.matches = () => true; fire('focusin', this); } });
+    const given = [];
+    Object.defineProperty(proto, 'focus', { configurable: true, value() { given.push(this); this.matches = () => true; fire('focusin', this); } });
     Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => get('rights-toggle') ?? page });
     p.click(get('rights-toggle'));
-    assert.deepEqual([given, bubble.hidden], [1, true]);
+    assert.equal(given.length, 1);
+    assert.ok(given[0] === get('rights-toggle'), 'the new button, not the screen around it');
+    assert.equal(bubble.hidden, true);
     if (held.focus) Object.defineProperty(proto, 'focus', held.focus); else delete proto.focus;
     delete p.document.activeElement;
 
@@ -534,6 +536,18 @@ describe('the page', () => {
     await settle();
     assert.deepEqual([told(get('back')), told(get('help-source-type'))], [get('back').getAttribute('aria-label'), get('help-source-type').getAttribute('aria-label')]);
     assert.equal(p.document.querySelectorAll('[title]').length, 0);
+
+    // Out of view while a change is on its way: nothing is drawn, and the bubble goes all the same.
+    p.click(get('back'));
+    if (!get('rights-confirm')) p.click(get('rights-toggle'));
+    p.click([...p.document.querySelectorAll('.choices button[aria-pressed]')].find((one) => /Lecture seule/.test(one.textContent)));
+    p.click(get('rights-confirm'));
+    fire('pointerover', get('workspace-open'));
+    const before = get('screen').firstChild;
+    p.turn(true);
+    assert.deepEqual([get('screen').firstChild === before, bubble.hidden], [true, true]);
+    p.turn(false);
+    await settle();
   });
 
   test('the rights: unfolded, one ticked, and nothing sent before the button', async () => {
