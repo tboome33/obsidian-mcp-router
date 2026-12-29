@@ -623,7 +623,7 @@ export const FR: Record<string, string> = {
   "memory.change.no-answer": "Pas de réponse à temps : rien n’a changé. Dans ChatGPT, la question ne s’affiche que dans une conversation commencée de la vue Codex.",
   "memory.change.cannot-ask": "Cette application ne peut pas te poser la question de confirmation : rien n’a changé.",
   "memory.change.busy": "Un autre changement est en cours : rien n’a changé. Réessaie ensuite.",
-  "memory.change.stale": "Ce que montrait le panneau n’était plus à jour : ta demande n’a pas été appliquée. Regarde les réglages avant de recommencer.",
+  "memory.change.stale": "Ta demande n’a pas été appliquée. Regarde les réglages avant de réessayer.",
   "memory.change.refused": "Ce changement n’est pas possible ici : rien n’a changé.",
   "memory.change.not-allowed": "Les changements ne sont plus autorisés depuis cette application : rien n’a changé.",
   "memory.change.failed": "Le changement n’a pas pu être fait en entier.",
