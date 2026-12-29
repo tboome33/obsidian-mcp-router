@@ -251,6 +251,45 @@ describe('changing', () => {
     }
   });
 
+  test('withdrawn between a protected write the vault does not know and the plain one: the second is not sent', async () => {
+    const p = await place({ tier: 'writable' });
+    p.vault.before = (method, at) => (at.startsWith('/vault-cas/') ? 404 : undefined);
+    assert.equal((await p.go(turn('source-type', true))).status, 'done', 'control: the plain write is the way there');
+    p.vault.files.set('CLAUDE.md', START);
+    p.vault.asked.length = 0;
+    p.vault.before = (method, at) => {
+      if (!at.startsWith('/vault-cas/')) return undefined;
+      p.edit((entry, cfg) => { delete cfg.panelProjects.projects[p.id].conventions; });
+      return 404;
+    };
+    assert.equal((await p.go(turn('source-type', true))).status, 'not-allowed');
+    assert.deepEqual(p.vault.writes(), ['PUT /vault-cas/CLAUDE.md']);
+    assert.equal(p.vault.files.get('CLAUDE.md'), START);
+  });
+
+  test('too late to be checked in time: the write is not sent', async () => {
+    const p = await place({ tier: 'writable' });
+    p.vault.before = async (method, at) => {
+      if (!at.startsWith('/vault-cas/')) return undefined;
+      await new Promise((r) => { setTimeout(r, WRITE_MS - 1500); });
+      return 404;
+    };
+    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.deepEqual(p.vault.writes(), ['PUT /vault-cas/CLAUDE.md']);
+  });
+
+  test('done by somebody else between the last look and the write: not said to be changed here', async () => {
+    const p = await place({ tier: 'writable' });
+    await p.go(turn('source-type', true));
+    const on = p.vault.files.get('CLAUDE.md');
+    p.vault.files.set('CLAUDE.md', START);
+    p.vault.asked.length = 0;
+    let reads = 0;
+    p.vault.before = (method, at) => { if (method === 'GET' && at === '/vault/CLAUDE.md') { reads += 1; if (reads === 3) p.vault.files.set('CLAUDE.md', on); } };
+    assert.equal((await p.go(turn('source-type', true))).status, 'stale');
+    assert.deepEqual([reads >= 3, p.vault.writes()], [true, []]);
+  });
+
   test('a file changed by somebody else is not written over; a write without an answer is said to be uncertain', async () => {
     const p = await place({ tier: 'writable' });
     p.vault.before = (method, at) => { if (at.startsWith('/vault-cas/')) p.vault.files.set('CLAUDE.md', '# Autre\n'); };

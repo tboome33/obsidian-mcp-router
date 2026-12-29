@@ -4302,7 +4302,7 @@ test('the conventions of a new vault are listed one per line: a box, the name, w
   }
   await ui.press({ key: 'convention-source-type' })
   expect((await ui.find({ type: 'Button', key: 'convention-source-type' }))?.props?.label).toBe('☑ source-type')
-  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -7661,7 +7661,7 @@ test('each convention of the primary vault is a line: its box, its name, what it
     expect(textOf(row.find(n => keyOf(n) === `conv-what-${id}`) as Drawn).length).toBeGreaterThan(20)
     expect(row.find(n => keyOf(n) === `conv-doc-${id}`)?.props?.label).toBe('Documentation')
   }
-  expect(await ui.find({ type: 'Text', text: /^Chaque page dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
   // The section keeps its title and its count of what the FILE holds.
   expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
   // Nothing pending: no summary, no Enregistrer, no Annuler.

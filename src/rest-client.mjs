@@ -476,6 +476,9 @@ async function request(vault, method, urlPath, { headers = {}, body, json = true
   const ownBudget = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : vault.timeoutMs;
   const limit = callerLimit(vault, urlPath, ownBudget, { deadlineAt, signal });
   limit.check();
+  // `vault.beforeWrite(urlPath)` throws to hold back a write: asked here, right
+  // before each request leaves, so that no fallback of a helper goes round it.
+  const beforeFetch = method === 'GET' || !vault.beforeWrite ? limit.check : () => { limit.check(); vault.beforeWrite(urlPath); };
   const budget = limit.budget;
   const timeout = setTimeout(() => controller.abort(), budget);
   const unlink = limit.link(controller);
@@ -498,7 +501,7 @@ async function request(vault, method, urlPath, { headers = {}, body, json = true
         headers: { ...authHeaders(vault), ...headers },
         body,
         signal: controller.signal,
-      }, limit.active ? { beforeFetch: limit.check } : {});
+      }, { beforeFetch });
       res = result.res;
       finalUrl = result.currentUrl;
     } catch (err) {

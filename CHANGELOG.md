@@ -43,16 +43,16 @@ public; their entries are not reproduced here.
   (`src/helpers/memory-look.mjs`), its words and logic from another. Three tabs, the three memories, stay in place with the
   tile's head and foot while the last files scroll. Claude's desktop application cannot scroll a part of a pane: the list
   there has a grey bar of its own (pulled by its thumb, clicked above or below it, or by its arrows), which the wheel does not move.
-  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only; the page of
-  ChatGPT and Hermes seen in a browser only.
+  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only, and in the real
+  ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
 - **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
   sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
 - **The conventions of the primary vault, in the memory panel** of the three applications: a table with "yes" or "no" for each,
   its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every
   workspace that uses it. In ChatGPT and Hermes this needs an authorization of its own, one vault at a time
-  (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), to read them, and `allow-actions` as well to change
-  them. Turning one off is always asked first. The authorization is read again right before each write, and a write whose
+  (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), and `allow-actions` as well.
+  Turning one off is always asked first. The authorization is read again right before each write, and a write whose
   answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
   tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
   Their descriptions speak of "the assistant", no longer of Claude.

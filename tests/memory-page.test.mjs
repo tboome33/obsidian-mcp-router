@@ -446,7 +446,7 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(both) });
     await settle();
     const count = p.calls().length;
-    const lines = () => [...p.document.querySelectorAll('.choices button[role=radio]')].map((one) => one.textContent);
+    const lines = () => [...p.document.querySelectorAll('.choices button[aria-pressed]')].map((one) => one.textContent);
     assert.deepEqual(lines(), []);
     const toggle = () => p.document.getElementById('rights-toggle');
     assert.deepEqual([toggle().textContent, toggle().getAttribute('aria-expanded')], ['✋ ▾', 'false']);
@@ -519,6 +519,27 @@ describe('the page', () => {
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
     assert.deepEqual([radio(p, 'source-type-on').checked, radio(p, 'source-type-on').disabled], [true, false]);
+    // It was said of that vault: beside another one, it would be read as its own.
+    const other = known([vault({ name: 'boreal' }), garden]);
+    p.facts.project = other;
+    p.facts.controls = may(other);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.match(p.text('screen'), /boreal/);
+    assert.doesNotMatch(p.text('screen'), /C’est changé/);
+  });
+
+  test('the conventions opened again are read again before any line is shown', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules() });
+    await settle();
+    p.click(p.document.getElementById('door-conventions'));
+    await settle();
+    p.click(p.document.getElementById('back'));
+    p.facts.conventions = rules('source-type');
+    p.click(p.document.getElementById('door-conventions'));
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 0);
+    await settle();
+    assert.equal(radio(p, 'source-type-on').checked, true);
   });
 
   test('conventions that cannot be shown: the reason, and no line; another vault\'s are never shown', async () => {
@@ -583,13 +604,16 @@ describe('the page', () => {
     assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
   });
 
-  for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary, moved too', { name: 'boreal' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
+  for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary', { name: 'jardin' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' } });
     await settle();
     const after = known([vault({ writeTier: 'locked', ...moreOfPrimary }), garden]);
     p.facts.project = after;
     p.facts.controls = { status: 'unreadable' };
-    give(p, 'locked');
+    if (moreOfPrimary.name) {
+      p.click(button(p, 'Changer de vault principal'));
+      p.click(button(p, 'Choisir'));
+    } else give(p, 'locked');
     await settle();
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
     p.facts.controls = may(after, { reading: 'lecture-2' });

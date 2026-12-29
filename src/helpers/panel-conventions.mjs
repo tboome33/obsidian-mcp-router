@@ -19,7 +19,6 @@
  */
 
 import fs from 'node:fs';
-import { attemptAtomicCas, writeFile, writeFileIfMatch } from '../rest-client.mjs';
 import { BACKUP_INFIX, installConventionsTool } from '../tools/install-conventions.mjs';
 import { readFailureCategory, readVaultConventionsOverRest } from '../tools/vault-conventions.mjs';
 import { detectConventions } from './claude-md-conventions.mjs';
@@ -138,16 +137,15 @@ export async function applyConvention(server, change, seal) {
   try {
     const { vault, lost, status } = await judge(server, change, seal, deadlineAt);
     if (!vault) return { status };
-    const guarded = (write) => async (to, file, ...rest) => {
+    vault.beforeWrite = (urlPath) => {
       held = lost() ?? (deadlineAt - Date.now() < ROOM_TO_WRITE_MS ? 'failed' : null);
       if (held) throw new Error('not written');
       // A backup beside the file changes nothing of the conventions.
-      isSent ||= !file.includes(BACKUP_INFIX);
-      return write(to, file, ...rest);
+      isSent ||= !urlPath.includes(BACKUP_INFIX);
     };
-    const { verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] }, {
-      writeFile: guarded(writeFile), writeFileIfMatch: guarded(writeFileIfMatch), attemptAtomicCas: guarded(attemptAtomicCas),
-    });
+    const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] });
+    // Somebody else did it since the look above: not this change.
+    if (!written) return { status: 'stale' };
     return { status: verified ? 'done' : 'unsure' };
   } catch (err) {
     if (held) return { status: held };

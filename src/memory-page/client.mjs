@@ -255,9 +255,9 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     }
   }
 
-  /** The conventions, those already read staying in sight while they are read again. */
+  /** Read anew each time: those of the last opening may be long out of date. */
   function openConventions() {
-    facts = { ...facts, conventions: facts.conventions?.status === 'found' ? facts.conventions : { status: 'reading' } };
+    facts = { ...facts, conventions: { status: 'reading' } };
     show({ page: 'conventions' });
     read();
   }
@@ -283,7 +283,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     if (stopped) return;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
-    doing = { page: isDone && wanted.action !== 'convention' ? null : page, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone };
+    doing = { page: isDone && wanted.action !== 'convention' ? null : page, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, action: wanted.action };
     // Nothing of the old state can be pressed while the new one is read.
     const { enrichment, inForce } = facts.controls;
     facts = { ...facts, controls: { status: 'reading', enrichment, inForce } };
@@ -325,8 +325,9 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
       const vault = primaryNameOf(project);
       let conventions = null;
       if (vault !== primaryNameOf(facts.project)) {
-        // What was being prepared was for the vault that was there.
-        doing = { ended: doing.ended, isDone: doing.isDone };
+        // What was being prepared was for the vault that was there, and so was what was changed in it.
+        const isOfIt = doing.action !== 'primary' && (doing.isDone || doing.ended === 'done');
+        doing = isOfIt ? {} : { ended: doing.ended, isDone: doing.isDone, action: doing.action };
       } else {
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         conventions = doing.page === 'conventions' && controls?.status === 'allowed' ? await readConventions(vault) : facts.conventions ?? null;
@@ -492,11 +493,10 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
   function rightsChoice({ title, tiers, confirm }, isBusy) {
     const node = make('div', 'choices', ...tiers.map((r) => {
       const button = press(`tier-${r.tier}`, `${r.isPicked ? '☑' : '☐'} ${r.icon} ${r.label}`, r.isPicked ? 'bare chosen' : 'bare', () => show({ page: 'rights', tier: r.tier }), isBusy);
-      button.setAttribute('role', 'radio');
-      button.setAttribute('aria-checked', String(r.isPicked));
+      button.setAttribute('aria-pressed', String(r.isPicked));
       return make('div', '', button, make('p', 'quiet', r.what));
     }), confirm ? make('div', 'act', press('rights-confirm', confirm.label, 'main', () => change({ action: 'rights', value: confirm.tier }), isBusy)) : null);
-    node.setAttribute('role', 'radiogroup');
+    node.setAttribute('role', 'group');
     node.setAttribute('aria-label', title);
     return node;
   }
