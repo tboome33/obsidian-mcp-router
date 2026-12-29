@@ -1637,7 +1637,13 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
 async function readMissingConventions($: EngineInterface, primary: string) {
   const row = (await read($, snapshot))?.primary
   const isWanted = isMemoryOpen && (await read($, memoryDoing))?.page === 'conventions'
-  if (isWanted && row?.name === primary && row.online !== false && (await read($, primaryConventions))?.vault !== primary) {
+  if (isWanted && row?.name === primary && row.online === false) {
+    // Closed under the open page: its file may change before it is back.
+    await update($, primaryConventions, () => null)
+
+    return
+  }
+  if (isWanted && row?.name === primary && (await read($, primaryConventions))?.vault !== primary) {
     await readConventions($)
   }
 }
@@ -1646,10 +1652,13 @@ async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions
   await update($, memoryDoing, () => ({ page }))
   // Its own list: from its first line.
   await update($, memoryTop, () => 0)
-  if (page === 'conventions' && (await read($, snapshot))?.primary?.online !== false) {
-    // Those of the last opening may be long out of date: no line of them is shown.
-    await update($, primaryConventions, () => null)
-    await update($, readFailures, now => ({ ...now, conventions: null }))
+  if (page !== 'conventions') {
+    return
+  }
+  // Those of the last opening may be long out of date: no line of them is shown.
+  await update($, primaryConventions, () => null)
+  await update($, readFailures, now => ({ ...now, conventions: null }))
+  if ((await read($, snapshot))?.primary?.online !== false) {
     await readConventions($)
   }
 }
@@ -1717,6 +1726,16 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
   }
 }
 
+// The convention still stands as it was drawn, in the file the installer writes
+// in: the rules may have moved to another one since, minutes ago.
+async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string) {
+  await readConventions($)
+  const now = await read($, primaryConventions)
+  const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
+
+  return Boolean(drawn && drawn.installed !== change.isOn)
+}
+
 async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, page: MemoryDoing['page']) {
   const epoch = memoryEpoch
   let hasMoved = false
@@ -1767,7 +1786,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
             }),
           }
   await update($, memoryDoing, now => ({ page: now?.page ?? page, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, isSent: true }))
-  const outcome = await act($, {
+  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, shown.primary))
+  hasMoved = !isAsDrawn
+  const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),
     done: null,
     ...what,
@@ -1794,7 +1815,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   if (epoch !== memoryEpoch) {
     return
   }
-  if (change.action === 'convention' && outcome !== 'busy') {
+  if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
     await readConventions($)
     if (epoch !== memoryEpoch) {
@@ -2827,7 +2848,7 @@ async function readConventionsOnce($: EngineInterface) {
       complete?: boolean
       canonicalFile?: string | null
     }
-    let state: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | null }
+    let state: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
     if (Array.isArray(audit.library)) {
       const inForce = new Set((audit.candidates ?? []).find(c => c.path === audit.conventionsFile)?.conventions ?? [])
       state = {
@@ -2835,7 +2856,7 @@ async function readConventionsOnce($: EngineInterface) {
         items: audit.library.filter((id): id is string => typeof id === 'string').map(id => ({ id, installed: inForce.has(id) })),
         languages: audit.languages ?? null,
         // What is in force cannot be told from this list: the memory pane then shows none.
-        doubt: audit.canonicalFile || (audit.candidates ?? []).length > 1 ? 'elsewhere' : audit.complete === false ? 'failed' : null,
+        doubt: audit.canonicalFile || (audit.candidates ?? []).length > 1 ? 'elsewhere' : audit.complete === false ? 'failed' : audit.canonicalFile === undefined ? 'unknown' : null,
       }
     } else {
       const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
@@ -2850,6 +2871,7 @@ async function readConventionsOnce($: EngineInterface) {
           .filter((d): d is { id: string; installed?: boolean } => typeof d.id === 'string' && !retired.has(d.id))
           .map(d => ({ id: d.id, installed: d.installed === true })),
         languages: answer.vaultLanguages?.languages ?? null,
+        doubt: 'unknown',
       }
     }
     if (mine !== conventionsReads) {
@@ -2873,6 +2895,10 @@ async function readConventionsOnce($: EngineInterface) {
       if (!now || now.vault !== state.vault) {
         return null
       }
+      // What is in force is not known: no wish can be said to be met.
+      if (state.doubt === 'elsewhere' || state.doubt === 'failed') {
+        return now
+      }
       const held = new Map(state.items.map(c => [c.id, c.installed]))
       const want = Object.fromEntries(Object.entries(now.want).filter(([id, wanted]) => !held.has(id) || held.get(id) !== wanted))
 
@@ -2887,7 +2913,7 @@ async function readConventionsOnce($: EngineInterface) {
   }
 }
 
-type ConventionsState = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null }
+type ConventionsState = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
 type ConventionsDraft = { vault: string; want: Record<string, boolean> }
 
 // "languages" carries the vault's own value: it is installed with
@@ -3017,7 +3043,7 @@ function confirmConventions(text: string, install: string[], remove: string[]) {
 
 async function sendConventions($: EngineInterface) {
   const state = await read($, primaryConventions)
-  if (!state) {
+  if (!state || state.doubt === 'elsewhere' || state.doubt === 'failed') {
     return
   }
   const pending = pendingConventions(state, await read($, conventionsDraft))
@@ -4609,6 +4635,7 @@ export const register: Register = on => {
       held: isCurrent ? held : null,
       conventions: isCurrent ? conventions : null,
       conventionsFailure: isCurrent ? conventionsFailure : null,
+      oldRouter: t('memory.conventions.oldRouter'),
       family: family?.familyVault ?? null,
       // A write may already be in the entry and not on screen: the rights shown would be the old ones, and whether to ask would be
       // judged on them. Nothing is offered until the next reading.
@@ -4634,6 +4661,11 @@ export const register: Register = on => {
         ).catch(() => undefined))
     }
     const isOfAnother = doing?.ended === 'done' && Boolean(doing.of) && doing.of !== snap?.primary?.name
+    if (isOfAnother) {
+      // For good: that vault may come back, « changed » does not.
+      const { of } = doing!
+      $.clock.after(0, () => void update($, memoryDoing, was => (was?.ended === 'done' && was.of === of ? { ...was, ended: null, of: null } : was)).catch(() => undefined))
+    }
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
@@ -7775,7 +7807,10 @@ export const register: Register = on => {
       // set with /obsidian-router:conventions, which asks for it, and its box
       // cannot be ticked here; present, it is unticked like the others.
       const conv = await read($, primaryConventions)
-      const convShown = conv && snap.primary && conv.vault === snap.primary.name ? conv : null
+      const convOfPrimary = conv && snap.primary && conv.vault === snap.primary.name ? conv : null
+      // Not the whole of the rules in force: said, and no box drawn from it.
+      const convDoubt = convOfPrimary?.doubt === 'elsewhere' ? t('memory.conventions.elsewhere') : convOfPrimary?.doubt === 'failed' ? t('memory.conventions.unread') : null
+      const convShown = convDoubt ? null : convOfPrimary
       const convPending = convShown ? pendingConventions(convShown, await read($, conventionsDraft)) : { install: [], remove: [], unavailable: [] }
       const convSummary = [
         ...(convPending.install.length > 0 ? [t('config.conventions.toInstall', { count: convPending.install.length })] : []),
@@ -7789,7 +7824,11 @@ export const register: Register = on => {
               ? t('config.conventions.note', { on: convShown.items.filter(c => c.installed).length, total: convShown.items.length, vault: snap.primary.name })
               : null,
             !convShown ? (
-              readFailed.conventions ? (
+              convDoubt ? (
+                <Text key="config-conventions-doubt" size="caption">
+                  {convDoubt}
+                </Text>
+              ) : readFailed.conventions ? (
                 <Text key="config-conventions-failed" size="caption" color="error">
                   {readFailed.conventions}
                 </Text>

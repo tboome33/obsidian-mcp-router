@@ -670,6 +670,7 @@
   "memory.conventions.silent": "Ce vault ne répond pas : ses conventions ne peuvent pas être lues.",
   "memory.conventions.notAllowedHere": "Ce panneau ne peut pas lire les conventions ici. Avec la notice du routeur, vérifie le vault principal du projet et son autorisation (commande « allow-conventions »).",
   "memory.conventions.elsewhere": "Les règles de ce vault sont dans plusieurs fichiers, ou dans « wiki-meta/conventions.md » : ce tableau ne sait pas encore les montrer.",
+  "memory.conventions.oldRouter": "Ce routeur est trop ancien pour dire où sont les règles de ce vault : mets-le à jour.",
   "memory.conventions.unread": "Les conventions de ce vault n’ont pas pu être lues.",
   "memory.conventions.readOnly": "Lecture seule dans ce workspace : passe le vault en écriture pour changer ses conventions.",
   "memory.conventions.unknownRights": "Les droits de ce vault ne sont pas connus ici : ses conventions ne peuvent pas être changées.",

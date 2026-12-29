@@ -478,6 +478,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => k === 'memory.oldPanel' || k === 'memory.enrich.notKept' || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.oldPanel', 'memory.enrich.notKept', 'memory.conventions.oldRouter'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

@@ -44,6 +44,8 @@ const AUDIT = {
   conventionsFile: 'CLAUDE.md',
   candidates: [{ path: 'CLAUDE.md', conventions: ['source-type'] }],
   languages: null,
+  complete: true,
+  canonicalFile: null,
 }
 
 const READS = new Set(['list_vaults', 'read_recent_files', 'audit_vault_conventions'])
@@ -360,6 +362,56 @@ test('several files of rules, the new one, or a place not read: no line, and why
   await ui.unmount()
 })
 
+test('a router that does not say where the rules are: no line, and it is said to be too old', async ($, on) => {
+  const { canonicalFile, ...old } = AUDIT
+  const { state, ui } = await opened($, on, { audit: old })
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  expect((await texts(ui, 'memory-conventions-note')).join(' ')).toMatch(/trop ancien/)
+  expect(await ui.find({ key: 'memory-convention-source-type' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the rules moved since the table was drawn: nothing is written, and the page says where they are', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  state.audit = { ...AUDIT, candidates: [], conventionsFile: null, canonicalFile: 'wiki-meta/conventions.md' }
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
+  expect(writes(state)).toEqual([])
+  expect((await texts(ui, 'memory-conventions-note')).join(' ')).toMatch(/plusieurs fichiers/)
+  await ui.unmount()
+})
+
+test('a vault closed, changed and open again: its old lines never come back', async ($, on) => {
+  const closed = { ...LIST, vaults: [{ name: 'atelier', type: 'local', path: '/coffres/atelier', online: false }, LIST.vaults[1]] }
+  const { state, ui } = await opened($, on)
+  // Once closed under the open page, once opened on the closed vault.
+  for (const isPageOpen of [true, false]) {
+    state.list = LIST
+    state.audit = AUDIT
+    await run($)
+    await turns(state)
+    await showConventions(ui, state)
+    expect(await switchOf(ui, 'source-type')).toBe('◉ oui ○ non')
+    if (!isPageOpen) await ui.press({ key: 'memory-back' })
+    state.list = closed
+    await run($)
+    await turns(state)
+    if (!isPageOpen) await ui.press({ key: 'memory-door-conventions' })
+    await turns(state)
+    state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [] }] }
+    state.list = LIST
+    await run($)
+    expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
+    await turns(state)
+    expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
+    await ui.press({ key: 'memory-back' })
+  }
+  await ui.unmount()
+})
+
 test('the conventions opened again show no line of the last time; « changed » is not said beside another vault', async ($, on) => {
   const { state, ui } = await opened($, on)
   state.onWrite = applying(state)
@@ -371,6 +423,17 @@ test('the conventions opened again show no line of the last time; « changed » 
   await turns(state)
   expect((await texts(ui, 'memory-head')).includes('boreal')).toBe(true)
   expect(await ui.find({ type: 'Text', text: 'C’est changé.' })).toBeFalsy()
+  await turns(state)
+  // The first one back: said once, not again.
+  const other = state.list
+  state.list = JSON.parse(JSON.stringify(state.list).replaceAll('"boreal"', '"atelier"'))
+  await run($)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
+  expect(await ui.find({ type: 'Text', text: 'C’est changé.' })).toBeFalsy()
+  state.list = other
+  await run($)
+  await turns(state)
   await ui.press({ key: 'memory-tab-main' })
   await showConventions(ui, state)
   await ui.press({ key: 'memory-back' })

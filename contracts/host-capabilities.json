@@ -352,7 +352,7 @@
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "f12c1cb80212e4cd",
+        "for": "1481e8ff4efb90c2",
         "state": "done"
       },
       "code": [
@@ -362,7 +362,7 @@
         "showMemoryPage"
       ],
       "codex": "unverified",
-      "fingerprint": "f12c1cb80212e4cd",
+      "fingerprint": "1481e8ff4efb90c2",
       "hermes-desktop": "unverified",
       "what": "Read the primary vault convention audit and display installed selections."
     },
@@ -396,7 +396,7 @@
         "sendMemoryChange"
       ],
       "codex": "unverified",
-      "fingerprint": "31a298323d7d3313",
+      "fingerprint": "165959276815edf0",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the primary's rights, the primary vault, the enrichment or one of the primary vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -827,7 +827,7 @@
           "result": "The test checks one save with both lists and an increased read count.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "5170de511f2f4d35",
+        "for": "b1acfcc240aa1f31",
         "state": "done"
       },
       "code": [
@@ -836,7 +836,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "5170de511f2f4d35",
+      "fingerprint": "b1acfcc240aa1f31",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },
