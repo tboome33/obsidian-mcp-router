@@ -498,7 +498,7 @@ describe('the page', () => {
 
     // The keyboard, not a press of the mouse that leaves the focus there.
     for (const isKeyboard of [false, true]) {
-      rights.matches = () => isKeyboard;
+      rights.matches = (what) => what === ':focus-visible' && isKeyboard;
       fire('focusin', rights);
       assert.equal(bubble.hidden, !isKeyboard);
     }
