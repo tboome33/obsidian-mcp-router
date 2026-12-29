@@ -58,12 +58,12 @@
  *
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean, isSoon: boolean }} MessageScreen
- * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string,
+ * @typedef {{ kind: 'vault', name: string, state: VaultState, tone: 'ok'|'off'|'bad'|'unknown', stateText: string, stateTip: string,
  *   rights: { title: string, tiers: { tier: Tier, icon: string, label: string, what: string, isChosen: boolean, isPicked: boolean }[], icon: string|null, text: string,
- *     isKnown: boolean, canChange: boolean, isOpen: boolean, toggle: string, confirm: { tier: Tier, label: string }|null },
+ *     isKnown: boolean, canChange: boolean, isOpen: boolean, toggle: string, tip: string|null, confirm: { tier: Tier, label: string }|null },
  *   notes: { text: string, tone: 'plain'|'warning' }[],
  *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string, sort: { label: string, title: string, next: 'date'|'name' }|null },
- *   doors: { page: 'primary'|'conventions', label: string, isOpen: boolean }[],
+ *   doors: { page: 'primary'|'conventions', label: string, tip: string|null, isOpen: boolean }[],
  *   page: PrimaryPage | ConventionsPage | QuestionPage | null, notice: { text: string, tone: 'plain'|'warning' }|null,
  *   isBusy: boolean, badge: string, soon: string|null }} VaultScreen
  *   (`rights`: the one in force alone; unfolded, `tiers` are the choices and `confirm` sends the one picked, null while it is the one in force)
@@ -82,9 +82,10 @@
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean, isReady: boolean }[],
- *   workspace: { id: 'workspace', label: string, isOpen: boolean },
+ *   workspace: { id: 'workspace', label: string, tip: string, isOpen: boolean },
  *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
- *   (`workspace`: the button at the top right, beside the tabs that are the three memories)
+ *   (every `tip`, and `stateTip`, is the help shown while the pointer rests on that part;
+ *   `workspace`: the button at the top right, beside the tabs that are the three memories)
  * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
  * while no project is known. A vault's name goes back to the tab it is in.
  * @typedef {{ isOpen: boolean, label: string, alt: string, names: { number: number, name: string, tab: string }[],
@@ -418,7 +419,7 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   const doors = page?.kind === 'conventions' ? ['conventions'] : ['primary', 'conventions'];
   return {
     canChange: controls.links && !isAsking,
-    doors: isAsking ? [] : doors.map((id) => ({ page: id, label: t(`memory.door.${id}`), isOpen: doing.page === id })),
+    doors: isAsking ? [] : doors.map((id) => ({ page: id, label: t(`memory.door.${id}`), tip: id === 'conventions' ? t('memory.tip.conventions') : null, isOpen: doing.page === id })),
     page,
     notice: noticeOf(doing, t) ?? (controls.links ? null : { text: t('memory.links.elsewhere'), tone: 'plain' }),
     isBusy: doing.isSent === true,
@@ -445,6 +446,8 @@ function mainTab(project, recent, now, t, controls, conventions, doing, sort) {
     state: vault.state,
     tone: TONES[vault.state] ?? 'unknown',
     stateText: stateOf(vault, t),
+    // Open, its state is one word: a pointer on the dot is told a little more.
+    stateTip: vault.state === 'open' ? t('memory.tip.open') : stateOf(vault, t),
     rights: {
       title: t('memory.rights'),
       tiers: TIERS.map((r) => ({
@@ -458,6 +461,11 @@ function mainTab(project, recent, now, t, controls, conventions, doing, sort) {
       canChange,
       isOpen: isUnfolded,
       toggle: t(isUnfolded ? 'memory.rights.fold' : 'memory.rights.unfold'),
+      tip: chosen ? [
+        `${t(`mode.${chosen.tier}`)}.`,
+        t(chosen.tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${chosen.tier}`),
+        ...(canChange && !isUnfolded && !changes.isBusy ? [t('memory.tip.change')] : []),
+      ].join(' ') : null,
       confirm: isUnfolded && picked && picked !== chosen ? { tier: picked.tier, label: t('memory.rights.confirm') } : null,
     },
     notes: notesOf(project, vault, t),
@@ -501,7 +509,7 @@ export function memoryView({ project, recent = null, controls = null, convention
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
     tabs: MEMORY_TABS.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, isReady: READY_TABS.has(id) })),
-    workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, isOpen: isWorkspace },
+    workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, tip: t('memory.tip.workspace'), isOpen: isWorkspace },
     screen: isWorkspace || READY_TABS.has(selected)
       ? withoutProject(project, t) ?? (isWorkspace ? workspacePage(project, controls, doing, t) : mainTab(project, recent, now, t, controls, conventions, doing, sort))
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),

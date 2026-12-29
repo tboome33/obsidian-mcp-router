@@ -20,6 +20,7 @@ import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
 import { AGAIN_MS, ANSWER_MS, CHANGE_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, SETTINGS_FORMAT, STATE_FORMAT } from '../src/memory-page/client.mjs';
 import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs';
 import { CONVENTIONS_FORMAT } from '../src/helpers/panel-conventions.mjs';
+import { memoryView } from '../src/helpers/memory-view.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
 import { QUESTION_MS } from '../src/panel-server.mjs';
 import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
@@ -135,7 +136,7 @@ describe('the page', () => {
     await settle();
     const toggle = p.document.getElementById('brain-toggle');
     const brain = p.document.getElementById('brain');
-    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher le cerveau']);
+    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher le cerveau : un dessin des vaults de ce workspace']);
     const before = p.calls().length;
     p.click(toggle);
     assert.deepEqual([brain.hidden, toggle.getAttribute('aria-expanded')], [false, 'true']);
@@ -442,6 +443,58 @@ describe('the page', () => {
     p.click(p.document.getElementById('rights-confirm'));
   };
 
+  test('an icon explains itself: one bubble, for the pointer and for the keyboard, never cut by the edge', async () => {
+    const p = open({ project: both, controls: may(both), conventions: { status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: [{ id: 'source-type', isOn: false }] }, capabilities: { serverTools: {}, openLinks: {} } });
+    await settle();
+    const get = (id) => p.document.getElementById(id);
+    const bubble = get('tip');
+    const fire = (type, target, more = {}) => target.dispatchEvent(Object.assign(new p.window.Event(type, { bubbles: true }), more));
+    const box = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+    Object.defineProperty(p.document.documentElement, 'clientWidth', { value: 400 });
+    bubble.getBoundingClientRect = box(0, 0, 200, 40);
+    assert.equal(bubble.hidden, true);
+
+    // The words are those of the common description, on every icon; the application's own bubble would be a second one.
+    const texts = JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'));
+    const t = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), texts[key]);
+    const { screen, workspace, brain } = memoryView({ project: both, controls: may(both), recent: files('wiki/a.md', 'wiki/b.md') }, { t, now: Date.now() });
+    const told = (node) => node.getAttribute('data-tip');
+    assert.deepEqual([told(get('workspace-open')), told(get('brain-toggle')), told(p.document.querySelector('.dot')), told(get('rights-toggle')), told(get('door-conventions'))],
+      [workspace.tip, brain.label, screen.stateTip, screen.rights.tip, screen.doors[1].tip]);
+    assert.equal(told(get('door-primary')), null);
+
+    // At the right edge it stays inside; above when there is room, under otherwise.
+    const place = () => [bubble.style.getPropertyValue('left'), bubble.style.getPropertyValue('top')];
+    const rights = get('rights-toggle');
+    rights.getBoundingClientRect = box(370, 100, 20, 20);
+    fire('pointerover', rights);
+    assert.deepEqual([bubble.hidden, bubble.textContent, ...place()], [false, screen.rights.tip, '192px', '54px']);
+    get('brain-toggle').getBoundingClientRect = box(10, 20, 20, 20);
+    fire('pointerover', get('brain-toggle'));
+    assert.deepEqual([bubble.textContent, ...place()], [brain.label, '8px', '46px']);
+    fire('pointerover', p.document.querySelector('.path'));
+    assert.equal(bubble.hidden, true, 'gone with the pointer');
+    fire('pointerover', rights, { pointerType: 'touch' });
+    assert.equal(bubble.hidden, true, 'a finger has no hover');
+
+    // The keyboard, not a press of the mouse that leaves the focus there.
+    for (const isKeyboard of [false, true]) {
+      rights.matches = () => isKeyboard;
+      fire('focusin', rights);
+      assert.equal(bubble.hidden, !isKeyboard);
+    }
+    fire('keydown', rights, { key: 'Escape' });
+    assert.equal(bubble.hidden, true);
+    fire('pointerover', rights);
+    p.click(rights);
+    assert.equal(bubble.hidden, true, 'its icon is drawn anew');
+
+    p.click(get('door-conventions'));
+    await settle();
+    assert.deepEqual([told(get('back')), told(get('help-source-type'))], [get('back').getAttribute('aria-label'), get('help-source-type').getAttribute('aria-label')]);
+    assert.equal(p.document.querySelectorAll('[title]').length, 0);
+  });
+
   test('the rights: unfolded, one ticked, and nothing sent before the button', async () => {
     const p = open({ project: both, controls: may(both) });
     await settle();
@@ -489,7 +542,7 @@ describe('the page', () => {
     p.click(p.document.getElementById('help-source-type'));
     assert.deepEqual(p.sent.at(-1).params, { url: 'https://example.invalid/guides/source-type.md' });
     const back = p.document.querySelector('.foot #back');
-    assert.deepEqual([back.textContent, back.getAttribute('aria-label')], ['←', 'Retour']);
+    assert.deepEqual([back.textContent, back.getAttribute('aria-label')], ['←', 'Revenir aux dernières mises à jour']);
     assert.equal(p.document.getElementById('door-conventions'), null);
     p.click(back);
     assert.deepEqual([p.document.querySelectorAll('table').length, p.document.querySelectorAll('.path').length], [0, 1]);

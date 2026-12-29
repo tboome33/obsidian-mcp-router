@@ -268,6 +268,45 @@ async function pickRight(ui: any, tier: string) {
   expect(await until(ui, { key: 'memory-rights-confirm' })).toBe(true)
 }
 
+// Every bubble drawn, by name; the icon that shows it is in the same hover group.
+function groupsOf(tree: any, found = { on: new Set<string>(), tips: new Map<string, any>() }) {
+  if (Array.isArray(tree)) tree.forEach(child => groupsOf(child, found))
+  else if (tree && typeof tree === 'object') {
+    const hover = tree.hover ?? tree.props?.hover
+    if (hover?.scope?.startsWith('memory-tip-')) {
+      if (hover.display) found.tips.set(hover.scope.slice('memory-tip-'.length), tree)
+      else found.on.add(hover.scope.slice('memory-tip-'.length))
+    }
+    groupsOf(tree.children, found)
+  }
+
+  return found
+}
+
+test('an icon explains itself: a bubble that moves nothing, lit by its own icon, inside the pane', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: TWO })
+  const seen = async () => {
+    const { on: icons, tips } = groupsOf(await ui.drawn())
+    expect([...tips.keys()].filter(name => !icons.has(name))).toEqual([])
+    expect([...icons].filter(name => !tips.has(name))).toEqual([])
+    for (const card of tips.values()) {
+      const { props } = card
+      expect([props.position, props.display, (card.hover ?? props.hover).display]).toEqual(['absolute', 'none', 'flex'])
+      expect(props.width <= 40).toBe(true)
+    }
+
+    return Object.fromEntries([...tips].map(([name, card]) => [name, textsOf(card).join('')]))
+  }
+  const main = await seen()
+  expect(Object.keys(main).sort()).toEqual(['brain', 'conventions', 'rights', 'sort', 'state', 'workspace'])
+  expect(main.rights).toMatch(/^Lecture seule\. .*La petite flèche/)
+  expect([main.state, main.sort]).toEqual(['Ce vault est ouvert et il répond.', 'Trier par nom'])
+  await showConventions(ui, state)
+  const table = await seen()
+  expect([table.back, table['help-source-type'], table.conventions]).toEqual(['Revenir aux dernières mises à jour', 'Aide : Sources des pages', undefined])
+  await ui.unmount()
+})
+
 test('a right is ticked, then confirmed: one write, and it carries what it was drawn on', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })
   await pickRight(ui, 'locked')
@@ -330,8 +369,8 @@ test('the conventions: each its name, what it does, its help and its switch; one
   const { state, ui } = await opened($, on)
   state.onWrite = applying(state)
   await showConventions(ui, state)
-  expect(await texts(ui, 'memory-convention-source-type')).toEqual(['Sources des pages', '?', expect.stringMatching(/d'où vient son contenu/), '◉ oui', '○ non'])
-  expect(await texts(ui, 'memory-convention-heading-hierarchy')).toEqual(['Titres en ordre', '?', expect.stringMatching(/un seul titre/), '○ oui', '◉ non'])
+  expect(await texts(ui, 'memory-convention-source-type')).toEqual(['Sources des pages', '?', 'Aide : Sources des pages', expect.stringMatching(/d'où vient son contenu/), '◉ oui', '○ non'])
+  expect(await texts(ui, 'memory-convention-heading-hierarchy')).toEqual(['Titres en ordre', '?', 'Aide : Titres en ordre', expect.stringMatching(/un seul titre/), '○ oui', '◉ non'])
   expect(await texts(ui, 'memory-conventions-head')).toEqual(['Conventions', 'Activé'])
   // One the texts do not know yet keeps its own name; the languages are not turned on from here, and it says where.
   expect((await texts(ui, 'memory-convention-une-nouvelle'))[0]).toBe('une-nouvelle')

@@ -36,6 +36,9 @@ const TABLE_HEAD = 1.03
 // What stands beside a description, in cells: the frame, the second column, the bar and the blanks between.
 const BESIDE_WHAT = 20
 const STATE_COLUMN = 11
+// The widest a bubble of help gets, in cells, and where one under the title begins.
+const TIP_COLUMNS = 40
+const UNDER_TITLE = 3.2
 // Characters of the small text in a cell's width, a little under what is seen: a line too many is a blank, one too few hides the foot.
 const SMALL = 1.5
 
@@ -241,20 +244,48 @@ export function drawMemory(
     </Button>
   )
 
+  // Help while the pointer rests on an icon. `tipOn` is what it rests on, `tip` the bubble, which moves
+  // nothing. What is drawn after a bubble hides it: so it opens upwards, or is drawn at the very end.
+  const tipOn = (id: string, ...inside: unknown[]) => (
+    <Box key={`memory-tip-on-${id}`} flexDirection="row" gap={1} alignItems="center" flexShrink={0} hover={{ scope: `memory-tip-${id}` }}>
+      {inside as never}
+    </Box>
+  )
+  const tip = (id: string, text: string | null | undefined, place: { top?: number; bottom?: number; left?: number; right?: number }) =>
+    text ? (
+      <Box
+        key={`memory-tip-${id}`}
+        position="absolute"
+        {...place}
+        width={Math.max(8, Math.min(TIP_COLUMNS, given.columns - 6, Math.ceil(cells(text) / SMALL) + 3))}
+        display="none"
+        hover={{ scope: `memory-tip-${id}`, display: 'flex' }}
+        borderStyle="round"
+        borderColor="promptBorder"
+        backgroundColor="inverseText"
+        paddingX={0.7}
+      >
+        <Text size="caption">{text}</Text>
+      </Box>
+    ) : null
+
   // The right in force alone, and an arrow that unfolds the three.
   const rights = (screen: VaultScreen) => (
     <Box key="memory-rights" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
       <Text size="caption" dimColor>
         {screen.rights.title}
       </Text>
-      <Text key="memory-rights-text" size="caption">
-        {screen.rights.icon ?? screen.rights.text}
-      </Text>
-      {screen.rights.canChange &&
-        !screen.isBusy &&
-        bare('memory-rights-toggle', `${screen.rights.text}. ${screen.rights.toggle}`, <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
-          given.onPage(screen.rights.isOpen ? null : 'rights'),
-        )}
+      {tipOn(
+        'rights',
+        <Text key="memory-rights-text" size="caption">
+          {screen.rights.icon ?? screen.rights.text}
+        </Text>,
+        screen.rights.canChange &&
+          !screen.isBusy &&
+          bare('memory-rights-toggle', `${screen.rights.text}. ${screen.rights.toggle}`, <Box width={2} justifyContent="center"><Text size="caption">{screen.rights.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+            given.onPage(screen.rights.isOpen ? null : 'rights'),
+          ),
+      )}
     </Box>
   )
 
@@ -445,7 +476,8 @@ export function drawMemory(
                     <Box key={`memory-convention-text-${one.id}`} flexDirection="column" justifyContent="center" flexShrink={1} flexGrow={1} paddingX={0.5} paddingY={0.25}>
                       <Box flexDirection="row" gap={1} alignItems="center">
                         <Text weight="semibold">{one.name}</Text>
-                        {bare(`memory-convention-help-${one.id}`, one.help, <Box width={2} justifyContent="center"><Text weight="semibold" dimColor>?</Text></Box>, () => given.onHelp(one.id))}
+                        {tipOn(`help-${one.id}`, bare(`memory-convention-help-${one.id}`, one.help, <Box width={2} justifyContent="center"><Text weight="semibold" dimColor>?</Text></Box>, () => given.onHelp(one.id)))}
+                        {tip(`help-${one.id}`, one.help, { bottom: 1.4, left: 0 })}
                       </Box>
                       <Text size="caption" dimColor>
                         {one.what}
@@ -500,7 +532,7 @@ export function drawMemory(
       to === list.top ? (
         <Text key={key} size="caption" dimColor>{mark}</Text>
       ) : (
-        bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption">{mark}</Text></Box>, () => given.onTop(to))
+        tipOn(key, bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption">{mark}</Text></Box>, () => given.onTop(to)), tip(key, label, { bottom: 1.3, right: 0 }))
       )
 
     return (
@@ -530,12 +562,13 @@ export function drawMemory(
     <Box key="memory-main" flexDirection="column" gap={0.5} borderStyle="round" borderColor="claude" paddingX={1} minHeight={Math.max(0, given.rows - AROUND_TILE - brainRows)}>
       <Box key="memory-head" flexDirection={isNarrow ? 'column' : 'row'} justifyContent="space-between" gap={isNarrow ? 0 : 2} alignItems={isNarrow ? 'flex-start' : 'center'}>
         <Box flexDirection="row" gap={1} alignItems="center" flexShrink={1}>
-          {dot(screen)}
+          {tipOn('state', dot(screen), tip('state', screen.stateTip, { bottom: 1.4, left: 0 }))}
           <Text key="memory-name" weight="semibold" wrap="truncate-end">
             {screen.name}
           </Text>
         </Box>
         {rights(screen)}
+        {tip('rights', screen.rights.tip, { bottom: 1.5, right: 0 })}
       </Box>
       {line('memory-head-line', true)}
       {screen.rights.isOpen && rightsChoice(screen)}
@@ -565,18 +598,20 @@ export function drawMemory(
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
           <Box flexDirection="row">{door(screen, 'primary', (key, label, press) => button(key, label, press))}</Box>
           <Box flexDirection="row" gap={2} alignItems="center">
-            {door(screen, 'conventions', (key, label, press) => button(key, label, press))}
+            {door(screen, 'conventions', (key, label, press) => tipOn('conventions', button(key, label, press)))}
             {/* Where the page was opened: an arrow closes it. Its word is for a screen reader. */}
-            {screen.page?.kind === 'conventions' && !screen.isBusy && (
+            {screen.page?.kind === 'conventions' && !screen.isBusy && tipOn('back',
               <Button key="memory-back" label={screen.page.back} variant="secondary" onPress={() => given.onPage(null)}>
                 <Text weight="semibold">←</Text>
-              </Button>
+              </Button>,
             )}
             <Box flexDirection="row" gap={1} alignItems="center">
               <Text size="caption" color="claude">●</Text>
               <Text size="caption" dimColor>{screen.badge}</Text>
             </Box>
           </Box>
+          {tip('conventions', screen.isBusy ? null : screen.doors.find(d => d.page === 'conventions' && !d.isOpen)?.tip, { bottom: 2, right: 0 })}
+          {tip('back', screen.page?.kind === 'conventions' && !screen.isBusy ? screen.page.back : null, { bottom: 2, right: 0 })}
         </Box>
         {screen.soon && (
           <Text key="memory-soon" size="caption" dimColor>
@@ -602,7 +637,8 @@ export function drawMemory(
               </Text>
             )}
           </Box>
-          {sort && bare('memory-sort', sort.title, <Text size="caption" color={ACCENT}>{`${sort.label} ⇅`}</Text>, () => given.onSort(sort.next))}
+          {sort && tipOn('sort', bare('memory-sort', sort.title, <Text size="caption" color={ACCENT}>{`${sort.label} ⇅`}</Text>, () => given.onSort(sort.next)))}
+          {tip('sort', sort?.title, { bottom: 1.4, right: 0 })}
         </Box>
         <Box flexDirection="row" gap={1}>
         <Box key="memory-files" flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -715,6 +751,8 @@ export function drawMemory(
   const tabs = tabRow('memory-tab', view.tabs, given.columns, given.onTab)
 
   const { brain } = view
+  // Too narrow, the button goes under the title: so does its bubble.
+  const isTitleOnTwoLines = cells(view.title) + cells(view.workspace.label) + 14 > given.columns
   const brainPicture = () => {
     // Its own proportions, narrower in a narrow pane.
     const width = given.columns < STACKED_UNDER ? 280 : 400
@@ -757,14 +795,16 @@ export function drawMemory(
       <Box key="memory-title" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
         <Box flexDirection="row" gap={2} alignItems="center">
           <Text weight="semibold">{view.title}</Text>
-          {brain.drawing && bare('memory-brain-toggle', brain.label, <Text>{`🧠 ${brain.isOpen ? '▴' : '▾'}`}</Text>, given.onBrain)}
+          {brain.drawing && tipOn('brain', bare('memory-brain-toggle', brain.label, <Text>{`🧠 ${brain.isOpen ? '▴' : '▾'}`}</Text>, given.onBrain))}
         </Box>
-        {button('memory-workspace-open', view.workspace.label, () => given.onTab(view.workspace.id), view.workspace.isOpen)}
+        {tipOn('workspace', button('memory-workspace-open', view.workspace.label, () => given.onTab(view.workspace.id), view.workspace.isOpen))}
       </Box>
       {brain.drawing && brain.isOpen && brainPicture()}
       {tabs}
       <Box key="memory-air" height={0.3} />
       {view.screen.kind === 'vault' ? tile(view.screen) : view.screen.kind === 'workspace' ? workspace(view.screen) : words(view.screen)}
+      {brain.drawing && tip('brain', brain.label, { top: UNDER_TITLE, left: 0 })}
+      {tip('workspace', view.workspace.tip, { top: UNDER_TITLE + (isTitleOnTwoLines ? 2 : 0), right: 0 })}
     </Box>
   )
 }

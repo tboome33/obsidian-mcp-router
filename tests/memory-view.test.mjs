@@ -189,7 +189,7 @@ describe('the tabs', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
     assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false]]);
-    assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', isOpen: false });
+    assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', tip: 'Les réglages de ce workspace, comme l’enrichissement du wiki.', isOpen: false });
     const open = show(facts, { tab: 'workspace' });
     assert.deepEqual([open.workspace.isOpen, open.tabs.some((tab) => tab.isSelected)], [true, false]);
     assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
@@ -221,6 +221,25 @@ describe('what may be changed', () => {
   const project = known([vault(), garden, vault({ name: 'verrou', role: 'secondary', writeTier: 'locked' }), vault({ name: 'pause', role: 'secondary', paused: true }), vault({ name: 'foyer', role: null, family: true })]);
   const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk' };
   const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
+
+  test('each icon has its help: the right in force, what it allows, and the arrow only where there is one', () => {
+    const tips = (writeTier, here = {}, on = controls) => {
+      const { rights } = memoryView({ project: known([vault({ writeTier })]), controls: on }, { t: fr, now: NOW, ...here }).screen;
+      return rights.tip;
+    };
+    const arrow = /flèche/;
+    for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture sur accord\. .*après ton accord/], ['writable', /sans te demander/]]) {
+      assert.match(tips(tier), right);
+      assert.match(tips(tier), arrow);
+      assert.doesNotMatch(tips(tier, {}, null), arrow);
+      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), arrow);
+      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), arrow);
+    }
+    assert.equal(tips('autre'), null);
+    const dot = (state) => show({ project: known([vault({ state })]) }).screen;
+    assert.equal(dot('open').stateTip, 'Ce vault est ouvert et il répond.');
+    assert.equal(dot('closed').stateTip, dot('closed').stateText);
+  });
 
   test('nothing where the application offers nothing: the panel is the one that only shows', () => {
     const { screen } = show({ project });

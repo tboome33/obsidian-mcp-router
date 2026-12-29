@@ -374,6 +374,40 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     return node;
   }
 
+  /** The bubble of a part that has one, above it or, for want of room, under it; null takes it away. */
+  function showTip(node) {
+    const bubble = at('tip');
+    bubble.hidden = !node;
+    if (!node) return;
+    bubble.textContent = node.getAttribute('data-tip');
+    const move = (side, value) => bubble.style.setProperty(side, `${Math.round(value)}px`);
+    // Measured from the left edge, where it has its whole width.
+    move('left', 0);
+    const under = node.getBoundingClientRect();
+    const own = bubble.getBoundingClientRect();
+    move('left', Math.max(8, Math.min(under.left + under.width / 2 - own.width / 2, root.clientWidth - own.width - 8)));
+    move('top', under.top - own.height - 6 >= 4 ? under.top - own.height - 6 : under.bottom + 6);
+  }
+
+  /** Gives a part its bubble, in the application's own place of `title`: the look and the words are the panel's. */
+  function explain(node, text) {
+    if (!text) return node;
+    node.setAttribute('data-tip', text);
+    // Read aloud too, unless its name already says it.
+    if (node.getAttribute('aria-label') === text) node.removeAttribute('aria-description'); else node.setAttribute('aria-description', text);
+    return node;
+  }
+
+  const tipAround = (node) => node?.closest?.('[data-tip]') ?? null;
+  // A finger has no hover: its press acts, and leaves no bubble behind.
+  doc.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') showTip(tipAround(e.target)); });
+  doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) showTip(null); });
+  // Reached with the keyboard, a part explains itself as well.
+  doc.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) showTip(tipAround(e.target)); });
+  doc.addEventListener('focusout', () => showTip(null));
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') showTip(null); });
+  doc.addEventListener('scroll', () => showTip(null), true);
+
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
     const button = make('button', 'retry', label);
@@ -437,8 +471,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
       if (canOpenLinks && guides) {
         // The application opens it, in the person's browser; one that will not leaves things as they are.
         help = press(`help-${item.id}`, '?', 'bare help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
-        help.title = item.help;
         help.setAttribute('aria-label', item.help);
+        explain(help, item.help);
       }
       const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
         const dot = make('input');
@@ -483,14 +517,12 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
       const mark = make('span', 'tier', rights.icon);
       mark.setAttribute('role', 'img');
       mark.setAttribute('aria-label', rights.text);
-      mark.title = rights.text;
-      return mark;
+      return explain(mark, rights.tip);
     }
     const toggle = press('rights-toggle', `${rights.icon} ${rights.isOpen ? '▴' : '▾'}`, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights' }), isBusy);
-    toggle.title = rights.toggle;
     toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
     toggle.setAttribute('aria-expanded', String(rights.isOpen));
-    return toggle;
+    return explain(toggle, rights.tip);
   }
 
   /** Unfolded: one box to tick a line, and nothing changes before the button. */
@@ -528,28 +560,27 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
   function sortButton(by) {
     if (!by) return null;
     const button = press('sort', `${by.label} ⇅`, 'bare sort', () => { sort = by.next; doc.querySelector('.files').scrollTop = 0; draw(); });
-    button.title = by.title;
-    return button;
+    return explain(button, by.title);
   }
 
   function door(screen, page, look) {
     const found = screen.doors.find((d) => d.page === page && !d.isOpen);
-    return found ? press(`door-${page}`, found.label, look, () => (page === 'conventions' ? openConventions() : show({ page })), screen.isBusy) : null;
+    return found ? explain(press(`door-${page}`, found.label, look, () => (page === 'conventions' ? openConventions() : show({ page })), screen.isBusy), found.tip) : null;
   }
 
   /** Where the page was opened, an arrow closes it. */
   function backOf({ page, isBusy }) {
     if (page?.kind !== 'conventions') return null;
     const button = press('back', '←', '', () => show({}), isBusy);
-    button.title = page.back;
     button.setAttribute('aria-label', page.back);
-    return button;
+    return explain(button, page.back);
   }
 
   function vaultTile(screen, retry) {
     const dot = make('span', `dot ${screen.tone}`);
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', screen.stateText);
+    explain(dot, screen.stateTip);
     const files = make('ul', 'files', ...screen.recent.files.map((f) => make('li', '', make('span', 'path', f.path), make('span', 'when', f.when))));
     files.id = 'files-list';
     files.tabIndex = 0;
@@ -595,8 +626,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     const toggle = at('brain-toggle');
     toggle.hidden = !brain.drawing;
     toggle.textContent = `🧠 ${brain.isOpen ? '▴' : '▾'}`;
-    toggle.title = brain.label;
     toggle.setAttribute('aria-label', brain.label);
+    explain(toggle, brain.label);
     toggle.setAttribute('aria-expanded', String(brain.isOpen));
     const place = at('brain');
     place.hidden = !brain.drawing || !brain.isOpen;
@@ -623,6 +654,8 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     const shown = JSON.stringify([language, view]);
     if (shown === drawn) return;
     drawn = shown;
+    // Its part is about to be drawn anew.
+    showTip(null);
     root.lang = language;
     doc.title = view.title;
     at('project-title').textContent = view.project.title;
@@ -649,6 +682,7 @@ export function start(win, { memoryView, questionOf, brainDrawing, legendColor, 
     }
     const open = at('workspace-open');
     open.textContent = view.workspace.label;
+    explain(open, view.workspace.tip);
     if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
     const { id: listId, scrollTop: top } = doc.querySelector('.files') ?? {};
     const screen = at('screen');

@@ -49,6 +49,7 @@ function build() {
 <nav id="tabs"></nav>
 <main id="screen" tabindex="-1"></main>
 <p id="said" role="status"></p>
+<div id="tip" aria-hidden="true" hidden></div>
 <script>${script}</script></body></html>
 `;
   // Named after its content: an application that kept an older page asks for the new one.
