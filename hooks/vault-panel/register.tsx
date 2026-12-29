@@ -4661,13 +4661,17 @@ export const register: Register = on => {
     })
     const shown = {
       digest: onFile?.digest ?? '',
-      primary: onFile?.vault ?? '',
+      // The vault on screen: the entry may already name another one. What changes the entry is offered only where both agree.
+      primary: snap?.primary?.name ?? '',
       also: onFile?.also ?? [],
       mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
       tier: snap?.primaryMode ?? null,
     }
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
-    const isPast = Boolean((doing?.asking || doing?.tier) && doing.shown && shown.digest) && (doing!.shown!.digest !== shown.digest || doing!.shown!.mode !== shown.mode)
+    const askedOn = doing?.asking || doing?.tier ? doing.shown : null
+    const isPast = Boolean(askedOn) && (
+      (shown.primary !== '' && askedOn!.primary !== shown.primary)
+      || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode)))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {
       // For good: what it was asked on may come back, the question does not.

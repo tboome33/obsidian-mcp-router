@@ -473,6 +473,60 @@ test('a reading put out of date while it is being kept leaves the draft of the o
   await ui.unmount()
 })
 
+for (const [name, entry] of Object.entries({
+  'an entry that already names another vault': { vault: 'recettes', also: ['atelier'], digest: 'empreinte-2' },
+  'an entry with a link that may not be named': { hidden: true, digest: null, vault: null, also: [] },
+})) {
+  test(`${name}: a convention is changed in the vault on screen, never in the other`, async ($, on) => {
+    const { state, ui } = await opened($, on, { list: { ...LIST, workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, ...entry } } })
+    state.onWrite = applying(state)
+    await showConventions(ui, state)
+    await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+    expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+    expect(writes(state).map(c => c.args.vault)).toEqual(['atelier'])
+    await ui.unmount()
+  })
+}
+
+test('the vault on screen changes under a question, or under a press: nothing is written in the new one', async ($, on) => {
+  const moved = { vault: 'recettes', also: ['atelier'], digest: 'empreinte-2' }
+  // The entry is ahead of the screen; then the screen follows it.
+  const ahead = { ...LIST, workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, ...moved } }
+  const after = {
+    ...ahead,
+    workspaceBinding: { ...LIST.workspaceBinding, vault: 'recettes', also: ['atelier'] },
+    vaults: [{ name: 'recettes', type: 'local', online: true }, { name: 'atelier', type: 'local', online: true }],
+  }
+  const { state, ui } = await opened($, on, { list: ahead })
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  // The question: gone with the vault it was about.
+  await ui.press({ key: 'memory-convention-switch-source-type' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  state.list = after
+  await run($)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('recettes')).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  // The press: its last look finds another vault, whose conventions are the same.
+  state.list = ahead
+  await run($)
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  await turns(state)
+  const setting = gate()
+  state.setHeld = { key: 'memoryDoing', until: setting.until }
+  const pressed = ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  state.list = after
+  await run($)
+  await turns(state)
+  setting.open()
+  await pressed
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('several files put in order meanwhile: a press reads again, and the table comes', async ($, on) => {
   const { state, ui } = await opened($, on, { audit: { ...AUDIT, canonicalFile: 'wiki-meta/conventions.md' } })
   await ui.press({ key: 'memory-door-conventions' })
