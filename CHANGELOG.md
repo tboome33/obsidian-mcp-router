@@ -54,7 +54,8 @@ public; their entries are not reproduced here.
   (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), to read them, and `allow-actions` as well to change
   them. Turning one off is always asked first. The authorization is read again right before each write, and a write whose
   answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
-  tests only; the page of ChatGPT and Hermes seen in a browser only.
+  tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
+  Their descriptions speak of "the assistant", no longer of Claude.
 - **The rights in the memory panel take one icon**: the one in force, with an arrow that unfolds the three choices, one a line with
   what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
   by the application afterwards.
