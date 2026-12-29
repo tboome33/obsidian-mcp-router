@@ -1647,6 +1647,9 @@ async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions
   // Its own list: from its first line.
   await update($, memoryTop, () => 0)
   if (page === 'conventions' && (await read($, snapshot))?.primary?.online !== false) {
+    // Those of the last opening may be long out of date: no line of them is shown.
+    await update($, primaryConventions, () => null)
+    await update($, readFailures, now => ({ ...now, conventions: null }))
     await readConventions($)
   }
 }
@@ -1775,6 +1778,11 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
       }
       if (change.action === 'convention') {
         confirmConventions(text, change.isOn ? [change.value] : [], change.isOn ? [] : [change.value])
+        // Somebody else did it since it was drawn: not this change.
+        if ((JSON.parse(text) as { written?: boolean }).written === false) {
+          hasMoved = true
+          throw new Error(t('memory.change.stale'))
+        }
       }
     },
     isCurrent: () => epoch === memoryEpoch,
@@ -1799,6 +1807,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     mode: now?.mode,
     pick: now?.pick,
     keepOld: now?.keepOld,
+    of: change.action === 'rights' || change.action === 'convention' ? shown.primary : null,
     ended,
     detail: ended === 'failed' ? why : null,
   }))
@@ -2815,14 +2824,18 @@ async function readConventionsOnce($: EngineInterface) {
       conventionsFile?: string | null
       candidates?: { path?: string; conventions?: string[] }[]
       languages?: string[] | null
+      complete?: boolean
+      canonicalFile?: string | null
     }
-    let state: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null }
+    let state: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | null }
     if (Array.isArray(audit.library)) {
       const inForce = new Set((audit.candidates ?? []).find(c => c.path === audit.conventionsFile)?.conventions ?? [])
       state = {
         vault,
         items: audit.library.filter((id): id is string => typeof id === 'string').map(id => ({ id, installed: inForce.has(id) })),
         languages: audit.languages ?? null,
+        // What is in force cannot be told from this list: the memory pane then shows none.
+        doubt: audit.canonicalFile || (audit.candidates ?? []).length > 1 ? 'elsewhere' : audit.complete === false ? 'failed' : null,
       }
     } else {
       const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
@@ -4620,7 +4633,8 @@ export const register: Register = on => {
           (was?.asking || was?.tier) && was.shown?.digest === digest && was.shown.mode === mode ? { ...was, asking: null, tier: null, shown: null, ended: 'stale' } : was,
         ).catch(() => undefined))
     }
-    const now = { ...doing, asking, ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
+    const isOfAnother = doing?.ended === 'done' && Boolean(doing.of) && doing.of !== snap?.primary?.name
+    const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
     return drawMemory(
       memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen, sort }),

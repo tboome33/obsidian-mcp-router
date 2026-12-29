@@ -48,23 +48,25 @@ const until = (deadlineAt, name, endpoint) => ({
   name, ...endpoint, get timeoutMs() { return Math.max(1, deadlineAt - Date.now()); },
 });
 
-/** The library's conventions, on or off in this vault; null when that cannot be told for certain. */
+/** The library's conventions, on or off in this vault: `{ items }`, or `{ status }` when that cannot be told for certain. */
 async function inForce(vault, deadlineAt) {
   const offered = loadConventionCatalogue().catalogue.filter((c) => !c.retired);
-  const { candidates, unreadableLocations } = await readVaultConventionsOverRest(vault, {}, { withBackups: false, deadlineAt });
+  const { candidates, unreadableLocations, canonicalFile } = await readVaultConventionsOverRest(vault, {}, { withBackups: false, deadlineAt });
   // Two files are two sets of rules, of which one is not followed: which one is the person's to say.
-  if (offered.length === 0 || unreadableLocations.length > 0 || candidates.length > 1) return null;
-  return detectConventions(candidates[0]?.content ?? '', offered).map(({ id, installed }) => ({ id, isOn: installed }));
+  // And the installer writes in none but the older file: beside the other, the table would be half of the truth.
+  if (canonicalFile || candidates.length > 1) return { status: 'elsewhere' };
+  if (offered.length === 0 || unreadableLocations.length > 0) return { status: 'failed' };
+  return { items: detectConventions(candidates[0]?.content ?? '', offered).map(({ id, installed }) => ({ id, isOn: installed })) };
 }
 
-const NOT_READ = { unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
+const NOT_READ = { elsewhere: 'elsewhere', unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
 
 /**
  * Which conventions are on in the project's primary vault.
  *
  * @param {{ project: string, configPath: string }} server
  * @returns {Promise<{ format: number, conventions: { status: 'found', vault: string, guides: string, items: { id: string, isOn: boolean }[] }
- *   | { status: 'not-allowed'|'silent'|'failed' } }>}
+ *   | { status: 'not-allowed'|'silent'|'elsewhere'|'failed' } }>}
  */
 export async function readPanelConventions({ findLocal, ...server }) {
   const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, here), async (cfg, target) => {
@@ -72,8 +74,8 @@ export async function readPanelConventions({ findLocal, ...server }) {
     const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: LOOK_MS, findLocal });
     if (!endpoint) return { status };
     try {
-      const items = await inForce(until(deadlineAt, target.vault, endpoint), deadlineAt);
-      return items ? { status: 'found', vault: target.vault, guides: CONVENTION_GUIDES, items } : { status: 'failed' };
+      const { items, status: why } = await inForce(until(deadlineAt, target.vault, endpoint), deadlineAt);
+      return items ? { status: 'found', vault: target.vault, guides: CONVENTION_GUIDES, items } : { status: why };
     } catch (err) {
       return { status: (err?.category ?? readFailureCategory(err)) === 'error' ? 'failed' : 'unreachable' };
     }
@@ -97,7 +99,7 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
   const { endpoint } = await endpointOf(cfg, target, { timeoutMs: Math.max(1, deadlineAt - Date.now()), findLocal });
   if (!endpoint) return { status: 'failed' };
   const vault = until(deadlineAt, target.vault, endpoint);
-  const items = await inForce(vault, deadlineAt);
+  const { items } = await inForce(vault, deadlineAt);
   if (!items) return { status: 'failed' };
   // Somebody else did it meanwhile: what the person saw is no longer so.
   if (items.some((c) => c.id === change.value && c.isOn === change.isOn)) return { status: 'stale' };
@@ -115,10 +117,13 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
   return { now, vault, lost };
 }
 
+/** The end of a step: its own, or that of the application's whole request where it is told (`deadlineAt`). */
+const endOf = (server, ms) => Math.min(Date.now() + ms, server.deadlineAt ?? Infinity);
+
 /** As `prepareChange` (panel-actions.mjs), for a convention. */
 export async function prepareConvention(server, change, seal, t) {
   try {
-    const { now, status } = await judge(server, change, seal, Date.now() + LOOK_MS);
+    const { now, status } = await judge(server, change, seal, endOf(server, LOOK_MS));
     return now ? { question: questionOf(change, now.state, t) } : { status };
   } catch {
     return { status: 'failed' };
@@ -130,7 +135,7 @@ export async function prepareConvention(server, change, seal, t) {
  * was sent the change, and did not say, or did not show, that it is made.
  */
 export async function applyConvention(server, change, seal) {
-  const deadlineAt = Date.now() + WRITE_MS;
+  const deadlineAt = endOf(server, WRITE_MS);
   // Kept here: the tool reports a refused write in words of its own.
   let held = null;
   let isSent = false;

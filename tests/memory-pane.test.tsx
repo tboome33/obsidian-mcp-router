@@ -58,6 +58,7 @@ type State = {
   audit: unknown
   isRecentHeld?: boolean
   isListHeld?: boolean
+  isAuditHeld?: boolean
   holdOpen?: Promise<void>
   onOpen?: () => void
   /** What the router answers to a write: a text is a refusal. */
@@ -97,7 +98,7 @@ function world(on: On, given: Partial<State> = {}): State {
   clocks.advance = ms => state.clock!.advance(ms)
   on('mcp.call', (_, e): any => {
     state.calls.push({ tool: e.tool, args: e.args })
-    if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults')) return new Promise(() => undefined)
+    if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults') || (state.isAuditHeld && e.tool === 'audit_vault_conventions')) return new Promise(() => undefined)
     const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : e.tool === 'audit_vault_conventions' ? state.audit : null
     // What the engine says of a call the permissions refuse, carried as the call's text.
     if (state.refuse === e.tool) {
@@ -331,6 +332,53 @@ test('the conventions: each its name, what it does, its help and its switch; one
   expect(writes(state)).toEqual([{ tool: 'install_conventions', args: { vault: 'atelier', ids: ['heading-hierarchy'] } }])
   // Read again, still on the page.
   expect(await switchOf(ui, 'heading-hierarchy')).toBe('◉ oui ○ non')
+  await ui.unmount()
+})
+
+test('done by somebody else meanwhile: not said to be changed here', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = () => ({ installed: [], alreadyPresent: ['heading-hierarchy'], written: false, verified: true })
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
+  expect(await ui.find({ type: 'Text', text: 'C’est changé.' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('several files of rules, the new one, or a place not read: no line, and why', async ($, on) => {
+  const two = [...AUDIT.candidates, { path: 'wiki-meta/CLAUDE.md', conventions: [] }]
+  const { state, ui } = await opened($, on, { audit: { ...AUDIT, candidates: two } })
+  for (const [more, said] of [[{ candidates: two }, /plusieurs fichiers/], [{ canonicalFile: 'wiki-meta/conventions.md' }, /plusieurs fichiers/], [{ complete: false }, /n’ont pas pu être lues/]] as const) {
+    state.audit = { ...AUDIT, ...more }
+    await ui.press({ key: 'memory-door-conventions' })
+    await turns(state)
+    expect((await texts(ui, 'memory-conventions-note')).join(' ')).toMatch(said)
+    expect(await ui.find({ key: 'memory-convention-source-type' })).toBeFalsy()
+    await ui.press({ key: 'memory-back' })
+    expect(await until(ui, { key: 'memory-recent' })).toBe(true)
+  }
+  await ui.unmount()
+})
+
+test('the conventions opened again show no line of the last time; « changed » is not said beside another vault', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  state.list = JSON.parse(JSON.stringify(state.list).replaceAll('"atelier"', '"boreal"'))
+  await run($)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('boreal')).toBe(true)
+  expect(await ui.find({ type: 'Text', text: 'C’est changé.' })).toBeFalsy()
+  await ui.press({ key: 'memory-tab-main' })
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-back' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  state.isAuditHeld = true
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-conventions-note' })).toBe(true)
+  expect(await ui.find({ key: 'memory-convention-source-type' })).toBeFalsy()
   await ui.unmount()
 })
 

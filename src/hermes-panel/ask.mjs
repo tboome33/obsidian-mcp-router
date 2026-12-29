@@ -17,7 +17,8 @@
  *   { "conventions": true }                   -> { "said": { ... } }
  *   { "change": { ... }, "seal": "...", "language": "fr"|"en", "confirmed": false|true }
  *                                              -> { "said": { ... }, "question": absent | { ... } }
- * and of the recent files, only what this computer's router wrote.
+ * and of the recent files, only what this computer's router wrote. Each may say
+ * `until`: the time (ms) after which nobody waits for the answer.
  *
  * The last three are what may be changed here (../helpers/panel-actions.mjs,
  * ../helpers/panel-conventions.mjs).
@@ -51,7 +52,9 @@ async function answerChange({ change, seal, language, confirmed }, server) {
 }
 
 async function answer(question, launch) {
-  const given = { project: launch.project, configPath: launch.configPath ?? routerConfigPath(), application: 'hermes' };
+  // `until`: when the plugin stops waiting. Counted by the plugin, it includes the start of this program.
+  const deadlineAt = Number.isFinite(question?.until) ? question.until : undefined;
+  const given = { project: launch.project, configPath: launch.configPath ?? routerConfigPath(), application: 'hermes', deadlineAt };
   // Loaded here: a missing dependency then ends as any other failure.
   if (question?.controls === true) return (await import('../helpers/panel-actions.mjs')).readControls(given);
   if (question?.conventions === true) return { said: await (await import('../helpers/panel-conventions.mjs')).readPanelConventions(given) };

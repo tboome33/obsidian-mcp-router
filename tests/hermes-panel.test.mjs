@@ -649,6 +649,13 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
     assert.ok(!names.some((name) => /FICTIONAL|AGENT_HOME|^PATH$|PYTHON/i.test(name)), names.join());
   });
 
+  test('says when it will stop waiting, its own start included', () => {
+    settings({ ask: program('until.mjs', 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => console.log(s));') });
+    const before = Date.now();
+    const { until } = ask({ page: true }, { limit: ['8'] }).answer;
+    assert.ok(until >= before + 8000 && until <= Date.now() + 8000, String(until - before));
+  });
+
   test('a program that fails, says something else, is absent or is too slow: one same sentence', () => {
     const failed = { code: 502, detail: 'The router did not answer.' };
     settings();

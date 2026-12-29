@@ -503,6 +503,7 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.help').length, 0, 'an application that opens no link is given none');
     answer(p, 'source-type-on');
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'convention', value: 'source-type', isOn: true, reading: 'lecture-1', language: 'fr' });
+    assert.match(p.text('screen'), /Demande envoyée/, 'written on request: it will be asked');
     assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
     assert.equal(radio(p, 'source-type-on').checked, false, 'not said to be on before it is');
     const count = p.calls().length;
@@ -580,7 +581,7 @@ describe('the page', () => {
     const count = p.calls().length;
     // Until it ends: nothing to press, no reading, and one change only.
     assert.ok([...p.document.querySelectorAll('.tile button')].every((one) => one.disabled));
-    assert.match(p.text('screen'), /Demande envoyée/);
+    assert.match(p.text('screen'), /Changement en cours/);
     p.click(p.document.getElementById('rights-confirm'));
     assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
     p.turn(true); p.turn(false);

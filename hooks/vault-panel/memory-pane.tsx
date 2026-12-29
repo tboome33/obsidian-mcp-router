@@ -108,7 +108,7 @@ export function memoryFacts(from: {
   /** The router gave the binding as its file holds it, one entry whose every link may be named. */
   isEntryKnown?: boolean
   /** The conventions as last read, of whichever vault, and why the last reading failed. */
-  conventions?: { vault: string; items: { id: string; installed: boolean }[] } | null
+  conventions?: { vault: string; items: { id: string; installed: boolean }[]; doubt?: 'elsewhere' | 'failed' | null } | null
   conventionsFailure?: string | null
 }): { project: PanelProject; recent?: PanelRecent; controls?: PanelControls; conventions?: PanelConventions } {
   const { label, snap, error, held } = from
@@ -172,7 +172,9 @@ export function memoryFacts(from: {
     conventions: {
       canOpen: row?.type === 'local',
       ...(row && from.conventions?.vault === row.name
-        ? { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })) }
+        ? from.conventions.doubt
+          ? { status: from.conventions.doubt }
+          : { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })) }
         : from.conventionsFailure
           ? { status: 'failed', detail: from.conventionsFailure }
           : { status: 'reading' }),

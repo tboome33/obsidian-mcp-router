@@ -334,6 +334,8 @@ describe('what may be changed', () => {
     }
     assert.match(conventionsOf({}, { status: 'failed', detail: 'port\nfermé' }).page.note.text, /port fermé/);
     for (const t of [fr, en]) {
+      const other = conventionsOf({}, { status: 'elsewhere' }, t).page;
+      assert.deepEqual([other.note.text, other.items, other.canRetry], [t('memory.conventions.elsewhere'), [], false]);
       const [denied, silent] = ['not-allowed', 'silent'].map((status) => conventionsOf({}, { status }, t).page);
       assert.deepEqual([denied.canRetry, silent.canRetry, denied.items, silent.items], [false, true, [], []]);
       assert.match(denied.note.text, /allow-conventions/);

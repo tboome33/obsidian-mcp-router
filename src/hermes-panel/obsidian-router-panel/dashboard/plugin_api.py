@@ -57,7 +57,7 @@ def put(question: dict):
         where = json.loads((HERE / "panel.json").read_text(encoding="utf-8"))
         done = subprocess.run(
             [where["node"], where["ask"], "--panel-project", where["project"], "--config", where["config"]],
-            input=json.dumps(question).encode("utf-8"), capture_output=True, timeout=LIMIT_SECONDS,
+            input=json.dumps({**question, "until": int((time.time() + LIMIT_SECONDS) * 1000)}).encode("utf-8"), capture_output=True, timeout=LIMIT_SECONDS,
             cwd=os.path.dirname(where["ask"]), env={k: v for k, v in os.environ.items() if k.upper() in PASSED},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         answer = json.loads(done.stdout.decode("utf-8")) if done.returncode == 0 else None

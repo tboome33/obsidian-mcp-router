@@ -46,8 +46,9 @@
  *   | { action: 'convention', value: string, isOn: boolean }} PanelChange
  * The conventions of the project's primary vault, null where the application cannot reach them.
  * `detail`: why they could not be read, in words. `canOpen`: the application can open that vault.
- * `not-allowed`: the person has not allowed this application to read them; `silent`: the vault does not answer.
- * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'found', items?: { id: string, isOn: boolean }[], detail?: string|null, canOpen?: boolean }} PanelConventions
+ * `not-allowed`: the person has not allowed this application to read them; `silent`: the vault does not answer;
+ * `elsewhere`: its rules are in several files, or in the new one, which this table does not read.
+ * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'elsewhere'|'found', items?: { id: string, isOn: boolean }[], detail?: string|null, canOpen?: boolean }} PanelConventions
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
@@ -309,6 +310,7 @@ function conventionsPage(project, controls, conventions, t) {
   }
   if (conventions.status === 'reading') return { ...page, note: { text: t('config.conventions.reading'), tone: 'plain' } };
   if (conventions.status === 'not-allowed') return { ...page, note: { text: t('memory.conventions.notAllowedHere'), tone: 'plain' } };
+  if (conventions.status === 'elsewhere') return { ...page, note: { text: t('memory.conventions.elsewhere'), tone: 'plain' } };
   if (conventions.status === 'silent') return { ...page, note: { text: t('memory.conventions.silent'), tone: 'warning' }, canRetry: true };
   if (conventions.status !== 'found') {
     return { ...page, note: { text: conventions.detail ? oneLine(conventions.detail) : t('memory.conventions.unread'), tone: 'warning' }, canRetry: true };

@@ -92,7 +92,7 @@ export function controlsSaid(controls) {
 
 /** What `read_panel_conventions` says of this vault, and only that; null when it cannot be its answer. */
 export function conventionsSaid(conventions, vault) {
-  if (conventions?.status !== 'found') return take(conventions, { status: one('not-allowed', 'silent', 'failed') });
+  if (conventions?.status !== 'found') return take(conventions, { status: one('not-allowed', 'silent', 'elsewhere', 'failed') });
   const items = takeAll(conventions.items, { id: isName, isOn: isYesNo });
   const found = take(conventions, { status: one('found'), vault: one(vault), guides: isName });
   return found && items ? { status: 'found', guides: found.guides, items } : null;
@@ -105,9 +105,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, brainDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, brainDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -273,7 +273,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
     cycle += 1;
     win.clearTimeout(timer);
     const { page, tier, mode, pick, keepOld } = doing;
-    doing = { ...doing, isSent: true, isAskedElsewhere: true, ended: null };
+    doing = { ...doing, isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t) !== null, ended: null };
     draw();
     let ended = 'unsure';
     try {

@@ -218,6 +218,8 @@ export type MemoryDoing = {
   /** What the change was drawn on: nothing is written if it has moved since. */
   shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null } | null
   isSent?: boolean
+  /** The vault the last change was made in: « changed » is not said beside another one. */
+  of?: string | null
   ended?: string | null
   detail?: string | null
 }
@@ -293,7 +295,7 @@ declare module 'claude-code' {
        * (`more`). Bound by "Lier ce workspace", in one write; nothing before. */
       setupDraft: { primary: string | null; also: string[]; left: string[]; right: string[]; all: boolean; allRadios: boolean; more: boolean }
       /** The primary vault's conventions, from audit_vault_conventions (a dry run of install_conventions on an older router). */
-      primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null } | null
+      primaryConventions: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | null } | null
       /** The Configuration tab's unsaved change to those conventions: for each
        * box the person ticked or unticked, the state they want. Nothing is
        * written before "Enregistrer"; "Annuler" drops it. Null: no change. */

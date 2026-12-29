@@ -352,7 +352,7 @@
           "result": "The audit targets main and the installed source-type choice is checked.",
           "surface": "Claude Code 2.1.358, plugin test engine"
         },
-        "for": "2fa3a58a985a5cea",
+        "for": "f12c1cb80212e4cd",
         "state": "done"
       },
       "code": [
@@ -362,7 +362,7 @@
         "showMemoryPage"
       ],
       "codex": "unverified",
-      "fingerprint": "2fa3a58a985a5cea",
+      "fingerprint": "f12c1cb80212e4cd",
       "hermes-desktop": "unverified",
       "what": "Read the primary vault convention audit and display installed selections."
     },
@@ -396,7 +396,7 @@
         "sendMemoryChange"
       ],
       "codex": "unverified",
-      "fingerprint": "0bc2225bf328ff5d",
+      "fingerprint": "31a298323d7d3313",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the primary's rights, the primary vault, the enrichment or one of the primary vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -1038,7 +1038,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "91f6e2613f131b0b",
+      "fingerprint": "11ed19c104505326",
       "hermes-desktop": "unverified"
     },
     "tool:bing_search_to_markdown": {

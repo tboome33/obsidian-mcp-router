@@ -188,9 +188,16 @@ describe('reading', () => {
     p.vault.before = () => undefined;
     assert.equal((await p.said()).status, 'found', 'control');
     p.vault.files.set('wiki-meta/CLAUDE.md', START);
-    assert.deepEqual(await p.said(), { status: 'failed' });
+    assert.deepEqual(await p.said(), { status: 'elsewhere' });
+    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.ok(conventionsSaid({ status: 'elsewhere' }, 'atelier'));
     p.vault.files.delete('CLAUDE.md');
     assert.equal((await p.said()).status, 'found', 'control: that other place alone is read');
+    // The file the rules are moving to: in force too, and not one the installer writes in.
+    p.vault.files.set('wiki-meta/conventions.md', START);
+    assert.deepEqual(await p.said(), { status: 'elsewhere' });
+    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.deepEqual(p.vault.writes(), []);
   });
 });
 
@@ -278,6 +285,15 @@ describe('changing', () => {
     assert.deepEqual(p.vault.writes(), ['PUT /vault-cas/CLAUDE.md']);
   });
 
+  test('the application stops waiting sooner than the step would: nothing is sent', async () => {
+    const p = await place({ tier: 'writable' });
+    p.server.deadlineAt = Date.now() + 1500;
+    assert.equal((await p.go(turn('source-type', true))).status, 'failed');
+    assert.deepEqual(p.vault.writes(), []);
+    p.server.deadlineAt = Date.now() + 12_000;
+    assert.equal((await p.go(turn('source-type', true))).status, 'done', 'control');
+  });
+
   test('done by somebody else between the last look and the write: not said to be changed here', async () => {
     const p = await place({ tier: 'writable' });
     await p.go(turn('source-type', true));
@@ -356,6 +372,8 @@ test('through what the Hermes plugin starts: nothing is changed before the yes',
   assert.equal(first.said.change.status, 'confirm');
   assert.match(first.question.title, /atelier/);
   assert.equal(await p.isOn('source-type'), true);
-  assert.equal((await ask({ ...sent, confirmed: true })).said.change.status, 'done');
+  assert.equal((await ask({ ...sent, confirmed: true, until: Date.now() })).said.change.status, 'failed', 'nobody waits any more');
+  assert.equal(await p.isOn('source-type'), true);
+  assert.equal((await ask({ ...sent, confirmed: true, until: Date.now() + 12_000 })).said.change.status, 'done');
   assert.equal(await p.isOn('source-type'), false);
 });
