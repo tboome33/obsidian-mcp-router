@@ -465,7 +465,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
         screen.recent.files.length > 0 ? files : null,
         make('p', 'quiet', screen.recent.note),
       ]),
-      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', 'bare'), make('span', 'badge', screen.badge))),
+      make('div', 'foot', door(screen, 'primary', ''), make('div', 'end', door(screen, 'conventions', ''), make('span', 'badge', screen.badge))),
       screen.soon ? make('p', 'quiet', `${screen.soon} ${t('memory.page.elsewhere')}`) : null);
   }
 
@@ -544,6 +544,9 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
       button.className = one.isReady ? '' : 'soon';
       if (one.isSelected) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     }
+    const open = at('workspace-open');
+    open.textContent = view.workspace.label;
+    if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
     const top = doc.querySelector('.files')?.scrollTop ?? 0;
     const screen = at('screen');
     const held = screen.contains(doc.activeElement) ? doc.activeElement.className : null;
@@ -559,6 +562,7 @@ export function start(win, { memoryView, brainDrawing, legendColor, texts, now =
       : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
   }
 
+  at('workspace-open').addEventListener('click', () => goTo('workspace'));
   at('brain-toggle').addEventListener('click', () => { isBrainOpen = !isBrainOpen; draw(); });
   dress({ locale: win.navigator?.language });
   draw();

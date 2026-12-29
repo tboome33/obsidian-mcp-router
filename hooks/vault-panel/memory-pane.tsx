@@ -31,17 +31,21 @@ const cells = (text: string) => [...text].length
 
 /**
  * The part of the list on screen. The desktop scrolls a whole pane, never one
- * part of it: the list shows what fits, so that the tile's foot stays in view,
- * and two arrows move it. No height known, or all of it fits: all of it.
+ * part of it: the pane is made `hidden` rows taller than what is seen, its
+ * drawing follows the scrolling, and the list shows the files that place of
+ * the bar stands for. So the wheel and the application's own bar move the list
+ * alone. No height known, or all of it fits: all of it.
  */
-export function listWindow(given: { total: number; rows: number; taken: number; top: number }) {
+export function listWindow(given: { total: number; rows: number; taken: number; offset: number }) {
   const { total, rows, taken } = given
   const room = Math.max(FEWEST_FILES, Math.floor((rows - AROUND_LIST - taken) / FILE_ROWS))
   const size = rows > 0 && room < total ? room : total
-  const top = Math.min(Math.max(0, given.top), total - size)
+  // The last place of the bar is the last file's.
+  const hidden = Math.round((total - size) * FILE_ROWS)
+  const offset = Math.min(Math.max(0, given.offset), hidden)
+  const top = hidden === 0 ? 0 : Math.round((offset / hidden) * (total - size))
 
-  // One line stays from a page to the next.
-  return { top, size, isWhole: size === total, before: Math.max(0, top - size + 1), after: Math.min(total - size, top + size - 1) }
+  return { top, size, hidden, offset }
 }
 
 /** The blanks each side of a tab's label, or null: no room for frames. Tighter only where the pane is too narrow. */
@@ -137,7 +141,7 @@ export function memoryFacts(from: {
 /** `els`: the drawing surface's own elements; `Svg` where it has one. */
 export function drawMemory(
   view: MemoryView,
-  els: { Box: any; Text: any; Button: any; Svg: any; Select: any; Client: any },
+  els: { Box: any; Text: any; Button: any; Svg: any; Select: any },
   given: {
     columns: number
     /** How many rows the pane shows, 0 when nobody said. */
@@ -147,9 +151,8 @@ export function drawMemory(
     oldPanel: string
     onTab: (id: string) => void
     onBrain: () => void
-    /** The first file on screen. */
-    top: number
-    onTop: (top: number) => void
+    /** How far the pane is scrolled, in rows. */
+    offset: number
     onRetry: () => void
     onPage: (page: 'primary' | 'conventions' | null) => void
     onKeepOld: (isOn: boolean) => void
@@ -160,7 +163,9 @@ export function drawMemory(
     onAnswer: (isYes: boolean) => void
   },
 ) {
-  const { Box, Text, Button, Svg, Select, Client } = els
+  const { Box, Text, Button, Svg, Select } = els
+  // What the pane is taller by than what it shows, and how much of it is scrolled: set by the list.
+  let scrolled = { hidden: 0, offset: 0 }
   const isNarrow = given.columns < STACKED_UNDER
   const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
 
@@ -373,9 +378,7 @@ export function drawMemory(
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
           <Box flexDirection="row">{door(screen, 'primary', (key, label, press) => button(key, label, press))}</Box>
           <Box flexDirection="row" gap={2} alignItems="center">
-            {door(screen, 'conventions', (key, label, press) =>
-              bare(key, label, <Text size="caption" dimColor>{label}</Text>, press),
-            )}
+            {door(screen, 'conventions', (key, label, press) => button(key, label, press))}
             <Box flexDirection="row" gap={1} alignItems="center">
               <Text size="caption" color="claude">●</Text>
               <Text size="caption" dimColor>{screen.badge}</Text>
@@ -398,31 +401,9 @@ export function drawMemory(
       total: files.length,
       rows: given.rows,
       taken: extra * 1.5 + brainRows,
-      top: given.top,
+      offset: given.offset,
     })
-    const height = list.size * FILE_ROWS
-    const track = Math.max(1, height - 2.4)
-    const arrow = (key: string, mark: string, label: string, to: number) =>
-      to === list.top ? (
-        <Text key={key} size="caption" dimColor>{mark}</Text>
-      ) : (
-        bare(key, label, <Box width={2} justifyContent="center" flexShrink={0}><Text size="caption" color={ACCENT}>{mark}</Text></Box>, () => given.onTop(to))
-      )
-    const bar = list.isWhole ? null : (
-      <Box key="memory-list-bar" flexDirection="column" alignItems="center" flexShrink={0} width={2} backgroundColor="#6040b01f">
-        {arrow('memory-list-up', '▲', view.list.before, list.before)}
-        {Client ? (
-          <Client key="memory-list-track" module="./memory-bar.tsx" width={2} height={track} props={{ total: files.length, size: list.size, top: list.top, rows: track }} />
-        ) : (
-          <Box flexDirection="column" height={track} width={1}>
-            <Box height={(track * list.top) / files.length} flexShrink={0} />
-            <Box height={(track * list.size) / files.length} width={1} flexShrink={0} backgroundColor="#8f7cc0" />
-          </Box>
-        )}
-        {arrow('memory-list-down', '▼', view.list.after, list.after)}
-      </Box>
-    )
-
+    scrolled = list
     return (
       <Box key="memory-recent" flexDirection="column">
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
@@ -436,8 +417,7 @@ export function drawMemory(
           </Box>
           {sort && bare('memory-sort', sort.title, <Text size="caption" color={ACCENT}>{`${sort.label} ⇅`}</Text>, () => given.onSort(sort.next))}
         </Box>
-        <Box flexDirection="row" gap={1}>
-        <Box key="memory-files" flexDirection="column" flexGrow={1} flexShrink={1}>
+        <Box key="memory-files" flexDirection="column">
         {files.slice(list.top, list.top + list.size).map((file, at) => (
           <Box key={`memory-file-${list.top + at}`} flexDirection="column">
             {at > 0 && line(`memory-file-line-${at}`)}
@@ -453,8 +433,6 @@ export function drawMemory(
             </Box>
           </Box>
         ))}
-        </Box>
-        {bar}
         </Box>
         <Text key="memory-recent-note" size="caption" dimColor>
           {screen.recent.note}
@@ -576,7 +554,7 @@ export function drawMemory(
     )
   }
 
-  return (
+  const drawing = (
     <Box flexDirection="column" gap={0.5}>
       <Box key="memory-project" flexDirection="row" gap={1}>
         <Text size="caption" dimColor>
@@ -586,14 +564,27 @@ export function drawMemory(
           {view.project.name}
         </Text>
       </Box>
-      <Box key="memory-title" flexDirection="row" gap={2} alignItems="center">
-        <Text weight="semibold">{view.title}</Text>
-        {brain.drawing && bare('memory-brain-toggle', brain.label, <Text>{`🧠 ${brain.isOpen ? '▴' : '▾'}`}</Text>, given.onBrain)}
+      <Box key="memory-title" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+        <Box flexDirection="row" gap={2} alignItems="center">
+          <Text weight="semibold">{view.title}</Text>
+          {brain.drawing && bare('memory-brain-toggle', brain.label, <Text>{`🧠 ${brain.isOpen ? '▴' : '▾'}`}</Text>, given.onBrain)}
+        </Box>
+        {button('memory-workspace-open', view.workspace.label, () => given.onTab(view.workspace.id), view.workspace.isOpen)}
       </Box>
       {brain.drawing && brain.isOpen && brainPicture()}
       {tabs}
       <Box key="memory-air" height={0.3} />
       {view.screen.kind === 'vault' ? tile(view.screen) : view.screen.kind === 'workspace' ? workspace(view.screen) : words(view.screen)}
+    </Box>
+  )
+  if (scrolled.hidden === 0) return drawing
+
+  // The tabs, the tile's head and its foot stay in place: the drawing goes where the pane is scrolled to.
+  return (
+    <Box key="memory-tall" height={given.rows + scrolled.hidden} flexShrink={0}>
+      <Box key="memory-pinned" position="absolute" top={scrolled.offset} left={0} right={0} flexDirection="column">
+        {drawing}
+      </Box>
     </Box>
   )
 }

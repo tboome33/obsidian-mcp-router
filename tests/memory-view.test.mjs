@@ -185,12 +185,15 @@ describe('without a tile', () => {
 });
 
 describe('the tabs', () => {
-  test('four, the primary and the workspace ready; the others say that they are not there yet, whatever the router does', () => {
+  test('three, the memories, the primary ready; the others say that they are not there yet; the workspace is a button', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
-    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false], ['workspace', false, true]]);
+    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false]]);
+    assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', isOpen: false });
+    const open = show(facts, { tab: 'workspace' });
+    assert.deepEqual([open.workspace.isOpen, open.tabs.some((tab) => tab.isSelected)], [true, false]);
     assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
-    for (const tab of MEMORY_TABS.slice(1, 3)) {
+    for (const tab of MEMORY_TABS.slice(1)) {
       const { screen } = show(facts, { tab });
       assert.match(screen.heading, /pas encore disponible/);
       assert.equal(screen.isSoon, true);

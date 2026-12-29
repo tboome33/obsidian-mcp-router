@@ -420,7 +420,7 @@ describe('the page', () => {
     const p = open();
     await settle();
     const tabs = [...p.document.querySelectorAll('#tabs button')];
-    assert.equal(tabs.length, 4);
+    assert.equal(tabs.length, 3);
     p.click(tabs[1]);
     assert.equal(tabs[1].getAttribute('aria-current'), 'true');
     assert.equal(tabs[0].getAttribute('aria-current'), null);
@@ -527,10 +527,13 @@ describe('the page', () => {
     assert.equal(p.document.getElementById('keep-old').checked, true);
   });
 
-  test('the enrichment of this workspace, in its own tab; the vault\'s conventions, and the way back', async () => {
+  test('the enrichment of this workspace, behind its own button; the vault\'s conventions, and the way back', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' } });
     await settle();
-    p.click(p.document.getElementById('tab-workspace'));
+    assert.deepEqual([...p.document.querySelectorAll('nav button')].map((one) => one.textContent), ['Principale', 'Secondaire', 'Family']);
+    const gear = p.document.getElementById('workspace-open');
+    p.click(gear);
+    assert.deepEqual([gear.textContent, gear.getAttribute('aria-current'), p.document.querySelectorAll('nav [aria-current]').length], ['🛠 Workspace', 'true', 0]);
     const inSight = () => [...p.document.querySelectorAll('.subtabs button')].map((one) => [one.textContent, one.hasAttribute('aria-current')]);
     assert.deepEqual(inSight(), [['✓ Demander', true], ['Hybride', false], ['Désactivé', false]]);
     assert.ok(!button(p, 'Changer de vault principal'));

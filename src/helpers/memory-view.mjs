@@ -61,7 +61,7 @@
  *   isBusy: boolean, badge: string, soon: string|null }} VaultScreen
  * @typedef {{ kind: 'primary', title: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', title: string, back: string, scope: string }} ConventionsPage
- * What belongs to the workspace, in its own tab; the conventions belong to the vault, in its tile.
+ * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
  * @typedef {{ kind: 'workspace', title: string, scope: string, note: string|null, enrichment: { title: string,
  *   options: { mode: Enrichment, label: string, isChosen: boolean, isShown: boolean }[], text: string, inForce: string|null,
  *   choose: { mode: Enrichment, label: string, isDone: boolean }, hint: string|null, question: QuestionPage|null }|null,
@@ -70,7 +70,9 @@
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean, isReady: boolean }[],
- *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
+ *   workspace: { id: 'workspace', label: string, isOpen: boolean },
+ *   screen: MessageScreen | VaultScreen | WorkspaceScreen, retry: string, brain: Brain }} MemoryView
+ *   (`workspace`: the button at the top right, beside the tabs that are the three memories)
  * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
  * while no project is known. A vault's name goes back to the tab it is in.
  * @typedef {{ isOpen: boolean, label: string, alt: string, names: { number: number, name: string, tab: string }[],
@@ -81,10 +83,11 @@
 /** How many recent files the primary's tile shows. */
 export const PRIMARY_RECENT = 30;
 
-export const MEMORY_TABS = Object.freeze(['main', 'secondary', 'family', 'workspace']);
+/** The three memories. The workspace's settings are not one: a button opens them. */
+export const MEMORY_TABS = Object.freeze(['main', 'secondary', 'family']);
 
 /** The tabs this version draws; the others say that they are not there yet. */
-const READY_TABS = new Set(['main', 'workspace']);
+const READY_TABS = new Set(['main']);
 
 const TIERS = Object.freeze([
   { tier: 'locked', icon: '🔒' },
@@ -253,7 +256,7 @@ export function questionOf(change, project, t) {
 
 /** The page open inside the tile, in place of the last files. */
 function pageOf(project, controls, doing, t) {
-  // One about the enrichment is asked in the workspace's own tab.
+  // One about the enrichment is asked in the workspace's own page.
   const question = doing.asking?.action === 'enrichment' ? null : askedOf(project, controls, doing, t);
   if (question) return question;
   if (doing.page === 'primary') {
@@ -277,7 +280,7 @@ function askedOf(project, controls, doing, t) {
   return asked && { kind: 'question', ...asked };
 }
 
-function workspaceTab(project, controls, doing, t) {
+function workspacePage(project, controls, doing, t) {
   const has = ENRICHMENTS.includes(controls?.enrichment);
   const screen = {
     kind: 'workspace', title: t('config.enrich.title'), scope: t('memory.enrich.scope'), enrichment: null, note: null,
@@ -399,17 +402,18 @@ function brainOf(project, isOpen, t) {
  * @returns {MemoryView}
  */
 export function memoryView({ project, recent = null, controls = null }, { t, now, tab = 'main', doing = {}, isBrainOpen = false, sort = 'date' }) {
-  const selected = MEMORY_TABS.includes(tab) ? tab : 'main';
+  const isWorkspace = tab === 'workspace';
+  const selected = isWorkspace || MEMORY_TABS.includes(tab) ? tab : 'main';
   const label = project.label ? oneLine(project.label) : null;
   return {
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
     tabs: MEMORY_TABS.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, isReady: READY_TABS.has(id) })),
-    screen: READY_TABS.has(selected)
-      ? withoutProject(project, t) ?? (selected === 'workspace' ? workspaceTab(project, controls, doing, t) : mainTab(project, recent, now, t, controls, doing, sort))
+    workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, isOpen: isWorkspace },
+    screen: isWorkspace || READY_TABS.has(selected)
+      ? withoutProject(project, t) ?? (isWorkspace ? workspacePage(project, controls, doing, t) : mainTab(project, recent, now, t, controls, doing, sort))
       : message(t('memory.tabSoon', { tab: t(`memory.tab.${selected}`) }), [t(`memory.tabSoon.${selected}`)], { isSoon: true }),
     retry: t('link.retry'),
-    list: { before: t('memory.list.before'), after: t('memory.list.after') },
     brain: brainOf(project, isBrainOpen, t),
   };
 }

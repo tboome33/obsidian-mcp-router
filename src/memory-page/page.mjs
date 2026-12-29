@@ -44,7 +44,7 @@ function build() {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory</title><style>${style}</style></head><body>
-<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button></div></header>
+<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
 <section id="brain" hidden></section>
 <nav id="tabs"></nav>
 <main id="screen" tabindex="-1"></main>

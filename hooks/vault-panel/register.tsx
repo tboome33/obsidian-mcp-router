@@ -1557,7 +1557,6 @@ const MEMORY_RECENT_ASKED = 100
 const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as const, null)
 const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
 const memoryBrain = atom({ plugin: 'obsidian-router', key: 'memoryBrain' } as const, false)
-const memoryTop = atom({ plugin: 'obsidian-router', key: 'memoryTop' } as const, 0)
 const memorySort = atom({ plugin: 'obsidian-router', key: 'memorySort' } as const, 'date')
 const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
 let isMemoryOpen = false
@@ -1579,7 +1578,6 @@ async function stopMemory($: EngineInterface) {
   const mine = memoryReads
   // A question left on screen is not answered by a later opening.
   await update($, memoryDoing, () => null)
-  await update($, memoryTop, () => 0)
   // Opened again meanwhile: the files are its new reading's.
   await update($, memoryRecent, now => (mine === memoryReads ? null : now))
 }
@@ -4519,7 +4517,6 @@ export const register: Register = on => {
     const tab = await read($, memoryTab)
     const doing = await read($, memoryDoing)
     const isBrainOpen = await read($, memoryBrain)
-    const top = await read($, memoryTop)
     const sort = await read($, memorySort)
     const family = await read($, familyAccess)
     const isBusyNow = (await read($, busy)) !== null
@@ -4579,37 +4576,25 @@ export const register: Register = on => {
         Button: els.Button,
         Svg: 'Svg' in els ? els.Svg : null,
         Select: 'Select' in els ? els.Select : null,
-        Client: 'Client' in els ? els.Client : null,
       },
       {
         columns: e.props.bodyColumns ?? 60,
         rows: e.props.scroll?.bodyRows ?? 0,
+        offset: e.props.scroll?.offset ?? 0,
         marks: MARK,
         oldPanel: t('memory.oldPanel'),
         onTab: id => void showMemoryTab($, id),
-        top,
-        onTop: first => void update($, memoryTop, () => first),
         onBrain: () => void update($, memoryBrain, isOpen => !isOpen),
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: page => void update($, memoryDoing, () => ({ page })),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
         onPick: pick => void update($, memoryDoing, now => ({ ...now, pick, ended: null })),
         onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),
-        onSort: order => void update($, memorySort, () => order).then(() => update($, memoryTop, () => 0)),
+        onSort: order => void update($, memorySort, () => order),
         onChange: change => void pressMemoryChange($, change, facts, shown).catch(() => undefined),
         onAnswer: isYes => void answerMemoryQuestion($, isYes).catch(() => undefined),
       },
     )
-  })
-
-  // The violet bar, pulled or clicked (memory-bar.tsx): the first file to show.
-  on('ui.message', { element: 'memory-list-track' }, async ($, e, next) => {
-    const first = (e.data as { top?: unknown } | null)?.top
-    if (e.requestId === MEMORY_PANE && Number.isInteger(first)) {
-      await update($, memoryTop, () => Math.max(0, first as number))
-    }
-
-    return next(e)
   })
 
   // LOOSENING THE SEARCH SCOPE IS THE PERSON'S CLICK, NOT THE MODEL'S. The

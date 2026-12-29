@@ -40,16 +40,17 @@ public; their entries are not reproduced here.
 - **One look for the memory panel in the three applications**, that of the approved mockup: tabs, tile, rights as icons,
   the list of files in a window of its own with the foot always in sight, and a brain (🧠 button) that shows the
   primary vault, the linked ones, the automations and the family vault. Its colours and the brain come from one file
-  (`src/helpers/memory-look.mjs`), its words and logic from another. In Claude the list moves with a bar of its own
-  (pulled by its thumb, clicked above or below it, or by its arrows), for a pane there cannot scroll a part of itself.
-  Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull and clicks in the tests only; the page of
+  (`src/helpers/memory-look.mjs`), its words and logic from another. Three tabs, the three memories, stay in place with the
+  tile's head and foot while the last files scroll. Claude's desktop application cannot scroll a part of a pane: the wheel and
+  its own bar scroll the pane, whose drawing follows, so that bar runs along the whole pane.
+  Seen in the real Claude Desktop (Windows) with invented vaults, the list's scrolling to its last file in the tests only; the page of
   ChatGPT and Hermes seen in a browser only.
-- **Each setting of the memory panel in its place**: wiki enrichment is in the "Workspace" tab, as three tabs that stay in
+- **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
   sight while the change is confirmed; "⚙ Conventions" is kept for the vault's conventions, not settable there yet. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
-- In a panel narrower than 410 pixels, the four tabs of the memory page stay on one line.
+- In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
   `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.

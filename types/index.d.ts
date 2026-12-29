@@ -304,7 +304,6 @@ declare module 'claude-code' {
       /** The brain, unfolded under the memory pane's title. */
       memoryBrain: boolean
       /** The first file of the memory pane's list on screen. */
-      memoryTop: number
       /** The order of that list: `date` or `name`. */
       memorySort: string
       /** What the person is doing in the memory pane; null: nothing. */
