@@ -349,6 +349,14 @@ describe('what may be changed', () => {
       assert.equal(of('source-type', true, 'writable', t), null);
       for (const [on, tier] of [[true, 'soft'], [false, 'soft'], [false, 'writable']]) assert.ok(of('source-type', on, tier, t).lines.length > 0);
       assert.ok(of('languages', false, 'writable', t).lines.some((line) => line.includes('/obsidian-router:conventions')), 'it cannot be put back from here');
+      // The person is told what the rule does, with an example, and what it changes: whichever way it goes.
+      for (const isOn of [true, false]) {
+        assert.deepEqual(of('source-type', isOn, 'soft', t).lines, [t('convention.source-type.more'), t('convention.source-type.example'),
+          t(isOn ? 'memory.ask.conventionOnWhat' : 'memory.ask.conventionOffWhat'), t('memory.ask.conventionSoft')]);
+      }
+      // One of a newer router, unknown to these texts: no bare key is shown.
+      const asApplication = (key, vars) => (key.startsWith('convention.inconnue.') ? key : t(key, vars));
+      assert.deepEqual(of('inconnue', true, 'soft', asApplication).lines, [t('memory.ask.conventionOnWhat'), t('memory.ask.conventionSoft')]);
     }
     const offered = (change, more = {}, conventions = lists) => isOffered({ action: 'convention', ...change }, { project: known([vault(more)]), controls: { ...controls, links: false }, conventions });
     assert.ok(offered({ value: 'heading-hierarchy', isOn: true }), 'whatever the project\'s links');

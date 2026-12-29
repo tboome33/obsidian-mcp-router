@@ -274,7 +274,10 @@ export function questionOf(change, project, t) {
     const isSoft = primary.writeTier === 'soft';
     if (change.isOn && !isSoft) return null;
     return ask(t(change.isOn ? 'memory.ask.conventionOn' : 'memory.ask.conventionOff', { name: conventionName(change.value, t), vault: name }), [
-      !change.isOn && t('memory.ask.conventionOffWhat'),
+      // What it does, for somebody who never read the rule: explained, then shown on a case.
+      conventionText(change.value, 'more', t) ?? conventionText(change.value, 'what', t),
+      conventionText(change.value, 'example', t),
+      t(change.isOn ? 'memory.ask.conventionOnWhat' : 'memory.ask.conventionOffWhat'),
       !change.isOn && change.value === NEEDS_A_VALUE && t('memory.conventions.needsValue'),
       isSoft && t('memory.ask.conventionSoft'),
     ]);

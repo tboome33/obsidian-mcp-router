@@ -52,6 +52,7 @@ public; their entries are not reproduced here.
   its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every
   workspace that uses it. In ChatGPT and Hermes this needs an authorization of its own, one vault at a time
   (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), and `allow-actions` as well.
+  The question asked before a change explains what the convention does, with an example.
   Turning one off is always asked first. The authorization is read again right before each write, and a write whose
   answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
   tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
