@@ -20,6 +20,7 @@ import { PAGE_TYPE, memoryPage } from '../src/memory-page/page.mjs';
 import { AGAIN_MS, ANSWER_MS, CHANGE_MS, FILES_FORMAT, PROTOCOL, RECENT_ASKED, SETTINGS_FORMAT, STATE_FORMAT } from '../src/memory-page/client.mjs';
 import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs';
 import { CONVENTIONS_FORMAT } from '../src/helpers/panel-conventions.mjs';
+import { MEMORY_FORMAT } from '../src/helpers/server-memory.mjs';
 import { memoryView } from '../src/helpers/memory-view.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
 import { QUESTION_MS } from '../src/panel-server.mjs';
@@ -38,14 +39,15 @@ const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(
 /** What a server says that offers no change: it has no such tool. */
 const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
 const FACTS = {
+  read_panel_states: ['states', SETTINGS_FORMAT], read_server_memory: ['memory', MEMORY_FORMAT],
   read_panel_state: ['project', STATE_FORMAT], read_recent_files: ['recent', FILES_FORMAT],
   read_panel_controls: ['controls', SETTINGS_FORMAT], read_panel_conventions: ['conventions', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
-  const facts = { project, recent, controls, conventions, change };
+  const facts = { project, recent, controls, conventions, change, states, memory };
   const sent = [];
   const timers = new Map();
   let serial = 0;
@@ -166,7 +168,7 @@ describe('the page', () => {
     assert.equal(p.document.querySelector('.tier').getAttribute('aria-label'), 'Écriture sur accord');
     assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/a.md']);
     assert.match(p.text('screen'), /État non vérifié/);
-    assert.match(p.text('screen'), /le panneau des vaults dans Claude/);
+    assert.match(p.text('screen'), /Pas encore disponible ici/);
     assert.doesNotMatch(p.text('screen'), /\/vaults/);
     assert.equal(p.text('said'), 'comete : État non vérifié.');
     const english = open({ context: { locale: 'de-DE' } });
@@ -420,7 +422,7 @@ describe('the page', () => {
     assert.equal(p.calls().length, 6);
   });
 
-  test('the other tabs say that they are not there yet', async () => {
+  test('the tabs: one at a time, the last one asked for in sight', async () => {
     const p = open();
     await settle();
     const tabs = [...p.document.querySelectorAll('#tabs button')];
@@ -433,7 +435,10 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.tile').length, 1);
   });
 
-  const may = (project, more = {}) => ({ status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, ...more });
+  const may = (project, more = {}) => ({
+    status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, search: 'ask', fixed: [], openable: [], candidates: null,
+    counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, hooks: { always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }] }, ...more,
+  });
   const garden = vault({ name: 'jardin', role: 'secondary' });
   const both = known([vault(), garden]);
   const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
@@ -851,7 +856,7 @@ describe('the page', () => {
   });
 
   test('what the page cannot check is not offered: no button, today\'s sentence', async () => {
-    for (const controls of [noControls, { status: 'not-allowed' }, { status: 'unreadable' }, may(both, { links: 'yes' }), may(both, { reading: undefined }), may({ status: 'unknown' }), may(known([null]))]) {
+    for (const controls of [noControls, { status: 'not-allowed' }, { status: 'unreadable' }, may(both, { links: 'yes' }), may(both, { reading: undefined }), may(both, { counts: { primary: 0, secondary: 3, family: 30 } }), may(both, { fixed: 'x' }), may(both, { candidates: [{ name: '' }] }), may(both, { search: 'toujours' }), may(both, { hidesFamily: null }), may({ status: 'unknown' }), may(known([null]))]) {
       const p = open({ project: both, controls });
       await settle();
       assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
@@ -864,6 +869,163 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(judged) });
     await settle();
     assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
+  });
+
+  const cellar = vault({ name: 'cave', role: 'secondary' });
+  const home = vault({ name: 'foyer', role: null, family: true });
+  const many = known([vault(), garden, cellar, vault({ name: 'pause', role: 'secondary', paused: true }), home]);
+  const written = ({ arguments: { vault: name } }) => ({ ...files('wiki/People/Camille/a.md', 'wiki/Family/b.md'), vault: name });
+  const at = (p, id) => p.document.getElementById(id);
+  const go = async (p, id) => { p.click(at(p, id)); await settle(); };
+  const lastChange = (p) => p.calls().filter((c) => c.name === 'change_panel_setting').at(-1)?.arguments;
+  const readings = (p) => p.calls().filter((c) => c.name === 'read_recent_files').map((c) => c.arguments.vault);
+
+  test('Secondary: read when it is opened, a paused vault and the family left alone', async () => {
+    const p = open({ project: many, controls: may(many), recent: written });
+    await settle();
+    assert.deepEqual(readings(p), ['comete']);
+    await go(p, 'tab-secondary');
+    assert.deepEqual(readings(p), ['comete', 'comete', 'jardin', 'cave']);
+    assert.deepEqual([...p.document.querySelectorAll('.tile h2')].map((n) => n.textContent), ['jardin', 'cave', 'pause']);
+    assert.equal(p.document.querySelectorAll('.tile .short li').length, 4);
+    assert.doesNotMatch(p.text('screen'), /foyer/);
+    await go(p, 'tab-family');
+    assert.deepEqual(readings(p).slice(4), ['comete', 'foyer']);
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'foyer');
+    p.click(at(p, 'who-person:Camille'));
+    assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/People/Camille/a.md']);
+    assert.equal(at(p, 'who-person:Camille').getAttribute('aria-pressed'), 'true');
+  });
+
+  test('Secondary: another vault\'s files are never shown under this one\'s name', async () => {
+    const p = open({ project: many, controls: may(many), recent: ({ arguments: { vault: name } }) => ({ ...files('wiki/a.md'), vault: name === 'cave' ? 'jardin' : name }) });
+    await settle();
+    await go(p, 'tab-secondary');
+    const [, cave] = p.document.querySelectorAll('.tile');
+    assert.equal(cave.querySelectorAll('.path').length, 0);
+  });
+
+  test('a vault is asked whether it answers only when the person presses; another project forgets it', async () => {
+    const found = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'open' }, { name: 'cave', state: 'closed' }] };
+    const p = open({ project: many, controls: may(many, { openable: ['cave'] }), recent: written, states: found, change: { status: 'done' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    const dots = () => [...p.document.querySelectorAll('.tile .dot')].map((n) => n.className);
+    assert.deepEqual(dots(), ['dot unknown', 'dot unknown', 'dot unknown']);
+    assert.ok(!p.calls().some((c) => c.name === 'read_panel_states'));
+    p.click(at(p, 'check'));
+    assert.equal(at(p, 'check').disabled, true);
+    await settle();
+    assert.deepEqual(dots(), ['dot ok', 'dot off', 'dot unknown']);
+    assert.match(p.text('screen'), /État vérifié le/);
+    // Opened: said so, without asking them all again.
+    await go(p, 'open-cave');
+    assert.deepEqual(lastChange(p), { action: 'open', value: 'cave', reading: 'lecture-1', language: 'fr' });
+    assert.deepEqual(dots(), ['dot ok', 'dot ok', 'dot unknown']);
+    assert.equal(p.calls().filter((c) => c.name === 'read_panel_states').length, 1);
+    p.facts.project = both;
+    p.facts.controls = may(both);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.deepEqual(dots(), ['dot unknown']);
+  });
+
+  test('a check that fails, or says something else, changes nothing on screen', async () => {
+    for (const states of [() => { throw new Error('non'); }, { status: 'found', at: 'hier', vaults: [] }, { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'ouvert' }] }, { status: 'not-allowed' }]) {
+      const p = open({ project: many, controls: may(many), recent: written, states });
+      await settle();
+      await go(p, 'tab-secondary');
+      await go(p, 'check');
+      assert.match(p.document.querySelector('.warning').textContent, /n’a pas pu être vérifié/);
+      assert.equal(p.document.querySelectorAll('.dot.ok').length, 0);
+    }
+  });
+
+  test('Secondary: the rights and the conventions are those of the tile pressed', async () => {
+    const asked = [];
+    const conventions = ({ arguments: said }) => { asked.push(said); return { status: 'found', vault: said.vault, guides: 'x/', items: [{ id: 'source-type', isOn: false }] }; };
+    const p = open({ project: many, controls: may(many), recent: written, conventions, change: { status: 'done' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    p.click(at(p, 'rights-toggle-cave'));
+    p.click(at(p, 'tier-writable'));
+    await go(p, 'rights-confirm');
+    assert.deepEqual(lastChange(p), { action: 'rights', value: 'writable', vault: 'cave', reading: 'lecture-1', language: 'fr' });
+    assert.equal(at(p, 'tier-writable'), null, 'folded once done');
+    await go(p, 'conventions-jardin');
+    assert.deepEqual(asked, [{ vault: 'jardin' }]);
+    assert.equal(p.document.querySelector('.tile h2').textContent, 'jardin');
+    at(p, 'convention-source-type-on').dispatchEvent(new p.window.Event('change'));
+    await settle();
+    assert.deepEqual(lastChange(p), { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin', reading: 'lecture-1', language: 'fr' });
+    await go(p, 'back');
+    assert.equal(p.document.querySelectorAll('.tile').length, 3);
+  });
+
+  test('Configure: linked, unlinked, and how far it reaches; each sent once, and the page stays', async () => {
+    const p = open({ project: many, controls: may(many, { candidates: [{ name: '<i>libre</i>', kind: 'local' }] }), recent: written, change: { status: 'done' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    p.click(at(p, 'configure'));
+    assert.equal(p.document.querySelector('#screen i'), null);
+    await go(p, 'add-<i>libre</i>');
+    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['add', '<i>libre</i>']);
+    assert.ok(at(p, 'sheet-configure'));
+    await go(p, 'remove-cave');
+    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['remove', 'cave']);
+    const never = at(p, 'search-never');
+    never.checked = true;
+    never.dispatchEvent(new p.window.Event('change'));
+    // The mark follows the router's answer, not the press.
+    assert.equal(at(p, 'search-never').checked, false);
+    await settle();
+    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['search', 'never']);
+  });
+
+  test('the server\'s memory: asked in that tab alone, drawn only when it was measured', async () => {
+    const measured = { status: 'measured', totalBytes: 8 * 1024 ** 3, usedBytes: 6 * 1024 ** 3, availableBytes: 2 * 1024 ** 3, low: false };
+    const p = open({ project: many, controls: may(many), recent: written, memory: measured });
+    await settle();
+    assert.ok(!p.calls().some((c) => c.name === 'read_server_memory'));
+    await go(p, 'tab-secondary');
+    assert.equal(p.document.querySelector('[role=meter]').getAttribute('aria-valuenow'), '75');
+    const none = open({ project: many, controls: may(many), recent: written });
+    await settle();
+    await go(none, 'tab-secondary');
+    assert.equal(none.document.querySelector('[role=meter]'), null);
+  });
+
+  test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {
+    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    await settle();
+    p.click(at(p, 'workspace-open'));
+    const count = at(p, 'count-secondary');
+    for (const [typed, sent] of [['5', 'secondary:5'], ['1000', 'secondary:100'], ['-4', 'secondary:1']]) {
+      const field = at(p, 'count-secondary');
+      field.value = typed;
+      field.dispatchEvent(new p.window.Event('change'));
+      await settle();
+      assert.deepEqual([lastChange(p).action, lastChange(p).value], ['count', sent]);
+    }
+    assert.equal(count.value, '3');
+    const sentBefore = p.calls().filter((c) => c.name === 'change_panel_setting').length;
+    const field = at(p, 'count-secondary');
+    field.value = 'abc';
+    field.dispatchEvent(new p.window.Event('change'));
+    assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, sentBefore);
+    assert.deepEqual([at(p, 'hook-hot-cache-load').disabled, at(p, 'hook-wiki-autocommit').disabled], [true, true]);
+    at(p, 'family-hide').dispatchEvent(new p.window.Event('change'));
+    await settle();
+    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['family-tab', 'hidden']);
+    p.facts.controls = may(both, { hidesFamily: true });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.deepEqual([...p.document.querySelectorAll('#tabs button')].filter((b) => !b.hidden).map((b) => b.id), ['tab-main', 'tab-secondary']);
+    await go(p, 'admin-open');
+    assert.match(p.text('screen'), /ne demande jamais une adresse ou une clé/);
+    assert.equal(p.document.querySelectorAll('#screen input').length, 0);
+    p.click(at(p, 'back'));
+    assert.ok(at(p, 'count-secondary'));
   });
 
   test('follows the application\'s look, and refuses any other property', async () => {

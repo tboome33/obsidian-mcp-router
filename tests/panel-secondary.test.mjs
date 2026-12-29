@@ -1,0 +1,359 @@
+/**
+ * What the memory panel of another application may do with the OTHER vaults of a
+ * project: pause, rights, link, unlink, how far the assistant goes, open, and
+ * ask whether they answer. On a fictional config in a temporary folder; no
+ * vault is contacted, no application started.
+ */
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { run } from '../scripts/panel-project.mjs';
+import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
+import { readInstallationId, listPanelProjects } from '../src/helpers/panel-projects.mjs';
+import { readPanelSettings } from '../src/helpers/panel-settings.mjs';
+import { applyOpening, askable, readPanelStates } from '../src/helpers/panel-states.mjs';
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { pageWords } from '../src/memory-page/page.mjs';
+
+const t = pageWords('fr');
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'panel-secondary-')));
+const home = path.join(root, 'home');
+const appData = path.join(home, 'AppData', 'Roaming');
+for (const name of ['HOME', 'USERPROFILE']) process.env[name] = home;
+process.env.HOMEDRIVE = path.parse(home).root.slice(0, 2);
+process.env.HOMEPATH = home.slice(2);
+process.env.APPDATA = appData;
+process.env.XDG_CONFIG_HOME = path.join(home, '.config');
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+/** Obsidian's own list of folders, where this platform keeps it. */
+const registry = process.platform === 'win32' ? path.join(appData, 'obsidian')
+  : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'obsidian') : path.join(home, '.config', 'obsidian');
+fs.mkdirSync(registry, { recursive: true });
+const listed = (folders) => fs.writeFileSync(path.join(registry, 'obsidian.json'),
+  JSON.stringify({ vaults: Object.fromEntries(folders.map((folder, i) => [`id${i}`, { path: folder }])) }));
+listed([]);
+
+const remote = (name, more = {}) => ({ name, baseUrl: `https://${name}.invalid`, apiKey: `fictional-${name}`, ...more });
+let serial = 0;
+
+function place({ also = ['jardin', 'verrou', 'pause'], bound = {}, right = 'actions', extra = {}, edit = () => {} } = {}) {
+  serial += 1;
+  const dir = path.join(root, `p${serial}`);
+  const ws = path.join(dir, 'projet');
+  fs.mkdirSync(ws, { recursive: true });
+  const configPath = path.join(dir, 'config.json');
+  const key = canonicalWorkspaceKey(ws);
+  const write = (cfg) => fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2));
+  const read = () => JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const cfg = {
+    portRegistry: {}, vaultNames: {},
+    remoteVaults: ['atelier', 'jardin', 'verrou', 'pause', 'ailleurs', 'foyer'].map((name) => remote(name)),
+    familyAccess: { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: [] },
+    workspaceBindings: { [key]: { vault: 'atelier', also, locked: false, confirmedAt: '2026-01-01', confirmedVia: 'test', alsoLocked: ['verrou'], alsoPaused: ['pause'], ...bound } },
+    ...extra,
+  };
+  edit(cfg, { dir, key });
+  write(cfg);
+  const owner = (...args) => run(args, configPath);
+  const { id } = owner('allow', '--workspace', ws, '--label', 'Projet Comète');
+  owner('allow-actions', '--project', id, '--app', 'chatgpt');
+  if (right === 'linking') owner('allow-linking', '--project', id, '--app', 'chatgpt');
+  const server = { project: id, configPath, application: 'chatgpt' };
+  const seal = () => readControls(server).seal;
+  return {
+    dir, ws, key, id, read, write, owner, server, configPath, seal,
+    entry: () => read().workspaceBindings[key],
+    said: () => readControls(server).said.controls,
+    shown: (name) => readControls(server).said.controls.project.vaults.find((v) => v.name === name) ?? null,
+    grant: () => listPanelProjects(read(), { installation: readInstallationId() }).find((p) => p.id === id),
+    question: (change) => prepareChange(server, change, seal(), t),
+    go: (change, given = seal()) => applyChange(server, change, given).status,
+  };
+}
+
+const pause = (value, isOn) => ({ action: 'pause', value, isOn });
+const of = (action) => (value) => ({ action, value });
+const [add, remove, reach, search, count, open] = ['add', 'remove', 'reach', 'search', 'count', 'open'].map(of);
+const rightsIn = (vault, value) => ({ action: 'rights', value, vault });
+
+describe('the shapes', () => {
+  test('are a closed list, each with its own parts', () => {
+    for (const change of [pause('jardin', true), add('jardin'), remove('jardin'), reach('primary'), search('never'), count('primary:1'), count('family:100'),
+      open('jardin'), rightsIn('jardin', 'soft'), { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }]) assert.deepEqual(checkChange(change), change);
+    for (const bad of [{ action: 'pause', value: 'jardin' }, add(''), { ...add('jardin'), isOn: true }, reach('all'), search('yes'), count('primary:0'), count('primary:101'),
+      count('primary:1.5'), count('other:3'), count('primary:03'), rightsIn('', 'soft'),
+      // Claude's own: never asked for by another application.
+      { action: 'family', value: 'on' }, { action: 'family-vault', value: 'jardin' }, { action: 'hook', value: 'wiki-autocommit', isOn: true }]) {
+      assert.equal(checkChange(bad), null, JSON.stringify(bad));
+    }
+  });
+});
+
+describe('a secondary', () => {
+  test('paused without a question, taken back after one, with the rights it had', () => {
+    const p = place({ bound: { alsoWritable: ['jardin'] } });
+    assert.deepEqual(p.question(pause('jardin', true)), { question: null });
+    assert.equal(p.go(pause('jardin', true)), 'done');
+    assert.deepEqual([...p.entry().alsoPaused].sort(), ['jardin', 'pause']);
+    assert.match(p.question(pause('jardin', false)).question.title, /Reprendre « jardin »/);
+    assert.equal(p.go(pause('jardin', false)), 'done');
+    assert.deepEqual([p.entry().alsoPaused, p.entry().alsoWritable, p.entry().alsoLocked], [['pause'], ['jardin'], ['verrou']]);
+    assert.equal(p.go(pause('jardin', false)), 'refused', 'not paused');
+  });
+
+  test('its rights change alone', () => {
+    const p = place();
+    assert.equal(p.go(rightsIn('jardin', 'locked')), 'done');
+    assert.deepEqual([...p.entry().alsoLocked].sort(), ['jardin', 'verrou']);
+    assert.match(p.question(rightsIn('jardin', 'writable')).question.title, /« jardin »/);
+    assert.equal(p.go(rightsIn('jardin', 'writable')), 'done');
+    assert.deepEqual([p.entry().alsoLocked, p.entry().alsoWritable, p.entry().primaryTier], [['verrou'], ['jardin'], undefined]);
+    assert.equal(p.go(rightsIn('jardin', 'soft')), 'done');
+    assert.ok(!(p.entry().alsoWritable ?? []).includes('jardin'));
+    assert.equal(p.go(rightsIn('ailleurs', 'soft')), 'refused', 'not one of this project');
+  });
+
+  test('rights written for the whole computer are said, and not offered', () => {
+    const p = place({ extra: { alsoLocked: ['jardin'] } });
+    assert.deepEqual(p.said().fixed, ['jardin']);
+    assert.equal(p.go(rightsIn('jardin', 'writable')), 'refused');
+  });
+
+  test('unlinked: the vault, its registration and the hidden link stay', () => {
+    const p = place({ also: ['jardin', 'verrou', 'foyer'] });
+    const { remoteVaults } = p.read();
+    assert.match(p.question(remove('jardin')).question.lines[0], /restent sur l’ordinateur/);
+    assert.equal(p.go(remove('jardin')), 'done');
+    assert.deepEqual(p.entry().also, ['verrou', 'foyer']);
+    assert.deepEqual(p.read().remoteVaults, remoteVaults);
+    assert.equal(p.shown('jardin'), null);
+    for (const name of ['atelier', 'foyer', 'ailleurs']) assert.equal(p.go(remove(name)), 'refused', name);
+  });
+});
+
+describe('another vault linked from the panel', () => {
+  test('changing the project does not tell the names of the others: that is allowed apart', () => {
+    const p = place();
+    assert.equal(p.said().candidates, null);
+    assert.ok(!JSON.stringify(p.said()).includes('ailleurs'));
+    assert.equal(p.go(add('ailleurs')), 'refused');
+    // Only on top of the first, for the same application.
+    assert.throws(() => p.owner('allow-linking', '--project', p.id, '--app', 'hermes'), /allow-actions/);
+    p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
+    assert.deepEqual(p.said().candidates, [{ name: 'ailleurs', kind: 'remote' }]);
+    p.owner('revoke-actions', '--project', p.id, '--app', 'chatgpt');
+    p.owner('allow-actions', '--project', p.id, '--app', 'chatgpt');
+    assert.equal(p.said().candidates, null, 'withdrawn with it');
+  });
+
+  test('never offers the family vault, under any name, nor one that is off or would be writable at once', () => {
+    const p = place({
+      right: 'linking',
+      extra: {
+        remoteVaults: [...['atelier', 'jardin', 'verrou', 'pause', 'ailleurs', 'foyer', 'libre'].map((n) => remote(n)),
+          remote('double', { baseUrl: 'https://foyer.invalid' }), remote('coupe', { enabled: false })],
+        alsoWritable: ['libre'],
+      },
+    });
+    assert.deepEqual(p.said().candidates.map((v) => v.name), ['ailleurs']);
+    for (const name of ['foyer', 'double', 'coupe', 'libre', 'inconnu', 'jardin', 'atelier']) assert.equal(p.go(add(name)), 'refused', name);
+  });
+
+  test('shows that one alone, and asks for agreement before writing in it', () => {
+    const p = place({ right: 'linking' });
+    p.edit = null;
+    const { lines } = p.question(add('ailleurs')).question;
+    assert.match(lines.join(' '), /ton accord à chaque fois.*chaque application autorisée/);
+    // Linked by someone else meanwhile, and not allowed: it stays out.
+    const cfg = p.read(); cfg.remoteVaults.push(remote('grenier')); cfg.workspaceBindings[p.key].also.push('grenier'); p.write(cfg);
+    assert.equal(p.go(add('ailleurs')), 'done');
+    assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause', 'grenier', 'ailleurs']);
+    assert.equal(p.shown('ailleurs').writeTier, 'soft');
+    assert.equal(p.shown('grenier'), null);
+    assert.deepEqual([p.grant().recent ?? [], p.grant().conventions ?? []], [[], []]);
+  });
+
+  test('what had been allowed of it before does not come back when it is linked again', () => {
+    const p = place({ right: 'linking' });
+    p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');
+    p.owner('allow-conventions', '--project', p.id, '--vault', 'jardin');
+    p.owner('allow-recent', '--project', p.id, '--vault', 'verrou');
+    assert.equal(p.go(remove('jardin')), 'done');
+    assert.equal(p.go(add('jardin')), 'done');
+    assert.ok(p.shown('jardin'));
+    const kept = p.read().panelProjects.projects[p.id];
+    assert.deepEqual([kept.recent.map((r) => r.name), kept.conventions.map((r) => r.name)], [['verrou'], []]);
+  });
+
+  test('another vault behind the name since it was shown: nothing is written', () => {
+    const p = place({ right: 'linking' });
+    const seal = p.seal();
+    const cfg = p.read(); cfg.remoteVaults.find((v) => v.name === 'ailleurs').baseUrl = 'https://autre.invalid'; p.write(cfg);
+    assert.equal(p.go(add('ailleurs'), seal), 'stale');
+    assert.ok(!p.entry().also.includes('ailleurs'));
+  });
+
+  test('works under a search set to never: it is the person who links', () => {
+    const p = place({ right: 'linking', bound: { searchScope: 'never' } });
+    assert.equal(p.go(add('ailleurs')), 'done');
+    assert.equal(p.entry().searchScope, 'never');
+  });
+});
+
+describe('how far the assistant goes', () => {
+  test('the primary alone, then the linked ones again, after a question', () => {
+    const p = place();
+    assert.deepEqual(p.question(reach('primary')), { question: null });
+    assert.equal(p.go(reach('primary')), 'done');
+    assert.equal(p.entry().locked, true);
+    assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause']);
+    assert.ok(p.question(reach('linked')).question);
+    assert.equal(p.go(reach('linked')), 'done');
+    assert.equal(p.entry().locked, false);
+  });
+
+  test('searching beyond: more asks, less does not', () => {
+    const p = place();
+    assert.equal(p.said().search, 'ask');
+    assert.ok(p.question(search('auto')).question);
+    assert.deepEqual(p.question(search('never')), { question: null });
+    assert.equal(p.go(search('never')), 'done');
+    assert.equal(p.entry().searchScope, 'never');
+    assert.ok(p.question(search('ask')).question);
+    assert.equal(p.go(search('ask')), 'done');
+    assert.equal(p.said().search, 'ask');
+  });
+});
+
+describe('what the panel shows', () => {
+  test('how many files, and the Family tab: per workspace, the same for every application', () => {
+    const p = place();
+    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 30, secondary: 3, family: 30 }, false]);
+    assert.equal(p.go(count('secondary:7')), 'done');
+    assert.equal(p.go({ action: 'family-tab', value: 'hidden' }), 'done');
+    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 30, secondary: 7, family: 30 }, true]);
+    assert.equal(p.go(count('secondary:7')), 'refused', 'already so');
+    assert.deepEqual(readPanelSettings(p.read(), path.join(p.ws, 'dessous')).counts.secondary, 3);
+    assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause']);
+  });
+
+  test('a block this version does not know reads as the defaults and is not written over', () => {
+    const p = place({ extra: { panelSettings: { version: 9, theirs: true } } });
+    assert.equal(p.said().counts.primary, 30);
+    assert.notEqual(p.go(count('primary:5')), 'done');
+    assert.deepEqual(p.read().panelSettings, { version: 9, theirs: true });
+  });
+});
+
+describe('the family vault', () => {
+  test('chosen or not, not in use here: the two are answered in the same words', () => {
+    const chosen = place();
+    const none = place({ extra: { familyAccess: undefined, remoteVaults: ['atelier', 'jardin', 'verrou', 'pause', 'ailleurs'].map((n) => remote(n)) } });
+    const plain = (p) => { const { project, hooks, ...rest } = p.said(); return [rest, project.vaults]; };
+    assert.deepEqual(plain(chosen), plain(none));
+    assert.equal(chosen.go({ action: 'family', value: 'off' }), 'refused');
+  });
+
+  test('in use, its access can be cut from there, and nothing else of it', () => {
+    const p = place({ edit: (cfg, { key }) => { cfg.familyAccess.activeWorkspaces = [key]; } });
+    assert.equal(p.shown('foyer').family, true);
+    assert.deepEqual(p.question({ action: 'family', value: 'off' }), { question: null });
+    assert.equal(p.go({ action: 'family', value: 'off' }), 'done');
+    assert.deepEqual(p.read().familyAccess, { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: [] });
+    assert.equal(p.shown('foyer'), null);
+  });
+});
+
+describe('a project linked by another folder\'s settings', () => {
+  test('nothing about its vaults can be changed', () => {
+    const p = place({ right: 'linking' });
+    const inside = path.join(p.ws, 'dessous');
+    fs.mkdirSync(inside);
+    const cfg = p.read(); delete cfg.workspaceBindings[p.key]; cfg.workspaceBindings[canonicalWorkspaceKey(p.dir)] = { vault: 'atelier', also: ['jardin'], locked: false, confirmedAt: '2026-01-01', confirmedVia: 'test' }; p.write(cfg);
+    for (const change of [pause('jardin', true), add('ailleurs'), remove('jardin'), reach('primary'), search('never')]) assert.notEqual(p.go(change), 'done', change.action);
+  });
+});
+
+describe('do they answer', () => {
+  const state = (p) => p.said().project;
+  const endpointFor = async () => ({ baseUrl: 'https://127.0.0.1:1', apiKey: 'fictional' });
+
+  test('one request to each vault in use, none to a paused one', async () => {
+    const p = place();
+    const asked = [];
+    const ping = async ({ name }) => { asked.push(name); return { identity: name === 'jardin' ? 'confirmed' : name === 'verrou' ? 'rejected' : 'unreachable' }; };
+    const { states } = await readPanelStates({ ...p.server, ping, findLocal: endpointFor });
+    assert.deepEqual(asked.sort(), ['atelier', 'jardin', 'verrou']);
+    assert.deepEqual(states.vaults, [{ name: 'atelier', state: 'unreachable' }, { name: 'jardin', state: 'open' }, { name: 'verrou', state: 'unreachable' }]);
+    assert.ok(!Number.isNaN(Date.parse(states.at)));
+  });
+
+  test('restricted to its primary, only that one is contacted', () => {
+    const p = place();
+    p.go(reach('primary'));
+    assert.deepEqual(askable(state(p)).map((v) => v.name), ['atelier']);
+  });
+
+  test('not allowed, or withdrawn while they were asked: nothing is said', async () => {
+    const p = place();
+    assert.deepEqual((await readPanelStates({ ...p.server, application: 'hermes' })).states, { status: 'not-allowed' });
+    const ping = async () => { p.owner('revoke-actions', '--project', p.id); return { identity: 'confirmed' }; };
+    assert.equal((await readPanelStates({ ...p.server, ping })).states.vaults, undefined);
+  });
+});
+
+describe('opening a local vault', () => {
+  const local = () => place({
+    also: ['armoire', 'jardin'],
+    edit(cfg, { dir }) {
+      for (const name of ['armoire', 'inconnue']) fs.mkdirSync(path.join(dir, name));
+      cfg.portRegistry = Object.fromEntries(['armoire', 'inconnue'].map((name, i) => [path.join(dir, name), { https: 45000 + i, http: 46000 + i }]));
+      cfg.workspaceBindings[Object.keys(cfg.workspaceBindings)[0]].also.push('inconnue');
+      listed([path.join(dir, 'armoire')]);
+    },
+  });
+  const steps = (p, { up = 1, ...more } = {}) => {
+    const launched = []; let calls = 0;
+    return {
+      launched,
+      server: {
+        ...p.server, waitMs: 2500, findLocal: async () => ({ baseUrl: 'https://127.0.0.1:1', apiKey: 'fictional' }),
+        ping: async () => { calls += 1; return { identity: calls > up ? 'confirmed' : 'unreachable' }; },
+        launch: (id) => { launched.push(id); return { launched: true }; }, ...more,
+      },
+    };
+  };
+
+  test('only one that Obsidian itself lists, by its own id', async () => {
+    const p = local();
+    assert.deepEqual(p.said().openable, ['armoire']);
+    const { server, launched } = steps(p);
+    assert.deepEqual(await applyOpening(server, open('armoire'), p.seal()), { status: 'done' });
+    assert.deepEqual(launched, ['id0']);
+    for (const name of ['inconnue', 'jardin', 'foyer']) assert.equal((await applyOpening(server, open(name), p.seal())).status, 'refused', name);
+    assert.equal(launched.length, 1);
+  });
+
+  test('already answering: nothing is started; no answer in time: said as such', async () => {
+    const p = local();
+    const already = steps(p, { up: 0 });
+    assert.equal((await applyOpening(already.server, open('armoire'), p.seal())).status, 'done');
+    assert.equal(already.launched.length, 0);
+    const silent = steps(p, { up: Infinity });
+    assert.equal((await applyOpening(silent.server, open('armoire'), p.seal())).status, 'opening');
+    const broken = steps(p, { launch: () => ({ launched: false }) });
+    assert.equal((await applyOpening(broken.server, open('armoire'), p.seal())).status, 'failed');
+  });
+
+  test('withdrawn while it was asked: nothing is started', async () => {
+    const p = local();
+    const { server, launched } = steps(p, { ping: async () => { p.owner('revoke-actions', '--project', p.id); return { identity: 'unreachable' }; } });
+    assert.equal((await applyOpening(server, open('armoire'), p.seal())).status, 'not-allowed');
+    assert.equal(launched.length, 0);
+    assert.equal((await applyOpening(server, open('armoire'), randomUUID())).status, 'not-allowed');
+  });
+});

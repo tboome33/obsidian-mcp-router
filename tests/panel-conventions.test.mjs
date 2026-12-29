@@ -121,7 +121,9 @@ const turn = (value, isOn) => ({ action: 'convention', value, isOn });
 
 test('a closed shape: one convention, on or off, and nothing else beside it', () => {
   assert.deepEqual(checkChange(turn('source-type', true)), turn('source-type', true));
-  for (const bad of [{ action: 'convention', value: 'x' }, turn('x', 'true'), { ...turn('x', true), keepOld: true }, { ...turn('x', true), vault: 'jardin' }, { action: 'rights', value: 'soft', isOn: true }, turn(7, true)]) {
+  // Another vault's than the primary's, named.
+  assert.deepEqual(checkChange({ ...turn('source-type', true), vault: 'jardin' }), { ...turn('source-type', true), vault: 'jardin' });
+  for (const bad of [{ action: 'convention', value: 'x' }, turn('x', 'true'), { ...turn('x', true), keepOld: true }, { ...turn('x', true), vault: 7 }, { ...turn('x', true), vault: '' }, { action: 'rights', value: 'soft', isOn: true }, turn(7, true)]) {
     assert.equal(checkChange(bad), null, JSON.stringify(bad));
   }
   assert.ok(LOOK_MS + WRITE_MS <= 11000, 'both, with the start of the program, under the 12 seconds the Hermes plugin gives');

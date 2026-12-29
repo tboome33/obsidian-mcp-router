@@ -21,6 +21,8 @@
  *   node scripts/panel-project.mjs revoke-server-memory --project <id>
  *   node scripts/panel-project.mjs allow-actions  --project <id> --app <chatgpt|hermes|chatgpt,hermes>
  *   node scripts/panel-project.mjs revoke-actions --project <id> [--app <the same>]
+ *   node scripts/panel-project.mjs allow-linking  --project <id> --app <chatgpt|hermes|chatgpt,hermes>
+ *   node scripts/panel-project.mjs revoke-linking --project <id> [--app <the same>]
  *
  * `allow` covers the vaults of that workspace NOW (the bound ones, and the family
  * vault where it is activated), and answers the id to
@@ -47,7 +49,7 @@
  * without `--vault` withdraws every vault's.
  *
  * `allow-conventions` lets the PANEL read which writing conventions are on in ONE
- * vault, while it is the project's primary. The page shows them where
+ * vault. The page shows them where
  * `allow-actions` is given too: it can then turn them on and off, and they change for every workspace and
  * every member that uses this vault. `revoke-conventions` without `--vault`
  * withdraws every vault's.
@@ -56,11 +58,20 @@
  * that address has left. The address is the one of its view agent.
  *
  * `allow-actions` lets the PANEL of the applications named change this
- * project's settings: the primary's rights, which linked vault is the primary,
- * the wiki enrichment. `allow` alone lets nothing be changed. What widens the
+ * project's settings: the rights and the pause of its linked vaults, which one is
+ * the primary, unlinking one, how far the assistant may search, the wiki
+ * enrichment, what the panel shows. It also lets that panel ask those vaults
+ * whether they answer, and open in Obsidian those of this computer. `allow`
+ * alone lets nothing be changed. What widens the
  * assistant's rights is asked again each time. ChatGPT's server must also be
  * told its application: add `--panel-app chatgpt` to its command.
  * `revoke-actions` without `--app` withdraws every application's.
+ *
+ * `allow-linking`, on top of it, shows that panel the NAMES of this computer's
+ * other vaults, so that the person can link one to the project there. The
+ * family vault is never among them. A vault linked that way is shown to every
+ * application that starts this project's server; its files and its conventions
+ * still have to be allowed apart.
  *
  * Exit 1 with `{ error }` on a refusal; the config is left as it was, except that a
  * refused `resume` withdraws the vaults the project no longer has, and says so. Errors never
@@ -76,15 +87,11 @@ import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 import {
   canonicalWorkspaceKey, inheritedBindingSource, parseConfigText, rawBindingEntry, updateConfigBindings,
 } from '../src/helpers/workspace-bindings.mjs';
-import {
-  familyAccessForRegistry, familyAccessMalformed, familyActiveInConfig, familyIdentityCandidates, localFamilyCandidate, readFamilyAccess,
-} from '../src/helpers/family-access.mjs';
-import { readLocalRestEndpoint } from '../src/helpers/plugin-inventory.mjs';
-import { portEntryOf } from '../src/helpers/port-registry.mjs';
-import { registeredVaultPaths, vaultSlug } from '../src/helpers/vault-slug.mjs';
+import { familyAccessMalformed, familyActiveInConfig } from '../src/helpers/family-access.mjs';
+import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import {
   ACTING_APPLICATIONS, MAX_LABEL, ensureInstallationId, installationFile, isProjectId, listPanelProjects, panelProjectsMalformed, readInstallationId, withPanelGrant,
-  resumePath, withPanelActions, withoutPanelActions, withResumeReading, withResumeSource, withServerMemory, withVaultReading, withoutPanelGrant, withoutVaultReading,
+  resumePath, withApplicationRight, withoutApplicationRight, withResumeReading, withResumeSource, withServerMemory, withVaultReading, withoutPanelGrant, withoutVaultReading,
 } from '../src/helpers/panel-projects.mjs';
 import { normalAddress } from '../src/helpers/server-memory.mjs';
 import { isFullPath } from '../src/helpers/panel-launch.mjs';
@@ -100,6 +107,7 @@ const OPTIONS = {
   'allow-conventions': ['--project', '--vault'], 'revoke-conventions': ['--project', '--vault'],
   'allow-server-memory': ['--project', '--server'], 'revoke-server-memory': ['--project'],
   'allow-actions': ['--project', '--app'], 'revoke-actions': ['--project', '--app'],
+  'allow-linking': ['--project', '--app'], 'revoke-linking': ['--project', '--app'],
 };
 
 function parse(args) {
@@ -155,27 +163,6 @@ function ownConfigPath() {
   const set = process.env.OBSIDIAN_ROUTER_CONFIG;
   if (set && !isFullPath(set)) throw new Refusal('OBSIDIAN_ROUTER_CONFIG must be an absolute path, drive included on Windows. Nothing was changed.');
   return routerConfigPath();
-}
-
-/**
- * The family vault's other names, by the ports the vaults really use: the
- * router's rule on its loaded vaults (`familyAccessForRegistry`), which the
- * config alone cannot answer. Reads each local vault's REST settings.
- */
-function familyAliases(cfg) {
-  if (readFamilyAccess(cfg).vault === null) return [];
-  const local = registeredVaultPaths(cfg).map((folder) => {
-    const ports = portEntryOf(cfg, folder);
-    const real = readLocalRestEndpoint(folder, { registryPorts: ports });
-    return localFamilyCandidate({
-      name: vaultSlug(cfg, folder), folder,
-      https: real ? Number(new URL(real.baseUrl).port || 443) : ports.https,
-      http: real ? real.insecurePort : ports.http,
-    });
-  });
-  const remote = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter(Boolean)
-    .map((r) => ({ name: r.name, type: 'remote', baseUrl: r.baseUrl, diskPath: isFullPath(r.localPath) ? r.localPath : undefined }));
-  return familyAccessForRegistry(cfg, [...local, ...familyIdentityCandidates(remote)]).aliases;
 }
 
 export function run(args, configPath = ownConfigPath(), { now = () => new Date().toISOString(), newId = randomUUID } = {}) {
@@ -264,7 +251,7 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         const next = allow ? withVaultReading(cfg, id, kind, vault, given) : withoutVaultReading(cfg, id, kind, vault ?? null);
         const covers = kind === 'recent'
           ? `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included`
-          : `which writing conventions are on in "${vault}" while it is the primary; with allow-actions, changing them for every workspace and member that uses it`;
+          : `which writing conventions are on in "${vault}"; with allow-actions, changing them for every workspace and member that uses it`;
         // The same words for a vault that does not exist and for one that may not be shown.
         if (next === null) throw new Refusal(allow ? 'this vault is not among those allowed for that project (see: list). Nothing was changed.' : 'no project has that id. Nothing was changed.');
         answer = { id, ...(allow ? { covers } : {}), [kind]: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id)[kind] ?? [] };
@@ -279,18 +266,24 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         answer = { id, serverMemory: address };
         return next;
       }
-      if (command === 'allow-actions' || command === 'revoke-actions') {
-        const allow = command === 'allow-actions';
+      const ofApplication = /^(allow|revoke)-(actions|linking)$/.exec(command);
+      if (ofApplication) {
+        const allow = ofApplication[1] === 'allow';
+        const kind = ofApplication[2];
         const apps = values.has('--app') ? values.get('--app').split(',') : [];
         if ((allow && apps.length === 0) || apps.some((app) => !ACTING_APPLICATIONS.includes(app))) {
           throw new Refusal(`--app takes ${ACTING_APPLICATIONS.join(' or ')}, or both with a comma. Nothing was changed.`);
         }
-        let next = apps.length === 0 ? withoutPanelActions(cfg, id) : cfg;
+        let next = apps.length === 0 ? withoutApplicationRight(cfg, id, kind) : cfg;
         for (const app of apps) {
-          if (next) next = allow ? withPanelActions(next, id, app, { ...given, newId: newId() }) : withoutPanelActions(next, id, app);
+          if (next) next = allow ? withApplicationRight(next, id, kind, app, { ...given, newId: newId() }) : withoutApplicationRight(next, id, kind, app);
         }
-        if (!next) throw new Refusal(allow ? 'this project is not allowed yet: run allow for its folder first. Nothing was changed.' : 'no project has that id. Nothing was changed.');
-        answer = { id, actions: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id).actions ?? [] };
+        if (!next) {
+          throw new Refusal(!allow ? 'no project has that id. Nothing was changed.'
+            : `this project is not allowed yet: run allow for its folder first${kind === 'linking' ? ', then allow-actions for the same application' : ''}. Nothing was changed.`);
+        }
+        const covers = kind === 'linking' ? 'the names of this computer\'s other registered vaults, the family vault apart, shown in that panel so that the person can link one' : undefined;
+        answer = { id, ...(allow && covers ? { covers } : {}), [kind]: listPanelProjects(next, { installation: given.installation }).find((p) => p.id === id)[kind] ?? [] };
         return next;
       }
       const allowed = command === 'allow-resume';

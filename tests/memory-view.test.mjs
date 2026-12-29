@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { ENRICHMENTS, MEMORY_TABS, PRIMARY_RECENT, isOffered, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, isOffered, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -122,7 +122,7 @@ describe('the last files', () => {
     assert.equal(kept.length, 30);
     assert.ok(kept.every((f) => !f.path.includes('.bak')));
     const many = Array.from({ length: 100 }, (_, i) => ({ path: `n${i}.md`, at: at(2026, 11, 1) }));
-    assert.equal(recent(found(...many)).files.length, PRIMARY_RECENT);
+    assert.equal(recent(found(...many)).files.length, RECENT_DEFAULTS.primary);
     assert.equal(recent(found(...many)).count, '30 fichiers');
     assert.equal(recent(found({ path: 'dossier.bak/a.md', at: at(2026, 11, 1) })).count, '1 fichier');
   });
@@ -163,7 +163,7 @@ describe('without a tile', () => {
   test('a missing primary is "none" only for who knows it, never for a hidden one', () => {
     const none = show({ project: known([], { primaryAbsence: 'none' }) }).screen;
     assert.equal(none.heading, 'Aucun vault principal');
-    assert.equal(none.isSoon, true);
+    assert.match(none.lines[1], /bind-workspace/);
     const hidden = show({ project: known([], { primaryAbsence: 'hidden' }) }).screen;
     assert.equal(hidden.heading, 'Pas de vault principal à montrer');
     // The panel server cannot tell: it says the same thing.
@@ -185,19 +185,15 @@ describe('without a tile', () => {
 });
 
 describe('the tabs', () => {
-  test('three, the memories, the primary ready; the others say that they are not there yet; the workspace is a button', () => {
+  test('three, the memories; the workspace is a button; a router that does not answer is said in each', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
-    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected, tab.isReady]), [['main', true, true], ['secondary', false, false], ['family', false, false]]);
+    assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected]), [['main', true], ['secondary', false], ['family', false]]);
     assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', tip: 'Les réglages de ce workspace, comme l’enrichissement du wiki.', isOpen: false });
     const open = show(facts, { tab: 'workspace' });
     assert.deepEqual([open.workspace.isOpen, open.tabs.some((tab) => tab.isSelected)], [true, false]);
     assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
-    for (const tab of MEMORY_TABS.slice(1)) {
-      const { screen } = show(facts, { tab });
-      assert.match(screen.heading, /pas encore disponible/);
-      assert.equal(screen.isSoon, true);
-    }
+    for (const tab of MEMORY_TABS) assert.equal(show(facts, { tab }).screen.heading, 'État inconnu');
     assert.equal(show(facts, { tab: 'inconnu' }).tabs[0].isSelected, true);
   });
 });
@@ -487,6 +483,239 @@ describe('what may be changed', () => {
   });
 });
 
+describe('the other tabs', () => {
+  const linked = (name, more) => vault({ name, role: 'secondary', writeTier: 'soft', ...more });
+  const project = known([vault(), linked('jardin'), linked('verrou', { writeTier: 'locked', state: 'closed' }), linked('cave', { state: 'closed' }),
+    linked('pause', { paused: true }), linked('loin', { kind: 'remote', state: 'unreachable' })]);
+  const controls = {
+    status: 'allowed', links: true, enrichment: 'ClaudeAsk', search: 'ask', fixed: [], openable: ['verrou'],
+    candidates: [{ name: 'libre', kind: 'local' }], counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false,
+    hooks: { always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }, { name: 'vault-link-linter', isOn: false, isEverywhere: true }], canChange: false },
+  };
+  const lately = (...names) => found(...names.map((path) => ({ path, at: at(2026, 11, 5, 9, 7) })));
+  /** Both languages each time: each text exists in both, with its parts filled in. */
+  const both = (facts, here) => { show(facts, { ...here, t: en }); return show(facts, here); };
+  const tab = (id, doing = {}, more = {}, facts = {}) => both({ project, controls: { ...controls, ...more }, ...facts }, { tab: id, doing });
+  const screenOf = (...given) => tab(...given).screen;
+  const all = (blocks) => blocks.flatMap((b) => [b, ...all([...(b.blocks ?? []), ...(b.columns ?? [])])]);
+  const textIn = (screen) => JSON.stringify([screen.blocks, screen.items]);
+  const acts = (screen) => all([...screen.blocks, ...screen.items]).flatMap((b) => [...(b.acts ?? []), ...(b.rows ?? []).map((r) => r.act).filter(Boolean)]);
+  const tileOf = (screen, name) => screen.items.find((one) => one.id === name);
+
+  test('Secondary: how many in each state, then a tile for each, with its rights and its last three files', () => {
+    const screen = screenOf('secondary', {}, {}, { others: { jardin: lately('1.md', '2.md', '3.md', '4.md') } });
+    assert.equal(screen.heading, 'Vaults secondaires de ce workspace : 5');
+    assert.match(textIn(screen), /Vaults locaux : 1 ouvert, 2 fermés, 1 en pause/);
+    assert.match(textIn(screen), /Vaults distants : 1 ne répond pas/);
+    assert.deepEqual(screen.items.map((one) => [one.name, one.tone, one.isPaused, one.files.length]),
+      [['jardin', 'ok', false, 3], ['verrou', 'off', false, 0], ['cave', 'off', false, 0], ['pause', 'unknown', true, 0], ['loin', 'bad', false, 0]]);
+    assert.equal(tileOf(screen, 'jardin').rights.text, 'Écriture sur accord');
+    // Opened only where the router says it can.
+    const opens = (name) => tileOf(screen, name).acts.some((a) => a.do.change?.action === 'open');
+    assert.deepEqual(['jardin', 'verrou', 'cave'].map(opens), [false, true, false]);
+    assert.match(tileOf(screen, 'pause').lines[0].text, /tant qu’il est en pause/);
+    assert.match(textIn(screenOf('secondary', {}, {}, { project: known([vault(), linked('a', { state: 'disabled' }), linked('b', { state: 'incomplete' }), linked('c', { state: 'not-checked' })]) })), /1 désactivé, 1 mal réglé, 1 non vérifié/);
+    for (const state of ['not-checked', 'disabled', 'incomplete']) {
+      for (const many of [1, 2]) both({ project: known([vault(), ...Array.from({ length: many }, (_, i) => linked(`v${i}`, { state }))]), controls }, { tab: 'secondary' });
+    }
+    for (const more of [{ state: 'closed' }, { paused: true }, { kind: 'remote', state: 'unreachable' }, {}]) {
+      for (const many of [1, 2]) both({ project: known([vault(), ...Array.from({ length: many }, (_, i) => linked(`v${i}`, more))]), controls }, { tab: 'secondary' });
+    }
+  });
+
+  test('Secondary: the rights of one unfold in its own tile, and those set for the whole computer do not', () => {
+    const screen = screenOf('secondary', { page: 'rights', vault: 'jardin', tier: 'writable' }, { fixed: ['loin'] });
+    assert.deepEqual(screen.items.filter((one) => one.rights.isOpen).map((one) => one.name), ['jardin']);
+    assert.deepEqual([tileOf(screen, 'jardin').rights.vault, tileOf(screen, 'jardin').rights.confirm.tier], ['jardin', 'writable']);
+    assert.equal(tileOf(screen, 'loin').rights.canChange, false);
+    assert.match(JSON.stringify(tileOf(screen, 'loin').lines), /tous les projets de l’ordinateur/);
+    // The primary's own list is not unfolded by a secondary's, nor the reverse.
+    assert.equal(tab('main', { page: 'rights', vault: 'jardin' }).screen.rights.isOpen, false);
+  });
+
+  test('Secondary: restricted to the primary, none linked, no primary, or nothing that may be changed', () => {
+    const restricted = screenOf('secondary', {}, {}, { project: known([vault({ exclusive: true }), linked('jardin')]) });
+    assert.ok(acts(restricted).some((a) => a.do.change?.action === 'reach'));
+    assert.match(textIn(restricted), /limité à son vault principal/);
+    const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
+    assert.match(textIn(none), /Aucun vault secondaire/);
+    assert.equal(none.acts[0].id, 'configure');
+    assert.match(textIn(screenOf('secondary', {}, {}, { project: known([vault()]), controls: null })), /Aucun n’est visible/);
+    assert.match(screenOf('secondary', {}, {}, { project: known([], { primaryAbsence: 'none' }) }).lines[0], /Choisis d’abord/);
+    assert.match(screenOf('secondary', {}, {}, { project: known([]) }).lines[0], /ne peut pas être affiché/);
+    for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', {}, {}, { controls: { status } })).length, 0, status);
+    assert.match(textIn(screenOf('secondary', {}, {}, { controls: null })), /ajouter ou retirer un vault/);
+    assert.match(textIn(screenOf('secondary', {}, { links: false })), /ne se changent pas d’ici/);
+  });
+
+  test('Secondary: the closed ones are opened together only where the application can, and one on its way is said to be', () => {
+    const together = (more) => acts(screenOf('secondary', {}, more)).find((a) => a.do.open);
+    assert.equal(together({}), undefined);
+    assert.equal(together({ canOpenAll: true }).label, 'Ouvrir les 2 vaults fermés');
+    assert.equal(together({ canOpenAll: true, isOpening: ['cave'] }), undefined);
+    assert.match(JSON.stringify(tileOf(screenOf('secondary', {}, { isOpening: ['cave'] }), 'cave').lines), /Ouverture en cours/);
+    assert.match(textIn(screenOf('secondary', {}, {}, { checkedAt: at(2026, 11, 28, 11, 30) })), /État vérifié le 28\/12 11:30/);
+    const checking = screenOf('secondary', { isChecking: true });
+    assert.deepEqual([checking.isBusy, checking.notice.text], [true, 'Vérification en cours…']);
+  });
+
+  test('the server\'s memory: a figure only where there is one, and no empty bar', () => {
+    const said = (used, low = false) => memoryOf({ status: 'measured', totalBytes: 8 * 1024 ** 3, usedBytes: used * 1024 ** 3, availableBytes: 0, low });
+    const meter = (memory) => screenOf('secondary', {}, {}, { memory }).blocks.find((b) => b.type === 'meter');
+    assert.deepEqual([meter(said(5)).label, meter(said(5)).percent, meter(said(5)).lines.length], ['5 Go utilisés sur 8', 63, 1]);
+    assert.match(meter(said(7, true)).lines[1], /Bientôt pleine/);
+    assert.deepEqual([meter(memoryOf({ status: 'not-measured' })).percent, meter(memoryOf({ status: 'not-measured' })).label], [null, 'non mesurée']);
+    for (const status of ['not-allowed', 'not-configured', 'refused']) assert.equal(meter(memoryOf({ status })), undefined);
+  });
+
+  test('Configure: what can be linked beside what is, how far the assistant reaches, how far it may search', () => {
+    const screen = screenOf('secondary', { page: 'configure' });
+    const [available, bound] = all(screen.blocks).filter((b) => b.type === 'names');
+    assert.deepEqual([available.rows.map((r) => r.name), bound.rows.map((r) => r.name)], [['libre'], ['jardin', 'verrou', 'cave', 'pause', 'loin']]);
+    assert.ok([...available.rows, ...bound.rows].every((r) => r.act));
+    const [reach, search] = all(screen.blocks).filter((b) => b.type === 'choice');
+    assert.deepEqual(reach.options.map((o) => [o.id, o.isChosen]), [['linked', true], ['primary', false]]);
+    assert.deepEqual(search.options.map((o) => [o.id, o.isChosen, Boolean(o.do)]), [['auto', false, true], ['ask', true, false], ['never', false, true]]);
+    // The names of the others are not told without being allowed.
+    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: null })), /allow-linking/);
+    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: [] })), /déjà liés/);
+    assert.equal(all(screenOf('secondary', { page: 'configure' }, { links: false }).blocks).filter((b) => b.type !== 'text').length, 0);
+    for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', { page: 'configure' }, {}, { controls: { status } })).length, 0);
+  });
+
+  test('each vault has its own conventions, and its own question', () => {
+    const conventions = { status: 'found', guides: '', items: [{ id: 'source-type', isOn: false }] };
+    const screen = screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { conventions });
+    assert.deepEqual([screen.kind, screen.name, screen.page.vault, screen.badge], ['vault', 'jardin', 'jardin', 'secondaire']);
+    const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
+    assert.deepEqual(screen.page.items[0].press !== null, true);
+    assert.match(screenOf('secondary', { asking: change }, {}, { conventions }).page.title, /« jardin »/);
+    assert.ok(isOffered(change, { project, controls, conventions }));
+    for (const name of ['pause', 'verrou', 'inconnu']) assert.ok(!isOffered({ ...change, vault: name }, { project, controls, conventions }), name);
+  });
+
+  test('a question is alone on its screen, and says what it gives', () => {
+    const asked_ = (change, more = {}) => screenOf(change.action.startsWith('family') ? 'family' : 'secondary', { asking: change }, more).question;
+    for (const [change, said] of [
+      [{ action: 'add', value: 'libre' }, /ton accord à chaque fois/], [{ action: 'remove', value: 'jardin' }, /restent sur l’ordinateur/],
+      [{ action: 'pause', value: 'pause', isOn: false }, /mêmes droits/], [{ action: 'search', value: 'auto' }, /chercher seul/],
+      [{ action: 'rights', value: 'writable', vault: 'jardin' }, /sans te demander/],
+    ]) {
+      const question = asked_(change);
+      assert.match(question.lines.join(' '), said);
+      assert.equal(screenOf('secondary', { asking: change }).items.length, 0);
+    }
+    const q = (change, given = controls, here = project) => { questionOf(change, here, en, { controls: given, isShared: true }); return questionOf(change, here, fr, { controls: given, isShared: true }); };
+    assert.equal(q({ action: 'add', value: 'libre' }).lines.length, 2);
+    assert.ok(q({ action: 'reach', value: 'linked' }));
+    assert.ok(q({ action: 'search', value: 'ask' }, { ...controls, search: 'never' }));
+    assert.ok(q({ action: 'search', value: 'ask' }, null), 'not known: asked');
+    assert.ok(q({ action: 'family', value: 'on' }));
+    assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 2);
+    assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
+    for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true }, { action: 'pause', value: 'jardin', isOn: true },
+      { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }, { action: 'open', value: 'cave' }]) {
+      assert.equal(q(change), null, JSON.stringify(change));
+    }
+  });
+
+  const home = vault({ name: 'foyer', role: null, family: true });
+  const withHome = known([vault(), home]);
+  const filed = lately('wiki/People/Camille/a.md', 'wiki/People/Louis/b.md', 'wiki/Family/c.md', 'index.md');
+
+  test('Family in use: its last files, narrowed to a folder without saying who the members are', () => {
+    const facts = { project: withHome, others: { foyer: filed } };
+    const screen = screenOf('family', {}, {}, facts);
+    assert.deepEqual([screen.kind, screen.name, screen.badge, screen.recent.files.length], ['vault', 'foyer', 'Family', 4]);
+    const chips = screen.blocks.find((b) => b.type === 'chips');
+    assert.deepEqual(chips.options.map((o) => o.label), ['Tous', 'Commun', 'Camille', 'Louis', 'Non rangés']);
+    const camille = screenOf('family', chips.options[2].do.show, {}, facts);
+    assert.deepEqual(camille.recent.files.map((f) => f.path), ['wiki/People/Camille/a.md']);
+    assert.equal(screenOf('family', { who: 'person:Absent' }, {}, facts).recent.files.length, 4, 'a folder that is gone narrows nothing');
+    assert.match(textIn({ blocks: screen.blocks, items: [] }), /peut lire tout le vault/);
+    // One folder alone offers no choice.
+    assert.ok(!screenOf('family', {}, {}, { project: withHome, others: { foyer: lately('index.md') } }).blocks.some((b) => b.type === 'chips'));
+    assert.equal(show({ project: withHome, controls }).brain.drawing.isFamilyOn, true);
+  });
+
+  test('Family not in use: one sentence where nothing may be said, and the steps where it may', () => {
+    const neutral = screenOf('family');
+    assert.match(neutral.lines[0], /n’est pas disponible ici/);
+    assert.deepEqual(screenOf('family', {}, {}, { controls: null }), neutral);
+    const ready = screenOf('family', {}, { family: 'ready', familyName: 'foyer', familyVaults: [{ name: 'foyer', kind: 'local', isReachable: true }] });
+    assert.deepEqual(acts(ready).map((a) => a.id), ['family-workspace', 'family-change']);
+    const vaults = [{ name: 'libre', kind: 'local', isReachable: true }, { name: 'loin', kind: 'remote', isReachable: true }, { name: 'muet', kind: 'local', isReachable: false }];
+    const none = screenOf('family', { pick: 'loin' }, { family: 'none', familyVaults: vaults, familyName: null, hasGuides: true });
+    assert.deepEqual([none.heading, none.back], ['Aucun vault familial pour l’instant', null]);
+    assert.equal(acts(none).find((a) => a.id === 'family-use').do.change.value, 'loin');
+    assert.match(textIn(none), /Pas joignables pour l’instant : muet/);
+    assert.match(textIn(none), /KivesHub, bientôt disponible/);
+    const change = screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [], familyName: 'foyer' });
+    assert.equal(change.back.id, 'back');
+    assert.ok(!acts(change).some((a) => a.id === 'family-use'));
+    assert.ok(screenOf('family', { asking: { action: 'family-vault', value: 'libre' } }, { family: 'none', familyVaults: vaults }).question);
+  });
+
+  test('its tab can be hidden while it is not in use, never once it is', () => {
+    assert.deepEqual(tab('family', {}, { hidesFamily: true }).tabs.map((one) => one.id), ['main', 'secondary']);
+    assert.equal(tab('family', {}, { hidesFamily: true }).tabs[0].isSelected, true);
+    assert.equal(tab('main', {}, { hidesFamily: true }).brain.drawing.familyTab, 'workspace');
+    assert.equal(tab('main', {}, { hidesFamily: true }, { project: withHome }).tabs.length, 3);
+    assert.ok(!isOffered({ action: 'family-tab', value: 'hidden' }, { project: withHome, controls }));
+  });
+
+  test('Workspace: the family vault, how many files, Claude\'s automations', () => {
+    const blocksOf = (more = {}, facts = {}) => all(screenOf('workspace', {}, more, facts).blocks);
+    const checks = (more, facts) => Object.fromEntries(blocksOf(more, facts).filter((b) => b.type === 'check').map((b) => [b.id, [b.isOn, Boolean(b.do)]]));
+    assert.deepEqual(checks(), { 'family-hide': [false, true], 'hook-hot-cache-load': [true, false], 'hook-wiki-autocommit': [false, false], 'hook-vault-link-linter': [true, false] });
+    assert.deepEqual(checks({ family: 'ready', hooks: { ...controls.hooks, canChange: true } }),
+      { 'family-on': [false, true], 'family-hide': [false, true], 'hook-hot-cache-load': [true, false], 'hook-wiki-autocommit': [false, true], 'hook-vault-link-linter': [true, false] });
+    assert.match(JSON.stringify(blocksOf()), /ne tournent pas dans cette application/);
+    assert.match(JSON.stringify(blocksOf()), /2 sur 3 activés/);
+    assert.ok(blocksOf({ family: 'none' }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
+    assert.ok(blocksOf({}, { project: withHome }).some((b) => b.acts?.some((a) => a.id === 'family-off')));
+    assert.deepEqual(blocksOf().filter((b) => b.type === 'number').map((b) => [b.place, b.value]), [['primary', 30], ['secondary', 3], ['family', 30]]);
+    assert.deepEqual(screenOf('workspace', {}, {}, { controls: { status: 'not-allowed' } }).blocks.map((b) => b.id), ['admin']);
+    for (const [value, said] of [['primary:1', { place: 'primary', count: 1 }], ['family:100', { place: 'family', count: 100 }], ['family:101', null], ['primary:0', null], ['primary:007', null], ['x', null]]) {
+      assert.deepEqual(countOf(value), said, value);
+    }
+    assert.equal(show({ project, controls: { ...controls, counts: { ...controls.counts, primary: 1 } }, recent: lately('a.md', 'b.md') }).screen.recent.files.length, 1);
+  });
+
+  test('Administration: done on the spot where there is a console, else where to do it; never a key asked for', () => {
+    const here = tab('admin', {}, { hasConsole: true });
+    assert.equal(here.workspace.isOpen, true);
+    assert.ok(here.tabs.every((one) => !one.isSelected));
+    assert.deepEqual(acts(here.screen).map((a) => a.do.console), ['create', 'register', 'unregister', 'general', 'vaults']);
+    assert.deepEqual(here.screen.back.do, { tab: 'workspace' });
+    for (const given of [controls, null, { status: 'not-allowed' }]) {
+      const there = screenOf('admin', {}, {}, { controls: given });
+      assert.equal(acts(there).length, 0);
+      assert.match(textIn(there), /ne demande jamais une adresse ou une clé/);
+      assert.match(textIn(there), /npm run setup-vault/);
+    }
+    assert.ok(acts({ blocks: screenOf('workspace').blocks, items: [] }).some((a) => a.do.tab === 'admin'));
+  });
+
+  test('while the settings are read again, what was there stays and nothing can be pressed', () => {
+    for (const id of ['secondary', 'workspace']) {
+      const screen = screenOf(id, {}, { status: 'reading' });
+      assert.equal(screen.isBusy, true, id);
+      assert.ok(screen.blocks.length > 0, id);
+    }
+  });
+
+  test('a first primary is chosen where its names are known', () => {
+    const screen = screenOf('main', { pick: 'verger' }, { candidates: [{ name: 'libre', kind: 'local' }, { name: 'verger', kind: 'local' }] }, { project: known([], { primaryAbsence: 'none' }) });
+    assert.deepEqual(acts(screen)[0].do, { change: { action: 'primary', value: 'verger', keepOld: false } });
+    assert.equal(questionOf({ action: 'primary', value: 'verger', keepOld: false }, known([], { primaryAbsence: 'none' }), fr).lines.length, 1);
+  });
+
+  test('how an opening, or a check, ended', () => {
+    for (const ended of ['opening', 'unread']) assert.ok(screenOf('secondary', { ended }).notice.text);
+  });
+});
+
 test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {
   const linked = (name, more) => vault({ name, role: 'secondary', ...more });
   const { brain } = show({ project: known([vault(), linked('un'), linked('deux', { state: 'closed' }), linked('trois', { state: 'unreachable' }),
@@ -507,6 +736,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.oldPanel', 'memory.enrich.notKept', 'memory.conventions.oldRouter'].includes(k) || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

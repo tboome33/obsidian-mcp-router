@@ -19,7 +19,7 @@ import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from
 
 const ID = 'obsidian-router-panel'
 const TITLE = 'Gestion de la mémoire (Memory)'
-const ASKED = ['read_panel_state', 'read_recent_files', 'read_panel_controls', 'read_panel_conventions', 'change_panel_setting']
+const ASKED = ['read_panel_state', 'read_recent_files', 'read_server_memory', 'read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'change_panel_setting']
 const REFUSED = 'This panel cannot do that.'
 
 /** The only pages the panel may have opened in the person's browser: the guide of each convention. */

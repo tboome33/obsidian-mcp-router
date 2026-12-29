@@ -77,7 +77,7 @@ describe('what may be asked', () => {
   test('a closed list of shapes', () => {
     for (const change of [rights('locked'), enrich('off'), primary('jardin', false)]) assert.deepEqual(checkChange(change), change);
     for (const bad of [null, [], 'rights', {}, rights('all'), rights(undefined), enrich('FullAuto'), enrich('hybrid'), { action: 'primary', value: 'jardin' },
-      { ...rights('soft'), keepOld: true }, { ...rights('soft'), vault: 'ailleurs' }, { action: 'remove', value: 'jardin' }, { action: 'toString', value: 'x' }]) {
+      { ...rights('soft'), keepOld: true }, { ...rights('soft'), isOn: true }, { action: 'delete', value: 'jardin' }, { action: 'toString', value: 'x' }]) {
       assert.equal(checkChange(bad), null, JSON.stringify(bad));
     }
   });
@@ -87,7 +87,11 @@ describe('what may be asked', () => {
     assert.match(seal, /^[0-9a-f]{64}$/);
     assert.ok(!JSON.stringify(said).includes(seal));
     const { controls, project } = controlsSaid({ ...said.controls, reading: 'r' });
-    assert.deepEqual(controls, { status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'r' });
+    // All of it but the project, which is handed over beside.
+    const { project: judged, ...rest } = said.controls;
+    assert.deepEqual(controls, { ...rest, hooks: { ...rest.hooks, canChange: false }, reading: 'r' });
+    assert.ok(controls.hooks.always.length > 0 && controls.hooks.chosen.length > 0);
+    assert.deepEqual(project.vaults.map((v) => v.name), judged.vaults.map((v) => v.name));
     assert.equal(project.vaults[0].name, 'atelier');
   });
 });
@@ -371,13 +375,13 @@ async function connect(p, { application = 'chatgpt', panels = true, answer, ques
   };
 }
 const yes = () => ({ action: 'accept', content: {} });
-const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'change_panel_setting'];
+const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'change_panel_setting'];
 
 describe('the panel server', () => {
   test('offers the page\'s tools only to an application named at launch that shows panels', async () => {
     const p = place();
     const full = await connect(p);
-    assert.deepEqual((await full.names()).slice(-3), PAGE_TOOLS);
+    assert.deepEqual((await full.names()).slice(-PAGE_TOOLS.length), PAGE_TOOLS);
     const { tools } = await full.client.listTools();
     for (const one of tools.filter(({ name }) => PAGE_TOOLS.includes(name))) assert.deepEqual(one._meta.ui.visibility, ['app'], one.name);
     // Not named, not showing panels, or a mere name: the tools are not there, and calling them says no more than for an invented one.

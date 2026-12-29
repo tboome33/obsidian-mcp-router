@@ -41,11 +41,11 @@ const near = (n) => Math.round(n * 10) / 10;
  * the automations the small part below, the family a heart. The zones share the
  * room whatever their number; `data-tab` says which tab a part belongs to.
  *
- * @param {{ primary: string|null, zones: { state: string }[], isFamilyOn: boolean,
+ * @param {{ primary: string|null, zones: { state: string }[], isFamilyOn: boolean, familyTab?: string,
  *   words: { primary: string, hooks: string, family: string } }} brain
  * @returns {Drawing}
  */
-export function brainDrawing({ primary, zones, isFamilyOn, words }) {
+export function brainDrawing({ primary, zones, isFamilyOn, familyTab = 'family', words }) {
   const cx = 196;
   const cy = 172;
   const from = -98;
@@ -77,7 +77,7 @@ export function brainDrawing({ primary, zones, isFamilyOn, words }) {
     ...(primary === null ? [] : [text(128, 150, '#ffffff', cut(primary, 17)), text(128, 168, '#e3d9ff', words.primary, { 'font-weight': 400 })]),
     ...numbers,
     text(340, 253, '#6a4c12', words.hooks, { 'font-size': 12 }),
-    ['path', { 'data-tab': 'family', d: HEART, fill: isFamilyOn ? BRAIN_COLORS.family : BRAIN_COLORS.familyOff, stroke: isFamilyOn ? '#a32c50' : '#77777d', 'stroke-width': 2 }],
+    ['path', { 'data-tab': familyTab, d: HEART, fill: isFamilyOn ? BRAIN_COLORS.family : BRAIN_COLORS.familyOff, stroke: isFamilyOn ? '#a32c50' : '#77777d', 'stroke-width': 2 }],
     text(96, 264, isFamilyOn ? '#ffffff' : '#444444', words.family, { 'font-size': 12 })];
 }
 

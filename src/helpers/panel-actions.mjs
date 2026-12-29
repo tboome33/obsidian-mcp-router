@@ -7,7 +7,18 @@
  *               ClaudeAsk, Hybrid. Never FullAuto, which no project may set
  *   primary     a secondary the panel shows takes the primary's place; the old
  *               primary stays as a secondary (`keepOld`) or leaves
- *   convention  one of the primary vault's conventions, on or off. It is written
+ *   pause       a secondary set aside, or taken back
+ *   add         a registered vault linked as a secondary, where the person also
+ *               allowed this panel to be told their names (`linking`)
+ *   remove      a secondary unlinked: the vault stays registered, its notes stay
+ *   reach       all the linked vaults, or the primary alone
+ *   search      may the assistant search vaults that are not linked
+ *   open        a local vault opened in Obsidian: panel-states.mjs does it
+ *   count       how many recent files a tile lists
+ *   family-tab  the Family tab hidden while the family vault is not in use
+ *   family      the family vault's access CUT here. Never given: that is done
+ *               on the computer, where its name may be told
+ *   convention  one of a vault's conventions, on or off. It is written
  *               in the vault, not in the settings: panel-conventions.mjs makes
  *               it, with the same checks and an authorization of its own
  *
@@ -37,8 +48,14 @@ import { createHash } from 'node:crypto';
 import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
-import { ENRICHMENTS, isOffered, questionOf } from './memory-view.mjs';
-import { UNKNOWN_PROJECT, isProjectId, panelActionsSource, readInstallationId } from './panel-projects.mjs';
+import { familyAccessMalformed, withWorkspaceActivation } from './family-access.mjs';
+import { ENRICHMENTS, REACHES, SEARCHES, countOf, isOffered, questionOf } from './memory-view.mjs';
+import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
+import { familyAliases } from './panel-family-names.mjs';
+import { UNKNOWN_PROJECT, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, vaultIdentity, withVaultShown } from './panel-projects.mjs';
+import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
+import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
+import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, readState, readUserSettings } from './workspace-hooks.mjs';
 import {
   bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding,
 } from './workspace-bindings.mjs';
@@ -48,15 +65,39 @@ export const CHANGE_FORMAT = 1;
 
 const ENRICH_KEY = 'OBSIDIAN_ROUTER_AUTO_ENRICH';
 
+const isName = (value) => typeof value === 'string' && value !== '';
+const oneOf = (...values) => (value) => values.includes(value);
+const isYesNo = (value) => typeof value === 'boolean';
+
+/** For each action, what its value may be, and what goes with it: `vault` may be left out, for the primary. */
+const SHAPES = Object.freeze({
+  rights: { value: oneOf('locked', 'soft', 'writable'), vault: isName },
+  enrichment: { value: oneOf(...ENRICHMENTS) },
+  primary: { value: isName, keepOld: isYesNo },
+  convention: { value: isName, isOn: isYesNo, vault: isName },
+  pause: { value: isName, isOn: isYesNo },
+  add: { value: isName },
+  remove: { value: isName },
+  reach: { value: oneOf(...REACHES) },
+  search: { value: oneOf(...SEARCHES) },
+  open: { value: isName },
+  count: { value: (value) => countOf(value) !== null },
+  'family-tab': { value: oneOf('shown', 'hidden') },
+  family: { value: oneOf('off') },
+});
+
+export const ACTIONS = Object.freeze(Object.keys(SHAPES));
+
 /** The only shapes a change may have: anything else is not one. */
 export function checkChange(given) {
-  const { action, value, keepOld, isOn, ...others } = given && typeof given === 'object' && !Array.isArray(given) ? given : {};
-  if (Object.keys(others).length > 0 || typeof value !== 'string') return null;
-  if (action === 'convention') return keepOld === undefined && typeof isOn === 'boolean' ? { action, value, isOn } : null;
-  if (isOn !== undefined) return null;
-  if (action === 'rights' && keepOld === undefined) return ['locked', 'soft', 'writable'].includes(value) ? { action, value } : null;
-  if (action === 'enrichment' && keepOld === undefined) return ENRICHMENTS.includes(value) ? { action, value } : null;
-  return action === 'primary' && typeof keepOld === 'boolean' ? { action, value, keepOld } : null;
+  if (!given || typeof given !== 'object' || Array.isArray(given) || typeof given.action !== 'string' || !Object.hasOwn(SHAPES, given.action)) return null;
+  const { action, ...parts } = given;
+  const shape = SHAPES[action];
+  // Said with no value, a part is not there.
+  const said = Object.fromEntries(Object.entries(parts).filter(([, part]) => part !== undefined));
+  const isShaped = Object.keys(said).every((part) => Object.hasOwn(shape, part) && shape[part](said[part]))
+    && Object.keys(shape).every((part) => part === 'vault' || said[part] !== undefined);
+  return isShaped ? { action, ...said } : null;
 }
 
 const envFile = (workspace) => path.join(workspace, '.env');
@@ -85,16 +126,55 @@ function hasOwnEntry(cfg, workspace) {
     && bindingEntryAliases(cfg, workspace).length === 0 && bindingIncoherences(raw).length === 0;
 }
 
+/** Is this folder one Obsidian itself lists, in exactly these letters? Anything short of that is no. */
+const isListed = (folder) => {
+  const found = isVaultKnownToObsidian(folder, { includeId: true });
+  return found.state === 'known' && typeof found.id === 'string' && found.id.trim() !== '';
+};
+
 /** What can be changed now, and the seal of everything that decides it. */
-function look(cfg, { project, application }) {
-  const { target } = panelActionsSource(cfg, project, application, { installation: readInstallationId() });
+function look(cfg, { project: id, application }) {
+  const { target } = panelActionsSource(cfg, id, application, { installation: readInstallationId() });
   if (!target) return null;
-  const { state, workspace, allowedId, identities } = target;
-  const controls = { status: 'allowed', links: hasOwnEntry(cfg, workspace), enrichment: enrichmentOf(workspace) };
-  return {
-    workspace, state, controls,
-    seal: createHash('sha256').update(JSON.stringify([workspace, state, controls, allowedId, identities])).digest('hex'),
+  const { state, workspace, project, allowedId, linkingId, identities } = target;
+  const links = hasOwnEntry(cfg, workspace);
+  const everywhere = [...alsoLockedEntries(cfg), ...alsoWritableEntries(cfg)];
+  const aliases = linkingId === null ? [] : familyAliases(cfg);
+  const controls = {
+    status: 'allowed',
+    links,
+    enrichment: enrichmentOf(workspace),
+    search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
+    // Rights written for every project of this computer: they hold whatever is chosen here.
+    fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
+    openable: state.vaults.filter((v) => v.kind === 'local' && v.state === 'not-checked' && !v.paused)
+      .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
+    // One that would be writable at once, for every project, is linked on the computer, where that is said.
+    candidates: linkingId === null || !links ? null
+      : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name)),
+    ...readPanelSettings(cfg, workspace),
   };
+  return {
+    id, workspace, state, controls, aliases,
+    seal: createHash('sha256').update(JSON.stringify([
+      workspace, state, controls, allowedId, linkingId, identities, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+    ])).digest('hex'),
+  };
+}
+
+/**
+ * Claude's automations in this workspace, as its files say: chosen there, or
+ * wired for the whole computer. Shown, never changed from another application,
+ * where none of them runs. Null: they could not be read.
+ */
+function hooksOf(configPath, workspace) {
+  try {
+    const on = enabledHooks(readState(path.join(path.dirname(configPath), 'workspace-hooks.json')), workspace);
+    const everywhere = globallyWiredHooks(readUserSettings());
+    return { always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -109,7 +189,7 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
   if (server.project === UNKNOWN_PROJECT || !isProjectId(server.project)) return say({ status: 'not-allowed' });
   try {
     const now = look(parseConfigText(readFile(server.configPath)), server);
-    return now ? say({ ...now.controls, project: now.state }, now.seal) : say({ status: 'not-allowed' });
+    return now ? say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), project: now.state }, now.seal) : say({ status: 'not-allowed' });
   } catch {
     return say({ status: 'unreadable' });
   }
@@ -136,27 +216,60 @@ function judge(cfg, server, change, seal) {
 export function prepareChange({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...server }, change, seal, t) {
   try {
     const { now, status } = judge(parseConfigText(readFile(server.configPath)), server, change, seal);
-    return now ? { question: questionOf(change, now.state, t) } : { status };
+    return now ? { question: questionOf(change, now.state, t, { controls: now.controls, isShared: true }) } : { status };
   } catch {
     return { status: 'failed' };
   }
 }
 
 /** The config with the change made, or null when what it changes moved at the last moment. */
-function changed(cfg, { workspace, state, controls }, change) {
+function changed(cfg, { id, workspace, state, controls, aliases }, change) {
   if (change.action === 'enrichment') {
     // Inside the config's lock too: the authorization cannot go away meanwhile.
     // The router's own tools write that file under its lock alone, hence the second look.
     const isSame = () => enrichmentOf(workspace) === controls.enrichment;
     return upsertDotenvVarSync(envFile(workspace), ENRICH_KEY, change.value, { onlyIf: isSame }) ? cfg : null;
   }
+  if (change.action === 'count') {
+    const { place, count } = countOf(change.value);
+    return withPanelSettings(cfg, workspace, { counts: { [place]: count } });
+  }
+  if (change.action === 'family-tab') return withPanelSettings(cfg, workspace, { hidesFamily: change.value === 'hidden' });
+  if (change.action === 'family') return familyAccessMalformed(cfg) ? null : withWorkspaceActivation(cfg, workspace, false);
   // From the entry as it is, not from what is shown: a vault that may not be named here stays where it was.
   const binding = readBinding(cfg, workspace);
-  if (change.action === 'rights') return withBinding(cfg, workspace, { ...binding, primaryTier: { vault: binding.vault, mode: change.value } });
   const shown = state.vaults.find((v) => v.role === 'primary').name;
-  return applyBindingWrite(cfg, workspace, {
-    mode: BINDING_WRITE_MODE.REPLACE, primary: change.value, also: [...(change.keepOld ? [shown] : []), ...binding.also], confirmedVia: 'panel',
+  const linked = (primary, also) => applyBindingWrite(cfg, workspace, {
+    // The person's own press, under the question that names the vault.
+    mode: BINDING_WRITE_MODE.REPLACE, primary, also, confirmedVia: 'panel', allowGrowUnderNever: change.action === 'add',
   });
+  const without = (names = [], name) => names.filter((n) => n !== name);
+  switch (change.action) {
+    case 'rights': {
+      const { vault = shown, value } = change;
+      if (vault === shown) return withBinding(cfg, workspace, { ...binding, primaryTier: { vault, mode: value } });
+      return withBinding(cfg, workspace, {
+        ...binding,
+        alsoLocked: [...without(binding.alsoLocked, vault), ...(value === 'locked' ? [vault] : [])],
+        alsoWritable: [...without(binding.alsoWritable, vault), ...(value === 'writable' ? [vault] : [])],
+      });
+    }
+    case 'pause':
+      return withBinding(cfg, workspace, { ...binding, alsoPaused: [...without(binding.alsoPaused, change.value), ...(change.isOn ? [change.value] : [])] });
+    case 'reach':
+      return withBinding(cfg, workspace, { ...binding, locked: change.value === 'primary' });
+    case 'search':
+      return withBinding(cfg, workspace, { ...binding, searchScope: change.value });
+    case 'remove':
+      return linked(binding.vault, without(binding.also, change.value));
+    case 'add': {
+      // Linked and shown by one write, or not at all.
+      const next = linked(binding.vault, [...binding.also, change.value]);
+      return withVaultShown(next, id, change.value, { installation: readInstallationId(), aliases });
+    }
+    default:
+      return linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also]);
+  }
 }
 
 /**
@@ -189,6 +302,7 @@ export function applyChange(server, change, seal) {
  * `apply` once the yes is there. Both may contact the vault, so both are awaited.
  */
 export async function stepsOf(change) {
+  if (change.action === 'open') return { prepare: prepareChange, apply: (await import('./panel-states.mjs')).applyOpening };
   if (change.action !== 'convention') return { prepare: prepareChange, apply: applyChange };
   const { applyConvention, prepareConvention } = await import('./panel-conventions.mjs');
   return { prepare: prepareConvention, apply: applyConvention };

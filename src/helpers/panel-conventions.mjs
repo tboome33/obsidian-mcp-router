@@ -77,8 +77,8 @@ const NOT_READ = { elsewhere: 'elsewhere', unknown: 'not-allowed', unavailable: 
  * @returns {Promise<{ format: number, conventions: { status: 'found', vault: string, guides: string, items: { id: string, isOn: boolean }[] }
  *   | { status: 'not-allowed'|'silent'|'elsewhere'|'failed' } }>}
  */
-export async function readPanelConventions({ findLocal, ...server }) {
-  const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, here), async (cfg, target) => {
+export async function readPanelConventions({ findLocal, vault = null, ...server }) {
+  const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, { ...here, vault }), async (cfg, target) => {
     const deadlineAt = Date.now() + LOOK_MS;
     const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: LOOK_MS, findLocal });
     if (!endpoint) return { status };
@@ -99,7 +99,7 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
     const cfg = parseConfigText(readFile(server.configPath));
     const seen = stillHolds(cfg, server, seal);
     if (!seen.now) return seen;
-    const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId() });
+    const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId(), vault: change.vault ?? null });
     return target ? { cfg, now: seen.now, target } : { status: 'not-allowed' };
   };
   const seen = look();
