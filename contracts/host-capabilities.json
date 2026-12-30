@@ -354,7 +354,7 @@
         "askConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "3c05a1d20f27fe21",
+      "fingerprint": "44b804ebdbb117fe",
       "hermes-desktop": "unverified",
       "what": "Read one vault's convention audit and display installed selections."
     },
@@ -391,7 +391,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "f241a589a52a22ee",
+      "fingerprint": "dd809c833438c173",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },

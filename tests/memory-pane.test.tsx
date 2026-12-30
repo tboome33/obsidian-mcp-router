@@ -2505,7 +2505,7 @@ test('the family’s vault, in use and not listed by the router yet: its convent
   await ui.unmount()
 })
 
-test('another vault is named the family’s while a convention of the former one is looked at: nothing is written there, linked as it is', async ($, on) => {
+test('another vault is named the family’s while a convention of the former one is changed: linked as it is, it is not written, nor read again', async ($, on) => {
   const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
   const { state, ui, own } = await lots($, on, { list: linked as unknown as State['list'] }, { family: { ...FAMILY_ON } })
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
@@ -2520,7 +2520,7 @@ test('another vault is named the family’s while a convention of the former one
     await turns(state)
   }
   // While it is looked at, seen by this pane or not; or before the press, which is made on the old table.
-  for (const when of ['during', 'seen', 'before', 'answer'] as const) {
+  for (const when of ['during', 'seen', 'before', 'answer', 'written', 'unknown'] as const) {
     own.family = { ...FAMILY_ON }
     await ui.press({ key: 'memory-tab-main' })
     await refresh()
@@ -2532,6 +2532,14 @@ test('another vault is named the family’s while a convention of the former one
     const looking = gate()
     if (when === 'during' || when === 'seen') state.auditUntil = looking.until
     if (when === 'before') own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+    // Or while it is written: how that ended is said, and the former one is not read again, even once its state is known.
+    const wrote = writes(state).length
+    const isWritten = when === 'written' || when === 'unknown'
+    state.onWrite = () => {
+      own.family = when === 'unknown' ? ({ error: 'illisible' } as unknown as typeof own.family) : { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+
+      return { ok: true }
+    }
     // Turned off, it is asked first: named otherwise under that question.
     await ui.press({ key: 'memory-convention-switch-source-type' })
     await turns(state)
@@ -2544,9 +2552,41 @@ test('another vault is named the family’s while a convention of the former one
       looking.open()
       await turns(state)
     }
-    expect([when, writes(state)]).toEqual([when, []])
-    expect([when, reads() - now]).toEqual([when, when === 'during' || when === 'seen' ? 1 : 0])
+    if (when === 'unknown') {
+      own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+      await refresh()
+      await refresh()
+    }
+    expect([when, writes(state).length - wrote]).toEqual([when, isWritten ? 1 : 0])
+    expect([when, reads() - now]).toEqual([when, when === 'during' || when === 'seen' || isWritten ? 1 : 0])
   }
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('another vault is named the family’s while a reading of the former one is owed: linked as it is, it is not read once it is back', async ($, on) => {
+  const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
+  const { state, ui, own } = await lots($, on, { list: linked as unknown as State['list'] }, { family: { ...FAMILY_ON } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const refresh = async (isOpen: boolean) => {
+    state.list = { ...linked, vaults: linked.vaults.map(v => (v.name === 'famille' ? { ...v, online: isOpen } : v)) } as unknown as State['list']
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  await refresh(false)
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+  await refresh(true)
+  await refresh(true)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions')).toEqual([])
+  // Asked for where it is now, an ordinary linked vault, it is read.
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-famille' })
+  await turns(state)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').map(c => c.args.vault)).toEqual(['famille'])
   await other.unmount()
   await ui.unmount()
 })

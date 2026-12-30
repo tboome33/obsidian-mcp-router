@@ -1721,11 +1721,14 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
 // The press that asked for the conventions (their page's, or « try again »): the
 // primary it was made under, and whether its one reading is still owed, the vault
 // being closed then. Reading them contacts the vault: no refresh asks for more
-// than what a press is owed.
-let conventionsAsked: { primary: string | null; isOwed: boolean } | null = null
+// than what a press is owed. `wasFamily`: that vault was the family's then.
+let conventionsAsked: { primary: string | null; isOwed: boolean; wasFamily: boolean } | null = null
+
+const isFamilyName = (fam: FamilyAccess | null, name: string | null) => name !== null && (fam?.familyVault === name || fam?.familyNames?.includes(name) === true)
 
 // Is the vault of the page (null: the primary it was opened under) in use here still? Null: not known yet.
-async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: string | null, primary: string | null): Promise<boolean | null> {
+// `wasFamily`: it was the family's at the press. Another window may name another one since: its link alone says nothing then.
+async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: string | null, primary: string | null, wasFamily: boolean): Promise<boolean | null> {
   const name = vault ?? snap.primary?.name ?? null
   if (vault === null ? name !== primary : isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
     return false
@@ -1737,15 +1740,15 @@ async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: 
     // Another router than the plugin's: the family's state is never known there, and that router alone decides.
     return isLinked
   }
-  const isFamily = name !== null && (fam?.familyVault === name || fam?.familyNames?.includes(name))
 
-  return fam && (isFamily ? fam.activeHere === true && fam.familyVault === name : isLinked)
+  return fam && (wasFamily || isFamilyName(fam, name) ? fam.activeHere === true && fam.familyVault === name : isLinked)
 }
 
 // A press asks for the conventions of the page: one reading, made now or once the vault is back.
 async function askConventions($: EngineInterface, vault: string | null) {
   const snap = await read($, snapshot)
-  conventionsAsked = { primary: snap?.primary?.name ?? null, isOwed: true }
+  const primary = snap?.primary?.name ?? null
+  conventionsAsked = { primary, isOwed: true, wasFamily: isFamilyName(await read($, familyAccess), vault ?? primary) }
   // Those of the last opening may be long out of date: no line of them is shown.
   const why = (vault === null ? snap?.primary : vaultRow(snap, vault))?.online === false ? t('memory.conventions.closed') : null
   await (vault === null ? dropConventions($, why) : dropOtherConventions($, vault, why))
@@ -1763,7 +1766,7 @@ async function serveConventionsAsked($: EngineInterface) {
     const vault = doing.vault ?? null
     const row = vault === null ? snap.primary : vaultRow(snap, vault)
 
-    return { vault, isDue: ask.isOwed && row?.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary) }
+    return { vault, isDue: ask.isOwed && row?.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary, ask.wasFamily) }
   }
   let page = await pageNow()
   if (ask && page?.isDue && page.isUsed !== false) {
@@ -1985,26 +1988,17 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean, drawn: M
 }
 
 // Before each reading a change makes: the vault it is for is in use here still, the family's state asked again. Null: not known.
-async function isUsedStill($: EngineInterface, vault: string, isOther: boolean): Promise<boolean | null> {
+async function isUsedStill($: EngineInterface, vault: string, isOther: boolean, wasFamily: boolean): Promise<boolean | null> {
   await readFamily($)
   const snap = await read($, snapshot)
 
-  return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault)
+  return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)
 }
 
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
-async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean, familyDrawn: string) {
-  // The family's as drawn, or as known at the press: another window may name another one since, and its link alone says nothing then.
-  const known = await read($, familyAccess)
-  const wasFamily = familyDrawn === vault || known?.familyVault === vault || known?.familyNames?.includes(vault) === true
-  const isStillUsed = async () => {
-    const isUsed = await isUsedStill($, vault, isOther)
-    const fam = await read($, familyAccess)
-
-    return isUsed === true && (!wasFamily || (fam?.activeHere === true && fam.familyVault === vault))
-  }
-  if (!(await isStillUsed())) {
+async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean, wasFamily: boolean) {
+  if ((await isUsedStill($, vault, isOther, wasFamily)) !== true) {
     return false
   }
   // Its own answer, never what an earlier reading left: overtaken, it proves nothing.
@@ -2012,7 +2006,7 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
   // And that vault is still the one on screen, now that the answer is here, and still in use: by the same rule, asked again.
-  const isUsed = await isStillUsed()
+  const isUsed = (await isUsedStill($, vault, isOther, wasFamily)) === true
 
   return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isUsed
 }
@@ -2215,7 +2209,10 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
           : linkWrite(change, shown, once)
   await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
   // Every other write carries its own condition, which the router checks under the lock it writes with.
-  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, other ?? shown.primary, other !== null, familyOfSeen(shown.family)))
+  // The family's as drawn, or as known now: held to the end of the change.
+  const target = other ?? shown.primary
+  const wasFamily = familyOfSeen(shown.family) === target || isFamilyName(await read($, familyAccess), target)
+  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, target, other !== null, wasFamily))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),
@@ -2277,15 +2274,14 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   }
   let isCut = false
   if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
-    const vault = other ?? shown.primary
-    isCut = (await isUsedStill($, vault, other !== null)) !== true
+    isCut = (await isUsedStill($, target, other !== null, wasFamily)) !== true
     if (epoch !== memoryEpoch) {
       return
     }
     const cutWhy = isCut ? (await read($, readFailures)).family : null
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
     // Not in use any more, or not known to be: how the change ended is said, and nothing is read.
-    await (isCut ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, vault))
+    await (isCut ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, target))
     if (epoch !== memoryEpoch) {
       return
     }
@@ -2304,6 +2300,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     const doing = await read($, memoryDoing)
     if (conventionsAsked && doing?.page === 'conventions' && (doing.vault ?? null) === other) {
       conventionsAsked.isOwed = true
+      conventionsAsked.wasFamily ||= wasFamily
     }
     await serveConventionsAsked($)
   }
