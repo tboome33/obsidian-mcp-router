@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { familyVaultBlocked, isFamilyFolder, isFamilyInConfig } from '../src/helpers/family-access.mjs';
-import { isNetworkFolder } from '../src/helpers/network-folder.mjs';
+import { placeFinder } from '../src/helpers/network-folder.mjs';
 
 const SHARE = '\\\\server.invalid\\vaults';
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'omr-network-folder-')));
@@ -31,29 +31,25 @@ function asked(fn, share = () => { throw Object.assign(new Error('the server is 
 }
 
 describe('a folder of the network, told without touching it', () => {
-  const on = (p) => isNetworkFolder(p, { platform: 'win32', typeOf: (letter) => `${letter}: - ${{ Q: 'Lecteur r\x82seau ou distant', S: 'Remote/Network Drive', T: 'Removable Drive', U: 'Lecteur amovible' }[letter] ?? 'Fixed Drive'}` });
+  const place = placeFinder({ platform: 'win32', typeOf: (letter) => `${letter}: - ${{ Q: 'Lecteur r\x82seau ou distant', S: 'Remote/Network Drive', T: 'Removable Drive', U: 'Lecteur amovible' }[letter] ?? 'Fixed Drive'}` });
   test('by its spelling, or by what Windows says of its letter now', () => {
-    for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault', 'S:\\']) assert.equal(on(p), true, p);
-    for (const p of ['C:\\vault', 'R:/vault', 'T:\\', 'U:\\', '\\\\?\\C:\\vault', '\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/home/q', 'vault', '', null, undefined]) assert.equal(on(p), false, String(p));
+    for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault', 'S:\\']) assert.equal(place(p), 'network', p);
+    for (const p of ['C:\\vault', 'R:/vault', 'T:\\', 'U:\\', '\\\\?\\C:\\vault']) assert.equal(place(p), 'here', p);
+    for (const p of ['\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/home/q', 'vault', '', null, undefined]) assert.equal(place(p), 'unknown', String(p));
   });
-  test('nothing is said of a letter Windows does not answer for', () => {
-    assert.equal(isNetworkFolder('Q:\\vault', { platform: 'win32', typeOf: () => '' }), false);
+  test('the place of a letter Windows does not answer for is not known', () => {
+    assert.equal(placeFinder({ platform: 'win32', typeOf: () => '' })('Q:\\vault'), 'unknown');
   });
   test('the drive this runs from is not on the network, by the real question', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
-    assert.equal(isNetworkFolder(root), false);
-    assert.equal(isNetworkFolder(process.execPath), false);
+    assert.deepEqual([root, process.execPath].map(placeFinder()), ['here', 'here']);
   });
-  test('a letter given to a local disk is seen at the next comparison; within one, it is asked once', async () => {
-    let [type, asks] = ['Remote/Network Drive', 0];
-    const now = () => isNetworkFolder('V:\\vault', { platform: 'win32', typeOf: () => { asks += 1; return type; } });
-    assert.deepEqual([now(), now(), asks], [true, true, 1]);
-    type = 'Fixed Drive';
-    await null;
-    assert.deepEqual([now(), asks], [false, 2]);
-    await null;
+  test('one finder asks a letter once', () => {
+    let asks = 0;
+    const one = placeFinder({ platform: 'win32', typeOf: () => { asks += 1; return 'Remote/Network Drive'; } });
+    assert.deepEqual([one('V:\\a'), one('v:/b'), asks], ['network', 'network', 1]);
   });
   test('never elsewhere than on Windows', () => {
-    assert.equal(isNetworkFolder(SHARE, { platform: 'linux', typeOf: () => { throw new Error('not asked'); } }), false);
+    assert.equal(placeFinder({ platform: 'linux', typeOf: () => { throw new Error('not asked'); } })(SHARE), 'unknown');
   });
 });
 
@@ -103,21 +99,51 @@ describe('the family vault, beside a share that is away', { skip: process.platfo
     assert.ok(seen.length > 0, 'the share is asked where it can change the answer');
   });
 
-  test('a virtual network drive, whose folders keep its letter once resolved, is on the network too', () => {
-    const cfg = { portRegistry: { 'V:\\home': 27996 }, vaultNames: { 'V:\\home': 'home' }, familyAccess: access };
-    const link = folder('to-virtual');
-    const [real, run] = [fs.realpathSync.native, cp.execFileSync];
-    // Both the link of this computer and the family folder lead to V:\real.
-    fs.realpathSync.native = (p, ...rest) => (p === link || String(p).startsWith('V:') ? 'V:\\real' : real(p, ...rest));
-    cp.execFileSync = (file, args, ...rest) => (args?.[1] === 'drivetype' ? 'V: - Remote/Network Drive' : run(file, args, ...rest));
+  const virtual = { portRegistry: { 'V:\\home': 27996 }, vaultNames: { 'V:\\home': 'home' }, familyAccess: access };
+  let later = 0;
+  /** `fn(wait)` runs while `link` and every folder of V: lead to `target`, and Windows says `type(letter)` of a drive. */
+  function withDrives(link, target, type, fn) {
+    const [real, run, now] = [fs.realpathSync.native, cp.execFileSync, Date.now];
+    // Each run is long after the one before: no answer of another test is kept.
+    later += 60_000;
+    Date.now = () => now() + later;
+    fs.realpathSync.native = (p, ...rest) => (p === link || String(p).startsWith('V:') ? target : real(p, ...rest));
+    cp.execFileSync = (file, args, ...rest) => (args?.[1] === 'drivetype' ? type(args[2]) : run(file, args, ...rest));
     syncBuiltinESMExports();
-    try {
-      assert.deepEqual([familyVaultBlocked(cfg, link, { dirPath: link }), isFamilyFolder(cfg, link)], [true, true]);
-    } finally {
+    try { return fn((ms) => { later += ms; }); } finally {
+      Date.now = now;
       fs.realpathSync.native = real;
       cp.execFileSync = run;
       syncBuiltinESMExports();
     }
+  }
+
+  test('a virtual network drive, whose folders keep its letter once resolved, is on the network too', () => {
+    const link = folder('to-virtual');
+    assert.deepEqual(withDrives(link, 'V:\\real', () => 'V: - Remote/Network Drive',
+      () => [familyVaultBlocked(virtual, link, { dirPath: link }), isFamilyFolder(virtual, link)]), [true, true]);
+  });
+
+  test('two folders written on the network are both resolved, wherever they lead', () => {
+    assert.equal(withDrives(null, folder('shared'), () => 'V: - Remote/Network Drive', () => isFamilyFolder(virtual, 'V:\\other-name')), true);
+  });
+
+  test('a folder led to a drive Windows does not answer for is a doubt: both are resolved', () => {
+    const link = folder('to-unknown');
+    assert.deepEqual(withDrives(link, 'W:\\real', (d) => (d === 'V:' ? 'V: - Remote/Network Drive' : ''),
+      () => [familyVaultBlocked(virtual, link, { dirPath: link }), isFamilyFolder(virtual, link)]), [true, true]);
+  });
+
+  test('a letter given to a local disk is seen after one second at most; comparisons in a row ask once', () => {
+    const real = folder('now-local');
+    let [type, asks] = ['V: - Remote/Network Drive', 0];
+    assert.deepEqual(withDrives(null, real, () => { asks += 1; return type; }, (wait) => {
+      const blocked = () => [familyVaultBlocked(virtual, real, { dirPath: real }), isFamilyFolder(virtual, real)];
+      const before = [blocked(), blocked(), asks];
+      type = 'V: - Fixed Drive';
+      wait(1000);
+      return [before, blocked()];
+    }), [[[false, false], [false, false], 1], [true, true]]);
   });
 
   test('a folder that cannot be resolved is a doubt: the share is asked, as before', () => {

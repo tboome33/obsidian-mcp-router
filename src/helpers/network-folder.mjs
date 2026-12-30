@@ -1,21 +1,35 @@
 /**
- * Is a folder reached through the network, as its spelling, or what Windows
- * says its drive letter is now, tells it? Answered WITHOUT touching the folder:
+ * Is a folder on this computer or reached through the network, as its spelling,
+ * or what Windows says of its drive letter, tells it? Answered WITHOUT touching the folder:
  * asking anything of a drive whose server is away makes Windows wait for it,
  * 21 seconds measured on 2026-12-30, and a hook that waits holds the person's
  * message.
  *
- * Only a "yes" is certain. Elsewhere than on Windows, and where its words are
- * not recognised, the answer is "not known to be": the caller then does what it
- * does for any folder.
+ * Elsewhere than on Windows, and where it does not answer, the place is not
+ * known: the caller then does what it does for any folder. In a language whose
+ * words are not recognised, no drive is told to be on the network.
  */
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { stripExtendedPathPrefix } from './vault-path-identity.mjs';
 
-/** What Windows says the drive of this letter is now, in its own language. It does not contact the drive. */
+// An answer costs a process (some 50 ms) and a hook may compare tens of vaults
+// one after the other: it serves for one second at most. No longer, as a
+// letter may be given to another disk, and never across a wait for a server.
+const KEPT_MS = 1000;
+const kept = new Map();
+
+/** What Windows says the drive of this letter is, in its own language. It does not contact the drive. */
 function driveType(letter) {
+  const last = kept.get(letter);
+  if (last && Math.abs(Date.now() - last.at) < KEPT_MS) return last.said;
+  const said = askDriveType(letter);
+  kept.set(letter, { said, at: Date.now() });
+  return said;
+}
+
+function askDriveType(letter) {
   try {
     // Latin-1 for a console code page: only the unaccented letters are compared.
     return execFileSync(path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'fsutil.exe'),
@@ -25,29 +39,28 @@ function driveType(letter) {
   }
 }
 
-// A letter may be given to another disk while a server runs: an answer serves
-// the comparison under way, which never awaits, and is forgotten after it.
-const known = new Map();
-function told(letter, typeOf) {
-  if (known.size === 0) queueMicrotask(() => known.clear());
-  if (!known.has(letter)) known.set(letter, typeOf(letter));
-  return known.get(letter);
-}
-
 // « Remote/Network Drive », « Lecteur réseau ou distant », „Netzlaufwerk“, « Unidad remota o de red »…
 const isRemoteType = (said) => /remot|network|netz|distant/i.test(said);
 
 /**
- * @param {string} p
+ * The question, for ONE comparison: a letter is asked once in it. Make another
+ * for the next one.
+ *
  * @param {{ platform?: string, typeOf?: (letter: string) => string }} [seams] - for tests
- * @returns {boolean}
+ * @returns {(p: unknown) => 'here'|'network'|'unknown'}
  */
-export function isNetworkFolder(p, { platform = process.platform, typeOf = driveType } = {}) {
-  if (platform !== 'win32' || typeof p !== 'string') return false;
-  const written = stripExtendedPathPrefix(p.replaceAll('/', '\\'));
-  if (/^\\\\[^\\.?]/.test(written)) return true;
-  const letter = /^([A-Za-z]):/.exec(written);
-  // Windows' own drive is never a mapped one: nothing to look up.
-  if (letter === null || `${letter[1]}:`.toUpperCase() === (process.env.SystemDrive || 'C:').toUpperCase()) return false;
-  return isRemoteType(told(letter[1].toUpperCase(), typeOf));
+export function placeFinder({ platform = process.platform, typeOf = driveType } = {}) {
+  const told = new Map();
+  return (p) => {
+    if (platform !== 'win32' || typeof p !== 'string') return 'unknown';
+    const written = stripExtendedPathPrefix(p.replaceAll('/', '\\'));
+    if (/^\\\\[^\\.?]/.test(written)) return 'network';
+    const letter = /^([A-Za-z]):/.exec(written)?.[1].toUpperCase();
+    if (!letter) return 'unknown';
+    // Windows' own drive is never a mapped one: nothing to look up.
+    if (`${letter}:` === (process.env.SystemDrive || 'C:').toUpperCase()) return 'here';
+    if (!told.has(letter)) told.set(letter, typeOf(letter));
+    if (!told.get(letter)) return 'unknown';
+    return isRemoteType(told.get(letter)) ? 'network' : 'here';
+  };
 }
