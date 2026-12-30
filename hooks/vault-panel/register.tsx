@@ -1718,25 +1718,38 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
   $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
 }
 
-// The press that opened the conventions' page: the primary it was made under, and
-// whether its one reading is still owed, the vault being closed then. Reading them
-// contacts the vault: no refresh asks for more than what a press is owed.
+// The press that asked for the conventions (their page's, or « try again »): the
+// primary it was made under, and whether its one reading is still owed, the vault
+// being closed then. Reading them contacts the vault: no refresh asks for more
+// than what a press is owed.
 let conventionsAsked: { primary: string | null; isOwed: boolean } | null = null
 
 // Is the vault of the page (null: the primary it was opened under) in use here still? Null: not known yet.
 async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: string | null, primary: string | null): Promise<boolean | null> {
-  if (vault === null) {
-    return snap.primary?.name === primary
-  }
-  if (isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
+  const name = vault ?? snap.primary?.name ?? null
+  if (vault === null ? name !== primary : isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
     return false
   }
-  const isLinked = (snap.secondaries ?? []).some(v => v.name === vault)
-  // The family's, linked here or not, is in use only while activated.
+  const isLinked = vault === null || (snap.secondaries ?? []).some(v => v.name === vault)
+  // The family's, whatever its role here, is in use only while activated.
   const fam = await read($, familyAccess)
-  const isFamily = fam?.familyVault === vault || fam?.familyNames?.includes(vault)
+  if (!fam && server !== SERVERS[0]) {
+    // Another router than the plugin's: the family's state is never known there, and that router alone decides.
+    return isLinked
+  }
+  const isFamily = name !== null && (fam?.familyVault === name || fam?.familyNames?.includes(name))
 
-  return fam && (isFamily ? fam.activeHere === true && fam.familyVault === vault : isLinked)
+  return fam && (isFamily ? fam.activeHere === true && fam.familyVault === name : isLinked)
+}
+
+// A press asks for the conventions of the page: one reading, made now or once the vault is back.
+async function askConventions($: EngineInterface, vault: string | null) {
+  const snap = await read($, snapshot)
+  conventionsAsked = { primary: snap?.primary?.name ?? null, isOwed: true }
+  // Those of the last opening may be long out of date: no line of them is shown.
+  const why = (vault === null ? snap?.primary : vaultRow(snap, vault))?.online === false ? t('memory.conventions.closed') : null
+  await (vault === null ? dropConventions($, why) : dropOtherConventions($, vault, why))
+  await serveConventionsAsked($)
 }
 
 async function serveConventionsAsked($: EngineInterface) {
@@ -1750,10 +1763,10 @@ async function serveConventionsAsked($: EngineInterface) {
     const vault = doing.vault ?? null
     const row = vault === null ? snap.primary : vaultRow(snap, vault)
 
-    return { vault, isDue: ask.isOwed && row != null && row.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary) }
+    return { vault, isDue: ask.isOwed && row?.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary) }
   }
   let page = await pageNow()
-  if (page?.isDue && page.isUsed !== false && page.vault !== null) {
+  if (page?.isDue && page.isUsed !== false) {
     // Another window may have turned the family's off since: asked again right before, as for a change.
     await readFamily($)
     page = await pageNow()
@@ -1770,7 +1783,14 @@ async function serveConventionsAsked($: EngineInterface) {
 
     return
   }
-  if (ask !== conventionsAsked || !ask.isOwed || !isUsed || !isDue) {
+  if (ask !== conventionsAsked || !ask.isOwed || !isDue) {
+    return
+  }
+  if (isUsed === null) {
+    // Which vault is the family's cannot be told: nothing is read, and the page says why rather than « closed ».
+    const why = (await read($, readFailures)).family
+    await (vault === null ? dropConventions($, why) : dropOtherConventions($, vault, why))
+
     return
   }
   ask.isOwed = false
@@ -1807,34 +1827,14 @@ async function readOtherConventions($: EngineInterface, vault: string): Promise<
 
 // `vault`: whose page, null for the primary.
 async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions' | 'rights' | null, vault: string | null = null) {
-  const ask = page === 'conventions' ? { primary: (await read($, snapshot))?.primary?.name ?? null, isOwed: false } : null
-  conventionsAsked = ask
+  conventionsAsked = null
   await update($, memoryDoing, () => ({ page, vault }))
   // Its own list: from its first line. The rights of one vault among several unfold where it stands.
   if (vault === null || page === 'conventions') {
     await update($, memoryTop, () => 0)
   }
-  if (page !== 'conventions') {
-    return
-  }
-  if (vault !== null) {
-    const isShut = vaultRow(await read($, snapshot), vault)?.online === false
-    await dropOtherConventions($, vault, isShut ? t('memory.conventions.closed') : null)
-    if (isShut) {
-      ask!.isOwed = true
-    } else {
-      await readOtherConventions($, vault)
-    }
-
-    return
-  }
-  // Those of the last opening may be long out of date: no line of them is shown.
-  const isClosed = (await read($, snapshot))?.primary?.online === false
-  await dropConventions($, isClosed ? t('memory.conventions.closed') : null)
-  if (isClosed) {
-    ask!.isOwed = true
-  } else {
-    await readConventions($)
+  if (page === 'conventions') {
+    await askConventions($, vault)
   }
 }
 
@@ -5247,13 +5247,7 @@ export const register: Register = on => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
           void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale' })))).catch(() => undefined))
         },
-        onReadConventions: () => {
-          // Asked again: this reading is the one that was owed.
-          if (conventionsAsked) {
-            conventionsAsked.isOwed = false
-          }
-          void (asked ? readOtherConventions($, asked) : readConventions($)).catch(() => undefined)
-        },
+        onReadConventions: () => void askConventions($, asked ?? null).catch(() => undefined),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
         onPick: pick => void update($, memoryDoing, now => ({ ...now, pick, ended: null })),
         onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),

@@ -350,10 +350,11 @@
         "readConventions",
         "readConventionsOnce",
         "showMemoryPage",
-        "readOtherConventions"
+        "readOtherConventions",
+        "askConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "fc36ef8f476aa3b1",
+      "fingerprint": "aecdc76584682b1c",
       "hermes-desktop": "unverified",
       "what": "Read one vault's convention audit and display installed selections."
     },
@@ -805,7 +806,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "fe8d9a3ce5cb66eb",
+      "fingerprint": "d2a5694b9c5bc987",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },

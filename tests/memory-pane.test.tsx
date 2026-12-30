@@ -77,6 +77,8 @@ type State = {
   /** The router's own config, read where the list names it as `/maison/routeur.json`. */
   config?: unknown
   /** The next write of this state waits for the test. */
+  // Reached under the name a person gave it, not as the plugin's own.
+  isOther?: boolean
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
   /** The test holds the person's own scripts itself. */
@@ -114,6 +116,7 @@ function world(on: On, given: Partial<State> = {}): State {
   state.clock = mock.clock(on)
   clocks.advance = ms => state.clock!.advance(ms)
   on('mcp.call', (_, e): any => {
+    if (state.isOther && e.server !== 'obsidian-router') throw new Error(`${e.server}: server not found`)
     state.calls.push({ tool: e.tool, args: e.args })
     if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults') || (state.isAuditHeld && e.tool === 'audit_vault_conventions')) return new Promise(() => undefined)
     const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : e.tool === 'audit_vault_conventions' ? state.audit : null
@@ -236,6 +239,7 @@ test('/vault-memory shows the project, its primary, its rights and its last file
 
 test('a tab, or a door, changes nothing; only the conventions are read, when their page opens', async ($, on) => {
   const state = world(on)
+  scripts(on)
   await start($)
   await run($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1915,12 +1919,13 @@ test('a right that a setting of the computer comes before: not said to be change
 })
 
 test('which vault is the family’s cannot be read: no convention is written, in a linked one either', async ($, on) => {
-  const { state, ui } = await lots($, on, {}, { family: { error: 'illisible' } })
+  const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await ui.press({ key: 'memory-conventions-recettes' })
   expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
   await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  own.family = { error: 'illisible' } as unknown as typeof own.family
   await ui.press({ key: 'memory-yes' })
   await turns(state)
   expect(writes(state)).toEqual([])
@@ -2360,6 +2365,85 @@ test("the primary's conventions left open: a failure is not tried again unasked,
   await turns(state)
   expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
   await other.unmount()
+  await ui.unmount()
+})
+
+test('which vault is the family’s cannot be read: its conventions are not read either, asked again or not, and the page says why', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { error: 'illisible' } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const readable = { ...FAMILY_ON, savedHere: false, activeHere: false }
+  for (const [tab, page, door] of [['memory-tab-main', 'memory-main', 'memory-door-conventions'], ['memory-tab-secondary', 'memory-page-secondary', 'memory-conventions-recettes']] as const) {
+    own.family = { error: 'illisible' } as unknown as typeof own.family
+    await show(ui, state, tab, page)
+    const before = reads()
+    await ui.press({ key: door })
+    await turns(state)
+    for (let i = 0; i < 2; i += 1) {
+      expect(reads()).toBe(before)
+      expect(await has(ui, /Configuration illisible/)).toBe(true)
+      await ui.press({ key: 'memory-conventions-retry' })
+      await turns(state)
+    }
+    // Readable again: read, once.
+    own.family = readable
+    await other.press({ key: 'refresh' })
+    await turns(state)
+    await other.press({ key: 'refresh' })
+    await turns(state)
+    expect(reads()).toBe(before + 1)
+    expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
+    await ui.press({ key: 'memory-back' })
+  }
+  await other.unmount()
+  await ui.unmount()
+})
+
+test("the primary is the family's: what it is owed is not read once the family's is turned off elsewhere, nor after « try again »", async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: 'atelier', familyNames: ['atelier'] } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const list = state.list as typeof MORE
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const refresh = async (isOpen: boolean) => {
+    state.list = { ...list, vaults: list.vaults.map(v => (v.name === 'atelier' ? { ...v, online: isOpen } : v)) } as typeof state.list
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  await refresh(false)
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  await refresh(true)
+  expect(reads()).toBe(1)
+  await ui.press({ key: 'memory-back' })
+  await refresh(false)
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  Object.assign(own.family, { savedHere: false, activeHere: false })
+  const late = gate()
+  own.until = late.until
+  await refresh(true)
+  expect(reads()).toBe(1)
+  late.open()
+  await turns(state)
+  own.until = undefined
+  await refresh(true)
+  expect(reads()).toBe(1)
+  expect(await ui.find({ key: 'memory-page' })).toBeFalsy()
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('another router than the one of the plugin: the family’s state is never known, and the conventions of a linked vault are read all the same', async ($, on) => {
+  const { state, ui } = await lots($, on, { isOther: true }, {})
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  await showConventions(ui, state)
+  expect(reads()).toBe(1)
+  await ui.press({ key: 'memory-back' })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  await turns(state)
+  expect(reads()).toBe(2)
+  expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
   await ui.unmount()
 })
 
