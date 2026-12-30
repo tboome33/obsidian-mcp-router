@@ -97,7 +97,8 @@ export function tabPad(labels: string[], columns: number): number | null {
   return [2, 1].find(pad => words + labels.length * 2 * (pad + 1) <= columns) ?? null
 }
 
-const stateOf = (row: VaultRow): PanelVault['state'] => {
+const stateOf = (row: VaultRow & { isTurnedOff?: boolean }): PanelVault['state'] => {
+  if (row.isTurnedOff) return 'disabled'
   if (row.online === true) return 'open'
   if (row.online === null) return 'not-checked'
 
@@ -162,7 +163,9 @@ export function memoryFacts(from: {
     return { project: { status: 'blocked', label, detail: error, rule: /mcp__[\w-]+__list_vaults/.exec(error)?.[0] ?? null } }
   }
   if (!snap) return { project: { status: 'reading', label } }
-  const row = snap.primary
+  const off = new Map((snap.turnedOff ?? []).map(v => [v.name, v.type]))
+  const said = <Row extends VaultRow>(v: Row) => (off.has(v.name) ? { ...v, online: null, type: v.type ?? off.get(v.name) ?? null, isTurnedOff: true } : v)
+  const row = snap.primary && said(snap.primary)
   const fam = from.family && !from.family.invalid ? from.family : null
   const familyName = fam?.familyVault ?? null
   const linked: Secondary[] = [...(snap.secondaries ?? []), ...(snap.paused ?? [])]
@@ -170,12 +173,13 @@ export function memoryFacts(from: {
   const rows: VaultRow[] = [...(row ? [row] : []), ...linked, ...free]
   // In use here and not linked: a vault of this workspace all the same.
   const familyRow = familyName !== null && fam?.activeHere && familyName !== row?.name && !linked.some(v => v.name === familyName)
-    ? rows.find(v => v.name === familyName) : undefined
+    // Turned on is a fact of its own: the router may have no line for that vault now.
+    ? (rows.find(v => v.name === familyName) ?? said({ name: familyName, online: null, type: null, description: null, uiUrl: null })) : undefined
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
   // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
   const familyVault: PanelVault[] = familyRow
-    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: 'writable' }]
+    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), isUnlisted: familyRow.type === null, writeTier: 'writable' }]
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
@@ -196,7 +200,7 @@ export function memoryFacts(from: {
               exclusive: snap.isLocked,
               state: stateOf(row),
             },
-            ...[...(snap.secondaries ?? []).map(s => ({ s, paused: false })), ...(snap.paused ?? []).map(s => ({ s, paused: true }))].map(
+            ...[...(snap.secondaries ?? []).map(s => ({ s: said(s), paused: false })), ...(snap.paused ?? []).map(s => ({ s: said(s), paused: true }))].map(
               ({ s, paused }) => ({
                 name: s.name,
                 role: 'secondary' as const,
@@ -204,6 +208,7 @@ export function memoryFacts(from: {
                 kind: kindOf(s),
                 writeTier: tierOf(s),
                 paused,
+                isUnlisted: s.type === null,
                 state: stateOf(s),
               }),
             ),

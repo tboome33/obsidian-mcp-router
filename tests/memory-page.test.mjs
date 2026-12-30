@@ -994,12 +994,12 @@ describe('the page', () => {
     await go(p, 'check');
     assert.match(p.document.querySelector('.warning').textContent, /n’a pas pu être vérifié/);
     assert.doesNotMatch(p.text('screen'), /État vérifié/);
-    p.facts.states = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'cave', state: 'closed' }] };
+    p.facts.states = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'cave', state: 'closed' }, { name: 'jardin', state: 'open' }] };
     await go(p, 'check');
     assert.match(p.text('screen'), /État vérifié le/);
     await go(p, 'open-cave');
     assert.doesNotMatch(p.text('screen'), /État vérifié/);
-    assert.equal(p.document.querySelectorAll('.dot.ok').length, 1);
+    assert.equal(p.document.querySelectorAll('.dot.ok').length, 2);
   });
 
   test('a check that fails, or says something else, changes nothing on screen', async () => {

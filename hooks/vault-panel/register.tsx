@@ -446,7 +446,7 @@ type OnFile = { digest: string | null; vault: string | null; also: string[]; ali
 type ListVaults = {
   workspaceBinding: Binding | null
   vaults: { name: string; type?: string; online?: boolean; description?: string; baseUrl?: string; path?: string | null }[]
-  disabled: { name: string; type?: string; awaitingDeclaration?: boolean }[]
+  disabled: { name: string; type?: string; reason?: string; awaitingDeclaration?: boolean }[]
   configPath?: string
   /** A session lock set by lock_vault: runtime only, not in the binding. */
   lockedTo?: string | null
@@ -1111,6 +1111,8 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
       : null,
     secondaries: (b?.also ?? []).filter(name => !pausedNames.has(name)).map(name => ({ ...row(name), mode: modeOf(name) })),
     available,
+    // Listed with what is not in service: a paused one is, or no longer declared here, is not turned off.
+    turnedOff: data.disabled.filter(d => d.reason?.startsWith('disabled')).map(d => ({ name: d.name, type: d.type ?? null })),
     paused: [...pausedNames].map(name => ({
       ...(byName.has(name) ? row(name) : (disabledRow(name) ?? row(name))),
       mode: modeOf(name),

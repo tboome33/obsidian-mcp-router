@@ -154,6 +154,8 @@ export type VaultActivity = { lastWriteAt?: string; recent?: { path: string; at:
 
 export type Snapshot = {
   primary: VaultRow | null
+  /** The vaults this router says are disabled: their rows carry no state of their own. */
+  turnedOff?: { name: string; type: string | null }[]
   /** The primary's own write tier, when the router keeps one (v0.117.0+). */
   primaryMode?: SecondaryMode
   /** May an agent search vaults outside the binding? (router v0.124.0+, set_search_scope_mode) */

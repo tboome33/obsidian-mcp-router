@@ -603,9 +603,21 @@ describe('the other tabs', () => {
 
   test('Workspace: turned off, held elsewhere, or beside a primary that is not shown, the family vault is not said to be read', () => {
     const said = (more, project = {}, main = [vault()]) => textIn(show({ project: known([...main, vault({ name: 'foyer', role: null, family: true, ...more })], project), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
-    for (const held of [said({ state: 'disabled' }), said({ state: 'incomplete' }), said({}, { lockedTo: 'autre' }), said({}, { lockedHidden: true })]) assert.match(held, /ne peut pas le consulter pour l’instant/);
+    for (const held of [said({ state: 'disabled' }), said({ state: 'incomplete' }), said({}, { lockedTo: 'autre' }), said({}, { lockedHidden: true }), said({ isUnlisted: true })]) assert.match(held, /ne peut pas le consulter pour l’instant/);
     assert.match(said({}, { primaryAbsence: 'hidden' }, []), /il est possible que l’assistant soit limité/);
     for (const on of [said({}), said({}, { lockedTo: 'foyer' }), said({}, { primaryAbsence: 'none' }, []), said({ state: 'closed' })]) assert.match(on, /a accès au vault familial/);
+  });
+
+  test('Family: the files of a vault that is not asked for any are not said to be on their way', () => {
+    const family = (more, others = {}) => JSON.stringify(show({ project: known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]), others, controls: { ...controls, family: 'ready' } }, { tab: 'family' }).screen.recent);
+    const found = { foyer: { status: 'found', files: [{ path: 'wiki/a.md', at: at(2026, 11, 28, 11, 0) }] } };
+    assert.match(family({}), /Lecture des derniers fichiers/);
+    for (const [more, why] of [[{ paused: true }, /est en pause/], [{ state: 'disabled' }, /ne peut pas le consulter/]]) {
+      assert.match(family(more), why);
+      assert.doesNotMatch(family(more), /Lecture des derniers fichiers/);
+    }
+    assert.doesNotMatch(family({ paused: true }, found), /a\.md/);
+    assert.match(family({ state: 'disabled' }, found), /a\.md/);
   });
 
   test('the time of a check is said of the vaults it asked, and a paused one offers none', () => {

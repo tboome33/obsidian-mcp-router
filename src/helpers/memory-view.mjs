@@ -20,7 +20,7 @@
  * @typedef {'locked'|'soft'|'writable'} Tier
  * @typedef {'open'|'closed'|'unreachable'|'not-checked'|'disabled'|'incomplete'} VaultState
  * @typedef {{ name: string, role: 'primary'|'secondary'|null, kind: 'local'|'remote'|null,
- *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, isAsked?: boolean, state: VaultState }} PanelVault `isAsked`: `state` is what it answered at `checkedAt`
+ *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, isAsked?: boolean, isUnlisted?: boolean, state: VaultState }} PanelVault `isAsked`: `state` is what it answered at `checkedAt`; `isUnlisted`: the router has no line for it
  * @typedef {{ status: 'known', label: string, vaults: PanelVault[],
  *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
@@ -237,6 +237,8 @@ function recentOf(recent, now, t, { sort = 'date', most = RECENT_DEFAULTS.primar
   const nothing = (note) => ({ title, count: null, files: [], note, sort: null, canRetry: recent?.status === 'unreadable' });
   const status = recent?.status ?? 'reading';
   if (status === 'reading') return nothing(t('memory.recent.reading'));
+  // Not asked for, and why.
+  if (status === 'away') return nothing(t(recent.why));
   if (status !== 'found' && status !== 'short') {
     return nothing(t(status === 'unavailable' ? 'memory.recent.notAllowed' : 'memory.recent.unreadable'));
   }
@@ -506,7 +508,7 @@ function familyAccessOf(project, family) {
   if (family.paused) return 'memory.workspace.familyPaused';
   if (isOutOfReach(project, family)) return 'memory.workspace.familyLimited';
   const isHeld = project.lockedHidden || (project.lockedTo && project.lockedTo !== family.name);
-  if (isHeld || ['disabled', 'incomplete'].includes(family.state)) return 'memory.workspace.familyHeld';
+  if (isHeld || family.isUnlisted || ['disabled', 'incomplete'].includes(family.state)) return 'memory.workspace.familyHeld';
   return !primaryOf(project) && project.primaryAbsence !== 'none' ? 'memory.workspace.familyUnsure' : 'memory.workspace.familyOn';
 }
 
@@ -772,6 +774,8 @@ function secondaryTab(project, facts, here) {
   if (doing.page === 'configure' && controls) return configurePage(project, facts, here, controls);
   const configure = controls ? act('configure', t('memory.configure'), { show: { page: 'configure' } }) : null;
   const closed = vaults.filter((v) => v.state === 'closed' && !v.paused && controls?.openable?.includes(v.name));
+  // One known otherwise since (just opened): the time would be said of it too.
+  const isDated = vaults.some((v) => v.isAsked) && !vaults.some((v) => v.isAsked === false);
   const counted = ['local', 'remote'].map((kind) => [kind, vaults.filter((v) => v.kind === kind)]).filter(([, some]) => some.length > 0);
   const isOffering = controls?.status === 'allowed';
   return blocksScreen('secondary', t('memory.secondary.title', { count: vaults.length }), project, facts, here, {
@@ -784,7 +788,7 @@ function secondaryTab(project, facts, here) {
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
         kind === 'local' && controls?.canOpenAll && !controls.isFamilyUnread && closed.length > 1 && !controls.isOpening?.length ? [act('open-closed', t('memory.openAll', { count: closed.length }), { open: 'closed' })] : [])),
-      facts.checkedAt && vaults.some((v) => v.isAsked) && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
+      facts.checkedAt && isDated && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
       memoryBlock(facts.memory, t),
       vaults.length === 0 && text(t('memory.secondary.none'), 'strong'),
       // Said to whoever can do it, and only where there is one to add.
@@ -853,7 +857,10 @@ function familyTab(project, facts, here) {
   if (isChoosing) return familyChoice(project, facts, here, controls);
   const change = controls?.familyVaults ? act('family-change', t('memory.family.change'), { show: { page: 'family-vault' } }, { tip: t('memory.family.changeWhat') }) : null;
   if (vault) {
-    const recent = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
+    const read = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
+    const why = familyAccessOf(project, vault);
+    const isAway = vault.paused || (!['memory.workspace.familyOn', 'memory.workspace.familyUnsure'].includes(why) && (read?.status ?? 'reading') === 'reading');
+    const recent = isAway ? { status: 'away', why } : read;
     const most = mostOf(controls, 'family');
     const isThere = doing.who && latestOf(recent, most).some((f) => folderOf(f.path) === doing.who);
     const who = isThere ? doing.who : null;

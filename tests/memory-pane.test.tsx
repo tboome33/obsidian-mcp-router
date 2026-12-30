@@ -2211,6 +2211,33 @@ test('no primary here, and the family in use: its conventions are read again too
   await ui.unmount()
 })
 
+test('the family vault in use here, disabled in the router: said so, linked or not, and it can still be cut', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: FAMILY_ON })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const vaults = MORE.vaults.filter(v => v.name !== 'famille')
+  const disabled = [{ name: 'famille', type: 'remote', reason: 'disabled', awaitingDeclaration: false }]
+  const also = [...MORE.workspaceBinding.also, 'famille']
+  for (const list of [
+    { ...MORE, vaults, disabled },
+    { ...MORE, vaults, disabled, workspaceBinding: { ...MORE.workspaceBinding, also } },
+    { ...MORE, vaults },
+  ]) {
+    state.list = list as never
+    await other.press({ key: 'refresh' })
+    await turns(state)
+    await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+    expect(await has(ui, /ne peut pas le consulter pour l’instant/)).toBe(true)
+    expect(await ui.find({ key: 'memory-family-off' })).toBeTruthy()
+    await ui.press({ key: 'memory-tab-family' })
+    await turns(state)
+    const drawn = JSON.stringify(await ui.drawn())
+    expect(drawn.includes('Ce vault est désactivé dans le routeur')).toBe(list.disabled.length > 0)
+    expect(drawn).not.toContain('Lecture des derniers fichiers')
+  }
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('the family vault not linked here: the rights kept for the secondaries are not its own', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { family: FAMILY_ON, settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['famille'], writableEverywhere: [] } })
   await turns(state)
