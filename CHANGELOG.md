@@ -13,10 +13,12 @@ public; their entries are not reproduced here.
 
 ### Fixed
 
-- **A message no longer waits about 21 seconds while a network drive is away** (Windows). To protect the family vault,
-  the hooks compare the current folder with every registered vault, and asked Windows about each one, a vault on a
-  switched-off server included. A folder really on this computer is now compared with a network folder by its written
-  form alone. Links and junctions to the family folder are recognised as before.
+- **A message in a project on this computer no longer waits about 21 seconds while a vault's network drive is away**
+  (Windows). To protect the family vault, the hooks compare the current folder with every registered vault, and asked
+  Windows about each one, a vault on a switched-off server included. A folder really on this computer is now compared with a network folder by its written
+  form alone. Links and junctions to the family folder are recognised as before, except a link placed on the share
+  that leads back to this computer's own disk. A project that is itself on the network may still wait, and so may any project where
+  Windows describes its drives in a language the router does not recognise.
 
 ### Added
 

@@ -147,18 +147,23 @@ export function pathKeys(p, { resolve = true } = {}) {
   return [...keys];
 }
 
-// A folder compared with `other` (that one's keys). A folder that is really on
-// this computer is not one of another computer: the network one keeps its
-// written form, and its drive, which may be away, is not waited for. In any
-// doubt (the other one could not be resolved, or is on the network too) both
-// are resolved, as they always were. What this leaves out: a link ON the share
+// A folder compared with another one. Windows resolves a network folder to its
+// share's address, never to a folder of this computer: beside a folder that is
+// really on this computer, the network one keeps its written form, and its
+// drive, which may be away, is not waited for. In any doubt (the other one
+// could not be resolved, or is on the network too) both are resolved, as they
+// always were. What this leaves out: a link ON the share
 // that leads back to this computer's own disk, which Windows does not follow
 // unless an administrator turned that on (R2L symbolic links).
-const isHere = (p, keys) => {
-  if (keys.some((k) => k.startsWith('path:\\\\'))) return false;
-  try { return !fs.realpathSync.native(p).startsWith('\\\\'); } catch { return false; }
+const isHere = (p) => {
+  try { return !isNetworkFolder(p) && !isNetworkFolder(fs.realpathSync.native(p)); } catch { return false; }
 };
-const keysBeside = (p, otherIsHere) => pathKeys(p, { resolve: !(otherIsHere && isNetworkFolder(p)) });
+// Are they all here? Looked up once, and only where a network folder is met.
+const areHere = (folders) => {
+  let said = null;
+  return () => (said ??= folders().every(isHere));
+};
+const keysBeside = (p, isOtherHere) => pathKeys(p, { resolve: !(isNetworkFolder(p) && isOtherHere()) });
 
 // A REST address's key, as the URL parser reads it: scheme and host folded,
 // the default port dropped (`https://x` and `https://x:443` are one address),
@@ -358,7 +363,7 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
     // Matched by folder identity, not by spelling: a trailing separator or a
     // link is the same folder.
     const wanted = new Set(pathKeys(dirPath));
-    const here = isHere(dirPath, [...wanted]);
+    const here = areHere(() => [dirPath]);
     let folders = [];
     let registered = [];
     try { registered = registeredVaultPaths(cfg); } catch { registered = []; }
@@ -390,9 +395,9 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
 // reported by the router itself).
 // `foreignAsWritten`: a folder written for another system is not resolved, which
 // would give it the drive this process started on.
-// `besideHere`: what these keys are compared with is on this computer.
+// `besideHere`: is what these keys are compared with on this computer?
 // `foldersOf` below lists the same folders.
-function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = false, besideHere = false } = {}) {
+function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = false, besideHere = () => false } = {}) {
   const keys = new Set();
   if (!cfg || !isName(name)) return keys;
   const folderKeys = (p) => (foreignAsWritten ? writtenFolderKeys(p) : resolve ? keysBeside(p, besideHere) : pathKeys(p, { resolve }));
@@ -582,10 +587,9 @@ export function isFamilyInConfig(cfg, name) {
   if (!family || !isName(name)) return false;
   if (name === family) return true;
   // Each side's folders are compared with the other's: see `keysBeside`.
-  const areHere = (n) => foldersOf(cfg, n).every((p) => !isNetworkFolder(p) && isHere(p, pathKeys(p)));
-  const familyKeys = configIdentityKeys(cfg, family, { besideHere: areHere(name) });
+  const familyKeys = configIdentityKeys(cfg, family, { besideHere: areHere(() => foldersOf(cfg, name)) });
   if (familyKeys.size === 0) return false;
-  for (const k of configIdentityKeys(cfg, name, { besideHere: areHere(family) })) if (familyKeys.has(k)) return true;
+  for (const k of configIdentityKeys(cfg, name, { besideHere: areHere(() => foldersOf(cfg, family)) })) if (familyKeys.has(k)) return true;
   return false;
 }
 
@@ -648,7 +652,7 @@ export function isFamilyFolder(cfg, dirPath) {
   // the resolver's case-folded fallback, plus a remote entry's local path,
   // disabled or not), each as written AND as the file system resolves it.
   const wanted = pathKeys(dirPath);
-  const here = isHere(dirPath, wanted);
+  const here = areHere(() => [dirPath]);
   const familyKeys = new Set([...configIdentityKeys(cfg, family, { besideHere: here })].filter((k) => k.startsWith('path:')));
   let resolved = null;
   try { resolved = resolveVaultBySlug(cfg, family); } catch { resolved = null; }

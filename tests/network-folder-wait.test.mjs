@@ -4,7 +4,9 @@
 
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import cp from 'node:child_process';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -28,7 +30,7 @@ function asked(fn, share = () => { throw Object.assign(new Error('the server is 
   try { return { value: fn(), seen }; } finally { fs.realpathSync.native = real; }
 }
 
-describe('a folder of another computer, told without touching it', () => {
+describe('a folder of the network, told without touching it', () => {
   const on = (p) => isNetworkFolder(p, { platform: 'win32', typeOf: (letter) => `${letter}: - ${{ Q: 'Lecteur r\x82seau ou distant', S: 'Remote/Network Drive', T: 'Removable Drive', U: 'Lecteur amovible' }[letter] ?? 'Fixed Drive'}` });
   test('by its spelling, or by what Windows says of its letter now', () => {
     for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault', 'S:\\']) assert.equal(on(p), true, p);
@@ -40,6 +42,15 @@ describe('a folder of another computer, told without touching it', () => {
   test('the drive this runs from is not on the network, by the real question', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
     assert.equal(isNetworkFolder(root), false);
     assert.equal(isNetworkFolder(process.execPath), false);
+  });
+  test('a letter given to a local disk is seen at the next comparison; within one, it is asked once', async () => {
+    let [type, asks] = ['Remote/Network Drive', 0];
+    const now = () => isNetworkFolder('V:\\vault', { platform: 'win32', typeOf: () => { asks += 1; return type; } });
+    assert.deepEqual([now(), now(), asks], [true, true, 1]);
+    type = 'Fixed Drive';
+    await null;
+    assert.deepEqual([now(), asks], [false, 2]);
+    await null;
   });
   test('never elsewhere than on Windows', () => {
     assert.equal(isNetworkFolder(SHARE, { platform: 'linux', typeOf: () => { throw new Error('not asked'); } }), false);
@@ -90,6 +101,23 @@ describe('the family vault, beside a share that is away', { skip: process.platfo
     assert.equal(fs.realpathSync.native, real);
     assert.deepEqual(value, [true, true]);
     assert.ok(seen.length > 0, 'the share is asked where it can change the answer');
+  });
+
+  test('a virtual network drive, whose folders keep its letter once resolved, is on the network too', () => {
+    const cfg = { portRegistry: { 'V:\\home': 27996 }, vaultNames: { 'V:\\home': 'home' }, familyAccess: access };
+    const link = folder('to-virtual');
+    const [real, run] = [fs.realpathSync.native, cp.execFileSync];
+    // Both the link of this computer and the family folder lead to V:\real.
+    fs.realpathSync.native = (p, ...rest) => (p === link || String(p).startsWith('V:') ? 'V:\\real' : real(p, ...rest));
+    cp.execFileSync = (file, args, ...rest) => (args?.[1] === 'drivetype' ? 'V: - Remote/Network Drive' : run(file, args, ...rest));
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual([familyVaultBlocked(cfg, link, { dirPath: link }), isFamilyFolder(cfg, link)], [true, true]);
+    } finally {
+      fs.realpathSync.native = real;
+      cp.execFileSync = run;
+      syncBuiltinESMExports();
+    }
   });
 
   test('a folder that cannot be resolved is a doubt: the share is asked, as before', () => {
