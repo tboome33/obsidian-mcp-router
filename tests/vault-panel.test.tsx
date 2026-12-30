@@ -7013,9 +7013,26 @@ test('where the old link is the primary, the vault chosen in the form takes its 
   expect(said).toMatch(/^Principal : notes, .*déjà liés à ce projet le restent.*cette limite sera levée/)
   expect(await ui.find({ type: 'Text', text: /sans secondaire/ })).toBeFalsy()
   expect(fam.runs.some(argv => argv[2] === 'forget-link')).toBe(false)
+  expect(said).not.toMatch(/secondaire/)
   await ui.press({ key: 'setup-bind' })
   expect(fam.runs.at(-1)?.slice(2)).toEqual(['forget-link', '--primary', 'notes', '--expect-vault', 'family', '--workspace', '/work/project'])
   expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('in place of the old primary, the secondaries are told as chosen, never as the ones now linked', async ($, on) => {
+  const state: { list: unknown; toasts: string[] } = { toasts: [], list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY } }
+  const calls = wire(on, state)
+  familyScript(on, family({ hiddenLink: 'primary', onForget: () => { state.list = { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: 'notes', also: [], aliases: 0 } } } }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(String((await ui.find({ type: 'Text', text: /à la place du vault protégé/ }))?.text)).toMatch(/1 secondaire sélectionné\./)
+  await ui.press({ key: 'setup-bind' })
+  expect(bindings(calls)).toEqual([{ change: { add: ['docs'] }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  expect(state.toasts).toEqual(['notes principal'])
   await ui.unmount()
 })
 

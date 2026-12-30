@@ -15,7 +15,8 @@ public; their entries are not reproduced here.
 
 - **Replacing a protected primary vault keeps a computer-wide read-only vault read-only.** Where a project's primary is
   the family vault left inactive, the vault pane's setup form let a linked vault listed in the config's `alsoLocked` take
-  its place, and so become writable. It is refused, and nothing is written. The form also says, before the
+  its place, and so become writable. It is refused, and nothing is written; so is a project recorded twice in the
+  config with two different primaries. The form also says, before the
   press, that the vaults already linked stay linked and that a saved limit to the primary goes: it said "no secondary".
 
 ### Added

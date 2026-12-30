@@ -59,17 +59,7 @@
     },
     "panel:bind-workspace": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-26",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the panel lists the binding and changes it through the router",
-          "result": "The binding calls name the primary and resulting secondary list.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "e3b19f2047a25195",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "choosePrimary",
         "rebind",
@@ -77,7 +67,7 @@
         "forgetHiddenLink"
       ],
       "codex": "unverified",
-      "fingerprint": "e3b19f2047a25195",
+      "fingerprint": "e726fc7016b102f0",
       "hermes-desktop": "unverified",
       "what": "Submit changes to the workspace binding and its secondary vaults."
     },

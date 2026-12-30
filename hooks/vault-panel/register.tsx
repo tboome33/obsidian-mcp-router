@@ -2215,10 +2215,12 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
 // `isQuiet`: the router is told to open nothing even for a primary alone
 // (the reader keeps local vaults out of Obsidian).
 async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
+  const isInPlace = (await read($, snapshot))?.hiddenLink === 'primary'
   return act($, {
     isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
-    done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    // In place of the old protected link, how many secondaries there are now is not known here.
+    done: also.length > 0 && !isInPlace ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
     shows: snap => boundView(snap, name, also),
     tool: 'confirm_workspace_binding',
     args: async fresh => {
@@ -7622,7 +7624,7 @@ export const register: Register = on => {
                   ? // The router tells neither the links nor the limit of such an entry: said with an "if".
                     [
                       t('setup.summaryInPlace', { primary: draftPrimary }),
-                      ...(draftAlso.length > 0 ? [tn('setup.addedInPlace', draftAlso.length)] : []),
+                      ...(draftAlso.length > 0 ? [tn('setup.chosenInPlace', draftAlso.length)] : []),
                       t('setup.inPlaceKept'),
                     ].join(' ')
                   : draftAlso.length === 0

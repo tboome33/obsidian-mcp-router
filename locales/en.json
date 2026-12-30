@@ -551,9 +551,9 @@
   "setup.summary.one": "Primary: {primary}, with {count} secondary.",
   "setup.summary.other": "Primary: {primary}, with {count} secondaries.",
   "setup.summaryInPlace": "Primary: {primary}, in place of the protected vault.",
-  "setup.addedInPlace.one": "{count} secondary added.",
-  "setup.addedInPlace.other": "{count} secondaries added.",
-  "setup.inPlaceKept": "The other vaults already linked to this project stay linked. If the assistant was limited to the primary vault, that limit is lifted: it will be able to reach other vaults.",
+  "setup.chosenInPlace.one": "{count} secondary selected.",
+  "setup.chosenInPlace.other": "{count} secondaries selected.",
+  "setup.inPlaceKept": "The other vaults already linked to this project stay linked. If the assistant was limited to the primary vault, that limit is lifted.",
   "setup.noVault": "No vault registered.",
   "setup.orCreate": "No vault for this workspace yet?",
 

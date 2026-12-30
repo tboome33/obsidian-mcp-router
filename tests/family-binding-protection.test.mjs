@@ -197,13 +197,25 @@ test('a secondary read-only for the whole computer does not become the primary i
   const remoteVaults = ['work', 'garden', FAMILY].map((name) => ({ name, baseUrl: `https://${name}.test:1`, apiKey: 'fictional' }));
   const cfg = config(held, { alsoLocked: ['garden'], remoteVaults });
   const before = JSON.stringify(cfg);
-  assert.throws(() => withoutHiddenLink(cfg, CWD, 'garden'), /read-only for every project of this computer.*Nothing was changed/);
+  assert.throws(() => withoutHiddenLink(cfg, CWD, 'garden'), /linked here as read-only, by a setting of the whole computer.*Nothing was changed/);
   assert.equal(JSON.stringify(cfg), before);
   // Another one takes the place; and that list alone, without a link here, is the ordinary choice of a primary.
   assert.equal(withoutHiddenLink(cfg, CWD, 'work').workspaceBindings[KEY].vault, 'work');
   assert.deepEqual(withoutHiddenLink(cfg, CWD, 'work').workspaceBindings[KEY].also, ['garden']);
   const unlinked = config({ vault: FAMILY, also: ['work'] }, { alsoLocked: ['garden'], remoteVaults });
   assert.equal(withoutHiddenLink(unlinked, CWD, 'garden').workspaceBindings[KEY].vault, 'garden');
+  // The link counts under any spelling of the workspace.
+  const twice = config({ vault: FAMILY }, { alsoLocked: ['garden'], remoteVaults });
+  twice.workspaceBindings[`${KEY}/.`] = { vault: FAMILY, also: ['garden'] };
+  assert.throws(() => withoutHiddenLink(twice, CWD, 'garden'), /linked here as read-only/);
+  // Two spellings with two primaries: nothing is chosen between them; the same one twice is no conflict.
+  const split = (vault) => {
+    const cfg2 = config({ vault }, { remoteVaults });
+    cfg2.workspaceBindings[`${KEY}/.`] = { vault: FAMILY };
+    return cfg2;
+  };
+  assert.throws(() => withoutHiddenLink(split('garden'), CWD, 'work'), /recorded twice.*Nothing was changed/);
+  assert.deepEqual(Object.values(withoutHiddenLink(split('work'), CWD, 'work').workspaceBindings).map((b) => b.vault), ['work', 'work']);
 });
 
 test('forgetting the link: every spelling of the workspace, and a damaged entry too', () => {

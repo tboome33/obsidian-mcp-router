@@ -64,11 +64,10 @@ import { FAMILY_REFUSAL_CODE, familyActiveFor, familyActiveInConfig, familyNameB
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
-import { bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
+import { alsoLockedEntries, bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
 import { envKeyOrigin, ENV_ORIGINS, dotenvRefusalHint, workspaceBindingProposal, workspaceLockProposed, isGatedDeployment } from './workspace-dotenv.mjs';
 import { acquireLock, lockPathFor } from './file-lock.mjs';
 import { worktreeMainCheckout } from './worktree-origin.mjs';
-import { isPromotionOfLockedSecondaryOnDisk } from './vault-reach.mjs';
 
 /** The config key holding every binding. The seventh top-level key. */
 export const WORKSPACE_BINDINGS_KEY = 'workspaceBindings';
@@ -1600,16 +1599,24 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary) || disabledVaultNames(cfg).has(primary))) {
     throw refuse('This vault cannot be the primary: it is not registered, or it is disabled.');
   }
+  if (primary !== null) {
+    const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
+    // One folder written in two ways, each with its own primary: which one counts is not this act's to say.
+    if (entries.some((raw) => !isHidden(raw.vault) && !isWithoutPrimary(raw) && raw.vault !== primary)) {
+      throw refuse('This project is recorded twice, with two different primaries: repair the router config first.');
+    }
+    // Linked here, and read-only for the whole computer: the first place would make it writable
+    // (the rule of every binding writer: vault-reach.mjs, isPromotionOfLockedSecondaryOnDisk).
+    if (alsoLockedEntries(cfg).includes(primary) && entries.some((raw) => rawSecondaryTiers(raw)?.also.includes(primary))) {
+      throw refuse('This vault is linked here as read-only, by a setting of the whole computer: choose another primary.');
+    }
+  }
   const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
   for (const [key, raw] of entriesFor(cfg, cwd)) {
     const entry = { ...raw };
     const isReplaced = isHidden(raw.vault) || (primary !== null && isWithoutPrimary(raw));
     if (isReplaced && ['alsoLocked', 'alsoPaused'].some((f) => [raw[f]].flat().includes(primary))) {
       throw refuse('This vault is read-only or paused in this project: change that first, or choose another primary.');
-    }
-    // Read-only for every project of this computer: taking the first place would make it writable here.
-    if (isReplaced && isPromotionOfLockedSecondaryOnDisk(primary, { also: [raw.also].flat() }, cfg)) {
-      throw refuse('This vault is read-only for every project of this computer: choose another primary.');
     }
     if (isReplaced) {
       // The lock and the tier qualified the vault that leaves.
