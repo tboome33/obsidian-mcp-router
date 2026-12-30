@@ -626,6 +626,12 @@ describe('the other tabs', () => {
       assert.equal(rights.what.includes('seulement quand il a accès'), rights.tip.includes('seulement quand il a accès'));
       return rights.what.includes('seulement quand il a accès');
     };
+    // Unfolded, each choice says it too, and so does the question on a wider one.
+    const kept = known([vault(), vault({ name: 'jardin', role: 'secondary', writeTier: 'locked', paused: true }), vault({ name: 'cave', role: 'secondary', writeTier: 'locked' })]);
+    const wider = (name) => questionOf({ action: 'rights', value: 'writable', vault: name }, kept, fr, { controls }).lines.join(' ').includes('seulement quand il a accès');
+    const unfolded = (name) => tileOf(screenOf('secondary', { page: 'rights', vault: name }, {}, { project: kept }), name).rights.tiers.map((r) => r.what.includes('seulement quand il a accès'));
+    assert.deepEqual([wider('jardin'), wider('cave')], [true, false]);
+    assert.deepEqual([unfolded('jardin'), unfolded('cave')], [[true, true, true], [false, false, false]]);
     assert.deepEqual([waits({}), waits({ state: 'closed' }), waits({}, { lockedTo: 'foyer' })], [false, false, false]);
     assert.deepEqual([waits({ paused: true }), waits({ state: 'disabled' }), waits({ isUnlisted: true }), waits({}, { lockedTo: 'autre' }), waits({}, {}, [vault({ exclusive: true })]), waits({ role: null }, { primaryAbsence: 'hidden' }, [])], [true, true, true, true, true, true]);
     assert.match(tileOf(screenOf('secondary', {}, {}, { project: known([vault(), vault({ name: 'jardin', role: 'secondary', paused: true })]) }), 'jardin').rights.what, /seulement quand il a accès/);
@@ -637,6 +643,12 @@ describe('the other tabs', () => {
       assert.match(held(change, { lockedTo: 'autre' }), /Un verrou limite/, change.action);
       assert.doesNotMatch(held(change, {}), /Un verrou limite/, change.action);
     }
+  });
+
+  test('a first primary chosen under a session lock: the question says that the lock comes first', () => {
+    const lines = (project) => questionOf({ action: 'primary', value: 'cave' }, known([], { primaryAbsence: 'none', ...project }), fr, { controls }).lines;
+    assert.match(lines({ lockedTo: 'autre' })[0], /Un verrou limite/);
+    for (const project of [{}, { lockedTo: 'cave' }]) assert.doesNotMatch(lines(project).join(' '), /Un verrou limite/);
   });
 
   test('the time of a check is said of the vaults it asked, and a paused one offers none', () => {
@@ -773,6 +785,9 @@ describe('the other tabs', () => {
     assert.match(textIn(none), /KivesHub, bientôt disponible/);
     const change = screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [], familyName: 'foyer' });
     assert.equal(change.back.id, 'back');
+    // None to choose is not none that answers.
+    assert.match(textIn(change), /pas d’autre vault enregistré/);
+    assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun vault enregistré ne répond/);
     assert.ok(!acts(change).some((a) => a.id === 'family-use'));
     assert.ok(screenOf('family', { asking: { action: 'family-vault', value: 'libre' } }, { family: 'none', familyVaults: vaults }).question);
   });

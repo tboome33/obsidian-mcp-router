@@ -378,7 +378,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     const rank = (tier) => TIERS.findIndex((r) => r.tier === tier);
     // Rights nobody gave count as the strictest: anything else is then a widening.
     if (rank(change.value) <= rank(vault.writeTier)) return null;
-    return ask(t('memory.ask.rights', { vault: name, mode: t(`mode.${change.value}`) }), [t(`memory.ask.rights.${change.value}`)]);
+    return ask(t('memory.ask.rights', { vault: name, mode: t(`mode.${change.value}`) }), [t(`memory.ask.rights.${change.value}`), accessOf(project, vault) !== 'On' && t('memory.rights.whenReached')]);
   }
   if (change.action === 'convention') {
     // Turning one on takes nothing away; turning it off removes text from the vault.
@@ -423,6 +423,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     default:
   }
   return ask(t('memory.ask.primary', { vault: value }), [
+    isHeldElsewhere(project, change.value) && t('memory.ask.held'),
     t('memory.ask.primaryWhat', { vault: value }),
     primary && (change.keepOld ? t(primary.writeTier === 'locked' ? 'memory.ask.primaryKeptLocked' : 'memory.ask.primaryKept', { vault: name }) : t('memory.ask.primaryLeft', { vault: name })),
   ]);
@@ -589,8 +590,8 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   };
 }
 
-/** What a right allows; where the vault is not reached for sure, that it takes that first. */
-const whatOf = (tier, isReached, t) => [t(tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${tier}`), !isReached && t('memory.rights.whenReached')].filter(Boolean).join(' ');
+/** What a right allows; where the vault is not reached for sure, that it takes that first. `words`: said short, or as in the question. */
+const whatOf = (tier, isReached, t, words = 'memory.tip') => [t(tier === 'locked' ? 'memory.rights.locked' : `${words}.${tier}`), !isReached && t('memory.rights.whenReached')].filter(Boolean).join(' ');
 
 /** The right in force in this vault, and the three choices once unfolded. */
 function rightsOf(project, vault, { canChange, isBusy, doing, title }, t) {
@@ -603,7 +604,7 @@ function rightsOf(project, vault, { canChange, isBusy, doing, title }, t) {
     title,
     vault: isPrimary ? null : vault.name,
     tiers: TIERS.map((r) => ({
-      ...r, label: t(`mode.${r.tier}`), what: t(r.tier === 'locked' ? 'memory.rights.locked' : `memory.ask.rights.${r.tier}`),
+      ...r, label: t(`mode.${r.tier}`), what: whatOf(r.tier, isReached, t, 'memory.ask.rights'),
       isChosen: r === chosen, isPicked: r === picked,
     })),
     icon: chosen?.icon ?? null,
@@ -897,7 +898,7 @@ function familyChoice(project, facts, here, controls) {
     blocks: [
       text(t('memory.family.noneWhat')),
       box('family-have', t('memory.family.have'), [
-        picked === null ? text(t('memory.family.haveNone'), 'quiet')
+        picked === null ? text(t(some.length > 0 ? 'memory.family.haveNone' : 'memory.family.haveNoOther'), 'quiet')
           : { type: 'select', id: 'family-pick', label: t('memory.family.pick'), options: reachable.map((v) => ({ name: v.name, label: `${oneLine(v.name)} · ${kindOf(v)}` })), picked, show: { page: 'family-vault' } },
         silent.length > 0 && text(t('memory.family.silent', { vaults: silent.map((v) => oneLine(v.name)).join(', ') }), 'quiet'),
         { type: 'acts', acts: [

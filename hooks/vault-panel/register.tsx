@@ -1115,7 +1115,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     listed: [...byName.keys()],
     // An old entry turned off may bear the name of one in service, which holds; one turned on again since is only not loaded yet.
     turnedOff: data.disabled
-      .filter(d => d.reason?.startsWith('disabled') && !d.reason.includes('no longer disables') && !byName.has(d.name))
+      .filter(d => d.reason?.startsWith('disabled') && !/no longer disables|is unverified/.test(d.reason) && !byName.has(d.name))
       .map(d => ({ name: d.name, type: d.type ?? null })),
     paused: [...pausedNames].map(name => ({
       ...(byName.has(name) ? row(name) : (disabledRow(name) ?? row(name))),
