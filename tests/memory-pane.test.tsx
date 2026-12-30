@@ -1995,6 +1995,19 @@ test('the vault pane: a right the whole computer comes before is said, then show
   await ui.unmount()
 })
 
+test('the vault pane: a right of the whole computer lifted meanwhile is gone at the next refresh', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['potager'], writableEverywhere: [] } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await turns(state)
+  expect(await other.find({ type: 'Button', key: 'tier-soft-potager' })).toBeFalsy()
+  Object.assign(own.settings, { fixed: [] })
+  await other.press({ key: 'refresh' })
+  expect(await until(other, { type: 'Button', key: 'tier-soft-potager' })).toBe(true)
+  expect((await other.find({ key: 'tier-soft-potager' }))?.props.label).toContain('◉')
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('the administration opens the vault pane on the form asked for, and changes nothing', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

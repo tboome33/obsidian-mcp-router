@@ -643,7 +643,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "2bebfb556080f096",
+      "fingerprint": "d290cc5a9b5fb7d8",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -702,7 +702,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "3e834eff615a1b37",
+      "fingerprint": "9f857939245500f9",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
