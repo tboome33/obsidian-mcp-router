@@ -7618,7 +7618,14 @@ export const register: Register = on => {
             <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
               {!draftPrimary
                 ? t('setup.needPrimary')
-                : draftAlso.length === 0
+                : snap.hiddenLink === 'primary'
+                  ? // The router tells neither the links nor the limit of such an entry: said with an "if".
+                    [
+                      t('setup.summaryInPlace', { primary: draftPrimary }),
+                      ...(draftAlso.length > 0 ? [tn('setup.addedInPlace', draftAlso.length)] : []),
+                      t('setup.inPlaceKept'),
+                    ].join(' ')
+                  : draftAlso.length === 0
                   ? t('setup.summaryNone', { primary: draftPrimary })
                   : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
             </Text>

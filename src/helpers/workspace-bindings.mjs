@@ -68,6 +68,7 @@ import { bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
 import { envKeyOrigin, ENV_ORIGINS, dotenvRefusalHint, workspaceBindingProposal, workspaceLockProposed, isGatedDeployment } from './workspace-dotenv.mjs';
 import { acquireLock, lockPathFor } from './file-lock.mjs';
 import { worktreeMainCheckout } from './worktree-origin.mjs';
+import { isPromotionOfLockedSecondaryOnDisk } from './vault-reach.mjs';
 
 /** The config key holding every binding. The seventh top-level key. */
 export const WORKSPACE_BINDINGS_KEY = 'workspaceBindings';
@@ -1605,6 +1606,10 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
     const isReplaced = isHidden(raw.vault) || (primary !== null && isWithoutPrimary(raw));
     if (isReplaced && ['alsoLocked', 'alsoPaused'].some((f) => [raw[f]].flat().includes(primary))) {
       throw refuse('This vault is read-only or paused in this project: change that first, or choose another primary.');
+    }
+    // Read-only for every project of this computer: taking the first place would make it writable here.
+    if (isReplaced && isPromotionOfLockedSecondaryOnDisk(primary, { also: [raw.also].flat() }, cfg)) {
+      throw refuse('This vault is read-only for every project of this computer: choose another primary.');
     }
     if (isReplaced) {
       // The lock and the tier qualified the vault that leaves.

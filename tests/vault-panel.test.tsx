@@ -7007,7 +7007,13 @@ test('where the old link is the primary, the vault chosen in the form takes its 
   expect(await ui.find({ type: 'Text', text: /Choisis un autre vault principal/ })).toBeTruthy()
   // Nothing to remove on its own: a project keeps a primary.
   expect(await ui.find({ type: 'Button', key: 'hidden-remove' })).toBeFalsy()
-  await bindPrimary(ui, 'notes')
+  // What stays and what goes is said before the press, never « sans secondaire ».
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  const said = String((await ui.find({ type: 'Text', text: /à la place du vault protégé/ }))?.text)
+  expect(said).toMatch(/^Principal : notes, .*déjà liés à ce projet le restent.*cette limite sera levée/)
+  expect(await ui.find({ type: 'Text', text: /sans secondaire/ })).toBeFalsy()
+  expect(fam.runs.some(argv => argv[2] === 'forget-link')).toBe(false)
+  await ui.press({ key: 'setup-bind' })
   expect(fam.runs.at(-1)?.slice(2)).toEqual(['forget-link', '--primary', 'notes', '--expect-vault', 'family', '--workspace', '/work/project'])
   expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
   await ui.unmount()
