@@ -1182,24 +1182,27 @@ describe('the page', () => {
   });
 
   test('another family vault while a change is on its way: said of the former one, whose conventions are not read again', async () => {
-    const family = (name) => known([vault(), vault({ name, role: 'secondary', family: true })]);
-    const state = { project: family('foyer') };
-    let end;
-    const p = open({ project: () => state.project, controls: () => may(state.project), conventions: () => ({ ...rules(), vault: 'foyer' }), change: () => new Promise((r) => { end = r; }) });
-    await settle();
-    await go(p, 'tab-family');
-    p.click(button(p, 'Conventions'));
-    await settle();
-    const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
-    const count = asked();
-    assert.equal(count, 1);
-    answer(p, 'source-type-on');
-    state.project = family('cercle');
-    end({ status: 'done' });
-    await settle();
-    assert.match(p.text('screen'), /cercle/);
-    assert.match(p.text('screen'), /foyer : C’est changé/);
-    assert.equal(asked(), count);
+    for (const isPrimary of [false, true]) {
+      const other = (name) => vault({ name, role: 'secondary', family: true });
+      const first = isPrimary ? known([vault({ name: 'foyer', family: true })]) : known([vault(), other('foyer')]);
+      const state = { project: first };
+      let end;
+      const p = open({ project: () => state.project, controls: () => may(state.project), conventions: () => ({ ...rules(), vault: 'foyer' }), change: () => new Promise((r) => { end = r; }) });
+      await settle();
+      await go(p, 'tab-family');
+      p.click(button(p, 'Conventions'));
+      await settle();
+      const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
+      const count = asked();
+      assert.equal(count, 1);
+      answer(p, 'source-type-on');
+      state.project = known([vault({ name: isPrimary ? 'foyer' : 'comete' }), other('cercle')]);
+      end({ status: 'done' });
+      await settle();
+      assert.match(p.text('screen'), /cercle/);
+      assert.match(p.text('screen'), /foyer : C’est changé/);
+      assert.equal(asked(), count);
+    }
   });
 
   test('a check whose tab was left ends without a word on the change asked since', async () => {

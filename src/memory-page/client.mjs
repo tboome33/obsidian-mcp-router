@@ -430,7 +430,7 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
         doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
         // The page of a vault that has left the tab closes, and nothing is read for it. How a change ended is still said.
-        if (vault !== null && doing.vault && !isInTab(project, doing.vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
+        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, doing.vault ?? vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
         // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.

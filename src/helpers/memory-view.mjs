@@ -590,9 +590,13 @@ const ENDS = Object.freeze({
 
 const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
 
-/** Where a change is asked: its tab, and the vault it is about, the primary where it names none; null for one about the workspace. */
+/** The changes whose value is a vault's name; those that are the primary's where they name no vault. */
+const OF_THEIR_VALUE = ['open', 'pause', 'add', 'remove', 'primary', 'family-vault'];
+const OF_THE_PRIMARY = ['rights', 'convention'];
+
+/** Where a change is asked: its tab, and the vault it is about; null for one about the workspace. */
 export const madeIn = (change, tab, primary) => ({
-  tab, vault: change.vault ?? (['open', 'pause', 'add', 'remove'].includes(change.action) ? change.value : ['rights', 'convention'].includes(change.action) ? primary : null),
+  tab, vault: change.vault ?? (OF_THEIR_VALUE.includes(change.action) ? change.value : OF_THE_PRIMARY.includes(change.action) ? primary || null : null),
 });
 
 /** Is what is on screen what that was about? The tab says it, or the one vault it shows: another may have taken its place. */

@@ -988,12 +988,25 @@ test('said in another tab than its own, a change names the vault, or the tab, it
   assert.equal(said({ action: 'pause', value: 'jardin', isOn: true }, 'secondary', 'workspace'), 'jardin : C’est changé.');
   assert.equal(said({ action: 'rights', value: 'soft' }, 'main', 'secondary'), 'atelier : C’est changé.');
   assert.equal(said({ action: 'rights', value: 'soft' }, 'main', 'main'), 'C’est changé.');
-  assert.equal(said({ action: 'primary', value: 'jardin', keepOld: true }, 'main', 'secondary'), 'Principale : C’est changé.');
+  assert.equal(said({ action: 'primary', value: 'jardin', keepOld: true }, 'main', 'secondary'), 'jardin : C’est changé.');
+  // The one chosen, and another by now.
+  assert.equal(said({ action: 'primary', value: 'atelier', keepOld: true }, 'main', 'main'), 'C’est changé.');
+  assert.equal(said({ action: 'primary', value: 'boreal', keepOld: true }, 'main', 'main'), 'boreal : C’est changé.');
+  // Every change is told: about a vault, or about the workspace.
+  const about = (change) => madeIn(change, 'main', 'atelier').vault;
+  for (const action of ['open', 'pause', 'add', 'remove', 'primary', 'family-vault']) assert.equal(about({ action, value: 'jardin' }), 'jardin', action);
+  for (const action of ['rights', 'convention']) assert.deepEqual([about({ action, value: 'x' }), about({ action, value: 'x', vault: 'jardin' })], ['atelier', 'jardin'], action);
+  for (const action of ['enrichment', 'reach', 'search', 'count', 'family-tab', 'family', 'hook']) assert.equal(about({ action, value: 'x' }), null, action);
+  // And no other one exists: a new one is to be told too.
+  const type = fs.readFileSync(new URL('../src/helpers/memory-view.mjs', import.meta.url), 'utf8').match(/@typedef \{(\{ action: 'rights'[^]*?)\} PanelChange/)[1];
+  const listed = [...type.matchAll(/action: ([a-z'|-]+)/g)].flatMap((m) => m[1].match(/[a-z-]+/g));
+  assert.deepEqual(listed.sort(), ['add', 'convention', 'count', 'enrichment', 'family', 'family-tab', 'family-vault', 'hook', 'open', 'pause', 'primary', 'reach', 'remove', 'rights', 'search']);
   // The same tab, another vault in it: the family's, the primary's, or the secondary whose page is open.
   const inFamily = madeIn({ action: 'convention', value: 'languages', isOn: true, vault: 'foyer' }, 'family', 'atelier');
   for (const [name, text] of [['foyer', 'C’est changé.'], ['cercle', 'foyer : C’est changé.']]) {
     const family = known([vault(), vault({ name, role: 'family', family: true })]);
     assert.equal(show({ project: family, controls }, { tab: 'family', doing: { ended: 'done', made: inFamily } }).screen.notice.text, text);
+    assert.equal(show({ project: family, controls }, { tab: 'family', doing: { ended: 'done', made: madeIn({ action: 'family-vault', value: 'foyer' }, 'family', 'atelier') } }).screen.notice.text, text);
   }
   assert.equal(show({ project, controls }, { doing: { ended: 'failed', made: { tab: 'main', vault: 'boreal' } } }).screen.notice.text.slice(0, 9), 'boreal : ');
   assert.equal(show({ project, controls }, { tab: 'secondary', doing: { page: 'conventions', vault: 'jardin', ended: 'stale', made: { tab: 'secondary', vault: 'cave' } } }).screen.notice.text.slice(0, 7), 'cave : ');

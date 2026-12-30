@@ -1836,6 +1836,8 @@ async function readOtherConventions($: EngineInterface, vault: string): Promise<
 // `vault`: whose page, null for the primary.
 async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions' | 'rights' | null, vault: string | null = null) {
   conventionsAsked = null
+  // A page opened since: an opening that ends late says nothing in it.
+  memorySayers += 1
   await update($, memoryDoing, () => ({ page, vault }))
   // Its own list: from its first line. The rights of one vault among several unfold where it stands.
   if (vault === null || page === 'conventions') {

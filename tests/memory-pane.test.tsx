@@ -2411,8 +2411,9 @@ test('the family vault cannot be told apart: the closed ones are not opened toge
   await ui.unmount()
 })
 
-for (const isChanged of [false, true]) {
-  test(`the closed ones opened together, their tab left: ${isChanged ? 'nothing in the place of a later change' : 'said of that tab'}`, async ($, on) => {
+for (const since of ['nothing', 'change', 'page']) {
+  const isChanged = since === 'change'
+  test(`the closed ones opened together, their tab left: ${since === 'nothing' ? 'said of that tab' : `nothing in the place of a later ${since}`}`, async ($, on) => {
     const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger']
     const list = { ...MORE, vaults: [...MORE.vaults, { name: 'verger', type: 'local', online: false, path: '/vaults/verger' }],
       workspaceBinding: { ...MORE.workspaceBinding, also: ['recettes', 'potager', 'verger'], secondaryModes: { recettes: 'soft', potager: 'locked', verger: 'locked' } } }
@@ -2428,6 +2429,9 @@ for (const isChanged of [false, true]) {
     await turns(state)
     own.until = undefined
     await ui.press({ key: 'memory-tab-main' })
+    // Its conventions wait for the same answer.
+    if (since === 'page') void ui.press({ key: 'memory-door-conventions' })
+    await turns(state)
     if (isChanged) {
       await pickRight(ui, 'locked')
       await ui.press({ key: 'memory-rights-confirm' })
@@ -2436,7 +2440,8 @@ for (const isChanged of [false, true]) {
     hold.open()
     await pressed
     await turns(state)
-    expect(await has(ui, /^Secondaire : Ta demande n’a pas été appliquée/)).toBe(!isChanged)
+    expect(await has(ui, /Ta demande n’a pas été appliquée/)).toBe(since === 'nothing')
+    expect(await has(ui, /^Secondaire : Ta demande n’a pas été appliquée/)).toBe(since === 'nothing')
     expect(await has(ui, /^C’est changé/)).toBe(isChanged)
     await ui.unmount()
   })
