@@ -400,7 +400,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "29a0dd3045e61be3",
+      "fingerprint": "b16d68f35d5fe563",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -672,24 +672,14 @@
     },
     "panel:read-hooks": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the hooks are the Configuration tab’s, read when it opens; the ⚙ console has none",
-          "result": "The status command is absent before Configuration opens and present afterwards.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "8ed784bdfd8b4a74",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "showView",
         "readHooks",
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "8ed784bdfd8b4a74",
+      "fingerprint": "71394122a9b7845c",
       "hermes-desktop": "unverified",
       "what": "Request hook status when Configuration opens."
     },
@@ -884,23 +874,13 @@
     },
     "panel:set-hook": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the console shows the read-only hooks always on and switches the others for this workspace",
-          "result": "The fixture checks the script requests and enabled-hook list.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "600739602540dc95",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setHook",
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "600739602540dc95",
+      "fingerprint": "c8309f66aa2e187c",
       "hermes-desktop": "unverified",
       "what": "Switch an optional workspace hook."
     },

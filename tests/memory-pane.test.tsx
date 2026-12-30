@@ -1522,6 +1522,8 @@ type Scripts = {
   links: string[]
   /** The answers wait for the test. */
   until?: Promise<void>
+  /** The next reading of the hooks: what they are now, answered once this ends. */
+  slowHooks?: Promise<void>
 }
 
 /** The person's own scripts, as the pane calls them: what each holds, and every write asked. */
@@ -1557,6 +1559,14 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
       return answer(held.settings)
     }
     if (name === 'workspace-hooks.mjs') {
+      if (args[0] === 'status' && held.slowHooks) {
+        const released = held.slowHooks
+        held.slowHooks = undefined
+        const asItWas = answer(held.hooks)
+        await released
+
+        return asItWas
+      }
       if (args[0] === 'set') held.hooks.optIn = held.hooks.optIn.map(h => (h.name === after(args, '--hook') ? { ...h, enabled: args.includes('--on') } : h))
 
       return answer(held.hooks)
@@ -2024,6 +2034,142 @@ test('what another window changed is on screen at the next refresh, and a failed
   await turns(state)
   expect(await ui.find({ key: 'memory-tab-family' })).toBeFalsy()
   await other.unmount()
+  await ui.unmount()
+})
+
+test('the conventions left open are read again with the vaults, whatever became of the last reading', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  const before = await switchOf(ui, 'heading-hierarchy')
+  const was = state.audit as typeof AUDIT
+  const ids = was.candidates[0]!.conventions
+  // Another window turns it over, then the vault does not answer, then it does.
+  state.audit = { ...was, candidates: [{ ...was.candidates[0]!, conventions: ids.includes('heading-hierarchy') ? ids.filter(id => id !== 'heading-hierarchy') : [...ids, 'heading-hierarchy'] }] }
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  const after = await switchOf(ui, 'heading-hierarchy')
+  expect(after).not.toBe(before)
+  const now = state.audit
+  state.audit = null
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-convention-switch-heading-hierarchy' })).toBeFalsy()
+  state.audit = now
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await switchOf(ui, 'heading-hierarchy')).toBe(after)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('a refresh under a convention being sent does not overtake the look before the write', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  const look = gate()
+  state.auditUntil = look.until
+  const pressing = ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(state.auditUntil).toBe(undefined)
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  look.open()
+  await pressing
+  await turns(state)
+  expect(writes(state).map(c => c.args.vault)).toEqual(['recettes'])
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('hooks read before a change, answered after it: the change stays', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await turns(state)
+  const slow = gate()
+  own.slowHooks = slow.until
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(own.slowHooks).toBe(undefined)
+  await ui.press({ key: 'memory-hook-vault-link-linter' })
+  await turns(state)
+  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  slow.open()
+  await turns(state)
+  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('hooks that cannot be read any more: no box is drawn as it was', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await turns(state)
+  expect(await has(ui, /vault-link-linter/)).toBe(true)
+  own.hooks = { error: 'illisible' } as never
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await has(ui, /vault-link-linter/)).toBe(false)
+  expect(await has(ui, /n’ont pas pu être lus/)).toBe(true)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('the family activated in another window: its files are read, though its access is known last', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, savedHere: false, activeHere: false } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  const asked = () => state.calls.filter(c => c.tool === 'read_recent_files' && c.args.vault === 'famille').length
+  expect(asked()).toBe(0)
+  Object.assign(own.family, { savedHere: true, activeHere: true })
+  const scriptsHeld = gate()
+  own.until = scriptsHeld.until
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(asked()).toBe(0)
+  scriptsHeld.open()
+  await turns(state)
+  expect(asked()).toBe(1)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('a vault said to be opening: no more once it answers', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-open-potager' })
+  expect(await until(ui, { type: 'Text', text: /pas encore répondu/ })).toBe(true)
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await has(ui, /pas encore répondu/)).toBe(true)
+  state.list = { ...MORE, vaults: MORE.vaults.map(v => (v.name === 'potager' ? { ...v, online: true } : v)) }
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await has(ui, /pas encore répondu/)).toBe(false)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('the closed ones opened together: the family vault, linked too, is not one of them', async ($, on) => {
+  const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger', '/vaults/foyer']
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'verger', type: 'local', online: false, path: '/vaults/verger' }, { name: 'foyer', type: 'local', online: false, path: '/vaults/foyer' }],
+    workspaceBinding: { ...MORE.workspaceBinding, also: ['recettes', 'potager', 'verger', 'foyer'], secondaryModes: { recettes: 'soft', potager: 'locked', verger: 'locked', foyer: 'locked' } } }
+  const { state, ui, own } = await lots($, on, { list, known: folders }, { family: { ...FAMILY_ON, familyVault: 'foyer', familyNames: ['foyer'] } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect((await ui.find({ key: 'memory-open-closed' }))?.props.label).toBe('Ouvrir les 2 vaults fermés')
+  await ui.press({ key: 'memory-open-closed' })
+  await turns(state)
+  expect(own.links).toEqual(['obsidian://open?vault=id1', 'obsidian://open?vault=id2'])
   await ui.unmount()
 })
 

@@ -239,7 +239,7 @@ export function memoryFacts(from: {
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
         .map(v => ({ name: v.name, kind: kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
-      ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : {}),
+      ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : from.hooks === null ? { hooks: null } : {}),
       ...(fam ? {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
         family: familyName === null ? ('none' as const) : ('ready' as const),
