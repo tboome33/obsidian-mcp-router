@@ -1994,8 +1994,17 @@ async function isUsedStill($: EngineInterface, vault: string, isOther: boolean):
 
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
-async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean) {
-  if ((await isUsedStill($, vault, isOther)) !== true) {
+async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean, familyDrawn: string) {
+  // The family's as drawn, or as known at the press: another window may name another one since, and its link alone says nothing then.
+  const known = await read($, familyAccess)
+  const wasFamily = familyDrawn === vault || known?.familyVault === vault || known?.familyNames?.includes(vault) === true
+  const isStillUsed = async () => {
+    const isUsed = await isUsedStill($, vault, isOther)
+    const fam = await read($, familyAccess)
+
+    return isUsed === true && (!wasFamily || (fam?.activeHere === true && fam.familyVault === vault))
+  }
+  if (!(await isStillUsed())) {
     return false
   }
   // Its own answer, never what an earlier reading left: overtaken, it proves nothing.
@@ -2003,17 +2012,14 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
   // And that vault is still the one on screen, now that the answer is here, and still in use: by the same rule, asked again.
-  const known = await read($, familyAccess)
-  const isUsed = (await isUsedStill($, vault, isOther)) === true
-  const fam = await read($, familyAccess)
-  // It was the family's a moment ago: another window may have named another one since, and its link alone says nothing then.
-  const wasFamily = known?.familyVault === vault || known?.familyNames?.includes(vault) === true
+  const isUsed = await isStillUsed()
 
-  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isUsed && (!wasFamily || (fam?.activeHere === true && fam.familyVault === vault))
+  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isUsed
 }
 
-// What a question about the family vault rests on.
+// What a question about the family vault rests on, and which vault that was.
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation]) : '')
+const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
 // that very folder. Its list is read again: it may have forgotten the folder,
@@ -2209,7 +2215,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
           : linkWrite(change, shown, once)
   await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
   // Every other write carries its own condition, which the router checks under the lock it writes with.
-  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, other ?? shown.primary, other !== null))
+  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, other ?? shown.primary, other !== null, familyOfSeen(shown.family)))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),

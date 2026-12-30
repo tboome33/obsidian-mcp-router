@@ -2508,21 +2508,46 @@ test('the family’s vault, in use and not listed by the router yet: its convent
 test('another vault is named the family’s while a convention of the former one is looked at: nothing is written there, linked as it is', async ($, on) => {
   const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
   const { state, ui, own } = await lots($, on, { list: linked as unknown as State['list'] }, { family: { ...FAMILY_ON } })
-  await ui.press({ key: 'memory-tab-family' })
-  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
-  await ui.press({ key: 'memory-door-conventions' })
-  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
-  const looking = gate()
-  state.auditUntil = looking.until
-  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
-  await turns(state)
-  if (await ui.find({ key: 'memory-yes' })) await ui.press({ key: 'memory-yes' })
-  await turns(state)
-  expect(state.auditUntil).toBe(undefined)
-  own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
-  looking.open()
-  await turns(state)
-  expect(writes(state)).toEqual([])
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  const refresh = async () => {
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  const answer = async () => {
+    await turns(state)
+    if (await ui.find({ key: 'memory-yes' })) await ui.press({ key: 'memory-yes' })
+    await turns(state)
+  }
+  // While it is looked at, seen by this pane or not; or before the press, which is made on the old table.
+  for (const when of ['during', 'seen', 'before', 'answer'] as const) {
+    own.family = { ...FAMILY_ON }
+    await ui.press({ key: 'memory-tab-main' })
+    await refresh()
+    await ui.press({ key: 'memory-tab-family' })
+    expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+    await ui.press({ key: 'memory-door-conventions' })
+    expect(await until(ui, { key: 'memory-convention-switch-source-type' })).toBe(true)
+    const now = reads()
+    const looking = gate()
+    if (when === 'during' || when === 'seen') state.auditUntil = looking.until
+    if (when === 'before') own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+    // Turned off, it is asked first: named otherwise under that question.
+    await ui.press({ key: 'memory-convention-switch-source-type' })
+    await turns(state)
+    if (when === 'answer') own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+    await answer()
+    if (when === 'during' || when === 'seen') {
+      expect(state.auditUntil).toBe(undefined)
+      own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+      if (when === 'seen') await refresh()
+      looking.open()
+      await turns(state)
+    }
+    expect([when, writes(state)]).toEqual([when, []])
+    expect([when, reads() - now]).toEqual([when, when === 'during' || when === 'seen' ? 1 : 0])
+  }
+  await other.unmount()
   await ui.unmount()
 })
 
