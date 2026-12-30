@@ -1766,9 +1766,13 @@ async function serveConventionsAsked($: EngineInterface) {
     return { vault, isDue: ask.isOwed && row?.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary) }
   }
   let page = await pageNow()
-  if (page?.isDue && page.isUsed !== false) {
+  if (ask && page?.isDue && page.isUsed !== false) {
     // Another window may have turned the family's off since: asked again right before, as for a change.
     await readFamily($)
+    // Emptied first, unless another refresh has served it meanwhile: nothing is waited for between the last look and the reading.
+    if (ask === conventionsAsked && ask.isOwed) {
+      await (page.vault === null ? dropConventions($, null) : dropOtherConventions($, page.vault, null))
+    }
     page = await pageNow()
   }
   if (!ask || !page) {
@@ -1794,8 +1798,7 @@ async function serveConventionsAsked($: EngineInterface) {
     return
   }
   ask.isOwed = false
-  await (vault === null ? dropConventions($, null) : dropOtherConventions($, vault, null))
-  await (vault === null ? readConventions($) : readOtherConventions($, vault))
+  await (vault === null ? readConventions($, ask.primary) : readOtherConventions($, vault))
 }
 
 // A vault of this workspace as last read, under any of its roles.
@@ -1981,11 +1984,22 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean, drawn: M
   }
 }
 
+// Before each reading a change makes: the vault it is for is in use here still, the family's state asked again. Null: not known.
+async function isUsedStill($: EngineInterface, vault: string, isOther: boolean): Promise<boolean | null> {
+  await readFamily($)
+  const snap = await read($, snapshot)
+
+  return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault)
+}
+
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
 async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean) {
+  if ((await isUsedStill($, vault, isOther)) !== true) {
+    return false
+  }
   // Its own answer, never what an earlier reading left: overtaken, it proves nothing.
-  const now = isOther ? await readOtherConventions($, vault) : await readConventions($)
+  const now = isOther ? await readOtherConventions($, vault) : await readConventions($, vault)
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
   // And that vault is still the one on screen, now that the answer is here, and still in use.
@@ -2259,9 +2273,17 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     hasMoved = false
     why = (await read($, readFailures))?.family ?? null
   }
+  let isCut = false
   if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
+    const vault = other ?? shown.primary
+    isCut = (await isUsedStill($, vault, other !== null)) !== true
+    if (epoch !== memoryEpoch) {
+      return
+    }
+    const cutWhy = isCut ? (await read($, readFailures)).family : null
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
-    await (other ? readOtherConventions($, other) : readConventions($))
+    // Not in use any more, or not known to be: how the change ended is said, and nothing is read.
+    await (isCut ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, vault))
     if (epoch !== memoryEpoch) {
       return
     }
@@ -2275,6 +2297,10 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     ended,
     detail: ended === 'failed' ? why : null,
   }))
+  if (isCut) {
+    // The page of a vault that is not used here any more closes.
+    await serveConventionsAsked($)
+  }
 }
 
 // What a press of the memory pane asks, as the shared description says it.
@@ -3324,8 +3350,9 @@ async function dropConventions($: EngineInterface, why: string | null) {
   await update($, readFailures, now => ({ ...now, conventions: why }))
 }
 
-function readConventions($: EngineInterface) {
-  const reading = readConventionsOnce($)
+// `expected`: the primary they were asked for; another one by now, nobody asked for its own.
+function readConventions($: EngineInterface, expected?: string | null) {
+  const reading = readConventionsOnce($, expected)
   latestConventionsRead = reading
 
   return reading
@@ -3371,11 +3398,11 @@ async function auditConventions($: EngineInterface, vault: string): Promise<Vaul
 }
 
 // Gives what IT read: null where it failed, or where a newer reading has taken its place.
-async function readConventionsOnce($: EngineInterface): Promise<ConventionsState | null> {
+async function readConventionsOnce($: EngineInterface, expected?: string | null): Promise<ConventionsState | null> {
   conventionsReads += 1
   const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
-  if (mine !== conventionsReads) {
+  if (mine !== conventionsReads || (expected !== undefined && (vault ?? null) !== expected)) {
     return null
   }
   if (!vault) {
@@ -5166,6 +5193,8 @@ export const register: Register = on => {
       oldRouter: t('memory.conventions.oldRouter'),
       others: isCurrent ? others : {},
       family: isCurrent ? family : null,
+      // Another router than the plugin's never says it: that is no failure to try again.
+      familyFailure: isCurrent && server === SERVERS[0] ? failures.family : null,
       settings: isCurrent ? settings : null,
       hooks: isCurrent ? hooks : null,
       waiting,

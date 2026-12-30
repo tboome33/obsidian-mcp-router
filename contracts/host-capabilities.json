@@ -354,7 +354,7 @@
         "askConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "aecdc76584682b1c",
+      "fingerprint": "3c05a1d20f27fe21",
       "hermes-desktop": "unverified",
       "what": "Read one vault's convention audit and display installed selections."
     },
@@ -391,7 +391,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "8d6554409c0cb746",
+      "fingerprint": "b36c92ae8132dba6",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -806,7 +806,7 @@
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "d2a5694b9c5bc987",
+      "fingerprint": "1755001f7dcd77d0",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },

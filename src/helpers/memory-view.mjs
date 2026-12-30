@@ -42,13 +42,13 @@
  * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
- * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
+ * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known, and `familyWhy`, why, where asking again may help; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
- *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
@@ -919,6 +919,7 @@ function familyTab(project, facts, here) {
       blocks: [foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
     });
   }
+  if (controls?.isFamilyUnread && controls.familyWhy) return message(t('memory.family.notHere'), [oneLine(controls.familyWhy)], { tone: 'warning', canRetry: true });
   // One sentence where nothing may be said: chosen or not is not told apart.
   if (controls?.family !== 'ready') return message(t('memory.family.notHere'), [t('memory.family.notHereWhat')]);
   return blocksScreen('family', t('memory.family.inactive'), project, facts, here, {

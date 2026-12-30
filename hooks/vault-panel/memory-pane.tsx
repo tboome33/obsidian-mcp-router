@@ -144,6 +144,8 @@ export function memoryFacts(from: {
   others?: Record<string, MemoryRecent>
   /** The family vault and where it stands, as the person's own script says; null: not known. */
   family?: FamilyAccess | null
+  /** Why that could not be read, where asking again may help. */
+  familyFailure?: string | null
   /** How the panel is shown here, and the rights written for the whole computer; null: not known. */
   settings?: PanelSettings | null
   hooks?: WorkspaceHooks | null
@@ -264,6 +266,7 @@ export function memoryFacts(from: {
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,
+      ...(!fam && from.familyFailure ? { familyWhy: from.familyFailure } : {}),
       isOpening: from.waiting ?? [],
       hasGuides: true,
       hasConsole: true,
