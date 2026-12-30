@@ -608,7 +608,11 @@ describe('the other tabs', () => {
       assert.match(JSON.stringify(screen), /Supprimer cette limite/);
       assert.match(JSON.stringify(screen), /ne se changent pas d’ici/);
     }
-    assert.match(screenOf('secondary', { asking: { action: 'reach', value: 'linked' } }, may, { project: lifted }).question.title, /limite enregistrée/);
+    const asked = (project) => screenOf('secondary', { asking: { action: 'reach', value: 'linked' } }, may, { project }).question;
+    assert.match(asked(lifted).title, /limite enregistrée/);
+    for (const project of [lifted, known([vault({ exclusive: true }), vault({ name: 'jardin', role: 'secondary' })])]) assert.match(asked(project).lines[1], /atteindre d’autres vaults/);
+    assert.match(JSON.stringify(tab('main', { page: 'primary' }, may, { project: lifted }).screen), /limite enregistrée empêche/);
+    assert.doesNotMatch(JSON.stringify(tab('main', { page: 'primary' }, may, { project: free }).screen), /limite enregistrée empêche/);
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
     assert.match(textIn(none), /Aucun vault secondaire/);
     assert.equal(none.acts[0].id, 'configure');

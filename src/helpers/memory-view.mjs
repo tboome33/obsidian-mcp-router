@@ -413,7 +413,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'remove':
       return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach')]);
     case 'reach':
-      return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
+      return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat'), t('memory.ask.reachOthers')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat'), t('memory.ask.reachOthers')]);
     case 'search':
       // Not knowing how far it goes today counts as not at all.
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
@@ -498,7 +498,7 @@ function pageOf(project, vault, controls, conventions, doing, t) {
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
       keep: choices.length > 0 ? { label: t('memory.primary.keep', { vault: oneLine(primary.name) }), isOn: doing.keepOld !== false } : null,
-      note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
+      note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
   return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null;
