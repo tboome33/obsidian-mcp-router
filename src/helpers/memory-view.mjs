@@ -1056,8 +1056,8 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
   const label = project.label ? oneLine(project.label) : null;
   const screen = withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)
     : draw(project, { recent, others, controls, conventions, memory, checkedAt }, { t, now, doing, sort }));
-  // A mere sentence takes the place of a tile: how the last change ended is still said, first.
-  const ended = screen.kind === 'message' ? noticeOf(doing, t) : null;
+  // A mere sentence takes the place of a tile: how the last change ended is still said, first. Beside no setting, « done » need not wait for those read after it.
+  const ended = screen.kind === 'message' ? noticeOf(doing.isDone ? { ...doing, ended: 'done' } : doing, t) : null;
   return {
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },

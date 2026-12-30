@@ -381,9 +381,9 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     read();
   }
 
-  /** What was just changed is said with the settings read after it: until they can be read, nothing is said beside the project; with no project on screen, it is. */
-  function sayDone(project, controls) {
-    if (doing.isDone && (project.status !== 'known' || controls?.status === 'allowed')) doing = { ...doing, isDone: false, ended: 'done' };
+  /** What was just changed is said with the settings read after it: until they can be read, only a screen without any says it (memoryView). */
+  function sayDone(controls) {
+    if (doing.isDone && controls?.status === 'allowed') doing = { ...doing, isDone: false, ended: 'done' };
   }
 
   /** The vaults whose last files the tab in sight shows, the primary's apart: a paused one is left alone. */
@@ -436,7 +436,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = signature(project) === signature(facts.project);
-      sayDone(project, controls);
+      sayDone(controls);
       facts = { project, controls, conventions, recent: isSame ? facts.recent : null, others: isSame ? facts.others : {}, memory: isSame ? facts.memory : null };
       draw();
       if (vault !== null) {
@@ -462,7 +462,6 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       if (isOver()) return;
       // An answer that cannot be drawn leaves nothing of itself.
       facts = { project: { status: 'unreadable' }, recent: null };
-      sayDone(facts.project, null);
       draw();
     } finally {
       if (!isOver()) timer = win.setTimeout(read, AGAIN_MS);

@@ -643,6 +643,22 @@ describe('the page', () => {
     assert.match(p.text('screen'), /ne peut pas être affiché ici/);
     await next(p, known([vault({ name: 'boreal' }), garden]));
     assert.match(p.text('screen'), changed, 'it was not made in the primary');
+    // Its settings come after the project: beside it, « changed » waits for them, seen or not on the sentence before.
+    const late = open({ project: both, controls: may(both), change: () => ({ status: 'done' }) });
+    await settle();
+    late.facts.project = silent;
+    give(late, 'writable');
+    await settle();
+    assert.match(late.text('screen'), changed);
+    late.facts.project = both;
+    late.facts.controls = silent;
+    late.fire(AGAIN_MS);
+    await settle();
+    assert.match(late.text('screen'), /comete/);
+    assert.doesNotMatch(late.text('screen'), changed);
+    await next(late, both);
+    assert.match(late.text('screen'), changed);
+    assert.equal(late.calls().filter((c) => c.name === 'change_panel_setting').length, 1);
     // In the primary: the project is not known any more, then it is back.
     for (const [back, isSaid] of [[both, true], [known([vault({ name: 'boreal' }), garden]), false]]) {
       const q = open({ project: both, controls: may(both), change: () => ({ status: 'done' }) });
