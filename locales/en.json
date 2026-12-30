@@ -930,5 +930,6 @@
   "memory.workspace.everywhere": "on for the whole computer",
   "memory.workspace.kiveshub": "KivesHub, available soon",
   "memory.workspace.kiveshubWhat": "Your vaults hosted for you, your family or your company. Always offered, never required.",
+  "memory.change.elsewhere": "{where}: {text}",
   "memory.change.opening": "The request to open was sent. The vault has not answered yet: check its state in a moment."
 }

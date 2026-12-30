@@ -244,6 +244,10 @@ export type MemoryDoing = {
   /** What the change was drawn on: nothing is written if it has moved since. */
   shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; isReadOnly?: boolean } | null
   isSent?: boolean
+  /** The tab the last change was asked in, and the vault it names. */
+  made?: { tab: string; vault: string | null } | null
+  /** That tab was left before the change ended. */
+  isLeft?: boolean
   /** The primary the last change was made in: « changed » is not said beside another one. */
   of?: string | null
   ended?: string | null

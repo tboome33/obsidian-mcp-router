@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, isOffered, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, isOffered, madeIn, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -972,6 +972,24 @@ test('how a change ended is said first, also where a sentence takes the place of
     assert.equal(screen.kind, 'message');
     assert.equal(screen.lines[0], fr('memory.change.done'));
   }
+});
+
+test('said in another tab than its own, a change names the vault, or the tab, it was asked in', () => {
+  const project = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
+  const controls = { status: 'allowed', links: true };
+  const said = (change, from, tab, more = { ended: 'done' }) => {
+    const { screen } = show({ project, controls }, { tab, doing: { ...more, made: madeIn(change, from) } });
+    return screen.notice.text;
+  };
+  const inGarden = { action: 'convention', value: 'languages', isOn: true, vault: 'jardin' };
+  assert.equal(said(inGarden, 'secondary', 'main'), 'jardin : C’est changé.');
+  assert.equal(said(inGarden, 'secondary', 'secondary'), 'C’est changé.');
+  assert.match(said(inGarden, 'secondary', 'main', { isSent: true }), /^jardin : Changement en cours/);
+  assert.equal(said({ action: 'pause', value: 'jardin', isOn: true }, 'secondary', 'workspace'), 'jardin : C’est changé.');
+  assert.equal(said({ action: 'rights', value: 'soft' }, 'main', 'secondary'), 'Principale : C’est changé.');
+  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'main'), 'Workspace : C’est changé.');
+  // The administration is a page of the workspace's button.
+  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'admin'), 'C’est changé.');
 });
 
 test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {

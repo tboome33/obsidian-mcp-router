@@ -71,7 +71,8 @@
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
- *   isSent?: boolean, isAskedElsewhere?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean }} PanelDoing
+ *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
+ *   (`made`: the tab the last change was asked in, and the vault it names, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
  *   `vault`: whose page it is, when it is not the primary's; `who`: the folder the family's files are narrowed to)
@@ -587,7 +588,18 @@ const ENDS = Object.freeze({
   'no-bridge': 'warning', slow: 'warning', twice: 'warning', opening: 'plain', unread: 'warning',
 });
 
+const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
+
+/** Where a change is asked: its tab, and the vault it is about when it names one. */
+export const madeIn = (change, tab) => ({ tab, vault: change.vault ?? (['open', 'pause', 'add', 'remove'].includes(change.action) ? change.value : null) });
+
+/** How the last change goes, or ended. Said in another tab than its own, it names what it is about: it would be read as this one's. */
 function noticeOf(doing, t) {
+  const notice = progressOf(doing, t);
+  return notice && doing.elsewhere ? { ...notice, text: t('memory.change.elsewhere', { where: doing.elsewhere, text: notice.text }) } : notice;
+}
+
+function progressOf(doing, t) {
   if (doing.isChecking) return { text: t('memory.checking'), tone: 'plain' };
   if (doing.isSent) return { text: t(doing.isAskedElsewhere ? 'memory.change.asked' : 'memory.change.sent'), tone: 'plain' };
   if (!Object.hasOwn(ENDS, doing.ended ?? '')) return null;
@@ -1045,13 +1057,15 @@ function brainOf(project, isOpen, isFamilyHidden, t) {
  * @param {{ t: Words, now: number, tab?: string, doing?: PanelDoing, isBrainOpen?: boolean, sort?: string }} here
  * @returns {MemoryView}
  */
-export function memoryView({ project, recent = null, others = {}, controls = null, conventions = null, memory = null, checkedAt = null }, { t, now, tab = 'main', doing = {}, isBrainOpen = false, sort = 'date' }) {
+export function memoryView({ project, recent = null, others = {}, controls = null, conventions = null, memory = null, checkedAt = null }, { t, now, tab = 'main', doing: given = {}, isBrainOpen = false, sort = 'date' }) {
   // The administration is a page of the workspace's button.
   const isWorkspace = tab === 'workspace' || tab === 'admin';
   // Hidden by the person, and only while the family vault is not in use here.
   const isFamilyHidden = controls?.hidesFamily === true && project.status === 'known' && !familyOf(project);
   const tabs = MEMORY_TABS.filter((id) => id !== 'family' || !isFamilyHidden);
   const selected = isWorkspace || tabs.includes(tab) ? tab : 'main';
+  const { made } = given;
+  const doing = made && tabGroup(made.tab) !== tabGroup(selected) ? { ...given, elsewhere: oneLine(made.vault ?? t(`memory.tab.${tabGroup(made.tab)}`)) } : given;
   const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, admin: adminPage }[selected];
   const label = project.label ? oneLine(project.label) : null;
   const screen = withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)

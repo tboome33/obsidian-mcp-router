@@ -130,9 +130,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, memoryOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, memoryOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -316,7 +316,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     checks += 1;
     const mine = checks;
     const of = signature(facts.project);
-    show({ ...doing, isChecking: true, ended: null });
+    show({ ...doing, isChecking: true, ended: null, made: null });
     let found = null;
     try {
       const said = await call('read_panel_states', {});
@@ -356,8 +356,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    const { page, vault, who, tier, mode, pick, keepOld } = doing;
-    doing = { ...doing, isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
+    doing = { ...doing, made: madeIn(wanted, tab), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
     draw();
     let ended = 'unsure';
     try {
@@ -365,13 +364,15 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       if (said?.format === SETTINGS_FORMAT && ENDED(said.change?.status)) ended = said.change.status;
     } catch { /* unsure */ }
     if (stopped) return;
+    // As it is now: its tab may have been left meanwhile, and its page with it.
+    const { page, vault, who, tier, mode, pick, keepOld, made } = doing;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary'].includes(wanted.action);
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
     const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention'].includes(wanted.action) ? primary : null);
-    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, of: target === primary ? primary : null };
+    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, made, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -422,7 +423,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       if (vault !== primaryNameOf(facts.project)) {
         // What was being prepared was for the vault that was there. How a change ended is still said, but for one made in it, beside another.
         const isOfAnother = Boolean(doing.of) && vault !== null && doing.of !== vault && (doing.isDone || doing.ended === 'done');
-        doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, of: doing.of };
+        doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
@@ -894,7 +895,9 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   // The tab in sight, pressed again, closes the page open in it.
   function goTo(id) {
     const isOther = tab !== id;
+    // A change on its way is still said; the page it was asked in is left.
     if (!doing.isSent) doing = {};
+    else if (isOther) doing = { isSent: true, isAskedElsewhere: doing.isAskedElsewhere, made: doing.made };
     tab = id;
     draw();
     // What this one shows beyond the project is asked for when it comes in sight.

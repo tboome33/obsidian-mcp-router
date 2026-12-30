@@ -746,6 +746,37 @@ test('a change that ended is said although no primary is shown any more, or no p
   await ui.unmount()
 })
 
+test('a tab left while its change is on its way: said of its vault, whose conventions are not read again', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const audits = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  state.onWrite = applying(state)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  await turns(state)
+  const count = audits()
+  const looking = gate()
+  state.auditUntil = looking.until
+  const pressed = ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  if (await ui.find({ key: 'memory-yes' })) void ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(state.auditUntil).toBe(undefined)
+  await ui.press({ key: 'memory-tab-main' })
+  expect(await until(ui, { type: 'Text', text: /^recettes : Changement en cours/ })).toBe(true)
+  looking.open()
+  await pressed
+  await turns(state)
+  expect(writes(state).map(c => c.args.vault)).toEqual(['recettes'])
+  expect(await until(ui, { type: 'Text', text: 'recettes : C’est changé.' })).toBe(true)
+  // The look before the write, and none after it.
+  expect(audits()).toBe(count + 1)
+  // Another press in this tab is about it alone.
+  await ui.press({ key: 'memory-tab-main' })
+  expect(await has(ui, /C’est changé/)).toBe(false)
+  await ui.unmount()
+})
+
 test('the conventions opened again show no line of the last time; « changed » is not said beside another vault', async ($, on) => {
   const { state, ui } = await opened($, on)
   state.onWrite = applying(state)

@@ -5,7 +5,7 @@ import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, Me
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
-import { countOf, isOffered, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
+import { countOf, isOffered, madeIn, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1937,7 +1937,9 @@ async function readMemorySettings($: EngineInterface) {
 
 async function showMemoryTab($: EngineInterface, id: string) {
   // The tab in sight, pressed again, closes the page open in it; leaving a question is not answering it.
-  await update($, memoryDoing, now => (now?.isSent ? now : null))
+  // A change on its way is still said; the page it was asked in is left.
+  const isOther = (await read($, memoryTab)) !== id
+  await update($, memoryDoing, now => (!now?.isSent ? null : isOther ? { isSent: true, made: now.made, isLeft: true } : now))
   await update($, memoryTop, () => 0)
   await update($, memoryTab, () => id)
   // What the tab just left was still asking for, one vault after the other, is asked no more.
@@ -1961,7 +1963,7 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
   // The rights are confirmed where they are unfolded, under the sentence that says what each one gives.
   if (change.action !== 'rights' && questionOf(change, facts.project, t, { controls: facts.controls })) {
-    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null }))
+    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null, made: null }))
 
     return
   }
@@ -2158,9 +2160,10 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
-  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.page ?? page, vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld })
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, made: now?.made })
+  const made = madeIn(change, await read($, memoryTab))
   if (['open', 'hook', 'count', 'family-tab', 'family', 'family-vault'].includes(change.action)) {
-    await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
+    await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
     if (epoch === memoryEpoch) {
       await update($, memoryDoing, now => ({ ...stay(now), ...(change.action === 'family-vault' && ended?.ended === 'done' ? { page: null, pick: null } : {}), ...ended }))
@@ -2207,7 +2210,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
               }),
             }
           : linkWrite(change, shown, once)
-  await update($, memoryDoing, now => ({ ...stay(now), isSent: true }))
+  await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
   // Every other write carries its own condition, which the router checks under the lock it writes with.
   // The family's as drawn, or as known now: held to the end of the change.
   const target = other ?? shown.primary
@@ -2280,8 +2283,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     }
     const cutWhy = isCut ? (await read($, readFailures)).family : null
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
-    // Not in use any more, or not known to be: how the change ended is said, and nothing is read.
-    await (isCut ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, target))
+    // Not in use any more, or not known to be, or its page left since: how the change ended is said, and nothing is read.
+    const isLeft = (await read($, memoryDoing))?.isLeft === true
+    await (isCut || isLeft ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, target))
     if (epoch !== memoryEpoch) {
       return
     }
@@ -2334,7 +2338,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     await readFamily($)
     const fam = await read($, familyAccess)
     if (!fam || fam.invalid) {
-      await update($, memoryDoing, now => ({ ...now, ended: 'stale' }))
+      await update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab: 'secondary', vault: null } }))
 
       return
     }
@@ -2349,7 +2353,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     }
     if (why !== null || left.length > 0) {
       const said = [why, left.length > 0 ? t('memory.open.unlisted', { names: left.join(', ') }) : null].filter(Boolean).join(' ')
-      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: said }))
+      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: said, made: { tab: 'secondary', vault: null } }))
     }
   } else if ('guide' in what) {
     await openUrl($, GUIDE_URL)
@@ -5278,7 +5282,7 @@ export const register: Register = on => {
         onHelp: id => void openUrl($, conventionDocUrl(id)).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
-          void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale' })))).catch(() => undefined))
+          void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab, vault: row.name } })))).catch(() => undefined))
         },
         onReadConventions: () => void askConventions($, asked ?? null).catch(() => undefined),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),

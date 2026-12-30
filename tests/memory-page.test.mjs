@@ -672,6 +672,34 @@ describe('the page', () => {
     }
   });
 
+  test('a tab left while its change is on its way: said of its vault, whose conventions are not read again', async () => {
+    for (const isBack of [false, true]) {
+      let end;
+      const p = open({ project: both, controls: may(both), conventions: { ...rules(), vault: 'jardin' }, change: () => new Promise((r) => { end = r; }) });
+      await settle();
+      p.click(p.document.getElementById('tab-secondary'));
+      await settle();
+      p.click(button(p, 'Conventions'));
+      await settle();
+      const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
+      const count = asked();
+      answer(p, 'source-type-on');
+      p.click(p.document.getElementById('tab-main'));
+      assert.match(p.text('screen'), /comete/);
+      assert.match(p.text('screen'), /jardin : Demande envoyée/);
+      if (isBack) p.click(p.document.getElementById('tab-secondary'));
+      end({ status: 'done' });
+      await settle();
+      assert.equal(/jardin : C’est changé/.test(p.text('screen')), !isBack);
+      assert.match(p.text('screen'), /C’est changé/);
+      assert.equal(p.document.querySelectorAll('tbody tr').length, 0, 'its page was left');
+      assert.equal(asked(), count);
+      // A press of the tab in sight takes it away.
+      p.click(p.document.getElementById(isBack ? 'tab-secondary' : 'tab-main'));
+      assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    }
+  });
+
   test('a convention changed: sent once, the table staying, and « changed » said beside the new state', async () => {
     let end;
     const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }) });
