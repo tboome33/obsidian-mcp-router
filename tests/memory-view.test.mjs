@@ -785,6 +785,8 @@ describe('the other tabs', () => {
     assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 5);
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[3], /« foyer » redeviendra un vault ordinaire/);
     assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, true]);
+    // What tests/panel-project-launch.test.mjs measures: the first vault chosen again brings no authorization back.
+    assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.join(' '), /ne les ramènera pas/);
     assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
     for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true }, { action: 'pause', value: 'jardin', isOn: true },
       { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }, { action: 'open', value: 'cave' }]) {
