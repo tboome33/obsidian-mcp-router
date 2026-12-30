@@ -785,6 +785,7 @@ describe('the other tabs', () => {
     assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 5);
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[3], /« foyer » redeviendra un vault ordinaire/);
     assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, true]);
+    assert.match(q({ action: 'family-vault', value: 'libre' }).lines[0], /ne donne accès à personne d’autre/);
     // What tests/panel-project-launch.test.mjs measures: the first vault chosen again brings no authorization back.
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.join(' '), /ne les ramènera pas/);
     assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
@@ -807,7 +808,7 @@ describe('the other tabs', () => {
     const camille = screenOf('family', chips.options[2].do.show, {}, facts);
     assert.deepEqual(camille.recent.files.map((f) => f.path), ['wiki/People/Camille/a.md']);
     assert.equal(screenOf('family', { who: 'person:Absent' }, {}, facts).recent.files.length, 4, 'a folder that is gone narrows nothing');
-    assert.match(textIn({ blocks: screen.blocks, items: [] }), /peut lire tout le vault/);
+    assert.match(textIn({ blocks: screen.blocks, items: [] }), /peut le lire en entier/);
     // One folder alone offers no choice.
     assert.ok(!screenOf('family', {}, {}, { project: withHome, others: { foyer: lately('index.md') } }).blocks.some((b) => b.type === 'chips'));
     assert.equal(show({ project: withHome, controls }).brain.drawing.isFamilyOn, true);
