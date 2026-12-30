@@ -726,6 +726,26 @@ test('opened on a closed vault: read once when it is back, and never again unask
   await ui.unmount()
 })
 
+test('a change that ended is said although no primary is shown any more, or no project; then not beside another', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  const list = state.list as typeof LIST
+  const none = { ...list, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  state.list = none as never
+  await run($)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(false)
+  expect(await has(ui, /^C’est changé/)).toBe(true)
+  state.list = JSON.parse(JSON.stringify(list).replaceAll('"atelier"', '"boreal"'))
+  await run($)
+  await turns(state)
+  expect(await has(ui, /^C’est changé/)).toBe(false)
+  await ui.unmount()
+})
+
 test('the conventions opened again show no line of the last time; « changed » is not said beside another vault', async ($, on) => {
   const { state, ui } = await opened($, on)
   state.onWrite = applying(state)

@@ -368,7 +368,10 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary'].includes(wanted.action);
-    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, action: wanted.action };
+    // The primary it was done in: beside another one, « changed » would be read as its own.
+    const primary = primaryNameOf(facts.project);
+    const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention'].includes(wanted.action) ? primary : null);
+    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -378,9 +381,9 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     read();
   }
 
-  /** What was just changed is said with the settings read after it: until they can be read, nothing is said. */
-  function sayDone(controls) {
-    if (doing.isDone && controls?.status === 'allowed') doing = { ...doing, isDone: false, ended: 'done' };
+  /** What was just changed is said with the settings read after it: until they can be read, nothing is said beside the project; with no project on screen, it is. */
+  function sayDone(project, controls) {
+    if (doing.isDone && (project.status !== 'known' || controls?.status === 'allowed')) doing = { ...doing, isDone: false, ended: 'done' };
   }
 
   /** The vaults whose last files the tab in sight shows, the primary's apart: a paused one is left alone. */
@@ -417,9 +420,9 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       const vault = primaryNameOf(project);
       let conventions = null;
       if (vault !== primaryNameOf(facts.project)) {
-        // What was being prepared was for the vault that was there, and so was what was changed in it.
-        const isOfIt = doing.action !== 'primary' && (doing.isDone || doing.ended === 'done');
-        doing = isOfIt ? {} : { ended: doing.ended, isDone: doing.isDone, action: doing.action };
+        // What was being prepared was for the vault that was there. How a change ended is still said, but for one made in it, beside another.
+        const isOfAnother = Boolean(doing.of) && vault !== null && doing.of !== vault && (doing.isDone || doing.ended === 'done');
+        doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, of: doing.of };
       } else {
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
@@ -433,7 +436,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = signature(project) === signature(facts.project);
-      sayDone(controls);
+      sayDone(project, controls);
       facts = { project, controls, conventions, recent: isSame ? facts.recent : null, others: isSame ? facts.others : {}, memory: isSame ? facts.memory : null };
       draw();
       if (vault !== null) {
@@ -459,6 +462,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       if (isOver()) return;
       // An answer that cannot be drawn leaves nothing of itself.
       facts = { project: { status: 'unreadable' }, recent: null };
+      sayDone(facts.project, null);
       draw();
     } finally {
       if (!isOver()) timer = win.setTimeout(read, AGAIN_MS);

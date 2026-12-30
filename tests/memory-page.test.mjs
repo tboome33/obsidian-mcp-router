@@ -618,6 +618,44 @@ describe('the page', () => {
     assert.ok(p.document.getElementById('door-conventions'));
   });
 
+  test('a change that ended is said although its vault, or the project, is no longer shown; not beside another primary', async () => {
+    const gone = known([garden]);
+    const silent = () => { throw new Error('nothing answers'); };
+    const changed = /C’est changé/;
+    const next = async (p, project) => {
+      p.facts.project = project;
+      p.facts.controls = typeof project === 'function' ? project : may(project);
+      p.fire(AGAIN_MS);
+      await settle();
+    };
+    // In a secondary: no primary any more, then another one.
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), vault: 'jardin' }, change: () => ({ status: 'done' }) });
+    await settle();
+    p.click(p.document.getElementById('tab-secondary'));
+    await settle();
+    p.click(button(p, 'Conventions'));
+    await settle();
+    p.facts.project = gone;
+    p.facts.controls = may(gone);
+    answer(p, 'source-type-on');
+    await settle();
+    assert.match(p.text('screen'), changed);
+    assert.match(p.text('screen'), /ne peut pas être affiché ici/);
+    await next(p, known([vault({ name: 'boreal' }), garden]));
+    assert.match(p.text('screen'), changed, 'it was not made in the primary');
+    // In the primary: the project is not known any more, then it is back.
+    for (const [back, isSaid] of [[both, true], [known([vault({ name: 'boreal' }), garden]), false]]) {
+      const q = open({ project: both, controls: may(both), change: () => ({ status: 'done' }) });
+      await settle();
+      q.facts.project = silent;
+      give(q, 'writable');
+      await settle();
+      assert.match(q.text('screen'), changed);
+      await next(q, back);
+      assert.equal(changed.test(q.text('screen')), isSaid);
+    }
+  });
+
   test('a convention changed: sent once, the table staying, and « changed » said beside the new state', async () => {
     let end;
     const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }) });

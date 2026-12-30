@@ -5231,7 +5231,8 @@ export const register: Register = on => {
           (was?.asking || was?.tier) && was.shown?.digest === digest && was.shown.mode === mode ? { ...was, asking: null, tier: null, shown: null, ended: 'stale' } : was,
         ).catch(() => undefined))
     }
-    const isOfAnother = (doing?.ended === 'done' && Boolean(doing.of) && doing.of !== snap?.primary?.name)
+    // Beside no primary, or none known, it is read as no other vault's.
+    const isOfAnother = (doing?.ended === 'done' && Boolean(doing.of) && Boolean(snap?.primary) && doing.of !== snap?.primary?.name)
       // Said to be opening, and it answers now.
       || (doing?.ended === 'opening' && Boolean(doing.of) && vaultRow(snap, doing.of ?? '')?.online === true)
     if (isOfAnother) {
