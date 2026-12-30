@@ -401,10 +401,10 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'open': case 'count': case 'family-tab':
       return null;
     case 'pause':
-      return change.isOn ? null : ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.resumeWhat')]);
+      return change.isOn ? null : ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
     case 'add':
       return ask(t('memory.ask.add', { vault: value }), [
-        primary?.exclusive && t('memory.ask.restricted'),
+        primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
       return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), controls?.search !== 'never' && !primary?.exclusive && t('memory.ask.removeSearch')]);
@@ -415,7 +415,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      return change.value === 'off' ? null : ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
+      return change.value === 'off' ? null : ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [t('memory.ask.familyVaultWhat'), Boolean(controls?.familyName) && t('memory.ask.familyVaultReset')]);
     case 'hook':
@@ -500,16 +500,18 @@ const isConventionsOf = (project, doing, vault) => !isOutOfReach(project, vault)
 /** Limited to its primary, the project uses none of its other vaults. */
 const isOutOfReach = (project, vault) => vault.role !== 'primary' && primaryOf(project)?.exclusive === true;
 
+/** Held to another vault for this session, by a lock set elsewhere. */
+const isHeldElsewhere = (project, name) => project.lockedHidden === true || Boolean(project.lockedTo && project.lockedTo !== name);
+
 /**
- * What may be said of the access to the family vault in use here: turned on is not always reached.
+ * What may be said of the access to a vault in use here: in use is not always reached.
  * A primary that is not shown may be the only vault the project uses: that is not told, so neither is this.
  */
-function familyAccessOf(project, family) {
-  if (family.paused) return 'memory.workspace.familyPaused';
-  if (isOutOfReach(project, family)) return 'memory.workspace.familyLimited';
-  const isHeld = project.lockedHidden || (project.lockedTo && project.lockedTo !== family.name);
-  if (isHeld || family.isUnlisted || ['disabled', 'incomplete'].includes(family.state)) return 'memory.workspace.familyHeld';
-  return !primaryOf(project) && project.primaryAbsence !== 'none' ? 'memory.workspace.familyUnsure' : 'memory.workspace.familyOn';
+function accessOf(project, vault) {
+  if (vault.paused) return 'Paused';
+  if (isOutOfReach(project, vault)) return 'Limited';
+  if (isHeldElsewhere(project, vault.name) || vault.isUnlisted || ['disabled', 'incomplete'].includes(vault.state)) return 'Held';
+  return !primaryOf(project) && project.primaryAbsence !== 'none' ? 'Unsure' : 'On';
 }
 
 /** The question waiting for a yes, while its change is still one the panel offers. */
@@ -587,12 +589,14 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   };
 }
 
-const whatOf = (tier, t) => t(tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${tier}`);
+/** What a right allows; where the vault is not reached for sure, that it takes that first. */
+const whatOf = (tier, isReached, t) => [t(tier === 'locked' ? 'memory.rights.locked' : `memory.tip.${tier}`), !isReached && t('memory.rights.whenReached')].filter(Boolean).join(' ');
 
 /** The right in force in this vault, and the three choices once unfolded. */
-function rightsOf(vault, { canChange, isBusy, doing, title }, t) {
+function rightsOf(project, vault, { canChange, isBusy, doing, title }, t) {
   const chosen = TIERS.find((r) => r.tier === vault.writeTier);
   const isPrimary = vault.role === 'primary';
+  const isReached = accessOf(project, vault) === 'On';
   const isUnfolded = canChange && doing.page === 'rights' && (isPrimary ? !doing.vault : doing.vault === vault.name);
   const picked = TIERS.find((r) => r.tier === doing.tier) ?? chosen;
   return {
@@ -610,10 +614,10 @@ function rightsOf(vault, { canChange, isBusy, doing, title }, t) {
     isOpen: isUnfolded,
     toggle: t(isUnfolded ? 'memory.rights.fold' : 'memory.rights.unfold'),
     // What it allows, without its name: for whoever already heard the name.
-    what: chosen ? whatOf(chosen.tier, t) : null,
+    what: chosen ? whatOf(chosen.tier, isReached, t) : null,
     tip: chosen ? [
       `${t(`mode.${chosen.tier}`)}.`,
-      whatOf(chosen.tier, t),
+      whatOf(chosen.tier, isReached, t),
       ...(canChange && !isUnfolded && !isBusy ? [t('memory.tip.change')] : []),
     ].join(' ') : null,
     confirm: isUnfolded && picked && picked !== chosen ? { tier: picked.tier, label: t('memory.rights.confirm') } : null,
@@ -635,7 +639,7 @@ function vaultScreen(project, vault, { recent, controls, conventions, checkedAt 
     stateText: stateOf(vault, t),
     // Open, its state is one word: a pointer on the dot is told a little more.
     stateTip: vault.state === 'open' ? t('memory.tip.open') : stateOf(vault, t),
-    rights: rightsOf(vault, { canChange, isBusy: changes.isBusy, doing, title }, t),
+    rights: rightsOf(project, vault, { canChange, isBusy: changes.isBusy, doing, title }, t),
     notes: notesOf(project, vault, t),
     recent: recentOf(recent, now, t, { sort, most, who }),
     badge,
@@ -741,7 +745,7 @@ function secondaryTile(project, vault, facts, here, controls) {
     type: 'vault', id: name, name: oneLine(name), tone: vault.paused ? 'unknown' : TONES[vault.state] ?? 'unknown', isPaused: vault.paused === true,
     stateText: vault.paused ? t('memory.secondary.paused') : stateOf(vault, t),
     stateTip: vault.paused ? t('memory.secondary.pausedWhat') : vault.state === 'open' ? t('memory.tip.open') : stateOf(vault, t),
-    rights: rightsOf(vault, { canChange: others, isBusy, doing, title: t('memory.secondary.rights') }, t),
+    rights: rightsOf(project, vault, { canChange: others, isBusy, doing, title: t('memory.secondary.rights') }, t),
     lines: [
       vault.paused && { text: t('memory.secondary.pausedWhat'), tone: 'quiet' },
       !vault.paused && isRestricted && { text: t('memory.secondary.outOfReach'), tone: 'quiet' },
@@ -858,9 +862,9 @@ function familyTab(project, facts, here) {
   const change = controls?.familyVaults ? act('family-change', t('memory.family.change'), { show: { page: 'family-vault' } }, { tip: t('memory.family.changeWhat') }) : null;
   if (vault) {
     const read = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
-    const why = familyAccessOf(project, vault);
-    const isAway = vault.paused || (!['memory.workspace.familyOn', 'memory.workspace.familyUnsure'].includes(why) && (read?.status ?? 'reading') === 'reading');
-    const recent = isAway ? { status: 'away', why } : read;
+    const access = accessOf(project, vault);
+    const isAway = vault.paused || (!['On', 'Unsure'].includes(access) && (read?.status ?? 'reading') === 'reading');
+    const recent = isAway ? { status: 'away', why: `memory.workspace.family${access}` } : read;
     const most = mostOf(controls, 'family');
     const isThere = doing.who && latestOf(recent, most).some((f) => folderOf(f.path) === doing.who);
     const who = isThere ? doing.who : null;
@@ -943,7 +947,7 @@ function workspaceBlocks(project, given, t) {
   const isOn = (h) => h.isOn || h.isEverywhere;
   return [
     box('family', t('memory.workspace.family'), [
-      family && text(t(familyAccessOf(project, family)), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
+      family && text(t(`memory.workspace.family${accessOf(project, family)}`), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
       !family && controls.family === 'ready' && { type: 'check', id: 'family-on', label: t('memory.workspace.familyActivate'), what: t('memory.workspace.familyActivateWhat'), isOn: false, do: offer({ action: 'family', value: 'on' }) },
       !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
       !family && !controls.family && text(t('memory.family.notHereWhat'), 'quiet'),

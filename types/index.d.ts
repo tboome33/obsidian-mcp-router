@@ -154,6 +154,8 @@ export type VaultActivity = { lastWriteAt?: string; recent?: { path: string; at:
 
 export type Snapshot = {
   primary: VaultRow | null
+  /** The vaults this router has in service from here, whatever a row was completed with since. */
+  listed?: string[]
   /** The vaults this router says are disabled: their rows carry no state of their own. */
   turnedOff?: { name: string; type: string | null }[]
   /** The primary's own write tier, when the router keeps one (v0.117.0+). */

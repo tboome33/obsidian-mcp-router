@@ -743,6 +743,8 @@
   "memory.search.label.ask": "On request",
   "memory.search.label.never": "Never",
   "memory.ask.family": "Turn the Family vault on in this workspace?",
+  "memory.ask.held": "A lock restricts the assistant to another vault for now: it will only reach this one once that lock is lifted. Then:",
+  "memory.rights.whenReached": "This only applies while it has access to this vault.",
   "memory.ask.familyWhat": "The assistant will be able to read it, and write in it as its rights allow. The whole family can read what is written there.",
   "memory.ask.familyOption": "Turning it on is switched off for the whole computer: your yes switches that back on too.",
   "memory.ask.familyVault": "Use “{vault}” as the family vault?",

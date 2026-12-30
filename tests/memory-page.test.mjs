@@ -962,6 +962,16 @@ describe('the page', () => {
     assert.ok(p.document.querySelector('.retry'));
   });
 
+  test('its conventions answer before any check: shown open, with no time of a check', async () => {
+    const p = open({ project: many, controls: may(many), recent: written, conventions: { ...rules(), vault: 'jardin' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    await go(p, 'conventions-jardin');
+    await go(p, 'back');
+    assert.equal(p.document.querySelectorAll('.tile .dot.ok').length, 1);
+    assert.doesNotMatch(p.text('screen'), /État vérifié/);
+  });
+
   test('a vault is asked whether it answers only when the person presses; another project forgets it', async () => {
     const found = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'open' }, { name: 'cave', state: 'closed' }] };
     const p = open({ project: many, controls: may(many, { openable: ['cave'] }), recent: written, states: found, change: { status: 'done' } });

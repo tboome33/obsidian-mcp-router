@@ -1111,8 +1111,12 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
       : null,
     secondaries: (b?.also ?? []).filter(name => !pausedNames.has(name)).map(name => ({ ...row(name), mode: modeOf(name) })),
     available,
-    // Listed with what is not in service: a paused one is, or no longer declared here, is not turned off.
-    turnedOff: data.disabled.filter(d => d.reason?.startsWith('disabled')).map(d => ({ name: d.name, type: d.type ?? null })),
+    // In service from here: one that waits to be declared, or activated, is not yet.
+    listed: [...byName.keys()],
+    // An old entry turned off may bear the name of one in service, which holds; one turned on again since is only not loaded yet.
+    turnedOff: data.disabled
+      .filter(d => d.reason?.startsWith('disabled') && !d.reason.includes('no longer disables') && !byName.has(d.name))
+      .map(d => ({ name: d.name, type: d.type ?? null })),
     paused: [...pausedNames].map(name => ({
       ...(byName.has(name) ? row(name) : (disabledRow(name) ?? row(name))),
       mode: modeOf(name),

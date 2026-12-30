@@ -165,6 +165,7 @@ export function memoryFacts(from: {
   if (!snap) return { project: { status: 'reading', label } }
   const off = new Map((snap.turnedOff ?? []).map(v => [v.name, v.type]))
   const said = <Row extends VaultRow>(v: Row) => (off.has(v.name) ? { ...v, online: null, type: v.type ?? off.get(v.name) ?? null, isTurnedOff: true } : v)
+  const isUnlisted = (name: string) => snap.listed !== undefined && !snap.listed.includes(name)
   const row = snap.primary && said(snap.primary)
   const fam = from.family && !from.family.invalid ? from.family : null
   const familyName = fam?.familyVault ?? null
@@ -179,7 +180,7 @@ export function memoryFacts(from: {
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
   // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
   const familyVault: PanelVault[] = familyRow
-    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), isUnlisted: familyRow.type === null, writeTier: 'writable' }]
+    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), isUnlisted: isUnlisted(familyRow.name), writeTier: 'writable' }]
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
@@ -198,6 +199,7 @@ export function memoryFacts(from: {
               kind: kindOf(row),
               writeTier: snap.primaryMode ?? null,
               exclusive: snap.isLocked,
+              isUnlisted: isUnlisted(row.name),
               state: stateOf(row),
             },
             ...[...(snap.secondaries ?? []).map(s => ({ s: said(s), paused: false })), ...(snap.paused ?? []).map(s => ({ s: said(s), paused: true }))].map(
@@ -208,7 +210,7 @@ export function memoryFacts(from: {
                 kind: kindOf(s),
                 writeTier: tierOf(s),
                 paused,
-                isUnlisted: s.type === null,
+                isUnlisted: isUnlisted(s.name),
                 state: stateOf(s),
               }),
             ),

@@ -620,6 +620,25 @@ describe('the other tabs', () => {
     assert.match(family({ state: 'disabled' }, found), /a\.md/);
   });
 
+  test('a right is said to wait for the access, wherever the vault is not reached for sure', () => {
+    const waits = (more, project = {}, main = [vault()]) => {
+      const { rights } = show({ project: known([...main, vault({ name: 'foyer', role: 'secondary', family: true, writeTier: 'writable', ...more })], project), controls: { ...controls, family: 'ready' } }, { tab: 'family' }).screen;
+      assert.equal(rights.what.includes('seulement quand il a accès'), rights.tip.includes('seulement quand il a accès'));
+      return rights.what.includes('seulement quand il a accès');
+    };
+    assert.deepEqual([waits({}), waits({ state: 'closed' }), waits({}, { lockedTo: 'foyer' })], [false, false, false]);
+    assert.deepEqual([waits({ paused: true }), waits({ state: 'disabled' }), waits({ isUnlisted: true }), waits({}, { lockedTo: 'autre' }), waits({}, {}, [vault({ exclusive: true })]), waits({ role: null }, { primaryAbsence: 'hidden' }, [])], [true, true, true, true, true, true]);
+    assert.match(tileOf(screenOf('secondary', {}, {}, { project: known([vault(), vault({ name: 'jardin', role: 'secondary', paused: true })]) }), 'jardin').rights.what, /seulement quand il a accès/);
+  });
+
+  test('a yes that opens an access says that a lock of the session comes first', () => {
+    const held = (change, project, more = {}) => JSON.stringify(questionOf(change, known([vault(), vault({ name: 'jardin', role: 'secondary', paused: true })], project), fr, { controls: { ...controls, ...more } }));
+    for (const change of [{ action: 'pause', value: 'jardin', isOn: false }, { action: 'add', value: 'cave' }, { action: 'family', value: 'on' }]) {
+      assert.match(held(change, { lockedTo: 'autre' }), /Un verrou limite/, change.action);
+      assert.doesNotMatch(held(change, {}), /Un verrou limite/, change.action);
+    }
+  });
+
   test('the time of a check is said of the vaults it asked, and a paused one offers none', () => {
     const family = (more) => show({ project: known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]), controls: { ...controls, family: 'ready' }, checkedAt: at(2026, 11, 28, 11, 30) }, { tab: 'family' }).screen;
     const canCheck = (screen) => screen.acts.some((a) => a.do.read === 'states');
@@ -838,6 +857,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.reach.notKept', 'memory.rights.overridden'].includes(k) || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.ask.held', 'memory.reach.notKept', 'memory.rights.overridden'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

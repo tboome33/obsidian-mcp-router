@@ -2221,6 +2221,12 @@ test('the family vault in use here, disabled in the router: said so, linked or n
     { ...MORE, vaults, disabled },
     { ...MORE, vaults, disabled, workspaceBinding: { ...MORE.workspaceBinding, also } },
     { ...MORE, vaults },
+    // Turned on again since this session started: not loaded yet is not turned off.
+    { ...MORE, vaults, disabled: [{ ...disabled[0], reason: 'disabled when this session started; the config file no longer disables it — restart the session' }] },
+    // Known, but this router has not taken the activation into account.
+    { ...MORE, vaults, disabled: [{ name: 'famille', type: 'remote', awaitingDeclaration: true }] },
+    // As the primary, and nothing behind the name.
+    { ...MORE, vaults, workspaceBinding: { ...MORE.workspaceBinding, vault: 'famille' }, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, vault: 'famille' } },
   ]) {
     state.list = list as never
     await other.press({ key: 'refresh' })
@@ -2231,9 +2237,15 @@ test('the family vault in use here, disabled in the router: said so, linked or n
     await ui.press({ key: 'memory-tab-family' })
     await turns(state)
     const drawn = JSON.stringify(await ui.drawn())
-    expect(drawn.includes('Ce vault est désactivé dans le routeur')).toBe(list.disabled.length > 0)
+    expect(drawn.includes('Ce vault est désactivé dans le routeur')).toBe(list.disabled.some((d: any) => d.reason === 'disabled'))
     expect(drawn).not.toContain('Lecture des derniers fichiers')
   }
+  // An old entry turned off under the name of one in service.
+  state.list = { ...MORE, disabled, workspaceBinding: { ...MORE.workspaceBinding, also } } as never
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  expect(await has(ui, /a accès au vault familial/)).toBe(true)
   await other.unmount()
   await ui.unmount()
 })

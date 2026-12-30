@@ -328,8 +328,10 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
 
   /** Known by what it just did, and no longer by the check: the time of that one is not its own. */
   function foundOpen(name) {
-    checked?.found.set(name, 'open');
-    checked?.asked.delete(name);
+    const of = signature(facts.project);
+    if (checked?.of !== of) checked = { of, at: null, found: new Map(), asked: new Set() };
+    checked.found.set(name, 'open');
+    checked.asked.delete(name);
   }
 
   /** The facts as they are drawn: a vault that was asked, and is still in use, in the state it was found in. */

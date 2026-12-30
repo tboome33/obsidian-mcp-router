@@ -743,6 +743,8 @@
   "memory.search.label.ask": "Sur demande",
   "memory.search.label.never": "Jamais",
   "memory.ask.family": "Activer le vault Family dans ce workspace ?",
+  "memory.ask.held": "Un verrou limite pour l’instant l’assistant à un autre vault : il n’atteindra celui-ci qu’une fois ce verrou levé. Alors :",
+  "memory.rights.whenReached": "Cela vaut seulement quand il a accès à ce vault.",
   "memory.ask.familyWhat": "L’assistant pourra le lire et y écrire selon ses droits. Toute la famille peut lire ce qui y est écrit.",
   "memory.ask.familyOption": "Cette activation est coupée pour tout l’ordinateur : ton oui la rétablit aussi.",
   "memory.ask.familyVault": "Utiliser « {vault} » comme vault familial ?",
