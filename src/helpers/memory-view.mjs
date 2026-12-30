@@ -345,7 +345,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && isCandidate;
   if (!controls.links) return false;
   // Any write about a linked vault puts a saved limit back in force at once: it is removed first.
-  if (project.isLimitSaved && (['pause', 'remove', 'add'].includes(change?.action) || (change?.action === 'rights' && change.vault !== primary.name))) return false;
+  if (project.isLimitSaved && (['pause', 'remove', 'add'].includes(change?.action) || (change?.action === 'rights' && change.vault !== undefined && change.vault !== primary.name))) return false;
   if (change?.action === 'rights') {
     const vault = vaultOf(project, change.vault);
     return vault !== null && vault.role !== null && TIERS.some((r) => r.tier === change.value) && change.value !== vault.writeTier && !controls.fixed?.includes(vault.name)
@@ -807,7 +807,7 @@ function secondaryTab(project, facts, here) {
       memoryBlock(facts.memory, t),
       vaults.length === 0 && text(t('memory.secondary.none'), 'strong'),
       // Said to whoever can do it, and only where there is one to add.
-      vaults.length === 0 && controls?.links && controls.candidates?.length > 0 && text(t('memory.secondary.noneWhat')),
+      vaults.length === 0 && controls?.links && !project.isLimitSaved && controls.candidates?.length > 0 && text(t('memory.secondary.noneWhat')),
     ],
     items: vaults.map((v) => secondaryTile(project, v, facts, here, controls)),
   });

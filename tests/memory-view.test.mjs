@@ -589,8 +589,19 @@ describe('the other tabs', () => {
       { action: 'pause', value: 'jardin', isOn: true }, { action: 'rights', value: 'locked', vault: 'jardin' }]) {
       assert.deepEqual([can(change), can(change, free)], [false, true], change.action);
     }
+    const alone = (more) => textIn(screenOf('secondary', {}, may, { project: known([vault()], more) }));
+    assert.deepEqual([{}, { isLimitSaved: true }].map((more) => /Tu peux en ajouter/.test(alone(more))), [true, false]);
     // The primary's own right sets no lock.
-    assert.equal(can({ action: 'rights', value: 'locked', vault: lifted.vaults[0].name }), true);
+    assert.equal(can({ action: 'rights', value: 'locked' }), true);
+    // Nothing is drawn that would be refused: neither a button, nor a right to unfold and confirm.
+    for (const doing of [{}, { page: 'configure' }]) {
+      for (const one of acts(screenOf('secondary', doing, may, { project: lifted }))) {
+        if (one.do.change) assert.ok(can(one.do.change), one.id);
+      }
+    }
+    const [tile, open] = [lifted, free].map((project) => tileOf(screenOf('secondary', { page: 'rights', vault: 'jardin', tier: 'locked' }, may, { project }), 'jardin'));
+    assert.deepEqual([tile.rights.canChange, tile.rights.confirm, open.rights.confirm?.tier], [false, null, 'locked']);
+    assert.equal(tab('main', { page: 'rights', tier: 'locked' }, may, { project: lifted }).screen.rights.confirm?.tier, 'locked');
     assert.deepEqual([can({ action: 'reach', value: 'linked' }), can({ action: 'reach', value: 'linked' }, free), can({ action: 'reach', value: 'primary' })], [true, false, true]);
     for (const page of [undefined, 'configure']) {
       const screen = screenOf('secondary', { page }, may, { project: lifted });
