@@ -465,6 +465,11 @@ export function panelActionsSource(cfg, id, application, { installation }) {
   };
 }
 
+/** The folder of a project this panel may show, or null. For this process alone: no answer carries it. */
+export function shownWorkspace(cfg, id, { installation }) {
+  return panelProjectState(cfg, id, { installation }).project.status === 'known' ? readProject(cfg, id).workspace : null;
+}
+
 /** Where the vault the settings leave on under this name is: its folder, or its remote entry. For who may name it already. */
 export function placeOf(cfg, name) {
   const { kind, folder, remote, state } = servedEntry(cfg, name);

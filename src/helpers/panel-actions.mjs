@@ -52,7 +52,7 @@ import { familyAccessMalformed, withWorkspaceActivation } from './family-access.
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isOffered, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
-import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
+import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
@@ -202,8 +202,12 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
   const say = (controls, seal = null) => ({ said: { format: CONTROLS_FORMAT, controls }, seal });
   if (server.project === UNKNOWN_PROJECT || !isProjectId(server.project)) return say({ status: 'not-allowed' });
   try {
-    const now = look(parseConfigText(readFile(server.configPath)), server);
-    return now ? say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), project: now.state }, now.seal) : say({ status: 'not-allowed' });
+    const cfg = parseConfigText(readFile(server.configPath));
+    const now = look(cfg, server);
+    if (now) return say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), project: now.state }, now.seal);
+    // How the panel is shown needs no leave to change anything.
+    const workspace = shownWorkspace(cfg, server.project, { installation: readInstallationId() });
+    return say({ status: 'not-allowed', ...(workspace !== null ? readPanelSettings(cfg, workspace) : {}) });
   } catch {
     return say({ status: 'unreadable' });
   }

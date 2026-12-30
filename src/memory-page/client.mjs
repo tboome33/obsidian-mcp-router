@@ -83,14 +83,17 @@ export function writtenSaid(recent, vault) {
  * on: the two are drawn together or not at all.
  */
 export function controlsSaid(controls) {
-  if (controls?.status === 'not-allowed' || controls?.status === 'unreadable') return { controls: { status: controls.status } };
+  const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= 100;
+  const counts = take(controls?.counts, { primary: isCount, secondary: isCount, family: isCount });
+  if (controls?.status === 'not-allowed' || controls?.status === 'unreadable') {
+    // How the panel is shown holds without the leave to change it.
+    return { controls: { status: controls.status, ...(counts && isYesNo(controls.hidesFamily) ? { counts, hidesFamily: controls.hidesFamily } : {}) } };
+  }
   const said = take(controls, {
     status: one('allowed'), links: isYesNo, enrichment: one('ClaudeAsk', 'Hybrid', 'off', null), reading: isName,
     search: one('auto', 'ask', 'never', null), hidesFamily: isYesNo,
   });
   const project = projectSaid(controls?.project);
-  const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= 100;
-  const counts = take(controls?.counts, { primary: isCount, secondary: isCount, family: isCount });
   const names = (list) => (Array.isArray(list) && list.every(isName) ? [...list] : null);
   const [fixed, openable] = [names(controls?.fixed), names(controls?.openable)];
   // Null is an answer: this application may not be told those names.

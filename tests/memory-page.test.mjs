@@ -895,6 +895,18 @@ describe('the page', () => {
     }
   });
 
+  test('how the panel is shown holds without the leave to change it', async () => {
+    const shown = { counts: { primary: 1, secondary: 1, family: 1 }, hidesFamily: true };
+    for (const [controls, most, isHidden] of [[{ status: 'not-allowed', ...shown }, 1, true], [{ status: 'not-allowed' }, 2, false], [{ status: 'not-allowed', ...shown, counts: { primary: 0 } }, 2, false]]) {
+      const p = open({ project: both, controls, recent: files('wiki/a.md', 'wiki/b.md') });
+      await settle();
+      assert.equal(['a.md', 'b.md'].filter((name) => p.document.body.textContent.includes(name)).length, most, JSON.stringify(controls));
+      assert.equal(p.document.getElementById('tab-family').hidden, isHidden, JSON.stringify(controls));
+      // Sorting a list of several files changes no setting: it is the one button that may be left.
+      assert.deepEqual([...p.document.querySelectorAll('.tile button')].map((b) => b.id), most > 1 ? ['sort'] : []);
+    }
+  });
+
   test('what the page cannot check is not offered: no button, today\'s sentence', async () => {
     for (const controls of [noControls, { status: 'not-allowed' }, { status: 'unreadable' }, may(both, { links: 'yes' }), may(both, { reading: undefined }), may(both, { counts: { primary: 0, secondary: 3, family: 30 } }), may(both, { fixed: 'x' }), may(both, { candidates: [{ name: '' }] }), may(both, { search: 'toujours' }), may(both, { hidesFamily: null }), may({ status: 'unknown' }), may(known([null]))]) {
       const p = open({ project: both, controls });

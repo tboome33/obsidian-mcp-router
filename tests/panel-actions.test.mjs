@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +17,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { withPanelSettings } from '../src/helpers/panel-settings.mjs';
 import { writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { controlsSaid } from '../src/memory-page/client.mjs';
 import { PAGE_TYPE, pageWords } from '../src/memory-page/page.mjs';
@@ -99,7 +101,13 @@ describe('what may be asked', () => {
 describe('who may ask', () => {
   test('only an application the person allowed, for this project, until withdrawn', () => {
     const p = place({ apps: null });
-    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed' });
+    const shown = { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false };
+    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed', ...shown });
+    // Chosen in another application: this one shows the same, without the leave to change it.
+    fs.writeFileSync(p.configPath, JSON.stringify(withPanelSettings(p.read(), p.ws, { counts: { primary: 1 }, hidesFamily: true })));
+    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed', counts: { ...shown.counts, primary: 1 }, hidesFamily: true });
+    // Nothing of a project this panel may not show.
+    assert.deepEqual(readControls({ ...p.server, project: randomUUID() }).said.controls, { status: 'not-allowed' });
     p.owner('allow-actions', '--project', p.id, '--app', 'hermes');
     assert.equal(p.controls().said.controls.status, 'not-allowed');
     assert.equal(readControls({ ...p.server, application: 'hermes' }).said.controls.status, 'allowed');
@@ -539,7 +547,7 @@ describe('the plugin of Hermes, its backend included', { skip: python ? false : 
     assert.deepEqual(said.slice(2).map(status), ['stale', 'stale', 'refused', 'stale']);
     assert.equal(p.entry().vault, 'atelier');
     const other = place({ apps: 'chatgpt' });
-    assert.deepEqual(drive(other, controls)[0].result.structuredContent.controls, { status: 'not-allowed' });
+    assert.equal(drive(other, controls)[0].result.structuredContent.controls.status, 'not-allowed');
   });
 });
 
