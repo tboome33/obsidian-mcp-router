@@ -170,6 +170,8 @@ export type Snapshot = {
   entryDigest?: string | null
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
+  /** Did the router say whether this session has a lock? An older one does not. */
+  isLockSaid?: boolean
   /** That lock is on a vault this workspace may not be told the name of. */
   isLockedHidden?: boolean
   /** The binding holds a link to the family vault, not activated here: what it is there (never its name). */

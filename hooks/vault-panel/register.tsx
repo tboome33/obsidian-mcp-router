@@ -1097,6 +1097,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     ...(b && SEARCH_SCOPES.includes(b.searchScope as SearchScope) ? { searchScope: b.searchScope as SearchScope } : {}),
     isLocked: b?.locked ?? false,
     lockedTo: data.lockedTo ?? null,
+    isLockSaid: data.lockedTo !== undefined,
     isLockedHidden: data.lockedHidden === true,
     // The router shows no primary when it is the hidden one.
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
@@ -2192,6 +2193,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
       }
       if (change.action === 'reach' && change.value === 'primary' && said.persisted === false) {
         why = t('memory.reach.notKept')
+      }
+      if (change.action === 'reach' && change.value === 'linked' && said.persisted === false) {
+        why = t('memory.reach.comesBack')
       }
     },
     isCurrent: () => epoch === memoryEpoch,

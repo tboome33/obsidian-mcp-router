@@ -303,7 +303,7 @@ describe('what may be changed', () => {
     }
     const { enrichment } = inWorkspace({}, { inForce: 'FullAuto' });
     assert.ok(enrichment.options.every((o) => !o.isChosen));
-    assert.match(enrichment.inForce, /enregistre tout sans demander/);
+    assert.match(enrichment.inForce, /enregistre sans demander/);
     assert.equal(enrichment.choose.isDone, false);
     inWorkspace({}, { inForce: 'FullAuto' }, { t: en });
   });
@@ -576,6 +576,11 @@ describe('the other tabs', () => {
     const restricted = screenOf('secondary', {}, {}, { project: known([vault({ exclusive: true }), linked('jardin')]) });
     assert.ok(acts(restricted).some((a) => a.do.change?.action === 'reach'));
     assert.match(textIn(restricted), /limité à son vault principal/);
+    // Lifted for this session alone: the vaults are reached, and the saved limit is said to come back.
+    const lifted = known([vault(), vault({ name: 'jardin', role: 'secondary' })], { isLimitSaved: true });
+    assert.match(textIn(show({ project: lifted }, { tab: 'secondary' }).screen), /reviendra au prochain démarrage/);
+    assert.match(JSON.stringify(show({ project: lifted }, { tab: 'main' }).screen), /reviendra au prochain démarrage/);
+    assert.doesNotMatch(textIn(restricted), /reviendra au prochain démarrage/);
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
     assert.match(textIn(none), /Aucun vault secondaire/);
     assert.equal(none.acts[0].id, 'configure');
@@ -700,7 +705,7 @@ describe('the other tabs', () => {
     assert.deepEqual(search.options.map((o) => [o.id, o.isChosen, Boolean(o.do)]), [['auto', false, true], ['ask', true, false], ['never', false, true]]);
     // The names of the others are not told without being allowed.
     assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: null })), /allow-linking/);
-    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: [] })), /déjà liés/);
+    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: [] })), /Aucun autre vault à ajouter/);
     assert.equal(all(screenOf('secondary', { page: 'configure' }, { links: false }).blocks).filter((b) => b.type !== 'text').length, 0);
     for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', { page: 'configure' }, {}, { controls: { status } })).length, 0);
   });
@@ -719,8 +724,8 @@ describe('the other tabs', () => {
   test('a question is alone on its screen, and says what it gives', () => {
     const asked_ = (change, more = {}) => screenOf(change.action.startsWith('family') ? 'family' : 'secondary', { asking: change }, more).question;
     for (const [change, said] of [
-      [{ action: 'add', value: 'libre' }, /ton accord à chaque fois/], [{ action: 'remove', value: 'jardin' }, /restent sur l’ordinateur/],
-      [{ action: 'pause', value: 'pause', isOn: false }, /mêmes droits/], [{ action: 'search', value: 'auto' }, /chercher seul/],
+      [{ action: 'add', value: 'libre' }, /ton accord à chaque fois/], [{ action: 'remove', value: 'jardin' }, /ses notes ne sont pas effacés/],
+      [{ action: 'pause', value: 'pause', isOn: false }, /La pause sera levée/], [{ action: 'search', value: 'auto' }, /chercher seul/],
       [{ action: 'rights', value: 'writable', vault: 'jardin' }, /sans te demander/],
     ]) {
       const question = asked_(change);
@@ -734,8 +739,9 @@ describe('the other tabs', () => {
     const kept = known([vault({ exclusive: true }), linked('pause', { paused: true })]);
     assert.match(q({ action: 'add', value: 'libre' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
-    assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /encore y chercher/);
-    assert.equal(q({ action: 'remove', value: 'jardin' }, { ...controls, search: 'never' }).lines.length, 1);
+    assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /y écrire sans te demander/);
+    assert.match(q({ action: 'primary', value: 'jardin' }).lines.at(-1), /y écrire sans te demander/);
+    assert.doesNotMatch(q({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /y écrire sans te demander/);
     assert.equal(q({ action: 'remove', value: 'pause' }, controls, kept).lines.length, 1, 'kept to its primary, it searches in no other');
     assert.match(q({ action: 'family', value: 'on' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'family', value: 'on' }, { ...controls, isFamilyOff: true }).lines[1], /coupée pour tout l’ordinateur/);
@@ -744,7 +750,9 @@ describe('the other tabs', () => {
     assert.ok(q({ action: 'search', value: 'ask' }, { ...controls, search: 'never' }));
     assert.ok(q({ action: 'search', value: 'ask' }, null), 'not known: asked');
     assert.ok(q({ action: 'family', value: 'on' }));
-    assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 2);
+    assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 5);
+    assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[3], /« foyer » redeviendra un vault ordinaire/);
+    assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, true]);
     assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
     for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true }, { action: 'pause', value: 'jardin', isOn: true },
       { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }, { action: 'open', value: 'cave' }]) {
@@ -787,7 +795,7 @@ describe('the other tabs', () => {
     assert.equal(change.back.id, 'back');
     // None to choose is not none that answers.
     assert.match(textIn(change), /pas d’autre vault enregistré/);
-    assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun vault enregistré ne répond/);
+    assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun des vaults à choisir ne répond/);
     assert.ok(!acts(change).some((a) => a.id === 'family-use'));
     assert.ok(screenOf('family', { asking: { action: 'family-vault', value: 'libre' } }, { family: 'none', familyVaults: vaults }).question);
   });
@@ -809,6 +817,8 @@ describe('the other tabs', () => {
     assert.match(JSON.stringify(blocksOf()), /ne tournent pas dans cette application/);
     assert.match(JSON.stringify(blocksOf()), /2 sur 3 activés/);
     assert.ok(blocksOf({ family: 'none' }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
+    // Its tab hidden, the press would lead nowhere.
+    assert.ok(!blocksOf({ family: 'none', hidesFamily: true }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
     assert.ok(blocksOf({}, { project: withHome }).some((b) => b.acts?.some((a) => a.id === 'family-off')));
     assert.deepEqual(blocksOf().filter((b) => b.type === 'number').map((b) => [b.place, b.value]), [['primary', 30], ['secondary', 3], ['family', 30]]);
     assert.deepEqual(screenOf('workspace', {}, {}, { controls: { status: 'not-allowed' } }).blocks.map((b) => b.id), ['admin']);

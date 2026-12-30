@@ -176,6 +176,8 @@ export function memoryFacts(from: {
   const familyRow = familyName !== null && fam?.activeHere && familyName !== row?.name && !linked.some(v => v.name === familyName)
     // Turned on is a fact of its own: the router may have no line for that vault now.
     ? (rows.find(v => v.name === familyName) ?? said({ name: familyName, online: null, type: null, description: null, uiUrl: null })) : undefined
+  // Its own setting says it is restricted to its primary; what holds now is the session's lock, which may have been lifted, or be elsewhere.
+  const isLimited = snap.isLocked && (snap.lockedTo === snap.primary?.name || snap.isLockSaid !== true)
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
   // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
@@ -198,7 +200,7 @@ export function memoryFacts(from: {
               family: row.name === familyName,
               kind: kindOf(row),
               writeTier: snap.primaryMode ?? null,
-              exclusive: snap.isLocked,
+              exclusive: isLimited,
               isUnlisted: isUnlisted(row.name),
               state: stateOf(row),
             },
@@ -221,6 +223,7 @@ export function memoryFacts(from: {
       primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread ? 'hidden' : 'none',
       lockedTo: isOwnLock ? null : snap.lockedTo,
       lockedHidden: snap.isLockedHidden === true,
+      isLimitSaved: snap.isLocked && !isLimited && !snap.lockedTo && !snap.isLockedHidden,
       inheritedFrom: snap.inheritedFrom ?? null,
       isImported: snap.isImported,
     },

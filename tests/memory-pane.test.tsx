@@ -1743,6 +1743,34 @@ test('a session kept to its primary by that setting: said, and one press gives t
   await ui.unmount()
 })
 
+test('a limit to the primary, saved but lifted for this session: the linked vaults are reached, and it is said that it comes back', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: null, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await has(ui, /^Ce workspace est limité à son vault principal/)).toBe(false)
+  expect(await has(ui, /reviendra au prochain démarrage/)).toBe(true)
+  await ui.unmount()
+})
+
+test('an older router, which does not say whether it holds a lock: the saved limit is shown as in force', async ($, on) => {
+  const { lockedTo: _, ...older } = MORE as Record<string, unknown>
+  const { state, ui } = await lots($, on, { list: { ...older, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await has(ui, /^Ce workspace est limité à son vault principal/)).toBe(true)
+  await ui.unmount()
+})
+
+test('the limit lifted for this session alone: said, not « changed »', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: 'atelier', workspaceBinding: { ...MORE.workspaceBinding, locked: true } }, onWrite: () => ({ locked: false, persisted: false }) })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-reach-linked' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(await has(ui, /reviendra au prochain démarrage/)).toBe(true)
+  expect(await has(ui, /C’est changé/)).toBe(false)
+  await ui.unmount()
+})
+
 test("a secondary's conventions: its own are read, and changed in it alone", async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')

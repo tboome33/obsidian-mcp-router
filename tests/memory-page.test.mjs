@@ -700,7 +700,7 @@ describe('the page', () => {
 
   test('conventions that cannot be shown: the reason, and no line; another vault\'s are never shown', async () => {
     for (const [conventions, said, canRetry] of [
-      [{ status: 'not-allowed' }, /allow-conventions/, false], [{ status: 'silent' }, /ne répond pas/, true], [{ status: 'failed' }, /n’ont pas pu être lues/, true],
+      [{ status: 'not-allowed' }, /allow-conventions/, false], [{ status: 'silent' }, /n’a pas pu être joint/, true], [{ status: 'failed' }, /n’ont pas pu être lues/, true],
       [{ ...rules(), vault: 'autre' }, /n’ont pas pu être lues/, true], [{ ...rules(), items: [{ id: 'x' }] }, /n’ont pas pu être lues/, true],
       [() => { throw new Error('coupé'); }, /n’ont pas pu être lues/, true], [{ raw: structured({ format: 9, conventions: rules() }) }, /n’ont pas pu être lues/, true],
     ]) {

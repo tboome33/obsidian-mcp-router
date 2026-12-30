@@ -126,7 +126,7 @@ describe('a secondary', () => {
   test('unlinked: the vault, its registration and the hidden link stay', () => {
     const p = place({ also: ['jardin', 'verrou', 'foyer'] });
     const { remoteVaults } = p.read();
-    assert.match(p.question(remove('jardin')).question.lines[0], /restent sur l’ordinateur/);
+    assert.match(p.question(remove('jardin')).question.lines[0], /ses notes ne sont pas effacés/);
     assert.equal(p.go(remove('jardin')), 'done');
     assert.deepEqual(p.entry().also, ['verrou', 'foyer']);
     assert.deepEqual(p.read().remoteVaults, remoteVaults);

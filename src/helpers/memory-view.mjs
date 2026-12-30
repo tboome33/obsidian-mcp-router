@@ -22,7 +22,7 @@
  * @typedef {{ name: string, role: 'primary'|'secondary'|null, kind: 'local'|'remote'|null,
  *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, isAsked?: boolean, isUnlisted?: boolean, state: VaultState }} PanelVault `isAsked`: `state` is what it answered at `checkedAt`; `isUnlisted`: the router has no line for it
  * @typedef {{ status: 'known', label: string, vaults: PanelVault[],
- *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean,
+ *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean, isLimitSaved?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
  *   | { status: 'reading'|'unknown'|'unreadable'|'no-access', label?: string }
  *   | { status: 'silent'|'unread'|'blocked', label?: string, detail?: string|null, rule?: string|null }
@@ -267,6 +267,7 @@ function notesOf(project, vault, t) {
     vault.exclusive && { text: t('primary.sessionLocked'), tone: 'warning' },
     project.lockedTo && { text: t('primary.routerLocked', { vault: oneLine(project.lockedTo) }), tone: 'warning' },
     project.lockedHidden && { text: t('hidden.locked'), tone: 'warning' },
+    project.isLimitSaved && { text: t('memory.reach.comesBack'), tone: 'warning' },
     project.isImported && { text: t('primary.imported'), tone: 'warning' },
     from && { text: t('memory.inherited', { from }), tone: 'plain' },
   ].filter(Boolean);
@@ -407,7 +408,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
-      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), controls?.search !== 'never' && !primary?.exclusive && t('memory.ask.removeSearch')]);
+      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), !primary?.exclusive && t('memory.ask.removeReach')]);
     case 'reach':
       return change.value === 'primary' ? null : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
     case 'search':
@@ -417,7 +418,10 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'family':
       return change.value === 'off' ? null : ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
-      return ask(t('memory.ask.familyVault', { vault: value }), [t('memory.ask.familyVaultWhat'), Boolean(controls?.familyName) && t('memory.ask.familyVaultReset')]);
+      return ask(t('memory.ask.familyVault', { vault: value }), [
+        t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
+        ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
+        t('memory.ask.familyVaultPanels')]);
     case 'hook':
       return change.isOn && WRITING_HOOKS.includes(change.value) ? ask(t('memory.ask.hook', { hook: value }), [t(`hook.${change.value}`), t('memory.ask.hookWhat')]) : null;
     default:
@@ -426,6 +430,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     isHeldElsewhere(project, change.value) && t('memory.ask.held'),
     t('memory.ask.primaryWhat', { vault: value }),
     primary && (change.keepOld ? t(primary.writeTier === 'locked' ? 'memory.ask.primaryKeptLocked' : 'memory.ask.primaryKept', { vault: name }) : t('memory.ask.primaryLeft', { vault: name })),
+    // Not linked, nothing kept for this project holds it back any more.
+    primary && !change.keepOld && t('memory.ask.removeReach'),
   ]);
 }
 
@@ -789,6 +795,7 @@ function secondaryTab(project, facts, here) {
       !facts.controls && text(t('memory.soon', { what: [t('memory.action.rights'), t('memory.action.link')].join(', ') }), 'quiet'),
       ['not-allowed', 'unreadable'].includes(controls?.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
       isOffering && !controls.links && text(t('memory.links.elsewhere'), 'quiet'),
+      project.isLimitSaved && text(t('memory.reach.comesBack'), 'warning'),
       primary.exclusive && text(t('memory.secondary.restricted'), 'warning', isOffered({ action: 'reach', value: 'linked' }, { project, controls })
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
@@ -950,7 +957,7 @@ function workspaceBlocks(project, given, t) {
     box('family', t('memory.workspace.family'), [
       family && text(t(`memory.workspace.family${accessOf(project, family)}`), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
       !family && controls.family === 'ready' && { type: 'check', id: 'family-on', label: t('memory.workspace.familyActivate'), what: t('memory.workspace.familyActivateWhat'), isOn: false, do: offer({ action: 'family', value: 'on' }) },
-      !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
+      !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', controls.hidesFamily ? [] : [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
       !family && !controls.family && text(t('memory.family.notHereWhat'), 'quiet'),
       !family && typeof controls.hidesFamily === 'boolean' && { type: 'check', id: 'family-hide', label: t('memory.workspace.familyHide'), what: null, isOn: controls.hidesFamily, do: offer(hide) },
     ]),
