@@ -1976,6 +1976,25 @@ test('a script that refuses: not said to be done, and why', async ($, on) => {
   await ui.unmount()
 })
 
+test('the vault pane: a right the whole computer comes before is said, then shown as it is', async ($, on) => {
+  const { state, ui, own } = await lots($, on, { onWrite: () => {
+    Object.assign(own.settings, { fixed: ['potager'] })
+
+    return { ok: true, mode: 'writable', effectiveMode: 'locked', overriddenBy: 'alsoLocked' }
+  } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  expect((await other.find({ key: 'tier-soft-potager' }))?.props.label).toContain('◉')
+  await other.press({ key: 'tier-writable-potager' })
+  expect(await until(other, { type: 'Text', text: /passe avant/ })).toBe(true)
+  expect(await until(other, { type: 'Text', text: /◉ 🔒/ })).toBe(true)
+  // Told, and no more to press.
+  expect(await other.find({ type: 'Button', key: 'tier-writable-potager' })).toBeFalsy()
+  expect(await other.find({ type: 'Button', key: 'tier-writable-recettes' })).toBeTruthy()
+  await turns(state)
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('the administration opens the vault pane on the form asked for, and changes nothing', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

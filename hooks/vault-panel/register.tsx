@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, MemoryRecent, Opening, PanelSettings, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultConventions, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
-import { drawMemory, memoryFacts } from './memory-pane'
+import { drawMemory, memoryFacts, tierInForce } from './memory-pane'
 import { countOf, isOffered, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
@@ -1870,7 +1870,7 @@ async function showMemoryTab($: EngineInterface, id: string) {
   // What the tab just left was still asking for, one vault after the other, is asked no more.
   memoryOtherReads += 1
   // What another window may have changed since is asked again where it is shown.
-  if (id !== 'primary') {
+  if (id !== 'main') {
     void readMemorySettings($).catch(() => undefined)
   }
 }
@@ -5296,6 +5296,8 @@ export const register: Register = on => {
     const wg = await read($, wireguard)
     const hooks = await read($, workspaceHooks)
     const fam = await read($, familyAccess)
+    // The memory pane's, or read after a right was changed here: the rights kept for the whole computer.
+    const settings = await read($, panelSettings)
     const readFailed = await read($, readFailures)
     const languages = isAdminShown ? await availableLanguages($) : []
     const upd = await read($, updateState)
@@ -7321,11 +7323,14 @@ export const register: Register = on => {
           done: t('action.mode.done', { name: s.name, mode: modeLabel(chosen.mode).toLowerCase() }),
           tool: 'set_secondary_vault_mode',
           args: () => ({ vault: s.name, mode: chosen.mode }),
-          shows: snap => ({
-            ...snap,
-            secondaries: snap.secondaries.map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
-            paused: (snap.paused ?? []).map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
-          }),
+          answer: text => {
+            // A right of the whole computer comes first: said, and shown once read.
+            if ((JSON.parse(text) as { overriddenBy?: unknown }).overriddenBy) {
+              void readPanelSettings($)
+              throw new Error(t('memory.rights.overridden'))
+            }
+          },
+          shows: snap => withTier(snap, s.name, chosen.mode),
         })
       }
     }
@@ -7435,7 +7440,9 @@ export const register: Register = on => {
     // locked, else writing without asking.
     const rightsOf = (row: VaultRow, secondary: Secondary | null) =>
       secondary
-        ? tierRadios(row, secondary.mode, m => setMode(secondary, m))
+        ? settings?.fixed.includes(secondary.name)
+          ? tierRadios(row, tierInForce(settings, secondary) ?? secondary.mode, null)
+          : tierRadios(row, secondary.mode, m => setMode(secondary, m))
         : tierRadios(row, snap.primaryMode ?? (snap.isLocked ? 'locked' : 'writable'), snap.primaryMode ? m => setPrimaryMode(row, m) : null)
     // The head's right part: the rights, where the head holds them (a pane at
     // least a tile wide), then what acts on the tile as a whole — a

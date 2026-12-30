@@ -418,7 +418,7 @@
         "readMemorySettings"
       ],
       "codex": "unverified",
-      "fingerprint": "48b9aaa9f5c1142e",
+      "fingerprint": "59180191eba30f94",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -872,22 +872,12 @@
     },
     "panel:secondary-mode": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the panel lists the binding and changes it through the router",
-          "result": "The request targets notes with mode writable.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "9ded8f6d07b848d5",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "act:set_secondary_vault_mode"
       ],
       "codex": "unverified",
-      "fingerprint": "9ded8f6d07b848d5",
+      "fingerprint": "0699cdb1c2e04412",
       "hermes-desktop": "unverified",
       "what": "Set a secondary vault access tier."
     },

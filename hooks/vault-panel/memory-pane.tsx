@@ -116,6 +116,18 @@ const recentFor = (name: string, held: MemoryRecent | undefined | null, snap: Sn
   !held ? { status: 'reading' } : (held.recent ?? { status: 'short', files: snap.activity?.[name]?.recent ?? [], rule: held.refusedRule })
 
 /** The facts as this session's own router gives them, in the form every application uses. */
+// Rights kept for the whole computer hold over what this workspace's own entry says, the strictest first, as the router does.
+export function tierInForce(settings: PanelSettings | null | undefined, s: { name: string; mode?: Secondary['mode'] | null }) {
+  // Not read: only the strictest is certain.
+  if (!settings) {
+    return s.mode === 'locked' ? ('locked' as const) : null
+  }
+  const isFixed = settings.fixed.includes(s.name)
+  const isWritable = settings.writableEverywhere.includes(s.name)
+
+  return s.mode === 'locked' || (isFixed && !isWritable) ? ('locked' as const) : isFixed ? ('writable' as const) : (s.mode ?? null)
+}
+
 export function memoryFacts(from: {
   label: string
   snap: Snapshot | null
@@ -167,18 +179,7 @@ export function memoryFacts(from: {
   const familyVault: PanelVault[] = familyRow
     ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: familyTier }]
     : []
-  // Rights kept for the whole computer hold over what this workspace's own entry says, the strictest first, as the router does.
-  const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => {
-    const isFixed = from.settings?.fixed.includes(s.name) === true
-    const isWritable = from.settings?.writableEverywhere.includes(s.name) === true
-
-    // Not read: only the strictest is certain.
-    if (!from.settings) {
-      return s.mode === 'locked' ? ('locked' as const) : null
-    }
-
-    return s.mode === 'locked' || (isFixed && !isWritable) ? ('locked' as const) : isFixed ? ('writable' as const) : (s.mode ?? null)
-  }
+  const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
   const conventionsOf = from.asked ? rows.find(v => v.name === from.asked) : row
 
