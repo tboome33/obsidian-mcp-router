@@ -94,7 +94,7 @@ export function controlsSaid(controls) {
   const names = (list) => (Array.isArray(list) && list.every(isName) ? [...list] : null);
   const [fixed, openable] = [names(controls?.fixed), names(controls?.openable)];
   // Null is an answer: this application may not be told those names.
-  const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote') });
+  const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote'), isReadOnly: isYesNo });
   if (!said || project?.status !== 'known' || !counts || !fixed || !openable || (candidates === null && controls.candidates !== null)) return null;
   return { controls: { ...said, counts, fixed, openable, candidates, hooks: hooksSaid(controls.hooks) }, project };
 }
@@ -273,7 +273,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     }
   }
 
-  /** Asked only while they are in sight: this reading contacts the vault. Without a name, the project's primary. */
+  /** Asked only on a press, while they are in sight: this reading contacts the vault. Without a name, the project's primary. */
   async function readConventions(vault, name) {
     try {
       const said = await call('read_panel_conventions', name ? { vault: name } : {});
@@ -355,7 +355,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     if (isDone && wanted.action === 'open') checked?.found.set(wanted.value, 'open');
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
-    facts = { ...facts, controls: { ...known, status: 'reading' } };
+    facts = { ...facts, controls: { ...known, status: 'reading' }, conventions: facts.conventions && { ...facts.conventions, isOld: true } };
     draw();
     read();
   }
@@ -406,7 +406,9 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       } else {
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
-        conventions = page === 'conventions' && controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : facts.conventions ?? null;
+        // This reading contacts the vault: when their page is opened, and after a change made there, never by itself.
+        const isDue = !facts.conventions || facts.conventions.status === 'reading' || facts.conventions.isOld;
+        conventions = page === 'conventions' && controls?.status === 'allowed' && isDue ? await readConventions(name ?? vault, name) : facts.conventions ?? null;
         if (isOver()) return;
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.

@@ -151,13 +151,14 @@ function look(cfg, { project: id, application }) {
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
     candidates: linkingId === null || !links ? null
-      : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name)),
+      : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name))
+        .map((v) => ({ ...v, isReadOnly: alsoLockedEntries(cfg).includes(v.name) })),
     ...readPanelSettings(cfg, workspace),
   };
   return {
     id, workspace, state, controls, aliases,
     seal: createHash('sha256').update(JSON.stringify([
-      workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+      workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, project.conventions ?? null, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
     ])).digest('hex'),
   };
 }

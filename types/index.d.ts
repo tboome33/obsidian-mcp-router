@@ -236,7 +236,7 @@ export type MemoryDoing = {
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
   asking?: { action: string; value: string; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; isReadOnly?: boolean } | null
   isSent?: boolean
   /** The primary the last change was made in: « changed » is not said beside another one. */
   of?: string | null

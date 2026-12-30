@@ -1629,6 +1629,15 @@ test('a closed vault Obsidian does not list is not offered to open', async ($, o
   await ui.unmount()
 })
 
+test('activating it where that is turned off for the whole computer: the question says that too', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, allowWorkspaceActivation: false, savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-family-on' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(await has(ui, /coupée pour tout l’ordinateur/)).toBe(true)
+  await ui.unmount()
+})
+
 test('another family vault chosen while the question was on screen: the yes activates nothing', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-family', 'memory-page-family')

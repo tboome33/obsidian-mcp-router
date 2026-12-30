@@ -1,12 +1,12 @@
 /**
- * The conventions of a project's primary vault, read and changed from the
+ * The conventions of one vault of a project, its primary or another, read and changed from the
  * memory panel of another application (ChatGPT, Hermes).
  *
  * They are the VAULT's, not the project's: they hold for every workspace and
  * every member that uses it. So they need an authorization of their own, one
  * vault at a time (panel-projects.mjs, `conventions`). It covers reading which
  * ones are on; changing one needs `actions` for that application as well, and
- * a primary the assistant may write in.
+ * a vault the assistant may write in.
  *
  * A change is one convention turned on or off, never a file or a text chosen by
  * a page. It is judged twice, before the question and before writing, each time
@@ -97,10 +97,11 @@ export async function readPanelConventions({ findLocal, vault = null, ...server 
 async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), ...server }, change, seal, deadlineAt) {
   const look = () => {
     const cfg = parseConfigText(readFile(server.configPath));
-    const seen = stillHolds(cfg, server, seal);
-    if (!seen.now) return seen;
+    // First, since the seal covers that authorization too: withdrawn is not "changed meanwhile".
     const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId(), vault: change.vault ?? null });
-    return target ? { cfg, now: seen.now, target } : { status: 'not-allowed' };
+    if (!target) return { status: 'not-allowed' };
+    const seen = stillHolds(cfg, server, seal);
+    return seen.now ? { cfg, now: seen.now, target } : seen;
   };
   const seen = look();
   if (!seen.target) return seen;

@@ -448,9 +448,14 @@ export const BINDING_MOVED_CODE = 'EBINDINGMOVED';
  * settings moved.
  */
 export function assertBindingAsRead(cfg, cwd, digest, tool) {
-  if (digest === undefined || bindingEntryDigest(cfg, cwd) === digest) return;
-  const err = new Error(
-    `${tool}: this workspace's binding entry now differs from the one this change was made for `
+  if (digest === undefined) return;
+  const isSame = bindingEntryDigest(cfg, cwd) === digest;
+  // The digest is of the entry in use alone, and a write drops the others: one added since was seen by nobody.
+  if (isSame && bindingEntryAliases(cfg, cwd).length === 0) return;
+  const err = new Error(isSame
+    ? `${tool}: your config now holds this workspace under several spellings of its folder, and this change would drop the others. `
+      + 'NOTHING WAS RECORDED. Read list_vaults again, then ask the user which entry is theirs.'
+    : `${tool}: this workspace's binding entry now differs from the one this change was made for `
     + '(another session changed it). NOTHING WAS RECORDED. Read list_vaults again, then ask the user again.',
   );
   err.code = BINDING_MOVED_CODE;

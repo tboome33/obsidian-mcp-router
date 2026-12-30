@@ -71,6 +71,14 @@ test('ifBindingDigest: the entry it was drawn on, or nothing is written, a pause
     await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', ...change, ifBindingDigest: 'another' }, s.seam), /binding entry now differs/);
   }
   assert.equal(s.written.length, 0);
+  // Another spelling of the folder, added since: the digest is the same, and this write would drop it.
+  const twice = s.current();
+  const other = `${Object.keys(twice.workspaceBindings)[0]}/`;
+  twice.workspaceBindings[other] = { vault: 'scratch', also: [] };
+  assert.equal(bindingEntryDigest(twice, CWD), digest, 'control');
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', mode: 'locked', ifBindingDigest: digest }, s.seam), /several spellings/);
+  assert.equal(s.written.length, 0);
+  delete twice.workspaceBindings[other];
   await setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: true, ifBindingDigest: digest }, s.seam);
   assert.deepEqual(readBinding(s.current(), CWD).alsoPaused, ['ref']);
   await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: false, ifBindingDigest: digest }, s.seam), /binding entry now differs/);

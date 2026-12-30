@@ -400,7 +400,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "17f117c6b7c85cda",
+      "fingerprint": "5e4706e58dc0be32",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -472,23 +472,13 @@
     },
     "panel:open-local": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-29",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::a closed local vault Obsidian knows gets its own 💎, which launches it; one it does not know says so instead",
-          "result": "One launch carries the registered Obsidian vault ID.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "9ccd1f5ca5b08a55",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "openVault",
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "9ccd1f5ca5b08a55",
+      "fingerprint": "7d6dcdd636f57afe",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },

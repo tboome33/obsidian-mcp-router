@@ -12,7 +12,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { run } from '../scripts/panel-project.mjs';
 import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
-import { askable, readInstallationId, listPanelProjects } from '../src/helpers/panel-projects.mjs';
+import { askable, panelConventionsSource, readInstallationId, listPanelProjects } from '../src/helpers/panel-projects.mjs';
 import { readPanelSettings } from '../src/helpers/panel-settings.mjs';
 import { applyOpening, readPanelStates } from '../src/helpers/panel-states.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
@@ -144,7 +144,7 @@ describe('another vault linked from the panel', () => {
     // Only on top of the first, for the same application.
     assert.throws(() => p.owner('allow-linking', '--project', p.id, '--app', 'hermes'), /allow-actions/);
     p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
-    assert.deepEqual(p.said().candidates, [{ name: 'ailleurs', kind: 'remote' }]);
+    assert.deepEqual(p.said().candidates, [{ name: 'ailleurs', kind: 'remote', isReadOnly: false }]);
     p.owner('revoke-actions', '--project', p.id, '--app', 'chatgpt');
     p.owner('allow-actions', '--project', p.id, '--app', 'chatgpt');
     assert.equal(p.said().candidates, null, 'withdrawn with it');
@@ -312,6 +312,25 @@ describe('the family vault', () => {
     assert.equal(p.go({ action: 'family', value: 'off' }), 'done');
     assert.deepEqual(p.read().familyAccess, { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: [] });
     assert.equal(p.shown('foyer'), null);
+  });
+});
+
+describe('what is said is what will be', () => {
+  test('one read only for the whole computer is linked as such, and the question says so', () => {
+    const p = place({ right: 'linking', extra: { alsoLocked: ['ailleurs'] } });
+    assert.deepEqual(p.said().candidates, [{ name: 'ailleurs', kind: 'remote', isReadOnly: true }]);
+    assert.match(p.question(add('ailleurs')).question.lines[0], /jamais y écrire/);
+    assert.equal(p.go(add('ailleurs')), 'done');
+    assert.equal(p.shown('ailleurs').writeTier, 'locked');
+  });
+
+  test('kept to its primary, the project asks nothing of the conventions of another vault', () => {
+    const p = place();
+    p.owner('allow-conventions', '--project', p.id, '--vault', 'jardin');
+    const source = () => panelConventionsSource(p.read(), p.id, { installation: readInstallationId(), vault: 'jardin' });
+    assert.ok(source().target, 'control');
+    const cfg = p.read(); cfg.workspaceBindings[p.key].locked = true; p.write(cfg);
+    assert.deepEqual(source(), { status: 'unusable' });
   });
 });
 

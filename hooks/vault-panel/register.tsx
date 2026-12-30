@@ -1897,15 +1897,22 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   await sendMemoryChange($, change, shown, keep.page)
 }
 
-async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
-  const now = await read($, memoryDoing)
-  if (!now?.asking || !now.shown) {
+// The question the press was made under: another one may have taken its place since.
+const sameQuestion = (a: MemoryDoing | null, b: MemoryDoing | null) => JSON.stringify([a?.asking, a?.shown]) === JSON.stringify([b?.asking, b?.shown])
+
+async function answerMemoryQuestion($: EngineInterface, isYes: boolean, drawn: MemoryDoing | null) {
+  if (!drawn?.asking || !drawn.shown) {
     return
   }
   // Taken off before anything is sent: a second press finds no question.
-  await update($, memoryDoing, was => ({ ...was, asking: null, shown: null, ended: isYes ? null : 'declined' }))
-  if (isYes) {
-    await sendMemoryChange($, now.asking as PanelChange, now.shown, null)
+  let isTaken = false
+  await update($, memoryDoing, was => {
+    isTaken = sameQuestion(was, drawn)
+
+    return isTaken ? { ...was, asking: null, shown: null, ended: isYes ? null : 'declined' } : was
+  })
+  if (isYes && isTaken) {
+    await sendMemoryChange($, drawn.asking as PanelChange, drawn.shown, null)
   }
 }
 
@@ -1916,10 +1923,12 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const now = isOther ? await readOtherConventions($, vault) : await readConventions($)
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
-  // And that vault is still the one on screen, now that the answer is here.
+  // And that vault is still the one on screen, now that the answer is here, and still in use.
   const snap = await read($, snapshot)
+  const isLinked = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault)
+  const isInUse = isLinked || (await read($, familyAccess))?.familyNames?.includes(vault) === true
 
-  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && (isOther ? vaultRow(snap, vault) !== null : snap?.primary?.name === vault)
+  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && (isOther ? isInUse && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
 }
 
 // What a question about the family vault rests on.
@@ -2046,7 +2055,7 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
       return bind(shown.primary, [...shown.also.filter(n => n !== change.value), change.value], snap => {
         const row = snap.available.find(v => v.name === change.value)
 
-        return row ? { ...snap, available: snap.available.filter(v => v !== row), secondaries: [...snap.secondaries, { ...row, mode: 'soft' }] } : snap
+        return row ? { ...snap, available: snap.available.filter(v => v !== row), secondaries: [...snap.secondaries, { ...row, mode: shown.isReadOnly ? 'locked' : 'soft' }] } : snap
       })
     case 'remove':
       return bind(shown.primary, shown.also.filter(n => n !== change.value), snap => ({
@@ -5099,7 +5108,9 @@ export const register: Register = on => {
       const vault = change && 'vault' in change && change.vault ? change.vault : null
       const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
 
-      return row ? { ...shown, tier: row.writeTier } : shown
+      const isReadOnly = change?.action === 'add' && facts.controls?.candidates?.find(v => v.name === change.value)?.isReadOnly === true
+
+      return row ? { ...shown, tier: row.writeTier } : isReadOnly ? { ...shown, isReadOnly } : shown
     }
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
@@ -5130,7 +5141,7 @@ export const register: Register = on => {
         onHelp: id => void openUrl($, conventionDocUrl(id)).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
-          void (row && openVault($, row).catch(() => undefined))
+          void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale' })))).catch(() => undefined))
         },
         onReadConventions: () => void (asked ? readOtherConventions($, asked) : readConventions($)).catch(() => undefined),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
@@ -5138,7 +5149,7 @@ export const register: Register = on => {
         onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),
         onSort: order => void update($, memorySort, () => order).then(() => update($, memoryTop, () => 0)),
         onChange: change => void pressMemoryChange($, change, facts, shownFor(change)).catch(() => undefined),
-        onAnswer: isYes => void answerMemoryQuestion($, isYes).catch(() => undefined),
+        onAnswer: isYes => void answerMemoryQuestion($, isYes, doing).catch(() => undefined),
       },
     )
   })

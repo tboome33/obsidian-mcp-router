@@ -48,7 +48,7 @@
  *     its address. Like `actions`, neither comes back by itself once the grant is lost.
  *   - THE CONVENTIONS are the vault's, for all who use it: `conventions` allows
  *     reading which ones are on, one vault at a time; with `actions`, changing
- *     them too, while that vault is the primary (panel-conventions.mjs).
+ *     them too, while the project uses that vault (panel-conventions.mjs).
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
  *     the person allows it, against the family vault of that moment (`family`).
@@ -384,8 +384,11 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
   const grant = vaultReadingGrant(cfg, readProject(cfg, id), installation, kind, name);
   if (!grant) return { status: 'unavailable' };
   const { kind: type, folder, remote, state: served } = servedEntry(cfg, name);
-  const { paused } = describeVault(cfg, panelProjectBinding(cfg, readProject(cfg, id)), name);
-  if (paused || served !== 'not-checked') return { status: 'unusable' };
+  const binding = panelProjectBinding(cfg, readProject(cfg, id));
+  const { paused } = describeVault(cfg, binding, name);
+  // The conventions are asked of the vault itself: not of one the project is kept from. The files are this computer's own record.
+  const isKeptFrom = kind === 'conventions' && binding?.locked === true && binding.vault !== name;
+  if (paused || isKeptFrom || served !== 'not-checked') return { status: 'unusable' };
   const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
   return {
     target: {

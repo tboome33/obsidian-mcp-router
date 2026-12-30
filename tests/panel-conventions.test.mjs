@@ -243,6 +243,16 @@ describe('changing', () => {
     assert.deepEqual(p.vault.writes(), []);
   });
 
+  test('withdrawn and given again while the question was asked: the yes was given under the first one', async () => {
+    const p = await place({ tier: 'writable' });
+    const drawn = p.seal();
+    p.conventions('revoke', '--vault', 'atelier');
+    p.conventions('allow', '--vault', 'atelier');
+    assert.equal((await p.go(turn('source-type', true), drawn)).status, 'stale');
+    assert.deepEqual(p.vault.writes(), []);
+    assert.equal((await p.go(turn('source-type', true))).status, 'done', 'control');
+  });
+
   test('withdrawn or moved between the last look and the write: it is not sent', async () => {
     for (const [meanwhile, status] of [
       [(p) => p.edit((entry, cfg) => { delete cfg.panelProjects.projects[p.id].conventions; }), 'not-allowed'],

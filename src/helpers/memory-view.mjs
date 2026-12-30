@@ -39,16 +39,16 @@
  * session, where the application knows it. The rest is what the other tabs need, each absent where the
  * application does not know it: `search`, how far the assistant may search; `fixed`, the secondaries whose
  * rights are written for the whole computer; `openable`, the local vaults it can open; `candidates`, the
- * vaults that could be linked (null: it may not be told their names); `counts` and `hidesFamily`, how the
+ * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
- * `familyVaults`, those that could be the family vault.
+ * `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
- *   candidates?: { name: string, kind: 'local'|'remote' }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
+ *   candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
- *   family?: 'ready'|'none', familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', isFamilyOff?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
@@ -317,7 +317,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
     // The vault's own, not the project's: they do not depend on how the project is linked, only on what may be written.
     const one = conventions?.status === 'found' ? conventions.items.find((c) => c.id === change.value) : null;
     const vault = vaultOf(project, change.vault);
-    return Boolean(one) && vault !== null && !vault.paused && !SHUT[vault.state] && isWritable(vault)
+    return Boolean(one) && vault !== null && !vault.paused && !isOutOfReach(project, vault) && !SHUT[vault.state] && isWritable(vault)
       && typeof change.isOn === 'boolean' && change.isOn !== one.isOn && !(change.isOn && one.id === NEEDS_A_VALUE);
   }
   if (change?.action === 'enrichment') return controls.enrichment !== null && ENRICHMENTS.includes(change.value) && change.value !== (controls.inForce ?? controls.enrichment);
@@ -397,11 +397,13 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'open': case 'count': case 'family-tab':
       return null;
     case 'pause':
-      return change.isOn ? null : ask(t('memory.ask.resume', { vault: value }), [t('memory.ask.resumeWhat')]);
+      return change.isOn ? null : ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.resumeWhat')]);
     case 'add':
-      return ask(t('memory.ask.add', { vault: value }), [t('memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
+      return ask(t('memory.ask.add', { vault: value }), [
+        primary?.exclusive && t('memory.ask.restricted'),
+        t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
-      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat')]);
+      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), controls?.search !== 'never' && t('memory.ask.removeSearch')]);
     case 'reach':
       return change.value === 'primary' ? null : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
     case 'search':
@@ -409,7 +411,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      return change.value === 'off' ? null : ask(t('memory.ask.family'), [t('memory.ask.familyWhat')]);
+      return change.value === 'off' ? null : ask(t('memory.ask.family'), [t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [t('memory.ask.familyVaultWhat'), Boolean(controls?.familyName) && t('memory.ask.familyVaultReset')]);
     case 'hook':
@@ -485,8 +487,14 @@ function pageOf(project, vault, controls, conventions, doing, t) {
       note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
-  return doing.page === 'conventions' ? conventionsPage(project, vault, controls, conventions, t) : null;
+  return isConventionsOf(doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null;
 }
+
+/** Is the page of the conventions open, and open for this vault? Another tab may be in sight by now. */
+const isConventionsOf = (doing, vault) => doing.page === 'conventions' && (doing.vault ?? null) === (vault.role === 'primary' ? null : vault.name);
+
+/** Limited to its primary, the project uses none of its other vaults. */
+const isOutOfReach = (project, vault) => vault.role !== 'primary' && primaryOf(project)?.exclusive === true;
 
 /** The question waiting for a yes, while its change is still one the panel offers. */
 function askedOf(project, controls, conventions, doing, t) {
@@ -545,13 +553,13 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   // An application that offers no change says which ones are missing.
   if (!controls) return shut(soon(t('memory.action.rights'), ...(vault.role === 'primary' ? [t('memory.action.changePrimary')] : []), t('memory.action.conventions')));
   // The conventions stay in sight while the settings are read, with nothing to press.
-  if (controls.status === 'reading') return { ...shut(null), page: doing.page === 'conventions' ? conventionsPage(project, vault, controls, conventions, t) : null };
+  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null };
   if (controls.status !== 'allowed') return shut(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'));
   const page = pageOf(project, vault, controls, conventions, doing, t);
   // A question on screen is answered before anything else is offered.
   const isAsking = page?.kind === 'question';
   // The conventions are not the place to change the primary.
-  const doors = page?.kind === 'conventions' || vault.role !== 'primary' ? ['conventions'] : ['primary', 'conventions'];
+  const doors = isOutOfReach(project, vault) ? [] : page?.kind === 'conventions' || vault.role !== 'primary' ? ['conventions'] : ['primary', 'conventions'];
   return {
     // A secondary's rights are changed in the list it is in, the others' where they are shown.
     canChange: vault.role === 'primary' && controls.links === true && !isAsking,
@@ -597,9 +605,12 @@ function rightsOf(vault, { canChange, isBusy, doing, title }, t) {
 }
 
 /** One vault on the whole screen: the primary, the family's, or a secondary whose conventions are open. */
-function vaultScreen(project, vault, { recent, controls, conventions }, { t, now, doing, sort }, { title = t('memory.rights'), badge, most, who = null, blocks = [], acts = [] }) {
+function vaultScreen(project, vault, { recent, controls, conventions, checkedAt }, { t, now, doing, sort }, { title = t('memory.rights'), badge, most, who = null, blocks = [], acts = [] }) {
   const { canChange, ...changes } = changesOf(project, vault, controls, conventions, doing, t);
   const canOpen = vault.state === 'closed' && controls?.status === 'allowed' && controls.openable?.includes(vault.name) && !changes.page;
+  // Where the states are read on a press alone: a project may have no other vault, and so no other button for it.
+  const isAskedHere = controls && !controls.canOpenAll && !isOutOfReach(project, vault);
+  const canCheck = isAskedHere && ['not-checked', 'closed', 'unreachable'].includes(vault.state);
   return {
     kind: 'vault',
     name: oneLine(vault.name),
@@ -612,9 +623,10 @@ function vaultScreen(project, vault, { recent, controls, conventions }, { t, now
     notes: notesOf(project, vault, t),
     recent: recentOf(recent, now, t, { sort, most, who }),
     badge,
-    blocks: changes.page ? [] : blocks,
+    blocks: changes.page ? [] : [...blocks, ...(isAskedHere && checkedAt ? [text(t('memory.checkedAt', { when: when(checkedAt, now, t) }), 'quiet')] : [])],
     acts: changes.page || !controls || controls.status !== 'allowed' ? [] : [
-      ...(canOpen ? [act('open', t('memory.open'), { change: { action: 'open', value: vault.name } })] : []), ...acts,
+      ...(canOpen ? [act('open', t('memory.open'), { change: { action: 'open', value: vault.name } })] : []),
+      ...(canCheck ? [act('check', t('memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })] : []), ...acts,
     ],
     // What is missing is named, so that nobody looks for it: as text, never as a dead button.
     ...changes,
@@ -725,7 +737,7 @@ function secondaryTile(project, vault, facts, here, controls) {
     acts: [
       vault.state === 'closed' && !vault.paused && !isOpening && offer({ action: 'open', value: name }) && act(`open-${name}`, t('memory.open'), { change: { action: 'open', value: name } }),
       offer(pause) && act(`pause-${name}`, t(vault.paused ? 'memory.secondary.resume' : 'memory.secondary.pause'), { change: pause }, { tip: t(vault.paused ? 'memory.tip.resume' : 'memory.tip.pause') }),
-      controls?.status === 'allowed' && !vault.paused && act(`conventions-${name}`, t('memory.door.conventions'), { conventions: name }, { tip: t('memory.tip.conventions') }),
+      controls?.status === 'allowed' && !vault.paused && !isRestricted && act(`conventions-${name}`, t('memory.door.conventions'), { conventions: name }, { tip: t('memory.tip.conventions') }),
     ].filter(Boolean),
   };
 }

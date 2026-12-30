@@ -40,7 +40,9 @@ HERE = Path(__file__).resolve().parent.parent
 
 # What node needs to run and to find the person's folder. The rest of this
 # process's environment holds keys that are none of the router's business.
-PASSED = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH")
+PASSED = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+          # Where the server's memory is asked, once the person allowed that figure.
+          "OBSIDIAN_ROUTER_VIEW_AGENT_URL", "OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE", "OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN")
 
 held = threading.Lock()
 seals = OrderedDict()

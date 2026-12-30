@@ -653,6 +653,22 @@ describe('the page', () => {
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
   });
 
+  test('the table left open asks the vault nothing more by itself; a change made there does', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules(), change: { status: 'done' } });
+    const asked = () => p.calls().filter((one) => one.name === 'read_panel_conventions').length;
+    await settle();
+    p.click(p.document.getElementById('door-conventions'));
+    await settle();
+    assert.equal(asked(), 1);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 3]);
+    p.facts.conventions = rules('source-type');
+    answer(p, 'source-type-on');
+    await settle();
+    assert.deepEqual([asked(), radio(p, 'source-type-on').checked], [2, true]);
+  });
+
   test('the conventions opened again are read again before any line is shown', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules() });
     await settle();
@@ -971,7 +987,7 @@ describe('the page', () => {
   });
 
   test('Configure: linked, unlinked, and how far it reaches; each sent once, and the page stays', async () => {
-    const p = open({ project: many, controls: may(many, { candidates: [{ name: '<i>libre</i>', kind: 'local' }] }), recent: written, change: { status: 'done' } });
+    const p = open({ project: many, controls: may(many, { candidates: [{ name: '<i>libre</i>', kind: 'local', isReadOnly: false }] }), recent: written, change: { status: 'done' } });
     await settle();
     await go(p, 'tab-secondary');
     p.click(at(p, 'configure'));

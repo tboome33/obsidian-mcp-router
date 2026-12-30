@@ -624,7 +624,7 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
   const ask = (body, { home = agent, limit = [] } = {}) => {
     const { stdout, stderr } = spawnSync(python, [path.join(stand, 'drive.py'), path.join(at, 'dashboard', 'plugin_api.py'), ...limit], {
       input: JSON.stringify(body), encoding: 'utf8', timeout: 60_000,
-      env: { ...process.env, ...homeEnv, PYTHONPATH: stand, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', AGENT_HOME: home, FICTIONAL_KEY: 'not-for-the-router' },
+      env: { ...process.env, ...homeEnv, PYTHONPATH: stand, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', AGENT_HOME: home, FICTIONAL_KEY: 'not-for-the-router', OBSIDIAN_ROUTER_VIEW_AGENT_URL: 'http://127.0.0.1:1' },
     });
     assert.ok(stdout, stderr);
     return JSON.parse(stdout);
@@ -646,6 +646,8 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
     settings({ ask: program('env.mjs', 'process.stdin.resume().on("end", () => console.log(JSON.stringify({ names: Object.keys(process.env) })));') });
     const { names } = ask({}).answer;
     assert.ok(names.length > 0);
+    // Without it, the server's memory could never be asked from there.
+    assert.ok(names.includes('OBSIDIAN_ROUTER_VIEW_AGENT_URL'));
     assert.ok(!names.some((name) => /FICTIONAL|AGENT_HOME|^PATH$|PYTHON/i.test(name)), names.join());
   });
 

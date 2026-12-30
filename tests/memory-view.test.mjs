@@ -523,6 +523,30 @@ describe('the other tabs', () => {
     }
   });
 
+  test('kept to its primary, the project has no way to the conventions of its other vaults', () => {
+    const rules = { status: 'found', items: [{ id: 'source-type', isOn: false }] };
+    const kept = known([vault({ exclusive: true }), linked('jardin', { writeTier: 'writable' })]);
+    const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
+    const door = (here) => tileOf(screenOf('secondary', {}, {}, { project: here }), 'jardin').acts.some((a) => a.id === 'conventions-jardin');
+    assert.deepEqual([door(kept), isOffered(change, { project: kept, controls, conventions: rules })], [false, false]);
+    const free = known([vault(), linked('jardin', { writeTier: 'writable' })]);
+    assert.deepEqual([door(free), isOffered(change, { project: free, controls, conventions: rules })], [true, true]);
+  });
+
+  test('the table of one vault is not drawn in the tile of another', () => {
+    const conventions = { status: 'found', items: [{ id: 'source-type', isOn: false }] };
+    const page = (id, doing) => tab(id, doing, {}, { conventions }).screen.page;
+    assert.equal(page('main', { page: 'conventions', vault: 'jardin', isSent: true }), null);
+    assert.equal(page('main', { page: 'conventions' }).kind, 'conventions');
+  });
+
+  test('a project with its primary alone can still ask whether it answers, where nothing asks by itself', () => {
+    const only = (state) => known([vault({ state })]);
+    const check = (state, more) => (tab('main', {}, more, { project: only(state) }).screen.acts ?? []).some((a) => a.do.read === 'states');
+    assert.deepEqual(['not-checked', 'closed', 'open'].map((state) => check(state)), [true, true, false]);
+    assert.equal(check('closed', { canOpenAll: true }), false);
+  });
+
   test('Secondary: the rights of one unfold in its own tile, and those set for the whole computer do not', () => {
     const screen = screenOf('secondary', { page: 'rights', vault: 'jardin', tier: 'writable' }, { fixed: ['loin'] });
     assert.deepEqual(screen.items.filter((one) => one.rights.isOpen).map((one) => one.name), ['jardin']);
@@ -614,6 +638,15 @@ describe('the other tabs', () => {
     }
     const q = (change, given = controls, here = project) => { questionOf(change, here, en, { controls: given, isShared: true }); return questionOf(change, here, fr, { controls: given, isShared: true }); };
     assert.equal(q({ action: 'add', value: 'libre' }).lines.length, 2);
+    const readOnly = { ...controls, candidates: [{ name: 'libre', kind: 'local', isReadOnly: true }] };
+    assert.match(q({ action: 'add', value: 'libre' }, readOnly).lines[0], /jamais y écrire/);
+    const kept = known([vault({ exclusive: true }), linked('pause', { paused: true })]);
+    assert.match(q({ action: 'add', value: 'libre' }, controls, kept).lines[0], /limité à son vault principal/);
+    assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
+    assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /encore y chercher/);
+    assert.equal(q({ action: 'remove', value: 'jardin' }, { ...controls, search: 'never' }).lines.length, 1);
+    assert.match(q({ action: 'family', value: 'on' }, { ...controls, isFamilyOff: true }).lines[1], /coupée pour tout l’ordinateur/);
+    assert.equal(q({ action: 'family', value: 'on' }).lines.length, 1);
     assert.ok(q({ action: 'reach', value: 'linked' }));
     assert.ok(q({ action: 'search', value: 'ask' }, { ...controls, search: 'never' }));
     assert.ok(q({ action: 'search', value: 'ask' }, null), 'not known: asked');
