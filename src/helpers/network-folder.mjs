@@ -12,6 +12,7 @@
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { subprocessOptions } from './subprocess-env.mjs';
 import { stripExtendedPathPrefix } from './vault-path-identity.mjs';
 
 // An answer costs a process (some 50 ms) and a hook may compare tens of vaults
@@ -33,7 +34,7 @@ function askDriveType(letter) {
   try {
     // Latin-1 for a console code page: only the unaccented letters are compared.
     return execFileSync(path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'fsutil.exe'),
-      ['fsinfo', 'drivetype', `${letter}:`], { encoding: 'latin1', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      ['fsinfo', 'drivetype', `${letter}:`], subprocessOptions('fsutil', { encoding: 'latin1', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return ''; // not allowed, or no answer: nothing is known of this letter
   }

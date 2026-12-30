@@ -35,7 +35,7 @@ describe('a folder of the network, told without touching it', () => {
   test('by its spelling, or by what Windows says of its letter now', () => {
     for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault', 'S:\\']) assert.equal(place(p), 'network', p);
     for (const p of ['C:\\vault', 'R:/vault', '\\\\?\\C:\\vault']) assert.equal(place(p), 'here', p);
-    for (const p of ['T:\\', 'U:\\', 'W:\\', '\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/home/q', 'vault', '', null, undefined]) assert.equal(place(p), 'unknown', String(p));
+    for (const p of ['T:\\', 'U:\\', 'W:\\', '\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/srv/q', 'vault', '', null, undefined]) assert.equal(place(p), 'unknown', String(p));
   });
   test('the drive this runs from is not on the network, by the real question', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
     assert.deepEqual([root, process.execPath].map((p) => placeOf(p)), ['here', 'here']);

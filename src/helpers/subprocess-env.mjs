@@ -327,6 +327,7 @@ export const SUBPROCESS_TOOLS = Object.freeze({
   // module path when the variable is absent.
   'process-scan': { runs: 'the live-process scan (src/helpers/plugin-cache-purge.mjs)' },
   taskkill: { runs: 'taskkill /T on a timed-out npm (src/helpers/ensure-deps.mjs)' },
+  fsutil: { runs: 'fsutil fsinfo drivetype, the kind of a drive letter (src/helpers/network-folder.mjs)' },
   // This package's own provisioning engine, run as a child of the MCP server,
   // of the CLI (`--attach`) and of the SessionStart sync hook. It reads four
   // OBSIDIAN_ROUTER_* variables — named, not prefixed, because the same prefix
