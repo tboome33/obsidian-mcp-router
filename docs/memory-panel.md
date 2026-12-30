@@ -9,7 +9,7 @@
 | Place | What you do there |
 |---|---|
 | **Primary** tab | See the primary vault, its write right and its last files. Choose another primary. |
-| **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. "Configure" links or unlinks a vault, limits the project to its primary, and says how far the assistant may search. |
+| **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. "Configure" links or unlinks a vault, limits the project to its primary, and says how far the assistant may search. The limit is a saved setting: an assistant already open may follow it only once restarted, and it needs the primary vault to be turned on. |
 | **Family** tab | See the family vault once it is in use in this project, and narrow its files to one folder. |
 | **🛠 Workspace** button | Wiki enrichment, access to the family vault, the number of recent files, the hooks, and the way to the administration. |
 | **🧠** button | A drawing of the project's memory. Each zone leads to its tab. |
@@ -124,7 +124,7 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 | Endroit | Ce que vous y faites |
 |---|---|
 | Onglet **Principale** | Voir le vault principal, son droit d'écriture et ses derniers fichiers. Choisir un autre vault principal. |
-| Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. « Configurer » lie ou retire un vault, limite le projet à son vault principal, et dit jusqu'où l'assistant peut chercher. |
+| Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. « Configurer » lie ou retire un vault, limite le projet à son vault principal, et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
 | Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
 | Bouton **🛠 Workspace** | L'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents, les hooks, et l'accès à l'administration. |
 | Bouton **🧠** | Un dessin de la mémoire du projet. Chaque zone mène à son onglet. |

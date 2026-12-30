@@ -228,6 +228,8 @@ export function memoryFacts(from: {
       primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread ? 'hidden' : 'none',
       lockedTo: isOwnLock ? null : snap.lockedTo,
       lockedHidden: snap.isLockedHidden === true,
+      // This session's own router says what is in force; elsewhere only the saved settings are known.
+      isLive: true,
       isLimitSaved: snap.isLocked && !isLimited && !snap.lockedTo && !snap.isLockedHidden,
       inheritedFrom: snap.inheritedFrom ?? null,
       isImported: snap.isImported,

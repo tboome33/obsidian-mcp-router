@@ -628,6 +628,32 @@ describe('the other tabs', () => {
     assert.match(textIn(screenOf('secondary', {}, { links: false })), /ne se changent pas d’ici/);
   });
 
+  test('the limit to the primary: what is in force is told from what is saved, and what would drop it is said', () => {
+    const may = { status: 'allowed', links: true, candidates: [], search: 'ask' };
+    const garden = vault({ name: 'jardin', role: 'secondary' });
+    const at = (isLive, here, more = {}) => JSON.stringify(show({ project: known([vault({ exclusive: true, ...more }), garden], { isLive }), controls: may }, here).screen);
+    const asking = { action: 'reach', value: 'linked' };
+    for (const here of [{ tab: 'main' }, { tab: 'secondary' }, { tab: 'secondary', doing: { page: 'configure' } }, { tab: 'secondary', doing: { asking } }]) {
+      assert.deepEqual([at(true, here), at(false, here)].map((said) => /jusqu’à son redémarrage/.test(said)), [false, true], JSON.stringify(here));
+    }
+    assert.doesNotMatch(at(false, { tab: 'main' }), /ne répondent pas/);
+    assert.match(at(true, { tab: 'main' }), /ne répondent pas/);
+    // The router drops a limit to a vault it does not serve.
+    const limit = (state) => isOffered({ action: 'reach', value: 'primary' }, { project: known([vault({ state }), garden]), controls: may });
+    assert.deepEqual(['open', 'closed', 'not-checked', 'disabled', 'incomplete'].map(limit), [true, true, true, false, false]);
+    const page = (state) => JSON.stringify(screenOf('secondary', { page: 'configure' }, may, { project: known([vault({ state }), garden]) }));
+    assert.deepEqual(['open', 'disabled'].map((state) => /ne peut pas être limité à lui/.test(page(state))), [false, true]);
+    // The family vault out of reach, the limit to it is gone.
+    const off = (vaults, more) => { const change = { action: 'family', value: 'off' }; questionOf(change, known(vaults, more), en); return questionOf(change, known(vaults, more), fr)?.lines ?? null; };
+    const home = vault({ name: 'foyer', family: true });
+    assert.match(off([{ ...home, exclusive: true }, garden])[0], /cette limite ne vaudra plus/);
+    assert.match(off([vault(), { ...home, role: 'secondary' }], { lockedTo: 'foyer' })[0], /cette limite ne vaudra plus/);
+    assert.equal(off([home, garden]), null);
+    assert.equal(off([vault({ exclusive: true }), { ...home, role: 'secondary' }]), null);
+    const pick = (value, exclusive) => questionOf({ action: 'family-vault', value }, known([vault({ exclusive }), garden]), fr).lines.some((l) => /cette limite ne vaudra plus/.test(l));
+    assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)], [true, false, false]);
+  });
+
   test('Workspace: the family vault on, but paused or out of reach, is not said to be read', () => {
     const said = (more, main = {}) => textIn(show({ project: known([vault(main), vault({ name: 'foyer', family: true, ...more })]), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
     assert.match(said({ role: 'secondary' }), /a accès au vault familial/);

@@ -22,7 +22,7 @@
  * @typedef {{ name: string, role: 'primary'|'secondary'|null, kind: 'local'|'remote'|null,
  *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, isAsked?: boolean, isUnlisted?: boolean, state: VaultState }} PanelVault `isAsked`: `state` is what it answered at `checkedAt`; `isUnlisted`: the router has no line for it
  * @typedef {{ status: 'known', label: string, vaults: PanelVault[],
- *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean, isLimitSaved?: boolean,
+ *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean, isLimitSaved?: boolean, isLive?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
  *   | { status: 'reading'|'unknown'|'unreadable'|'no-access', label?: string }
  *   | { status: 'silent'|'unread'|'blocked', label?: string, detail?: string|null, rule?: string|null }
@@ -264,7 +264,7 @@ function recentOf(recent, now, t, { sort = 'date', most = RECENT_DEFAULTS.primar
 function notesOf(project, vault, t) {
   const from = project.inheritedFrom ? oneLine(project.inheritedFrom) : null;
   return [
-    vault.exclusive && { text: t('primary.sessionLocked'), tone: 'warning' },
+    vault.exclusive && { text: project.isLive ? t('primary.sessionLocked') : `${t('memory.reach.saved')} ${t('memory.reach.nextStart')}`, tone: 'warning' },
     project.lockedTo && { text: t('primary.routerLocked', { vault: oneLine(project.lockedTo) }), tone: 'warning' },
     project.lockedHidden && { text: t('hidden.locked'), tone: 'warning' },
     project.isLimitSaved && { text: t('memory.reach.comesBack'), tone: 'warning' },
@@ -290,6 +290,10 @@ const vaultOf = (project, name) => (name ? project.vaults?.find((v) => v.name ==
 /** The secondaries the Secondary tab lists: the family vault has a tab of its own, linked or not. */
 const secondariesOf = (project) => (project.vaults ?? []).filter((v) => v.role === 'secondary' && !v.family);
 const familyOf = (project) => (project.vaults ?? []).find((v) => v.family) ?? null;
+/** The one vault the assistant is limited to, by the project's own limit or by another lock. */
+const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(project).name : project.lockedTo ?? null);
+/** Not one the router serves: it drops a limit to such a vault. */
+const isOutOfUse = (vault) => vault.state === 'disabled' || vault.state === 'incomplete';
 const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 'writable';
 
 /**
@@ -355,7 +359,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
   if (change?.action === 'remove') return secondary !== null;
   if (change?.action === 'add') return isCandidate;
-  if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
+  if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
   return change?.action === 'primary' && typeof change.keepOld === 'boolean' && primaryChoices(project).includes(change.value);
 }
@@ -413,16 +417,19 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'remove':
       return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach')]);
     case 'reach':
-      return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat'), t('memory.ask.reachOthers')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat'), t('memory.ask.reachOthers')]);
+      return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat'), t('memory.ask.reachOthers')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat'), t('memory.ask.reachOthers'), !project.isLive && t('memory.reach.nextStart')]);
     case 'search':
       // Not knowing how far it goes today counts as not at all.
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      return change.value === 'off' ? null : ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
+      // The router drops a limit to a vault that is out of reach: the others would open without a word.
+      if (change.value === 'off') return limitedTo(project) !== null && familyOf(project)?.name === limitedTo(project) ? ask(t('memory.ask.familyOff'), [t('memory.ask.limitLost')]) : null;
+      return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
+        change.value === limitedTo(project) && t('memory.ask.limitLost'),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]);
     case 'hook':
@@ -799,7 +806,7 @@ function secondaryTab(project, facts, here) {
       ['not-allowed', 'unreadable'].includes(controls?.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
       isOffering && !controls.links && text(t('memory.links.elsewhere'), 'quiet'),
       ...savedLimit(project, controls, t),
-      primary.exclusive && text(t('memory.secondary.restricted'), 'warning', isOffered({ action: 'reach', value: 'linked' }, { project, controls })
+      primary.exclusive && text(project.isLive ? t('memory.secondary.restricted') : `${t('memory.reach.saved')} ${t('memory.reach.nextStart')}`, 'warning', isOffered({ action: 'reach', value: 'linked' }, { project, controls })
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
         kind === 'local' && controls?.canOpenAll && !controls.isFamilyUnread && closed.length > 1 && !controls.isOpening?.length ? [act('open-closed', t('memory.openAll', { count: closed.length }), { open: 'closed' })] : [])),
@@ -854,6 +861,8 @@ function configurePage(project, facts, here, controls) {
           option('reach', 'linked', t('memory.reach.linked'), t('memory.reach.linkedWhat'), !primary.exclusive),
           option('reach', 'primary', t('memory.reach.primary', { vault: oneLine(primary.name) }), t('memory.reach.primaryWhat'), primary.exclusive === true),
         ] },
+        isOutOfUse(primary) && !primary.exclusive && text(t('memory.reach.outOfUse'), 'quiet'),
+        !project.isLive && text(t('memory.reach.nextStart'), 'quiet'),
       ]),
       controls.links && controls.search && box('search', t('memory.configure.search'), [
         { type: 'choice', id: 'search', label: t('memory.configure.search'),
