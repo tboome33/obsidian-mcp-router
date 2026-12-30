@@ -1064,6 +1064,12 @@ function brainOf(project, isOpen, isFamilyHidden, t) {
   };
 }
 
+/** Is the family's tab left out? Hidden by the person, and only while the family vault is not in use here. */
+const isFamilyHidden = (project, controls) => controls?.hidesFamily === true && project.status === 'known' && !familyOf(project);
+
+/** The tab that is drawn for the one chosen: the main one in the place of the family's, left out since. */
+export const tabInSight = (tab, project, controls) => (tab === 'family' && isFamilyHidden(project, controls) ? 'main' : tab);
+
 /**
  * @param {{ project: PanelProject, recent?: PanelRecent|null, others?: Record<string, PanelRecent>, controls?: PanelControls|null,
  *   conventions?: PanelConventions|null, memory?: PanelMemory|null, checkedAt?: string|null }} facts `others`: the last files of the vaults that are not
@@ -1074,10 +1080,8 @@ function brainOf(project, isOpen, isFamilyHidden, t) {
 export function memoryView({ project, recent = null, others = {}, controls = null, conventions = null, memory = null, checkedAt = null }, { t, now, tab = 'main', doing: given = {}, isBrainOpen = false, sort = 'date' }) {
   // The administration is a page of the workspace's button.
   const isWorkspace = tab === 'workspace' || tab === 'admin';
-  // Hidden by the person, and only while the family vault is not in use here.
-  const isFamilyHidden = controls?.hidesFamily === true && project.status === 'known' && !familyOf(project);
-  const tabs = MEMORY_TABS.filter((id) => id !== 'family' || !isFamilyHidden);
-  const selected = isWorkspace || tabs.includes(tab) ? tab : 'main';
+  const tabs = MEMORY_TABS.filter((id) => id !== 'family' || !isFamilyHidden(project, controls));
+  const selected = isWorkspace || MEMORY_TABS.includes(tab) ? tabInSight(tab, project, controls) : 'main';
   const { made } = given;
   const doing = made && !isOfScreen(made, project, selected, given) ? { ...given, elsewhere: oneLine(made.vault ?? t(`memory.tab.${tabGroup(made.tab)}`)) } : given;
   const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, admin: adminPage }[selected];
@@ -1094,6 +1098,6 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
     screen: ended ? { ...screen, lines: [ended.text, ...screen.lines] } : screen,
     retry: t('link.retry'),
     list: { before: t('memory.list.before'), after: t('memory.list.after') },
-    brain: brainOf(project, isBrainOpen, isFamilyHidden, t),
+    brain: brainOf(project, isBrainOpen, isFamilyHidden(project, controls), t),
   };
 }

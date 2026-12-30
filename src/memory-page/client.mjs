@@ -130,9 +130,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, memoryOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, brainDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -395,7 +395,10 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
   }
 
   /** Is the vault a page is open on still in the tab in sight? Another one may have taken the family's place. */
-  const isInTab = (project, name) => project.vaults.some((v) => v.name === name && (tab === 'family' ? v.family : tab === 'secondary' ? v.role !== 'primary' && !v.family : v.role === 'primary'));
+  function isInTab(project, controls, name) {
+    const seen = tabInSight(tab, project, controls);
+    return project.vaults.some((v) => v.name === name && (seen === 'family' ? v.family : seen === 'secondary' ? v.role !== 'primary' && !v.family : v.role === 'primary'));
+  }
 
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
@@ -430,7 +433,7 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
         doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
         // The page of a vault that has left the tab closes, and nothing is read for it. How a change ended is still said.
-        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, doing.vault ?? vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
+        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, controls, doing.vault ?? vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
         // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.

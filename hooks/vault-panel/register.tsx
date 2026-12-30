@@ -2328,6 +2328,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     if (was?.isSent) {
       return
     }
+    // As a page opened: an opening that ends late says nothing in it.
+    memorySayers += 1
     await update($, memoryDoing, () => what.show as MemoryDoing)
     if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null)) {
       await update($, memoryTop, () => 0)

@@ -1205,6 +1205,23 @@ describe('the page', () => {
     }
   });
 
+  test('the family’s tab gone while it is in sight: the doors of the primary’s tile, drawn in its place, still open', async () => {
+    const state = { project: known([vault(), vault({ name: 'foyer', role: 'secondary', family: true })]) };
+    const p = open({ project: () => state.project, controls: () => may(state.project, { hidesFamily: true }), conventions: rules() });
+    await settle();
+    await go(p, 'tab-family');
+    assert.match(p.text('screen'), /foyer/);
+    state.project = known([vault()]);
+    p.turn(true);
+    p.turn(false);
+    await settle();
+    assert.equal(at(p, 'tab-family')?.hidden ?? true, true);
+    p.click(button(p, 'Conventions'));
+    await settle();
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    assert.equal(p.calls().filter((c) => c.name === 'read_panel_conventions').length, 1);
+  });
+
   test('a check whose tab was left ends without a word on the change asked since', async () => {
     for (const fails of [false, true]) {
       let end;

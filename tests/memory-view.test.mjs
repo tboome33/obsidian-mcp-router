@@ -974,6 +974,13 @@ test('how a change ended is said first, also where a sentence takes the place of
   }
 });
 
+test('the brain leads to the family’s tab, or to the workspace while that tab is left out', () => {
+  const leads = (vaults, hidesFamily) => show({ project: known(vaults), controls: { status: 'allowed', hidesFamily } }, { isBrainOpen: true }).brain.drawing.familyTab;
+  assert.equal(leads([vault()], false), 'family');
+  assert.equal(leads([vault()], true), 'workspace');
+  assert.equal(leads([vault(), vault({ name: 'foyer', role: 'secondary', family: true })], true), 'family');
+});
+
 test('said in another tab than its own, a change names the vault, or the tab, it was asked in', () => {
   const project = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
   const controls = { status: 'allowed', links: true };

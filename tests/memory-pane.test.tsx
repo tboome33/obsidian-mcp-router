@@ -2411,7 +2411,7 @@ test('the family vault cannot be told apart: the closed ones are not opened toge
   await ui.unmount()
 })
 
-for (const since of ['nothing', 'change', 'page']) {
+for (const since of ['nothing', 'change', 'page', 'settings']) {
   const isChanged = since === 'change'
   test(`the closed ones opened together, their tab left: ${since === 'nothing' ? 'said of that tab' : `nothing in the place of a later ${since}`}`, async ($, on) => {
     const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger']
@@ -2431,6 +2431,12 @@ for (const since of ['nothing', 'change', 'page']) {
     await ui.press({ key: 'memory-tab-main' })
     // Its conventions wait for the same answer.
     if (since === 'page') void ui.press({ key: 'memory-door-conventions' })
+    if (since === 'settings') {
+      void ui.press({ key: 'memory-tab-secondary' })
+      expect(await until(ui, { key: 'memory-configure' })).toBe(true)
+      void ui.press({ key: 'memory-configure' })
+      expect(await until(ui, { key: 'memory-page-configure' })).toBe(true)
+    }
     await turns(state)
     if (isChanged) {
       await pickRight(ui, 'locked')
