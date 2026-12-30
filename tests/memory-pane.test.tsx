@@ -2164,7 +2164,7 @@ test('the conventions left open are not read again by a refresh: one press, one 
   const was = state.audit as typeof AUDIT
   const ids = was.candidates[0]!.conventions
   state.audit = { ...was, candidates: [{ ...was.candidates[0]!, conventions: ids.includes('heading-hierarchy') ? ids.filter(id => id !== 'heading-hierarchy') : [...ids, 'heading-hierarchy'] }] }
-  for (const next of [list, shut, list, cut, list]) await again(next)
+  for (const next of [list, shut, list]) await again(next)
   expect(reads()).toBe(1)
   expect(await switchOf(ui, 'heading-hierarchy')).toBe(before)
   await page()
@@ -2179,12 +2179,21 @@ test('the conventions left open are not read again by a refresh: one press, one 
   for (const next of [list, shut, list]) await again(next)
   expect(reads()).toBe(3)
   expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
-  // No longer linked when it is back: given up, linked again or not.
-  await ui.press({ key: 'memory-back' })
-  await again(shut)
-  await page()
-  for (const next of [cut, list]) await again(next)
-  expect(reads()).toBe(3)
+  // Not used here any more, closed or back: the page closes, and what was owed is given up for good.
+  const cutShut = { ...cut, vaults: shut.vaults }
+  const { workspaceBinding: kept } = list
+  const limited = { ...list, lockedTo: kept.vault, workspaceBinding: { ...kept, locked: true } }
+  for (const gone of [cut, cutShut, limited]) {
+    await again(shut)
+    await page()
+    expect(await ui.find({ key: 'memory-page' })).toBeTruthy()
+    expect(await ui.find({ key: 'memory-conventions' })).toBeFalsy()
+    await again(gone)
+    await again(list)
+    expect(reads()).toBe(3)
+    expect(await ui.find({ key: 'memory-page' })).toBeFalsy()
+    expect(await ui.find({ key: 'memory-conventions-recettes' })).toBeTruthy()
+  }
   await other.unmount()
   await ui.unmount()
 })
@@ -2355,7 +2364,7 @@ test("the primary's conventions left open: a failure is not tried again unasked,
 })
 
 test('no primary here, and the family in use: its conventions are read on a press, not by a refresh', async ($, on) => {
-  const { state, ui } = await lots($, on, {}, { family: FAMILY_ON })
+  const { state, ui, own } = await lots($, on, {}, { family: FAMILY_ON })
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
   state.list = { ...MORE, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }
   await other.press({ key: 'refresh' })
@@ -2370,6 +2379,25 @@ test('no primary here, and the family in use: its conventions are read on a pres
   await other.press({ key: 'refresh' })
   await turns(state)
   expect(reads()).toBe(before)
+  // Owed while it is closed: not made while it is not known whether the family's is in use here still.
+  await ui.press({ key: 'memory-back' })
+  const list = state.list as typeof MORE
+  const again = async (vaults: unknown) => {
+    state.list = { ...list, vaults } as typeof state.list
+    for (let i = 0; i < 2; i += 1) {
+      await other.press({ key: 'refresh' })
+      await turns(state)
+    }
+  }
+  await again(list.vaults.map(v => (v.name === 'famille' ? { ...v, online: false } : v)))
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  own.family = null as unknown as typeof own.family
+  await again(list.vaults)
+  expect(reads()).toBe(before)
+  own.family = FAMILY_ON
+  await again(list.vaults)
+  expect(reads()).toBe(before + 1)
   await other.unmount()
   await ui.unmount()
 })

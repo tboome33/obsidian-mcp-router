@@ -166,7 +166,7 @@ export function readKnownRaw(file = workspaceHooksPath()) {
 }
 
 /**
- * What `file` holds, with `name` switched for `workspace` and nothing else lost:
+ * What `file` holds, with `name` switched for `workspace` and the rest kept:
  * the other workspaces, and what this version does not know (a hook of a later
  * one, a note added by hand), stay as they were written. Another spelling of
  * `workspace` that holds such a thing stays too, without its known hooks: those

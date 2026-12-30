@@ -50,7 +50,7 @@ public; their entries are not reproduced here.
   its conventions; "Configure" links or unlinks a vault, keeps the project to its primary, and says how far the assistant may search.
   Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
   in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace": the family vault, the number of recent files of
-  each kind of tile (1 to 100), Claude's hooks (switching one loses nothing else written in their file), and the administration. A change of the project's links and rights is made on the entry that was shown, or
+  each kind of tile (1 to 100), Claude's hooks (switching one keeps the other workspaces' hooks, unknown hook names and notes), and the administration. A change of the project's links and rights is made on the entry that was shown, or
   not at all: `set_secondary_vault_mode`, `set_search_scope_mode`, `lock_vault` and `unlock_vaults` take the condition `ifBindingDigest`
   for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there,
   unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of

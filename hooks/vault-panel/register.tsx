@@ -1723,6 +1723,22 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
 // contacts the vault: no refresh asks for more than what a press is owed.
 let conventionsAsked: { primary: string | null; isOwed: boolean } | null = null
 
+// Is the vault of the page (null: the primary it was opened under) in use here still? Null: not known yet.
+async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: string | null, primary: string | null): Promise<boolean | null> {
+  if (vault === null) {
+    return snap.primary?.name === primary
+  }
+  if (isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
+    return false
+  }
+  if ((snap.secondaries ?? []).some(v => v.name === vault)) {
+    return true
+  }
+  const fam = await read($, familyAccess)
+
+  return fam && fam.activeHere === true && fam.familyVault === vault
+}
+
 async function serveConventionsAsked($: EngineInterface) {
   const snap = await read($, snapshot)
   const doing = await read($, memoryDoing)
@@ -1731,27 +1747,17 @@ async function serveConventionsAsked($: EngineInterface) {
     return
   }
   const vault = doing.vault ?? null
-  if (vault === null && snap.primary?.name !== ask.primary) {
-    // The page was the former primary's: it closes with it, and nobody asked for the new one's.
-    await update($, memoryDoing, was => (was?.page === 'conventions' && !was.vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail } : was))
+  // Nobody asked for another primary's, nor for those of a vault that is not used here (any more), open or not:
+  // the page closes with what it was about, and what was owed with it.
+  const isUsed = await isConventionsPageUsed($, snap, vault, ask.primary)
+  if (isUsed === false) {
+    ask.isOwed = false
+    await update($, memoryDoing, was => (was?.page === 'conventions' && (was.vault ?? null) === vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail } : was))
 
     return
   }
   const row = vault === null ? snap.primary : vaultRow(snap, vault)
-  if (!ask.isOwed || !row || row.online === false) {
-    return
-  }
-  if (vault !== null) {
-    const fam = await read($, familyAccess)
-    const isLinked = [...(snap.secondaries ?? []), ...(snap.primary ? [snap.primary] : [])].some(v => v.name === vault)
-    if (!isLinked && !(fam?.activeHere === true && fam.familyVault === vault)) {
-      // Not used here any more: what was asked of it is given up, unless whose family vault it is cannot be told yet.
-      ask.isOwed = fam === null
-
-      return
-    }
-  }
-  if (ask !== conventionsAsked || !ask.isOwed) {
+  if (ask !== conventionsAsked || !ask.isOwed || !isUsed || !row || row.online === false) {
     return
   }
   ask.isOwed = false
