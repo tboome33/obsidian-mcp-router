@@ -415,10 +415,11 @@
         "ui.close",
         "showMemoryTab",
         "readMemoryOthers",
-        "readMemorySettings"
+        "readMemorySettings",
+        "readPanelSettings"
       ],
       "codex": "unverified",
-      "fingerprint": "59180191eba30f94",
+      "fingerprint": "ac34e01aebeab2c3",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
