@@ -18,7 +18,8 @@ public; their entries are not reproduced here.
   Windows about each one, a vault on a switched-off server included. A folder really on this computer is now compared with a network folder by its written
   form alone. Links and junctions to the family folder are recognised as before, except a link placed on the share
   that leads back to this computer's own disk. A project that is itself on the network may still wait, and so may any project where
-  Windows describes its drives in a language the router does not recognise.
+  Windows describes its drives in a language the router does not recognise. The kind of a drive is asked with
+  `fsutil`, run like the other programs with an allowlisted environment (43 places start a program, 24 of them so).
 
 ### Added
 
