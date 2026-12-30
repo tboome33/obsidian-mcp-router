@@ -145,6 +145,23 @@ export function readState(file = workspaceHooksPath()) {
   }
 }
 
+/**
+ * The state for a person to look at or to change: no file is an empty one, but a
+ * file that cannot be read, or is not in this version's form, is an error.
+ * Taken for empty, it would show every hook off, and the next change would erase it.
+ */
+export function readKnownState(file = workspaceHooksPath()) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return parseState(null);
+    throw new Error(`${file} cannot be read: ${err.message}`);
+  }
+  if (!isKnownState(raw)) throw new Error(`${file} is not in the form this version writes: nothing was changed`);
+  return parseState(raw);
+}
+
 /** Written whole through a temporary file: a reader never sees half a file. */
 export function writeState(state, file = workspaceHooksPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

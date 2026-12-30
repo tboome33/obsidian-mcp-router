@@ -591,12 +591,24 @@ describe('the other tabs', () => {
     assert.match(textIn(screenOf('secondary', {}, { links: false })), /ne se changent pas d’ici/);
   });
 
+  test('Workspace: the family vault on, but paused or out of reach, is not said to be read', () => {
+    const said = (more, main = {}) => textIn(show({ project: known([vault(main), vault({ name: 'foyer', family: true, ...more })]), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
+    assert.match(said({ role: 'secondary' }), /a accès au vault familial/);
+    for (const [text, project] of [[/est en pause/, [{ role: 'secondary', paused: true }]], [/limité à son vault principal/, [{ role: 'secondary' }, { exclusive: true }]]]) {
+      assert.match(said(...project), text);
+      assert.doesNotMatch(said(...project), /a accès au vault familial/);
+      assert.match(said(...project), /activé dans ce workspace/);
+    }
+  });
+
   test('Secondary: the closed ones are opened together only where the application can, and one on its way is said to be', () => {
     const together = (more) => acts(screenOf('secondary', {}, { openable: ['verrou', 'cave'], ...more })).find((a) => a.do.open);
     assert.equal(together({ canOpenAll: true, openable: ['verrou'] }), undefined);
     assert.equal(together({}), undefined);
     assert.equal(together({ canOpenAll: true }).label, 'Ouvrir les 2 vaults fermés');
     assert.equal(together({ canOpenAll: true, isOpening: ['cave'] }), undefined);
+    // Which one is the family's is not known: it could be one of them.
+    assert.equal(together({ canOpenAll: true, isFamilyUnread: true }), undefined);
     assert.match(JSON.stringify(tileOf(screenOf('secondary', {}, { isOpening: ['cave'] }), 'cave').lines), /Ouverture en cours/);
     assert.match(textIn(screenOf('secondary', {}, {}, { checkedAt: at(2026, 11, 28, 11, 30) })), /État vérifié le 28\/12 11:30/);
     const checking = screenOf('secondary', { isChecking: true });

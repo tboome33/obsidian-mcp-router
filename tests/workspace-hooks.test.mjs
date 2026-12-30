@@ -145,6 +145,17 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.throws(() => run(['status'], file, settings), /--workspace/);
   });
 
+  test('a file that cannot be read, or in another form, is an error, and is never written over', () => {
+    const file = path.join(dir, 'broken.json');
+    const other = JSON.stringify({ version: 99, workspaces: { a: { path: 'a', hooks: ['wiki-autocommit'] } } });
+    for (const held of ['{ "version": 1, "workspaces": {', other, '[]']) {
+      fs.writeFileSync(file, held);
+      assert.throws(() => run(['status', '--workspace', dir], file, null), /broken\.json/);
+      assert.throws(() => run(['set', '--workspace', dir, '--hook', 'session-auto-journal', '--on'], file, null), /broken\.json/);
+      assert.equal(fs.readFileSync(file, 'utf8'), held);
+    }
+  });
+
   test('run as a program it prints one JSON object, and an error as { error } with exit 1', () => {
     const env = homeSafeEnv(dir, { OBSIDIAN_ROUTER_CONFIG: path.join(dir, 'cfg', 'config.json') });
     const ok = spawnSync(process.execPath, [CLI, 'status', '--workspace', dir], { encoding: 'utf8', env });

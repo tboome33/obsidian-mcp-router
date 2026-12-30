@@ -27,7 +27,7 @@ import {
   OPT_IN_HOOKS,
   enabledHooks,
   globallyWiredHooks,
-  readState,
+  readKnownState,
   readUserSettings,
   withHook,
   workspaceHooksPath,
@@ -40,7 +40,7 @@ function option(args, name) {
 }
 
 export function status(workspace, file = workspaceHooksPath(), settings = readUserSettings()) {
-  const enabled = enabledHooks(readState(file), workspace);
+  const enabled = enabledHooks(readKnownState(file), workspace);
   const global = globallyWiredHooks(settings);
 
   return {
@@ -66,7 +66,7 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
     if (!hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
-    writeState(withHook(readState(file), workspace, hook, isOn), file);
+    writeState(withHook(readKnownState(file), workspace, hook, isOn), file);
 
     return status(workspace, file, settings);
   }

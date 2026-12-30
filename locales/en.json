@@ -880,6 +880,8 @@
   "memory.guide": "Open the guide",
   "memory.workspace.family": "Family vault",
   "memory.workspace.familyOn": "The assistant has access to the family vault from this workspace.",
+  "memory.workspace.familyPaused": "The family vault is turned on in this workspace, but it is paused: the assistant does not look at it.",
+  "memory.workspace.familyLimited": "The family vault is turned on in this workspace, but this workspace is restricted to its primary vault: the assistant does not look at it.",
   "memory.workspace.familyCut": "Cut the access",
   "memory.workspace.familyActivate": "Turn the Family vault on",
   "memory.workspace.familyActivateWhat": "The assistant will have access to it from this workspace only.",

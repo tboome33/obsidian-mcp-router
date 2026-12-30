@@ -2173,6 +2173,55 @@ test('the closed ones opened together: the family vault, linked too, is not one 
   await ui.unmount()
 })
 
+test('the family vault cannot be told apart: the closed ones are not opened together', async ($, on) => {
+  const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger']
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'verger', type: 'local', online: false, path: '/vaults/verger' }],
+    workspaceBinding: { ...MORE.workspaceBinding, also: ['recettes', 'potager', 'verger'], secondaryModes: { recettes: 'soft', potager: 'locked', verger: 'locked' } } }
+  const { state, ui, own } = await lots($, on, { list, known: folders })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await turns(state)
+  expect(await ui.find({ key: 'memory-open-closed' })).toBeTruthy()
+  // Not readable by the time it is pressed.
+  own.family = { error: 'illisible' } as never
+  await ui.press({ key: 'memory-open-closed' })
+  await turns(state)
+  expect(own.links).toEqual([])
+  expect(await has(ui, /n’a pas été appliquée/)).toBe(true)
+  expect(await ui.find({ key: 'memory-open-closed' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('no primary here, and the family in use: its conventions are read again too', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: FAMILY_ON })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  state.list = { ...MORE, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-main' })).toBeFalsy()
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === 'famille').length
+  const before = reads()
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(reads()).toBe(before + 1)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('the family vault not linked here: the rights kept for the secondaries are not its own', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: FAMILY_ON, settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['famille'], writableEverywhere: [] } })
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  const said = JSON.stringify(await ui.drawn())
+  expect(said).toContain('Écriture automatique')
+  expect(said).not.toContain('Lecture seule')
+  await ui.unmount()
+})
+
 test('the vault pane: a right of the whole computer lifted meanwhile is gone at the next refresh', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['potager'], writableEverywhere: [] } })
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })

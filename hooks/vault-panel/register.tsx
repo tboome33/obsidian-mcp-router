@@ -1702,18 +1702,19 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
       }
     })
   }
+  // The family vault has a page of them too, with no primary here.
+  $.clock.after(0, () => void readConventionsInSight($, primary).catch(() => undefined))
   if (!primary) {
     return
   }
   memoryReads += 1
   const mine = memoryReads
   $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
-  $.clock.after(0, () => void readConventionsInSight($, primary).catch(() => undefined))
 }
 
 // The conventions' page is in sight: its table is read again with the vaults.
 // Not under a change that is being sent, which reads them itself, before and after.
-async function readConventionsInSight($: EngineInterface, primary: string) {
+async function readConventionsInSight($: EngineInterface, primary: string | null) {
   const snap = await read($, snapshot)
   const row = snap?.primary
   const doing = await read($, memoryDoing)
@@ -2253,8 +2254,16 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     // One by one, each as if its own button were pressed: the router's way of opening them all goes by the folder's name.
     const left: string[] = []
     let why: string | null = null
-    // Those the button counts: the family vault, linked or not, has a tab of its own.
-    const counted = facts.project.status === 'known' ? facts.project.vaults.filter(v => v.role === 'secondary' && !v.family && !v.paused && v.state === 'closed').map(v => v.name) : []
+    // Those the button counts: the family vault, linked or not, has a tab of its own. Which one it is, is asked again.
+    await readFamily($)
+    const fam = await read($, familyAccess)
+    if (!fam || fam.invalid) {
+      await update($, memoryDoing, now => ({ ...now, ended: 'stale' }))
+
+      return
+    }
+    const isFamily = (name: string) => name === fam.familyVault || fam.familyNames?.includes(name) === true
+    const counted = facts.project.status === 'known' ? facts.project.vaults.filter(v => v.role === 'secondary' && !v.family && !isFamily(v.name) && !v.paused && v.state === 'closed').map(v => v.name) : []
     for (const row of (snap?.secondaries ?? []).filter(v => counted.includes(v.name) && facts.controls?.openable?.includes(v.name))) {
       await update($, failure, () => null)
       if (!(await openListed($, row))) {

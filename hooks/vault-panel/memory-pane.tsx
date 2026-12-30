@@ -173,11 +173,9 @@ export function memoryFacts(from: {
     ? rows.find(v => v.name === familyName) : undefined
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
-  // Nothing holds a write back in a vault that is not linked, unless the whole computer says so: not read, neither is known.
-  const familyTier = !familyRow || !from.settings ? null
-    : from.settings.fixed.includes(familyRow.name) && !from.settings.writableEverywhere.includes(familyRow.name) ? ('locked' as const) : ('writable' as const)
+  // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
   const familyVault: PanelVault[] = familyRow
-    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: familyTier }]
+    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: 'writable' }]
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
@@ -247,6 +245,7 @@ export function memoryFacts(from: {
         familyVaults: fam.vaults.map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
       } : {}),
       canOpenAll: true,
+      isFamilyUnread: !fam,
       isOpening: from.waiting ?? [],
       hasGuides: true,
       hasConsole: true,

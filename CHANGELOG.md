@@ -130,6 +130,11 @@ public; their entries are not reproduced here.
 - A vault locked while a write without a vault name is under way no longer gets that file in its history, and
   `merge_frontmatter` no longer writes its remaining keys to it.
 
+### Fixed — an unreadable hooks file is no longer taken for an empty one
+
+- `scripts/workspace-hooks.mjs` (the panel's hook switches) stops with an error when `workspace-hooks.json` cannot be
+  read or is not in the form this version writes. It showed every hook off, and the next change erased the others.
+
 ### Fixed — a family vault that is not activated here
 
 - Where a workspace was still bound to the family vault without having activated it, a change made there could

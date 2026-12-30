@@ -42,13 +42,13 @@
  * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
- * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
+ * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
- *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
@@ -771,7 +771,7 @@ function secondaryTab(project, facts, here) {
       primary.exclusive && text(t('memory.secondary.restricted'), 'warning', isOffered({ action: 'reach', value: 'linked' }, { project, controls })
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
-        kind === 'local' && controls?.canOpenAll && closed.length > 1 && !controls.isOpening?.length ? [act('open-closed', t('memory.openAll', { count: closed.length }), { open: 'closed' })] : [])),
+        kind === 'local' && controls?.canOpenAll && !controls.isFamilyUnread && closed.length > 1 && !controls.isOpening?.length ? [act('open-closed', t('memory.openAll', { count: closed.length }), { open: 'closed' })] : [])),
       facts.checkedAt && vaults.length > 0 && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
       memoryBlock(facts.memory, t),
       vaults.length === 0 && text(t('memory.secondary.none'), 'strong'),
@@ -924,7 +924,7 @@ function workspaceBlocks(project, given, t) {
   const isOn = (h) => h.isOn || h.isEverywhere;
   return [
     box('family', t('memory.workspace.family'), [
-      family && text(t('memory.workspace.familyOn'), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
+      family && text(t(family.paused ? 'memory.workspace.familyPaused' : isOutOfReach(project, family) ? 'memory.workspace.familyLimited' : 'memory.workspace.familyOn'), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
       !family && controls.family === 'ready' && { type: 'check', id: 'family-on', label: t('memory.workspace.familyActivate'), what: t('memory.workspace.familyActivateWhat'), isOn: false, do: offer({ action: 'family', value: 'on' }) },
       !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
       !family && !controls.family && text(t('memory.family.notHereWhat'), 'quiet'),
