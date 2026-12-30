@@ -295,9 +295,14 @@ const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(projec
 /**
  * What to say before this vault is out of reach, or false. The router drops a
  * limit to such a vault, and the others open: without this session's own
- * router, a limit to it is never known to be absent.
+ * router, a limit to it is never known to be absent. `isWide`: the change
+ * reaches further than this name, to the vault's other names or to other
+ * workspaces, so that not being limited to this very name settles nothing.
  */
-const limitLost = (project, name, t) => (project.isLive ? limitedTo(project) === name && t('memory.ask.limitLost') : t('memory.ask.limitMayGo'));
+function limitLost(project, name, t, isWide = !project.isLive) {
+  if (project.isLive && limitedTo(project) === name) return t('memory.ask.limitLost');
+  return isWide && t('memory.ask.limitMayGo', { vault: oneLine(name) });
+}
 /** Not one the router serves: it drops a limit to such a vault. */
 const isOutOfUse = (vault) => vault.isUnlisted === true || vault.state === 'disabled' || vault.state === 'incomplete';
 const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 'writable';
@@ -434,14 +439,14 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
       if (change.value === 'off') {
-        const lost = limitLost(project, familyOf(project)?.name, t);
+        const lost = limitLost(project, familyOf(project)?.name, t, !project.isLive || limitedTo(project) !== null);
         return lost ? ask(t('memory.ask.familyOff'), [lost]) : null;
       }
       return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
-        limitLost(project, change.value, t),
+        limitLost(project, change.value, t, true),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]);
     case 'hook':
