@@ -646,16 +646,34 @@ describe('the other tabs', () => {
     // The family vault out of reach, the limit to it is gone.
     const off = (vaults, more) => { const change = { action: 'family', value: 'off' }; questionOf(change, known(vaults, more), en); return questionOf(change, known(vaults, more), fr)?.lines ?? null; };
     const home = vault({ name: 'foyer', family: true });
-    assert.match(off([{ ...home, exclusive: true }, garden])[0], /cette limite ne vaudra plus/);
-    assert.match(off([vault(), { ...home, role: 'secondary' }], { lockedTo: 'foyer' })[0], /cette limite ne vaudra plus/);
-    assert.equal(off([home, garden]), null);
-    assert.equal(off([vault({ exclusive: true }), { ...home, role: 'secondary' }]), null);
-    const pick = (value, exclusive) => questionOf({ action: 'family-vault', value }, known([vault({ exclusive }), garden]), fr).lines.some((l) => /cette limite ne vaudra plus/.test(l));
-    assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)], [true, false, false]);
+    const isLive = true;
+    assert.match(off([{ ...home, exclusive: true }, garden], { isLive })[0], /^L’assistant est limité à ce vault.*cette limite ne vaudra plus/);
+    assert.match(off([vault(), { ...home, role: 'secondary' }], { isLive, lockedTo: 'foyer' })[0], /cette limite ne vaudra plus/);
+    assert.equal(off([home, garden], { isLive }), null);
+    assert.equal(off([vault({ exclusive: true }), { ...home, role: 'secondary' }], { isLive }), null);
+    const lost = (change, more = {}, exclusive = false) => (questionOf(change, known([vault({ exclusive }), garden], more), fr)?.lines ?? []).filter((l) => /cette limite ne vaudra plus/.test(l));
+    const pick = (value, exclusive) => lost({ action: 'family-vault', value }, { isLive }, exclusive).length;
+    assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)], [1, 0, 0]);
+    // Elsewhere, whether an assistant is limited to the vault is not known: said with an "if", whatever takes it out of reach.
+    for (const change of [{ action: 'pause', value: 'jardin', isOn: true }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: false }, { action: 'family', value: 'off' }]) {
+      questionOf(change, known([vault(), garden]), en);
+      assert.match(lost(change)[0], /^Si un assistant est limité/, change.action);
+      assert.deepEqual(lost(change, { isLive }), [], change.action);
+    }
+    assert.deepEqual(lost({ action: 'primary', value: 'jardin', keepOld: true }), []);
+    assert.equal(isOffered({ action: 'reach', value: 'primary' }, { project: known([vault({ isUnlisted: true }), garden]), controls: may }), false);
+    const withHome = (live, exclusive, tab_) => JSON.stringify(show({ project: known([vault({ exclusive }), { ...home, role: 'secondary' }], { isLive: live }), controls: { ...may, family: 'ready' } }, { tab: tab_ }).screen);
+    for (const [exclusive, inForce, saved] of [[true, /ne le consulte pas/, /déjà ouvert peut encore l’atteindre/], [false, /a accès au vault familial/, /si rien d’autre ne l’en empêche/]]) {
+      assert.match(withHome(true, exclusive, 'workspace'), inForce);
+      assert.match(withHome(false, exclusive, 'workspace'), saved);
+      assert.doesNotMatch(withHome(false, exclusive, 'workspace'), inForce);
+    }
+    assert.doesNotMatch(withHome(false, true, 'family'), /ne le consulte pas/);
+    assert.deepEqual([true, false].map((live) => /hors de portée/.test(at(live, { tab: 'secondary' }))), [true, false]);
   });
 
   test('Workspace: the family vault on, but paused or out of reach, is not said to be read', () => {
-    const said = (more, main = {}) => textIn(show({ project: known([vault(main), vault({ name: 'foyer', family: true, ...more })]), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
+    const said = (more, main = {}) => textIn(show({ project: known([vault(main), vault({ name: 'foyer', family: true, ...more })], { isLive: true }), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
     assert.match(said({ role: 'secondary' }), /a accès au vault familial/);
     for (const [text, project] of [[/est en pause/, [{ role: 'secondary', paused: true }]], [/limité à son vault principal/, [{ role: 'secondary' }, { exclusive: true }]]]) {
       assert.match(said(...project), text);
@@ -665,7 +683,7 @@ describe('the other tabs', () => {
   });
 
   test('Workspace: turned off, held elsewhere, or beside a primary that is not shown, the family vault is not said to be read', () => {
-    const said = (more, project = {}, main = [vault()]) => textIn(show({ project: known([...main, vault({ name: 'foyer', role: null, family: true, ...more })], project), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
+    const said = (more, project = {}, main = [vault()]) => textIn(show({ project: known([...main, vault({ name: 'foyer', role: null, family: true, ...more })], { isLive: true, ...project }), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
     for (const held of [said({ state: 'disabled' }), said({ state: 'incomplete' }), said({}, { lockedTo: 'autre' }), said({}, { lockedHidden: true }), said({ isUnlisted: true })]) assert.match(held, /ne peut pas le consulter pour l’instant/);
     assert.match(said({}, { primaryAbsence: 'hidden' }, []), /il est possible que l’assistant soit limité/);
     for (const on of [said({}), said({}, { lockedTo: 'foyer' }), said({}, { primaryAbsence: 'none' }, []), said({ state: 'closed' })]) assert.match(on, /a accès au vault familial/);
@@ -790,11 +808,12 @@ describe('the other tabs', () => {
       assert.match(question.lines.join(' '), said);
       assert.equal(screenOf('secondary', { asking: change }).items.length, 0);
     }
-    const q = (change, given = controls, here = project) => { questionOf(change, here, en, { controls: given, isShared: true }); return questionOf(change, here, fr, { controls: given, isShared: true }); };
+    const inForce = { ...project, isLive: true };
+    const q = (change, given = controls, here = inForce) => { questionOf(change, here, en, { controls: given, isShared: true }); return questionOf(change, here, fr, { controls: given, isShared: true }); };
     assert.equal(q({ action: 'add', value: 'libre' }).lines.length, 2);
     const readOnly = { ...controls, candidates: [{ name: 'libre', kind: 'local', isReadOnly: true }] };
     assert.match(q({ action: 'add', value: 'libre' }, readOnly).lines[0], /jamais y écrire/);
-    const kept = known([vault({ exclusive: true }), linked('pause', { paused: true })]);
+    const kept = known([vault({ exclusive: true }), linked('pause', { paused: true })], { isLive: true });
     assert.match(q({ action: 'add', value: 'libre' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /y écrire sans te demander/);

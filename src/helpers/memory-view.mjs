@@ -292,8 +292,14 @@ const secondariesOf = (project) => (project.vaults ?? []).filter((v) => v.role =
 const familyOf = (project) => (project.vaults ?? []).find((v) => v.family) ?? null;
 /** The one vault the assistant is limited to, by the project's own limit or by another lock. */
 const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(project).name : project.lockedTo ?? null);
+/**
+ * What to say before this vault is out of reach, or false. The router drops a
+ * limit to such a vault, and the others open: without this session's own
+ * router, a limit to it is never known to be absent.
+ */
+const limitLost = (project, name, t) => (project.isLive ? limitedTo(project) === name && t('memory.ask.limitLost') : t('memory.ask.limitMayGo'));
 /** Not one the router serves: it drops a limit to such a vault. */
-const isOutOfUse = (vault) => vault.state === 'disabled' || vault.state === 'incomplete';
+const isOutOfUse = (vault) => vault.isUnlisted === true || vault.state === 'disabled' || vault.state === 'incomplete';
 const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 'writable';
 
 /**
@@ -409,13 +415,17 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'open': case 'count': case 'family-tab':
       return null;
     case 'pause':
-      return change.isOn ? null : ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
+      if (change.isOn) {
+        const lost = limitLost(project, change.value, t);
+        return lost ? ask(t('memory.ask.pause', { vault: value }), [t('memory.secondary.pausedWhat'), lost]) : null;
+      }
+      return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
     case 'add':
       return ask(t('memory.ask.add', { vault: value }), [
         primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
-      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach')]);
+      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach'), limitLost(project, change.value, t)]);
     case 'reach':
       return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat'), t('memory.ask.reachOthers')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat'), t('memory.ask.reachOthers'), !project.isLive && t('memory.reach.nextStart')]);
     case 'search':
@@ -423,13 +433,15 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      // The router drops a limit to a vault that is out of reach: the others would open without a word.
-      if (change.value === 'off') return limitedTo(project) !== null && familyOf(project)?.name === limitedTo(project) ? ask(t('memory.ask.familyOff'), [t('memory.ask.limitLost')]) : null;
+      if (change.value === 'off') {
+        const lost = limitLost(project, familyOf(project)?.name, t);
+        return lost ? ask(t('memory.ask.familyOff'), [lost]) : null;
+      }
       return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
-        change.value === limitedTo(project) && t('memory.ask.limitLost'),
+        limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]);
     case 'hook':
@@ -442,6 +454,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     primary && (change.keepOld ? t(primary.writeTier === 'locked' ? 'memory.ask.primaryKeptLocked' : 'memory.ask.primaryKept', { vault: name }) : t('memory.ask.primaryLeft', { vault: name })),
     // Not linked, nothing kept for this project holds it back any more.
     primary && !change.keepOld && t('memory.ask.removeReach'),
+    primary && !change.keepOld && limitLost(project, primary.name, t),
   ]);
 }
 
@@ -529,6 +542,12 @@ function accessOf(project, vault) {
   if (isOutOfReach(project, vault)) return 'Limited';
   if (isHeldElsewhere(project, vault.name) || vault.isUnlisted || ['disabled', 'incomplete'].includes(vault.state)) return 'Held';
   return !primaryOf(project) && project.primaryAbsence !== 'none' ? 'Unsure' : 'On';
+}
+
+/** The same, in words. Elsewhere than in this session's own router, only the settings are known. */
+function familyAccessText(project, vault) {
+  const access = accessOf(project, vault);
+  return `memory.workspace.family${project.isLive ? access : { On: 'Set', Limited: 'LimitSaved' }[access] ?? access}`;
 }
 
 /** The question waiting for a yes, while its change is still one the panel offers. */
@@ -765,7 +784,7 @@ function secondaryTile(project, vault, facts, here, controls) {
     rights: rightsOf(project, vault, { canChange: others, isBusy, doing, title: t('memory.secondary.rights') }, t),
     lines: [
       vault.paused && { text: t('memory.secondary.pausedWhat'), tone: 'quiet' },
-      !vault.paused && isRestricted && { text: t('memory.secondary.outOfReach'), tone: 'quiet' },
+      !vault.paused && isRestricted && { text: t(project.isLive ? 'memory.secondary.outOfReach' : 'memory.secondary.limitSaved'), tone: 'quiet' },
       !vault.paused && vault.state !== 'open' && { text: isOpening ? t('memory.secondary.opening') : stateOf(vault, t), tone: TONES[vault.state] || isOpening ? 'warning' : 'quiet' },
       isFixed && { text: t('memory.secondary.fixed'), tone: 'quiet' },
       controls?.isFixedUnread && { text: t('memory.secondary.fixedUnread'), tone: 'quiet' },
@@ -896,7 +915,7 @@ function familyTab(project, facts, here) {
     const read = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
     const access = accessOf(project, vault);
     const isAway = vault.paused || (!['On', 'Unsure'].includes(access) && (read?.status ?? 'reading') === 'reading');
-    const recent = isAway ? { status: 'away', why: `memory.workspace.family${access}` } : read;
+    const recent = isAway ? { status: 'away', why: familyAccessText(project, vault) } : read;
     const most = mostOf(controls, 'family');
     const isThere = doing.who && latestOf(recent, most).some((f) => folderOf(f.path) === doing.who);
     const who = isThere ? doing.who : null;
@@ -979,7 +998,7 @@ function workspaceBlocks(project, given, t) {
   const isOn = (h) => h.isOn || h.isEverywhere;
   return [
     box('family', t('memory.workspace.family'), [
-      family && text(t(`memory.workspace.family${accessOf(project, family)}`), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
+      family && text(t(familyAccessText(project, family)), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
       !family && controls.family === 'ready' && { type: 'check', id: 'family-on', label: t('memory.workspace.familyActivate'), what: t('memory.workspace.familyActivateWhat'), isOn: false, do: offer({ action: 'family', value: 'on' }) },
       !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', controls.hidesFamily ? [] : [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
       !family && !controls.family && text(t('memory.family.notHereWhat'), 'quiet'),

@@ -94,9 +94,9 @@ describe('the shapes', () => {
 });
 
 describe('a secondary', () => {
-  test('paused without a question, taken back after one, with the rights it had', () => {
+  test('paused after a question, a limit to it may be lost, then taken back, with the rights it had', () => {
     const p = place({ bound: { alsoWritable: ['jardin'] } });
-    assert.deepEqual(p.question(pause('jardin', true)), { question: null });
+    assert.match(p.question(pause('jardin', true)).question.title, /« jardin » en pause/);
     assert.equal(p.go(pause('jardin', true)), 'done');
     assert.deepEqual([...p.entry().alsoPaused].sort(), ['jardin', 'pause']);
     assert.match(p.question(pause('jardin', false)).question.title, /Reprendre « jardin »/);
@@ -308,7 +308,7 @@ describe('the family vault', () => {
   test('in use, its access can be cut from there, and nothing else of it', () => {
     const p = place({ edit: (cfg, { key }) => { cfg.familyAccess.activeWorkspaces = [key]; } });
     assert.equal(p.shown('foyer').family, true);
-    assert.deepEqual(p.question({ action: 'family', value: 'off' }), { question: null });
+    assert.match(p.question({ action: 'family', value: 'off' }).question.title, /Couper l’accès au vault familial/);
     assert.equal(p.go({ action: 'family', value: 'off' }), 'done');
     assert.deepEqual(p.read().familyAccess, { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: [] });
     assert.equal(p.shown('foyer'), null);
