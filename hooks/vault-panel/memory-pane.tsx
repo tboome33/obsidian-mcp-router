@@ -193,7 +193,7 @@ export function memoryFacts(from: {
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
-  const conventionsOf = from.asked ? rows.find(v => v.name === from.asked) : row
+  const conventionsOf = from.asked ? (rows.find(v => v.name === from.asked) ?? (familyRow?.name === from.asked ? familyRow : undefined)) : row
 
   return {
     project: {

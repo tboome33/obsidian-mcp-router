@@ -2002,18 +2002,14 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const now = isOther ? await readOtherConventions($, vault) : await readConventions($, vault)
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
-  // And that vault is still the one on screen, now that the answer is here, and still in use.
-  // The family's, linked here or not, is in use only while activated: another window may have cut it since.
+  // And that vault is still the one on screen, now that the answer is here, and still in use: by the same rule, asked again.
   const known = await read($, familyAccess)
-  await readFamily($)
-  const snap = await read($, snapshot)
-  const isLinked = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault)
+  const isUsed = (await isUsedStill($, vault, isOther)) === true
   const fam = await read($, familyAccess)
-  const isFamily = [known, fam].some(f => f?.familyVault === vault || f?.familyNames?.includes(vault))
-  // Not readable, it is not known which vault is the family's, nor that it is activated still.
-  const isInUse = fam !== null && (isFamily ? fam.activeHere === true && fam.familyVault === vault : isLinked)
+  // It was the family's a moment ago: another window may have named another one since, and its link alone says nothing then.
+  const wasFamily = known?.familyVault === vault || known?.familyNames?.includes(vault) === true
 
-  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isInUse && (isOther ? snap !== null && !isLimitedNow(snap) && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
+  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isUsed && (!wasFamily || (fam?.activeHere === true && fam.familyVault === vault))
 }
 
 // What a question about the family vault rests on.
@@ -2269,7 +2265,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     }
   }
   // Which vault is the family's is not known: that is why, and not a rule that moved.
-  if (!isAsDrawn && (await read($, familyAccess)) === null) {
+  if (!isAsDrawn && server === SERVERS[0] && (await read($, familyAccess)) === null) {
     hasMoved = false
     why = (await read($, readFailures))?.family ?? null
   }
@@ -2298,7 +2294,11 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     detail: ended === 'failed' ? why : null,
   }))
   if (isCut) {
-    // The page of a vault that is not used here any more closes.
+    // The page of a vault that is not used here any more closes. Not known: its reading is owed again.
+    const doing = await read($, memoryDoing)
+    if (conventionsAsked && doing?.page === 'conventions' && (doing.vault ?? null) === other) {
+      conventionsAsked.isOwed = true
+    }
     await serveConventionsAsked($)
   }
 }

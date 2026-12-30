@@ -2491,6 +2491,41 @@ test('a convention of the family’s vault, turned off elsewhere before the pres
   await ui.unmount()
 })
 
+test('the family’s vault, in use and not listed by the router yet: its conventions are shown once read, and a failure can be tried again', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, vaults: MORE.vaults.filter(v => v.name !== 'famille') } as unknown as State['list'], audit: null }, { family: { ...FAMILY_ON } })
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-conventions-retry' })).toBeTruthy()
+  state.audit = AUDIT
+  await ui.press({ key: 'memory-conventions-retry' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('another vault is named the family’s while a convention of the former one is looked at: nothing is written there, linked as it is', async ($, on) => {
+  const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
+  const { state, ui, own } = await lots($, on, { list: linked as unknown as State['list'] }, { family: { ...FAMILY_ON } })
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  const looking = gate()
+  state.auditUntil = looking.until
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  if (await ui.find({ key: 'memory-yes' })) await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(state.auditUntil).toBe(undefined)
+  own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
+  looking.open()
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('two refreshes at once find the vault back: what was owed is read once, and shown', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
@@ -2557,6 +2592,16 @@ test('another router than the one of the plugin: the family’s state is never k
   await turns(state)
   expect(reads()).toBe(2)
   expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
+  // Its rights are not known there, so none is offered; the primary's are, and its conventions are changed.
+  expect(await ui.find({ key: 'memory-convention-switch-heading-hierarchy' })).toBeFalsy()
+  await ui.press({ key: 'memory-tab-main' })
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  await turns(state)
+  if (await ui.find({ key: 'memory-yes' })) await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => c.args.vault)).toEqual(['atelier'])
+  expect(await has(ui, /Configuration illisible|routeur intégré/)).toBe(false)
   await ui.unmount()
 })
 
