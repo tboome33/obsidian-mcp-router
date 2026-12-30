@@ -749,7 +749,7 @@ function secondaryTab(project, facts, here) {
   const primary = primaryOf(project);
   if (!primary) return message(t('memory.tab.secondary'), [t(project.primaryAbsence === 'none' ? 'memory.secondary.needsPrimary' : 'memory.primaryNotShownWhy')]);
   const paged = doing.page === 'conventions' || doing.asking?.action === 'convention' ? vaults.find((v) => v.name === (doing.asking?.vault ?? doing.vault)) : null;
-  if (paged && !paged.paused) {
+  if (paged && !paged.paused && !isOutOfReach(project, paged)) {
     return vaultScreen(project, paged, { ...facts, recent: facts.others?.[paged.name] }, here, {
       title: t('memory.secondary.rights'), badge: t('memory.badge.secondary'), most: mostOf(controls, 'secondary'),
     });

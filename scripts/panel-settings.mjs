@@ -44,7 +44,8 @@ function status(cfg, workspace) {
   return {
     ...readPanelSettings(cfg, workspace),
     fixed: [...new Set([...alsoLockedEntries(cfg), ...alsoWritableEntries(cfg)])],
-    writableEverywhere: [...alsoWritableEntries(cfg)],
+    // In both lists, the strictest holds.
+    writableEverywhere: alsoWritableEntries(cfg).filter((name) => !alsoLockedEntries(cfg).includes(name)),
   };
 }
 

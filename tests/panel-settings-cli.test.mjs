@@ -52,7 +52,7 @@ test('each choice is kept for its own workspace, beside the others, and the vaul
 });
 
 test('the rights written for the whole computer are told, those a link would make writable apart', () => {
-  write({ vaults: VAULTS, alsoLocked: ['recettes'], alsoWritable: ['potager'] });
+  write({ vaults: VAULTS, alsoLocked: ['recettes'], alsoWritable: ['potager', 'recettes'] });
   const { said } = run('status', ...HERE);
   assert.deepEqual([[...said.fixed].sort(), said.writableEverywhere], [['potager', 'recettes'], ['potager']]);
 });

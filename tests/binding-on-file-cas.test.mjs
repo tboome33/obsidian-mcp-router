@@ -207,10 +207,16 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       const { file, seam, read } = disk({ ...BOUND, also: ['ref'] });
       const digest = read().digest;
       file.config = { ...file.config, ...lists };
-      const go = confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['ref', 'work'], ifBindingDigest: digest, ifAddedTier: tier }, seam);
+      const go = confirmWorkspaceBinding({ ...registry(), ...lists }, { vault: 'notes', also: ['ref', 'work'], ifBindingDigest: digest, ifAddedTier: tier }, seam);
       if (isDone) await go; else await assert.rejects(go, /for an added vault now differ/);
       assert.equal(file.writes, isDone ? 1 : 0, JSON.stringify([lists, tier]));
     }
+    // Read only on file, still writable for a router that has not read it again.
+    const late = disk({ ...BOUND, also: ['ref'] });
+    const digest = late.read().digest;
+    late.file.config = { ...late.file.config, alsoLocked: ['work'] };
+    await assert.rejects(confirmWorkspaceBinding({ ...registry(), alsoWritable: ['work'] }, { vault: 'notes', also: ['ref', 'work'], ifBindingDigest: digest, ifAddedTier: 'locked' }, late.seam), /reload the router/);
+    assert.equal(late.file.writes, 0);
     const { seam } = disk(BOUND);
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifAddedTier: 'soft' }, seam), /goes with `ifBindingDigest`/);
   });

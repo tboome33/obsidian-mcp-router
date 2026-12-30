@@ -945,6 +945,16 @@ describe('the page', () => {
     assert.equal(cave.querySelectorAll('.path').length, 0);
   });
 
+  test('found closed, then its conventions answer: no longer said to be closed', async () => {
+    const found = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'boreal', state: 'closed' }, { name: 'jardin', state: 'closed' }] };
+    const p = open({ project: many, controls: may(many), recent: written, states: found, conventions: { ...rules(), vault: 'jardin' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    await go(p, 'check');
+    await go(p, 'conventions-jardin');
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+  });
+
   test('a vault is asked whether it answers only when the person presses; another project forgets it', async () => {
     const found = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'open' }, { name: 'cave', state: 'closed' }] };
     const p = open({ project: many, controls: may(many, { openable: ['cave'] }), recent: written, states: found, change: { status: 'done' } });

@@ -1762,6 +1762,33 @@ test('the family vault: named nowhere before it is in use, then its files and it
   await ui.unmount()
 })
 
+test("the family vault's conventions: cut meanwhile in another window, nothing is written", async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON } })
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  // Turned on at once in a vault that is written in freely. The first is the control.
+  for (const isCut of [false, true]) {
+    expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+    if (isCut) Object.assign(own.family, { savedHere: false, activeHere: false })
+    await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+    await turns(state)
+    expect(writes(state).map(c => c.args.vault)).toEqual(['famille'])
+  }
+  await ui.unmount()
+})
+
+test('a linked vault read only for the whole computer is shown so, whatever the entry says', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['recettes'], writableEverywhere: [] } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await turns(state)
+  const tile = JSON.stringify(boxOf(await ui.drawn(), 'memory-vault-recettes'))
+  expect(tile).toContain('Lecture seule')
+  expect(tile).not.toContain('Écriture sur accord')
+  await ui.unmount()
+})
+
 test('cut for the whole computer while others had it: not given back to them from here, and why', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, allowWorkspaceActivation: false, savedHere: false, activeHere: false, activeWorkspaceCount: 2 } })
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

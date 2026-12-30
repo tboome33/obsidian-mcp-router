@@ -533,6 +533,11 @@ describe('the other tabs', () => {
     assert.deepEqual([door(free), isOffered(change, { project: free, controls, conventions: rules })], [true, true]);
   });
 
+  test('its conventions open when the project becomes limited: back to the list', () => {
+    const kept = known([vault({ exclusive: true }), linked('jardin')]);
+    assert.equal(screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { project: kept }).items.length, 1);
+  });
+
   test('the table of one vault is not drawn in the tile of another', () => {
     const conventions = { status: 'found', items: [{ id: 'source-type', isOn: false }] };
     const page = (id, doing) => tab(id, doing, {}, { conventions }).screen.page;

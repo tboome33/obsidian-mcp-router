@@ -1106,11 +1106,13 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     }
     if (args.ifAddedTier !== undefined) {
       const had = readBinding(cfg, cwd)?.also ?? [];
-      const tierOf = (name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
-      if ((also ?? []).some((name) => !had.includes(name) && tierOf(name) !== args.ifAddedTier)) {
+      const tierOf = (locked, writable) => (name) => (locked?.includes(name) ? 'locked' : writable?.includes(name) ? 'writable' : 'soft');
+      // On file, and as this router enforces them: without a watch on the file, its own copy may be older.
+      const both = [tierOf(alsoLockedEntries(cfg), alsoWritableEntries(cfg)), tierOf(registry.alsoLocked, registry.alsoWritable)];
+      if ((also ?? []).some((name) => !had.includes(name) && both.some((tier) => tier(name) !== args.ifAddedTier))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: the rights kept for the whole computer for an added vault now differ from those '
-          + 'this change was made for, so NO BINDING WAS WRITTEN. Read list_vaults again, then ask the user again.');
+          + 'this change was made for, so NO BINDING WAS WRITTEN. Read list_vaults again, then ask the user again; if the config file already says so, reload the router first.');
       }
     }
     },

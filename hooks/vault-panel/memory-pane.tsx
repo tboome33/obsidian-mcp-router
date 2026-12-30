@@ -167,6 +167,13 @@ export function memoryFacts(from: {
   const familyVault: PanelVault[] = familyRow
     ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), writeTier: familyTier }]
     : []
+  // Rights kept for the whole computer hold over what this workspace's own entry says, the strictest first, as the router does.
+  const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => {
+    const isFixed = from.settings?.fixed.includes(s.name) === true
+    const isWritable = from.settings?.writableEverywhere.includes(s.name) === true
+
+    return s.mode === 'locked' || (isFixed && !isWritable) ? ('locked' as const) : isFixed ? ('writable' as const) : (s.mode ?? null)
+  }
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
   const conventionsOf = from.asked ? rows.find(v => v.name === from.asked) : row
 
@@ -191,7 +198,7 @@ export function memoryFacts(from: {
                 role: 'secondary' as const,
                 family: s.name === familyName,
                 kind: kindOf(s),
-                writeTier: s.mode ?? null,
+                writeTier: tierOf(s),
                 paused,
                 state: stateOf(s),
               }),
