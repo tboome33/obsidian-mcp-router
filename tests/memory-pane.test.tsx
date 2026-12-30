@@ -1794,7 +1794,12 @@ test('settings that cannot be read: a right that may not be the real one is not 
 })
 
 test('a right that a setting of the computer comes before: not said to be changed', async ($, on) => {
-  const { state, ui } = await lots($, on, { onWrite: () => ({ ok: true, mode: 'soft', effectiveMode: 'writable', overriddenBy: 'alsoWritable' }) })
+  const { state, ui, own } = await lots($, on, { onWrite: () => {
+    // Another window wrote it since the settings were read.
+    Object.assign(own.settings, { fixed: ['potager'] })
+
+    return { ok: true, mode: 'writable', effectiveMode: 'locked', overriddenBy: 'alsoLocked' }
+  } })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await ui.press({ key: 'memory-rights-toggle-potager' })
   expect(await until(ui, { key: 'memory-tier-writable' })).toBe(true)
@@ -1802,6 +1807,9 @@ test('a right that a setting of the computer comes before: not said to be change
   expect(await until(ui, { key: 'memory-rights-confirm' })).toBe(true)
   await ui.press({ key: 'memory-rights-confirm' })
   expect(await until(ui, { type: 'Text', text: /passe avant/ })).toBe(true)
+  const tile = JSON.stringify(boxOf(await ui.drawn(), 'memory-vault-potager'))
+  expect(tile).not.toContain('Écriture automatique')
+  expect(tile).toContain('Un réglage de l’ordinateur')
   expect(await has(ui, /^C’est changé/)).toBe(false)
   await ui.unmount()
 })
@@ -1816,6 +1824,8 @@ test('which vault is the family’s cannot be read: no convention is written, in
   await ui.press({ key: 'memory-yes' })
   await turns(state)
   expect(writes(state)).toEqual([])
+  // Not a rule that moved: why, as it was said.
+  expect(await has(ui, /Configuration illisible/)).toBe(true)
   await ui.unmount()
 })
 

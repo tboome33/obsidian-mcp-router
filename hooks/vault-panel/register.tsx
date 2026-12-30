@@ -1870,10 +1870,8 @@ async function showMemoryTab($: EngineInterface, id: string) {
   // What the tab just left was still asking for, one vault after the other, is asked no more.
   memoryOtherReads += 1
   // What another window may have changed since is asked again where it is shown.
-  if (id === 'workspace' || id === 'family') {
+  if (id !== 'primary') {
     void readMemorySettings($).catch(() => undefined)
-  } else if (id === 'secondary') {
-    void readMemoryOthers($).catch(() => undefined)
   }
 }
 
@@ -2156,6 +2154,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
       const said = JSON.parse(text) as { pausedInForceHere?: unknown; persisted?: unknown; overriddenBy?: unknown }
       if (change.action === 'rights' && said.overriddenBy) {
         why = t('memory.rights.overridden')
+        // Set since they were read: no right is shown from them until they are read again, below.
+        panelSettingReads += 1
+        void update($, panelSettings, () => null)
       }
       if (change.action === 'pause' && typeof said.pausedInForceHere === 'boolean' && said.pausedInForceHere !== change.isOn) {
         why = t('action.pauseNotHere', { name: change.value })
@@ -2176,6 +2177,17 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   })
   if (epoch !== memoryEpoch) {
     return
+  }
+  if (change.action === 'rights' && other && outcome !== 'busy') {
+    await readPanelSettings($)
+    if (epoch !== memoryEpoch) {
+      return
+    }
+  }
+  // Which vault is the family's is not known: that is why, and not a rule that moved.
+  if (!isAsDrawn && (await read($, familyAccess)) === null) {
+    hasMoved = false
+    why = (await read($, readFailures))?.family ?? null
   }
   if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
