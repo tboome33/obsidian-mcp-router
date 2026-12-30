@@ -1489,15 +1489,19 @@ let redialNote: string | null = null
 function refresh($: EngineInterface): Promise<boolean> {
   const work = readRouter($)
   latestRead = work
-  void rereadPanelSettings($).catch(() => undefined)
+  void rereadSettings($).catch(() => undefined)
 
   return work
 }
 
-// The rights kept for the whole computer, once a pane draws from them, are as
-// fresh as the vaults: one lifted meanwhile must not stay on screen.
-async function rereadPanelSettings($: EngineInterface) {
-  if ((await read($, panelSettings)) !== null) {
+// What a pane draws from the person's own scripts is as fresh as the vaults:
+// what another window changed must not stay on screen. All that the memory pane
+// shows while it is open, a failed reading included; once it is closed, the
+// rights kept for the whole computer, which the vault pane still draws from.
+async function rereadSettings($: EngineInterface) {
+  if (isMemoryOpen && hasMemorySettings) {
+    await Promise.all([readPanelSettings($), readFamily($), readHooks($)])
+  } else if ((await read($, panelSettings)) !== null) {
     await readPanelSettings($)
   }
 }

@@ -1995,6 +1995,38 @@ test('the vault pane: a right the whole computer comes before is said, then show
   await ui.unmount()
 })
 
+test('what another window changed is on screen at the next refresh, and a failed reading is tried again', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, savedHere: false, activeHere: false } })
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const inactive = /^Le vault familial n’est pas activé ici/
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  expect(await has(ui, inactive)).toBe(true)
+  Object.assign(own.family, { savedHere: true, activeHere: true })
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await has(ui, inactive)).toBe(false)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await turns(state)
+  expect(await has(ui, /^☐ vault-link-linter/)).toBe(true)
+  own.hooks.optIn = own.hooks.optIn.map(h => ({ ...h, enabled: true }))
+  // Cut, with its tab hidden, in the other window; and the settings do not answer this once.
+  Object.assign(own.family, { savedHere: false, activeHere: false })
+  const settings = own.settings
+  own.settings = { error: 'illisible' } as never
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  expect(await ui.find({ key: 'memory-tab-family' })).toBeTruthy()
+  own.settings = { ...settings, hidesFamily: true }
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-tab-family' })).toBeFalsy()
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('the vault pane: a right of the whole computer lifted meanwhile is gone at the next refresh', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['potager'], writableEverywhere: [] } })
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
