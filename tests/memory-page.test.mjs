@@ -953,6 +953,13 @@ describe('the page', () => {
     await go(p, 'check');
     await go(p, 'conventions-jardin');
     assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    await go(p, 'back');
+    // Closed again, then answering that its rules are where the table cannot read them.
+    await go(p, 'check');
+    p.facts.conventions = { status: 'elsewhere' };
+    await go(p, 'conventions-jardin');
+    assert.doesNotMatch(p.text('screen'), /fermé/);
+    assert.ok(p.document.querySelector('.retry'));
   });
 
   test('a vault is asked whether it answers only when the person presses; another project forgets it', async () => {

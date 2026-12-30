@@ -1924,16 +1924,17 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
 
   // And that vault is still the one on screen, now that the answer is here, and still in use.
-  if (isOther && !(await read($, snapshot))?.secondaries.some(v => v.name === vault)) {
-    // The family's: another window may have cut it since. Not readable, it is no longer in use.
-    await readFamily($)
-  }
+  // The family's, linked here or not, is in use only while activated: another window may have cut it since.
+  const known = await read($, familyAccess)
+  await readFamily($)
   const snap = await read($, snapshot)
   const isLinked = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault)
   const fam = await read($, familyAccess)
-  const isInUse = snap?.isLocked !== true && (isLinked || (fam?.activeHere === true && fam.familyVault === vault))
+  const isFamily = [known, fam].some(f => f?.familyVault === vault || f?.familyNames?.includes(vault))
+  // Not readable any more, it is not known to be activated still.
+  const isInUse = isFamily ? fam?.activeHere === true && fam.familyVault === vault : isLinked
 
-  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && (isOther ? isInUse && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
+  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isInUse && (isOther ? snap?.isLocked !== true && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
 }
 
 // What a question about the family vault rests on.

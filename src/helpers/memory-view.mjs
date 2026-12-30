@@ -299,7 +299,7 @@ export function primaryChoices(project) {
   const primary = primaryOf(project);
   if (!primary || primary.exclusive) return [];
   return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused
-    && isWritable(v) && v.state !== 'disabled' && v.state !== 'incomplete').map((v) => v.name);
+    && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete').map((v) => v.name);
 }
 
 /** "languages" carries the vault's own value: it can be turned off here, but turning it on asks which languages. */

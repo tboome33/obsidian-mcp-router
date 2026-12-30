@@ -1779,6 +1779,32 @@ test("the family vault's conventions: cut meanwhile in another window, nothing i
   await ui.unmount()
 })
 
+test('settings that cannot be read: a right that may not be the real one is not shown', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { settings: { error: 'illisible' } as never })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await turns(state)
+  expect(JSON.stringify(boxOf(await ui.drawn(), 'memory-vault-recettes'))).not.toContain('Écriture sur accord')
+  await ui.unmount()
+})
+
+test('the family vault linked here too: cut meanwhile, nothing is written in it either', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: 'recettes', familyNames: ['recettes'] } })
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-door-conventions' })).toBe(true)
+  await ui.press({ key: 'memory-door-conventions' })
+  for (const isCut of [false, true]) {
+    expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+    await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+    expect(await until(ui, { key: 'memory-question' })).toBe(true)
+    if (isCut) Object.assign(own.family, { savedHere: false, activeHere: false })
+    await ui.press({ key: 'memory-yes' })
+    await turns(state)
+    expect(writes(state).map(c => c.args.vault)).toEqual(['recettes'])
+  }
+  await ui.unmount()
+})
+
 test('a linked vault read only for the whole computer is shown so, whatever the entry says', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['recettes'], writableEverywhere: [] } })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')

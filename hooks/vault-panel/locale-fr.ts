@@ -819,7 +819,7 @@ export const FR: Record<string, string> = {
   "memory.secondary.pausedWhat": "L’assistant ne consulte pas ce vault tant qu’il est en pause.",
   "memory.secondary.opening": "Ouverture en cours…",
   "memory.secondary.outOfReach": "Lié, mais hors de portée : ce projet est limité à son vault principal.",
-  "memory.secondary.fixed": "Ce droit est fixé pour tous les projets de l’ordinateur : il ne se change pas ici.",
+  "memory.secondary.fixed": "Un réglage de l’ordinateur, commun à tous les projets, concerne ce vault : son droit ne se change pas ici.",
   "memory.secondary.restricted": "Ce workspace est limité à son vault principal. Les vaults secondaires restent liés, mais l’assistant ne les consulte pas.",
   "memory.secondary.allowLinked": "Réautoriser les vaults liés",
   "memory.secondary.needsPrimary": "Choisis d’abord un vault principal.",

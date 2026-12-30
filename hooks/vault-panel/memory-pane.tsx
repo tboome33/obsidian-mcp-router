@@ -172,6 +172,11 @@ export function memoryFacts(from: {
     const isFixed = from.settings?.fixed.includes(s.name) === true
     const isWritable = from.settings?.writableEverywhere.includes(s.name) === true
 
+    // Not read: only the strictest is certain.
+    if (!from.settings) {
+      return s.mode === 'locked' ? ('locked' as const) : null
+    }
+
     return s.mode === 'locked' || (isFixed && !isWritable) ? ('locked' as const) : isFixed ? ('writable' as const) : (s.mode ?? null)
   }
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]

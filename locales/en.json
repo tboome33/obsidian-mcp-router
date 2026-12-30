@@ -816,7 +816,7 @@
   "memory.secondary.pausedWhat": "The assistant does not look at this vault while it is paused.",
   "memory.secondary.opening": "Opening…",
   "memory.secondary.outOfReach": "Linked, but out of reach: this project is restricted to its primary vault.",
-  "memory.secondary.fixed": "This right is set for every project on this computer: it cannot be changed here.",
+  "memory.secondary.fixed": "A setting of the computer, shared by every project, covers this vault: its right cannot be changed here.",
   "memory.secondary.restricted": "This workspace is restricted to its primary vault. The secondary vaults stay linked, but the assistant does not look at them.",
   "memory.secondary.allowLinked": "Allow the linked vaults again",
   "memory.secondary.needsPrimary": "Choose a primary vault first.",

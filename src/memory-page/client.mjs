@@ -415,7 +415,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
         if (page === 'conventions' && isRulesWanted) conventions = controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : { status: 'failed' };
         if (isOver()) return;
         // It has just answered: found closed earlier, it no longer is.
-        if (isRulesWanted && conventions?.status === 'found') checked?.found.set(name ?? vault, 'open');
+        if (isRulesWanted && ['found', 'elsewhere'].includes(conventions?.status)) checked?.found.set(name ?? vault, 'open');
         isRulesWanted = false;
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.

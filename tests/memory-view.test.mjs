@@ -557,7 +557,7 @@ describe('the other tabs', () => {
     assert.deepEqual(screen.items.filter((one) => one.rights.isOpen).map((one) => one.name), ['jardin']);
     assert.deepEqual([tileOf(screen, 'jardin').rights.vault, tileOf(screen, 'jardin').rights.confirm.tier], ['jardin', 'writable']);
     assert.equal(tileOf(screen, 'loin').rights.canChange, false);
-    assert.match(JSON.stringify(tileOf(screen, 'loin').lines), /tous les projets de l’ordinateur/);
+    assert.match(JSON.stringify(tileOf(screen, 'loin').lines), /commun à tous les projets/);
     // The primary's own list is not unfolded by a secondary's, nor the reverse.
     assert.equal(tab('main', { page: 'rights', vault: 'jardin' }).screen.rights.isOpen, false);
   });
