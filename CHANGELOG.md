@@ -11,6 +11,13 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed
+
+- **A message no longer waits about 21 seconds while a network drive is away** (Windows). To protect the family vault,
+  the hooks compare the current folder with every registered vault, and asked Windows about each one, a vault on a
+  switched-off server included. A folder really on this computer is now compared with a network folder by its written
+  form alone. Links and junctions to the family folder are recognised as before.
+
 ### Added
 
 - **The documentation exists in French and in English.** Each page keeps its name and has its translation beside
