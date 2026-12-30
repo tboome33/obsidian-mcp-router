@@ -1731,33 +1731,46 @@ async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: 
   if (isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
     return false
   }
-  if ((snap.secondaries ?? []).some(v => v.name === vault)) {
-    return true
-  }
+  const isLinked = (snap.secondaries ?? []).some(v => v.name === vault)
+  // The family's, linked here or not, is in use only while activated.
   const fam = await read($, familyAccess)
+  const isFamily = fam?.familyVault === vault || fam?.familyNames?.includes(vault)
 
-  return fam && fam.activeHere === true && fam.familyVault === vault
+  return fam && (isFamily ? fam.activeHere === true && fam.familyVault === vault : isLinked)
 }
 
 async function serveConventionsAsked($: EngineInterface) {
-  const snap = await read($, snapshot)
-  const doing = await read($, memoryDoing)
   const ask = conventionsAsked
-  if (!isMemoryOpen || !snap || !ask || doing?.page !== 'conventions' || doing.isSent) {
+  const pageNow = async () => {
+    const snap = await read($, snapshot)
+    const doing = await read($, memoryDoing)
+    if (!isMemoryOpen || !snap || !ask || ask !== conventionsAsked || doing?.page !== 'conventions' || doing.isSent) {
+      return null
+    }
+    const vault = doing.vault ?? null
+    const row = vault === null ? snap.primary : vaultRow(snap, vault)
+
+    return { vault, isDue: ask.isOwed && row != null && row.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary) }
+  }
+  let page = await pageNow()
+  if (page?.isDue && page.isUsed !== false && page.vault !== null) {
+    // Another window may have turned the family's off since: asked again right before, as for a change.
+    await readFamily($)
+    page = await pageNow()
+  }
+  if (!ask || !page) {
     return
   }
-  const vault = doing.vault ?? null
+  const { vault, isDue, isUsed } = page
   // Nobody asked for another primary's, nor for those of a vault that is not used here (any more), open or not:
   // the page closes with what it was about, and what was owed with it.
-  const isUsed = await isConventionsPageUsed($, snap, vault, ask.primary)
   if (isUsed === false) {
     ask.isOwed = false
     await update($, memoryDoing, was => (was?.page === 'conventions' && (was.vault ?? null) === vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail } : was))
 
     return
   }
-  const row = vault === null ? snap.primary : vaultRow(snap, vault)
-  if (ask !== conventionsAsked || !ask.isOwed || !isUsed || !row || row.online === false) {
+  if (ask !== conventionsAsked || !ask.isOwed || !isUsed || !isDue) {
     return
   }
   ask.isOwed = false

@@ -2398,6 +2398,36 @@ test('no primary here, and the family in use: its conventions are read on a pres
   own.family = FAMILY_ON
   await again(list.vaults)
   expect(reads()).toBe(before + 1)
+  // Turned off in another window while a reading is owed, and the vault is back before that is known: not made, linked here too or not.
+  const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
+  for (const from of [list, linked]) {
+    const online = (isOpen: boolean) => ({ ...from, vaults: list.vaults.map(v => (v.name === 'famille' ? { ...v, online: isOpen } : v)) }) as typeof state.list
+    const refresh = async (isOpen: boolean) => {
+      state.list = online(isOpen)
+      await other.press({ key: 'refresh' })
+      await turns(state)
+    }
+    own.family = { ...FAMILY_ON }
+    await refresh(false)
+    await refresh(false)
+    if (!(await ui.find({ key: 'memory-page' }))) await ui.press({ key: 'memory-tab-family' })
+    else await ui.press({ key: 'memory-back' })
+    await ui.press({ key: 'memory-door-conventions' })
+    await turns(state)
+    expect(await ui.find({ key: 'memory-page' })).toBeTruthy()
+    const now = reads()
+    Object.assign(own.family, { savedHere: false, activeHere: false })
+    const late = gate()
+    own.until = late.until
+    await refresh(true)
+    expect(reads()).toBe(now)
+    late.open()
+    await turns(state)
+    own.until = undefined
+    await refresh(true)
+    expect(reads()).toBe(now)
+    expect(await ui.find({ key: 'memory-page' })).toBeFalsy()
+  }
   await other.unmount()
   await ui.unmount()
 })
