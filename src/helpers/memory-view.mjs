@@ -67,7 +67,7 @@
  * `detail`: why they could not be read, in words. `canOpen`: the application can open that vault.
  * `not-allowed`: the person has not allowed this application to read them; `silent`: the vault does not answer;
  * `elsewhere`: its rules are in several files, or in the new one, which this table does not read.
- * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'elsewhere'|'found', items?: { id: string, isOn: boolean }[], detail?: string|null, canOpen?: boolean }} PanelConventions
+ * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'elsewhere'|'found', items?: { id: string, isOn: boolean }[], at?: string|null, detail?: string|null, canOpen?: boolean }} PanelConventions `at`: when the vault answered; read on a press alone, they may have changed since
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
@@ -464,7 +464,7 @@ const conventionText = (id, part, t) => {
 const conventionName = (id, t) => conventionText(id, 'name', t) ?? oneLine(id);
 
 /** The vault's conventions, one row each, or why there is none to show. */
-function conventionsPage(project, vault, controls, conventions, t) {
+function conventionsPage(project, vault, controls, conventions, t, now) {
   const of = vault.role === 'primary' ? {} : { vault: vault.name };
   const page = {
     kind: 'conventions', vault: of.vault ?? null, title: t('memory.conventions.title'), back: t('memory.back'), scope: t('memory.conventions.scope'),
@@ -493,13 +493,14 @@ function conventionsPage(project, vault, controls, conventions, t) {
     };
   }).sort((a, b) => order(nameKey(a.name), nameKey(b.name)) || order(a.id, b.id));
   return {
-    ...page, items, count: t('memory.conventions.count', { on: items.filter((c) => c.isOn).length, total: items.length }),
+    ...page, items,
+    count: t(conventions.at ? 'memory.conventions.countAt' : 'memory.conventions.count', { on: items.filter((c) => c.isOn).length, total: items.length, when: conventions.at ? when(conventions.at, now, t) : '' }),
     note: isWritable(vault) ? null : { text: t(vault.writeTier === 'locked' ? 'memory.conventions.readOnly' : 'memory.conventions.unknownRights'), tone: 'plain' },
   };
 }
 
 /** The page open inside the tile, in place of the last files. */
-function pageOf(project, vault, controls, conventions, doing, t) {
+function pageOf(project, vault, controls, conventions, doing, t, now) {
   // One about the enrichment is asked in the workspace's own page.
   const question = doing.asking?.action === 'enrichment' ? null : askedOf(project, controls, conventions, doing, t);
   if (question) return question;
@@ -515,7 +516,7 @@ function pageOf(project, vault, controls, conventions, doing, t) {
       note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
-  return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null;
+  return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t, now) : null;
 }
 
 /** Is the page of the conventions open, and open for this vault? Another tab may be in sight by now. */
@@ -595,15 +596,15 @@ function noticeOf(doing, t) {
 }
 
 /** What this tile lets the person change, and what it says of the rest. */
-function changesOf(project, vault, controls, conventions, doing, t) {
+function changesOf(project, vault, controls, conventions, doing, t, now) {
   const soon = (...what) => t('memory.soon', { what: [...(vault.state === 'closed' ? [t('memory.action.open')] : []), ...what].join(', ') });
   const shut = (text) => ({ canChange: false, doors: [], page: null, notice: noticeOf(doing, t), isBusy: false, soon: text });
   // An application that offers no change says which ones are missing.
   if (!controls) return shut(soon(t('memory.action.rights'), ...(vault.role === 'primary' ? [t('memory.action.changePrimary')] : []), t('memory.action.conventions')));
   // The conventions stay in sight while the settings are read, with nothing to press.
-  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null };
+  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t, now) : null };
   if (controls.status !== 'allowed') return shut(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'));
-  const page = pageOf(project, vault, controls, conventions, doing, t);
+  const page = pageOf(project, vault, controls, conventions, doing, t, now);
   // A question on screen is answered before anything else is offered.
   const isAsking = page?.kind === 'question';
   // The conventions are not the place to change the primary.
@@ -656,7 +657,7 @@ function rightsOf(project, vault, { canChange, isBusy, doing, title }, t) {
 
 /** One vault on the whole screen: the primary, the family's, or a secondary whose conventions are open. */
 function vaultScreen(project, vault, { recent, controls, conventions, checkedAt }, { t, now, doing, sort }, { title = t('memory.rights'), badge, most, who = null, blocks = [], acts = [] }) {
-  const { canChange, ...changes } = changesOf(project, vault, controls, conventions, doing, t);
+  const { canChange, ...changes } = changesOf(project, vault, controls, conventions, doing, t, now);
   const canOpen = vault.state === 'closed' && controls?.status === 'allowed' && controls.openable?.includes(vault.name) && !changes.page;
   // Where the states are read on a press alone: a project may have no other vault, and so no other button for it.
   const isAskedHere = controls && !controls.canOpenAll && !isOutOfReach(project, vault);

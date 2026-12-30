@@ -1719,7 +1719,9 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
   $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
 }
 
-// The conventions' page is in sight: its table is read again with the vaults.
+// The conventions' page is in sight. Reading them contacts the vault: one press,
+// one reading, and the table says when it was. Here only what a press asked for
+// and has not had yet is read: the vault was closed, or is another one by now.
 // Not under a change that is being sent, which reads them itself, before and after.
 async function readConventionsInSight($: EngineInterface, primary: string | null) {
   const snap = await read($, snapshot)
@@ -1727,9 +1729,15 @@ async function readConventionsInSight($: EngineInterface, primary: string | null
   const doing = await read($, memoryDoing)
   if (isMemoryOpen && doing?.page === 'conventions' && doing.vault) {
     const { vault } = doing
+    const fam = await read($, familyAccess)
+    const isInUse = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault) || (fam?.activeHere === true && fam.familyVault === vault)
+    if (!isInUse) {
+      return
+    }
+    const held = await read($, memoryConventions)
     if (vaultRow(snap, vault)?.online === false) {
       await dropOtherConventions($, vault, t('memory.conventions.closed'))
-    } else if (!doing.isSent) {
+    } else if (!doing.isSent && (held?.vault !== vault || held.failure === t('memory.conventions.closed'))) {
       await readOtherConventions($, vault)
     }
 
@@ -1742,7 +1750,8 @@ async function readConventionsInSight($: EngineInterface, primary: string | null
 
     return
   }
-  if (isWanted && row?.name === primary && !doing?.isSent) {
+  const why = (await read($, readFailures)).conventions
+  if (isWanted && row?.name === primary && !doing?.isSent && (await read($, primaryConventions))?.vault !== primary && (why === null || why === t('memory.conventions.closed'))) {
     await readConventions($)
   }
 }
@@ -3330,7 +3339,7 @@ async function auditConventions($: EngineInterface, vault: string): Promise<Vaul
     }
   }
 
-  return state
+  return { ...state, readAt: await $.clock.now() }
 }
 
 // Gives what IT read: null where it failed, or where a newer reading has taken its place.

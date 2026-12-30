@@ -27,9 +27,10 @@ import {
   OPT_IN_HOOKS,
   enabledHooks,
   globallyWiredHooks,
+  readKnownRaw,
   readKnownState,
   readUserSettings,
-  withHook,
+  withHookKept,
   workspaceHooksPath,
   writeState,
 } from '../src/helpers/workspace-hooks.mjs';
@@ -66,7 +67,7 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
     if (!hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
-    writeState(withHook(readKnownState(file), workspace, hook, isOn), file);
+    writeState(withHookKept(readKnownRaw(file), workspace, hook, isOn), file);
 
     return status(workspace, file, settings);
   }

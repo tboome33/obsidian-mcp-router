@@ -588,6 +588,7 @@ describe('the page', () => {
     assert.ok(p.text('screen').includes(JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'))['config.conventions.reading']));
     await settle();
     assert.deepEqual([...p.document.querySelectorAll('th')].map((one) => one.textContent), ['Conventions', 'Activé']);
+    assert.match(p.text('screen'), /1 sur 3 activées, lues le \d\d\/\d\d/);
     const lines = [...p.document.querySelectorAll('tbody tr')];
     assert.equal(lines.length, 3);
     for (const line of lines) {

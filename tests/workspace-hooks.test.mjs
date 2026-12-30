@@ -145,6 +145,26 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.throws(() => run(['status'], file, settings), /--workspace/);
   });
 
+  test('a hook switched in one workspace loses nothing written for the others, nor what this version does not know', () => {
+    const file = path.join(dir, 'kept.json');
+    const [mine, other] = [path.join(dir, 'mine'), path.join(dir, 'other')];
+    const theirs = { path: other, hooks: ['wiki-autocommit', 'hook-of-a-later-version'], note: 'by hand' };
+    const held = { version: 1, about: 'mine', workspaces: { [other]: theirs, [mine]: { path: mine, hooks: ['later-too'], note: 'kept' } } };
+    fs.writeFileSync(file, JSON.stringify(held));
+    const said = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    const own = () => Object.entries(said().workspaces).filter(([k]) => k !== other).map(([, entry]) => entry);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, null);
+    assert.deepEqual([said().about, said().workspaces[other]], ['mine', theirs]);
+    assert.deepEqual(own(), [{ path: mine, hooks: ['session-auto-journal', 'later-too'], note: 'kept' }]);
+    assert.deepEqual(enabledHooks(readState(file), mine), ['session-auto-journal']);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
+    assert.deepEqual(own(), [{ path: mine, hooks: ['later-too'], note: 'kept' }]);
+    // Nothing left to keep: the entry goes, as before.
+    fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: { [mine]: { path: mine, hooks: ['session-auto-journal'] } } }));
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
+    assert.deepEqual(said().workspaces, {});
+  });
+
   test('a file that cannot be read, or in another form, is an error, and is never written over', () => {
     const file = path.join(dir, 'broken.json');
     const other = JSON.stringify({ version: 99, workspaces: { a: { path: 'a', hooks: ['wiki-autocommit'] } } });

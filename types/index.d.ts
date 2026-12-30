@@ -224,7 +224,7 @@ export type PanelSettings = {
 }
 
 /** A vault's conventions as the router's audit gives them. */
-export type VaultConventions = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
+export type VaultConventions = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null; /** When the vault answered. */ readAt?: number }
 
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {

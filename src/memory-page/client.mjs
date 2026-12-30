@@ -280,7 +280,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   async function readConventions(vault, name) {
     try {
       const said = await call('read_panel_conventions', name ? { vault: name } : {});
-      return (said?.format === SETTINGS_FORMAT && conventionsSaid(said.conventions, vault)) || { status: 'failed' };
+      const found = said?.format === SETTINGS_FORMAT && conventionsSaid(said.conventions, vault);
+      return found ? { ...found, at: new Date(now()).toISOString() } : { status: 'failed' };
     } catch {
       return { status: 'failed' };
     }

@@ -658,6 +658,7 @@
   "memory.conventions.turnOff": "Désactiver « {name} »",
   "memory.conventions.help": "Aide : {name}",
   "memory.conventions.count": "{on} sur {total} activées",
+  "memory.conventions.countAt": "{on} sur {total} activées, lues le {when}",
   "memory.conventions.closed": "Vault fermé : ses conventions ne peuvent pas être lues.",
   "memory.conventions.silent": "Ce vault n’a pas pu être joint : ses conventions ne peuvent pas être lues.",
   "memory.conventions.notAllowedHere": "Ce panneau ne peut pas lire les conventions ici. Avec la notice du routeur, vérifie l’autorisation donnée pour le vault affiché (commande « allow-conventions »).",

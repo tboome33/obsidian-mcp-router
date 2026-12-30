@@ -154,7 +154,7 @@ export function memoryFacts(from: {
   /** The router gave the binding as its file holds it, one entry whose every link may be named. */
   isEntryKnown?: boolean
   /** The conventions as last read, of whichever vault, and why the last reading failed. */
-  conventions?: { vault: string; items: { id: string; installed: boolean }[]; doubt?: 'elsewhere' | 'failed' | 'unknown' | null } | null
+  conventions?: { vault: string; items: { id: string; installed: boolean }[]; doubt?: 'elsewhere' | 'failed' | 'unknown' | null; readAt?: number } | null
   conventionsFailure?: string | null
   /** The sentence for a router too old to say where the rules are. */
   oldRouter?: string
@@ -273,7 +273,7 @@ export function memoryFacts(from: {
       ...(conventionsOf && from.conventions?.vault === conventionsOf.name
         ? from.conventions.doubt
           ? { status: from.conventions.doubt === 'unknown' ? ('failed' as const) : from.conventions.doubt, detail: from.conventions.doubt === 'unknown' ? (from.oldRouter ?? null) : null }
-          : { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })) }
+          : { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })), at: from.conventions.readAt === undefined ? null : new Date(from.conventions.readAt).toISOString() }
         : from.conventionsFailure
           ? { status: 'failed', detail: from.conventionsFailure }
           : { status: 'reading' }),

@@ -2101,7 +2101,7 @@ test('what another window changed is on screen at the next refresh, and a failed
   await ui.unmount()
 })
 
-test('the conventions left open are read again with the vaults, whatever became of the last reading', async ($, on) => {
+test('the conventions left open are not read again by a refresh: one press, one reading, and its time', async ($, on) => {
   const { state, ui } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
@@ -2110,21 +2110,37 @@ test('the conventions left open are read again with the vaults, whatever became 
   const before = await switchOf(ui, 'heading-hierarchy')
   const was = state.audit as typeof AUDIT
   const ids = was.candidates[0]!.conventions
-  // Another window turns it over, then the vault does not answer, then it does.
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === 'recettes').length
+  const asked = reads()
+  expect(await has(ui, /sur \d+ activées, lues le \d\d\/\d\d /)).toBe(true)
+  // Another window turns it over: the refresh contacts nobody, a new press reads it.
   state.audit = { ...was, candidates: [{ ...was.candidates[0]!, conventions: ids.includes('heading-hierarchy') ? ids.filter(id => id !== 'heading-hierarchy') : [...ids, 'heading-hierarchy'] }] }
   await other.press({ key: 'refresh' })
   await turns(state)
-  const after = await switchOf(ui, 'heading-hierarchy')
-  expect(after).not.toBe(before)
-  const now = state.audit
-  state.audit = null
+  expect(await switchOf(ui, 'heading-hierarchy')).toBe(before)
+  expect(reads()).toBe(asked)
+  // Closed under the page, then back: the reading that was asked for is made, once.
+  const list = state.list as typeof MORE
+  const shut = (online: boolean) => ({ ...list, vaults: list.vaults.map(v => (v.name === 'recettes' ? { ...v, online } : v)) })
+  state.list = shut(false)
   await other.press({ key: 'refresh' })
   await turns(state)
   expect(await ui.find({ key: 'memory-convention-switch-heading-hierarchy' })).toBeFalsy()
-  state.audit = now
+  expect(reads()).toBe(asked)
+  // No longer linked: open again, it is not contacted.
+  const { workspaceBinding } = list
+  state.list = { ...shut(true), workspaceBinding: { ...workspaceBinding, also: workspaceBinding.also.filter(n => n !== 'recettes') } }
   await other.press({ key: 'refresh' })
   await turns(state)
-  expect(await switchOf(ui, 'heading-hierarchy')).toBe(after)
+  expect(reads()).toBe(asked)
+  state.list = shut(true)
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(reads()).toBe(asked + 1)
+  expect(await switchOf(ui, 'heading-hierarchy')).not.toBe(before)
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(reads()).toBe(asked + 1)
   await other.unmount()
   await ui.unmount()
 })
@@ -2255,7 +2271,44 @@ test('the family vault cannot be told apart: the closed ones are not opened toge
   await ui.unmount()
 })
 
-test('no primary here, and the family in use: its conventions are read again too', async ($, on) => {
+test("the primary's conventions left open: read on a press, whatever it gave, and once more when a closed vault is back", async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  const list = state.list as typeof MORE
+  const primary = list.workspaceBinding.vault
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === primary).length
+  const again = async (next: unknown = list) => {
+    state.list = next as typeof state.list
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  await showConventions(ui, state)
+  const asked = reads()
+  await again()
+  expect(reads()).toBe(asked)
+  const shut = { ...list, vaults: list.vaults.map(v => (v.name === primary ? { ...v, online: false } : v)) }
+  await again(shut)
+  expect(await ui.find({ key: 'memory-conventions' })).toBeFalsy()
+  await again()
+  await again()
+  expect(reads()).toBe(asked + 1)
+  // A reading that failed is said, with its button: no refresh tries it again.
+  await again(shut)
+  const was = state.audit
+  state.audit = null
+  await again()
+  const failed = reads()
+  await again()
+  expect(reads()).toBe(failed)
+  state.audit = was
+  await ui.press({ key: 'memory-conventions-retry' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('no primary here, and the family in use: its conventions are read on a press, not by a refresh', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { family: FAMILY_ON })
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
   state.list = { ...MORE, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }
@@ -2270,7 +2323,7 @@ test('no primary here, and the family in use: its conventions are read again too
   const before = reads()
   await other.press({ key: 'refresh' })
   await turns(state)
-  expect(reads()).toBe(before + 1)
+  expect(reads()).toBe(before)
   await other.unmount()
   await ui.unmount()
 })

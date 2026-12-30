@@ -329,6 +329,10 @@ describe('what may be changed', () => {
     ]);
     assert.deepEqual([page.columns, page.items[0].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
     assert.equal(page.count, '1 sur 3 activées');
+    // Read on a press alone: the time of that reading is said.
+    const at = new Date(2026, 11, 28, 9, 5).toISOString();
+    assert.match(conventionsOf({}, { ...lists, at }).page.count, /^1 sur 3 activées, lues le 28\/12.* 09:05$/);
+    assert.match(conventionsOf({}, { ...lists, at }, en).page.count, /^1 of 3 on, read on 12-28.* 09:05$/);
     assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
     assert.match(page.items[0].what, /langues du vault.*obsidian-router:conventions/);
     assert.equal(conventionsOf({}, lists, en).page.items.length, 3);

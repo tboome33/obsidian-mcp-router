@@ -150,16 +150,37 @@ export function readState(file = workspaceHooksPath()) {
  * file that cannot be read, or is not in this version's form, is an error.
  * Taken for empty, it would show every hook off, and the next change would erase it.
  */
-export function readKnownState(file = workspaceHooksPath()) {
+export const readKnownState = (file = workspaceHooksPath()) => parseState(readKnownRaw(file));
+
+/** The same, as it is written in the file; null where there is none. */
+export function readKnownRaw(file = workspaceHooksPath()) {
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (err) {
-    if (err.code === 'ENOENT') return parseState(null);
+    if (err.code === 'ENOENT') return null;
     throw new Error(`${file} cannot be read: ${err.message}`);
   }
   if (!isKnownState(raw)) throw new Error(`${file} is not in the form this version writes: nothing was changed`);
-  return parseState(raw);
+  return raw;
+}
+
+/**
+ * What `file` holds, with `name` switched for `workspace` and nothing else lost:
+ * the other workspaces, and what this version does not know (a hook of a later
+ * one, a note added by hand), stay as they were written.
+ */
+export function withHookKept(raw, workspace, name, isOn) {
+  const known = withHook(parseState(raw), workspace, name, isOn);
+  const key = workspaceKey(workspace);
+  const own = Object.entries(raw?.workspaces ?? {}).filter(([k]) => workspaceKey(k) === key).map(([, entry]) => entry);
+  const others = Object.fromEntries(Object.entries(raw?.workspaces ?? {}).filter(([k]) => workspaceKey(k) !== key));
+  const unknown = [...new Set(own.flatMap((entry) => entry.hooks))].filter((h) => !OPT_IN_HOOKS.includes(h));
+  const extra = Object.assign({}, ...own);
+  const hasExtra = Object.keys(extra).some((k) => k !== 'path' && k !== 'hooks');
+  const hooks = [...(known.workspaces[key]?.hooks ?? []), ...unknown];
+  if (hooks.length > 0 || hasExtra) others[key] = { ...extra, path: path.resolve(String(workspace)), hooks };
+  return { ...raw, version: FILE_VERSION, workspaces: others };
 }
 
 /** Written whole through a temporary file: a reader never sees half a file. */
