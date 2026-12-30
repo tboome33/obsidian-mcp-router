@@ -71,7 +71,7 @@ async function inForce(vault, deadlineAt) {
 const NOT_READ = { elsewhere: 'elsewhere', unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
 
 /**
- * Which conventions are on in the project's primary vault.
+ * Which conventions are on in a vault of the project; its primary when none is named.
  *
  * @param {{ project: string, configPath: string }} server
  * @returns {Promise<{ format: number, conventions: { status: 'found', vault: string, guides: string, items: { id: string, isOn: boolean }[] }
@@ -97,11 +97,12 @@ export async function readPanelConventions({ findLocal, vault = null, ...server 
 async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), ...server }, change, seal, deadlineAt) {
   const look = () => {
     const cfg = parseConfigText(readFile(server.configPath));
-    // First, since the seal covers that authorization too: withdrawn is not "changed meanwhile".
     const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId(), vault: change.vault ?? null });
     if (!target) return { status: 'not-allowed' };
     const seen = stillHolds(cfg, server, seal);
-    return seen.now ? { cfg, now: seen.now, target } : seen;
+    if (!seen.now) return seen;
+    // Withdrawn and given again: the person was asked under another authorization.
+    return seal.split('.').slice(1).includes(target.readId) ? { cfg, now: seen.now, target } : { status: 'stale' };
   };
   const seen = look();
   if (!seen.target) return seen;

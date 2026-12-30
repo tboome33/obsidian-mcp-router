@@ -157,9 +157,10 @@ function look(cfg, { project: id, application }) {
   };
   return {
     id, workspace, state, controls, aliases,
-    seal: createHash('sha256').update(JSON.stringify([
-      workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, project.conventions ?? null, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
-    ])).digest('hex'),
+    // The conventions' authorizations beside it: they matter to a change of the conventions alone.
+    seal: [createHash('sha256').update(JSON.stringify([
+      workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+    ])).digest('hex'), ...(Array.isArray(project.conventions) ? project.conventions : []).map((given) => given?.id)].join('.'),
   };
 }
 
@@ -212,7 +213,7 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
 export function stillHolds(cfg, server, seal) {
   const now = look(cfg, server);
   if (!now) return { status: 'not-allowed' };
-  return typeof seal === 'string' && now.seal === seal ? { now } : { status: 'stale' };
+  return typeof seal === 'string' && now.seal.split('.')[0] === seal.split('.')[0] ? { now } : { status: 'stale' };
 }
 
 /** Why this change is not made, or the state it would be made in. */

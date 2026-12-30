@@ -475,10 +475,11 @@
       "claude": "unverified",
       "code": [
         "openVault",
+        "openListed",
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "7d6dcdd636f57afe",
+      "fingerprint": "548a5960206cef18",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },
@@ -1077,7 +1078,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "01801127eff84b90",
+      "fingerprint": "b5873259e54f0c69",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

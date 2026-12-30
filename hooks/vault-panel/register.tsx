@@ -1326,7 +1326,7 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
 
 // The router's refusal of a stale precondition speaks of a repair diagnostic;
 // for a click, what happened is simpler.
-const STALE = /binding entry now differs/
+const STALE = /binding entry now differs|for an added vault now differ/
 // And its refusal when a hand edit stored this workspace twice (ifNoOtherSpellings).
 const SPELLINGS = /several spellings/
 // And its refusal of a `change` made for another primary (expectPrimary).
@@ -1926,7 +1926,8 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   // And that vault is still the one on screen, now that the answer is here, and still in use.
   const snap = await read($, snapshot)
   const isLinked = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault)
-  const isInUse = isLinked || (await read($, familyAccess))?.familyNames?.includes(vault) === true
+  const fam = await read($, familyAccess)
+  const isInUse = snap?.isLocked !== true && (isLinked || (fam?.activeHere === true && fam.familyNames?.includes(vault) === true))
 
   return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && (isOther ? isInUse && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
 }
@@ -2041,9 +2042,9 @@ const withPause = (snap: Snapshot, name: string, isPaused: boolean): Snapshot =>
 
 // What the router is asked for a change of the vaults linked here. `once` refuses to build the write again on an entry nobody saw.
 function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, once: (args: Record<string, unknown>) => (fresh: boolean) => Record<string, unknown>) {
-  const bind = (vault: string, also: string[], shows?: (snap: Snapshot) => Snapshot) => ({
+  const bind = (vault: string, also: string[], shows?: (snap: Snapshot) => Snapshot, more: Record<string, unknown> = {}) => ({
     tool: 'confirm_workspace_binding',
-    args: once({ vault, also, ifBindingDigest: shown.digest, ifNoOtherSpellings: true, open: false, [FROM_VAULT_PANEL]: true }),
+    args: once({ vault, also, ifBindingDigest: shown.digest, ifNoOtherSpellings: true, ...more, open: false, [FROM_VAULT_PANEL]: true }),
     shows,
   })
   switch (change.action) {
@@ -2056,7 +2057,8 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
         const row = snap.available.find(v => v.name === change.value)
 
         return row ? { ...snap, available: snap.available.filter(v => v !== row), secondaries: [...snap.secondaries, { ...row, mode: shown.isReadOnly ? 'locked' : 'soft' }] } : snap
-      })
+        // The rights the question spoke of, or nothing is linked.
+      }, { ifAddedTier: shown.isReadOnly ? 'locked' : 'soft' })
     case 'remove':
       return bind(shown.primary, shown.also.filter(n => n !== change.value), snap => ({
         ...snap, secondaries: snap.secondaries.filter(v => v.name !== change.value), paused: (snap.paused ?? []).filter(v => v.name !== change.value),

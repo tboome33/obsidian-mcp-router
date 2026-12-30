@@ -403,7 +403,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         primary?.exclusive && t('memory.ask.restricted'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
-      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), controls?.search !== 'never' && t('memory.ask.removeSearch')]);
+      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), controls?.search !== 'never' && !primary?.exclusive && t('memory.ask.removeSearch')]);
     case 'reach':
       return change.value === 'primary' ? null : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
     case 'search':
@@ -411,7 +411,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      return change.value === 'off' ? null : ask(t('memory.ask.family'), [t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
+      return change.value === 'off' ? null : ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [t('memory.ask.familyVaultWhat'), Boolean(controls?.familyName) && t('memory.ask.familyVaultReset')]);
     case 'hook':
@@ -487,11 +487,11 @@ function pageOf(project, vault, controls, conventions, doing, t) {
       note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
-  return isConventionsOf(doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null;
+  return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null;
 }
 
 /** Is the page of the conventions open, and open for this vault? Another tab may be in sight by now. */
-const isConventionsOf = (doing, vault) => doing.page === 'conventions' && (doing.vault ?? null) === (vault.role === 'primary' ? null : vault.name);
+const isConventionsOf = (project, doing, vault) => !isOutOfReach(project, vault) && doing.page === 'conventions' && (doing.vault ?? null) === (vault.role === 'primary' ? null : vault.name);
 
 /** Limited to its primary, the project uses none of its other vaults. */
 const isOutOfReach = (project, vault) => vault.role !== 'primary' && primaryOf(project)?.exclusive === true;
@@ -553,7 +553,7 @@ function changesOf(project, vault, controls, conventions, doing, t) {
   // An application that offers no change says which ones are missing.
   if (!controls) return shut(soon(t('memory.action.rights'), ...(vault.role === 'primary' ? [t('memory.action.changePrimary')] : []), t('memory.action.conventions')));
   // The conventions stay in sight while the settings are read, with nothing to press.
-  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null };
+  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t) : null };
   if (controls.status !== 'allowed') return shut(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'));
   const page = pageOf(project, vault, controls, conventions, doing, t);
   // A question on screen is answered before anything else is offered.
@@ -610,7 +610,7 @@ function vaultScreen(project, vault, { recent, controls, conventions, checkedAt 
   const canOpen = vault.state === 'closed' && controls?.status === 'allowed' && controls.openable?.includes(vault.name) && !changes.page;
   // Where the states are read on a press alone: a project may have no other vault, and so no other button for it.
   const isAskedHere = controls && !controls.canOpenAll && !isOutOfReach(project, vault);
-  const canCheck = isAskedHere && ['not-checked', 'closed', 'unreachable'].includes(vault.state);
+  const canCheck = isAskedHere && ['not-checked', 'open', 'closed', 'unreachable'].includes(vault.state);
   return {
     kind: 'vault',
     name: oneLine(vault.name),

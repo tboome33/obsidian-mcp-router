@@ -85,7 +85,7 @@ import {
 
 /** A clear refused because it would lift a "never" search scope. */
 export const CLEAR_HOLDS_NEVER_CODE = 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE';
-import { disabledVaultNames } from '../helpers/vault-slug.mjs';
+import { alsoLockedEntries, alsoWritableEntries, disabledVaultNames } from '../helpers/vault-slug.mjs';
 import { FROM_VAULT_PANEL_PROP } from './set-search-scope-mode.mjs';
 import { upsertDotenvVar } from '../helpers/dotenv-writer.mjs';
 import {
@@ -141,7 +141,7 @@ const severalSpellingsError = () => new Error(
  * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
  */
 function bindingChangeOf(args) {
-  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings']
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier']
     .filter((k) => args[k] !== undefined);
   if (beside.length) {
     throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
@@ -286,6 +286,15 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   }
   if (args.ifNoOtherSpellings === true && args.ifBindingDigest === undefined) {
     throw new Error('confirm_workspace_binding: `ifNoOtherSpellings` goes with `ifBindingDigest`, and with nothing else.');
+  }
+  // `ifAddedTier`: the digest covers this workspace's entry, not the lists of
+  // rights kept for the whole computer. A caller that said which rights an added
+  // vault will have asks the router to refuse, inside the write lock, when they moved.
+  if (args.ifAddedTier !== undefined && !['soft', 'locked'].includes(args.ifAddedTier)) {
+    throw new Error('confirm_workspace_binding: `ifAddedTier` is `soft`, `locked` or absent.');
+  }
+  if (args.ifAddedTier !== undefined && args.ifBindingDigest === undefined) {
+    throw new Error('confirm_workspace_binding: `ifAddedTier` goes with `ifBindingDigest`, and with nothing else.');
   }
   if (verbs.length) {
     const others = ['vault', 'also', 'locked', 'clear'].filter((k) => args[k] !== undefined);
@@ -1094,6 +1103,15 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     if (args.ifNoOtherSpellings === true && bindingEntryAliases(cfg, cwd).length > 0) {
       adoptRefusalsRead(readRefusals(cfg, cwd));
       throw severalSpellingsError();
+    }
+    if (args.ifAddedTier !== undefined) {
+      const had = readBinding(cfg, cwd)?.also ?? [];
+      const tierOf = (name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
+      if ((also ?? []).some((name) => !had.includes(name) && tierOf(name) !== args.ifAddedTier)) {
+        adoptRefusalsRead(readRefusals(cfg, cwd));
+        throw new Error('confirm_workspace_binding: the rights kept for the whole computer for an added vault now differ from those '
+          + 'this change was made for, so NO BINDING WAS WRITTEN. Read list_vaults again, then ask the user again.');
+      }
     }
     },
     // A refusal of any vault being bound is dropped by `withBinding` itself;

@@ -250,7 +250,9 @@ describe('changing', () => {
     p.conventions('allow', '--vault', 'atelier');
     assert.equal((await p.go(turn('source-type', true), drawn)).status, 'stale');
     assert.deepEqual(p.vault.writes(), []);
-    assert.equal((await p.go(turn('source-type', true))).status, 'done', 'control');
+    const before = p.seal();
+    p.conventions('allow', '--vault', 'jardin');
+    assert.equal((await p.go(turn('source-type', true), before)).status, 'done', "another vault's authorization is no matter of this one");
   });
 
   test('withdrawn or moved between the last look and the write: it is not sent', async () => {

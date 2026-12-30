@@ -283,8 +283,12 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     }
   }
 
+  /** A press asked for the conventions, and they have not been read since. Without one, they are never read. */
+  let isRulesWanted = false;
+
   /** Read anew each time: those of the last opening may be long out of date. */
   function openConventions(vault = null) {
+    isRulesWanted = true;
     facts = { ...facts, conventions: { status: 'reading' } };
     show({ page: 'conventions', vault });
     read();
@@ -355,7 +359,8 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     if (isDone && wanted.action === 'open') checked?.found.set(wanted.value, 'open');
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
-    facts = { ...facts, controls: { ...known, status: 'reading' }, conventions: facts.conventions && { ...facts.conventions, isOld: true } };
+    facts = { ...facts, controls: { ...known, status: 'reading' } };
+    isRulesWanted = page === 'conventions';
     draw();
     read();
   }
@@ -374,8 +379,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
   /**
-   * One reading: the project, its primary's conventions while they are in
-   * sight, then its primary's files, then those of the vaults the tab in sight shows. A newer one, or the
+   * One reading: the project, the conventions a press asked for, then its primary's files, then those of the vaults the tab in sight shows. A newer one, or the
    * panel going out of view, ends it: it asks nothing more and shows nothing.
    */
   async function read() {
@@ -406,10 +410,11 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       } else {
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
-        // This reading contacts the vault: when their page is opened, and after a change made there, never by itself.
-        const isDue = !facts.conventions || facts.conventions.status === 'reading' || facts.conventions.isOld;
-        conventions = page === 'conventions' && controls?.status === 'allowed' && isDue ? await readConventions(name ?? vault, name) : facts.conventions ?? null;
+        // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.
+        conventions = facts.conventions ?? null;
+        if (page === 'conventions' && isRulesWanted) conventions = controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : { status: 'failed' };
         if (isOver()) return;
+        isRulesWanted = false;
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.
       const isSame = signature(project) === signature(facts.project);
@@ -454,6 +459,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     cycle += 1;
     checks += 1;
     doing = {};
+    isRulesWanted = false;
     checked = null;
     win.clearTimeout(timer);
     facts = { project: { status: 'reading' }, recent: null };
@@ -762,7 +768,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
       make('h3', '', page.title, page.count ? make('span', 'quiet', page.count) : null),
       make('p', 'quiet', page.scope),
       page.note ? make('p', page.note.tone === 'warning' ? 'warning' : 'quiet', page.note.text) : null,
-      page.canRetry ? retryButton(t('link.retry'), () => ({ ...facts, conventions: { status: 'reading' } })) : null,
+      page.canRetry ? retryButton(t('link.retry'), () => { isRulesWanted = true; return { ...facts, conventions: { status: 'reading' } }; }) : null,
       page.items.length > 0 ? list : null);
   }
 

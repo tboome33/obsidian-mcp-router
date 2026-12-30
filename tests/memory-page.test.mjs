@@ -669,6 +669,22 @@ describe('the page', () => {
     assert.deepEqual([asked(), radio(p, 'source-type-on').checked], [2, true]);
   });
 
+  test('settings that could not be read: the vault is not asked later by itself, only after a new press', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules() });
+    const asked = () => p.calls().filter((one) => one.name === 'read_panel_conventions').length;
+    await settle();
+    p.facts.controls = { status: 'unreadable' };
+    p.click(p.document.getElementById('door-conventions'));
+    await settle();
+    p.facts.controls = may(both);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(asked(), 0);
+    p.click(p.document.querySelector('.retry'));
+    await settle();
+    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 3]);
+  });
+
   test('the conventions opened again are read again before any line is shown', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules() });
     await settle();

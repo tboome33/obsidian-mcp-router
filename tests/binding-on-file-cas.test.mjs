@@ -201,6 +201,20 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     assert.equal(alias in plain.file.config[WORKSPACE_BINDINGS_KEY], false);
   });
 
+  test('ifAddedTier: an added vault whose rights for the whole computer moved is not linked; one kept is no matter', async () => {
+    for (const [lists, tier, isDone] of [[{}, 'soft', true], [{}, 'locked', false], [{ alsoLocked: ['work'] }, 'locked', true], [{ alsoLocked: ['work'] }, 'soft', false],
+      [{ alsoWritable: ['work'] }, 'soft', false], [{ alsoWritable: ['ref'] }, 'soft', true]]) {
+      const { file, seam, read } = disk({ ...BOUND, also: ['ref'] });
+      const digest = read().digest;
+      file.config = { ...file.config, ...lists };
+      const go = confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['ref', 'work'], ifBindingDigest: digest, ifAddedTier: tier }, seam);
+      if (isDone) await go; else await assert.rejects(go, /for an added vault now differ/);
+      assert.equal(file.writes, isDone ? 1 : 0, JSON.stringify([lists, tier]));
+    }
+    const { seam } = disk(BOUND);
+    await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifAddedTier: 'soft' }, seam), /goes with `ifBindingDigest`/);
+  });
+
   test('ifNoOtherSpellings is true or absent, and only with ifBindingDigest', async () => {
     const { seam, read } = disk(BOUND);
     await assert.rejects(

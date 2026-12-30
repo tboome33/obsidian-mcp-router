@@ -1629,6 +1629,19 @@ test('a closed vault Obsidian does not list is not offered to open', async ($, o
   await ui.unmount()
 })
 
+test('a yes that arrives once its question is gone sends nothing', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-configure', 'memory-page-configure')
+  await ui.press({ key: 'memory-remove-potager' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  // Both presses were made on the same drawing.
+  await Promise.all([ui.press({ key: 'memory-no' }), ui.press({ key: 'memory-yes' })])
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('activating it where that is turned off for the whole computer: the question says that too', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, allowWorkspaceActivation: false, savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')
@@ -1684,7 +1697,7 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
   const sent = { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true }
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, also: ['recettes', 'potager', 'cercle'] } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
   await turns(state)
   expect(await until(ui, { key: 'memory-remove-potager' })).toBe(true)
   await ui.press({ key: 'memory-remove-potager' })

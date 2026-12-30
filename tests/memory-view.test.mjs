@@ -543,7 +543,7 @@ describe('the other tabs', () => {
   test('a project with its primary alone can still ask whether it answers, where nothing asks by itself', () => {
     const only = (state) => known([vault({ state })]);
     const check = (state, more) => (tab('main', {}, more, { project: only(state) }).screen.acts ?? []).some((a) => a.do.read === 'states');
-    assert.deepEqual(['not-checked', 'closed', 'open'].map((state) => check(state)), [true, true, false]);
+    assert.deepEqual(['not-checked', 'closed', 'open'].map((state) => check(state)), [true, true, true]);
     assert.equal(check('closed', { canOpenAll: true }), false);
   });
 
@@ -645,6 +645,8 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /encore y chercher/);
     assert.equal(q({ action: 'remove', value: 'jardin' }, { ...controls, search: 'never' }).lines.length, 1);
+    assert.equal(q({ action: 'remove', value: 'pause' }, controls, kept).lines.length, 1, 'kept to its primary, it searches in no other');
+    assert.match(q({ action: 'family', value: 'on' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'family', value: 'on' }, { ...controls, isFamilyOff: true }).lines[1], /coupée pour tout l’ordinateur/);
     assert.equal(q({ action: 'family', value: 'on' }).lines.length, 1);
     assert.ok(q({ action: 'reach', value: 'linked' }));
