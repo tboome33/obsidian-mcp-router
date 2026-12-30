@@ -1,13 +1,13 @@
 /**
  * Is a folder on this computer or reached through the network, as its spelling,
- * or what Windows says of its drive letter, tells it? Answered WITHOUT touching the folder:
- * asking anything of a drive whose server is away makes Windows wait for it,
- * 21 seconds measured on 2026-12-30, and a hook that waits holds the person's
- * message.
+ * or what Windows says of its drive letter, tells it? Answered WITHOUT touching
+ * the folder: asking anything of a drive whose server is away makes Windows
+ * wait for it, 21 seconds measured on 2026-12-30, and a hook that waits holds
+ * the person's message.
  *
  * Elsewhere than on Windows, and where it does not answer, the place is not
- * known: the caller then does what it does for any folder. In a language whose
- * words are not recognised, no drive is told to be on the network.
+ * known: the caller then does what it does for any folder. The same for an
+ * answer whose words are not recognised.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -41,26 +41,23 @@ function askDriveType(letter) {
 
 // « Remote/Network Drive », « Lecteur réseau ou distant », „Netzlaufwerk“, « Unidad remota o de red »…
 const isRemoteType = (said) => /remot|network|netz|distant/i.test(said);
+// « Fixed Drive », « Lecteur fixe », « Unidad fija », « Unità fissa », „Festplattenlaufwerk“…
+const isFixedType = (said) => /\bfi[xjs]|\bfest/i.test(said);
 
 /**
- * The question, for ONE comparison: a letter is asked once in it. Make another
- * for the next one.
- *
+ * @param {unknown} p
  * @param {{ platform?: string, typeOf?: (letter: string) => string }} [seams] - for tests
- * @returns {(p: unknown) => 'here'|'network'|'unknown'}
+ * @returns {'here'|'network'|'unknown'}
  */
-export function placeFinder({ platform = process.platform, typeOf = driveType } = {}) {
-  const told = new Map();
-  return (p) => {
-    if (platform !== 'win32' || typeof p !== 'string') return 'unknown';
-    const written = stripExtendedPathPrefix(p.replaceAll('/', '\\'));
-    if (/^\\\\[^\\.?]/.test(written)) return 'network';
-    const letter = /^([A-Za-z]):/.exec(written)?.[1].toUpperCase();
-    if (!letter) return 'unknown';
-    // Windows' own drive is never a mapped one: nothing to look up.
-    if (`${letter}:` === (process.env.SystemDrive || 'C:').toUpperCase()) return 'here';
-    if (!told.has(letter)) told.set(letter, typeOf(letter));
-    if (!told.get(letter)) return 'unknown';
-    return isRemoteType(told.get(letter)) ? 'network' : 'here';
-  };
+export function placeOf(p, { platform = process.platform, typeOf = driveType } = {}) {
+  if (platform !== 'win32' || typeof p !== 'string') return 'unknown';
+  const written = stripExtendedPathPrefix(p.replaceAll('/', '\\'));
+  if (/^\\\\[^\\.?]/.test(written)) return 'network';
+  const letter = /^([A-Za-z]):/.exec(written)?.[1].toUpperCase();
+  if (!letter) return 'unknown';
+  // Windows' own drive is never a mapped one: nothing to look up.
+  if (`${letter}:` === (process.env.SystemDrive || 'C:').toUpperCase()) return 'here';
+  const said = typeOf(letter);
+  if (isRemoteType(said)) return 'network';
+  return isFixedType(said) ? 'here' : 'unknown';
 }
