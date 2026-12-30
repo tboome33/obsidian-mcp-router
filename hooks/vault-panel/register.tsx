@@ -1709,8 +1709,7 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
       }
     })
   }
-  // The family vault has a page of them too, with no primary here.
-  $.clock.after(0, () => void readConventionsInSight($, primary).catch(() => undefined))
+  $.clock.after(0, () => void serveConventionsAsked($).catch(() => undefined))
   if (!primary) {
     return
   }
@@ -1719,41 +1718,45 @@ function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
   $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
 }
 
-// The conventions' page is in sight. Reading them contacts the vault: one press,
-// one reading, and the table says when it was. Here only what a press asked for
-// and has not had yet is read: the vault was closed, or is another one by now.
-// Not under a change that is being sent, which reads them itself, before and after.
-async function readConventionsInSight($: EngineInterface, primary: string | null) {
+// The press that opened the conventions' page: the primary it was made under, and
+// whether its one reading is still owed, the vault being closed then. Reading them
+// contacts the vault: no refresh asks for more than what a press is owed.
+let conventionsAsked: { primary: string | null; isOwed: boolean } | null = null
+
+async function serveConventionsAsked($: EngineInterface) {
   const snap = await read($, snapshot)
-  const row = snap?.primary
   const doing = await read($, memoryDoing)
-  if (isMemoryOpen && doing?.page === 'conventions' && doing.vault) {
-    const { vault } = doing
+  const ask = conventionsAsked
+  if (!isMemoryOpen || !snap || !ask || doing?.page !== 'conventions' || doing.isSent) {
+    return
+  }
+  const vault = doing.vault ?? null
+  if (vault === null && snap.primary?.name !== ask.primary) {
+    // The page was the former primary's: it closes with it, and nobody asked for the new one's.
+    await update($, memoryDoing, was => (was?.page === 'conventions' && !was.vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail } : was))
+
+    return
+  }
+  const row = vault === null ? snap.primary : vaultRow(snap, vault)
+  if (!ask.isOwed || !row || row.online === false) {
+    return
+  }
+  if (vault !== null) {
     const fam = await read($, familyAccess)
-    const isInUse = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault) || (fam?.activeHere === true && fam.familyVault === vault)
-    if (!isInUse) {
+    const isLinked = [...(snap.secondaries ?? []), ...(snap.primary ? [snap.primary] : [])].some(v => v.name === vault)
+    if (!isLinked && !(fam?.activeHere === true && fam.familyVault === vault)) {
+      // Not used here any more: what was asked of it is given up, unless whose family vault it is cannot be told yet.
+      ask.isOwed = fam === null
+
       return
     }
-    const held = await read($, memoryConventions)
-    if (vaultRow(snap, vault)?.online === false) {
-      await dropOtherConventions($, vault, t('memory.conventions.closed'))
-    } else if (!doing.isSent && (held?.vault !== vault || held.failure === t('memory.conventions.closed'))) {
-      await readOtherConventions($, vault)
-    }
-
+  }
+  if (ask !== conventionsAsked || !ask.isOwed) {
     return
   }
-  const isWanted = isMemoryOpen && doing?.page === 'conventions'
-  if (isWanted && row?.name === primary && row.online === false) {
-    // Closed under the open page: its file may change before it is back.
-    await dropConventions($, t('memory.conventions.closed'))
-
-    return
-  }
-  const why = (await read($, readFailures)).conventions
-  if (isWanted && row?.name === primary && !doing?.isSent && (await read($, primaryConventions))?.vault !== primary && (why === null || why === t('memory.conventions.closed'))) {
-    await readConventions($)
-  }
+  ask.isOwed = false
+  await (vault === null ? dropConventions($, null) : dropOtherConventions($, vault, null))
+  await (vault === null ? readConventions($) : readOtherConventions($, vault))
 }
 
 // A vault of this workspace as last read, under any of its roles.
@@ -1785,6 +1788,8 @@ async function readOtherConventions($: EngineInterface, vault: string): Promise<
 
 // `vault`: whose page, null for the primary.
 async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions' | 'rights' | null, vault: string | null = null) {
+  const ask = page === 'conventions' ? { primary: (await read($, snapshot))?.primary?.name ?? null, isOwed: false } : null
+  conventionsAsked = ask
   await update($, memoryDoing, () => ({ page, vault }))
   // Its own list: from its first line. The rights of one vault among several unfold where it stands.
   if (vault === null || page === 'conventions') {
@@ -1796,7 +1801,9 @@ async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions
   if (vault !== null) {
     const isShut = vaultRow(await read($, snapshot), vault)?.online === false
     await dropOtherConventions($, vault, isShut ? t('memory.conventions.closed') : null)
-    if (!isShut) {
+    if (isShut) {
+      ask!.isOwed = true
+    } else {
       await readOtherConventions($, vault)
     }
 
@@ -1805,7 +1812,9 @@ async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions
   // Those of the last opening may be long out of date: no line of them is shown.
   const isClosed = (await read($, snapshot))?.primary?.online === false
   await dropConventions($, isClosed ? t('memory.conventions.closed') : null)
-  if (!isClosed) {
+  if (isClosed) {
+    ask!.isOwed = true
+  } else {
     await readConventions($)
   }
 }
@@ -5219,7 +5228,13 @@ export const register: Register = on => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
           void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale' })))).catch(() => undefined))
         },
-        onReadConventions: () => void (asked ? readOtherConventions($, asked) : readConventions($)).catch(() => undefined),
+        onReadConventions: () => {
+          // Asked again: this reading is the one that was owed.
+          if (conventionsAsked) {
+            conventionsAsked.isOwed = false
+          }
+          void (asked ? readOtherConventions($, asked) : readConventions($)).catch(() => undefined)
+        },
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
         onPick: pick => void update($, memoryDoing, now => ({ ...now, pick, ended: null })),
         onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),

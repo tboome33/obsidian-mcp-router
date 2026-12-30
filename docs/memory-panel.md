@@ -106,7 +106,7 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 
 ## If something looks wrong
 
-- **"Not checked"** does not mean closed. In ChatGPT and Hermes, the panel asks the vaults whether they answer only when you press "Check their state", and only those in use in the project. The last files come from this computer's own record of what the router wrote, without contacting the vault. Reading the conventions, where you allowed it, contacts that vault: if it answers, it is then shown open. In the three applications the conventions are read when you open their page, not at each refresh: the page says when that was. Open it again to read them anew.
+- **"Not checked"** does not mean closed. In ChatGPT and Hermes, the panel asks the vaults whether they answer only when you press "Check their state", and only those in use in the project. The last files come from this computer's own record of what the router wrote, without contacting the vault. Reading the conventions, where you allowed it, contacts that vault: if it answers, it is then shown open. In the three applications the conventions are read when you open their page, not at each refresh: the page says when that was. Open it again to read them anew. If the vault was closed when you opened the page, Claude reads them once it is back.
 - **A vault that does not answer** is not always closed: Obsidian may be open with its plugin turned off.
 - **A right that cannot be changed** may be set for the whole computer. The tile says so.
 - **"Your request was not applied"**: the settings moved since they were shown. Look at them again, then retry.
@@ -221,7 +221,7 @@ Dans Hermes, ouvrez ensuite Hermes Market → Plugins, choisissez cet agent et a
 
 ## Si quelque chose semble anormal
 
-- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, le panneau demande aux vaults s'ils répondent seulement quand vous cliquez sur « Vérifier l’état », et seulement à ceux qui servent dans le projet. Les derniers fichiers viennent de ce que cet ordinateur a noté des écritures du routeur, sans contacter le vault. Lire les conventions, là où vous l'avez autorisé, contacte ce vault : s'il répond, il est ensuite affiché ouvert. Dans les trois applications, les conventions sont lues quand vous ouvrez leur page, pas à chaque actualisation : la page indique l'heure de cette lecture. Ouvrez-la de nouveau pour les relire.
+- **« Non vérifié »** ne veut pas dire fermé. Dans ChatGPT et Hermes, le panneau demande aux vaults s'ils répondent seulement quand vous cliquez sur « Vérifier l’état », et seulement à ceux qui servent dans le projet. Les derniers fichiers viennent de ce que cet ordinateur a noté des écritures du routeur, sans contacter le vault. Lire les conventions, là où vous l'avez autorisé, contacte ce vault : s'il répond, il est ensuite affiché ouvert. Dans les trois applications, les conventions sont lues quand vous ouvrez leur page, pas à chaque actualisation : la page indique l'heure de cette lecture. Ouvrez-la de nouveau pour les relire. Si le vault était fermé quand vous avez ouvert la page, Claude les lit dès qu'il est de nouveau ouvert.
 - **Un vault qui ne répond pas** n'est pas toujours fermé : Obsidian peut être ouvert avec son plugin désactivé.
 - **Un droit qui ne se change pas** peut être fixé pour tout l'ordinateur. La tuile le dit.
 - **« Ta demande n'a pas été appliquée »** : les réglages ont bougé depuis leur affichage. Regardez-les de nouveau, puis réessayez.

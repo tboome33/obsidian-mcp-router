@@ -168,19 +168,31 @@ export function readKnownRaw(file = workspaceHooksPath()) {
 /**
  * What `file` holds, with `name` switched for `workspace` and nothing else lost:
  * the other workspaces, and what this version does not know (a hook of a later
- * one, a note added by hand), stay as they were written.
+ * one, a note added by hand), stay as they were written. Another spelling of
+ * `workspace` that holds such a thing stays too, without its known hooks: those
+ * are in one entry only.
  */
 export function withHookKept(raw, workspace, name, isOn) {
   const known = withHook(parseState(raw), workspace, name, isOn);
   const key = workspaceKey(workspace);
-  const own = Object.entries(raw?.workspaces ?? {}).filter(([k]) => workspaceKey(k) === key).map(([, entry]) => entry);
-  const others = Object.fromEntries(Object.entries(raw?.workspaces ?? {}).filter(([k]) => workspaceKey(k) !== key));
-  const unknown = [...new Set(own.flatMap((entry) => entry.hooks))].filter((h) => !OPT_IN_HOOKS.includes(h));
-  const extra = Object.assign({}, ...own);
-  const hasExtra = Object.keys(extra).some((k) => k !== 'path' && k !== 'hooks');
-  const hooks = [...(known.workspaces[key]?.hooks ?? []), ...unknown];
-  if (hooks.length > 0 || hasExtra) others[key] = { ...extra, path: path.resolve(String(workspace)), hooks };
-  return { ...raw, version: FILE_VERSION, workspaces: others };
+  const workspaces = {};
+  for (const [k, entry] of Object.entries(raw?.workspaces ?? {})) {
+    if (workspaceKey(k) !== key) {
+      workspaces[k] = entry;
+      continue;
+    }
+    const hooks = entry.hooks.filter((h) => !OPT_IN_HOOKS.includes(h));
+    const hasMore = hooks.length > 0 || Object.keys(entry).some((field) => field !== 'path' && field !== 'hooks');
+    if (hasMore) workspaces[k] = { ...entry, hooks };
+  }
+  const on = known.workspaces[key];
+  if (on) {
+    // In the entry that is there, or in one of its own.
+    const at = Object.keys(workspaces).find((k) => workspaceKey(k) === key) ?? key;
+    const kept = workspaces[at];
+    workspaces[at] = { ...on, ...kept, hooks: [...on.hooks, ...(kept?.hooks ?? [])] };
+  }
+  return { ...raw, version: FILE_VERSION, workspaces };
 }
 
 /** Written whole through a temporary file: a reader never sees half a file. */

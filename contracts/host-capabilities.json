@@ -344,17 +344,7 @@
     },
     "panel:list-conventions": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-29",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the Configuration tab sets the enrichment mode, the primary rights, the lock and the conventions, for this workspace",
-          "result": "The audit targets main and the installed source-type choice is checked.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "85a3e7226b9720c8",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "conventionIds",
         "readConventions",
@@ -363,7 +353,7 @@
         "readOtherConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "85a3e7226b9720c8",
+      "fingerprint": "fc36ef8f476aa3b1",
       "hermes-desktop": "unverified",
       "what": "Read one vault's convention audit and display installed selections."
     },
@@ -808,24 +798,14 @@
     },
     "panel:save-conventions": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-29",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::Enregistrer sends exactly the draft in ONE call — the ticked to install, the unticked to remove — then reads again and drops the draft",
-          "result": "The test checks one save with both lists and an increased read count.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "072950c41f0e7604",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "saveConventions",
         "sendConventions",
         "readConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "072950c41f0e7604",
+      "fingerprint": "fe8d9a3ce5cb66eb",
       "hermes-desktop": "unverified",
       "what": "Submit convention additions and removals together, then reread."
     },

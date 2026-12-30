@@ -475,7 +475,7 @@ test('the last look overtaken by another reading: it proves nothing, and nothing
   await ui.unmount()
 })
 
-test('a reading under way when the vault closes does not bring its lines back', async ($, on) => {
+test('a reading under way when the vault closes is shown when it is back, with its time, and not made again', async ($, on) => {
   const { state, ui } = await opened($, on)
   const late = gate()
   state.auditUntil = late.until
@@ -492,7 +492,9 @@ test('a reading under way when the vault closes does not bring its lines back', 
   await run($)
   expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
   await turns(state)
-  expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
+  expect(await switchOf(ui, 'source-type')).toBe('◉ oui ○ non')
+  expect(await has(ui, /activées, lues le/)).toBe(true)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').length).toBe(1)
   await ui.unmount()
 })
 
@@ -505,21 +507,33 @@ test('a reading put out of date while it is being kept leaves the draft of the o
   const pending = await texts(other, 'conv-pending')
   expect(pending.length).toBeGreaterThan(0)
   await showConventions(ui, state)
-  // Another primary, whose conventions are read; it closes while the answer is being kept.
+  // Another primary, whose conventions are asked for; it closes while the answer is being kept, and they are asked for again.
   const boreal = JSON.parse(JSON.stringify(LIST).replaceAll('"atelier"', '"boreal"'))
   const keeping = gate()
-  state.setHeld = { key: 'primaryConventions', until: keeping.until }
   state.list = boreal
   await run($)
+  await turns(state)
+  const answering = gate()
+  state.auditUntil = answering.until
+  const press = ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  state.setHeld = { key: 'primaryConventions', until: keeping.until }
+  answering.open()
   await turns(state)
   expect(state.setHeld).toBe(undefined)
   state.list = { ...boreal, vaults: [{ ...boreal.vaults[0], online: false }, boreal.vaults[1]] }
   await run($)
   await turns(state)
+  await ui.press({ key: 'memory-back' })
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
   keeping.open()
+  await press
   await turns(state)
   state.list = LIST
   await run($)
+  await turns(state)
+  await ui.press({ key: 'memory-door-conventions' })
   await turns(state)
   expect(await until(other, { key: 'conv-pending' })).toBe(true)
   expect(await texts(other, 'conv-pending')).toEqual(pending)
@@ -565,6 +579,8 @@ test('the vault on screen changes under a question, or under a press: nothing is
   // The press: its last look finds another vault, whose conventions are the same.
   state.list = ahead
   await run($)
+  await turns(state)
+  await ui.press({ key: 'memory-door-conventions' })
   expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
   await turns(state)
   const setting = gate()
@@ -657,31 +673,52 @@ test('several files put in order meanwhile: a press reads again, and the table c
   await ui.unmount()
 })
 
-test('a vault closed, changed and open again: its old lines never come back', async ($, on) => {
+test('a vault closed and open again under the page: its lines come back with their time, and no reading is made unasked', async ($, on) => {
   const closed = { ...LIST, vaults: [{ name: 'atelier', type: 'local', path: '/coffres/atelier', online: false }, LIST.vaults[1]] }
   const { state, ui } = await opened($, on)
-  // Once closed under the open page, once opened on the closed vault.
-  for (const isPageOpen of [true, false]) {
-    state.list = LIST
-    state.audit = AUDIT
-    await run($)
-    await turns(state)
-    await showConventions(ui, state)
-    expect(await switchOf(ui, 'source-type')).toBe('◉ oui ○ non')
-    if (!isPageOpen) await ui.press({ key: 'memory-back' })
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  await showConventions(ui, state)
+  const asked = reads()
+  state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [] }] }
+  for (let i = 0; i < 2; i += 1) {
     state.list = closed
     await run($)
     await turns(state)
-    if (!isPageOpen) await ui.press({ key: 'memory-door-conventions' })
-    await turns(state)
-    state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [] }] }
+    expect(await ui.find({ key: 'memory-conventions' })).toBeFalsy()
     state.list = LIST
     await run($)
-    expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
     await turns(state)
-    expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
-    await ui.press({ key: 'memory-back' })
+    expect(await switchOf(ui, 'source-type')).toBe('◉ oui ○ non')
+    expect(await has(ui, /activées, lues le \d\d\/\d\d /)).toBe(true)
   }
+  expect(reads()).toBe(asked)
+  await ui.press({ key: 'memory-back' })
+  await showConventions(ui, state)
+  expect(reads()).toBe(asked + 1)
+  expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
+  await ui.unmount()
+})
+
+test('opened on a closed vault: read once when it is back, and never again unasked', async ($, on) => {
+  const closed = { ...LIST, vaults: [{ name: 'atelier', type: 'local', path: '/coffres/atelier', online: false }, LIST.vaults[1]] }
+  const { state, ui } = await opened($, on)
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-back' })
+  state.list = closed
+  await run($)
+  await turns(state)
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
+  const asked = reads()
+  state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [] }] }
+  for (const list of [LIST, closed, LIST, LIST]) {
+    state.list = list
+    await run($)
+    await turns(state)
+  }
+  expect(reads()).toBe(asked + 1)
+  expect(await switchOf(ui, 'source-type')).toBe('○ oui ◉ non')
   await ui.unmount()
 })
 
@@ -2104,43 +2141,50 @@ test('what another window changed is on screen at the next refresh, and a failed
 test('the conventions left open are not read again by a refresh: one press, one reading, and its time', async ($, on) => {
   const { state, ui } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
-  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  await ui.press({ key: 'memory-conventions-recettes' })
-  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  const list = state.list as typeof MORE
+  const shut = { ...list, vaults: list.vaults.map(v => (v.name === 'recettes' ? { ...v, online: false } : v)) }
+  const { workspaceBinding } = list
+  const cut = { ...list, workspaceBinding: { ...workspaceBinding, also: workspaceBinding.also.filter(n => n !== 'recettes') } }
+  const again = async (next: unknown) => {
+    state.list = next as typeof state.list
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === 'recettes').length
+  const page = async () => {
+    await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+    await ui.press({ key: 'memory-conventions-recettes' })
+    await turns(state)
+  }
+  await page()
   const before = await switchOf(ui, 'heading-hierarchy')
+  expect(before).toMatch(/◉/)
+  expect(await has(ui, /sur \d+ activées, lues le \d\d\/\d\d /)).toBe(true)
+  // Another window turns it over: no refresh asks, whatever becomes of the vault.
   const was = state.audit as typeof AUDIT
   const ids = was.candidates[0]!.conventions
-  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === 'recettes').length
-  const asked = reads()
-  expect(await has(ui, /sur \d+ activées, lues le \d\d\/\d\d /)).toBe(true)
-  // Another window turns it over: the refresh contacts nobody, a new press reads it.
   state.audit = { ...was, candidates: [{ ...was.candidates[0]!, conventions: ids.includes('heading-hierarchy') ? ids.filter(id => id !== 'heading-hierarchy') : [...ids, 'heading-hierarchy'] }] }
-  await other.press({ key: 'refresh' })
-  await turns(state)
+  for (const next of [list, shut, list, cut, list]) await again(next)
+  expect(reads()).toBe(1)
   expect(await switchOf(ui, 'heading-hierarchy')).toBe(before)
-  expect(reads()).toBe(asked)
-  // Closed under the page, then back: the reading that was asked for is made, once.
-  const list = state.list as typeof MORE
-  const shut = (online: boolean) => ({ ...list, vaults: list.vaults.map(v => (v.name === 'recettes' ? { ...v, online } : v)) })
-  state.list = shut(false)
-  await other.press({ key: 'refresh' })
-  await turns(state)
-  expect(await ui.find({ key: 'memory-convention-switch-heading-hierarchy' })).toBeFalsy()
-  expect(reads()).toBe(asked)
-  // No longer linked: open again, it is not contacted.
-  const { workspaceBinding } = list
-  state.list = { ...shut(true), workspaceBinding: { ...workspaceBinding, also: workspaceBinding.also.filter(n => n !== 'recettes') } }
-  await other.press({ key: 'refresh' })
-  await turns(state)
-  expect(reads()).toBe(asked)
-  state.list = shut(true)
-  await other.press({ key: 'refresh' })
-  await turns(state)
-  expect(reads()).toBe(asked + 1)
+  await page()
+  expect(reads()).toBe(2)
   expect(await switchOf(ui, 'heading-hierarchy')).not.toBe(before)
-  await other.press({ key: 'refresh' })
-  await turns(state)
-  expect(reads()).toBe(asked + 1)
+  // Opened while it is closed: one reading is owed, made once it is back.
+  await ui.press({ key: 'memory-back' })
+  await again(shut)
+  await page()
+  await again(shut)
+  expect(reads()).toBe(2)
+  for (const next of [list, shut, list]) await again(next)
+  expect(reads()).toBe(3)
+  expect(await ui.find({ key: 'memory-conventions' })).toBeTruthy()
+  // No longer linked when it is back: given up, linked again or not.
+  await ui.press({ key: 'memory-back' })
+  await again(shut)
+  await page()
+  for (const next of [cut, list]) await again(next)
+  expect(reads()).toBe(3)
   await other.unmount()
   await ui.unmount()
 })
@@ -2271,35 +2315,37 @@ test('the family vault cannot be told apart: the closed ones are not opened toge
   await ui.unmount()
 })
 
-test("the primary's conventions left open: read on a press, whatever it gave, and once more when a closed vault is back", async ($, on) => {
+test("the primary's conventions left open: a failure is not tried again unasked, and another primary closes the page", async ($, on) => {
   const { state, ui } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
   const list = state.list as typeof MORE
-  const primary = list.workspaceBinding.vault
-  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions' && c.args.vault === primary).length
+  const { workspaceBinding } = list
   const again = async (next: unknown = list) => {
     state.list = next as typeof state.list
     await other.press({ key: 'refresh' })
     await turns(state)
   }
-  await showConventions(ui, state)
-  const asked = reads()
-  await again()
-  expect(reads()).toBe(asked)
-  const shut = { ...list, vaults: list.vaults.map(v => (v.name === primary ? { ...v, online: false } : v)) }
-  await again(shut)
-  expect(await ui.find({ key: 'memory-conventions' })).toBeFalsy()
-  await again()
-  await again()
-  expect(reads()).toBe(asked + 1)
-  // A reading that failed is said, with its button: no refresh tries it again.
-  await again(shut)
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
   const was = state.audit
   state.audit = null
-  await again()
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
   const failed = reads()
   await again()
   expect(reads()).toBe(failed)
+  // The failure was the former primary's: it is not said of the new one, which nobody asked about.
+  state.audit = was
+  await again({ ...list, workspaceBinding: { ...workspaceBinding, vault: 'recettes', also: [...workspaceBinding.also.filter(n => n !== 'recettes'), workspaceBinding.vault] } })
+  expect(reads()).toBe(failed)
+  expect(await ui.find({ key: 'memory-conventions-retry' })).toBeFalsy()
+  await showConventions(ui, state)
+  expect(reads()).toBe(failed + 1)
+  expect(state.calls.filter(c => c.tool === 'audit_vault_conventions').at(-1)!.args.vault).toBe('recettes')
+  await again()
+  // Asked again by its button, once.
+  state.audit = null
+  await ui.press({ key: 'memory-door-conventions' })
+  await turns(state)
   state.audit = was
   await ui.press({ key: 'memory-conventions-retry' })
   await turns(state)

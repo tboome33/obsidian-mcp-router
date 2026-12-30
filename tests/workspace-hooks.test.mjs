@@ -159,6 +159,14 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.deepEqual(enabledHooks(readState(file), mine), ['session-auto-journal']);
     run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
     assert.deepEqual(own(), [{ path: mine, hooks: ['later-too'], note: 'kept' }]);
+    // Two spellings of it, each with its own note: both notes stay, and the hook is on, then off, for both.
+    const twice = { [mine]: { path: mine, hooks: ['later-too'], note: 'first' }, [`${mine}${path.sep}`]: { path: mine, hooks: ['wiki-autocommit'], note: 'second' } };
+    fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: twice }));
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, null);
+    assert.deepEqual(enabledHooks(readState(file), mine).sort(), ['session-auto-journal', 'wiki-autocommit']);
+    for (const name of ['session-auto-journal', 'wiki-autocommit']) run(['set', '--workspace', mine, '--hook', name, '--off'], file, null);
+    assert.deepEqual(enabledHooks(readState(file), mine), []);
+    assert.deepEqual(Object.values(said().workspaces).map((entry) => [entry.note, entry.hooks]), [['first', ['later-too']], ['second', []]]);
     // Nothing left to keep: the entry goes, as before.
     fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: { [mine]: { path: mine, hooks: ['session-auto-journal'] } } }));
     run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
