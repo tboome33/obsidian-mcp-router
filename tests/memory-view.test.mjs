@@ -649,7 +649,7 @@ describe('the other tabs', () => {
     const isLive = true;
     assert.match(off([{ ...home, exclusive: true }, garden], { isLive })[0], /^L’assistant est limité à ce vault.*cette limite ne vaudra plus/);
     assert.match(off([vault(), { ...home, role: 'secondary' }], { isLive, lockedTo: 'foyer' })[0], /cette limite ne vaudra plus/);
-    assert.equal(off([home, garden], { isLive }), null);
+    assert.match(off([home, garden], { isLive })[0], /^Si un assistant est limité à « foyer »/);
     assert.match(off([{ ...home, exclusive: true }, garden])[0], /^Si un assistant/, 'elsewhere, a saved limit is not known to be in force');
     // The vault it is limited to may be the family's under another name.
     assert.match(off([vault({ exclusive: true }), { ...home, role: 'secondary' }], { isLive })[0], /limité à « foyer », il risque/);
@@ -657,12 +657,14 @@ describe('the other tabs', () => {
     const pick = (value, exclusive) => lost({ action: 'family-vault', value }, { isLive }, exclusive);
     // Chosen for the whole computer, under one of its names: always said, for sure or with an "if".
     assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)].map((said) => said.map((l) => /^Si /.test(l))), [[false], [true], [true]]);
-    // Elsewhere, whether an assistant is limited to the vault is not known: said with an "if", whatever takes it out of reach.
+    // Whether another assistant is limited to the vault is not known: said with an "if", whatever takes it out of reach.
     for (const change of [{ action: 'pause', value: 'jardin', isOn: true }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: false }, { action: 'family', value: 'off' }]) {
-      const named = change.action === 'family' ? '' : change.action === 'primary' ? 'atelier' : 'jardin';
-      assert.match(questionOf(change, known([vault(), garden]), en).lines.at(-1), new RegExp(`^If an assistant is limited to “${named}.*may lose that limit`), change.action);
-      assert.match(lost(change)[0], new RegExp(`^Si un assistant est limité à « ${named}.*il risque de perdre`), change.action);
-      assert.deepEqual(lost(change, { isLive }), [], change.action);
+      const named = { family: 'foyer', primary: 'atelier' }[change.action] ?? 'jardin';
+      for (const live of [true, false]) {
+        const said = (t) => questionOf(change, known([vault(), garden, { ...home, role: 'secondary' }], { isLive: live }), t).lines.at(-1);
+        assert.match(said(en), new RegExp(`^If an assistant is limited to “${named}”, it may lose that limit`), change.action);
+        assert.match(said(fr), new RegExp(`^Si un assistant est limité à « ${named} », il risque de perdre`), change.action);
+      }
     }
     assert.deepEqual(lost({ action: 'primary', value: 'jardin', keepOld: true }), []);
     assert.equal(isOffered({ action: 'reach', value: 'primary' }, { project: known([vault({ isUnlisted: true }), garden]), controls: may }), false);
@@ -821,7 +823,7 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'add', value: 'libre' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /y écrire sans te demander/);
-    assert.match(q({ action: 'primary', value: 'jardin' }).lines.at(-1), /y écrire sans te demander/);
+    assert.match(q({ action: 'primary', value: 'jardin' }).lines.at(-2), /y écrire sans te demander/);
     assert.doesNotMatch(q({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /y écrire sans te demander/);
     assert.match(q({ action: 'remove', value: 'pause' }, controls, kept).lines[1], /limité à son vault principal/);
     assert.match(q({ action: 'family', value: 'on' }, controls, kept).lines[0], /limité à son vault principal/);
@@ -838,8 +840,8 @@ describe('the other tabs', () => {
     // What tests/panel-project-launch.test.mjs measures: the first vault chosen again brings no authorization back.
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.join(' '), /ne les ramènera pas/);
     assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
-    for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true }, { action: 'pause', value: 'jardin', isOn: true },
-      { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }, { action: 'open', value: 'cave' }]) {
+    for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true },
+      { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'open', value: 'cave' }]) {
       assert.equal(q(change), null, JSON.stringify(change));
     }
   });

@@ -1615,10 +1615,13 @@ test('the secondaries: each its tile, its own rights and buttons; a right is cha
   await ui.unmount()
 })
 
-test('a pause needs no yes, going back to use does; both name the one vault', async ($, on) => {
+test('a pause waits for a yes: a limit to that vault may be lost; it names the one vault', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await ui.press({ key: 'memory-pause-recettes' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
   expect(writes(state).map(c => c.args)).toEqual([{ vault: 'recettes', paused: true, ifBindingDigest: 'empreinte-1' }])
   await ui.unmount()
@@ -1628,6 +1631,9 @@ test('the entry moved since the tile was drawn: the router refuses, it is said, 
   const { state, ui } = await lots($, on, { onWrite: tool => `${tool}: this workspace's binding entry now differs from the one this change was made for (another session changed it). NOTHING WAS RECORDED.` })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await ui.press({ key: 'memory-pause-recettes' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: /^Ta demande n’a pas été appliquée/ })).toBe(true)
   await turns(state)
   expect(writes(state).length).toBe(1)

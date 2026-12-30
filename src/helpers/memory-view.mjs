@@ -293,16 +293,11 @@ const familyOf = (project) => (project.vaults ?? []).find((v) => v.family) ?? nu
 /** The one vault the assistant is limited to, by the project's own limit or by another lock. */
 const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(project).name : project.lockedTo ?? null);
 /**
- * What to say before this vault is out of reach, or false. The router drops a
- * limit to such a vault, and the others open: without this session's own
- * router, a limit to it is never known to be absent. `isWide`: the change
- * reaches further than this name, to the vault's other names or to other
- * workspaces, so that not being limited to this very name settles nothing.
+ * What to say before this vault is out of reach. A router drops a limit to
+ * such a vault, and the others open. This session's own router knows its own
+ * limit; nobody knows here that of another session of this workspace.
  */
-function limitLost(project, name, t, isWide = !project.isLive) {
-  if (project.isLive && limitedTo(project) === name) return t('memory.ask.limitLost');
-  return isWide && t('memory.ask.limitMayGo', { vault: oneLine(name) });
-}
+const limitLost = (project, name, t) => (project.isLive && limitedTo(project) === name ? t('memory.ask.limitLost') : t('memory.ask.limitMayGo', { vault: oneLine(name) }));
 /** Not one the router serves: it drops a limit to such a vault. */
 const isOutOfUse = (vault) => vault.isUnlisted === true || vault.state === 'disabled' || vault.state === 'incomplete';
 const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 'writable';
@@ -420,10 +415,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'open': case 'count': case 'family-tab':
       return null;
     case 'pause':
-      if (change.isOn) {
-        const lost = limitLost(project, change.value, t);
-        return lost ? ask(t('memory.ask.pause', { vault: value }), [t('memory.secondary.pausedWhat'), lost]) : null;
-      }
+      if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.secondary.pausedWhat'), limitLost(project, change.value, t)]);
       return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
     case 'add':
       return ask(t('memory.ask.add', { vault: value }), [
@@ -438,15 +430,12 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
-      if (change.value === 'off') {
-        const lost = limitLost(project, familyOf(project)?.name, t, !project.isLive || limitedTo(project) !== null);
-        return lost ? ask(t('memory.ask.familyOff'), [lost]) : null;
-      }
+      if (change.value === 'off') return ask(t('memory.ask.familyOff'), [limitLost(project, familyOf(project)?.name, t)]);
       return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return ask(t('memory.ask.familyVault', { vault: value }), [
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
-        limitLost(project, change.value, t, true),
+        limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]);
     case 'hook':
