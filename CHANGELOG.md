@@ -61,6 +61,9 @@ public; their entries are not reproduced here.
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
+- **The memory panel after a first trial by hand**: the "?" of a convention is ringed, and opens its page on GitHub; the arrow of the rights is
+  larger; enrichment uses the words of the write rights; "Change the primary vault" has the same ← as "Conventions"; while a
+  question is asked, only the question shows. What a pause does, and who a session's limit concerns, are said in full sentences.
 - **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
   sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.

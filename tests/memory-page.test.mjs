@@ -914,12 +914,12 @@ describe('the page', () => {
     p.click(gear);
     assert.deepEqual([gear.textContent, gear.getAttribute('aria-current'), p.document.querySelectorAll('nav [aria-current]').length], ['🛠 Workspace', 'true', 0]);
     const inSight = () => [...p.document.querySelectorAll('.subtabs button')].map((one) => [one.textContent, one.hasAttribute('aria-current')]);
-    assert.deepEqual(inSight(), [['✓ Demander', true], ['Hybride', false], ['Désactivé', false]]);
+    assert.deepEqual(inSight(), [['✓ Écriture sur accord', true], ['Hybride', false], ['Désactivé', false]]);
     assert.ok(!button(p, 'Changer de vault principal'));
     const before = p.calls().length;
     p.click(p.document.getElementById('enrich-off'));
     assert.equal(p.calls().length, before, 'a tab only shows');
-    assert.deepEqual(inSight(), [['✓ Demander', false], ['Hybride', false], ['Désactivé', true]]);
+    assert.deepEqual(inSight(), [['✓ Écriture sur accord', false], ['Hybride', false], ['Désactivé', true]]);
     p.click(button(p, 'Choisir ce mode'));
     assert.deepEqual(inSight().map(([, is]) => is), [false, false, true], 'the tabs stay while it is sent');
     const isOff = () => p.document.getElementById('enrich-off').disabled;
@@ -933,7 +933,7 @@ describe('the page', () => {
     assert.deepEqual([p.document.querySelectorAll('.subtabs').length, Boolean(button(p, 'Changer de vault principal'))], [0, false]);
   });
 
-  test('the vault picked in the list is the one asked for; « Annuler » and the tab itself lead back', async () => {
+  test('the vault picked in the list is the one asked for; « Annuler », the arrow and the tab itself lead back', async () => {
     const three = known([vault(), garden, { ...garden, name: 'verger' }]);
     const p = open({ project: three, controls: may(three), change: { status: 'declined' } });
     await settle();
@@ -947,6 +947,11 @@ describe('the page', () => {
     await settle();
     assert.equal(p.document.querySelector('#pick-list option[selected]').textContent, 'verger', 'a no leaves the page as it was');
     p.click(p.document.getElementById('cancel'));
+    assert.equal(files(), 1);
+    p.click(button(p, 'Changer de vault principal'));
+    // As on the conventions' page: the arrow stands where « Conventions » was.
+    assert.deepEqual([files(), Boolean(button(p, 'Conventions'))], [0, false]);
+    p.click(p.document.getElementById('back'));
     assert.equal(files(), 1);
     p.click(button(p, 'Changer de vault principal'));
     assert.equal(files(), 0);

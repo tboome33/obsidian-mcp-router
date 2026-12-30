@@ -257,7 +257,7 @@ test('a tab, or a door, changes nothing; only the conventions are read, when the
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   // The secondary in sight had its last files read, and nothing else was asked.
   expect(state.calls.splice(before)).toEqual([{ tool: 'read_recent_files', args: { vault: 'recettes', list: 'router-writes', limit: 100 } }])
-  for (const [door, back] of [['primary', 'memory-cancel'], ['conventions', 'memory-back'], ['primary', 'memory-tab-main']]) {
+  for (const [door, back] of [['primary', 'memory-cancel'], ['primary', 'memory-back'], ['conventions', 'memory-back'], ['primary', 'memory-tab-main']]) {
     await ui.press({ key: `memory-door-${door}` })
     expect(await until(ui, { key: 'memory-page' })).toBe(true)
     await ui.press({ key: back! })
@@ -325,6 +325,10 @@ test('an icon explains itself: a bubble that moves nothing, lit by its own icon,
   expect([main.state, main.sort]).toEqual(['Ce vault est ouvert et il répond.', 'Trier par nom'])
   await showConventions(ui, state)
   const table = await seen()
+  // The "?" stands in a ring, and both change colour under the pointer.
+  const ring = JSON.stringify(await ui.find({ key: 'memory-convention-help-source-type' }))
+  expect(ring).toMatch(/"borderStyle":"round"/)
+  expect(ring.match(/"hover":\{/g)?.length).toBe(2)
   expect([table.back, table['help-source-type'], table.conventions]).toEqual(['Revenir aux dernières mises à jour', 'Aide : Sources des pages', undefined])
   await ui.unmount()
 })
@@ -951,7 +955,7 @@ test('another primary: one write, the old one kept unless it is unticked', async
   const choose = async (keep: boolean) => {
     await ui.press({ key: 'memory-door-primary' })
     expect(await until(ui, { key: 'memory-pick-list' })).toBe(true)
-    expect(await ui.find({ key: 'memory-back' })).toBeFalsy()
+    expect([Boolean(await ui.find({ key: 'memory-back' })), Boolean(await ui.find({ key: 'memory-door-conventions' }))]).toEqual([true, false])
     if (!keep) await ui.press({ key: 'memory-keep' })
     await ui.press({ key: 'memory-choose' })
     expect(await until(ui, { key: 'memory-yes' })).toBe(true)
@@ -1741,8 +1745,11 @@ test('the secondaries: each its tile, its own rights and buttons; a right is cha
 test('a pause waits for a yes: a limit to that vault may be lost; it names the one vault', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await has(ui, /^Vaults secondaires de ce workspace/)).toBe(true)
   await ui.press({ key: 'memory-pause-recettes' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  // The question is alone: the count of the vaults is of no use to answer it.
+  expect(await has(ui, /^Vaults secondaires de ce workspace/)).toBe(false)
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)

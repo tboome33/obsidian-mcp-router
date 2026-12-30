@@ -759,7 +759,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       let help = null;
       if (canOpenLinks && guides) {
         // The application opens it, in the person's browser; one that will not leaves things as they are.
-        help = press(`help-${item.id}`, '?', 'bare help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
+        help = press(`help-${item.id}`, '?', 'help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
         help.setAttribute('aria-label', item.help);
         explain(help, item.help);
       }
@@ -809,7 +809,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       mark.setAttribute('aria-label', rights.text);
       return explain(mark, rights.tip, rights.what);
     }
-    const toggle = press(rights.vault ? `rights-toggle-${rights.vault}` : 'rights-toggle', `${rights.icon} ${rights.isOpen ? '▴' : '▾'}`, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights', vault: rights.vault }), isBusy);
+    const toggle = press(rights.vault ? `rights-toggle-${rights.vault}` : 'rights-toggle', `${rights.icon} `, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights', vault: rights.vault }), isBusy);
+    toggle.append(make('span', 'arrow', rights.isOpen ? '▴' : '▾'));
     toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
     toggle.setAttribute('aria-expanded', String(rights.isOpen));
     return explain(toggle, rights.tip, rights.what);
@@ -858,7 +859,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   /** Where the page was opened, an arrow closes it. */
   function backOf({ page, isBusy }) {
-    if (page?.kind !== 'conventions') return null;
+    if (!page?.back) return null;
     const button = press('back', '←', '', () => show({}), isBusy);
     button.setAttribute('aria-label', page.back);
     return explain(button, page.back);

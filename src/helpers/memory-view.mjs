@@ -114,7 +114,7 @@
  * @typedef {{ kind: 'blocks', id: string, heading: string, acts: Act[], back: Act|null, blocks: Block[], items: Block[],
  *   question: QuestionPage|null, notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean }} BlocksScreen
  *   (`items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
- * @typedef {{ kind: 'primary', title: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
+ * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', vault: string|null, title: string, back: string, scope: string, count: string|null,
  *   note: { text: string, tone: 'plain'|'warning' }|null, open: string|null, canRetry: boolean,
  *   items: { id: string, name: string, what: string, isOn: boolean, choices: { isOn: boolean, label: string }[], press: string|null, help: string }[],
@@ -416,7 +416,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     case 'open': case 'count': case 'family-tab':
       return null;
     case 'pause':
-      if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.secondary.pausedWhat'), limitLost(project, change.value, t)]);
+      if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.ask.pauseWhat'), limitLost(project, change.value, t)]);
       return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
     case 'add':
       return ask(t('memory.ask.add', { vault: value }), [
@@ -509,7 +509,7 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
     const primary = vault;
     const choices = controls.links ? primaryChoices(project) : [];
     return {
-      kind: 'primary', title: t('memory.primary.title'), cancel: t('memory.ask.no'), label: t('memory.primary.label'),
+      kind: 'primary', title: t('memory.primary.title'), back: t('memory.back'), cancel: t('memory.ask.no'), label: t('memory.primary.label'),
       choices: choices.map((name) => ({ name, label: oneLine(name) })),
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
@@ -634,7 +634,7 @@ function changesOf(project, vault, controls, conventions, doing, t, now) {
   // A question on screen is answered before anything else is offered.
   const isAsking = page?.kind === 'question';
   // The conventions are not the place to change the primary.
-  const doors = isOutOfReach(project, vault) ? [] : page?.kind === 'conventions' || vault.role !== 'primary' ? ['conventions'] : ['primary', 'conventions'];
+  const doors = isOutOfReach(project, vault) ? [] : page?.kind === 'primary' ? ['primary'] : page?.kind === 'conventions' || vault.role !== 'primary' ? ['conventions'] : ['primary', 'conventions'];
   return {
     // A secondary's rights are changed in the list it is in, the others' where they are shown.
     canChange: vault.role === 'primary' && controls.links === true && !isAsking,

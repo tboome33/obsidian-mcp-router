@@ -47,6 +47,8 @@ const STATE_COLUMN = 11
 // The widest a bubble of help gets, in cells, and where one under the title begins.
 const TIP_COLUMNS = 40
 const UNDER_TITLE = 3.2
+// As wide as it is high: a cell is about half as wide as a row is high.
+const RING = { columns: 2.1, rows: 1 }
 // Characters of the small text in a cell's width, a little under what is seen: a line too many is a blank, one too few hides the foot.
 const SMALL = 1.5
 
@@ -358,6 +360,15 @@ export function drawMemory(
       {inside as never}
     </Box>
   )
+  // A "?" in a ring; both take the accent colour while the pointer is on the keyed box of `tipOn` around them.
+  // Where nothing is drawn smaller than a character, a ring would leave no room for it.
+  const helpMark = () => !Svg ? <Text weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>?</Text> : (
+    <Box width={RING.columns} height={RING.rows} justifyContent="center" alignItems="center" borderStyle="round" borderColor="promptBorder" hover={{ borderColor: ACCENT }}>
+      <Text size="caption" weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>
+        ?
+      </Text>
+    </Box>
+  )
   const tip = (id: string, text: string | null | undefined, place: { top?: number; bottom?: number; left?: number; right?: number }) =>
     text ? (
       <Box
@@ -389,7 +400,7 @@ export function drawMemory(
         </Text>,
         one.canChange &&
           !isBusy &&
-          bare(`memory-rights-toggle${of(one.vault)}`, [`${one.text}.`, one.what, one.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="caption">{one.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+          bare(`memory-rights-toggle${of(one.vault)}`, [`${one.text}.`, one.what, one.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="heading">{one.isOpen ? '▴' : '▾'}</Text></Box>, () =>
             given.onPage(one.isOpen ? null : 'rights', one.vault),
           ),
       )}
@@ -583,7 +594,7 @@ export function drawMemory(
                     <Box key={`memory-convention-text-${one.id}`} flexDirection="column" justifyContent="center" flexShrink={1} flexGrow={1} paddingX={0.5} paddingY={0.25}>
                       <Box flexDirection="row" gap={1} alignItems="center">
                         <Text weight="semibold">{one.name}</Text>
-                        {tipOn(`help-${one.id}`, bare(`memory-convention-help-${one.id}`, one.help, <Box width={2} justifyContent="center"><Text weight="semibold" dimColor>?</Text></Box>, () => given.onHelp(one.id)))}
+                        {tipOn(`help-${one.id}`, bare(`memory-convention-help-${one.id}`, one.help, helpMark(), () => given.onHelp(one.id)))}
                         {tip(`help-${one.id}`, one.help, { bottom: 1.4, left: 0 })}
                       </Box>
                       <Text size="caption" dimColor>
@@ -666,6 +677,9 @@ export function drawMemory(
     return found ? (draw(`memory-door-${page}`, found.label, () => given.onPage(page, screen.rights.vault)) as never) : null
   }
 
+  // The word of the arrow that closes the page open in the tile; none under a question, which has its own no.
+  const wayBack = ({ page, isBusy }: VaultScreen) => (page && 'back' in page && !isBusy ? page.back : null)
+
   const tile = (screen: VaultScreen) => (
     <Box key="memory-main" flexDirection="column" gap={0.5} borderStyle="round" borderColor="claude" paddingX={1} minHeight={Math.max(0, given.rows - AROUND_TILE - brainRows)}>
       <Box key="memory-head" flexDirection={isNarrow ? 'column' : 'row'} justifyContent="space-between" gap={isNarrow ? 0 : 2} alignItems={isNarrow ? 'flex-start' : 'center'}>
@@ -712,8 +726,8 @@ export function drawMemory(
           <Box flexDirection="row" gap={2} alignItems="center">
             {door(screen, 'conventions', (key, label, press) => tipOn('conventions', button(key, label, press)))}
             {/* Where the page was opened: an arrow closes it. Its word is for a screen reader. */}
-            {screen.page?.kind === 'conventions' && !screen.isBusy && tipOn('back',
-              <Button key="memory-back" label={screen.page.back} variant="secondary" onPress={() => given.onPage(null, null)}>
+            {wayBack(screen) !== null && tipOn('back',
+              <Button key="memory-back" label={wayBack(screen)!} variant="secondary" onPress={() => given.onPage(null, null)}>
                 <Text weight="semibold">←</Text>
               </Button>,
             )}
@@ -723,7 +737,7 @@ export function drawMemory(
             </Box>
           </Box>
           {tip('conventions', screen.isBusy ? null : screen.doors.find(d => d.page === 'conventions' && !d.isOpen)?.tip, { bottom: 2, right: 0 })}
-          {tip('back', screen.page?.kind === 'conventions' && !screen.isBusy ? screen.page.back : null, { bottom: 2, right: 0 })}
+          {tip('back', wayBack(screen), { bottom: 2, right: 0 })}
         </Box>
         {screen.soon && (
           <Text key="memory-soon" size="caption" dimColor>
@@ -1017,13 +1031,16 @@ export function drawMemory(
 
   const blocksPage = (screen: BlocksScreen) => (
     <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5}>
-      <Box key="memory-blocks-head" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
-        <Box flexDirection="row" gap={1} alignItems="center">
-          {screen.back && actButton(screen.back, screen.isBusy)}
-          <Text key="memory-heading" weight="semibold">{screen.heading}</Text>
+      {/* A question is alone on screen: what stood above it is of no use to answer it. */}
+      {!screen.question && (
+        <Box key="memory-blocks-head" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+          <Box flexDirection="row" gap={1} alignItems="center">
+            {screen.back && actButton(screen.back, screen.isBusy)}
+            <Text key="memory-heading" weight="semibold">{screen.heading}</Text>
+          </Box>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>{screen.acts.map(act => actButton(act, screen.isBusy))}</Box>
         </Box>
-        <Box flexDirection="row" flexWrap="wrap" gap={1}>{screen.acts.map(act => actButton(act, screen.isBusy))}</Box>
-      </Box>
+      )}
       {noticeOf(screen.notice)}
       {screen.question ? acting(screen.isBusy).ask(screen.question) : sheet([...screen.blocks, ...screen.items].flatMap(block => piecesOf(block, screen.isBusy)), screen.notice ? 1.5 : 0)}
     </Box>

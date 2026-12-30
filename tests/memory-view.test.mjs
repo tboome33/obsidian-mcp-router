@@ -266,8 +266,9 @@ describe('what may be changed', () => {
     assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
     const { page } = tile({ page: 'primary' });
     assert.deepEqual([page.choices, page.picked, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], 'jardin', true]);
-    // No way to the last files but its own « Annuler »: the mockup's link has no place there.
-    assert.deepEqual([page.back, page.cancel], [undefined, 'Annuler']);
+    // The arrow of the conventions' page leads back from this one too, and stands alone in the foot.
+    assert.deepEqual([page.back, page.cancel], ['Revenir aux dernières mises à jour', 'Annuler']);
+    assert.deepEqual(tile({ page: 'primary' }).doors.filter((d) => !d.isOpen), []);
     const two = known([vault(), garden, { ...garden, name: 'verger' }]);
     for (const [pick, picked] of [['verger', 'verger'], ['parti', 'jardin'], [undefined, 'jardin']]) {
       assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked, picked);
@@ -303,7 +304,7 @@ describe('what may be changed', () => {
     }
     const { enrichment } = inWorkspace({}, { inForce: 'FullAuto' });
     assert.ok(enrichment.options.every((o) => !o.isChosen));
-    assert.match(enrichment.inForce, /enregistre sans demander/);
+    assert.match(enrichment.inForce, /^Écriture automatique est en vigueur.*sans demander/);
     assert.equal(enrichment.choose.isDone, false);
     inWorkspace({}, { inForce: 'FullAuto' }, { t: en });
   });
@@ -653,21 +654,21 @@ describe('the other tabs', () => {
     const isLive = true;
     assert.match(off([{ ...home, exclusive: true }, garden], { isLive })[0], /^L’assistant est limité à ce vault.*cette limite ne vaudra plus/);
     assert.match(off([vault(), { ...home, role: 'secondary' }], { isLive, lockedTo: 'foyer' })[0], /cette limite ne vaudra plus/);
-    assert.match(off([home, garden], { isLive })[0], /^Si un assistant est limité à « foyer »/);
-    assert.match(off([{ ...home, exclusive: true }, garden])[0], /^Si un assistant/, 'elsewhere, a saved limit is not known to be in force');
+    assert.match(off([home, garden], { isLive })[0], /^Dans une session .* que le vault foyer »/);
+    assert.match(off([{ ...home, exclusive: true }, garden])[0], /^Dans une session /, 'elsewhere, a saved limit is not known to be in force');
     // The vault it is limited to may be the family's under another name.
-    assert.match(off([vault({ exclusive: true }), { ...home, role: 'secondary' }], { isLive })[0], /limité à « foyer », il risque/);
-    const lost = (change, more = {}, exclusive = false) => (questionOf(change, known([vault({ exclusive }), garden], more), fr)?.lines ?? []).filter((l) => /cette limite ne vaudra plus|perdre cette limite/.test(l));
+    assert.match(off([vault({ exclusive: true }), { ...home, role: 'secondary' }], { isLive })[0], /que le vault foyer » .*tu peux continuer/);
+    const lost = (change, more = {}, exclusive = false) => (questionOf(change, known([vault({ exclusive }), garden], more), fr)?.lines ?? []).filter((l) => /cette limite ne vaudra plus|termine d’abord cette session/.test(l));
     const pick = (value, exclusive) => lost({ action: 'family-vault', value }, { isLive }, exclusive);
     // Chosen for the whole computer, under one of its names: always said, for sure or with an "if".
-    assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)].map((said) => said.map((l) => /^Si /.test(l))), [[false], [true], [true]]);
+    assert.deepEqual([pick('atelier', true), pick('atelier', false), pick('jardin', true)].map((said) => said.map((l) => /^Dans une session /.test(l))), [[false], [true], [true]]);
     // Whether another assistant is limited to the vault is not known: said with an "if", whatever takes it out of reach.
     for (const change of [{ action: 'pause', value: 'jardin', isOn: true }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: false }, { action: 'family', value: 'off' }]) {
       const named = { family: 'foyer', primary: 'atelier' }[change.action] ?? 'jardin';
       for (const live of [true, false]) {
         const said = (t) => questionOf(change, known([vault(), garden, { ...home, role: 'secondary' }], { isLive: live }), t).lines.at(-1);
-        assert.match(said(en), new RegExp(`^If an assistant is limited to “${named}”, it may lose that limit`), change.action);
-        assert.match(said(fr), new RegExp(`^Si un assistant est limité à « ${named} », il risque de perdre`), change.action);
+        assert.match(said(en), new RegExp(`^In a session .*“use only the vault ${named}” .*you can go on.*end that session first`), change.action);
+        assert.match(said(fr), new RegExp(`^Dans une session .*« n’utilise que le vault ${named} » .*tu peux continuer.*termine d’abord cette session`), change.action);
       }
     }
     assert.deepEqual(lost({ action: 'primary', value: 'jardin', keepOld: true }), []);
