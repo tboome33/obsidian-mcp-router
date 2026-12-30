@@ -529,7 +529,7 @@ export function withVaultLeft(cfg, id, name) {
  * nothing of the answer is given.
  *
  * @param {(cfg: object, given: { installation: string|null }) => object} find `{ target }`, or what to answer
- * @param {(cfg: object, target: object) => Promise<object>} ask
+ * @param {(cfg: object, target: object, holds: () => boolean) => Promise<object>} ask `holds`: is it still allowed, for the same thing, now
  */
 export async function readAllowed({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }, find, ask, lost = 'unavailable') {
   if (project === UNKNOWN_PROJECT || !isProjectId(project)) return { status: 'unknown' };
@@ -544,11 +544,12 @@ export async function readAllowed({ project, configPath, readFile = (p) => fs.re
   const said = ({ cfg, target, ...rest }) => rest;
   const before = look();
   if (!before.target) return said(before);
-  const answer = await ask(before.cfg, before.target);
+  // Withdrawn and given again meanwhile counts as another authorization.
+  const isSame = ({ target }) => Boolean(target) && ['vault', 'identity', 'address', 'readId'].every((k) => target[k] === before.target[k]);
+  const answer = await ask(before.cfg, before.target, () => isSame(look()));
   const after = look();
   if (!after.target) return said(after);
-  // Withdrawn and given again meanwhile counts as another authorization.
-  if (['vault', 'identity', 'address', 'readId'].some((k) => after.target[k] !== before.target[k])) return { status: lost };
+  if (!isSame(after)) return { status: lost };
   return answer;
 }
 

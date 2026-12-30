@@ -400,7 +400,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "c9f6de96526978cf",
+      "fingerprint": "17f117c6b7c85cda",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -651,7 +651,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "c00431fd2be2eab6",
+      "fingerprint": "c0d06db35761dcbd",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },

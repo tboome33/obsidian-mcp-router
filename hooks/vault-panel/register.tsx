@@ -1247,8 +1247,11 @@ async function obsidianRegistries($: EngineInterface) {
 
 // A folder path as Obsidian's list and the router's config may both spell it.
 const samePath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
-// The same, its casing kept but for a drive's letter.
-const folderPath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').replace(/^[a-z]:/, drive => drive.toUpperCase())
+// That very folder: casing kept, but for a drive's letter. Off Windows, a "\" is a character of the name.
+const folderPath = (p: string) =>
+  /^(?:[a-z]:[\\/]|\\\\)/i.test(p)
+    ? p.replace(/[\\/]+/g, '/').replace(/\/$/, '').replace(/^[a-z]:/, drive => drive.toUpperCase())
+    : p.replace(/\/+/g, '/').replace(/\/$/, '')
 
 // Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
 // vaults whose folders share a name cannot be mistaken for each other.
@@ -1292,13 +1295,14 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
   if (configPath && rows.some(r => !r.path)) {
     try {
       const config = JSON.parse(await $.fs.read(configPath)) as RouterConfig
-      const byName = new Map<string, string>()
+      // Null: two of them go by that name, and which one is meant is not known.
+      const byName = new Map<string, string | null>()
       for (const entry of Object.values(config.vaultsById ?? {})) {
         const name = entry.path
           ? (config.vaultNames?.[entry.path] ?? entry.path.split(/[\\/]/).filter(Boolean).pop())
           : undefined
         if (name && entry.path) {
-          byName.set(name.toLowerCase(), entry.path)
+          byName.set(name.toLowerCase(), byName.has(name.toLowerCase()) ? null : entry.path)
         }
       }
       for (const r of rows) {
@@ -2201,7 +2205,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
       why = (await read($, failure)) ?? why
     }
     if (why !== null || left.length > 0) {
-      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: why ?? t('memory.open.unlisted', { names: left.join(', ') }) }))
+      const said = [why, left.length > 0 ? t('memory.open.unlisted', { names: left.join(', ') }) : null].filter(Boolean).join(' ')
+      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: said }))
     }
   } else if ('guide' in what) {
     await openUrl($, GUIDE_URL)

@@ -32,7 +32,7 @@ export const STATES_MS = 5000;
 export const OPEN_MS = 9000;
 const OPEN_EVERY_MS = 700;
 
-async function answers(cfg, name, { deadlineAt, findLocal, ping, mayContact = () => true }) {
+async function answers(cfg, name, { deadlineAt, findLocal, ping, mayContact }) {
   const left = () => Math.max(1, deadlineAt - Date.now());
   const { endpoint } = await endpointOf(cfg, placeOf(cfg, name), { timeoutMs: left(), findLocal });
   // Finding its address took time too: what allowed the contact is looked at again.
@@ -51,10 +51,10 @@ export async function readPanelStates({ application, findLocal, ping = pingVault
     // Which vaults, and which they are: another answer afterwards, and nothing is said.
     return target ? { target: { identity: JSON.stringify([target.state, target.identities, target.isRestricted]), readId: target.allowedId, vaults: askable(target) } } : why;
   };
-  const said = await readAllowed(server, find, async (cfg, { vaults: asked }) => {
+  const said = await readAllowed(server, find, async (cfg, { vaults: asked }, holds) => {
     const deadlineAt = Date.now() + timeoutMs;
     const vaults = await Promise.all(asked.map(async ({ name, kind }) => {
-      const isOpen = await answers(cfg, name, { deadlineAt, findLocal, ping }).catch(() => false);
+      const isOpen = await answers(cfg, name, { deadlineAt, findLocal, ping, mayContact: holds }).catch(() => false);
       return { name, state: isOpen ? 'open' : kind === 'local' ? 'closed' : 'unreachable' };
     }));
     return { status: 'found', at: new Date().toISOString(), vaults };

@@ -325,9 +325,10 @@ describe('a project linked by another folder\'s settings', () => {
   });
 });
 
+const endpointFor = async () => ({ baseUrl: 'https://127.0.0.1:1', apiKey: 'fictional' });
+
 describe('do they answer', () => {
   const state = (p) => p.said().project;
-  const endpointFor = async () => ({ baseUrl: 'https://127.0.0.1:1', apiKey: 'fictional' });
 
   test('one request to each vault in use, none to a paused one', async () => {
     const p = place();
@@ -433,6 +434,21 @@ describe('opening a local vault', () => {
     });
     assert.equal((await applyOpening(server, open('armoire'), p.seal())).status, 'opening');
     assert.equal(calls, 1);
+  });
+
+  test('withdrawn while an address is looked for: that vault is not contacted', async () => {
+    const p = local();
+    const asked = [];
+    let isLookedFor = false;
+    const findLocal = async () => { isLookedFor = true; p.owner('revoke-actions', '--project', p.id); return endpointFor(); };
+    const { states } = await readPanelStates({ ...p.server, findLocal, ping: async ({ name }) => { asked.push(name); return { identity: 'confirmed' }; } });
+    assert.deepEqual([isLookedFor, states.status, asked.includes('armoire')], [true, 'not-allowed', false]);
+  });
+
+  test('an answer that comes after the delay is not told as open', async () => {
+    const ping = async () => { await new Promise((done) => { setTimeout(done, 400); }); return { identity: 'confirmed' }; };
+    const { states } = await readPanelStates({ ...local().server, timeoutMs: 200, findLocal: endpointFor, ping });
+    assert.equal(states.vaults.find((v) => v.name === 'armoire').state, 'closed');
   });
 
   test('withdrawn while its address is looked for: it is not contacted', async () => {

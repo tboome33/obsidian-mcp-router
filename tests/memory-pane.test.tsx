@@ -1773,12 +1773,14 @@ test('the closed ones opened together: each by its own id, and one no longer lis
   await ui.unmount()
 })
 
-test('a folder listed under another casing is another folder: not offered to open', async ($, on) => {
-  const { state, ui } = await lots($, on, { known: ['/coffres/atelier', '/vaults/Potager'] })
-  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  expect(await ui.find({ key: 'memory-open-potager' })).toBeFalsy()
-  await ui.unmount()
-})
+for (const folder of ['/vaults/Potager', '/vaults\\potager']) {
+  test(`${folder} is another folder than the one on screen: not offered to open`, async ($, on) => {
+    const { state, ui } = await lots($, on, { known: ['/coffres/atelier', folder] })
+    await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+    expect(await ui.find({ key: 'memory-open-potager' })).toBeFalsy()
+    await ui.unmount()
+  })
+}
 
 test('Obsidian forgot the folder since the button was drawn: nothing is launched', async ($, on) => {
   const { state, ui } = await lots($, on)
