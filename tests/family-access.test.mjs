@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 import {
   readFamilyAccess,
@@ -425,6 +427,38 @@ describe('scripts/family-access.mjs — backup, errors, stale clicks', () => {
     return { home, configPath, text };
   };
   const backups = (home) => fs.readdirSync(home).filter((f) => f.includes('.bak-family-'));
+  test('the family vault under another of its names is refused, and its activations stay', (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-alias-'));
+    const dir = (name) => { const d = path.join(home, name); fs.mkdirSync(d); return d; };
+    const [fam, other] = [dir('fam'), dir('other')];
+    const link = path.join(home, 'link');
+    try { fs.symlinkSync(fam, link, 'junction'); } catch (err) { t.skip(`cannot create a junction here (${err.code})`); return; }
+    // The address its own file gives, which the config does not hold.
+    const plugin = path.join(fam, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 27881, insecurePort: 27882, enableInsecureServer: true, apiKey: 'k' }));
+    const configPath = path.join(home, 'config.json');
+    const text = `${JSON.stringify({
+      portRegistry: { [fam]: 27995, [link]: 27996, [other]: 27997 }, vaultNames: { [fam]: 'fam', [link]: 'linked', [other]: 'other' },
+      remoteVaults: [{ name: 'by-address', baseUrl: 'https://127.0.0.1:27881', apiKey: 'k' }],
+      familyAccess: { vault: 'fam', allowWorkspaceActivation: true, activeWorkspaces: [KEY], sessionJournal: true },
+    }, null, 2)}\n`;
+    fs.writeFileSync(configPath, text);
+    // In a process of its own, as it runs: this one has loaded the server, which reads no vault's folder.
+    const choose = (name) => JSON.parse(spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/family-access.mjs', import.meta.url)), 'family', '--vault', name], {
+      encoding: 'utf8', env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: configPath, HOME: home, USERPROFILE: home, OBSIDIAN_ROUTER_SERVER_PROCESS: '' },
+    }).stdout);
+    for (const name of ['linked', 'by-address']) {
+      assert.match(choose(name).error, /another name of the family vault/, name);
+      assert.equal(fs.readFileSync(configPath, 'utf8'), text, name);
+    }
+    // Positive control: another vault is chosen, and that clears them.
+    assert.equal(choose('other').error, undefined);
+    const now = JSON.parse(fs.readFileSync(configPath, 'utf8')).familyAccess;
+    assert.deepEqual([now.vault, now.activeWorkspaces ?? []], ['other', []]);
+    // The link only, never what it points to.
+    try { fs.unlinkSync(link); } catch { fs.rmdirSync(link); }
+  });
   test('the backup holds the exact prior bytes, is private, and is made only when something changes', () => {
     const { home, configPath, text } = fresh({});
     const out = runScript(['family', '--vault', 'fam'], configPath);

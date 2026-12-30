@@ -72,6 +72,7 @@ import { fileURLToPath } from 'node:url';
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 import { updateConfigBindings, canonicalWorkspaceKey, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
 import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
+import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
 import {
   remoteVaultEntryFromArgs,
@@ -239,6 +240,18 @@ function knownVault(cfg, name) {
   return name;
 }
 
+// The family vault under another of its names is no change of vault, yet it
+// would clear the activations and the journal: refused, on the full check (the
+// folders as they resolve, the addresses the vaults' own files give). Another
+// name can still be chosen: `--none` first.
+function otherThanFamily(cfg, name) {
+  const { vault, invalid } = readFamilyAccess(cfg);
+  if (vault !== null && !invalid && name !== vault && familyAliases(cfg).includes(name)) {
+    throw new Refusal(`"${name}" is another name of the family vault already chosen, "${vault}". Nothing was changed.`);
+  }
+  return name;
+}
+
 // An error the script can say as it is. Anything else is reported by its code
 // only, so no message can carry a piece of the config.
 class Refusal extends Error {}
@@ -374,7 +387,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     const none = flag(args, '--none');
     const name = option(args, '--vault');
     if (none === (name !== null)) throw new Refusal('exactly one of --vault <name>, --none is required');
-    change = (cfg) => { expectFamily(args, cfg); return withFamilyVault(cfg, none ? null : knownVault(cfg, name)); };
+    change = (cfg) => { expectFamily(args, cfg); return withFamilyVault(cfg, none ? null : otherThanFamily(cfg, knownVault(cfg, name))); };
   } else if (command === 'register-family') {
     // Everything that needs no config is checked before the lock is taken.
     const key = String(stdin()).replace(/\r?\n$/, '');
@@ -410,7 +423,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
         throw new Refusal('that name is listed in disabledVaults: the vault would never load. Nothing was changed.');
       }
       const { next } = withRemoteVaultEntry(cfg, parsed.entry);
-      return withFamilyVault(next, parsed.name);
+      return withFamilyVault(next, otherThanFamily(next, parsed.name));
     };
   } else if (command === 'open') {
     const name = option(args, '--vault');

@@ -585,9 +585,12 @@ describe('the other tabs', () => {
     const may = { status: 'allowed', links: true, candidates: [{ name: 'libre', kind: 'local' }] };
     const can = (change, project = lifted) => isOffered(change, { project, controls: may });
     const free = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
-    for (const change of [{ action: 'add', value: 'libre' }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: true }]) {
+    for (const change of [{ action: 'add', value: 'libre' }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: true },
+      { action: 'pause', value: 'jardin', isOn: true }, { action: 'rights', value: 'locked', vault: 'jardin' }]) {
       assert.deepEqual([can(change), can(change, free)], [false, true], change.action);
     }
+    // The primary's own right sets no lock.
+    assert.equal(can({ action: 'rights', value: 'locked', vault: lifted.vaults[0].name }), true);
     assert.deepEqual([can({ action: 'reach', value: 'linked' }), can({ action: 'reach', value: 'linked' }, free), can({ action: 'reach', value: 'primary' })], [true, false, true]);
     for (const page of [undefined, 'configure']) {
       const screen = screenOf('secondary', { page }, may, { project: lifted });

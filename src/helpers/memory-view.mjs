@@ -344,6 +344,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
   // The first one of a project known to have none.
   if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && isCandidate;
   if (!controls.links) return false;
+  // Any write about a linked vault puts a saved limit back in force at once: it is removed first.
+  if (project.isLimitSaved && (['pause', 'remove', 'add'].includes(change?.action) || (change?.action === 'rights' && change.vault !== primary.name))) return false;
   if (change?.action === 'rights') {
     const vault = vaultOf(project, change.vault);
     return vault !== null && vault.role !== null && TIERS.some((r) => r.tier === change.value) && change.value !== vault.writeTier && !controls.fixed?.includes(vault.name)
@@ -351,9 +353,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
       && !(controls.isFixedUnread && vault.role === 'secondary');
   }
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
-  // Linked or unlinked, the router would put a saved limit back in force at once.
-  if (change?.action === 'remove') return secondary !== null && !project.isLimitSaved;
-  if (change?.action === 'add') return isCandidate && !project.isLimitSaved;
+  if (change?.action === 'remove') return secondary !== null;
+  if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
   return change?.action === 'primary' && typeof change.keepOld === 'boolean' && primaryChoices(project).includes(change.value);
