@@ -288,3 +288,4 @@ tests/memory-view.test.mjs
 tests/memory-look.test.mjs
 tests/memory-page.test.mjs
 tests/hermes-panel.test.mjs
+tests/vault-use.test.mjs
