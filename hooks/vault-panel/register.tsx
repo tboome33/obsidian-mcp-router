@@ -2215,12 +2215,13 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
 // `isQuiet`: the router is told to open nothing even for a primary alone
 // (the reader keeps local vaults out of Obsidian).
 async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
-  const isInPlace = (await read($, snapshot))?.hiddenLink === 'primary'
+  let isInPlace = false
   return act($, {
     isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
-    // In place of the old protected link, how many secondaries there are now is not known here.
-    done: also.length > 0 && !isInPlace ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    // Read once the change is made. In place of the old protected link, how many secondaries there are now is not
+    // known here.
+    get done() { return also.length > 0 && !isInPlace ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }) },
     shows: snap => boundView(snap, name, also),
     tool: 'confirm_workspace_binding',
     args: async fresh => {
@@ -2232,6 +2233,7 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
         // secondaries kept from before were not chosen here (see bindDraft).
         await forgetHiddenLink($, name)
         lastOnFile = null
+        isInPlace = true
 
         return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, open: false, [FROM_VAULT_PANEL]: true }
       }

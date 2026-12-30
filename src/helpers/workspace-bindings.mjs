@@ -1601,9 +1601,10 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   }
   if (primary !== null) {
     const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
-    // One folder written in two ways, each with its own primary: which one counts is not this act's to say.
-    if (entries.some((raw) => !isHidden(raw.vault) && !isWithoutPrimary(raw) && raw.vault !== primary)) {
-      throw refuse('This project is recorded twice, with two different primaries: repair the router config first.');
+    // One folder written in two ways: which entry counts is not this act's to say, and the router
+    // refuses the rest of the panel's change after it (workspace-binding.mjs, severalSpellingsError).
+    if (entries.length > 1) {
+      throw refuse('The router config holds this project more than once, under several spellings of its folder: keep a single entry in that file, then choose again.');
     }
     // Linked here, and read-only for the whole computer: the first place would make it writable
     // (the rule of every binding writer: vault-reach.mjs, isPromotionOfLockedSecondaryOnDisk).

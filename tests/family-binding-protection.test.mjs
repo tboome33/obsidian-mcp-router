@@ -204,18 +204,12 @@ test('a secondary read-only for the whole computer does not become the primary i
   assert.deepEqual(withoutHiddenLink(cfg, CWD, 'work').workspaceBindings[KEY].also, ['garden']);
   const unlinked = config({ vault: FAMILY, also: ['work'] }, { alsoLocked: ['garden'], remoteVaults });
   assert.equal(withoutHiddenLink(unlinked, CWD, 'garden').workspaceBindings[KEY].vault, 'garden');
-  // The link counts under any spelling of the workspace.
-  const twice = config({ vault: FAMILY }, { alsoLocked: ['garden'], remoteVaults });
-  twice.workspaceBindings[`${KEY}/.`] = { vault: FAMILY, also: ['garden'] };
-  assert.throws(() => withoutHiddenLink(twice, CWD, 'garden'), /linked here as read-only/);
-  // Two spellings with two primaries: nothing is chosen between them; the same one twice is no conflict.
-  const split = (vault) => {
-    const cfg2 = config({ vault }, { remoteVaults });
-    cfg2.workspaceBindings[`${KEY}/.`] = { vault: FAMILY };
-    return cfg2;
-  };
-  assert.throws(() => withoutHiddenLink(split('garden'), CWD, 'work'), /recorded twice.*Nothing was changed/);
-  assert.deepEqual(Object.values(withoutHiddenLink(split('work'), CWD, 'work').workspaceBindings).map((b) => b.vault), ['work', 'work']);
+  // Several spellings of the workspace, whatever each holds: nothing is chosen between them.
+  for (const other of [{ vault: 'garden' }, { vault: 'work', also: ['work'] }, { vault: FAMILY }]) {
+    const twice = config(other, { remoteVaults });
+    twice.workspaceBindings[`${KEY}/.`] = { vault: FAMILY };
+    assert.throws(() => withoutHiddenLink(twice, CWD, 'work'), /more than once.*Nothing was changed/, JSON.stringify(other));
+  }
 });
 
 test('forgetting the link: every spelling of the workspace, and a damaged entry too', () => {

@@ -553,7 +553,7 @@
   "setup.summaryInPlace": "Principal : {primary}, à la place du vault protégé.",
   "setup.chosenInPlace.one": "{count} secondaire sélectionné.",
   "setup.chosenInPlace.other": "{count} secondaires sélectionnés.",
-  "setup.inPlaceKept": "Les autres vaults déjà liés à ce projet le restent. Si l’assistant était limité au vault principal, cette limite sera levée.",
+  "setup.inPlaceKept": "Les autres vaults non protégés déjà liés à ce projet le restent. Si une limite au vault principal était enregistrée pour ce projet, elle sera levée.",
   "setup.noVault": "Aucun vault enregistré.",
   "setup.orCreate": "Pas encore de vault pour ce workspace ?",
 

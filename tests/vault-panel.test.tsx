@@ -7010,7 +7010,7 @@ test('where the old link is the primary, the vault chosen in the form takes its 
   // What stays and what goes is said before the press, never « sans secondaire ».
   await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
   const said = String((await ui.find({ type: 'Text', text: /à la place du vault protégé/ }))?.text)
-  expect(said).toMatch(/^Principal : notes, .*déjà liés à ce projet le restent.*cette limite sera levée/)
+  expect(said).toMatch(/^Principal : notes, .*déjà liés à ce projet le restent.*elle sera levée/)
   expect(await ui.find({ type: 'Text', text: /sans secondaire/ })).toBeFalsy()
   expect(fam.runs.some(argv => argv[2] === 'forget-link')).toBe(false)
   expect(said).not.toMatch(/secondaire/)
