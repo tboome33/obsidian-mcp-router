@@ -29,13 +29,20 @@ function asked(fn, share = () => { throw Object.assign(new Error('the server is 
 }
 
 describe('a folder of another computer, told without touching it', () => {
-  const on = (p) => isNetworkFolder(p, { platform: 'win32', letters: () => new Set(['Q']) });
-  test('by its spelling, or by the letter Windows maps', () => {
-    for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault']) assert.equal(on(p), true, p);
-    for (const p of ['C:\\vault', 'R:/vault', '\\\\?\\C:\\vault', '\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/home/q', 'vault', '', null, undefined]) assert.equal(on(p), false, String(p));
+  const on = (p) => isNetworkFolder(p, { platform: 'win32', typeOf: (letter) => `${letter}: - ${{ Q: 'Lecteur r\x82seau ou distant', S: 'Remote/Network Drive', T: 'Removable Drive', U: 'Lecteur amovible' }[letter] ?? 'Fixed Drive'}` });
+  test('by its spelling, or by what Windows says of its letter now', () => {
+    for (const p of [SHARE, '//server.invalid/vaults/a', '\\\\?\\UNC\\server.invalid\\vaults', 'Q:\\vault', 'q:/vault', 'S:\\']) assert.equal(on(p), true, p);
+    for (const p of ['C:\\vault', 'R:/vault', 'T:\\', 'U:\\', '\\\\?\\C:\\vault', '\\\\.\\pipe\\x', '\\\\?\\Volume{0}\\', '/home/q', 'vault', '', null, undefined]) assert.equal(on(p), false, String(p));
+  });
+  test('nothing is said of a letter Windows does not answer for', () => {
+    assert.equal(isNetworkFolder('Q:\\vault', { platform: 'win32', typeOf: () => '' }), false);
+  });
+  test('the drive this runs from is not on the network, by the real question', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+    assert.equal(isNetworkFolder(root), false);
+    assert.equal(isNetworkFolder(process.execPath), false);
   });
   test('never elsewhere than on Windows', () => {
-    assert.equal(isNetworkFolder(SHARE, { platform: 'linux', letters: () => { throw new Error('not asked'); } }), false);
+    assert.equal(isNetworkFolder(SHARE, { platform: 'linux', typeOf: () => { throw new Error('not asked'); } }), false);
   });
 });
 
