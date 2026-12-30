@@ -747,7 +747,7 @@ export const FR: Record<string, string> = {
   "memory.reach.clearFirst": "Tant qu’elle est enregistrée, les vaults liés, leurs droits et leurs pauses, et le vault principal ne se changent pas d’ici.",
   "memory.ask.reachSaved": "Supprimer la limite enregistrée ?",
   "memory.ask.reachSavedWhat": "Aux prochains démarrages, l’assistant ne sera plus limité au vault principal : il pourra consulter les vaults secondaires en service, chacun avec son droit, si rien d’autre ne l’en empêche.",
-  "memory.ask.removeWhat": "Il ne fera plus partie des vaults de ce projet, et ce qui était réglé ici pour lui (son droit, sa pause) sera oublié. Le vault et ses notes ne sont pas effacés, et ses autres projets ne changent pas.",
+  "memory.ask.removeWhat": "Il ne fera plus partie des vaults de ce projet, et ce qui était réglé ici pour lui (son droit, sa pause) sera oublié. Le vault et ses notes ne sont pas effacés. Une copie de travail Git qui reprend les réglages de ce projet perdra aussi ce lien.",
   "memory.ask.resume": "Reprendre « {vault} » dans ce projet ?",
   "memory.ask.resumeWhat": "La pause sera levée. L’assistant pourra de nouveau le consulter, avec le droit affiché dans sa tuile, si rien d’autre ne l’en empêche.",
   "memory.ask.reach": "Redonner accès aux vaults liés ?",

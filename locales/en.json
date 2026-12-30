@@ -744,7 +744,7 @@
   "memory.reach.clearFirst": "While it is saved, the linked vaults, their rights and pauses, and the primary vault cannot be changed from here.",
   "memory.ask.reachSaved": "Remove the saved limit?",
   "memory.ask.reachSavedWhat": "At the next starts, the assistant will no longer be limited to the primary vault: it will be able to look at the secondary vaults in service, each with its own right, unless something else prevents it.",
-  "memory.ask.removeWhat": "It will no longer be one of this project's vaults, and what was set for it here (its right, its pause) will be forgotten. The vault and its notes are not deleted, and its other projects do not change.",
+  "memory.ask.removeWhat": "It will no longer be one of this project's vaults, and what was set for it here (its right, its pause) will be forgotten. The vault and its notes are not deleted. A Git worktree that uses this project’s settings will lose this link too.",
   "memory.ask.resume": "Take “{vault}” back into this project?",
   "memory.ask.resumeWhat": "The pause will be lifted. The assistant will be able to look at it again, with the right shown in its tile, unless something else prevents it.",
   "memory.ask.reach": "Give access to the linked vaults again?",

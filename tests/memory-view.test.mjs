@@ -823,6 +823,7 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'add', value: 'libre' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'pause', value: 'pause', isOn: false }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /y écrire sans te demander/);
+    assert.match(q({ action: 'remove', value: 'jardin' }).lines[0], /copie de travail Git .* perdra aussi ce lien/);
     assert.match(q({ action: 'primary', value: 'jardin' }).lines.at(-2), /y écrire sans te demander/);
     assert.doesNotMatch(q({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /y écrire sans te demander/);
     assert.match(q({ action: 'remove', value: 'pause' }, controls, kept).lines[1], /limité à son vault principal/);
