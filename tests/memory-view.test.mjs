@@ -601,6 +601,25 @@ describe('the other tabs', () => {
     }
   });
 
+  test('Workspace: turned off, held elsewhere, or beside a primary that is not shown, the family vault is not said to be read', () => {
+    const said = (more, project = {}, main = [vault()]) => textIn(show({ project: known([...main, vault({ name: 'foyer', role: null, family: true, ...more })], project), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
+    for (const held of [said({ state: 'disabled' }), said({ state: 'incomplete' }), said({}, { lockedTo: 'autre' }), said({}, { lockedHidden: true })]) assert.match(held, /ne peut pas le consulter pour l’instant/);
+    assert.match(said({}, { primaryAbsence: 'hidden' }, []), /il est possible que l’assistant soit limité/);
+    for (const on of [said({}), said({}, { lockedTo: 'foyer' }), said({}, { primaryAbsence: 'none' }, []), said({ state: 'closed' })]) assert.match(on, /a accès au vault familial/);
+  });
+
+  test('the time of a check is said of the vaults it asked, and a paused one offers none', () => {
+    const family = (more) => show({ project: known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]), controls: { ...controls, family: 'ready' }, checkedAt: at(2026, 11, 28, 11, 30) }, { tab: 'family' }).screen;
+    const canCheck = (screen) => screen.acts.some((a) => a.do.read === 'states');
+    const paused = family({ state: 'not-checked', paused: true });
+    assert.doesNotMatch(textIn(paused), /État vérifié/);
+    assert.equal(canCheck(paused), false);
+    assert.doesNotMatch(textIn(family({ state: 'not-checked' })), /État vérifié/);
+    const asked = family({ state: 'open', isAsked: true });
+    assert.match(textIn(asked), /État vérifié le 28\/12 11:30/);
+    assert.equal(canCheck(asked), true);
+  });
+
   test('Secondary: the closed ones are opened together only where the application can, and one on its way is said to be', () => {
     const together = (more) => acts(screenOf('secondary', {}, { openable: ['verrou', 'cave'], ...more })).find((a) => a.do.open);
     assert.equal(together({ canOpenAll: true, openable: ['verrou'] }), undefined);
@@ -610,7 +629,9 @@ describe('the other tabs', () => {
     // Which one is the family's is not known: it could be one of them.
     assert.equal(together({ canOpenAll: true, isFamilyUnread: true }), undefined);
     assert.match(JSON.stringify(tileOf(screenOf('secondary', {}, { isOpening: ['cave'] }), 'cave').lines), /Ouverture en cours/);
-    assert.match(textIn(screenOf('secondary', {}, {}, { checkedAt: at(2026, 11, 28, 11, 30) })), /État vérifié le 28\/12 11:30/);
+    const timed = (isAsked) => textIn(screenOf('secondary', {}, {}, { checkedAt: at(2026, 11, 28, 11, 30), project: known([vault(), vault({ name: 'jardin', role: 'secondary', isAsked })]) }));
+    assert.match(timed(true), /État vérifié le 28\/12 11:30/);
+    assert.doesNotMatch(timed(false), /État vérifié/);
     const checking = screenOf('secondary', { isChecking: true });
     assert.deepEqual([checking.isBusy, checking.notice.text], [true, 'Vérification en cours…']);
   });

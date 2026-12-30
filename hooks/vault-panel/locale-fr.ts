@@ -885,6 +885,8 @@ export const FR: Record<string, string> = {
   "memory.workspace.familyOn": "L’assistant a accès au vault familial depuis ce workspace.",
   "memory.workspace.familyPaused": "Le vault familial est activé dans ce workspace, mais il est en pause : l’assistant ne le consulte pas.",
   "memory.workspace.familyLimited": "Le vault familial est activé dans ce workspace, mais ce workspace est limité à son vault principal : l’assistant ne le consulte pas.",
+  "memory.workspace.familyHeld": "Le vault familial est activé dans ce workspace, mais l’assistant ne peut pas le consulter pour l’instant : il est désactivé, mal réglé, ou l’assistant est limité à un autre vault.",
+  "memory.workspace.familyUnsure": "Le vault familial est activé dans ce workspace. Le vault principal n’est pas affiché dans ce panneau, et il est possible que l’assistant soit limité à celui-ci.",
   "memory.workspace.familyCut": "Couper l’accès",
   "memory.workspace.familyActivate": "Activer le vault Family",
   "memory.workspace.familyActivateWhat": "L’assistant y aura accès depuis ce workspace seulement.",

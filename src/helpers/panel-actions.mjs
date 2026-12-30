@@ -175,14 +175,14 @@ function hooksOf(configPath, workspace) {
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (err) {
-      if (err?.code === 'ENOENT') return null;
+      if (err?.code === 'ENOENT') return undefined;
       throw err;
     }
   };
   try {
     const chosen = read(path.join(path.dirname(configPath), 'workspace-hooks.json'));
     // Written by another version: what it turns on is not known.
-    if (chosen !== null && !isKnownState(chosen)) return null;
+    if (chosen !== undefined && !isKnownState(chosen)) return null;
     const on = enabledHooks(parseState(chosen), workspace);
     const everywhere = globallyWiredHooks(read(userSettingsPath()));
     return { always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };

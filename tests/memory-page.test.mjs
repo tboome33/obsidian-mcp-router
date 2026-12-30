@@ -987,6 +987,21 @@ describe('the page', () => {
     assert.deepEqual(dots(), ['dot unknown']);
   });
 
+  test('a check that asked no vault is not a check, and the time of one is not that of an opening after it', async () => {
+    const p = open({ project: many, controls: may(many, { openable: ['cave'] }), recent: written, states: { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [] }, change: { status: 'done' } });
+    await settle();
+    await go(p, 'tab-secondary');
+    await go(p, 'check');
+    assert.match(p.document.querySelector('.warning').textContent, /n’a pas pu être vérifié/);
+    assert.doesNotMatch(p.text('screen'), /État vérifié/);
+    p.facts.states = { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'cave', state: 'closed' }] };
+    await go(p, 'check');
+    assert.match(p.text('screen'), /État vérifié le/);
+    await go(p, 'open-cave');
+    assert.doesNotMatch(p.text('screen'), /État vérifié/);
+    assert.equal(p.document.querySelectorAll('.dot.ok').length, 1);
+  });
+
   test('a check that fails, or says something else, changes nothing on screen', async () => {
     for (const states of [() => { throw new Error('non'); }, { status: 'found', at: 'hier', vaults: [] }, { status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'ouvert' }] }, { status: 'not-allowed' }]) {
       const p = open({ project: many, controls: may(many), recent: written, states });

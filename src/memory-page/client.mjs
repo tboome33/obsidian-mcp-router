@@ -321,15 +321,22 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     // Out of view since, even for a moment: this answer belongs to a panel that started again, and so does its "in progress".
     if (stopped || mine !== checks) return;
     // About the vaults that were on screen: another project, and it says nothing.
-    if (found && of === signature(facts.project)) checked = { of, ...found };
-    show({ ...doing, isChecking: false, ended: found ? null : 'unread' });
+    if (found && of === signature(facts.project)) checked = { of, ...found, asked: new Set(found.found.keys()) };
+    // None of them was asked: nothing was checked.
+    show({ ...doing, isChecking: false, ended: found?.found.size ? null : 'unread' });
+  }
+
+  /** Known by what it just did, and no longer by the check: the time of that one is not its own. */
+  function foundOpen(name) {
+    checked?.found.set(name, 'open');
+    checked?.asked.delete(name);
   }
 
   /** The facts as they are drawn: a vault that was asked, and is still in use, in the state it was found in. */
   function shownFacts() {
     const { project } = facts;
     if (project.status !== 'known' || checked?.of !== signature(project)) return facts;
-    const vaults = project.vaults.map((v) => (v.state === 'not-checked' && !v.paused && checked.found.has(v.name) ? { ...v, state: checked.found.get(v.name) } : v));
+    const vaults = project.vaults.map((v) => (v.state === 'not-checked' && !v.paused && checked.found.has(v.name) ? { ...v, state: checked.found.get(v.name), isAsked: checked.asked.has(v.name) } : v));
     return { ...facts, project: { ...project, vaults }, checkedAt: checked.at };
   }
 
@@ -356,7 +363,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary'].includes(wanted.action);
     doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, action: wanted.action };
-    if (isDone && wanted.action === 'open') checked?.found.set(wanted.value, 'open');
+    if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
     facts = { ...facts, controls: { ...known, status: 'reading' } };
@@ -415,7 +422,7 @@ export function start(win, { memoryView, questionOf, memoryOf, brainDrawing, leg
         if (page === 'conventions' && isRulesWanted) conventions = controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : { status: 'failed' };
         if (isOver()) return;
         // It has just answered: found closed earlier, it no longer is.
-        if (isRulesWanted && ['found', 'elsewhere'].includes(conventions?.status)) checked?.found.set(name ?? vault, 'open');
+        if (isRulesWanted && ['found', 'elsewhere'].includes(conventions?.status)) foundOpen(name ?? vault);
         isRulesWanted = false;
       }
       // The files on screen stay only while the project's whole answer is the same, until the next list replaces them.

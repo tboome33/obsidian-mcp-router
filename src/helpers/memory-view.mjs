@@ -20,7 +20,7 @@
  * @typedef {'locked'|'soft'|'writable'} Tier
  * @typedef {'open'|'closed'|'unreachable'|'not-checked'|'disabled'|'incomplete'} VaultState
  * @typedef {{ name: string, role: 'primary'|'secondary'|null, kind: 'local'|'remote'|null,
- *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, state: VaultState }} PanelVault
+ *   family?: boolean, writeTier: Tier|null, paused?: boolean, exclusive?: boolean, isAsked?: boolean, state: VaultState }} PanelVault `isAsked`: `state` is what it answered at `checkedAt`
  * @typedef {{ status: 'known', label: string, vaults: PanelVault[],
  *     primaryAbsence?: 'none'|'hidden', lockedTo?: string|null, lockedHidden?: boolean,
  *     inheritedFrom?: string|null, isImported?: boolean }
@@ -498,6 +498,18 @@ const isConventionsOf = (project, doing, vault) => !isOutOfReach(project, vault)
 /** Limited to its primary, the project uses none of its other vaults. */
 const isOutOfReach = (project, vault) => vault.role !== 'primary' && primaryOf(project)?.exclusive === true;
 
+/**
+ * What may be said of the access to the family vault in use here: turned on is not always reached.
+ * A primary that is not shown may be the only vault the project uses: that is not told, so neither is this.
+ */
+function familyAccessOf(project, family) {
+  if (family.paused) return 'memory.workspace.familyPaused';
+  if (isOutOfReach(project, family)) return 'memory.workspace.familyLimited';
+  const isHeld = project.lockedHidden || (project.lockedTo && project.lockedTo !== family.name);
+  if (isHeld || ['disabled', 'incomplete'].includes(family.state)) return 'memory.workspace.familyHeld';
+  return !primaryOf(project) && project.primaryAbsence !== 'none' ? 'memory.workspace.familyUnsure' : 'memory.workspace.familyOn';
+}
+
 /** The question waiting for a yes, while its change is still one the panel offers. */
 function askedOf(project, controls, conventions, doing, t) {
   const asked = doing.asking && isOffered(doing.asking, { project, controls, conventions }) ? questionOf(doing.asking, project, t, { controls }) : null;
@@ -612,7 +624,7 @@ function vaultScreen(project, vault, { recent, controls, conventions, checkedAt 
   const canOpen = vault.state === 'closed' && controls?.status === 'allowed' && controls.openable?.includes(vault.name) && !changes.page;
   // Where the states are read on a press alone: a project may have no other vault, and so no other button for it.
   const isAskedHere = controls && !controls.canOpenAll && !isOutOfReach(project, vault);
-  const canCheck = isAskedHere && ['not-checked', 'open', 'closed', 'unreachable'].includes(vault.state);
+  const canCheck = isAskedHere && !vault.paused && ['not-checked', 'open', 'closed', 'unreachable'].includes(vault.state);
   return {
     kind: 'vault',
     name: oneLine(vault.name),
@@ -625,7 +637,7 @@ function vaultScreen(project, vault, { recent, controls, conventions, checkedAt 
     notes: notesOf(project, vault, t),
     recent: recentOf(recent, now, t, { sort, most, who }),
     badge,
-    blocks: changes.page ? [] : [...blocks, ...(isAskedHere && checkedAt ? [text(t('memory.checkedAt', { when: when(checkedAt, now, t) }), 'quiet')] : [])],
+    blocks: changes.page ? [] : [...blocks, ...(isAskedHere && checkedAt && vault.isAsked ? [text(t('memory.checkedAt', { when: when(checkedAt, now, t) }), 'quiet')] : [])],
     acts: changes.page || !controls || controls.status !== 'allowed' ? [] : [
       ...(canOpen ? [act('open', t('memory.open'), { change: { action: 'open', value: vault.name } })] : []),
       ...(canCheck ? [act('check', t('memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })] : []), ...acts,
@@ -772,7 +784,7 @@ function secondaryTab(project, facts, here) {
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
         kind === 'local' && controls?.canOpenAll && !controls.isFamilyUnread && closed.length > 1 && !controls.isOpening?.length ? [act('open-closed', t('memory.openAll', { count: closed.length }), { open: 'closed' })] : [])),
-      facts.checkedAt && vaults.length > 0 && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
+      facts.checkedAt && vaults.some((v) => v.isAsked) && text(t('memory.checkedAt', { when: when(facts.checkedAt, here.now, t) }), 'quiet'),
       memoryBlock(facts.memory, t),
       vaults.length === 0 && text(t('memory.secondary.none'), 'strong'),
       // Said to whoever can do it, and only where there is one to add.
@@ -924,7 +936,7 @@ function workspaceBlocks(project, given, t) {
   const isOn = (h) => h.isOn || h.isEverywhere;
   return [
     box('family', t('memory.workspace.family'), [
-      family && text(t(family.paused ? 'memory.workspace.familyPaused' : isOutOfReach(project, family) ? 'memory.workspace.familyLimited' : 'memory.workspace.familyOn'), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
+      family && text(t(familyAccessOf(project, family)), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
       !family && controls.family === 'ready' && { type: 'check', id: 'family-on', label: t('memory.workspace.familyActivate'), what: t('memory.workspace.familyActivateWhat'), isOn: false, do: offer({ action: 'family', value: 'on' }) },
       !family && controls.family === 'none' && text(t('memory.workspace.familyNone'), 'quiet', [act('family-choose', t('memory.family.pick'), { tab: 'family' })]),
       !family && !controls.family && text(t('memory.family.notHereWhat'), 'quiet'),

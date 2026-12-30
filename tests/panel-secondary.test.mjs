@@ -363,7 +363,7 @@ describe('do they answer', () => {
     const p = place();
     const file = path.join(p.dir, 'workspace-hooks.json');
     assert.ok(p.said().hooks.chosen.every((h) => !h.isOn));
-    for (const said of ['{ broken', '{ "version": 2, "workspaces": {} }', '{ "version": 1, "workspaces": [] }', '{ "version": 1, "workspaces": { "x": { "hooks": "tous" } } }']) {
+    for (const said of ['{ broken', 'null', '{ "version": 2, "workspaces": {} }', '{ "version": 1, "workspaces": [] }', '{ "version": 1, "workspaces": { "x": { "hooks": "tous" } } }']) {
       fs.writeFileSync(file, said);
       assert.equal(p.said().hooks, null, said);
     }
