@@ -391,7 +391,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "d3390e857de1247c",
+      "fingerprint": "00d4c87f52fd3807",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -410,7 +410,7 @@
         "readPanelSettings"
       ],
       "codex": "unverified",
-      "fingerprint": "cb6bc39d07e00c00",
+      "fingerprint": "a9362e388bc86f4a",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -471,7 +471,7 @@
         "openInObsidian"
       ],
       "codex": "unverified",
-      "fingerprint": "4347573838839999",
+      "fingerprint": "3a3668aa763f60ee",
       "hermes-desktop": "unverified",
       "what": "Ask Obsidian to open a registered local vault."
     },

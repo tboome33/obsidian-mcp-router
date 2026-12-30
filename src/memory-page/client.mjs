@@ -326,8 +326,9 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
     if (stopped || mine !== checks) return;
     // About the vaults that were on screen: another project, and it says nothing.
     if (found && of === signature(facts.project)) checked = { of, ...found, asked: new Set(found.found.keys()) };
-    // None of them was asked: nothing was checked.
-    show({ ...doing, isChecking: false, ended: found?.found.size ? null : 'unread' });
+    // Its tab, or its page, may have been left, and a change asked since: what is said is then that change's.
+    if (doing.isChecking) doing = { ...doing, isChecking: false, ended: found?.found.size ? null : 'unread' };
+    draw();
   }
 
   /** Known by what it just did, and no longer by the check: the time of that one is not its own. */
@@ -356,7 +357,7 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    doing = { ...doing, made: madeIn(wanted, tab), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
+    doing = { ...doing, made: madeIn(wanted, tab, primaryNameOf(facts.project)), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
     draw();
     let ended = 'unsure';
     try {
@@ -393,6 +394,9 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
     return project.vaults.filter((v) => v.role !== 'primary' && !v.paused && (tab === 'family' ? v.family : tab === 'secondary' && !v.family)).map((v) => v.name);
   }
 
+  /** Is the vault a page is open on still in the tab in sight? Another one may have taken the family's place. */
+  const isInTab = (project, name) => project.vaults.some((v) => v.name === name && (tab === 'family' ? v.family : tab === 'secondary' ? v.role !== 'primary' && !v.family : v.role === 'primary'));
+
   const primaryNameOf = (project) => (project.status === 'known' ? project.vaults.find((v) => v.role === 'primary')?.name ?? null : null);
 
   /**
@@ -425,6 +429,8 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
         const isOfAnother = Boolean(doing.of) && vault !== null && doing.of !== vault && (doing.isDone || doing.ended === 'done');
         doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
+        // The page of a vault that has left the tab closes, and nothing is read for it. How a change ended is still said.
+        if (vault !== null && doing.vault && !isInTab(project, doing.vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
         // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.
@@ -892,7 +898,7 @@ export function start(win, { memoryView, questionOf, madeIn, memoryOf, brainDraw
     return node;
   }
 
-  // The tab in sight, pressed again, closes the page open in it.
+  // The tab in sight, pressed again, closes the page open in it, but for one a change is on its way from.
   function goTo(id) {
     const isOther = tab !== id;
     // A change on its way is still said; the page it was asked in is left.

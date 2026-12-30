@@ -1181,6 +1181,46 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.tile .dot.ok').length, 1);
   });
 
+  test('another family vault while a change is on its way: said of the former one, whose conventions are not read again', async () => {
+    const family = (name) => known([vault(), vault({ name, role: 'secondary', family: true })]);
+    const state = { project: family('foyer') };
+    let end;
+    const p = open({ project: () => state.project, controls: () => may(state.project), conventions: () => ({ ...rules(), vault: 'foyer' }), change: () => new Promise((r) => { end = r; }) });
+    await settle();
+    await go(p, 'tab-family');
+    p.click(button(p, 'Conventions'));
+    await settle();
+    const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
+    const count = asked();
+    assert.equal(count, 1);
+    answer(p, 'source-type-on');
+    state.project = family('cercle');
+    end({ status: 'done' });
+    await settle();
+    assert.match(p.text('screen'), /cercle/);
+    assert.match(p.text('screen'), /foyer : C’est changé/);
+    assert.equal(asked(), count);
+  });
+
+  test('a check whose tab was left ends without a word on the change asked since', async () => {
+    for (const fails of [false, true]) {
+      let end;
+      const p = open({ project: many, controls: may(many), recent: written, change: () => ({ status: 'done' }), states: () => new Promise((r, no) => { end = () => (fails ? no(new Error('lost')) : r({ status: 'found', at: '2026-12-28T10:00:00.000Z', vaults: [{ name: 'jardin', state: 'open' }] })); }) });
+      await settle();
+      await go(p, 'tab-secondary');
+      p.click(at(p, 'check'));
+      await settle();
+      await go(p, 'tab-main');
+      give(p, 'writable');
+      await settle();
+      assert.match(p.text('screen'), /C’est changé/);
+      end();
+      await settle();
+      assert.match(p.text('screen'), /C’est changé/);
+      assert.doesNotMatch(p.text('screen'), /n’a pas pu être vérifié/);
+    }
+  });
+
   test('Secondary left while its vaults were being read: the next ones are not asked', async () => {
     let release;
     const p = open({ project: many, controls: may(many), recent: (params) => (params.arguments.vault === 'jardin' ? new Promise((r) => { release = () => r(written(params)); }) : written(params)) });

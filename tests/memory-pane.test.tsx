@@ -74,6 +74,8 @@ type State = {
   closeHeld?: { id: string; until: Promise<void> }
   /** The folders Obsidian lists. */
   known?: string[]
+  /** That list is answered once this ends. */
+  knownUntil?: Promise<void>
   /** The router's own config, read where the list names it as `/maison/routeur.json`. */
   config?: unknown
   /** The next write of this state waits for the test. */
@@ -107,9 +109,10 @@ function world(on: On, given: Partial<State> = {}): State {
     return next(e)
   })
   // Obsidian's own list of the folders it knows.
-  on('fs.read', (_, e, next) => {
+  on('fs.read', async (_, e, next) => {
     if (state.config && /[\\/]routeur\.json$/.test(e.path)) return { value: JSON.stringify(state.config) }
     if (!/obsidian[\\/]obsidian\.json$/.test(e.path)) return next(e)
+    await state.knownUntil
 
     return { value: JSON.stringify({ vaults: Object.fromEntries((state.known ?? ['/coffres/atelier', '/vaults/potager']).map((path, i) => [`id${i}`, { path }])) }) }
   })
@@ -738,11 +741,11 @@ test('a change that ended is said although no primary is shown any more, or no p
   await run($)
   await turns(state)
   expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(false)
-  expect(await has(ui, /^C’est changé/)).toBe(true)
+  expect(await has(ui, /^atelier : C’est changé/)).toBe(true)
   state.list = JSON.parse(JSON.stringify(list).replaceAll('"atelier"', '"boreal"'))
   await run($)
   await turns(state)
-  expect(await has(ui, /^C’est changé/)).toBe(false)
+  expect(await has(ui, /C’est changé/)).toBe(false)
   await ui.unmount()
 })
 
@@ -864,6 +867,34 @@ test('a closed vault: its conventions are not asked for, and a button opens it',
   expect(await until(ui, { key: 'memory-conventions' })).toBe(true)
   await ui.unmount()
 })
+
+for (const isPressedAgain of [false, true]) {
+  test(`a closed vault that could not be opened: ${isPressedAgain ? 'nothing once something else was asked' : 'said on its page'}`, async ($, on) => {
+    const closed = { ...MORE, vaults: [{ name: 'atelier', type: 'local', path: '/coffres/atelier', online: false }, ...MORE.vaults.slice(1)] }
+    const { state, ui } = await lots($, on, { list: closed })
+    await ui.press({ key: 'memory-door-conventions' })
+    expect(await until(ui, { key: 'memory-conventions-open' })).toBe(true)
+    const hold = gate()
+    state.knownUntil = hold.until
+    const pressed = ui.press({ key: 'memory-conventions-open' })
+    await turns(state)
+    if (isPressedAgain) {
+      await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+      void ui.press({ key: 'memory-open-potager' })
+      await turns(state)
+      await ui.press({ key: 'memory-tab-main' })
+    }
+    // Obsidian does not know them any more.
+    state.known = []
+    hold.open()
+    state.knownUntil = undefined
+    await pressed
+    await turns(state)
+    expect(await has(ui, /^Ta demande n’a pas été appliquée/)).toBe(!isPressedAgain)
+    expect(await has(ui, /^potager : Ta demande n’a pas été appliquée/)).toBe(isPressedAgain)
+    await ui.unmount()
+  })
+}
 
 test('conventions that cannot be read are said, and asked for again on a press', async ($, on) => {
   const { state, ui } = await opened($, on, { refuse: 'audit_vault_conventions' })
@@ -2380,6 +2411,37 @@ test('the family vault cannot be told apart: the closed ones are not opened toge
   await ui.unmount()
 })
 
+for (const isChanged of [false, true]) {
+  test(`the closed ones opened together, their tab left: ${isChanged ? 'nothing in the place of a later change' : 'said of that tab'}`, async ($, on) => {
+    const folders = ['/coffres/atelier', '/vaults/potager', '/vaults/verger']
+    const list = { ...MORE, vaults: [...MORE.vaults, { name: 'verger', type: 'local', online: false, path: '/vaults/verger' }],
+      workspaceBinding: { ...MORE.workspaceBinding, also: ['recettes', 'potager', 'verger'], secondaryModes: { recettes: 'soft', potager: 'locked', verger: 'locked' } } }
+    const { state, ui, own } = await lots($, on, { list, known: folders, onWrite: () => ({ ok: true }) })
+    await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+    await turns(state)
+    expect(await until(ui, { key: 'memory-open-closed' })).toBe(true)
+    // Not readable by the time it is pressed, and slow to say so.
+    const hold = gate()
+    own.family = { error: 'illisible' } as never
+    own.until = hold.until
+    const pressed = ui.press({ key: 'memory-open-closed' })
+    await turns(state)
+    own.until = undefined
+    await ui.press({ key: 'memory-tab-main' })
+    if (isChanged) {
+      await pickRight(ui, 'locked')
+      await ui.press({ key: 'memory-rights-confirm' })
+      expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+    }
+    hold.open()
+    await pressed
+    await turns(state)
+    expect(await has(ui, /^Secondaire : Ta demande n’a pas été appliquée/)).toBe(!isChanged)
+    expect(await has(ui, /^C’est changé/)).toBe(isChanged)
+    await ui.unmount()
+  })
+}
+
 test("the primary's conventions left open: a failure is not tried again unasked, and another primary closes the page", async ($, on) => {
   const { state, ui } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
@@ -2603,6 +2665,8 @@ test('another vault is named the family’s while a convention of the former one
       looking.open()
       await turns(state)
     }
+    // Another vault's tile is there now: whose change it was is said with it.
+    if (when === 'written') expect(await until(ui, { type: 'Text', text: 'famille : C’est changé.' })).toBe(true)
     if (when === 'unknown') {
       // Its tab says both: how the change ended, and what cannot be read.
       expect(await has(ui, /Configuration illisible/)).toBe(true)

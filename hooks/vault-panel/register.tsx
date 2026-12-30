@@ -1626,6 +1626,8 @@ let panelSettingReads = 0
 let hasMemorySettings = false
 // Each close of the pane: what was opening or drawing it before does not start its polling again.
 let memoryEpoch = 0
+// Each press whose end is said in the memory pane: a later one takes the place of what an earlier one still had to say.
+let memorySayers = 0
 
 // Closed: the polling ends, a reading of the files on its way writes nothing,
 // and the next opening starts from no files rather than from these. A reading
@@ -1786,7 +1788,7 @@ async function serveConventionsAsked($: EngineInterface) {
   // the page closes with what it was about, and what was owed with it.
   if (isUsed === false) {
     ask.isOwed = false
-    await update($, memoryDoing, was => (was?.page === 'conventions' && (was.vault ?? null) === vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail } : was))
+    await update($, memoryDoing, was => (was?.page === 'conventions' && (was.vault ?? null) === vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail, made: was.made } : was))
 
     return
   }
@@ -1936,7 +1938,7 @@ async function readMemorySettings($: EngineInterface) {
 }
 
 async function showMemoryTab($: EngineInterface, id: string) {
-  // The tab in sight, pressed again, closes the page open in it; leaving a question is not answering it.
+  // The tab in sight, pressed again, closes the page open in it, but for one a change is on its way from; leaving a question is not answering it.
   // A change on its way is still said; the page it was asked in is left.
   const isOther = (await read($, memoryTab)) !== id
   await update($, memoryDoing, now => (!now?.isSent ? null : isOther ? { isSent: true, made: now.made, isLeft: true } : now))
@@ -1960,6 +1962,7 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   if (!facts.controls || !isOffered(change, { project: facts.project, controls: facts.controls, conventions: facts.conventions })) {
     return
   }
+  memorySayers += 1
   const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
   // The rights are confirmed where they are unfolded, under the sentence that says what each one gives.
   if (change.action !== 'rights' && questionOf(change, facts.project, t, { controls: facts.controls })) {
@@ -2161,7 +2164,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
   const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, made: now?.made })
-  const made = madeIn(change, await read($, memoryTab))
+  const made = madeIn(change, await read($, memoryTab), shown.primary)
   if (['open', 'hook', 'count', 'family-tab', 'family', 'family-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
@@ -2330,6 +2333,13 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
   } else if ('read' in what) {
     await refreshOrRedial($)
   } else if ('open' in what) {
+    const epoch = memoryEpoch
+    const mine = (memorySayers += 1)
+    const say = async (ended: { ended: string; detail?: string }) => {
+      if (epoch === memoryEpoch && mine === memorySayers) {
+        await update($, memoryDoing, now => ({ ...now, ...ended, made: { tab: 'secondary', vault: null } }))
+      }
+    }
     const snap = await read($, snapshot)
     // One by one, each as if its own button were pressed: the router's way of opening them all goes by the folder's name.
     const left: string[] = []
@@ -2338,7 +2348,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     await readFamily($)
     const fam = await read($, familyAccess)
     if (!fam || fam.invalid) {
-      await update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab: 'secondary', vault: null } }))
+      await say({ ended: 'stale' })
 
       return
     }
@@ -2353,7 +2363,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     }
     if (why !== null || left.length > 0) {
       const said = [why, left.length > 0 ? t('memory.open.unlisted', { names: left.join(', ') }) : null].filter(Boolean).join(' ')
-      await update($, memoryDoing, now => ({ ...now, ended: 'failed', detail: said, made: { tab: 'secondary', vault: null } }))
+      await say({ ended: 'failed', detail: said })
     }
   } else if ('guide' in what) {
     await openUrl($, GUIDE_URL)
@@ -5282,7 +5292,10 @@ export const register: Register = on => {
         onHelp: id => void openUrl($, conventionDocUrl(id)).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
-          void (row && openListed($, row).then(isListed => (isListed ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab, vault: row.name } })))).catch(() => undefined))
+          const epoch = memoryEpoch
+          const mine = (memorySayers += 1)
+          const isLast = () => epoch === memoryEpoch && mine === memorySayers
+          void (row && openListed($, row).then(isListed => (isListed || !isLast() ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab, vault: row.name } })))).catch(() => undefined))
         },
         onReadConventions: () => void askConventions($, asked ?? null).catch(() => undefined),
         onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),

@@ -72,7 +72,7 @@
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
  *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
- *   (`made`: the tab the last change was asked in, and the vault it names, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
+ *   (`made`: the tab the last change was asked in, and the vault it is about, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
  *   `vault`: whose page it is, when it is not the primary's; `who`: the folder the family's files are narrowed to)
@@ -590,10 +590,20 @@ const ENDS = Object.freeze({
 
 const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
 
-/** Where a change is asked: its tab, and the vault it is about when it names one. */
-export const madeIn = (change, tab) => ({ tab, vault: change.vault ?? (['open', 'pause', 'add', 'remove'].includes(change.action) ? change.value : null) });
+/** Where a change is asked: its tab, and the vault it is about, the primary where it names none; null for one about the workspace. */
+export const madeIn = (change, tab, primary) => ({
+  tab, vault: change.vault ?? (['open', 'pause', 'add', 'remove'].includes(change.action) ? change.value : ['rights', 'convention'].includes(change.action) ? primary : null),
+});
 
-/** How the last change goes, or ended. Said in another tab than its own, it names what it is about: it would be read as this one's. */
+/** Is what is on screen what that was about? The tab says it, or the one vault it shows: another may have taken its place. */
+function isOfScreen(made, project, tab, doing) {
+  if (tabGroup(made.tab) !== tabGroup(tab)) return false;
+  if (made.vault === null || tabGroup(tab) === 'workspace') return true;
+  if (tab === 'secondary') return doing.page !== 'conventions' || !doing.vault || doing.vault === made.vault;
+  return (tab === 'family' ? familyOf(project) : primaryOf(project))?.name === made.vault;
+}
+
+/** How the last change goes, or ended. Beside anything else than what it is about, it names it: it would be read as that one's. */
 function noticeOf(doing, t) {
   const notice = progressOf(doing, t);
   return notice && doing.elsewhere ? { ...notice, text: t('memory.change.elsewhere', { where: doing.elsewhere, text: notice.text }) } : notice;
@@ -1065,7 +1075,7 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
   const tabs = MEMORY_TABS.filter((id) => id !== 'family' || !isFamilyHidden);
   const selected = isWorkspace || tabs.includes(tab) ? tab : 'main';
   const { made } = given;
-  const doing = made && tabGroup(made.tab) !== tabGroup(selected) ? { ...given, elsewhere: oneLine(made.vault ?? t(`memory.tab.${tabGroup(made.tab)}`)) } : given;
+  const doing = made && !isOfScreen(made, project, selected, given) ? { ...given, elsewhere: oneLine(made.vault ?? t(`memory.tab.${tabGroup(made.tab)}`)) } : given;
   const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, admin: adminPage }[selected];
   const label = project.label ? oneLine(project.label) : null;
   const screen = withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)
