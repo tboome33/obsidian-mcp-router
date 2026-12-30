@@ -953,6 +953,27 @@ describe('the other tabs', () => {
   });
 });
 
+test('how a change ended is said first, also where a sentence takes the place of the tile', () => {
+  const unread = { project: known([vault()]), controls: { status: 'allowed', isFamilyUnread: true, familyWhy: 'Configuration illisible' } };
+  for (const [ended, detail] of [['done', null], ['failed', 'refus inventé']]) {
+    const { screen } = show(unread, { tab: 'family', doing: { ended, detail } });
+    assert.equal(screen.kind, 'message');
+    assert.equal(screen.canRetry, true);
+    assert.equal(screen.lines.length, 2);
+    assert.ok(screen.lines[0].startsWith(fr(`memory.change.${ended}`)));
+    assert.equal(screen.lines[0].includes('refus inventé'), ended === 'failed');
+    assert.equal(screen.lines[1], 'Configuration illisible');
+  }
+  // Nothing was changed: the reason alone.
+  assert.deepEqual(show(unread, { tab: 'family' }).screen.lines, ['Configuration illisible']);
+  // The router does not answer any more, or no vault is the primary now.
+  for (const project of [{ status: 'silent', label: 'projet-fictif' }, known([])]) {
+    const { screen } = show({ project }, { doing: { ended: 'done' } });
+    assert.equal(screen.kind, 'message');
+    assert.equal(screen.lines[0], fr('memory.change.done'));
+  }
+});
+
 test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {
   const linked = (name, more) => vault({ name, role: 'secondary', ...more });
   const { brain } = show({ project: known([vault(), linked('un'), linked('deux', { state: 'closed' }), linked('trois', { state: 'unreachable' }),

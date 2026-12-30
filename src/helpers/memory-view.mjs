@@ -1054,13 +1054,16 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
   const selected = isWorkspace || tabs.includes(tab) ? tab : 'main';
   const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, admin: adminPage }[selected];
   const label = project.label ? oneLine(project.label) : null;
+  const screen = withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)
+    : draw(project, { recent, others, controls, conventions, memory, checkedAt }, { t, now, doing, sort }));
+  // A mere sentence takes the place of a tile: how the last change ended is still said, first.
+  const ended = screen.kind === 'message' ? noticeOf(doing, t) : null;
   return {
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
     tabs: tabs.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected })),
     workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, tip: t('memory.tip.workspace'), isOpen: isWorkspace },
-    screen: withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)
-      : draw(project, { recent, others, controls, conventions, memory, checkedAt }, { t, now, doing, sort })),
+    screen: ended ? { ...screen, lines: [ended.text, ...screen.lines] } : screen,
     retry: t('link.retry'),
     list: { before: t('memory.list.before'), after: t('memory.list.after') },
     brain: brainOf(project, isBrainOpen, isFamilyHidden, t),

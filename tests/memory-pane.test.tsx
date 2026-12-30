@@ -2535,10 +2535,10 @@ test('another vault is named the family’s while a convention of the former one
     // Or while it is written: how that ended is said, and the former one is not read again, even once its state is known.
     const wrote = writes(state).length
     const isWritten = when === 'written' || when === 'unknown'
-    state.onWrite = () => {
+    state.onWrite = (tool, args) => {
       own.family = when === 'unknown' ? ({ error: 'illisible' } as unknown as typeof own.family) : { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
 
-      return { ok: true }
+      return { installed: args.ids ?? [], removed: args.remove ?? [], written: true, verified: true }
     }
     // Turned off, it is asked first: named otherwise under that question.
     await ui.press({ key: 'memory-convention-switch-source-type' })
@@ -2553,6 +2553,9 @@ test('another vault is named the family’s while a convention of the former one
       await turns(state)
     }
     if (when === 'unknown') {
+      // Its tab says both: how the change ended, and what cannot be read.
+      expect(await has(ui, /Configuration illisible/)).toBe(true)
+      expect(await has(ui, /C’est changé/)).toBe(true)
       own.family = { ...FAMILY_ON, familyVault: 'cercle', familyNames: ['cercle'] }
       await refresh()
       await refresh()
