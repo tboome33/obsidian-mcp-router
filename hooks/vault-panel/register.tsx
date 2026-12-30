@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, MemoryRecent, Opening, PanelSettings, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultConventions, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
-import { drawMemory, memoryFacts, tierInForce } from './memory-pane'
+import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
 import { countOf, isOffered, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
@@ -1962,7 +1962,7 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   // Not readable, it is not known which vault is the family's, nor that it is activated still.
   const isInUse = fam !== null && (isFamily ? fam.activeHere === true && fam.familyVault === vault : isLinked)
 
-  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isInUse && (isOther ? snap?.isLocked !== true && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
+  return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isInUse && (isOther ? snap !== null && !isLimitedNow(snap) && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
 }
 
 // What a question about the family vault rests on.

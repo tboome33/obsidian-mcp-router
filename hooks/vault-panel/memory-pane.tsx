@@ -129,6 +129,11 @@ export function tierInForce(settings: PanelSettings | null | undefined, s: { nam
   return s.mode === 'locked' || (isFixed && !isWritable) ? ('locked' as const) : isFixed ? ('writable' as const) : (s.mode ?? null)
 }
 
+/** Is the session held to its primary now? The saved limit may have been lifted, or another vault hold it; an older router does not say. */
+export function isLimitedNow(snap: Snapshot): boolean {
+  return snap.isLocked === true && (snap.lockedTo === snap.primary?.name || snap.isLockSaid !== true)
+}
+
 export function memoryFacts(from: {
   label: string
   snap: Snapshot | null
@@ -177,7 +182,7 @@ export function memoryFacts(from: {
     // Turned on is a fact of its own: the router may have no line for that vault now.
     ? (rows.find(v => v.name === familyName) ?? said({ name: familyName, online: null, type: null, description: null, uiUrl: null })) : undefined
   // Its own setting says it is restricted to its primary; what holds now is the session's lock, which may have been lifted, or be elsewhere.
-  const isLimited = snap.isLocked && (snap.lockedTo === snap.primary?.name || snap.isLockSaid !== true)
+  const isLimited = isLimitedNow(snap)
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
   // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
@@ -252,7 +257,8 @@ export function memoryFacts(from: {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
         family: familyName === null ? ('none' as const) : ('ready' as const),
         familyName,
-        familyVaults: fam.vaults.map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
+        // The same vault under another name is no other vault.
+        familyVaults: fam.vaults.filter(name => name === familyName || !familyNames.includes(name)).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,

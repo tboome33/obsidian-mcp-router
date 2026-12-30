@@ -296,11 +296,12 @@ const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 
  * The vaults that can take the primary's place now: linked to this project,
  * in use, and that may be written in. Read only or paused, that is lifted
  * first, on purpose. A project restricted to its primary has none: changing it
- * would lift the restriction without a word.
+ * would lift the restriction without a word; so would it a saved one, lifted
+ * for this session alone.
  */
 export function primaryChoices(project) {
   const primary = primaryOf(project);
-  if (!primary || primary.exclusive) return [];
+  if (!primary || primary.exclusive || project.isLimitSaved) return [];
   return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused
     && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete').map((v) => v.name);
 }
@@ -350,9 +351,10 @@ export function isOffered(change, { project, controls, conventions = null }) {
       && !(controls.isFixedUnread && vault.role === 'secondary');
   }
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
-  if (change?.action === 'remove') return secondary !== null;
-  if (change?.action === 'add') return isCandidate;
-  if (change?.action === 'reach') return REACHES.includes(change.value) && (change.value === 'primary') !== (primary.exclusive === true);
+  // Linked or unlinked, the router would put a saved limit back in force at once.
+  if (change?.action === 'remove') return secondary !== null && !project.isLimitSaved;
+  if (change?.action === 'add') return isCandidate && !project.isLimitSaved;
+  if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
   return change?.action === 'primary' && typeof change.keepOld === 'boolean' && primaryChoices(project).includes(change.value);
 }
@@ -408,9 +410,9 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
-      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), !primary?.exclusive && t('memory.ask.removeReach')]);
+      return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach')]);
     case 'reach':
-      return change.value === 'primary' ? null : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
+      return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat')]);
     case 'search':
       // Not knowing how far it goes today counts as not at all.
       return SEARCHES.indexOf(change.value) <= SEARCHES.indexOf(controls?.search) ? null
@@ -795,7 +797,7 @@ function secondaryTab(project, facts, here) {
       !facts.controls && text(t('memory.soon', { what: [t('memory.action.rights'), t('memory.action.link')].join(', ') }), 'quiet'),
       ['not-allowed', 'unreadable'].includes(controls?.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
       isOffering && !controls.links && text(t('memory.links.elsewhere'), 'quiet'),
-      project.isLimitSaved && text(t('memory.reach.comesBack'), 'warning'),
+      ...savedLimit(project, controls, t),
       primary.exclusive && text(t('memory.secondary.restricted'), 'warning', isOffered({ action: 'reach', value: 'linked' }, { project, controls })
         ? [act('reach-linked', t('memory.secondary.allowLinked'), { change: { action: 'reach', value: 'linked' } })] : []),
       ...counted.map(([kind, some]) => text(t(`memory.count.${kind}`, { what: countsOf(some, t) }), 'plain',
@@ -808,6 +810,17 @@ function secondaryTab(project, facts, here) {
     ],
     items: vaults.map((v) => secondaryTile(project, v, facts, here, controls)),
   });
+}
+
+/** A limit to the primary, saved, that this session alone has lifted: said, with what removes it for good. */
+function savedLimit(project, controls, t) {
+  if (!project.isLimitSaved) return [];
+  const change = { action: 'reach', value: 'linked' };
+  const isRemovable = isOffered(change, { project, controls });
+  return [
+    text(t('memory.reach.comesBack'), 'warning', isRemovable ? [act('reach-clear', t('memory.reach.clear'), { change })] : []),
+    isRemovable && text(t('memory.reach.clearFirst'), 'quiet'),
+  ];
 }
 
 /** Which vaults are linked, which of them the assistant reaches, and how far it may search beyond. */
@@ -826,6 +839,7 @@ function configurePage(project, facts, here, controls) {
     blocks: [
       ['not-allowed', 'unreadable'].includes(controls.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
       controls.status === 'allowed' && !controls.links && text(t('memory.links.elsewhere'), 'warning'),
+      ...savedLimit(project, controls, t),
       controls.links && box('link', t('memory.configure.link'), [
         { type: 'columns', columns: [
           controls.candidates ? { type: 'names', id: 'available', title: t('memory.configure.available'), empty: t('memory.configure.noneAvailable'), rows: rows(controls.candidates, 'add', 'memory.link.add') }

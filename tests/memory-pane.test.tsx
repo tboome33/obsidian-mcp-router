@@ -1751,6 +1751,25 @@ test('a limit to the primary, saved but lifted for this session: the linked vaul
   await ui.unmount()
 })
 
+test('a saved limit lifted for this session: removed for good after a yes, and a convention of a secondary can be changed meanwhile', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: null, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(w => w.tool)).toEqual(['install_conventions'])
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-reach-clear' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).at(-1)).toEqual({ tool: 'unlock_vaults', args: { persist: true, ifBindingDigest: 'empreinte-1' } })
+  await ui.unmount()
+})
+
 test('an older router, which does not say whether it holds a lock: the saved limit is shown as in force', async ($, on) => {
   const { lockedTo: _, ...older } = MORE as Record<string, unknown>
   const { state, ui } = await lots($, on, { list: { ...older, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
@@ -1969,6 +1988,17 @@ test('the family vault is chosen among those that answer, after a yes', async ($
   await turns(state)
   expect(own.runs).toHaveLength(1)
   expect(own.runs[0]!.slice(0, 4)).toEqual(['family-access.mjs', 'family', '--vault', 'cercle'])
+  await ui.unmount()
+})
+
+test("the family vault's other names are not offered in its place", async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyNames: ['famille', 'cercle'] } })
+  await show(ui, state, 'memory-tab-family', 'memory-family-change')
+  await ui.press({ key: 'memory-family-change' })
+  expect(await until(ui, { key: 'memory-family-use' })).toBe(true)
+  const text = JSON.stringify(await ui.find({ key: 'memory-family-pick-list' }))
+  expect(text.includes('atelier')).toBe(true)
+  expect(text.includes('cercle')).toBe(false)
   await ui.unmount()
 })
 

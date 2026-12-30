@@ -581,6 +581,20 @@ describe('the other tabs', () => {
     assert.match(textIn(show({ project: lifted }, { tab: 'secondary' }).screen), /reviendra au prochain démarrage/);
     assert.match(JSON.stringify(show({ project: lifted }, { tab: 'main' }).screen), /reviendra au prochain démarrage/);
     assert.doesNotMatch(textIn(restricted), /reviendra au prochain démarrage/);
+    // Any other change of the links would put that limit back, or drop it, without a word: it is removed first.
+    const may = { status: 'allowed', links: true, candidates: [{ name: 'libre', kind: 'local' }] };
+    const can = (change, project = lifted) => isOffered(change, { project, controls: may });
+    const free = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
+    for (const change of [{ action: 'add', value: 'libre' }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: true }]) {
+      assert.deepEqual([can(change), can(change, free)], [false, true], change.action);
+    }
+    assert.deepEqual([can({ action: 'reach', value: 'linked' }), can({ action: 'reach', value: 'linked' }, free), can({ action: 'reach', value: 'primary' })], [true, false, true]);
+    for (const page of [undefined, 'configure']) {
+      const screen = screenOf('secondary', { page }, may, { project: lifted });
+      assert.match(JSON.stringify(screen), /Supprimer cette limite/);
+      assert.match(JSON.stringify(screen), /ne se changent pas d’ici/);
+    }
+    assert.match(screenOf('secondary', { asking: { action: 'reach', value: 'linked' } }, may, { project: lifted }).question.title, /limite enregistrée/);
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
     assert.match(textIn(none), /Aucun vault secondaire/);
     assert.equal(none.acts[0].id, 'configure');
@@ -742,7 +756,7 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'remove', value: 'jardin' }).lines[1], /y écrire sans te demander/);
     assert.match(q({ action: 'primary', value: 'jardin' }).lines.at(-1), /y écrire sans te demander/);
     assert.doesNotMatch(q({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /y écrire sans te demander/);
-    assert.equal(q({ action: 'remove', value: 'pause' }, controls, kept).lines.length, 1, 'kept to its primary, it searches in no other');
+    assert.match(q({ action: 'remove', value: 'pause' }, controls, kept).lines[1], /limité à son vault principal/);
     assert.match(q({ action: 'family', value: 'on' }, controls, kept).lines[0], /limité à son vault principal/);
     assert.match(q({ action: 'family', value: 'on' }, { ...controls, isFamilyOff: true }).lines[1], /coupée pour tout l’ordinateur/);
     assert.equal(q({ action: 'family', value: 'on' }).lines.length, 1);
