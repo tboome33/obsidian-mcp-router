@@ -42,13 +42,13 @@
  * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
- * `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
+ * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
- *   family?: 'ready'|'none', isFamilyOff?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
@@ -342,7 +342,9 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (!controls.links) return false;
   if (change?.action === 'rights') {
     const vault = vaultOf(project, change.vault);
-    return vault !== null && vault.role !== null && TIERS.some((r) => r.tier === change.value) && change.value !== vault.writeTier && !controls.fixed?.includes(vault.name);
+    return vault !== null && vault.role !== null && TIERS.some((r) => r.tier === change.value) && change.value !== vault.writeTier && !controls.fixed?.includes(vault.name)
+      // Whether another setting comes before this one is not known.
+      && !(controls.isFixedUnread && vault.role === 'secondary');
   }
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
   if (change?.action === 'remove') return secondary !== null;
@@ -731,6 +733,7 @@ function secondaryTile(project, vault, facts, here, controls) {
       !vault.paused && isRestricted && { text: t('memory.secondary.outOfReach'), tone: 'quiet' },
       !vault.paused && vault.state !== 'open' && { text: isOpening ? t('memory.secondary.opening') : stateOf(vault, t), tone: TONES[vault.state] || isOpening ? 'warning' : 'quiet' },
       isFixed && { text: t('memory.secondary.fixed'), tone: 'quiet' },
+      controls?.isFixedUnread && { text: t('memory.secondary.fixedUnread'), tone: 'quiet' },
     ].filter(Boolean),
     files: vault.paused ? [] : recent.files,
     note: vault.paused || recent.files.length > 0 ? null : recent.note,

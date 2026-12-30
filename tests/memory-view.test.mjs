@@ -533,6 +533,16 @@ describe('the other tabs', () => {
     assert.deepEqual([door(free), isOffered(change, { project: free, controls, conventions: rules })], [true, true]);
   });
 
+  test('the settings of the whole computer not read: a secondary keeps its right, and it is said why', () => {
+    const change = { action: 'rights', value: 'locked', vault: 'jardin' };
+    const at = (more) => [tileOf(screenOf('secondary', {}, more), 'jardin'), isOffered(change, { project, controls: { ...controls, ...more } })];
+    const [read, unread] = [at({}), at({ isFixedUnread: true })];
+    assert.deepEqual([read[0].rights.canChange, read[1], unread[0].rights.canChange, unread[1]], [true, true, false, false]);
+    assert.match(JSON.stringify(unread[0].lines), /n’ont pas encore pu être lus/);
+    // The primary's own right rests on no such setting.
+    assert.equal(isOffered({ action: 'rights', value: 'locked' }, { project, controls: { ...controls, isFixedUnread: true } }), true);
+  });
+
   test('its conventions open when the project becomes limited: back to the list', () => {
     const kept = known([vault({ exclusive: true }), linked('jardin')]);
     assert.equal(screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { project: kept }).items.length, 1);
@@ -783,6 +793,6 @@ test('every text of the panel is used, and each exists in both languages', () =>
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.reach.notKept'].includes(k) || k.startsWith('memory.page.');
+  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.reach.notKept', 'memory.rights.overridden'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });

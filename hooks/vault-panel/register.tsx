@@ -1931,8 +1931,8 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   const isLinked = [...(snap?.secondaries ?? []), ...(snap?.primary ? [snap.primary] : [])].some(v => v.name === vault)
   const fam = await read($, familyAccess)
   const isFamily = [known, fam].some(f => f?.familyVault === vault || f?.familyNames?.includes(vault))
-  // Not readable any more, it is not known to be activated still.
-  const isInUse = isFamily ? fam?.activeHere === true && fam.familyVault === vault : isLinked
+  // Not readable, it is not known which vault is the family's, nor that it is activated still.
+  const isInUse = fam !== null && (isFamily ? fam.activeHere === true && fam.familyVault === vault : isLinked)
 
   return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isInUse && (isOther ? snap?.isLocked !== true && !(snap?.paused ?? []).some(v => v.name === vault) : snap?.primary?.name === vault)
 }
@@ -2153,7 +2153,10 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
           throw new Error(t('memory.change.stale'))
         }
       }
-      const said = JSON.parse(text) as { pausedInForceHere?: unknown; persisted?: unknown }
+      const said = JSON.parse(text) as { pausedInForceHere?: unknown; persisted?: unknown; overriddenBy?: unknown }
+      if (change.action === 'rights' && said.overriddenBy) {
+        why = t('memory.rights.overridden')
+      }
       if (change.action === 'pause' && typeof said.pausedInForceHere === 'boolean' && said.pausedInForceHere !== change.isOn) {
         why = t('action.pauseNotHere', { name: change.value })
       }

@@ -79,6 +79,8 @@ type State = {
   /** The next write of this state waits for the test. */
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
+  /** The test holds the person's own scripts itself. */
+  hasScripts?: boolean
   closed: string[]
   opened: string[]
   clock?: { advance: (ms: number) => Promise<unknown> }
@@ -262,6 +264,7 @@ const TWO = { ...LIST, workspaceBinding: { ...LIST.workspaceBinding, primaryMode
 const writes = (state: State) => state.calls.filter(c => !READS.has(c.tool))
 async function opened($: any, on: On, given: Partial<State> = {}, bodyRows: number = PANE.props.scroll.bodyRows) {
   const state = world(on, given)
+  if (!given.hasScripts) scripts(on)
   await start($)
   await run($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows } }, surface: 'desktop' })
@@ -1571,7 +1574,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
 
 const lots = async ($: any, on: On, given: Partial<State> = {}, held: Partial<Scripts> = {}, bodyRows = 120) => {
   const own = scripts(on, held)
-  const said = await opened($, on, { list: MORE, onWrite: () => ({ ok: true }), ...given }, bodyRows)
+  const said = await opened($, on, { list: MORE, onWrite: () => ({ ok: true }), hasScripts: true, ...given }, bodyRows)
 
   return { ...said, own }
 }
@@ -1784,6 +1787,35 @@ test('settings that cannot be read: a right that may not be the real one is not 
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await turns(state)
   expect(JSON.stringify(boxOf(await ui.drawn(), 'memory-vault-recettes'))).not.toContain('Écriture sur accord')
+  // Another setting may come before it: nothing to change, and why.
+  expect(await ui.find({ key: 'memory-rights-toggle-recettes' })).toBeFalsy()
+  expect(await has(ui, /n’ont pas encore pu être lus/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a right that a setting of the computer comes before: not said to be changed', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: () => ({ ok: true, mode: 'soft', effectiveMode: 'writable', overriddenBy: 'alsoWritable' }) })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-rights-toggle-potager' })
+  expect(await until(ui, { key: 'memory-tier-writable' })).toBe(true)
+  await ui.press({ key: 'memory-tier-writable' })
+  expect(await until(ui, { key: 'memory-rights-confirm' })).toBe(true)
+  await ui.press({ key: 'memory-rights-confirm' })
+  expect(await until(ui, { type: 'Text', text: /passe avant/ })).toBe(true)
+  expect(await has(ui, /^C’est changé/)).toBe(false)
+  await ui.unmount()
+})
+
+test('which vault is the family’s cannot be read: no convention is written, in a linked one either', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { error: 'illisible' } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-convention-switch-heading-hierarchy' })).toBe(true)
+  await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state)).toEqual([])
   await ui.unmount()
 })
 

@@ -229,6 +229,7 @@ export function memoryFacts(from: {
       enrichment: ENRICHMENTS.includes(snap.autoEnrichMode as Enrichment) ? (snap.autoEnrichMode as Enrichment) : 'ClaudeAsk',
       inForce: snap.autoEnrichMode ?? 'ClaudeAsk',
       search: snap.searchScope ?? null,
+      isFixedUnread: !from.settings,
       fixed: linked.map(v => v.name).filter(name => from.settings?.fixed.includes(name)),
       openable: rows.filter(isOpenable).map(v => v.name),
       // One that would be writable at once, for every project, is linked where that is said.
