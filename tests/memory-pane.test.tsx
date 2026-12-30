@@ -74,6 +74,8 @@ type State = {
   closeHeld?: { id: string; until: Promise<void> }
   /** The folders Obsidian lists. */
   known?: string[]
+  /** The router's own config, read where the list names it as `/maison/routeur.json`. */
+  config?: unknown
   /** The next write of this state waits for the test. */
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
@@ -102,6 +104,7 @@ function world(on: On, given: Partial<State> = {}): State {
   })
   // Obsidian's own list of the folders it knows.
   on('fs.read', (_, e, next) => {
+    if (state.config && /[\\/]routeur\.json$/.test(e.path)) return { value: JSON.stringify(state.config) }
     if (!/obsidian[\\/]obsidian\.json$/.test(e.path)) return next(e)
 
     return { value: JSON.stringify({ vaults: Object.fromEntries((state.known ?? ['/coffres/atelier', '/vaults/potager']).map((path, i) => [`id${i}`, { path }])) }) }
@@ -1770,6 +1773,15 @@ test('the closed ones opened together: each by its own id, and one no longer lis
   expect(await until(ui, { type: 'Text', text: /dossier de : verger/ })).toBe(true)
   expect(own.links).toEqual(['obsidian://open?vault=id1'])
   expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a vault the router gives without its folder is not offered to open, whatever the config holds under its name', async ($, on) => {
+  const list = { ...MORE, configPath: '/maison/routeur.json', vaults: MORE.vaults.map(v => (v.name === 'potager' ? { ...v, path: undefined } : v)) }
+  const { state, ui } = await lots($, on, { list, config: { vaultsById: { un: { path: '/vaults/potager' } } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await ui.find({ key: 'memory-open-potager' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-pause-potager' })).toBeTruthy()
   await ui.unmount()
 })
 

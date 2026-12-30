@@ -26,6 +26,8 @@ export type VaultRow = {
   obsidianId?: string | null
   /** That very folder is in the list, its casing included. */
   isListedExactly?: boolean
+  /** The router gave no folder: this one was found by the vault's name, which does not prove it is the same vault. */
+  isPathGuessed?: boolean
 }
 
 export type Secondary = VaultRow & { mode: SecondaryMode }

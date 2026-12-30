@@ -1306,7 +1306,10 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
         }
       }
       for (const r of rows) {
-        r.path = r.path ?? byName.get(r.name.toLowerCase()) ?? null
+        if (!r.path) {
+          r.path = byName.get(r.name.toLowerCase()) ?? null
+          r.isPathGuessed = r.path !== null
+        }
       }
     } catch {
       // No config to read: those rows keep no folder, and no 💎.
@@ -1317,7 +1320,7 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
     const exact = r.path && known ? known.exact.get(folderPath(r.path)) : undefined
     r.isKnownToObsidian = r.path && known ? known.folded.has(samePath(r.path)) : null
     r.obsidianId = exact ?? (r.path && known ? known.folded.get(samePath(r.path)) : null) ?? null
-    r.isListedExactly = exact !== undefined
+    r.isListedExactly = exact !== undefined && !r.isPathGuessed
   }
 }
 
@@ -1926,7 +1929,7 @@ const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.fami
 // that very folder. Its list is read again: it may have forgotten the folder,
 // or know it by another id, since the button was drawn. False: not listed.
 async function openListed($: EngineInterface, row: VaultRow): Promise<boolean> {
-  const id = row.type !== 'remote' && row.path ? (await obsidianFolders($))?.exact.get(folderPath(row.path)) : undefined
+  const id = row.type !== 'remote' && row.path && !row.isPathGuessed ? (await obsidianFolders($))?.exact.get(folderPath(row.path)) : undefined
   if (!id) {
     return false
   }
