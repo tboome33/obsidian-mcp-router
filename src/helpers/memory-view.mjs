@@ -199,7 +199,8 @@ export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007
 
 // Characters nothing is drawn for, but where an emoji is made of them.
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{C}\u2800]/u;
-const EMOJI = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)*/gu;
+// Those Unicode lists, whole: the unseen parts of any other one change nothing to the eye.
+const EMOJI = /\p{RGI_Emoji}/gv;
 /** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
 const isPlainName = (name) => name === oneLine(name) && name === name.normalize('NFC') && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
 
@@ -339,7 +340,7 @@ const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(projec
  * such a vault, and the others open. This session's own router knows its own
  * limit; nobody knows here that of another session of this workspace.
  */
-const limitLost = (project, name, t) => (project.isLive && limitedTo(project) === name ? t('memory.ask.limitLost') : t('memory.ask.limitMayGo', { vault: oneLine(name) }));
+const limitLost = (project, name, t) => (project.isLive && limitedTo(project) === name ? t('memory.ask.limitLost') : t('memory.ask.limitMayGo', { vault: spelled(name) }));
 /** Not one the router serves: it drops a limit to such a vault. */
 const isOutOfUse = (vault) => vault.isUnlisted === true || vault.state === 'disabled' || vault.state === 'incomplete';
 const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 'writable';
@@ -454,8 +455,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
 export function questionOf(change, project, t, { controls = null, isShared = false } = {}) {
   const primary = primaryOf(project);
   const vault = change.action === 'rights' || change.action === 'convention' ? vaultOf(project, change.vault) : primary;
-  const name = oneLine(vault?.name);
-  const value = oneLine(change.value);
+  const name = spelled(vault?.name ?? '');
+  const value = spelled(String(change.value ?? ''));
   // A quotation mark inside a name is marked, so that no name reads as two.
   const listed = (names) => names.map((one) => t('memory.ask.quoted', { vault: oneLine(one).replace(/[\\«»“”]/g, '\\$&') })).join(', ');
   // A project limited to its primary leaves out every other vault, never the primary itself.
@@ -505,7 +506,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       if (change.more) {
         const held = namesIn(change).find((one) => project.isLive && limitedTo(project) === one);
         return ask(t('memory.ask.removeMany', { count: namesIn(change).length }), [listed(namesIn(change)), t('memory.ask.removeWhatMany'), primary?.exclusive && t('memory.ask.restrictedMany'), t('memory.ask.removeReachMany'),
-          held === undefined ? t('memory.ask.limitMayGoMany') : t('memory.ask.limitLostMany', { vault: oneLine(held) })]);
+          held === undefined ? t('memory.ask.limitMayGoMany') : t('memory.ask.limitLostMany', { vault: spelled(held) })]);
       }
       return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach'), limitLost(project, change.value, t)]);
     case 'reach':
@@ -524,7 +525,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
         limitLost(project, change.value, t),
-        ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
+        ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: spelled(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]), yes: t('memory.ask.familyVaultYes'), other: t('memory.ask.familyVaultOther') };
     case 'open-vault':
       return change.isOn ? ask(t('memory.ask.openVault', { vault: value }), [t('memory.ask.openVaultWhat')]) : null;

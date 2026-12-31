@@ -860,7 +860,7 @@ describe('the other tabs', () => {
     const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
     assert.deepEqual([most.more.length, isOffered(most, crowd), checkChange(most)], [MORE_MOST, true, most]);
     // A name that another could be drawn like, or that an application would refuse for its length, is not moved with others.
-    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel', 'bl\u200beu', 'bleu\u2060', 'bleu\u00ad', 'bleu\ufe0f', 'bleu\u2800', 'ble\u0301']) {
+    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel', 'bl\u200beu', 'bleu\u2060', 'bleu\u00ad', 'bleu\ufe0f', 'bleu\u2800', 'ble\u0301', 'A😀\ufe0f', 'A😀\u200d😀']) {
       const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }, { name: '❤️ santé', kind: 'local' }, { name: '👩🏽‍🌾 ferme', kind: 'local' }] } };
       const can = (...more) => isOffered({ action: 'add', value: 'libre', more }, facts);
       assert.deepEqual(['❤️ santé', '👩🏽‍🌾 ferme'].map((name) => isOffered({ action: 'add', value: name }, facts)), [true, true]);
@@ -973,6 +973,14 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[5], /« foyer » redeviendra un vault ordinaire/);
     assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, false, false, true]);
     assert.match(q({ action: 'family-vault', value: 'libre' }).lines[1], /ne donne accès à personne d’autre/);
+    // The one that was and the one that will be, even where they are drawn the same way.
+    for (const words of [fr, en]) {
+      const near = questionOf({ action: 'family-vault', value: 'nord ouest' }, kept, words, { controls: { ...controls, familyName: 'nord\touest' } });
+      assert.match(near.title, /nord ouest/);
+      const former = near.lines.filter((l) => l.includes('nord\\u{9}ouest'));
+      assert.equal(former.length, 1);
+      assert.doesNotMatch(former[0], /nord ouest/);
+    }
     // What tests/panel-project-launch.test.mjs measures: the first vault chosen again brings no authorization back.
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.join(' '), /ne les ramènera pas/);
     // Chosen and turned on here, or chosen only: the two are said, and what stands in the way of the first.
