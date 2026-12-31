@@ -52,7 +52,7 @@ import {
 } from './helpers/recent-files.mjs';
 import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
 import { endpointOf } from './helpers/vault-connection.mjs';
-import { MORE_MOST } from './helpers/memory-view.mjs';
+import { MORE_MOST, NAME_MOST } from './helpers/memory-view.mjs';
 import { ACTIONS, CHANGE_FORMAT, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
 import { PAGE_TYPE, memoryPage, pageWords } from './memory-page/page.mjs';
 
@@ -171,7 +171,7 @@ export const CHANGE_TOOL = Object.freeze({
     properties: {
       action: { type: 'string', enum: ACTIONS },
       value: { type: 'string', maxLength: 200 },
-      more: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: MORE_MOST },
+      more: { type: 'array', items: { type: 'string', maxLength: NAME_MOST }, maxItems: MORE_MOST },
       vault: { type: 'string', maxLength: 200 },
       keepOld: { type: 'boolean' },
       isOn: { type: 'boolean' },

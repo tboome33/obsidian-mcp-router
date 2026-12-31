@@ -49,7 +49,7 @@ import { createHash } from 'node:crypto';
 import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
-import { familyAccessMalformed, readFamilyAccess, withWorkspaceActivation } from './family-access.mjs';
+import { familyAccessMalformed, familyNamesFromConfig, readFamilyAccess, withWorkspaceActivation } from './family-access.mjs';
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf, MORE_MOST } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
@@ -250,7 +250,7 @@ export function stillHolds(cfg, server, seal) {
  * serve it; what is linked or unlinked is stopped by it, as from Claude.
  */
 const isFamilyAmong = (cfg, names) => {
-  const known = [readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isRead: false })];
+  const known = [readFamilyAccess(cfg).vault, ...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false })];
   return names.some((name) => known.includes(name));
 };
 

@@ -82,7 +82,7 @@ import {
   noteConfigSeen,
   parseConfigText,
 } from '../helpers/workspace-bindings.mjs';
-import { readFamilyAccess } from '../helpers/family-access.mjs';
+import { familyNamesFromConfig, readFamilyAccess } from '../helpers/family-access.mjs';
 import { familyAliases } from '../helpers/panel-family-names.mjs';
 
 /** A clear refused because it would lift a "never" search scope. */
@@ -1118,7 +1118,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       const had = readBinding(cfg, cwd)?.also ?? [];
       // As the config names them now, and as this router's vaults were when it loaded them: one may only be told by a third.
       const { vault: family, invalid } = readFamilyAccess(cfg);
-      const names = [family, ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
+      const names = [family, ...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
       const moved = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
       // Written in a way nobody can read, it does not say which vault is the family's.
       if (moved.length > 0 && (invalid || moved.some((name) => names.includes(name)))) {

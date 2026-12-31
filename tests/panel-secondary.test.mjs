@@ -352,18 +352,18 @@ describe('how far the assistant goes', () => {
 describe('what the panel shows', () => {
   test('how many files, and the Family tab: per workspace, the same for every application', () => {
     const p = place();
-    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 30, secondary: 3, family: 30 }, false]);
+    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 10, secondary: 10, family: 10 }, false]);
     assert.equal(p.go(count('secondary:7')), 'done');
     assert.equal(p.go({ action: 'family-tab', value: 'hidden' }), 'done');
-    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 30, secondary: 7, family: 30 }, true]);
+    assert.deepEqual([p.said().counts, p.said().hidesFamily], [{ primary: 10, secondary: 7, family: 10 }, true]);
     assert.equal(p.go(count('secondary:7')), 'refused', 'already so');
-    assert.deepEqual(readPanelSettings(p.read(), path.join(p.ws, 'dessous')).counts.secondary, 3);
+    assert.deepEqual(readPanelSettings(p.read(), path.join(p.ws, 'dessous')).counts.secondary, 10);
     assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause']);
   });
 
   test('a block this version does not know reads as the defaults and is not written over', () => {
     const p = place({ extra: { panelSettings: { version: 9, theirs: true } } });
-    assert.equal(p.said().counts.primary, 30);
+    assert.equal(p.said().counts.primary, 10);
     assert.notEqual(p.go(count('primary:5')), 'done');
     assert.deepEqual(p.read().panelSettings, { version: 9, theirs: true });
   });

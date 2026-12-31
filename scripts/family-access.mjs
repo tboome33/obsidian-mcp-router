@@ -221,6 +221,8 @@ export function status(cfg, workspace, readFile) {
     // The role it still holds in this folder's binding while it is not active.
     hiddenLink: workspace ? hiddenLinkRole(cfg, workspace) : null,
     openVaults: openVaultEntries(cfg),
+    // Unless the reach is limited to what a workspace declares, that list changes nothing.
+    isReachOpen: cfg?.vaultReach !== 'declared',
     vaults: [...bindableVaultNames(cfg)].sort(),
     // The family vault and every other name of it (same folder or REST
     // address): never offered as an open vault. Only the family vault's own

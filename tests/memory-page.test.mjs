@@ -1094,7 +1094,12 @@ describe('the page', () => {
     assert.deepEqual([...p.document.querySelectorAll('nav button')].map((one) => one.textContent), ['Principale', 'Secondaire', 'Family']);
     const gear = p.document.getElementById('workspace-open');
     p.click(gear);
-    assert.deepEqual([gear.textContent, gear.getAttribute('aria-current'), p.document.querySelectorAll('nav [aria-current]').length], ['🛠 Workspace', 'true', 0]);
+    // The workspace is no memory: its pages take the place of the tabs.
+    const pages = () => [p.document.getElementById('tabs').hidden, p.document.getElementById('pages').hidden];
+    assert.deepEqual([gear.textContent, gear.getAttribute('aria-current'), ...pages()], ['🛠 Workspace', 'true', true, false]);
+    p.click(p.document.getElementById('part-hooks'));
+    assert.equal(p.document.getElementById('part-hooks').getAttribute('aria-current'), 'true');
+    p.click(p.document.getElementById('part-workspace'));
     const inSight = () => [...p.document.querySelectorAll('.subtabs button')].map((one) => [one.textContent, one.hasAttribute('aria-current')]);
     assert.deepEqual(inSight(), [['✓ Écriture sur accord', true], ['Hybride', false], ['Désactivé', false]]);
     assert.ok(!button(p, 'Changer de vault principal'));
@@ -1109,7 +1114,8 @@ describe('the page', () => {
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'enrichment', value: 'off', reading: 'lecture-1', language: 'fr' });
     await settle();
     assert.equal(p.document.querySelectorAll('.subtabs button').length, 3);
-    p.click(p.document.getElementById('tab-main'));
+    p.click(p.document.getElementById('leave'));
+    assert.deepEqual(pages(), [false, true]);
     p.click(button(p, 'Conventions'));
     assert.match(p.text('screen'), /tous les workspaces qui l’utilisent/);
     assert.deepEqual([p.document.querySelectorAll('.subtabs').length, Boolean(button(p, 'Changer de vault principal'))], [0, false]);
@@ -1516,18 +1522,22 @@ describe('the page', () => {
     field.value = 'abc';
     field.dispatchEvent(new p.window.Event('change'));
     assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, sentBefore);
+    await go(p, 'part-hooks');
     assert.deepEqual([at(p, 'hook-hot-cache-load').disabled, at(p, 'hook-wiki-autocommit').disabled], [true, true]);
+    await go(p, 'part-workspace');
     at(p, 'family-hide').dispatchEvent(new p.window.Event('change'));
     await settle();
     assert.deepEqual([lastChange(p).action, lastChange(p).value], ['family-tab', 'hidden']);
     p.facts.controls = may(both, { hidesFamily: true });
     p.fire(AGAIN_MS);
     await settle();
+    p.click(at(p, 'leave'));
     assert.deepEqual([...p.document.querySelectorAll('#tabs button')].filter((b) => !b.hidden).map((b) => b.id), ['tab-main', 'tab-secondary']);
-    await go(p, 'admin-open');
+    p.click(at(p, 'workspace-open'));
+    await go(p, 'part-admin');
     assert.match(p.text('screen'), /ne demande jamais une adresse ou une clé/);
     assert.equal(p.document.querySelectorAll('#screen input').length, 0);
-    p.click(at(p, 'back'));
+    p.click(at(p, 'part-workspace'));
     assert.ok(at(p, 'count-secondary'));
   });
 

@@ -524,7 +524,10 @@ export function familyAccessForRegistry(cfg, candidates, how) {
   // A name the config knows that no descriptor carries (disabled, filtered
   // before loading): classified from the config, and it leads to others too.
   const built = new Set(list.map((c) => c.name));
-  const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && !built.has(n));
+  // So is a name several entries share: the one turned off has no descriptor, and the other hides it.
+  const written = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).map((r) => r?.name);
+  const isShared = (n) => written.indexOf(n) !== written.lastIndexOf(n);
+  const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && (!built.has(n) || isShared(n)));
   const others = [...list.filter((c) => c.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...configIdentityKeys(cfg, n, how)] }))];
   for (const c of otherNamesOf(keys, others)) {
     aliases.add(c.name);

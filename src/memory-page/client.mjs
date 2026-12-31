@@ -833,18 +833,23 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     return list;
   }
 
+  /** The pages of one place, side by side: the one in sight is marked. */
+  function partsOfPage(label, parts, isBusy) {
+    return group('parts', label, ...parts.map((part) => {
+      const node = press(`part-${part.id}`, part.label, '', () => { if (part.do) perform(part.do); }, isBusy && !part.isChosen);
+      if (part.isChosen) node.setAttribute('aria-current', 'true');
+      return node;
+    }));
+  }
+
   /** A screen of blocks: its heading and its buttons stay, the rest scrolls. */
   function blocksPage(screen) {
     const back = screen.back ? button(screen.back, screen.isBusy) : null;
     if (back) back.setAttribute('aria-label', screen.back.tip);
     // Its pages say where one is: the heading would say it twice.
-    const title = screen.parts.length === 0 ? make('h2', '', back, screen.heading) : group('parts', t('memory.tab.secondary'), ...screen.parts.map((part) => {
-      const node = press(`part-${part.id}`, part.label, '', () => { if (part.do) perform(part.do); }, screen.isBusy && !part.isChosen);
-      if (part.isChosen) node.setAttribute('aria-current', 'true');
-      return node;
-    }));
+    const title = screen.parts.length > 0 ? partsOfPage(t('memory.tab.secondary'), screen.parts, screen.isBusy) : screen.isNamed ? null : make('h2', '', back, screen.heading);
     return make('section', 'sheet',
-      make('div', 'row', title, screen.acts.length > 0 ? make('div', 'act', ...screen.acts.map((a) => button(a, screen.isBusy))) : null),
+      title === null && screen.acts.length === 0 ? null : make('div', 'row', title, screen.acts.length > 0 ? make('div', 'act', ...screen.acts.map((a) => button(a, screen.isBusy))) : null),
       noticeIn(screen),
       scrolled(`sheet-${screen.id}`, screen.heading, ...[...screen.blocks, ...screen.items].map((block) => drawBlock(block, screen.isBusy))));
   }
@@ -1117,6 +1122,13 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       button.hidden = false;
       if (one.isSelected) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     }
+    // The workspace is no memory: its own pages take the place of the tabs.
+    const pages = at('pages');
+    const heldPage = pages.contains(doc.activeElement) ? doc.activeElement.id : null;
+    tabs.hidden = view.pages !== null;
+    pages.hidden = view.pages === null;
+    pages.replaceChildren(...(view.pages ? [button(view.pages.back, false), partsOfPage(t('memory.tab.workspace'), view.pages.parts, false)] : []));
+    if (heldPage !== null) refocus(at(heldPage) ?? at('workspace-open'));
     const open = at('workspace-open');
     open.textContent = view.workspace.label;
     explain(open, view.workspace.tip);

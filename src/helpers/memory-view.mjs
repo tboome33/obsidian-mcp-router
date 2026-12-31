@@ -63,7 +63,7 @@
  *   | { action: 'pause', value: string, isOn: boolean } | { action: 'open', value: string } | { action: 'add'|'remove', value: string, more?: string[] }
  *   | { action: 'reach', value: 'linked'|'primary' } | { action: 'search', value: 'auto'|'ask'|'never' }
  *   | { action: 'describe', value: string, vault?: string } | { action: 'count', value: string } | { action: 'family-tab', value: 'shown'|'hidden' }
- *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook', value: string, isOn: boolean }} PanelChange
+ *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook'|'open-vault', value: string, isOn: boolean }} PanelChange
  *   (`count`: `primary:30`, a place and a number; `more`: the other vaults moved by the same press, `namesIn`)
  * How much memory the dedicated server has left, where the person allowed that figure.
  * @typedef {{ status: 'found', usedGb: number, totalGb: number, percent: number|null, isLow: boolean } | { status: 'unmeasured' }} PanelMemory
@@ -137,17 +137,18 @@
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean }[],
+ *   pages: { back: Act, parts: BlocksScreen['parts'] } | null,
  *   workspace: { id: 'workspace', label: string, tip: string, isOpen: boolean },
  *   screen: MessageScreen | VaultScreen | WorkspaceScreen | BlocksScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
  *   (every `tip`, and `stateTip`, is the help shown while the pointer rests on that part;
- *   `workspace`: the button at the top right, beside the tabs that are the three memories)
+ *   `workspace`: the button at the top right, beside the tabs that are the three memories; `pages`: its own pages, which take the place of the tabs)
  * The library, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null while no
  * project is known. `more`: how many of the project's vaults a pile leaves out, and the button to them.
  * @typedef {{ isOpen: boolean, label: string, alt: string, legend: { key: string, text: string }[], caption: string, drawing: object|null }} Brain
  */
 
 /** How many recent files a tile shows, until the person chooses. */
-export const RECENT_DEFAULTS = Object.freeze({ primary: 30, secondary: 3, family: 30 });
+export const RECENT_DEFAULTS = Object.freeze({ primary: 10, secondary: 10, family: 10 });
 export const RECENT_MOST = 100;
 export const isRecentCount = (n) => Number.isInteger(n) && n >= 1 && n <= RECENT_MOST;
 
@@ -194,6 +195,9 @@ const COUNTED = [...Object.keys(TONES), 'disabled', 'incomplete'];
 
 /** One line on screen whatever the text holds: no control, separator or direction character. */
 export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
+
+/** Can a question name it beside others? Another could be drawn the same way, and an application may cut a longer one. */
+const isPlainName = (name) => name === oneLine(name) && name.length <= NAME_MOST;
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
@@ -347,6 +351,8 @@ const NEEDS_A_VALUE = 'languages';
 /** Why a vault's conventions cannot be read, or null. */
 const SHUT = { closed: 'closed', disabled: 'unread', incomplete: 'unread', unreachable: 'silent' };
 
+/** The longest name moved with others. */
+export const NAME_MOST = 200;
 /** The most OTHER vaults one press moves. */
 export const MORE_MOST = 200;
 /** The vaults a change is about, where it may be about several. */
@@ -358,7 +364,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   // Several at once: each has to be one, and none is there twice.
   if (change?.more !== undefined) {
     const names = namesIn(change);
-    return ['add', 'remove'].includes(change.action) && names.length > 1 && names.length <= MORE_MOST + 1 && new Set(names).size === names.length
+    return ['add', 'remove'].includes(change.action) && names.every(isPlainName) && names.length > 1 && names.length <= MORE_MOST + 1 && new Set(names).size === names.length
       && names.every((value) => isOffered({ action: change.action, value }, { project, controls }));
   }
   const primary = primaryOf(project);
@@ -383,6 +389,10 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   if (change?.action === 'family') return change.value === 'off' ? familyOf(project) !== null : change.value === 'on' && controls.family === 'ready' && !familyOf(project);
   if (change?.action === 'family-vault') return change.value !== controls.familyName && controls.familyVaults?.some((v) => v.name === change.value) === true;
+  if (change?.action === 'open-vault') {
+    const one = controls.openVaults?.vaults.find((v) => v.name === change.value);
+    return Boolean(one) && typeof change.isOn === 'boolean' && change.isOn !== one.isOpen && (!change.isOn || (one.isKnown && isPlainName(one.name)));
+  }
   if (change?.action === 'hook') {
     const one = controls.hooks?.canChange ? controls.hooks.chosen.find((h) => h.name === change.value) : null;
     return Boolean(one) && typeof change.isOn === 'boolean' && one.isOn !== change.isOn;
@@ -490,6 +500,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]);
+    case 'open-vault':
+      return change.isOn ? ask(t('memory.ask.openVault', { vault: value }), [t('memory.ask.openVaultWhat')]) : null;
     case 'hook':
       return change.isOn && WRITING_HOOKS.includes(change.value) ? ask(t('memory.ask.hook', { hook: value }), [t(`hook.${change.value}`), t('memory.ask.hookWhat')]) : null;
     default:
@@ -649,7 +661,9 @@ const ENDS = Object.freeze({
   suggested: 'plain', 'suggested-there': 'plain', 'suggest-empty': 'warning', 'suggest-silent': 'warning', 'suggest-not-allowed': 'warning', 'suggest-failed': 'warning',
 });
 
-const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
+/** The pages of the workspace's button. The last one is opened from the administration. */
+const WORKSPACE_PAGES = Object.freeze(['workspace', 'hooks', 'admin', 'open-vaults']);
+const tabGroup = (tab) => (WORKSPACE_PAGES.includes(tab) ? 'workspace' : tab);
 
 /** The changes whose value is a vault's name; those that are the primary's where they name no vault. */
 const OF_THEIR_VALUE = ['open', 'pause', 'add', 'remove', 'primary', 'family-vault'];
@@ -787,11 +801,12 @@ const lastKnown = (controls) => (controls?.status === 'reading' && controls.link
 const isBusyWith = (doing, controls) => doing.isSent === true || doing.isChecking === true || doing.isSuggesting === true || controls?.status === 'reading';
 
 /** A screen made of blocks; a question takes the place of all the rest until it is answered. */
-function blocksScreen(id, heading, project, { controls }, { t, doing }, { parts = [], acts = [], back = null, blocks = [], items = [] }) {
+function blocksScreen(id, heading, project, { controls }, { t, doing }, { parts = [], acts = [], back = null, blocks = [], items = [], isNamed = false }) {
   const isBusy = isBusyWith(doing, controls);
   const question = doing.asking ? askedOf(project, controls, null, doing, t) : null;
   return {
-    kind: 'blocks', id, heading, back, parts: question ? [] : parts,
+    // `isNamed`: what stands above it says where one is already.
+    kind: 'blocks', id, heading, isNamed, back, parts: question ? [] : parts,
     acts: question ? [] : acts.filter(Boolean), blocks: question ? [] : blocks.filter(Boolean), items: question ? [] : items,
     question, notice: noticeOf(doing, t), isBusy,
   };
@@ -1004,7 +1019,7 @@ function sideOf(side, project, controls, doing) {
   const wanted = side === 'left' ? nameKey(String(doing.find ?? '').trim()) : '';
   const all = side === 'left' ? [...controls?.candidates ?? []].sort((a, b) => order(nameKey(a.name), nameKey(b.name))) : secondariesOf(project);
   return all.filter((v) => nameKey(oneLine(v.name)).includes(wanted)).map((v) => {
-    const canPick = isOffered({ action, value: v.name }, { project, controls });
+    const canPick = isPlainName(v.name) && isOffered({ action, value: v.name }, { project, controls });
     return { ...v, canPick, isPicked: canPick && doing.picks?.[side]?.includes(v.name) === true };
   });
 }
@@ -1034,7 +1049,7 @@ function linkPage(project, facts, here, controls) {
     const rows = sideOf(id, project, controls, doing);
     return {
       id, title: count === null ? title : `${title} (${count})`, empty,
-      rows: rows.map((v) => ({ name: v.name, label: oneLine(v.name), note: [v.kind && t(`link.${v.kind}Short`), v.paused && t('memory.secondary.paused')].filter(Boolean).join(' · '), isPicked: v.isPicked, do: v.canPick ? { tick: v.name, side: id } : null })),
+      rows: rows.map((v) => ({ name: v.name, label: oneLine(v.name), note: [v.kind && t(`link.${v.kind}Short`), v.paused && t('memory.secondary.paused'), !isPlainName(v.name) && t('memory.link.oddName')].filter(Boolean).join(' · '), isPicked: v.isPicked, do: v.canPick ? { tick: v.name, side: id } : null })),
     };
   };
   const arrow = (from, label, sign, stacked) => ({ ...act(from === 'left' ? 'move-right' : 'move-left', t(label), { move: from }, { look: movedBy(from, { project, controls }, doing) ? 'main' : 'plain' }), sign, stacked });
@@ -1076,6 +1091,7 @@ function accessPage(project, facts, here, controls) {
           option('reach', 'linked', t('memory.reach.linked'), t('memory.reach.linkedWhat'), !primary.exclusive),
           option('reach', 'primary', t('memory.reach.primary', { vault: oneLine(primary.name) }), t('memory.reach.primaryWhat'), primary.exclusive === true),
         ] },
+        { type: 'acts', acts: [act('see-open-vaults', t('memory.openVaults.see'), { tab: controls.hasConsole ? 'open-vaults' : 'admin' })] },
         isOutOfUse(primary) && !primary.exclusive && text(t('memory.reach.outOfUse'), 'quiet'),
         !project.isLive && text(t('memory.reach.nextStart'), 'quiet'),
       ]),
@@ -1175,26 +1191,84 @@ function adminPage(project, facts, here) {
     text(t(`memory.admin.${id}What`), 'quiet'),
     hasConsole ? { type: 'acts', acts: [act(`admin-open-${id}`, t(`memory.admin.${id}Do`), { console: section })] } : text(t(`memory.admin.${id}How`)),
   ]);
+  const open = lastKnown(facts.controls)?.openVaults;
   return blocksScreen('admin', t('memory.admin'), project, facts, here, {
-    back: act('back', '←', { tab: 'workspace' }, { tip: t('memory.admin.back') }),
+    isNamed: true,
     blocks: [
       text(t(hasConsole ? 'memory.admin.what' : 'memory.admin.elsewhere')),
+      box('admin-open-vaults', t('memory.openVaults'), [
+        text(t('memory.openVaults.what'), 'quiet'),
+        hasConsole ? { type: 'acts', acts: [act('open-vaults', t('memory.openVaults.do'), { tab: 'open-vaults' })] } : text(t('memory.openVaults.how')),
+      ], open ? openCount(open, t) : null),
       one('create', 'create'), one('register', 'register'), one('unregister', 'unregister'), one('update', 'general'),
+      box('kiveshub', t('memory.workspace.kiveshub'), [text(t('memory.workspace.kiveshubWhat'), 'quiet')]),
       hasConsole && box('admin-old', t('memory.admin.old'), [text(t('memory.admin.oldWhat'), 'quiet'), { type: 'acts', acts: [act('admin-open-old', t('memory.admin.oldDo'), { console: 'vaults' })] }]),
     ],
   });
 }
 
-/** The workspace's other settings: the family vault, the files shown, Claude's automations. */
+/** Where one is among the workspace's pages, and the way back to the vaults. */
+function workspacePages(page, t) {
+  const shown = page === 'open-vaults' ? 'admin' : page;
+  return {
+    back: act('leave', t('memory.workspace.leave'), { tab: 'main' }, { tip: t('memory.workspace.leaveTip') }),
+    parts: ['workspace', 'hooks', 'admin'].map((id) => ({ id, label: t(`memory.workspace.page.${id}`), isChosen: id === shown, do: id === page ? null : { tab: id } })),
+  };
+}
+
+/** What Claude does by itself in this workspace. */
+function hooksPage(project, facts, here) {
+  const { t } = here;
+  const controls = lastKnown(facts.controls);
+  const hooks = controls?.status === 'allowed' ? controls.hooks : undefined;
+  const offer = (change) => (isOffered(change, { project, controls }) ? { change } : null);
+  const isOn = (h) => h.isOn || h.isEverywhere;
+  return blocksScreen('hooks', t('memory.workspace.hooks'), project, facts, here, { isNamed: true, blocks: [
+    controls && controls.status !== 'allowed' && text(t(controls.status === 'unreadable' ? 'memory.change.unreadable' : 'memory.change.notAllowedHere'), 'quiet'),
+    hooks === undefined && controls?.status !== 'not-allowed' && controls?.status !== 'unreadable' && text(t('memory.reading'), 'quiet'),
+    hooks === null && text(t('memory.workspace.hooksUnread'), 'quiet'),
+    hooks && box('hooks', t('memory.workspace.hooks'), [
+      text(t(hooks.canChange ? 'memory.workspace.hooksWhat' : 'memory.workspace.hooksElsewhere'), 'quiet'),
+      ...hooks.always.map((name) => ({ type: 'check', id: `hook-${name}`, label: `${name} · ${t('memory.workspace.always')}`, what: t(`hook.${name}`), isOn: true, do: null })),
+      ...hooks.chosen.map((h) => ({
+        type: 'check', id: `hook-${h.name}`, label: h.isEverywhere ? `${h.name} · ${t('memory.workspace.everywhere')}` : h.name, what: t(`hook.${h.name}`), isOn: isOn(h),
+        do: h.isEverywhere ? null : offer({ action: 'hook', value: h.name, isOn: !h.isOn }),
+      })),
+    ], t('memory.workspace.hooksCount', { on: hooks.always.length + hooks.chosen.filter(isOn).length, total: hooks.always.length + hooks.chosen.length })),
+  ] });
+}
+
+/** The vaults every workspace of this computer reaches, linked there or not. */
+function openVaultsPage(project, facts, here) {
+  const { t } = here;
+  const controls = lastKnown(facts.controls);
+  if (controls?.hasConsole !== true) return adminPage(project, facts, here);
+  const open = controls.openVaults;
+  const vaults = open ? [...open.vaults].sort((a, b) => order(nameKey(a.name), nameKey(b.name))) : [];
+  return blocksScreen('open-vaults', t('memory.openVaults'), project, facts, here, {
+    back: act('back', '←', { tab: 'admin' }, { tip: t('memory.openVaults.back') }),
+    blocks: [
+      text(t('memory.openVaults.what')),
+      !open && text(t('memory.link.unreadFamily'), 'warning'),
+      open?.isAll && text(t('memory.openVaults.all'), 'warning'),
+      open && box('open-vaults', t('memory.openVaults.which'), vaults.map((v) => {
+        const change = { action: 'open-vault', value: v.name, isOn: !v.isOpen };
+        return { type: 'check', id: `open-vault-${v.name}`, label: oneLine(v.name), what: !v.isKnown ? t('memory.openVaults.gone') : isPlainName(v.name) ? null : t('memory.link.oddName'), isOn: v.isOpen, do: isOffered(change, { project, controls }) ? { change } : null };
+      }), openCount(open, t)),
+      open && text(t('memory.openVaults.applies'), 'quiet'),
+    ],
+  });
+}
+const openCount = (open, t) => t('memory.openVaults.count', { on: open.vaults.filter((v) => v.isOpen).length, total: open.vaults.length });
+
+/** The workspace's other settings: the family vault, the files shown. */
 function workspaceBlocks(project, given, t) {
   const controls = lastKnown(given);
-  const admin = box('admin', t('memory.admin'), [text(t('memory.admin.short'), 'quiet', [act('admin-open', t('memory.admin.open'), { tab: 'admin' })])]);
-  if (controls?.status !== 'allowed') return [admin];
+  if (controls?.status !== 'allowed') return [];
   const family = familyOf(project);
   const offer = (change) => (isOffered(change, { project, controls }) ? { change } : null);
   const hide = { action: 'family-tab', value: controls.hidesFamily ? 'shown' : 'hidden' };
-  const { hooks, counts } = controls;
-  const isOn = (h) => h.isOn || h.isEverywhere;
+  const { counts } = controls;
   return [
     box('family', t('memory.workspace.family'), [
       family && text(t(familyAccessText(project, family)), 'plain', [act('family-off', t('memory.workspace.familyCut'), { change: { action: 'family', value: 'off' } })]),
@@ -1207,17 +1281,6 @@ function workspaceBlocks(project, given, t) {
       ...Object.keys(RECENT_DEFAULTS).map((place) => ({ type: 'number', id: `count-${place}`, label: t(`memory.workspace.count.${place}`), value: counts[place], min: 1, max: RECENT_MOST, place })),
       text(t('memory.workspace.countsWhat'), 'quiet'),
     ]),
-    hooks === null && text(t('memory.workspace.hooksUnread'), 'quiet'),
-    hooks && box('hooks', t('memory.workspace.hooks'), [
-      text(t(hooks.canChange ? 'memory.workspace.hooksWhat' : 'memory.workspace.hooksElsewhere'), 'quiet'),
-      ...hooks.always.map((name) => ({ type: 'check', id: `hook-${name}`, label: `${name} · ${t('memory.workspace.always')}`, what: t(`hook.${name}`), isOn: true, do: null })),
-      ...hooks.chosen.map((h) => ({
-        type: 'check', id: `hook-${h.name}`, label: h.isEverywhere ? `${h.name} · ${t('memory.workspace.everywhere')}` : h.name, what: t(`hook.${h.name}`), isOn: isOn(h),
-        do: h.isEverywhere ? null : offer({ action: 'hook', value: h.name, isOn: !h.isOn }),
-      })),
-    ], t('memory.workspace.hooksCount', { on: hooks.always.length + hooks.chosen.filter(isOn).length, total: hooks.always.length + hooks.chosen.length })),
-    box('kiveshub', t('memory.workspace.kiveshub'), [text(t('memory.workspace.kiveshubWhat'), 'quiet')]),
-    admin,
   ].filter(Boolean);
 }
 
@@ -1318,13 +1381,13 @@ export const tabInSight = (tab, project, controls) => (tab === 'family' && isFam
  * @returns {MemoryView}
  */
 export function memoryView({ project, recent = null, others = {}, controls = null, conventions = null, memory = null, checkedAt = null }, { t, now, tab = 'main', doing: given = {}, isBrainOpen = false, sort = 'date' }) {
-  // The administration is a page of the workspace's button.
-  const isWorkspace = tab === 'workspace' || tab === 'admin';
+  // Its pages take the place of the tabs: the workspace is no memory.
+  const isWorkspace = WORKSPACE_PAGES.includes(tab);
   const tabs = MEMORY_TABS.filter((id) => id !== 'family' || !isFamilyHidden(project, controls));
   const selected = isWorkspace || MEMORY_TABS.includes(tab) ? tabInSight(tab, project, controls) : 'main';
   const { made } = given;
   const doing = made && !isOfScreen(made, project, selected, given) ? { ...given, elsewhere: oneLine(made.vault ?? t(`memory.tab.${tabGroup(made.tab)}`)) } : given;
-  const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, admin: adminPage }[selected];
+  const draw = { main: mainTab, secondary: secondaryTab, family: familyTab, hooks: hooksPage, admin: adminPage, 'open-vaults': openVaultsPage }[selected];
   const label = project.label ? oneLine(project.label) : null;
   const screen = withoutProject(project, t) ?? (tab === 'workspace' ? workspacePage(project, controls, doing, t)
     : draw(project, { recent, others, controls, conventions, memory, checkedAt }, { t, now, doing, sort }));
@@ -1333,7 +1396,8 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
   return {
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
-    tabs: tabs.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected })),
+    tabs: isWorkspace ? [] : tabs.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected })),
+    pages: isWorkspace ? workspacePages(selected, t) : null,
     workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, tip: t('memory.tip.workspace'), isOpen: isWorkspace },
     screen: ended ? { ...screen, lines: [ended.text, ...screen.lines] } : screen,
     retry: t('link.retry'),

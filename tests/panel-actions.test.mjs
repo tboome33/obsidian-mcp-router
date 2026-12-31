@@ -133,7 +133,7 @@ describe('what may be asked', () => {
 describe('who may ask', () => {
   test('only an application the person allowed, for this project, until withdrawn', () => {
     const p = place({ apps: null });
-    const shown = { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false };
+    const shown = { counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false };
     assert.deepEqual(p.controls().said.controls, { status: 'not-allowed', ...shown });
     // Chosen in another application: this one shows the same, without the leave to change it.
     fs.writeFileSync(p.configPath, JSON.stringify(withPanelSettings(p.read(), p.ws, { counts: { primary: 1 }, hidesFamily: true })));

@@ -33,7 +33,7 @@ function run(...args) {
 const HERE = ['--workspace', path.join(os.tmpdir(), 'projet-un')];
 const THERE = ['--workspace', path.join(os.tmpdir(), 'projet-deux')];
 const NO_BOOKS = { since: null, books: [] };
-const DEFAULTS = { library: NO_BOOKS, counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
+const DEFAULTS = { library: NO_BOOKS, counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
 
 test('nothing kept yet: the defaults, and nothing is written', () => {
   write({ vaults: VAULTS });

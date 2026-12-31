@@ -23,6 +23,8 @@ const RIGHTS_ROWS = 9.5
 const AROUND_BLOCKS = 11
 // What a frame and its title take, and the blank under a block.
 const FRAME_ROWS = 2.6
+// A number of three figures and its button.
+const COUNT_FIELD = 15
 // The page that links vaults: the rows of a name, of a list's own frame and title, of its search, of the arrows between two lists one under the other. Measured in the application.
 const PICK_ROWS = 1.22
 const SIDE_ROWS = 2.5
@@ -292,6 +294,11 @@ export function memoryFacts(from: {
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,
+      openVaults: fam ? {
+        isAll: fam.isReachOpen === true,
+        // The family vault is never one of them; a name no longer registered can only be taken out.
+        vaults: [...fam.vaults.filter(name => !familyNames.includes(name)).map(name => ({ name, isOpen: fam.openVaults.includes(name), isKnown: true })), ...fam.openVaults.filter(name => !fam.vaults.includes(name)).map(name => ({ name, isOpen: true, isKnown: false }))],
+      } : null,
       ...(!fam && from.familyFailure ? { familyWhy: from.familyFailure } : {}),
       isOpening: from.waiting ?? [],
       hasGuides: true,
@@ -927,7 +934,7 @@ export function drawMemory(
         {isBusy || block.place === null ? (
           <Text key={`memory-${block.id}-value`} weight="semibold">{String(block.value)}</Text>
         ) : Input ? (
-          <Box width={16} flexShrink={0}>
+          <Box width={COUNT_FIELD} flexShrink={0}>
             <Input key={`memory-${block.id}-field`} value={String(block.value)} submitLabel={given.words.set} onSubmit={(value: string) => ask(value.trim() === '' ? NaN : Number(value))} />
           </Box>
         ) : (
@@ -1161,7 +1168,7 @@ export function drawMemory(
           <Box flexDirection="row" gap={1} alignItems="center">
             {screen.back && actButton(screen.back, screen.isBusy)}
             {/* Its pages say where one is: the heading would say it twice. */}
-            {screen.parts.length > 0 ? partsRow(screen.parts) : <Text key="memory-heading" weight="semibold">{screen.heading}</Text>}
+            {screen.parts.length > 0 ? partsRow(screen.parts) : screen.isNamed ? null : <Text key="memory-heading" weight="semibold">{screen.heading}</Text>}
           </Box>
           <Box flexDirection="row" flexWrap="wrap" gap={1}>{screen.acts.map(act => actButton(act, screen.isBusy))}</Box>
         </Box>
@@ -1248,7 +1255,13 @@ export function drawMemory(
     </Box>
   )
 
-  const tabs = tabRow('memory-tab', view.tabs, given.columns, given.onTab)
+  // The workspace is no memory: its own pages take the place of the tabs.
+  const tabs = view.pages ? (
+    <Box key="memory-pages" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+      {actButton(view.pages.back, false)}
+      {partsRow(view.pages.parts)}
+    </Box>
+  ) : tabRow('memory-tab', view.tabs, given.columns, given.onTab)
 
   const { brain } = view
   // Too narrow, the button goes under the title: so does its bubble.

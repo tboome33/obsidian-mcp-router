@@ -11,7 +11,7 @@
 | Onglet **Principale** | Voir le vault principal, son droit d'écriture et ses derniers fichiers. Choisir un autre vault principal. |
 | Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. Trois boutons en haut, toujours visibles, ouvrent ses trois pages : « Mes vaults » ; « Ajouter ou retirer », avec deux listes côte à côte, où vous cochez un ou plusieurs vaults puis appuyez sur → pour les ajouter ou sur ← pour les retirer (aucune note n'est effacée ; dans un panneau étroit, les listes sont l'une sous l'autre et les flèches sont ↓ et ↑) ; « Accès et recherche », qui limite le projet à son vault principal et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
 | Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
-| Bouton **🛠 Workspace** | L'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents, les hooks, et l'accès à l'administration. |
+| Bouton **🛠 Workspace** | Trois pages, à la place des onglets. « Ce workspace » : l'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents dans chaque tuile (10 par défaut). « Hooks » : ce que Claude fait seul. « Administration » : créer, inscrire ou retirer un vault, et choisir les **vaults ouverts à tous les workspaces**, que l'assistant atteint partout, même là où ils ne sont pas liés (ce choix se fait dans Claude). « ← Retour aux vaults » ramène aux onglets. |
 | Bouton **🧠** | La bibliothèque : un dessin de tous vos vaults, expliqué plus bas. |
 
 ## La bibliothèque

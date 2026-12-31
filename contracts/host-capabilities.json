@@ -200,23 +200,13 @@
     },
     "panel:family-activation": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the Configuration tab activates the family vault in this workspace only once the console allows it",
-          "result": "The activate command names the expected vault and workspace.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "a246fd893e905fb6",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "a246fd893e905fb6",
+      "fingerprint": "35020f8c9bb2a86b",
       "hermes-desktop": "unverified",
       "what": "Activate the permitted family vault in this workspace."
     },
@@ -228,117 +218,67 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "2132428c5d4a29fb",
+      "fingerprint": "a48fbe45768ce7b6",
       "hermes-desktop": "unverified",
       "what": "Deactivate the family vault in this workspace."
     },
     "panel:family-designation": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the family choice carries the family vault the console showed, so a changed config refuses it",
-          "result": "The command includes the selection, expected previous vault and workspace.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "e5d31481e9b44c69",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "e5d31481e9b44c69",
+      "fingerprint": "29795e33a41e3d84",
       "hermes-desktop": "unverified",
       "what": "Submit a family vault selection conditional on the displayed previous vault."
     },
     "panel:family-journal": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the session journal of the family vault is off by default and set by the script, from the Administration",
-          "result": "Both journal on and off requests are checked.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "daeba40c7c4d4607",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "daeba40c7c4d4607",
+      "fingerprint": "569a5e07d0ee80fe",
       "hermes-desktop": "unverified",
       "what": "Enable or disable the family vault session journal."
     },
     "panel:family-permission": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-26",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
-          "result": "The allow command targets the expected vault with --on, then --off, and the simulated permission follows.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "5bc05bfb8b61261b",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "5bc05bfb8b61261b",
+      "fingerprint": "04ad2a6aac1379fc",
       "hermes-desktop": "unverified",
       "what": "Allow or stop allowing workspaces to activate the designated family vault."
     },
     "panel:family-removal": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-26",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the family section: two lists by where each vault is, the option greyed without a family vault, the listening address said",
-          "result": "The command names no vault, and the previous one it expects.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "d8e316d5eb053339",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "d8e316d5eb053339",
+      "fingerprint": "ccab256d99768d10",
       "hermes-desktop": "unverified",
       "what": "Stop designating a family vault."
     },
     "panel:family-repair": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-26",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::a malformed setting offers a repair that keeps the designation, and hides the switches until then",
-          "result": "The command writes the designation again and the switches come back.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "f7bf539a0bbfe440",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "f7bf539a0bbfe440",
+      "fingerprint": "cd7cc1e1f3b3371f",
       "hermes-desktop": "unverified",
       "what": "Rewrite a malformed family setting and keep its designation."
     },
@@ -391,7 +331,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "7e8e8ded3033ee37",
+      "fingerprint": "08359459de1d12bb",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -511,23 +451,13 @@
     },
     "panel:open-vault-reach": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
-          "result": "The open command names the selected vault and the fixture list gains it.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "bbe2145f8a8bf48b",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "bbe2145f8a8bf48b",
+      "fingerprint": "75efd36db782e261",
       "hermes-desktop": "unverified",
       "what": "Add a vault to the accessible open-vault list."
     },
@@ -653,24 +583,14 @@
     },
     "panel:read-family": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the console sets the family vault, its workspace option and the open vaults through the script, never a tool",
-          "result": "The initial status command names the displayed workspace.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "396310e5b9a2ef79",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "readFamily",
         "readFamilyNow",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "396310e5b9a2ef79",
+      "fingerprint": "75a994dceadc333f",
       "hermes-desktop": "unverified",
       "what": "Request family status for this workspace."
     },
@@ -723,24 +643,14 @@
     },
     "panel:register-family": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::\"Ceci est un vault familial\": the link ticks it, and the vault is registered and designated by the script, its key on stdin only",
-          "result": "The test checks register-family arguments, the key on stdin only and no ordinary registration tool call.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "8b67db5d072a760c",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "registerVault",
         "registerFamilyVault",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "8b67db5d072a760c",
+      "fingerprint": "04cb8d2a619660dd",
       "hermes-desktop": "unverified",
       "what": "Submit registration and family designation through the family script."
     },
@@ -790,23 +700,13 @@
     },
     "panel:remove-vault-reach": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-26",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::an open-vault entry the router no longer registers is shown so that it can be taken out",
-          "result": "The command names the vault with --off and the fixture list loses it.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "616036a7a6515be0",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setFamily",
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "616036a7a6515be0",
+      "fingerprint": "de92cf3a6e9742e9",
       "hermes-desktop": "unverified",
       "what": "Take a vault out of the accessible open-vault list, even one no longer registered."
     },
@@ -1033,7 +933,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "894a1f2973a08aac",
+      "fingerprint": "183a04b3c2cd64ef",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

@@ -2088,6 +2088,18 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
       return { ended: 'failed', detail: message(err) }
     }
   }
+  if (change.action === 'open-vault') {
+    const fam = await read($, familyAccess)
+    if (!fam || fam.invalid) {
+      return { ended: 'stale' }
+    }
+    await update($, failure, () => null)
+    // The script judges the name again, under the config's lock: registered, and no name of the family vault.
+    const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off'], () => t('memory.change.done'))
+    background($)
+
+    return outcome === 'done' ? { ended: 'done' } : { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail: await read($, failure) }
+  }
   if (change.action === 'family' || change.action === 'family-vault') {
     const fam = await read($, familyAccess)
     // The yes was given about that family vault, under that general switch.
@@ -2187,7 +2199,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   // The page it was pressed on stays, but for a list that has just been used.
   const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
-  if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault'].includes(change.action)) {
+  if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault', 'open-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
     if (epoch === memoryEpoch) {
@@ -3303,6 +3315,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     savedHere: answer.savedHere === true,
     activeHere: answer.activeHere === true,
     openVaults: answer.openVaults,
+    isReachOpen: answer.isReachOpen === true,
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,

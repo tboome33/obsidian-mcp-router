@@ -58,6 +58,8 @@ export type FamilyAccess = {
   activeHere: boolean
   /** Vaults reachable from every workspace (`openVaults`). */
   openVaults: string[]
+  /** The router lets every workspace reach every registered vault. */
+  isReachOpen?: boolean
   /** Every vault the config registers, by router name. */
   vaults: string[]
   familyNames?: string[]

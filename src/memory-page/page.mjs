@@ -47,6 +47,7 @@ function build() {
 <header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
 <section id="brain" hidden></section>
 <nav id="tabs"></nav>
+<div id="pages" class="row" hidden></div>
 <main id="screen" tabindex="-1"></main>
 <p id="said" role="status"></p>
 <div id="tip" aria-hidden="true" hidden></div>

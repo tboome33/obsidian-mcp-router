@@ -1040,6 +1040,17 @@ describe('the other names of the family vault, however long the chain', () => {
     }
   });
 
+  test('two entries under one name, one of them turned off: the name leads on from both', () => {
+    for (const [first, second] of [[1, 2], [2, 1]]) {
+      const remoteVaults = [at('family', 1), { ...at('bridge', 1), disabled: first === 1 }, { ...at('bridge', 2), disabled: false }, at('target', 2), at('other', 3)];
+      if (second === 1) remoteVaults.reverse();
+      const cfg = { remoteVaults, familyAccess: { vault: 'family' } };
+      const loaded = familyIdentityCandidates([at('family', 1), at('bridge', 2), at('target', 2), at('other', 3)].map((v) => ({ ...v, type: 'remote' })));
+      assert.deepEqual([...familyAccessForRegistry(cfg, loaded).aliases].sort().filter((n, i, all) => all.indexOf(n) === i), ['bridge', 'target']);
+      assert.deepEqual([...familyNamesFromConfig(cfg)].sort(), ['bridge', 'target']);
+    }
+  });
+
   test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
     for (const remoteVaults of [chain, [...chain].reverse()]) {
       const cfg = { remoteVaults, familyAccess: { vault: 'family' } };

@@ -264,6 +264,17 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       remoteVaults: [{ name: 'foyer', baseUrl: 'https://127.0.0.1:39001', apiKey: 'k' }, { name: 'pont', baseUrl: 'https://127.0.0.1:39001', localPath: folder, apiKey: 'k' }] };
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['work'], ifBindingDigest: digest, ifNotFamily: true }, via), /no longer holds/);
     assert.equal(file.writes, 0);
+    // Told by two entries under one name, the one that says so turned off.
+    for (const [held, also] of [[['ref'], ['ref', 'work']], [['ref', 'work'], []]]) {
+      const at = disk({ ...BOUND, also: held });
+      const seen = at.read().digest;
+      const entry = (name, port, more) => ({ name, baseUrl: `https://127.0.0.1:${port}`, apiKey: 'k', ...more });
+      at.file.config = { ...at.file.config, remoteVaults: [entry('foyer', 39001), entry('pont', 39001, { disabled: true }), entry('pont', 27125)],
+        familyAccess: { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: Object.keys(at.file.config.workspaceBindings) } };
+      const loaded = { ...registry(), familyCandidates: [{ name: 'pont', keys: ['url:https://127.0.0.1:27125'] }] };
+      await assert.rejects(confirmWorkspaceBinding(loaded, { vault: 'notes', also, ifBindingDigest: seen, ifNotFamily: true }, at.seam), /no longer holds/);
+      assert.equal(at.file.writes, 0);
+    }
     // Written so that nobody can read which vault it is: nothing is told apart from it.
     for (const also of [['ref', 'work'], []]) {
       const at = disk({ ...BOUND, also: ['ref'] });
