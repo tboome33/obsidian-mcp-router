@@ -56,7 +56,7 @@ describe('the text prepared for the AI', () => {
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
-    for (const nl of ['\n', '\r\n']) {
+    for (const nl of ['\n', '\r\n', '\r']) {
       for (const properties of [[], ['titre: rien']]) {
         const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: ['---', ...properties, '---', `Début ${'mot '.repeat(700)}`, '---', 'Plus loin'].join(nl) });
         assert.match(input, /Début mot/);

@@ -43,7 +43,7 @@ export function titlesOf(paths) {
 export const isTelling = (text) => typeof text === 'string' && withoutProperties(text).trim() !== '';
 
 /** Up to the first closing mark, right after the opening one or at the very end included: a later rule of the page is not it. */
-const withoutProperties = (text) => text.replace(/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$)/, '');
+const withoutProperties = (text) => text.replace(/\r\n?/g, '\n').replace(/^\uFEFF?---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/, '');
 
 const ASKED = Object.freeze({
   fr: 'Écris en français la description d’un vault Obsidian, pour quelqu’un qui cherche dans quel vault regarder. Une seule phrase, 200 caractères au plus, qui dit de quoi parlent ses pages. '
