@@ -25,13 +25,32 @@ export const HOME_PAGES = Object.freeze(['wiki-meta/overview.md', 'README.md', '
 /** Of the latest notes, how many are looked at to find the names: the same everywhere, whoever reads the list. */
 export const NOTES_LOOKED_AT = 1000;
 
+/** A word that announces a credential. */
+const CREDENTIAL = String.raw`(?<!\p{L})(?:pass(?:word|phrase|code|wd)?s?|pwd|mots? de passe|secrets?|tokens?|jetons?|(?:api|access|private|secret)[ _-]?keys?|cl[ée]s? (?:api|d['’]acc[èe]s|priv[ée]es?|secr[èe]tes?)|identifiants?|credentials?|logins?|codes? pin|pin codes?)(?!\p{L})`;
+const SPEAKS_OF_ONE = new RegExp(CREDENTIAL, 'iu');
+/** In a page's name: what comes after such a word and a sign. */
+const NAMED_AFTER = new RegExp(String.raw`(${CREDENTIAL}[^:=|–—-]{0,40}[:=|–—-]).+`, 'iu');
+
 /**
- * What follows a word that announces a credential, however it is laid out: with
- * spaces, in bold, in a table, on the next line. Masking more than is needed
- * costs nothing here: the text only has to tell what the vault is about.
+ * A page without its passages that speak of a credential, whatever their layout
+ * (a table, a list, a sentence): the passage and the next one, or all that is
+ * under such a heading. Leaving out more than is needed costs nothing here: the
+ * text only has to tell what the vault is about.
  */
-const ANNOUNCED = /((?:pass(?:word|phrase|code|wd)?|pwd|mots? de passe|secret|token|jeton|(?:api|access|private|secret)[ _-]?key|cl[ée]s? (?:api|d['’]acc[èe]s|priv[ée]e|secr[èe]te)|identifiant|credential|code pin|pin code)[^\n:=|]{0,40}[:=|][\s*_`"'’|]{0,12})[^\n]+/gi;
-const masked = (text) => redactSecrets(text).replace(ANNOUNCED, '$1«redacted»');
+function withoutCredentials(text) {
+  const kept = [];
+  let under = 0;
+  let isNext = false;
+  for (const passage of text.split(/\n(?:[ \t]*\n)+|\n(?=#{1,6} )/)) {
+    const level = /^#{1,6}(?= )/.exec(passage)?.[0].length ?? 0;
+    if (level && level <= under) under = 0;
+    const speaks = SPEAKS_OF_ONE.test(passage);
+    if (speaks && level && !under && SPEAKS_OF_ONE.test(passage.split('\n', 1)[0])) under = level;
+    if (!speaks && !under && !(isNext && !level)) kept.push(passage);
+    isNext = speaks;
+  }
+  return kept.join('\n\n');
+}
 
 /** What serves the vault itself, wherever it is kept, and says nothing of its subject. */
 const isOfTheVault = (path) => /(?:^|\/)(?:wiki-meta|templates?|_templates|\.[^/]*)\//i.test(path) || /(?:^|\/)(?:CLAUDE|AGENTS|README|index|Home)\.md$/i.test(path);
@@ -43,7 +62,7 @@ export function titlesOf(paths) {
     if (titles.size === TITLES_SENT) break;
     if (!/\.md$/i.test(path) || isOfTheVault(path)) continue;
     // Masked whole, then cut: half a credential is not known for one.
-    const title = oneLine(masked(path.split('/').at(-1).slice(0, -3))).replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
+    const title = oneLine(redactSecrets(path.split('/').at(-1).slice(0, -3))).replace(NAMED_AFTER, '$1 «redacted»').replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
     if (title) titles.add(title);
   }
   return [...titles];
@@ -79,8 +98,9 @@ export function describeRequest({ vault, paths, home = null, language }) {
   const w = WORDS[tongue];
   // New each time: a page written beforehand cannot hold the mark that ends its own text.
   const mark = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-  const start = isTelling(home) ? withoutProperties(home).trim() : '';
-  const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${masked(start).slice(0, HOME_CHARS)}`]
+  // Masked and sifted whole, then cut.
+  const start = isTelling(home) ? withoutCredentials(redactSecrets(withoutProperties(home))).trim() : '';
+  const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${start.slice(0, HOME_CHARS)}`]
     // A page that writes the closing mark itself would have the rest read as outside of it.
     .filter(Boolean).join('\n\n').replace(/={3,}/g, '--');
   return { instructions: ASKED[tongue], input: `=== ${w.from} ${mark} ===\n${redactSecrets(content)}\n=== ${w.to} ${mark} ===` };

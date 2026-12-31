@@ -63,20 +63,24 @@ describe('the text prepared for the AI', () => {
       assert.match(sent(home), /- a\n=== FIN/);
     }
     // Under that length, it is masked before it is cut.
-    const input = sent(`password="${'x'.repeat(19_970)}"\npassword="SYNTHETIC-DEMO-1234567890"\nDébut ${'mot '.repeat(100_000)}`);
+    const input = sent(`password="${'x'.repeat(19_970)}"\npassword="SYNTHETIC-DEMO-1234567890"\n\n# Plans\n\nDébut ${'mot '.repeat(100_000)}`);
     assert.ok(/Début mot/.test(input) && !input.includes('SYNTH') && !input.includes('xxxx') && input.length < 2500);
   });
 
-  test('what a word announces as a credential is masked, however it is laid out', () => {
+  test('a passage that speaks of a credential is left out, however it is laid out, also where the page is cut', () => {
     const key = ['Qx7', 'mV2', 'pL9'].join('');
-    for (const said of [`DB_PASSWORD = ${key}`, `**Password:** ${key}`, `- Mot de passe : ${key}`, `| Token | ${key} |`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`]) {
-      for (const before of ['', 'x'.repeat(1950 - said.indexOf(key)) + '\n']) {
-        const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: `${before}${said}\nLes plans` });
+    const sent = (home) => describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home }).input;
+    for (const said of [`DB_PASSWORD = ${key}`, `**Password:** ${key}`, `- Mot de passe : ${key}`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`,
+      `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le mot de passe du portail est ${key}.`, `DB_PASSWORD - ${key}`, `## Identifiants\n\nLe site :\n\n### Alice\n\n${key}`, `login\n: ${key}`]) {
+      for (const before of ['', `${'x'.repeat(1950 - said.indexOf(key))}\n\n`]) {
+        const input = sent(`${before}${said}\n\n## Les plans\n\nTrois plans de l’atelier.`);
         assert.ok(!input.includes(key.slice(0, 5)), said);
+        if (!before) assert.match(input, /## Les plans\n\nTrois plans de l’atelier\./, said);
       }
-      assert.ok(!titlesOf([`${said.replace(/\n/g, ' ')}.md`]).join().includes(key), said);
     }
-    assert.match(describeRequest({ vault: 'a', paths: ['a.md'], language: 'fr', home: 'Les passages secrets du château.\nDes plans : trois.' }).input, /passages secrets du château\.\nDes plans : trois\./);
+    assert.match(sent('Les passages du château.\n\nDes plans : trois. Un compas.'), /Les passages du château\.\n\nDes plans : trois\. Un compas\./);
+    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`]) assert.ok(!titlesOf([`${name}.md`]).join().includes(key), name);
+    assert.deepEqual(titlesOf(['Choisir un mot de passe.md', 'Compas - 2024.md']), ['Choisir un mot de passe', 'Compas - 2024']);
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
