@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
-import { ENRICHMENTS, MEMORY_TABS, MORE_MOST, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, agreedTo, MORE_MOST, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -850,7 +850,8 @@ describe('the other tabs', () => {
     for (const odd of ['bleu\u2028ciel', 'n'.repeat(201)]) {
       const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }] } };
       const can = (...more) => isOffered({ action: 'add', value: 'libre', more }, facts);
-      assert.deepEqual([can(odd), can('n'.repeat(200))], [false, true]);
+      assert.deepEqual([can(odd), can('n'.repeat(200)), isOffered({ action: 'add', value: odd }, facts)], [false, true, false]);
+      assert.equal(isOffered({ action: 'remove', value: odd }, { ...facts, project: known([vault(), vault({ name: odd, role: 'secondary' })]) }), false);
       assert.equal(movedBy('left', facts, { picks: { left: ['libre', odd] } }).more, undefined);
       assert.match(textIn(memoryView(facts, { t: fr, now: NOW, tab: 'secondary', doing: { page: 'link' } }).screen) + JSON.stringify(memoryView(facts, { t: fr, now: NOW, tab: 'secondary', doing: { page: 'link' } }).screen), /nom à changer dans le routeur/);
       const everywhere = { project, controls: { ...controls, openVaults: { isAll: false, vaults: [{ name: odd, isOpen: false, isKnown: true }] } } };
@@ -954,13 +955,20 @@ describe('the other tabs', () => {
     assert.ok(q({ action: 'search', value: 'ask' }, { ...controls, search: 'never' }));
     assert.ok(q({ action: 'search', value: 'ask' }, null), 'not known: asked');
     assert.ok(q({ action: 'family', value: 'on' }));
-    assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 6);
-    assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[4], /« foyer » redeviendra un vault ordinaire/);
-    assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, false, true]);
-    assert.match(q({ action: 'family-vault', value: 'libre' }).lines[0], /ne donne accès à personne d’autre/);
+    assert.equal(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.length, 7);
+    assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[5], /« foyer » redeviendra un vault ordinaire/);
+    assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, false, false, true]);
+    assert.match(q({ action: 'family-vault', value: 'libre' }).lines[1], /ne donne accès à personne d’autre/);
     // What tests/panel-project-launch.test.mjs measures: the first vault chosen again brings no authorization back.
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines.join(' '), /ne les ramènera pas/);
-    assert.ok(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }));
+    // Chosen and turned on here, or chosen only: the two are said, and what stands in the way of the first.
+    const chosen = { action: 'family-vault', value: 'libre' };
+    assert.deepEqual([q(chosen).yes, q(chosen).other], ['Le choisir et l’activer ici', 'Le choisir sans l’activer ici']);
+    assert.deepEqual([agreedTo(chosen, false), agreedTo(chosen, true), agreedTo({ action: 'add', value: 'libre' }, false)], [{ ...chosen, isActive: true }, chosen, { action: 'add', value: 'libre' }]);
+    assert.match(q(chosen, controls, kept).lines[1], /limité à son vault principal/);
+    // Said of a switch somebody turned off, not of one nobody needed yet.
+    assert.deepEqual([{ familyName: 'foyer', isFamilyOff: true }, { familyName: null, isFamilyOff: true }, { familyName: 'foyer' }].map((more) => q(chosen, { ...controls, ...more }).lines.some((l) => /coupée pour tout l’ordinateur/.test(l))), [true, false, false]);
+    assert.match(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }).title, /Garder les anciennes versions des notes/);
     for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true },
       { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'open', value: 'cave' }]) {
       assert.equal(q(change), null, JSON.stringify(change));
@@ -991,7 +999,7 @@ describe('the other tabs', () => {
     assert.match(neutral.lines[0], /n’est pas disponible ici/);
     assert.deepEqual(screenOf('family', {}, {}, { controls: null }), neutral);
     const ready = screenOf('family', {}, { family: 'ready', familyName: 'foyer', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }] });
-    assert.deepEqual(acts(ready).map((a) => a.id), ['family-workspace', 'family-change']);
+    assert.deepEqual(acts(ready).map((a) => a.id), ['family-here', 'family-change']);
     const vaults = [{ name: 'libre', kind: 'local', isSilent: false }, { name: 'loin', kind: 'remote', isSilent: false }, { name: 'muet', kind: 'local', isSilent: true }];
     const none = screenOf('family', { pick: 'loin' }, { family: 'none', familyVaults: vaults, familyName: null, hasGuides: true });
     assert.deepEqual([none.heading, none.back], ['Aucun vault familial pour l’instant', null]);

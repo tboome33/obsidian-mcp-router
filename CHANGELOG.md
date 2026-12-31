@@ -13,6 +13,13 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
+  what it does, its technical name beside it, and a "?" opens its section of the guide on GitHub, in Claude and wherever the
+  application opens links. In Hermes the "?" of the conventions also opens now when the panel is in English.
+- **Choosing the family vault offers to turn it on in this workspace**, by one write; the other answer only chooses it. The
+  panel reads again shortly after such a change, once the router has taken it in.
+- **The Workspace pages fit without a scroll bar in a pane of the usual size**: Administration is made of short lines, their
+  button beside them, and the heights Claude's pane counts are those measured in the application.
 - **A vault's description can be proposed by the application's AI.** On the page where it is written, a button sends the
   AI the vault's name, the names of 60 pages at most and the beginning of its home page, and gets one sentence. A page
   whose name speaks of a password or a key is not named, nothing is sent from the home page's first passage that speaks

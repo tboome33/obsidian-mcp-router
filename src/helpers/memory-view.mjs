@@ -47,7 +47,7 @@
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
- *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
+ *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * What the router knows of the vaults beyond this project. `since`: when it began to note the readings; a book
@@ -63,7 +63,7 @@
  *   | { action: 'pause', value: string, isOn: boolean } | { action: 'open', value: string } | { action: 'add'|'remove', value: string, more?: string[] }
  *   | { action: 'reach', value: 'linked'|'primary' } | { action: 'search', value: 'auto'|'ask'|'never' }
  *   | { action: 'describe', value: string, vault?: string } | { action: 'count', value: string } | { action: 'family-tab', value: 'shown'|'hidden' }
- *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook'|'open-vault', value: string, isOn: boolean }} PanelChange
+ *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string, isActive?: boolean } | { action: 'hook'|'open-vault', value: string, isOn: boolean }} PanelChange
  *   (`count`: `primary:30`, a place and a number; `more`: the other vaults moved by the same press, `namesIn`)
  * How much memory the dedicated server has left, where the person allowed that figure.
  * @typedef {{ status: 'found', usedGb: number, totalGb: number, percent: number|null, isLow: boolean } | { status: 'unmeasured' }} PanelMemory
@@ -99,14 +99,15 @@
  *
  * The other screens are made of BLOCKS, a small vocabulary each application draws once. An `Act` is a button and
  * what it does: put something on screen, ask for one change, go to a tab, or have the application read, open or explain something.
- * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { console: string }} Do
+ * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { link: string } | { console: string }} Do
  * @typedef {{ id: string, label: string, look: 'main'|'plain'|'bare', do: Do, isOff: boolean, tip: string|null }} Act
  * @typedef {{ id: string, label: string, what: string|null, isChosen: boolean, do: Do|null }} Option
  * @typedef {'plain'|'quiet'|'warning'|'strong'} Tone
  * @typedef {{ type: 'text', text: string, tone: Tone, acts: Act[] }
  *   | { type: 'choice', id: string, label: string, options: Option[] }
  *   | { type: 'chips', id: string, label: string, options: Option[] }
- *   | { type: 'check', id: string, label: string, what: string|null, isOn: boolean, do: Do|null }
+ *   | { type: 'check', id: string, label: string, note?: string, what: string|null, isOn: boolean, do: Do|null, help?: { label: string, do: Do } }
+ *   | { type: 'action', id: string, title: string, count: string|null, what: string, how: string|null, acts: Act[] }
  *   | { type: 'number', id: string, label: string, value: number, min: number, max: number, place: Place|null }
  *   | { type: 'entry', id: string, label: string, value: string, max: number, send: string, vault: string|null, of: string }
  *   | { type: 'select', id: string, label: string, options: { name: string, label: string }[], picked: string, show: PanelDoing }
@@ -116,7 +117,7 @@
  *   | { type: 'box', id: string, title: string, count: string|null, blocks: Block[] }
  *   | { type: 'vault', id: string, name: string, tone: 'ok'|'off'|'bad'|'unknown', stateText: string, stateTip: string, isPaused: boolean, rights: Rights,
  *       lines: { text: string, tone: Tone }[], files: { path: string, when: string }[], note: string|null, acts: Act[] }} Block
- *   (`entry`: a line to write, a vault's description; `number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
+ *   (`check`: `note` is its technical name, `help` the "?" beside it, that opens its page of the guide; `action`: something done elsewhere, its button beside what it says; `entry`: a line to write, a vault's description; `number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
  *   (`transfer`: two lists of names to tick, and an arrow each way; `stacked`: the same where one is under the other; `find`: narrows the left one)
  * @typedef {{ id: 'left'|'right', title: string, empty: string, rows: { name: string, label: string, note: string, isPicked: boolean, do: Do|null }[] }} Side
  * @typedef {{ kind: 'blocks', id: string, heading: string, parts: { id: string, label: string, isChosen: boolean, do: Do|null }[], acts: Act[], back: Act|null, blocks: Block[], items: Block[],
@@ -134,7 +135,7 @@
  *   choose: { mode: Enrichment, label: string, isDone: boolean }, hint: string|null, question: QuestionPage|null }|null,
  *   notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean, question: QuestionPage|null, blocks: Block[] }} WorkspaceScreen
  *   (`isChosen`: in force; `isShown`: the tab in sight; `question`: put under the tabs, which stay)
- * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string }} QuestionPage
+ * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string, other?: string }} QuestionPage `other`: a second yes, that does less (`agreedTo`)
  * @typedef {{ title: string, project: { title: string, name: string },
  *   tabs: { id: string, label: string, isSelected: boolean }[],
  *   pages: { back: Act, parts: BlocksScreen['parts'] } | null,
@@ -364,7 +365,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   // Several at once: each has to be one, and none is there twice.
   if (change?.more !== undefined) {
     const names = namesIn(change);
-    return ['add', 'remove'].includes(change.action) && names.every(isPlainName) && names.length > 1 && names.length <= MORE_MOST + 1 && new Set(names).size === names.length
+    return ['add', 'remove'].includes(change.action) && names.length > 1 && names.length <= MORE_MOST + 1 && new Set(names).size === names.length
       && names.every((value) => isOffered({ action: change.action, value }, { project, controls }));
   }
   const primary = primaryOf(project);
@@ -411,6 +412,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
   // Which one is the family's not known, it could be this one.
+  // Moved alone or with others, its name has to tell it from any other.
+  if (['add', 'remove'].includes(change?.action) && !isPlainName(String(change.value))) return false;
   if (change?.action === 'remove') return secondary !== null && !controls.isFamilyUnread;
   if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
@@ -495,15 +498,18 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       if (change.value === 'off') return ask(t('memory.ask.familyOff'), [limitLost(project, familyOf(project)?.name, t)]);
       return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
-      return ask(t('memory.ask.familyVault', { vault: value }), [
+      return { ...ask(t('memory.ask.familyVault', { vault: value }), [
+        t('memory.ask.familyVaultHere'), primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        // The switch of a family vault that was in use: without one, nobody has turned anything off.
+        controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
         limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: oneLine(controls.familyName) })] : []),
-        t('memory.ask.familyVaultPanels')]);
+        t('memory.ask.familyVaultPanels')]), yes: t('memory.ask.familyVaultYes'), other: t('memory.ask.familyVaultOther') };
     case 'open-vault':
       return change.isOn ? ask(t('memory.ask.openVault', { vault: value }), [t('memory.ask.openVaultWhat')]) : null;
     case 'hook':
-      return change.isOn && WRITING_HOOKS.includes(change.value) ? ask(t('memory.ask.hook', { hook: value }), [t(`hook.${change.value}`), t('memory.ask.hookWhat')]) : null;
+      return change.isOn && WRITING_HOOKS.includes(change.value) ? ask(t('memory.ask.hook', { hook: t(`hook.${change.value}.name`) }), [t(`hook.${change.value}`), t('memory.ask.hookWhat')]) : null;
     default:
   }
   return ask(t('memory.ask.primary', { vault: value }), [
@@ -515,6 +521,9 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
     primary && !change.keepOld && limitLost(project, primary.name, t),
   ]);
 }
+
+/** What a yes sends: choosing the family's vault turns it on here too, unless the other yes was pressed. */
+export const agreedTo = (change, isOther) => (change.action === 'family-vault' && !isOther ? { ...change, isActive: true } : change);
 
 /** The automations that write by themselves in the vault. */
 const WRITING_HOOKS = Object.freeze(['session-auto-journal', 'wiki-autocommit']);
@@ -1019,7 +1028,7 @@ function sideOf(side, project, controls, doing) {
   const wanted = side === 'left' ? nameKey(String(doing.find ?? '').trim()) : '';
   const all = side === 'left' ? [...controls?.candidates ?? []].sort((a, b) => order(nameKey(a.name), nameKey(b.name))) : secondariesOf(project);
   return all.filter((v) => nameKey(oneLine(v.name)).includes(wanted)).map((v) => {
-    const canPick = isPlainName(v.name) && isOffered({ action, value: v.name }, { project, controls });
+    const canPick = isOffered({ action, value: v.name }, { project, controls });
     return { ...v, canPick, isPicked: canPick && doing.picks?.[side]?.includes(v.name) === true };
   });
 }
@@ -1144,7 +1153,9 @@ function familyTab(project, facts, here) {
   return blocksScreen('family', t('memory.family.inactive'), project, facts, here, {
     blocks: [
       text(t('memory.family.inactiveWhat')),
-      { type: 'acts', acts: [act('family-workspace', t('memory.family.toWorkspace'), { tab: 'workspace' }, { look: 'main' }), ...(change ? [change] : [])] },
+      { type: 'acts', acts: [
+        act('family-here', t('memory.family.activateHere'), { change: { action: 'family', value: 'on' } }, { look: 'main' }),
+        ...(change ? [change] : [])] },
     ],
   });
 }
@@ -1187,22 +1198,24 @@ function familyChoice(project, facts, here, controls) {
 function adminPage(project, facts, here) {
   const { t } = here;
   const hasConsole = lastKnown(facts.controls)?.hasConsole === true;
-  const one = (id, section) => box(`admin-${id}`, t(`memory.admin.${id}`), [
-    text(t(`memory.admin.${id}What`), 'quiet'),
-    hasConsole ? { type: 'acts', acts: [act(`admin-open-${id}`, t(`memory.admin.${id}Do`), { console: section })] } : text(t(`memory.admin.${id}How`)),
-  ]);
+  // Its button beside what it says: the whole page is seen at once.
+  const line = (id, title, what, how, button, count = null) => ({ type: 'action', id, title, count, what, how: button ? null : how, acts: button ? [button] : [] });
+  const one = (id, section) => line(`admin-${id}`, t(`memory.admin.${id}`), t(`memory.admin.${id}What`), t(`memory.admin.${id}How`),
+    hasConsole ? act(`admin-open-${id}`, t(`memory.admin.${id}Do`), { console: section }) : null);
   const open = lastKnown(facts.controls)?.openVaults;
   return blocksScreen('admin', t('memory.admin'), project, facts, here, {
     isNamed: true,
     blocks: [
       text(t(hasConsole ? 'memory.admin.what' : 'memory.admin.elsewhere')),
-      box('admin-open-vaults', t('memory.openVaults'), [
-        text(t('memory.openVaults.what'), 'quiet'),
-        hasConsole ? { type: 'acts', acts: [act('open-vaults', t('memory.openVaults.do'), { tab: 'open-vaults' })] } : text(t('memory.openVaults.how')),
-      ], open ? openCount(open, t) : null),
-      one('create', 'create'), one('register', 'register'), one('unregister', 'unregister'), one('update', 'general'),
-      box('kiveshub', t('memory.workspace.kiveshub'), [text(t('memory.workspace.kiveshubWhat'), 'quiet')]),
-      hasConsole && box('admin-old', t('memory.admin.old'), [text(t('memory.admin.oldWhat'), 'quiet'), { type: 'acts', acts: [act('admin-open-old', t('memory.admin.oldDo'), { console: 'vaults' })] }]),
+      box('admin-vaults', t('memory.admin.vaults'), [
+        line('admin-open-vaults', t('memory.openVaults'), t('memory.openVaults.what'), t('memory.openVaults.how'), hasConsole ? act('open-vaults', t('memory.openVaults.do'), { tab: 'open-vaults' }) : null, open ? openCount(open, t) : null),
+        one('create', 'create'), one('register', 'register'), one('unregister', 'unregister'),
+      ]),
+      box('admin-router', t('memory.admin.router'), [
+        one('update', 'general'),
+        line('kiveshub', t('memory.workspace.kiveshub'), t('memory.workspace.kiveshubWhat'), null, null),
+        hasConsole && line('admin-old', t('memory.admin.old'), t('memory.admin.oldWhat'), null, act('admin-open-old', t('memory.admin.oldDo'), { console: 'vaults' })),
+      ]),
     ],
   });
 }
@@ -1223,15 +1236,21 @@ function hooksPage(project, facts, here) {
   const hooks = controls?.status === 'allowed' ? controls.hooks : undefined;
   const offer = (change) => (isOffered(change, { project, controls }) ? { change } : null);
   const isOn = (h) => h.isOn || h.isEverywhere;
+  // Named by what it does; its technical name follows, the one the guide and the settings know it by.
+  const one = (name, state) => ({
+    type: 'check', id: `hook-${name}`, label: state ? `${t(`hook.${name}.name`)} · ${state}` : t(`hook.${name}.name`), note: name, what: t(`hook.${name}`),
+    // One section each in the guide, under its technical name.
+    ...(hooks.guides ? { help: { label: t('memory.conventions.help', { name: t(`hook.${name}.name`) }), do: { link: `${hooks.guides}${t('memory.conventions.guide', { id: '14-guide-des-hooks' })}#${name}` } } } : {}),
+  });
   return blocksScreen('hooks', t('memory.workspace.hooks'), project, facts, here, { isNamed: true, blocks: [
     controls && controls.status !== 'allowed' && text(t(controls.status === 'unreadable' ? 'memory.change.unreadable' : 'memory.change.notAllowedHere'), 'quiet'),
     hooks === undefined && controls?.status !== 'not-allowed' && controls?.status !== 'unreadable' && text(t('memory.reading'), 'quiet'),
     hooks === null && text(t('memory.workspace.hooksUnread'), 'quiet'),
     hooks && box('hooks', t('memory.workspace.hooks'), [
       text(t(hooks.canChange ? 'memory.workspace.hooksWhat' : 'memory.workspace.hooksElsewhere'), 'quiet'),
-      ...hooks.always.map((name) => ({ type: 'check', id: `hook-${name}`, label: `${name} · ${t('memory.workspace.always')}`, what: t(`hook.${name}`), isOn: true, do: null })),
+      ...hooks.always.map((name) => ({ ...one(name, t('memory.workspace.always')), isOn: true, do: null })),
       ...hooks.chosen.map((h) => ({
-        type: 'check', id: `hook-${h.name}`, label: h.isEverywhere ? `${h.name} · ${t('memory.workspace.everywhere')}` : h.name, what: t(`hook.${h.name}`), isOn: isOn(h),
+        ...one(h.name, h.isEverywhere && t('memory.workspace.everywhere')), isOn: isOn(h),
         do: h.isEverywhere ? null : offer({ action: 'hook', value: h.name, isOn: !h.isOn }),
       })),
     ], t('memory.workspace.hooksCount', { on: hooks.always.length + hooks.chosen.filter(isOn).length, total: hooks.always.length + hooks.chosen.length })),

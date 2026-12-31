@@ -137,7 +137,11 @@ table { flex: 1 0 auto; width: 100%; border-spacing: 0; }
 th { position: sticky; top: 0; z-index: 1; height: 1px; padding: 6px 10px; background: var(--soft); font-size: 13px; font-weight: 600; text-align: left; }
 td { padding: 6px 10px; border-top: 1px solid var(--line); }
 th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: center; white-space: nowrap; }
-.named { display: flex; align-items: center; }
+.named { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.named .help { margin-left: 0; }
+.action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.action > div { min-width: 0; }
+.action > button { flex: none; }
 .help { flex: none; box-sizing: border-box; width: 22px; height: 22px; margin-left: 8px; border-color: var(--edge); border-radius: 50%; padding: 0; background: none; color: var(--quiet); font-size: 13px; font-weight: 600; line-height: 1; }
 .help:hover, .help:focus-visible { border-color: var(--accent); color: var(--accent); filter: none; }
 .pencil { display: inline-flex; padding: 3px 5px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); vertical-align: middle; }
@@ -161,6 +165,8 @@ th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: c
   .arrows { flex-direction: row; }
   .beside { display: none; }
   .stacked { display: revert; }
+  /* The technical name: the guide the "?" opens gives it too. */
+  .named .quiet { display: none; }
 }
 /* The shelves could not be read: the table alone. */
 @media (max-width: 470px) {

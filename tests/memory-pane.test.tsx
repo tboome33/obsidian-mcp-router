@@ -1672,6 +1672,7 @@ type Scripts = {
   fails?: string
   /** The addresses handed to the system. */
   links: string[]
+  urls: string[]
   /** The answers wait for the test. */
   until?: Promise<void>
   /** The next reading of the hooks: what they are now, answered once this ends. */
@@ -1683,10 +1684,11 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
   const held: Scripts = {
     runs: [],
     links: [],
+    urls: [],
     settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] },
     family: {
       familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: false, activeHere: false,
-      activeWorkspaceCount: 0, openVaults: [], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true,
+      activeWorkspaceCount: 0, openVaults: [], openable: ['atelier', 'recettes', 'potager', 'cercle'], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true,
     },
     hooks: { alwaysOn: ['wiki-query-first'], optIn: [{ name: 'vault-link-linter', enabled: false, global: false }] },
     ...given,
@@ -1699,6 +1701,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     const answer = (stdout: unknown, exitCode = 0) => ({ value: { exitCode, stdout: stdout === null ? '' : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const name = file.split('/').at(-1)!
     held.links.push(...(e.argv as string[]).filter(a => a.startsWith('obsidian://')))
+    held.urls.push(...(e.argv as string[]).filter(a => a.startsWith('https://')))
     if (e.argv[0] !== 'node' || !['panel-settings.mjs', 'family-access.mjs', 'workspace-hooks.mjs'].includes(name)) return answer(null)
     if (args[0] !== 'status') {
       held.runs.push([name, ...args])
@@ -1728,7 +1731,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     if (args[0] === 'allow') held.family.allowWorkspaceActivation = args.includes('--on')
     if (args.includes('--with-option')) held.family.allowWorkspaceActivation = true
     if (args[0] === 'activate') Object.assign(held.family, { savedHere: args.includes('--on'), activeHere: args.includes('--on') })
-    if (args[0] === 'family') Object.assign(held.family, { familyVault: after(args, '--vault'), familyNames: [after(args, '--vault')], savedHere: false, activeHere: false })
+    if (args[0] === 'family') Object.assign(held.family, { familyVault: after(args, '--vault'), familyNames: [after(args, '--vault')], savedHere: args.includes('--activate'), activeHere: args.includes('--activate') })
 
     return answer(held.family)
   })
@@ -1748,7 +1751,7 @@ const show = async (ui: any, state: State, key: string, page: string) => {
   await turns(state)
 }
 const has = async (ui: any, text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
-const FAMILY_ON = { familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: true, activeHere: true, activeWorkspaceCount: 1, openVaults: [], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true }
+const FAMILY_ON = { familyVault: 'famille', invalid: false, familyNames: ['famille'], allowWorkspaceActivation: true, sessionJournal: false, savedHere: true, activeHere: true, activeWorkspaceCount: 1, openVaults: [], openable: ['atelier', 'recettes', 'potager', 'cercle'], vaults: ['atelier', 'recettes', 'potager', 'famille', 'cercle'], places: PLACES, listen: {}, appliesAfterReload: true }
 
 test('the secondaries: each its tile, its own rights and buttons; a right is changed in the vault it was ticked in', async ($, on) => {
   const { state, ui } = await lots($, on)
@@ -1834,7 +1837,7 @@ test('another family vault chosen while the question was on screen: the yes acti
   // Read again as the page opens, and answered under the question.
   const hold = gate()
   own.until = hold.until
-  await show(ui, state, 'memory-family-workspace', 'memory-workspace')
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
   await ui.press({ key: 'memory-family-on' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   Object.assign(own.family, { familyVault: 'cercle', familyNames: ['cercle'] })
@@ -2125,16 +2128,19 @@ test('the family vault: named nowhere before it is in use, then its files and it
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-family', 'memory-page-family')
   expect(state.calls.some(c => c.args?.vault === 'famille')).toBe(false)
-  await show(ui, state, 'memory-family-workspace', 'memory-workspace')
-  await ui.press({ key: 'memory-family-on' })
+  await ui.press({ key: 'memory-family-here' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   expect(own.runs).toEqual([])
   await ui.press({ key: 'memory-yes' })
   await turns(state)
   expect(own.runs.map(r => r.slice(0, 3))).toEqual([['family-access.mjs', 'activate', '--on']])
-  expect(await until(ui, { key: 'memory-family-off' })).toBe(true)
   state.recent = { format: 1, recent: { vault: 'famille', status: 'found', total: 1, files: [{ path: 'wiki/liste.md', at: '2026-12-20T10:00:00.000Z' }] } }
-  await ui.press({ key: 'memory-leave' })
+  // The router takes the change in a moment later: read again then, with nothing pressed.
+  const before = state.calls.length
+  await state.clock!.advance(1_500)
+  await turns(state)
+  expect(state.calls.slice(before).some(c => c.tool === 'list_vaults')).toBe(true)
+  await ui.press({ key: 'memory-tab-main' })
   await ui.press({ key: 'memory-tab-family' })
   expect(await until(ui, { type: 'Text', text: /^wiki\/liste\.md$/ })).toBe(true)
   await ui.unmount()
@@ -2305,8 +2311,25 @@ test('the family vault is chosen among those that answer, after a yes', async ($
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
+  // Chosen, and turned on here by the same write.
   expect(own.runs).toHaveLength(1)
-  expect(own.runs[0]!.slice(0, 4)).toEqual(['family-access.mjs', 'family', '--vault', 'cercle'])
+  expect(own.runs[0]!.slice(0, 5)).toEqual(['family-access.mjs', 'family', '--vault', 'cercle', '--activate'])
+  expect(await has(ui, /^Le vault familial n’est pas activé ici/)).toBe(false)
+  await ui.unmount()
+})
+
+test('the family vault chosen without being turned on here: the other yes', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  await ui.select({ key: 'memory-family-pick-list', value: 'cercle' })
+  await turns(state)
+  await ui.press({ key: 'memory-family-use' })
+  expect(await until(ui, { key: 'memory-other' })).toBe(true)
+  await ui.press({ key: 'memory-other' })
+  await turns(state)
+  expect(own.runs).toHaveLength(1)
+  expect(own.runs[0]!.includes('--activate')).toBe(false)
+  expect(await until(ui, { type: 'Text', text: /^Le vault familial n’est pas activé ici/ })).toBe(true)
   await ui.unmount()
 })
 
@@ -2342,7 +2365,7 @@ test('the workspace: a number, the hidden tab and a hook, each kept by its own s
   await ui.press({ key: 'memory-workspace-open' })
   await ui.press({ key: 'memory-part-hooks' })
   await ui.press({ key: 'memory-hook-vault-link-linter' })
-  expect(await until(ui, { type: 'Text', text: /^☑ vault-link-linter/ })).toBe(true)
+  expect(await until(ui, { type: 'Text', text: /^☑ Vérifier les liens/ })).toBe(true)
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([
     ['panel-settings.mjs', 'count', '--place', 'primary', '--most', '12'],
     ['panel-settings.mjs', 'family-tab', '--hidden'],
@@ -2549,7 +2572,7 @@ test('what another window changed is on screen at the next refresh, and a failed
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')
   await ui.press({ key: 'memory-part-hooks' })
   await turns(state)
-  expect(await has(ui, /^☐ vault-link-linter/)).toBe(true)
+  expect(await has(ui, /^☐ Vérifier les liens/)).toBe(true)
   own.hooks.optIn = own.hooks.optIn.map(h => ({ ...h, enabled: true }))
   // Cut, with its tab hidden, in the other window; and the settings do not answer this once.
   Object.assign(own.family, { savedHere: false, activeHere: false })
@@ -2557,7 +2580,7 @@ test('what another window changed is on screen at the next refresh, and a failed
   own.settings = { error: 'illisible' } as never
   await other.press({ key: 'refresh' })
   await turns(state)
-  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  expect(await has(ui, /^☑ Vérifier les liens/)).toBe(true)
   await ui.press({ key: 'memory-leave' })
   expect(await ui.find({ key: 'memory-tab-family' })).toBeTruthy()
   own.settings = { ...settings, hidesFamily: true }
@@ -2664,10 +2687,10 @@ test('hooks read before a change, answered after it: the change stays', async ($
   expect(own.slowHooks).toBe(undefined)
   await ui.press({ key: 'memory-hook-vault-link-linter' })
   await turns(state)
-  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  expect(await has(ui, /^☑ Vérifier les liens/)).toBe(true)
   slow.open()
   await turns(state)
-  expect(await has(ui, /^☑ vault-link-linter/)).toBe(true)
+  expect(await has(ui, /^☑ Vérifier les liens/)).toBe(true)
   await other.unmount()
   await ui.unmount()
 })
@@ -3307,6 +3330,23 @@ test('the vaults open to all workspaces: from the page that speaks of them, aske
   expect(await has(ui, /^[☑☐] parti$/)).toBe(false)
   expect(writes(state)).toEqual([])
   await show(ui, state, 'memory-back', 'memory-page-admin')
+  await ui.unmount()
+})
+
+test('the pages of the workspace, in a pane of the usual size: whole, with no bar; a hook opens its page of the guide', async ($, on) => {
+  const optIn = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter', 'hot-cache-update-prompt', 'doc-propagation-checker', 'vault-doc-startup-check', 'check-router-update'].map(name => ({ name, enabled: false, global: false }))
+  const { state, own, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON }, hooks: { alwaysOn: ['hot-cache-load', 'workspace-briefing', 'decisions-recall'], optIn } as Scripts['hooks'] })
+  await wide.unmount()
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  for (const [part, last] of [['workspace', 'memory-count-family'], ['admin', 'memory-admin-open-old'], ['hooks', 'memory-hook-check-router-update']] as const) {
+    await ui.press({ key: `memory-part-${part}` })
+    expect(await until(ui, { key: last })).toBe(true)
+    expect(JSON.stringify(await ui.drawn())).not.toMatch(/memory-(list-bar|scroll|thumb)/)
+  }
+  await ui.press({ key: 'memory-hook-check-router-update-help' })
+  await turns(state)
+  expect(own.urls).toEqual(['https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md#check-router-update'])
   await ui.unmount()
 })
 

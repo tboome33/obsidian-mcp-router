@@ -22,6 +22,7 @@ import { CHANGE_FORMAT, CONTROLS_FORMAT } from '../src/helpers/panel-actions.mjs
 import { CONVENTIONS_FORMAT } from '../src/helpers/panel-conventions.mjs';
 import { MEMORY_FORMAT } from '../src/helpers/server-memory.mjs';
 import { memoryView } from '../src/helpers/memory-view.mjs';
+import { HOOK_GUIDES } from '../src/helpers/panel-actions.mjs';
 import { PANEL_STATE_FORMAT } from '../src/helpers/panel-projects.mjs';
 import { QUESTION_MS } from '../src/panel-server.mjs';
 import { RECENT_FORMAT } from '../src/helpers/recent-files.mjs';
@@ -448,7 +449,7 @@ describe('the page', () => {
 
   const may = (project, more = {}) => ({
     status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, search: 'ask', fixed: [], openable: [], candidates: null,
-    counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, hooks: { always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }] }, ...more,
+    counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, hooks: { guides: HOOK_GUIDES, always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }] }, ...more,
   });
   const garden = vault({ name: 'jardin', role: 'secondary' });
   const both = known([vault(), garden]);
@@ -1505,7 +1506,7 @@ describe('the page', () => {
   });
 
   test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {
-    const p = open({ project: both, controls: may(both), change: { status: 'done' } });
+    const p = open({ project: both, controls: may(both), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     p.click(at(p, 'workspace-open'));
     const count = at(p, 'count-secondary');
@@ -1524,6 +1525,11 @@ describe('the page', () => {
     assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, sentBefore);
     await go(p, 'part-hooks');
     assert.deepEqual([at(p, 'hook-hot-cache-load').disabled, at(p, 'hook-wiki-autocommit').disabled], [true, true]);
+    // Each has its "?", where the application opens links: its own section of the guide.
+    const helps = [...p.document.querySelectorAll('.named .help')];
+    assert.equal(helps.length, 2);
+    p.click(helps[1]);
+    assert.equal(p.sent.filter((m) => m.method === 'ui/open-link').at(-1).params.url, `${HOOK_GUIDES}14-guide-des-hooks.md#wiki-autocommit`);
     await go(p, 'part-workspace');
     at(p, 'family-hide').dispatchEvent(new p.window.Event('change'));
     await settle();

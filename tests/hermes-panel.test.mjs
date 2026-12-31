@@ -17,6 +17,7 @@ import { parseHTML } from 'linkedom';
 
 import { FILES } from '../scripts/hermes-panel.mjs';
 import { CONVENTION_GUIDES } from '../src/helpers/panel-conventions.mjs';
+import { HOOK_GUIDES } from '../src/helpers/panel-actions.mjs';
 import { ANSWER_MS, CHANGE_MS, PROPOSE_MS } from '../src/memory-page/client.mjs';
 import { memoryPage } from '../src/memory-page/page.mjs';
 
@@ -220,17 +221,19 @@ describe('the pane in Hermes', () => {
     assert.deepEqual(heard.map((one) => one.error?.message), Array(6).fill('This panel cannot do that.'));
   });
 
-  test('opens the guide of a convention in the person\'s browser, and no other address', async () => {
+  test('opens the guide of a convention or of a hook in the person\'s browser, and no other address', async () => {
     const app = hermes({ rest: answers() });
     await app.settled();
     const heard = [];
     app.frame.contentWindow.postMessage = (data) => heard.push(data);
     const guide = `${CONVENTION_GUIDES}source-type.md`;
-    const others = [guide.replace('main', 'autre'), `${CONVENTION_GUIDES}../../../../x.md`, `${guide}?x=1`, `${guide}\nhttps://example.invalid`, guide.replace('https', 'file'), [guide], undefined];
-    for (const url of [guide, ...others]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method: 'ui/open-link', params: { url } });
+    const hook = `${HOOK_GUIDES}14-guide-des-hooks.en.md#wiki-autocommit`;
+    const all = [guide, guide.replace('.md', '.en.md'), hook, hook.replace('.en', '')];
+    const others = [hook.replace('14-', '12-'), `${hook}&x`, guide.replace('main', 'autre'), `${CONVENTION_GUIDES}../../../../x.md`, `${guide}?x=1`, `${guide}\nhttps://example.invalid`, guide.replace('https', 'file'), [guide], undefined];
+    for (const url of [...all, ...others]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method: 'ui/open-link', params: { url } });
     await settle();
-    assert.deepEqual(app.opened, [guide]);
-    assert.deepEqual(heard.filter((one) => one.result).map((one) => one.result.isError), [false]);
+    assert.deepEqual(app.opened, all);
+    assert.deepEqual(heard.filter((one) => one.result).map((one) => one.result.isError), all.map(() => false));
     assert.equal(heard.filter((one) => one.error).length, others.length);
   });
 

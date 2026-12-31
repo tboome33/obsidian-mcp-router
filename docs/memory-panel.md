@@ -11,7 +11,7 @@
 | **Primary** tab | See the primary vault, its write right and its last files. Choose another primary. |
 | **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. Three buttons at the top, always in sight, open its three pages: "My vaults"; "Add or remove", with two lists side by side, where you tick one or several vaults and press → to add them or ← to remove them (no note is deleted; in a narrow panel the lists are one under the other, and the arrows are ↓ and ↑); "Access and search", which limits the project to its primary and says how far the assistant may search. The limit is a saved setting: an assistant already open may follow it only once restarted, and it needs the primary vault to be turned on. |
 | **Family** tab | See the family vault once it is in use in this project, and narrow its files to one folder. |
-| **🛠 Workspace** button | Three pages, in place of the tabs. "This workspace": wiki enrichment, access to the family vault, the number of recent files in each tile (10 by default). "Hooks": what Claude does by itself. "Administration": create, register or remove a vault, and choose the **vaults open to all workspaces**, which the assistant reaches everywhere, even where they are not linked (this is chosen in Claude). "← Back to the vaults" leads back to the tabs. |
+| **🛠 Workspace** button | Three pages, in place of the tabs. "This workspace": wiki enrichment, access to the family vault, the number of recent files in each tile (10 by default). "Hooks": what Claude does by itself, with a "?" that opens each hook's explanation. "Administration": create, register or remove a vault, and choose the **vaults open to all workspaces**, which the assistant reaches everywhere, even where they are not linked (this is chosen in Claude). "← Back to the vaults" leads back to the tabs. |
 | **🧠** button | The library: a drawing of all your vaults, explained below. |
 
 ## The library
@@ -45,7 +45,7 @@ In a narrow panel, only the table is left, with a small shelf for the secondary 
 | Know whether a vault answers | At each reading | When you press "Check their state" |
 | Open a closed vault of this computer | Yes, one or all | Yes, one at a time |
 | Stop using the family vault here | Yes | Yes |
-| Choose the family vault, or start using it here | Yes | No: the panel says where |
+| Choose the family vault (the panel offers to turn it on here at the same time), or start using it here | Yes | No: the panel says where |
 | Turn a hook on or off | Yes | No: hooks run in Claude only |
 | Create, register or unregister a vault | Yes, in the previous panel's forms | No: the panel gives the steps |
 

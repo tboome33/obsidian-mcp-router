@@ -93,6 +93,7 @@ describe('what may be asked', () => {
     const { project: judged, ...rest } = said.controls;
     assert.deepEqual(controls, { ...rest, hooks: { ...rest.hooks, canChange: false }, reading: 'r' });
     assert.ok(controls.hooks.always.length > 0 && controls.hooks.chosen.length > 0);
+    assert.match(controls.hooks.guides, /\/docs\/features\/$/);
     assert.deepEqual(project.vaults.map((v) => v.name), judged.vaults.map((v) => v.name));
     assert.equal(project.vaults[0].name, 'atelier');
   });

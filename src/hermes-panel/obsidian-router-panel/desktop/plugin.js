@@ -27,8 +27,8 @@ const TITLE = 'Gestion de la mémoire (Memory)'
 const ASKED = ['read_panel_state', 'read_recent_files', 'read_server_memory', 'read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'read_panel_excerpt', 'change_panel_setting']
 const REFUSED = 'This panel cannot do that.'
 
-/** The only pages the panel may have opened in the person's browser: the guide of each convention. */
-const GUIDE = /^https:\/\/github\.com\/tboome33\/obsidian-mcp-router\/blob\/main\/docs\/conventions\/[a-z0-9-]+\.md$/
+/** The only pages the panel may have opened in the person's browser: the guide of each convention, and that of the hooks. */
+const GUIDE = /^https:\/\/github\.com\/tboome33\/obsidian-mcp-router\/blob\/main\/docs\/(conventions\/[a-z0-9-]+(\.en)?\.md|features\/14-guide-des-hooks(\.en)?\.md#[a-z-]+)$/
 
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000

@@ -60,6 +60,9 @@ import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
 import { bindingEntryDigest, bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding, } from './workspace-bindings.mjs';
 
+/** Where the guide of the hooks is read, the panel's own language and section put after it. */
+export const HOOK_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/';
+
 export const CONTROLS_FORMAT = 1;
 export const CHANGE_FORMAT = 1;
 
@@ -198,7 +201,7 @@ function hooksOf(configPath, workspace) {
     if (chosen !== undefined && !isKnownState(chosen)) return null;
     const on = enabledHooks(parseState(chosen), workspace);
     const everywhere = globallyWiredHooks(read(userSettingsPath()));
-    return { always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
+    return { guides: HOOK_GUIDES, always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
   } catch {
     return null;
   }

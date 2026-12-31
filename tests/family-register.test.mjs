@@ -362,3 +362,42 @@ describe('status never resolves another vault folder on disk', () => {
     assert.deepEqual(resolved, []);
   });
 });
+
+describe('one script, one write', () => {
+  const file = (t, more = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-open-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const at = path.join(dir, 'config.json');
+    const remote = (name, port, extra) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', ...extra });
+    fs.writeFileSync(at, JSON.stringify({
+      openVaults: ['off'], portRegistry: { [path.join(dir, 'work')]: { https: 41124, http: 41123 } }, vaultNames: { [path.join(dir, 'work')]: 'work' },
+      remoteVaults: [remote('famille', 41123), remote('off', 41200, { enabled: false }), remote('plain', 41300)],
+      familyAccess: { vault: 'famille', allowWorkspaceActivation: false, activeWorkspaces: [], sessionJournal: false }, ...more,
+    }));
+    return { at, here: path.join(dir, 'ici'), other: path.join(dir, 'autre') };
+  };
+
+  test('opened to all: not one turned off, nor another name of the family vault told by the port kept for it; taken out in any case', (t) => {
+    const { at, here } = file(t);
+    assert.deepEqual(run(['status', '--workspace', here], at).openable, ['plain']);
+    for (const name of ['work', 'off']) assert.throws(() => run(['open', '--vault', name, '--on'], at), /cannot be an open vault/, name);
+    assert.deepEqual(run(['open', '--vault', 'plain', '--on'], at).openVaults, ['off', 'plain']);
+    assert.deepEqual(run(['open', '--vault', 'off', '--off'], at).openVaults, ['plain']);
+    assert.throws(() => run(['open', '--vault', 'plain', '--on'], file(t, { familyAccess: 'famille' }).at), /malformed/);
+  });
+
+  test('chosen and activated here: both, for this workspace alone, and the earlier vault was turned on nowhere else', (t) => {
+    const { at, here, other } = file(t);
+    run(['activate', '--workspace', other, '--on', '--with-option'], at);
+    const said = run(['family', '--vault', 'plain', '--activate', '--workspace', here, '--expect-vault', 'famille'], at);
+    assert.deepEqual([said.familyVault, said.activeHere, said.activeWorkspaceCount], ['plain', true, 1]);
+    assert.equal(run(['status', '--workspace', other], at).activeHere, false);
+    // Without the word, chosen only.
+    assert.equal(run(['family', '--vault', 'famille', '--workspace', here], at).activeHere, false);
+    const before = fs.readFileSync(at, 'utf8');
+    assert.throws(() => run(['family', '--none', '--activate', '--workspace', here], at), /goes with --vault/);
+    assert.throws(() => run(['family', '--vault', 'plain', '--activate'], at), /--workspace <dir> is required/);
+    assert.throws(() => run(['family', '--vault', 'plain', '--activate', '--workspace', here, '--expect-none'], at), /changed since/);
+    assert.equal(fs.readFileSync(at, 'utf8'), before);
+  });
+});

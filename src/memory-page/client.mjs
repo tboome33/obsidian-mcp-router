@@ -118,7 +118,7 @@ function librarySaid(library) {
 /** Claude's automations in this workspace, to show; null when they could not be read. */
 function hooksSaid(hooks) {
   const chosen = takeAll(hooks?.chosen, { name: isName, isOn: isYesNo, isEverywhere: isYesNo });
-  return chosen && Array.isArray(hooks.always) && hooks.always.every(isName) ? { always: [...hooks.always], chosen, canChange: false } : null;
+  return chosen && Array.isArray(hooks.always) && hooks.always.every(isName) ? { always: [...hooks.always], chosen, canChange: false, guides: isName(hooks.guides) ? hooks.guides : null } : null;
 }
 
 /** What `read_panel_states` says: which vaults answered, and when; null when it cannot be its answer. */
@@ -640,6 +640,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     else if (what.conventions) openConventions(what.conventions);
     else if (what.suggest) propose(what.suggest);
     else if (what.read) checkStates();
+    // The application opens it, in the person's browser; one that will not leaves things as they are.
+    else if (what.link) ask('ui/open-link', { url: what.link }).catch(() => {});
     else if (what.tick) show({ ...doing, picks: ticked(doing.picks, what.side, what.tick), lack: null, ended: null });
     else if (what.move) {
       const moved = movedBy(what.move, facts, doing);
@@ -664,7 +666,17 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   }
 
   /** Something named, ticked or chosen, and what it means under it. */
-  const marked = (node, label, what) => make('div', 'choice', make('label', 'keep', node, make('span', '', label)), what ? make('p', 'quiet', what) : null);
+  const marked = (node, label, what, ...beside) => {
+    const name = make('label', 'keep', node, make('span', '', label));
+    return make('div', 'choice', beside.length > 0 ? make('div', 'named', name, ...beside) : name, what ? make('p', 'quiet', what) : null);
+  };
+  /** The "?" that opens a page of the guide, where the application opens links. */
+  function helpFor(id, help) {
+    if (!help || !canOpenLinks) return null;
+    const node = press(`help-${id}`, '?', 'help', () => perform(help.do));
+    node.setAttribute('aria-label', help.label);
+    return explain(node, help.label);
+  }
 
   /**
    * The choices of one question, as one group of radios for a screen reader and
@@ -720,7 +732,10 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       chip.setAttribute('aria-pressed', String(o.isChosen));
       return chip;
     })),
-    check: ({ id, label, what, isOn, do: act }, isBusy) => marked(mark('checkbox', id, isOn, act, isBusy), label, what),
+    check: ({ id, label, note, what, isOn, do: act, help }, isBusy) => marked(mark('checkbox', id, isOn, act, isBusy), label, what, ...(note || help ? [helpFor(id, help), note ? make('span', 'quiet', note) : null] : [])),
+    action: ({ title, count, what, how, acts }, isBusy) => make('div', 'action',
+      make('div', '', make('h3', '', title, count ? make('span', 'quiet', count) : null), make('p', 'quiet', what), how ? make('p', '', how) : null),
+      ...acts.map((a) => button(a, isBusy))),
     number({ id, label, value, min, max, place }, isBusy) {
       const input = make('input');
       Object.assign(input, { type: 'number', id, min, max, step: 1, disabled: isBusy || place === null });
@@ -884,10 +899,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       name.id = `convention-${item.id}`;
       let help = null;
       if (canOpenLinks && guides) {
-        // The application opens it, in the person's browser; one that will not leaves things as they are.
-        help = press(`help-${item.id}`, '?', 'help', () => { ask('ui/open-link', { url: `${guides}${item.guide}` }).catch(() => {}); });
-        help.setAttribute('aria-label', item.help);
-        explain(help, item.help);
+        help = helpFor(item.id, { label: item.help, do: { link: `${guides}${item.guide}` } });
       }
       const dots = [];
       const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {

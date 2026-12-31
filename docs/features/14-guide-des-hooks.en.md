@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](14-guide-des-hooks.md)
 
-> This sheet is the help for the **This workspace’s hooks** section of the vault panel (**Configuration** tab). It says, for each of the router's eleven hooks, **what it is for**, **when to enable it** and **what it actually does**: whether it only reads, whether it writes, whether it can block a response, whether it goes on the network. For the history and the detailed inner workings, see [sheet 12](12-hooks-et-automatisations.en.md).
+> This sheet is the help for the **This workspace’s hooks** section of the vault panel (“Memory management”, **🛠 Workspace** button, **Hooks** page; or the **Configuration** tab of the previous panel). It says, for each of the router's eleven hooks, **what it is for**, **when to enable it** and **what it actually does**: whether it only reads, whether it writes, whether it can block a response, whether it goes on the network. For the history and the detailed inner workings, see [sheet 12](12-hooks-et-automatisations.en.md).
 
 ## What is a hook?
 
@@ -58,8 +58,8 @@ flowchart LR
 
 ## Enable or disable a hook
 
-1. Open the vault panel (`/vaults`), then the **Configuration** tab.
-2. **This workspace’s hooks** section: the three always-on hooks are marked “✓ always on”; each of the eight others has an **Off / On** switch.
+1. Open “Memory management” (`/vault-memory`), then the **🛠 Workspace** button and the **Hooks** page. In the previous panel (`/vaults`), it is the **Configuration** tab, section **This workspace’s hooks**.
+2. The three always-on hooks are marked “always on”; each of the eight others is ticked or unticked. The “?” beside a hook opens its explanation on this page.
 3. The choice applies **to this project only** (the session's folder). It takes effect at the next event; for a startup hook, at the next session.
 
 The choice is stored in `workspace-hooks.json`, next to the router's configuration, never in the project: a cloned repository therefore cannot enable on your machine a hook that commits or blocks.
@@ -78,6 +78,8 @@ Each hook also has an **environment variable** that turns it off everywhere (giv
 
 ### `hot-cache-load`
 
+*In the panel: “Pick up where we left off”.*
+
 **What it is for.** Each new session starts from zero. This hook lets Claude recover, without you having to repeat it, where the current topics stood.
 
 **What it does.** At session startup and after a compaction of the context, it loads the vault's `wiki-meta/hot.md` file — the summary of the latest notes touched — into Claude's context. In a code project bound to a vault, it is the `hot.md` **of the vault** that is loaded, labeled as such.
@@ -87,6 +89,8 @@ To turn it off: `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 
 ### `workspace-briefing`
 
+*In the panel: “Say which vaults are linked”.*
+
 **What it is for.** Knowing from the very first line **which vault this project is going to write into**, and whether that vault's semantic search really works.
 
 **What it does.** Opens the session with a few lines: the primary vault and the bound secondary vaults, what the project's `.env` proposed and was refused, the wiki enrichment mode. It also reports the two states where semantic search is broken without anything else saying so: Smart Connections installed but not enabled, or enabled with an empty index.
@@ -95,6 +99,8 @@ To turn it off: `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 To turn it off: `OBSIDIAN_ROUTER_NO_BINDING_BRIEFING=true` (the whole briefing) or `OBSIDIAN_ROUTER_NO_SEMANTIC_READINESS=true` (only the semantic search check). These variables are set on the machine, not in the project's `.env`.
 
 ### `decisions-recall`
+
+*In the panel: “Recall the decisions already made”.*
 
 **What it is for.** Preventing a new session from proposing again an approach **already ruled out**. The decisions written in the wiki are only useful if someone brings them back up at the right moment.
 
@@ -109,6 +115,8 @@ To turn it off: `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 ### `wiki-query-first-nudge`
 
+*In the panel: “Search your notes before answering”.*
+
 **What it is for.** The worst waste of a knowledge base: asking a question whose answer is already in it, and getting a reinvented answer instead.
 
 **What it does.** At each message, it reminds Claude to consult the wiki first (index, relevant pages, semantic search). In a code project bound to a vault, it also gives the real paths of the project and the vault, to avoid paths that mix the two.
@@ -119,6 +127,8 @@ To turn it off: `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 
 ### `session-auto-journal`
+
+*In the panel: “Keep a journal of the sessions”.*
 
 **What it is for.** Keeping the memory of sessions: three weeks later, finding again what was decided, and why.
 
@@ -132,6 +142,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 
 ### `wiki-autocommit`
 
+*In the panel: “Keep the earlier versions of the notes”.*
+
 **What it is for.** Having a history and a way to roll back on the wiki, without doing git by hand.
 
 **What it does.** After each write into the vault by the router, it commits `wiki/`, `wiki-meta/`, `.raw/` and `.vault-meta/` into the vault's git repository.
@@ -143,6 +155,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 
 ### `vault-link-linter`
 
+*In the panel: “Check the links to your notes”.*
+
 **What it is for.** So that the vault files cited in a response are **links that really open** in Obsidian. A path typed as plain text becomes a broken link when displayed ([sheet 10](10-liens-et-navigation.en.md)).
 
 **What it does.** At the end of each response, it reads the text and spots the mentions of vault files that are not in the right format. If it finds any, it **refuses the response** and gives Claude the correct form; Claude rewrites it before you see it.
@@ -152,6 +166,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 
 ### `hot-cache-update-prompt`
+
+*In the panel: “Keep the summary of the latest topics up to date”.*
 
 **What it is for.** So that the summary of recent topics (`wiki-meta/hot.md`, loaded by `hot-cache-load`) stays up to date. “Remember to refresh the summary” is exactly the kind of instruction a model forgets.
 
@@ -163,6 +179,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 
 ### `doc-propagation-checker`
 
+*In the panel: “Report late documentation, after a commit”.*
+
 **What it is for.** So that the documentation does not describe a product that no longer exists: you ship a feature, you forget the CHANGELOG or the wiki page, and three versions later everything has drifted.
 
 **What it does.** After each `git commit` run in the session, it compares the documentation (CHANGELOG, ROADMAP, pages of the project's wiki) with the state of the code, and reports what lags behind while the context is still fresh.
@@ -173,6 +191,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (also
 
 ### `vault-doc-startup-check`
 
+*In the panel: “Report late documentation, at the start”.*
+
 **What it is for.** Discovering **at the start** of a session that the vault's documentation is lagging behind, and not at the moment you need it.
 
 **What it does.** The same check as `doc-propagation-checker`, run once at startup. It does not repeat a finding already made as long as nothing has changed.
@@ -182,6 +202,8 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (also
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_STARTUP_CHECK=true` (or the variable of the previous one, which turns off both).
 
 ### `check-router-update`
+
+*In the panel: “Tell you when a new version exists”.*
 
 **What it is for.** Not staying on an old version of the router without knowing it.
 

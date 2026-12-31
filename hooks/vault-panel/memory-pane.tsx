@@ -19,10 +19,15 @@ const SHELVES_FROM = 58
 const RIGHTS_STACKED_UNDER = 86
 // The rows the unfolded rights take: three choices with a sentence each, and the button.
 const RIGHTS_ROWS = 9.5
-// Around a page made of blocks: the head of the pane, the page's own title and its buttons, a frame's edges.
-const AROUND_BLOCKS = 11
-// What a frame and its title take, and the blank under a block.
-const FRAME_ROWS = 2.6
+// Around a page made of blocks, measured in the application: the head of the pane, then the page's own title and its
+// buttons; the page that links vaults has more under its lists.
+const AROUND_NAMED = 7
+const AROUND_BLOCKS = 9.5
+const AROUND_LINKING = 11
+// What a frame and its title take, the blank under a block, a button, and a line of small text.
+const FRAME_ROWS = 2
+const ACT_ROWS = 1.5
+const SMALL_ROWS = 0.85
 // A number of three figures and its button.
 const COUNT_FIELD = 15
 // The page that links vaults: the rows of a name, of a list's own frame and title, of its search, of the arrows between two lists one under the other. Measured in the application.
@@ -31,6 +36,7 @@ const SIDE_ROWS = 2.5
 const FIND_ROWS = 1.75
 const ARROW_ROWS = 2.6
 const FEWEST_PICKS = 3
+const HOOK_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/'
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 const PENCIL = pictureOf(pencilDrawing(ACCENT))
@@ -284,7 +290,7 @@ export function memoryFacts(from: {
       suggests: 'field',
       suggestable: rows.map(v => v.name),
       library: from.settings?.library ? { ...from.settings.library, books: from.settings.library.books.filter(b => rows.some(v => v.name === b.name) && (b.name === familyRow?.name || linked.some(v => v.name === b.name) || b.name === row?.name || !familyNames.includes(b.name))) } : null,
-      ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : from.hooks === null ? { hooks: null } : {}),
+      ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true, guides: HOOK_GUIDES } } : from.hooks === null ? { hooks: null } : {}),
       ...(fam ? {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
         family: familyName === null ? ('none' as const) : ('ready' as const),
@@ -294,10 +300,10 @@ export function memoryFacts(from: {
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,
-      openVaults: fam ? {
+      openVaults: fam && !fam.invalid ? {
         isAll: fam.isReachOpen === true,
-        // The family vault is never one of them; a name no longer registered can only be taken out.
-        vaults: [...fam.vaults.filter(name => !familyNames.includes(name)).map(name => ({ name, isOpen: fam.openVaults.includes(name), isKnown: true })), ...fam.openVaults.filter(name => !fam.vaults.includes(name)).map(name => ({ name, isOpen: true, isKnown: false }))],
+        // The family vault is never one of them; one that can no longer be opened can only be taken out.
+        vaults: [...(fam.openable ?? []).filter(name => !familyNames.includes(name)).map(name => ({ name, isOpen: fam.openVaults.includes(name), isKnown: true })), ...fam.openVaults.filter(name => !fam.openable?.includes(name) && !familyNames.includes(name)).map(name => ({ name, isOpen: true, isKnown: false }))],
       } : null,
       ...(!fam && from.familyFailure ? { familyWhy: from.familyFailure } : {}),
       isOpening: from.waiting ?? [],
@@ -354,7 +360,7 @@ export function drawMemory(
     onMode: (mode: Enrichment) => void
     onSort: (next: string) => void
     onChange: (change: PanelChange) => void
-    onAnswer: (isYes: boolean) => void
+    onAnswer: (answer: boolean | 'other') => void
     /** A convention's own page of explanations. */
     onHelp: (id: string) => void
     /** Opens a closed vault; null: the primary. */
@@ -543,6 +549,7 @@ export function drawMemory(
         ))}
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
           {press('memory-no', question.no, () => given.onAnswer(false))}
+          {question.other && press('memory-other', question.other, () => given.onAnswer('other'))}
           {press('memory-yes', question.yes, () => given.onAnswer(true), true)}
         </Box>
       </Box>
@@ -844,6 +851,8 @@ export function drawMemory(
   // ---- The pages made of blocks ---------------------------------------------------
   const wide = Math.max(12, (given.columns - 8) * SMALL)
   const linesOf = (text: string, width = wide) => Math.max(1, Math.ceil(cells(text) / width))
+  // The small text holds more of them in the same width.
+  const smallLines = (text: string, less = 0) => linesOf(text, Math.max(12, (wide - less) * 1.2))
   const rowsOf = (pieces: Piece[]) => pieces.reduce((sum, piece) => sum + piece.rows, 0)
 
   const actButton = (act: Act, isBusy: boolean) => {
@@ -866,17 +875,26 @@ export function drawMemory(
   const toned = (tone: string) => ({ color: tone === 'warning' ? 'warning' : undefined, dimColor: tone === 'quiet', weight: tone === 'strong' ? 'semibold' : undefined, size: tone === 'quiet' ? 'caption' : undefined })
 
   // A mark to press, its words, and under them what it means.
-  const marked = (key: string, mark: string, one: { label: string; what: string | null; do: Do | null }, isOn: boolean, isBusy: boolean) => {
+  const marked = (key: string, mark: string, one: { label: string; note?: string; what: string | null; do: Do | null; help?: { label: string; do: Do } }, isOn: boolean, isBusy: boolean) => {
     const words = <Text weight={isOn ? 'semibold' : undefined}>{`${mark} ${one.label}`}</Text>
 
     return (
       <Box key={`${key}-line`} flexDirection="column">
-        <Box flexDirection="row">{one.do && !isBusy ? bare(key, one.label, words, () => given.onDo(one.do!)) : <Box key={key} paddingX={0.65}>{words}</Box>}</Box>
+        <Box flexDirection="row" gap={1} alignItems="center">
+          {one.do && !isBusy ? bare(key, one.label, words, () => given.onDo(one.do!)) : <Box key={key} paddingX={0.65}>{words}</Box>}
+          {one.help && (
+            <Box key={`${key}-help-place`}>
+              {tipOn(`${key}-help`, bare(`${key}-help`, one.help.label, helpMark(), () => given.onDo(one.help!.do)))}
+              {tip(`${key}-help`, one.help.label, { bottom: 1.4, left: 0 })}
+            </Box>
+          )}
+          {one.note && !isNarrow && <Text size="caption" dimColor>{one.note}</Text>}
+        </Box>
         {one.what && <Box paddingLeft={3.5}><Text size="caption" dimColor>{one.what}</Text></Box>}
       </Box>
     )
   }
-  const markedRows = (one: { what: string | null }) => 1.3 + (one.what ? 0.9 * linesOf(one.what) : 0)
+  const markedRows = (one: { what: string | null }) => 0.95 + (one.what ? SMALL_ROWS * smallLines(one.what, 6) : 0)
   const listed = (key: string, options: Option[], isBusy: boolean) => options.map(o => marked(`${key}-${o.id}`, o.isChosen ? '◉' : '○', { ...o, do: o.isChosen ? null : o.do }, o.isChosen, isBusy))
 
   const picker = (block: Extract<Block, { type: 'select' }>, isBusy: boolean) => {
@@ -979,14 +997,14 @@ export function drawMemory(
     const hint = isWide ? block.hint : block.hintStacked
     const own = { left: SIDE_ROWS + (find ? FIND_ROWS : 0), right: SIDE_ROWS }
     const around = taken + brainRows + (hint ? 0.9 * linesOf(hint) + BLOCK_GAP : 0)
-    const room = given.rows - AROUND_BLOCKS - around
+    const room = given.rows - AROUND_LINKING - around
     const windowOf = (side: Side) => {
       // One under the other, they share the height that the rest leaves: half each, and what one does not need goes to the other.
       const free = room - own.left - own.right - (acts.length > 0 ? ARROW_ROWS : 0)
       const other = side.id === 'left' ? right : left
       const beside = isWide ? own[side.id] : room - Math.max(free / 2, free - other.rows.length * PICK_ROWS)
 
-      return listWindow({ total: side.rows.length, rows: given.rows, taken: around + beside, top: given.top, heights: side.rows.map(() => PICK_ROWS), around: AROUND_BLOCKS, fewest: FEWEST_PICKS })
+      return listWindow({ total: side.rows.length, rows: given.rows, taken: around + beside, top: given.top, heights: side.rows.map(() => PICK_ROWS), around: AROUND_LINKING, fewest: FEWEST_PICKS })
     }
     const lists = { left: windowOf(left), right: windowOf(right) }
     const longest = lists.left.last >= lists.right.last ? left : right
@@ -1060,14 +1078,14 @@ export function drawMemory(
     const one = (key: string, rows: number, draw: () => unknown): Piece[] => [{ key, rows: rows + BLOCK_GAP, box, draw }]
     switch (block.type) {
       case 'text':
-        return one(`memory-text-${block.text.slice(0, 24)}`, linesOf(block.text) + (block.acts.length > 0 ? 1.6 : 0), () => (
+        return one(`memory-text-${block.text.slice(0, 24)}`, textRows(block), () => (
           <Box key={`memory-text-${block.text.slice(0, 24)}`} flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
             <Box flexShrink={1}><Text {...toned(block.tone)}>{block.text}</Text></Box>
             {block.acts.map(act => actButton(act, isBusy))}
           </Box>
         ))
       case 'acts':
-        return one(`memory-acts-${block.acts[0]?.id}`, 1.8, () => (
+        return one(`memory-acts-${block.acts[0]?.id}`, ACT_ROWS, () => (
           <Box key={`memory-acts-${block.acts[0]?.id}`} flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">{block.acts.map(act => actButton(act, isBusy))}</Box>
         ))
       case 'choice':
@@ -1086,7 +1104,26 @@ export function drawMemory(
       case 'check':
         return one(`memory-${block.id}`, markedRows(block), () => marked(`memory-${block.id}`, block.isOn ? '☑' : '☐', block, block.isOn, isBusy))
       case 'number':
-        return one(`memory-${block.id}`, 1.8, () => counter(block, isBusy))
+        return one(`memory-${block.id}`, 1.2, () => counter(block, isBusy))
+      case 'action': {
+        // Its button takes its place first: the words have the rest.
+        const beside = block.acts.reduce((sum, act) => sum + cells(act.label) + 5, 0)
+        const said = [block.what, block.how].filter((line): line is string => line !== null)
+
+        return one(`memory-${block.id}`, 1 + SMALL_ROWS * said.reduce((sum, line) => sum + smallLines(line, beside * SMALL), 0), () => (
+          <Box key={`memory-${block.id}`} flexDirection="row" gap={1} justifyContent="space-between" alignItems="center">
+            <Box flexDirection="column" flexShrink={1}>
+              <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center">
+                <Text weight="semibold">{block.title}</Text>
+                {block.count && <Text size="caption" dimColor>{block.count}</Text>}
+              </Box>
+              <Text size="caption" dimColor>{block.what}</Text>
+              {block.how && <Text size="caption">{block.how}</Text>}
+            </Box>
+            {block.acts.length > 0 && <Box flexShrink={0} flexDirection="row" gap={1}>{block.acts.map(act => actButton(act, isBusy))}</Box>}
+          </Box>
+        ))
+      }
       case 'entry':
         return one(`memory-${block.id}`, 3.2, () => entry(block, isBusy))
       case 'select':
@@ -1111,12 +1148,20 @@ export function drawMemory(
         return one(`memory-vault-${block.id}`, 3 + (isNarrow ? 1 : 0) + (block.rights.isOpen ? RIGHTS_ROWS : 0) + rowsOfLines(block.lines.map(l => l.text)) + block.files.length * 1.2 + (block.note ? 1.2 : 0) + (block.acts.length > 0 ? 2 : 0), () => smallTile(block, isBusy))
     }
   }
+  // Beside its buttons where there is room for both, above them otherwise.
+  const textRows = ({ text, tone, acts }: Extract<Block, { type: 'text' }>) => {
+    const own = tone === 'quiet' ? smallLines(text) * SMALL_ROWS : linesOf(text) * 1.05
+    if (acts.length === 0) return own
+    const isBeside = cells(text) + acts.reduce((sum, act) => sum + (cells(act.label) + 5) * SMALL, 0) <= wide
+
+    return isBeside ? Math.max(own, ACT_ROWS) : own + 1 + ACT_ROWS
+  }
   const rowsOfLines = (lines: string[]) => lines.reduce((sum, said) => sum + 1.2 * linesOf(said), 0)
 
   // What fits of a long page, with the grey bar beside it; the lines of one frame stay in it.
-  const sheet = (pieces: Piece[], taken: number) => {
+  const sheet = (pieces: Piece[], taken: number, around: number) => {
     const heights = pieces.map((piece, at) => piece.rows + (piece.box && piece.box.id !== pieces[at - 1]?.box?.id ? FRAME_ROWS : 0))
-    const list = listWindow({ total: pieces.length, rows: given.rows, taken: taken + brainRows, top: given.top, heights, around: AROUND_BLOCKS, fewest: 1 })
+    const list = listWindow({ total: pieces.length, rows: given.rows, taken: taken + brainRows, top: given.top, heights, around, fewest: 1 })
     const groups: { box: Piece['box']; pieces: Piece[] }[] = []
     for (const piece of pieces.slice(list.top, list.top + list.size)) {
       const last = groups.at(-1)
@@ -1174,7 +1219,7 @@ export function drawMemory(
         </Box>
       )}
       {noticeOf(screen.notice)}
-      {screen.question ? acting(screen.isBusy).ask(screen.question) : linking ? [...pieces.map(piece => piece.draw()), transfer(linking, taken + rowsOf(pieces), screen.isBusy)] : sheet(pieces, taken)}
+      {screen.question ? acting(screen.isBusy).ask(screen.question) : linking ? [...pieces.map(piece => piece.draw()), transfer(linking, taken + rowsOf(pieces), screen.isBusy)] : sheet(pieces, taken, screen.isNamed ? AROUND_NAMED : AROUND_BLOCKS)}
     </Box>
     )
   }
@@ -1184,7 +1229,7 @@ export function drawMemory(
     const { press, ask } = acting(screen.isBusy)
     const first: Piece = {
       key: 'memory-enrichment', box: { id: 'workspace', title: screen.title, count: null },
-      rows: linesOf(screen.scope) + (enrichment ? 9.5 + linesOf(enrichment.text) + (enrichment.question ? 4 : 0) : 2),
+      rows: linesOf(screen.scope) + (enrichment ? 8.9 + linesOf(enrichment.text) + (enrichment.question ? 4 : 0) : 2),
       draw: () => (
       <Box key="memory-enrichment" flexDirection="column" gap={1}>
         <Text key="memory-page-scope">{screen.scope}</Text>
@@ -1232,7 +1277,7 @@ export function drawMemory(
     return (
       <Box key="memory-workspace" flexDirection="column" gap={0.5}>
         {noticeOf(screen.notice)}
-        {screen.question ? ask(screen.question) : sheet([first, ...screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))], screen.notice ? 1.5 : 0)}
+        {screen.question ? ask(screen.question) : sheet([first, ...screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))], screen.notice ? 1.5 : 0, AROUND_NAMED)}
       </Box>
     )
   }

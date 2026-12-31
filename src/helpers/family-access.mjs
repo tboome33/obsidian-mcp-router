@@ -518,7 +518,6 @@ export function familyAccessForRegistry(cfg, candidates, how) {
   // config only when no descriptor was built (a disabled entry). A stale
   // configured port must not close an unrelated vault (Codex, round 2).
   const own = list.filter((c) => c.name === family);
-  const keys = asFamilyKeys(own.length > 0 ? own.flatMap((c) => c.keys) : configIdentityKeys(cfg, family, how));
   const aliases = new Set();
   const aliasFolderKeys = new Set();
   // A name the config knows that no descriptor carries (disabled, filtered
@@ -527,6 +526,8 @@ export function familyAccessForRegistry(cfg, candidates, how) {
   // So is a name several entries share: the one turned off has no descriptor, and the other hides it.
   const written = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).map((r) => r?.name);
   const isShared = (n) => written.indexOf(n) !== written.lastIndexOf(n);
+  // The family's own name written several times: the entry turned off says what is the family's too.
+  const keys = asFamilyKeys([...own.flatMap((c) => c.keys), ...(own.length === 0 || isShared(family) ? configIdentityKeys(cfg, family, how) : [])]);
   const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && (!built.has(n) || isShared(n)));
   const others = [...list.filter((c) => c.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...configIdentityKeys(cfg, n, how)] }))];
   for (const c of otherNamesOf(keys, others)) {

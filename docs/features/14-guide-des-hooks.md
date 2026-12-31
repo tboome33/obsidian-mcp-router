@@ -2,7 +2,7 @@
 
 🇬🇧 [Read this page in English](14-guide-des-hooks.en.md)
 
-> Cette fiche est l'aide de la section **Hooks de ce workspace** du panneau des vaults (onglet **Configuration**). Elle dit, pour chacun des onze hooks du router, **à quoi il sert**, **quand l'activer** et **ce qu'il fait concrètement** : s'il lit seulement, s'il écrit, s'il peut bloquer une réponse, s'il va sur le réseau. Pour l'historique et le fonctionnement interne détaillé, voir la [fiche 12](12-hooks-et-automatisations.md).
+> Cette fiche est l'aide de la section **Hooks de ce workspace** du panneau des vaults (« Gestion de la mémoire », bouton **🛠 Workspace**, page **Hooks** ; ou l'onglet **Configuration** du panneau précédent). Elle dit, pour chacun des onze hooks du router, **à quoi il sert**, **quand l'activer** et **ce qu'il fait concrètement** : s'il lit seulement, s'il écrit, s'il peut bloquer une réponse, s'il va sur le réseau. Pour l'historique et le fonctionnement interne détaillé, voir la [fiche 12](12-hooks-et-automatisations.md).
 
 ## Un hook, c'est quoi ?
 
@@ -58,8 +58,8 @@ flowchart LR
 
 ## Activer ou désactiver un hook
 
-1. Ouvrez le panneau des vaults (`/vaults`), puis l'onglet **Configuration**.
-2. Section **Hooks de ce workspace** : les trois hooks toujours actifs sont marqués « ✓ toujours actif » ; chacun des huit autres a un interrupteur **Désactivé / Activé**.
+1. Ouvrez la « Gestion de la mémoire » (`/vault-memory`), puis le bouton **🛠 Workspace** et la page **Hooks**. Dans le panneau précédent (`/vaults`), c'est l'onglet **Configuration**, section **Hooks de ce workspace**.
+2. Les trois hooks toujours actifs sont marqués « toujours actif » ; chacun des huit autres se coche ou se décoche. Le « ? » à côté d'un hook ouvre son explication dans cette page.
 3. Le choix vaut **pour ce projet seulement** (le dossier de la session). Il prend effet au prochain événement ; pour un hook de démarrage, à la prochaine session.
 
 Le choix est rangé dans `workspace-hooks.json`, à côté de la configuration du router, jamais dans le projet : un dépôt cloné ne peut donc pas activer chez vous un hook qui committe ou qui bloque.
@@ -78,6 +78,8 @@ Chaque hook a aussi une **variable d'environnement** qui le coupe partout (indiq
 
 ### `hot-cache-load`
 
+*Dans le panneau : « Reprendre où on en était ».*
+
 **À quoi il sert.** Chaque nouvelle session repart de zéro. Ce hook fait retrouver à Claude, sans que vous ayez à le répéter, où en étaient les sujets du moment.
 
 **Ce qu'il fait.** Au démarrage de la session et après un compactage du contexte, il charge le fichier `wiki-meta/hot.md` du vault — le résumé des dernières notes touchées — dans le contexte de Claude. Dans un projet de code lié à un vault, c'est le `hot.md` **du vault** qui est chargé, étiqueté comme tel.
@@ -87,6 +89,8 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 
 ### `workspace-briefing`
 
+*Dans le panneau : « Dire quels vaults sont liés ».*
+
 **À quoi il sert.** Savoir dès la première ligne **dans quel vault ce projet va écrire**, et si la recherche sémantique de ce vault fonctionne vraiment.
 
 **Ce qu'il fait.** Ouvre la session par quelques lignes : le vault principal et les vaults secondaires liés, ce que le `.env` du projet a proposé et s'est vu refuser, le mode d'enrichissement du wiki. Il signale aussi les deux états où la recherche sémantique est cassée sans que rien d'autre ne le dise : Smart Connections installé mais pas activé, ou activé avec un index vide.
@@ -95,6 +99,8 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 Pour le couper : `OBSIDIAN_ROUTER_NO_BINDING_BRIEFING=true` (tout le briefing) ou `OBSIDIAN_ROUTER_NO_SEMANTIC_READINESS=true` (le seul contrôle de la recherche sémantique). Ces variables se posent sur la machine, pas dans le `.env` du projet.
 
 ### `decisions-recall`
+
+*Dans le panneau : « Rappeler les décisions déjà prises ».*
 
 **À quoi il sert.** Éviter qu'une nouvelle session re-propose une approche **déjà écartée**. Les décisions écrites dans le wiki ne servent que si quelqu'un les ressort au bon moment.
 
@@ -109,6 +115,8 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 ### `wiki-query-first-nudge`
 
+*Dans le panneau : « Chercher dans tes notes avant de répondre ».*
+
 **À quoi il sert.** Le pire gaspillage d'une base de connaissances : poser une question dont la réponse y est déjà, et recevoir une réponse réinventée à la place.
 
 **Ce qu'il fait.** À chaque message, il rappelle à Claude de consulter d'abord le wiki (index, pages pertinentes, recherche sémantique). Dans un projet de code lié à un vault, il donne aussi les chemins réels du projet et du vault, pour éviter les chemins qui mélangent les deux.
@@ -119,6 +127,8 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 
 ### `session-auto-journal`
+
+*Dans le panneau : « Tenir un journal des sessions ».*
 
 **À quoi il sert.** Garder la mémoire des sessions : trois semaines plus tard, retrouver ce qui a été décidé, et pourquoi.
 
@@ -132,6 +142,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 
 ### `wiki-autocommit`
 
+*Dans le panneau : « Garder les anciennes versions des notes ».*
+
 **À quoi il sert.** Avoir un historique et un retour arrière sur le wiki, sans faire de git à la main.
 
 **Ce qu'il fait.** Après chaque écriture dans le vault par le router, il committe `wiki/`, `wiki-meta/`, `.raw/` et `.vault-meta/` dans le dépôt git du vault.
@@ -143,6 +155,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 
 ### `vault-link-linter`
 
+*Dans le panneau : « Vérifier les liens vers tes notes ».*
+
 **À quoi il sert.** Que les fichiers du vault cités dans une réponse soient des **liens qui s'ouvrent vraiment** dans Obsidian. Un chemin tapé en texte brut devient un lien cassé à l'affichage ([fiche 10](10-liens-et-navigation.md)).
 
 **Ce qu'il fait.** À la fin de chaque réponse, il lit le texte et repère les mentions de fichiers du vault qui ne sont pas au bon format. S'il en trouve, il **refuse la réponse** et donne à Claude la forme correcte ; Claude la réécrit avant que vous ne la voyiez.
@@ -152,6 +166,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 
 ### `hot-cache-update-prompt`
+
+*Dans le panneau : « Tenir à jour le résumé des derniers sujets ».*
 
 **À quoi il sert.** Que le résumé des sujets récents (`wiki-meta/hot.md`, chargé par `hot-cache-load`) reste à jour. « Pense à rafraîchir le résumé » est exactement le genre de consigne qu'un modèle oublie.
 
@@ -163,6 +179,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 
 ### `doc-propagation-checker`
 
+*Dans le panneau : « Signaler une documentation en retard, après un commit ».*
+
 **À quoi il sert.** Que la documentation ne décrive pas un produit qui n'existe plus : on livre une fonctionnalité, on oublie le CHANGELOG ou la page du wiki, et trois versions plus tard tout a dérivé.
 
 **Ce qu'il fait.** Après chaque `git commit` lancé dans la session, il compare la documentation (CHANGELOG, ROADMAP, pages du wiki du projet) à l'état du code, et signale ce qui est en retard pendant que le contexte est encore frais.
@@ -173,6 +191,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (coupe 
 
 ### `vault-doc-startup-check`
 
+*Dans le panneau : « Signaler une documentation en retard, au démarrage ».*
+
 **À quoi il sert.** Découvrir **en début** de session que la documentation du vault est en retard, et non au moment où on en a besoin.
 
 **Ce qu'il fait.** Le même contrôle que `doc-propagation-checker`, lancé une fois au démarrage. Il ne répète pas un constat déjà fait tant que rien n'a changé.
@@ -182,6 +202,8 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (coupe 
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_STARTUP_CHECK=true` (ou la variable du précédent, qui coupe les deux).
 
 ### `check-router-update`
+
+*Dans le panneau : « Prévenir quand une nouvelle version existe ».*
 
 **À quoi il sert.** Ne pas rester sur une vieille version du router sans le savoir.
 

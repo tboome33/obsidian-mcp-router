@@ -100,7 +100,7 @@ import {
 // ("--workspace") is a value, never an option (Codex, 2026-12-20). An unknown
 // token, a repeated option or a missing value is refused.
 const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--primary', '--name', '--base-url', '--description']);
-const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure', '--with-option']);
+const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure', '--with-option', '--activate']);
 const parsedArgs = new WeakMap();
 function parse(args) {
   if (parsedArgs.has(args)) return parsedArgs.get(args);
@@ -224,6 +224,8 @@ export function status(cfg, workspace, readFile) {
     // Unless the reach is limited to what a workspace declares, that list changes nothing.
     isReachOpen: cfg?.vaultReach !== 'declared',
     vaults: [...bindableVaultNames(cfg)].sort(),
+    // Those `open --on` accepts, but for what only their own folders and files tell.
+    openable: access.invalid ? [] : openableNames(cfg, { isRead: false }),
     // The family vault and every other name of it (same folder or REST
     // address): never offered as an open vault. Only the family vault's own
     // folders are resolved on disk, so a slow mount of another vault cannot
@@ -234,6 +236,17 @@ export function status(cfg, workspace, readFile) {
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };
+}
+
+// The vaults that can be opened to every workspace: loaded by the router (an
+// entry turned off is not), and no name of the family vault, on the same
+// comparison as when a vault is linked.
+function openableNames(cfg, how) {
+  const off = disabledVaultNames(cfg);
+  const remotes = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r && r.enabled !== false).map((r) => r.name);
+  const loaded = new Set([...registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)), ...remotes]);
+  const family = new Set([readFamilyAccess(cfg).vault, ...familyAliases(cfg, how)]);
+  return [...bindableVaultNames(cfg)].filter((n) => loaded.has(n) && !off.has(n) && !family.has(n)).sort();
 }
 
 function knownVault(cfg, name) {
@@ -389,7 +402,15 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     const none = flag(args, '--none');
     const name = option(args, '--vault');
     if (none === (name !== null)) throw new Refusal('exactly one of --vault <name>, --none is required');
-    change = (cfg) => { expectFamily(args, cfg); return withFamilyVault(cfg, none ? null : otherThanFamily(cfg, knownVault(cfg, name))); };
+    // Declared and activated here by one write, or neither.
+    const isHere = flag(args, '--activate');
+    if (isHere && none) throw new Refusal('--activate goes with --vault <name>');
+    if (isHere && !workspace) throw new Refusal('--workspace <dir> is required');
+    change = (cfg) => {
+      expectFamily(args, cfg);
+      const next = withFamilyVault(cfg, none ? null : otherThanFamily(cfg, knownVault(cfg, name)));
+      return isHere ? withWorkspaceActivationAndOption(next, workspace) : next;
+    };
   } else if (command === 'register-family') {
     // Everything that needs no config is checked before the lock is taken.
     const key = String(stdin()).replace(/\r?\n$/, '');
@@ -432,7 +453,13 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     const isOn = onOff(args);
     if (!isOn && (typeof name !== 'string' || name === '')) throw new Refusal('--vault <name> is required');
     // Taking a vault out needs no registration check: a stale name must be removable.
-    change = (cfg) => withOpenVault(cfg, isOn ? knownVault(cfg, name) : name, isOn);
+    change = (cfg) => {
+      if (!isOn) return withOpenVault(cfg, name, false);
+      refuseMalformed(cfg);
+      const next = withOpenVault(cfg, knownVault(cfg, name), true);
+      if (!openableNames(cfg).includes(name)) throw new Refusal(`"${name}" cannot be an open vault: it is turned off in the router, or it is another name of the family vault. Nothing was changed.`);
+      return next;
+    };
   } else {
     throw new Refusal(`unknown command: ${command ?? '(none)'}`);
   }

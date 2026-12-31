@@ -62,6 +62,8 @@ export type FamilyAccess = {
   isReachOpen?: boolean
   /** Every vault the config registers, by router name. */
   vaults: string[]
+  /** Those of them that can be opened to every workspace. */
+  openable?: string[]
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number

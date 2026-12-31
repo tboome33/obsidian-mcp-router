@@ -6,7 +6,7 @@ import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { countOf, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
+import { agreedTo, countOf, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1987,7 +1987,7 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
 // The question the press was made under: another one may have taken its place since.
 const sameQuestion = (a: MemoryDoing | null, b: MemoryDoing | null) => JSON.stringify([a?.asking, a?.shown]) === JSON.stringify([b?.asking, b?.shown])
 
-async function answerMemoryQuestion($: EngineInterface, isYes: boolean, drawn: MemoryDoing | null) {
+async function answerMemoryQuestion($: EngineInterface, answer: boolean | 'other', drawn: MemoryDoing | null) {
   if (!drawn?.asking || !drawn.shown) {
     return
   }
@@ -1996,10 +1996,10 @@ async function answerMemoryQuestion($: EngineInterface, isYes: boolean, drawn: M
   await update($, memoryDoing, was => {
     isTaken = sameQuestion(was, drawn)
 
-    return isTaken ? { ...was, asking: null, shown: null, ended: isYes ? null : 'declined' } : was
+    return isTaken ? { ...was, asking: null, shown: null, ended: answer ? null : 'declined' } : was
   })
-  if (isYes && isTaken) {
-    await sendMemoryChange($, drawn.asking as PanelChange, drawn.shown, null)
+  if (answer && isTaken) {
+    await sendMemoryChange($, agreedTo(drawn.asking as PanelChange, answer === 'other'), drawn.shown, null)
   }
 }
 
@@ -2097,6 +2097,7 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     // The script judges the name again, under the config's lock: registered, and no name of the family vault.
     const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off'], () => t('memory.change.done'))
     background($)
+    readSoon($)
 
     return outcome === 'done' ? { ended: 'done' } : { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail: await read($, failure) }
   }
@@ -2108,6 +2109,7 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     }
     const outcome = await changeFamily($, fam, change)
     background($)
+    readSoon($)
 
     return outcome === 'done' ? { ended: 'done' } : typeof outcome === 'object' ? outcome : { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail: await read($, failure) }
   }
@@ -2118,7 +2120,7 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
 async function changeFamily($: EngineInterface, fam: FamilyAccess, change: PanelChange): Promise<FamilyOutcome | { ended: string; detail: string }> {
   await update($, failure, () => null)
   if (change.action === 'family-vault') {
-    return setFamily($, fam, ['family', '--vault', change.value, ...expecting(fam)], () => t('memory.change.done'))
+    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam)], () => t('memory.change.done'))
   }
   if (change.value === 'off') {
     return setFamily($, fam, ['activate', '--off', ...expecting(fam)], () => t('memory.change.done'))
@@ -2499,6 +2501,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
       const said = [why, left.length > 0 ? t('memory.open.unlisted', { names: left.join(', ') }) : null].filter(Boolean).join(' ')
       await say({ ended: 'failed', detail: said })
     }
+  } else if ('link' in what) {
+    await openUrl($, what.link)
   } else if ('guide' in what) {
     await openUrl($, GUIDE_URL)
   } else if ('console' in what) {
@@ -3315,6 +3319,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     savedHere: answer.savedHere === true,
     activeHere: answer.activeHere === true,
     openVaults: answer.openVaults,
+    openable: Array.isArray(answer.openable) ? answer.openable.filter((n): n is string => typeof n === 'string') : [],
     isReachOpen: answer.isReachOpen === true,
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
@@ -5461,7 +5466,7 @@ export const register: Register = on => {
         onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),
         onSort: order => void update($, memorySort, () => order).then(() => update($, memoryTop, () => 0)),
         onChange: change => void pressMemoryChange($, change, facts, shownFor(change)).catch(() => undefined),
-        onAnswer: isYes => void answerMemoryQuestion($, isYes, doing).catch(() => undefined),
+        onAnswer: answer => void answerMemoryQuestion($, answer, doing).catch(() => undefined),
       },
     )
   })

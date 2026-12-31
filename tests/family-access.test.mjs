@@ -1051,6 +1051,12 @@ describe('the other names of the family vault, however long the chain', () => {
     }
   });
 
+  test('the family name itself written twice, once turned off: what that entry says is the family\'s too', () => {
+    const cfg = { remoteVaults: [at('family', 1), { ...at('family', 2), enabled: false }, at('target', 2), at('other', 3)], familyAccess: { vault: 'family' } };
+    const loaded = familyIdentityCandidates([at('family', 1), at('target', 2), at('other', 3)].map((v) => ({ ...v, type: 'remote' })));
+    assert.deepEqual([[...familyAccessForRegistry(cfg, loaded).aliases], [...familyNamesFromConfig(cfg)]], [['target'], ['target']]);
+  });
+
   test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
     for (const remoteVaults of [chain, [...chain].reverse()]) {
       const cfg = { remoteVaults, familyAccess: { vault: 'family' } };
