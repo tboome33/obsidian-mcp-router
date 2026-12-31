@@ -1909,6 +1909,26 @@ test('several vaults moved by one arrow: one question naming them, one write, ea
   await ui.unmount()
 })
 
+for (const [columns, sign, room] of [[70, '→', 30], [50, '↓', 34]] as const) {
+  test(`many vaults in a pane ${columns} columns wide: a part of the long list, the short one whole, the arrows in sight`, async ($, on) => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ name: `lot-${String(i).padStart(2, '0')}`, type: 'remote', online: true }))
+    const first = await lots($, on, { list: { ...MORE, vaults: [...MORE.vaults, ...many] } })
+    const { state } = first
+    await first.ui.unmount()
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns, scroll: { offset: 0, bodyRows: room } }, surface: 'desktop' })
+    expect(await until(ui, { key: 'memory-tab-secondary' })).toBe(true)
+    await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+    await show(ui, state, 'memory-part-link', 'memory-page-link')
+    const inSight = async (side: string, names: string[]) => (await Promise.all(names.map(n => ui.find({ key: `memory-tick-${side}-${n}` })))).filter(Boolean).length
+    const left = await inSight('left', ['cercle', ...many.map(v => v.name)])
+    expect(left).toBeGreaterThan(3)
+    expect(left).toBeLessThan(20)
+    expect(await inSight('right', ['recettes', 'potager'])).toBe(2)
+    expect((await texts(ui, 'memory-move-right')).join('').trim()).toBe(sign)
+    await ui.unmount()
+  })
+}
+
 test('the search narrows the left list, keeps what is ticked, and moves only what is in sight', async ($, on) => {
   const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
   const { state, ui } = await lots($, on, { list })

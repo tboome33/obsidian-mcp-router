@@ -14,7 +14,7 @@ import { LOOK_COLORS, legendColor, libraryPicture, pencilDrawing, pictureOf } fr
 // takes (`memoryFacts`), and its answer into elements (`drawMemory`): it reaches
 // neither the router nor the engine. register.tsx does.
 
-// Under this many cells the library is a table alone: its shelves could not be read.
+// Under this many cells the library is a table alone: its shelves could not be read. Nor could two lists side by side.
 const SHELVES_FROM = 58
 const RIGHTS_STACKED_UNDER = 86
 // The rows the unfolded rights take: three choices with a sentence each, and the button.
@@ -23,12 +23,11 @@ const RIGHTS_ROWS = 9.5
 const AROUND_BLOCKS = 11
 // What a frame and its title take, and the blank under a block.
 const FRAME_ROWS = 2.6
-// The page that links vaults: from how many columns its two lists stand side by side, and the rows of a name, of a list's own frame and title, of its search, of the arrows.
-const SIDE_BY_SIDE_FROM = 72
-const PICK_ROWS = 1.6
-const SIDE_ROWS = 3.4
-const FIND_ROWS = 2.6
-const ARROW_ROWS = 3
+// The page that links vaults: the rows of a name, of a list's own frame and title, of its search, of the arrows between two lists one under the other. Measured in the application.
+const PICK_ROWS = 1.22
+const SIDE_ROWS = 2.5
+const FIND_ROWS = 1.75
+const ARROW_ROWS = 2.6
 const FEWEST_PICKS = 3
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
@@ -961,15 +960,17 @@ export function drawMemory(
 
   // The two lists of names and the arrows between them. One grey bar moves both: a list that fits whole stays as it is, so a long one moves alone.
   const transfer = (block: Extract<Block, { type: 'transfer' }>, taken: number, isBusy: boolean) => {
-    const isWide = given.columns >= SIDE_BY_SIDE_FROM
+    const isWide = given.columns >= SHELVES_FROM
     const { left, right, find, acts } = block
     const hint = isWide ? block.hint : block.hintStacked
     const own = { left: SIDE_ROWS + (find ? FIND_ROWS : 0), right: SIDE_ROWS }
     const around = taken + brainRows + (hint ? 0.9 * linesOf(hint) + BLOCK_GAP : 0)
     const room = given.rows - AROUND_BLOCKS - around
     const windowOf = (side: Side) => {
-      // One under the other, they share the height that the rest leaves.
-      const beside = isWide ? own[side.id] : room - (room - own.left - own.right - (acts.length > 0 ? ARROW_ROWS : 0)) / 2
+      // One under the other, they share the height that the rest leaves: half each, and what one does not need goes to the other.
+      const free = room - own.left - own.right - (acts.length > 0 ? ARROW_ROWS : 0)
+      const other = side.id === 'left' ? right : left
+      const beside = isWide ? own[side.id] : room - Math.max(free / 2, free - other.rows.length * PICK_ROWS)
 
       return listWindow({ total: side.rows.length, rows: given.rows, taken: around + beside, top: given.top, heights: side.rows.map(() => PICK_ROWS), around: AROUND_BLOCKS, fewest: FEWEST_PICKS })
     }
@@ -1024,9 +1025,9 @@ export function drawMemory(
 
   // The pages of a tab: the one in sight is violet, as the enrichment's.
   const partsRow = (parts: BlocksScreen['parts']) => (
-    <Box key="memory-parts" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+    <Box key="memory-parts" flexDirection="row" flexWrap="wrap" gap={0.5} alignItems="center" backgroundColor="userMessageBackground" borderStyle="round" borderColor="userMessageBackground" paddingX={0.3} paddingY={0.1}>
       {parts.map(part => (
-        <Box key={`memory-part-frame-${part.id}`} borderStyle="round" borderColor={part.isChosen ? ACCENT : 'promptBorder'} paddingX={0.5} paddingY={0.1}>
+        <Box key={`memory-part-frame-${part.id}`} borderStyle="round" borderColor={part.isChosen ? ACCENT : 'userMessageBackground'} paddingX={0.5} paddingY={0.1}>
           {bare(`memory-part-${part.id}`, part.label, <Text weight={part.isChosen ? 'bold' : undefined} color={part.isChosen ? ACCENT : undefined}>{part.label}</Text>, () => given.onDo(part.do))}
         </Box>
       ))}
