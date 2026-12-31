@@ -353,7 +353,9 @@ export function withBubbles(drawing) {
   return [name, attributes, ['style', {}, rules.join('')], ...inside, ...bubbles];
 }
 
-const safe = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** What no XML text may hold, half of a character included: one alone would have the whole picture refused. */
+const UNWRITABLE = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+const safe = (text) => String(text).replace(UNWRITABLE, '\uFFFD').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** A drawing as the text of an SVG picture, for an application that takes one. */
 export function pictureOf(drawing) {

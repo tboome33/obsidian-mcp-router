@@ -14,7 +14,9 @@ public; their entries are not reproduced here.
 ### Added
 
 - **A vault's description can be proposed by the application's AI.** On the page where it is written, a button sends the
-  AI the vault's name, the names of 60 pages at most and the beginning of its home page, known credentials masked, and gets one sentence:
+  AI the vault's name, the names of 60 pages at most and the beginning of its home page, and gets one sentence. A page
+  whose name speaks of a password or a key is not named, nothing is sent from the home page's first passage that speaks
+  of one on, and a home page longer than 500,000 characters is not sent. The sentence comes
   in the field in Claude and Hermes, in the discussion in ChatGPT. Nothing is saved without a press on "Save". For
   ChatGPT and Hermes it needs an authorization of its own, one vault at a time
   (`panel-project.mjs allow-excerpt`, `revoke-excerpt`). Tested on invented vaults; not seen yet in the real applications.

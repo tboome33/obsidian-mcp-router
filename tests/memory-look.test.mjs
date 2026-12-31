@@ -154,6 +154,8 @@ test('a vault\'s name goes in as text, never as markup', () => {
   const svg = pictureOf(withBubbles(libraryDrawing(library({ primary: book('<a "b">&') }))));
   assert.ok(svg.includes('&lt;a &quot;b&quot;&gt;&amp;'));
   assert.ok(!svg.includes('<a '));
+  // What no XML may hold would have the whole picture refused; a character made of two halves stays.
+  assert.equal(pictureOf(['text', { x: 'a\uD83D' }, 'b\uFFFF\u0001\uDE00 😀 é']), '<text x="a\uFFFD">b\uFFFD\uFFFD\uFFFD 😀 é</text>');
 });
 
 test('with its bubbles: one for each book, inside the picture, shown by the pointer or the keyboard, and no script', () => {

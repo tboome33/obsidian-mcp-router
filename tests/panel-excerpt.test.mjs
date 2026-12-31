@@ -75,7 +75,8 @@ describe('the text prepared for the AI', () => {
     for (const said of [`DB_PASSWORD = ${key}`, `dbPassword = ${key}`, `**Password:** ${key}`, `Mot  de  passe : ${key}`, `PIN: ${key}`, `**PIN** : ${key}`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`,
       `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le portail : ${key}\nc’est son mot de passe.`, `  ## Passwords\n\n### Site\n\n${key}`, `Passwords\n---------\n\nSite A\n\n${key}`, `login\n: ${key}`, `mdp ${key}`,
       `Clé secrète : ${key}`, `Code d’accès : ${key}`, `Access code: ${key}`, `mot_de_passe = ${key}`, `Mot-de-passe : ${key}`, `PIN - ${key}`, `Code de sécurité ${key}`,
-      `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\nAb3x\n${'-'.repeat(5)}END PRIVATE KEY${'-'.repeat(5)}\n\nUnlock with ${key}`, `https://bob:${key}@example.org\n\nThen ${key}`, `Mot de passe du site\n\n${key}\n\npassword="SYNTHETIC-DEMO-1234567890"`]) {
+      `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\nAb3x\n${'-'.repeat(5)}END PRIVATE KEY${'-'.repeat(5)}\n\nUnlock with ${key}`, `https://bob:${key}@example.org\n\nThen ${key}`, `Clé API : ${key}`.normalize('NFD'), `PIN du téléphone : ${key}`, `PIN for card - ${key}`, `PIN du portail\n\n${key}\n\nUn mot de passe`,
+      `## Recovery codes\n\n${key}`, `## Codes de secours\n\n${key}`, `Codes de récupération\n\n${key}`, `Backup code ${key}`, `Seed phrase: ${key}`, `Code de la porte : ${key}`, `Clé Wi-Fi ${key}`, `2FA ${key}`, `Mot de passe du site\n\n${key}\n\npassword="SYNTHETIC-DEMO-1234567890"`]) {
       for (const before of ['Trois plans de l’atelier.\n\n', `Trois plans de l’atelier.${'x'.repeat(1925 - said.indexOf(key))}\n \n`, '']) {
         const input = sent(`${before}${said}\n\n## La suite\n\nAutre chose`);
         assert.ok(!input.includes(key.slice(0, 5)) && !input.includes('Autre chose'), said);
@@ -83,8 +84,8 @@ describe('the text prepared for the AI', () => {
       }
     }
     assert.match(sent('Les passages du château, sous un pin.\n\nDes plans : trois. Un compas.'), /Les passages du château, sous un pin\.\n\nDes plans : trois\. Un compas\./);
-    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`, `Password ${key}`, `Mot de passe ${key} - portail`, 'PIN - 4532', 'PIN 4532']) assert.deepEqual(titlesOf([`${name}.md`, 'Compas.md']), ['Compas'], name);
-    assert.deepEqual(titlesOf(['Le pin parasol.md', 'Compas - 2024.md', 'Passages.md']), ['Le pin parasol', 'Compas - 2024', 'Passages']);
+    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`, `Password ${key}`, `Mot de passe ${key} - portail`, 'PIN - 4532', 'PIN 4532', 'PIN bancaire 4532', 'Clé privée 4532'.normalize('NFD'), 'Codes de secours']) assert.deepEqual(titlesOf([`${name}.md`, 'Compas.md']), ['Compas'], name);
+    assert.deepEqual(titlesOf(['Le pin parasol.md', 'Compas - 2024.md', 'Passages.md', 'Code de la route.md', 'La clé de sol.md']), ['Le pin parasol', 'Compas - 2024', 'Passages', 'Code de la route', 'La clé de sol']);
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
