@@ -54,7 +54,7 @@ pourquoi, et dans quel cas il faudra changer.
 - **Avant l'écriture.** Le router rappelle la règle à l'assistant, avec les autres règles du vault.
 - **À l'écriture.** Quand l'assistant vient d'écrire ou de modifier une page, le router regarde si elle commence par un texte. S'il n'y en a pas, il le signale dans sa réponse. C'est un avertissement, pas un refus : la page est écrite quand même, à l'assistant d'ajouter le résumé. Une liste, un tableau, une image ou une ligne de liens ne comptent pas comme un résumé.
 
-Un simple ajout en fin de page n'est pas contrôlé. Quand un seul appel écrit plus de dix pages, seules les dix premières le sont ; la réponse nomme les autres.
+Un simple ajout en fin de page n'est pas contrôlé, sauf s'il apporte une page entière, avec son titre. Quand un seul appel écrit plus de dix pages, seules les dix premières le sont ; la réponse nomme les autres.
 
 ## Installer ou retirer
 

@@ -720,6 +720,19 @@ describe('the first write into a vault carries its conventions', () => {
     assert.ok(real.vaultConventions, 'the brief was kept for the first write that happened');
   });
 
+  test('an append that brings a whole page is checked as one, unless the page had to be there', async () => {
+    const checks = async (args) => {
+      const { deps } = fakeVault({});
+      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki/neuve.md', ...args }, { vault: 'v' });
+      return (out?.pageChecks ?? []).flatMap((one) => one.findings).map((f) => f.rule).includes('summary-missing');
+    };
+    assert.equal(await checks({ content: '# Titre\n\n## Section\n\nx\n' }), true);
+    assert.equal(await checks({ content: '---\ntype: concept\n---\n\n# Titre\n\n## Section\n' }), true);
+    for (const args of [{ content: '# Titre\n\n## Section\n', requireExisting: true }, { content: '# Titre\n\n## Section\n', ifMatch: 'a'.repeat(64) }, { content: '\n---\n\n## Section\n' }, { content: '## Section\n' }]) {
+      assert.equal(await checks(args), false, JSON.stringify(args));
+    }
+  });
+
   test('an append is not read back — no whole-page download on every journal line', async () => {
     const { deps, reads } = fakeVault({ 'CLAUDE.md': '# c\n', 'wiki-meta/journal.md': '---\ntype: decision\n---\n' });
     await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki-meta/journal.md', content: 'x' }, { vault: 'v' });

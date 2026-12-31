@@ -603,7 +603,10 @@ function pagesTouched(name, args) {
   } else if (name === 'append_to_file') {
     // Not checked: an append adds to the END of a page and cannot remove a
     // frontmatter field or a section — and checking it meant downloading the
-    // whole page (a large journal.md) on every append.
+    // whole page (a large journal.md) on every append. Unless what is added is
+    // itself the opening of a page: the append may well have created it.
+    const isPage = /^\s*(?:---\r?\n[\w-]+:|# )/.test(typeof args?.content === 'string' ? args.content : '');
+    if (isPage && isMd(args?.path) && args.requireExisting !== true && args.ifMatch === undefined) pages.push({ path: args.path, content: args.content });
   } else if (isMd(args?.path)) {
     pages.push({ path: args.path, content: name === 'write_file' && typeof args.content === 'string' ? args.content : null });
   }

@@ -249,3 +249,17 @@ test('a file that is there and cannot be read now, or is of a later version, is 
   assert.equal(fs.readFileSync(file, 'utf8'), later);
   assert.equal(readUse(configPath).vaults.size, 0);
 });
+
+test('a count that cannot be written is still not asked for again before its time', async () => {
+  const configPath = config();
+  fs.writeFileSync(usePathFor(configPath), JSON.stringify({ version: 2, vaults: {} }));
+  let at = NOON;
+  let asked = 0;
+  const use = createUseRecorder({ now: () => at, countAfterMs: 0, countNotes: async () => { asked += 1; return 3; } });
+  const read = async () => { use.noteRead(configPath, WORK); await new Promise((r) => setTimeout(r, 30)); await use.flush(); return asked; };
+  assert.equal(await read(), 1);
+  at += DAY + 1;
+  assert.equal(await read(), 1);
+  at = NOON + COUNT_EVERY_MS;
+  assert.equal(await read(), 2);
+});

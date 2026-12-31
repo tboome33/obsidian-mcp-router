@@ -54,7 +54,7 @@ why, and when that will have to change.
 - **Before writing.** The router reminds the assistant of the rule, along with the other rules of the vault.
 - **When writing.** When the assistant has just written or changed a page, the router looks at whether it opens with text. If there is none, it says so in its answer. It is a warning, not a refusal: the page is written all the same, and it is up to the assistant to add the summary. A list, a table, an image or a line of links does not count as a summary.
 
-A simple addition at the end of a page is not checked. When a single call writes more than ten pages, only the first ten are; the answer names the others.
+A simple addition at the end of a page is not checked, unless it brings a whole page, with its title. When a single call writes more than ten pages, only the first ten are; the answer names the others.
 
 ## Install or remove
 

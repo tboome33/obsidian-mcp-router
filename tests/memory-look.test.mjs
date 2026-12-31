@@ -128,6 +128,8 @@ test('past forty books, the last of a shelf says how many others there are', () 
   const doc = parse(libraryDrawing(library({ shelves: [[], Array.from({ length: 70 }, (_, i) => book(`v${i}`)), []] })));
   const names = booksOf(doc).map(nameOf).filter((n) => n !== 'comete');
   assert.deepEqual([names.length, names[38], names[39]], [40, 'v38', '+ 31 autres']);
+  const withFamily = booksOf(parse(libraryDrawing(library({ shelves: [[...Array.from({ length: 40 }, (_, i) => book(`v${i}`)), book('Family', { isFamily: true })], [], []] })))).map(nameOf);
+  assert.deepEqual(withFamily.slice(-4), ['v37', '+ 2 autres', 'Family', 'comete'].slice(0, 4));
 });
 
 test('with many vaults the picture is still one Claude draws: its bubbles say less', () => {

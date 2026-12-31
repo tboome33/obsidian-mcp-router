@@ -41,7 +41,7 @@ export function needsSummary(path) {
 function lettersOf(raw) {
   const line = raw.replace(/^\s*(?:>\s*)+/, '').replace(/^\[![^\][]*\][+-]?\s*/, '').trim();
   if (/^(?:[-*+]\s|\d+[.)]\s|\||!\[|%%)/.test(line)) return 0;
-  const said = line.replace(/!?\[\[[^\][]*\]\]/g, '').replace(/!?\[[^\][]*\]\([^()]*\)/g, '');
+  const said = line.replace(/!?\[\[[^\][]*\]\]/g, '').replace(/!?\[[^\][]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\][]*\])/g, '').replace(/https?:\/\/[^\s<>]+/g, '');
   // One sign of Chinese, Japanese or Korean says about what three letters do.
   const dense = said.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) ?? [];
   return (said.match(/\p{L}/gu) ?? []).length + 2 * dense.length;
@@ -59,12 +59,15 @@ export function opensWithSummary(content) {
   const isTitle = headings[0]?.level === 1 && !isLanguage(headings[0]);
   const first = headings[isTitle ? 1 : 0];
   const starts = first && isLanguage(first) ? headings.filter((h) => h.level === first.level && isLanguage(h)).map((h) => h.line) : [isTitle ? headings[0].line : 0];
+  // Read once from top to bottom: each heading closes what stands above it.
+  const isStart = new Set(starts);
   const titles = new Set(headings.map((h) => h.line));
-  const lines = [...classifyLines(content)].filter(({ kind, lineNo }) => kind === 'prose' && !titles.has(lineNo));
-  return starts.every((start) => {
-    const end = headings.find((h) => h.line > start)?.line ?? Infinity;
-    let letters = 0;
-    for (const { line, lineNo } of lines) if (lineNo > start && lineNo < end) letters += lettersOf(line);
-    return letters >= LEAST_LETTERS;
-  });
+  let letters = isStart.has(0) ? 0 : null;
+  for (const { line, lineNo, kind } of classifyLines(content)) {
+    if (titles.has(lineNo)) {
+      if (letters !== null && letters < LEAST_LETTERS) return false;
+      letters = isStart.has(lineNo) ? 0 : null;
+    } else if (letters !== null && kind === 'prose') letters += lettersOf(line);
+  }
+  return letters === null || letters >= LEAST_LETTERS;
 }

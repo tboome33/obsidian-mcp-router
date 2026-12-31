@@ -9,19 +9,20 @@
  * `vaultDescriptions`, by folder, as `vaultNames` keeps its name.
  */
 import { familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig } from './family-access.mjs';
-import { vaultSourceOf } from './panel-projects.mjs';
+import { servedEntry, vaultSourceOf } from './panel-projects.mjs';
 import { recentWrites } from './vault-activity.mjs';
 import { readUse } from './vault-use.mjs';
 import { writeTierFor } from './vault-reach.mjs';
 import { DESCRIPTION_MOST, isDescription } from './memory-view.mjs';
-import { alsoLockedEntries, alsoWritableEntries, bindableVaultNames, registeredVaultPaths, vaultSlug } from './vault-slug.mjs';
+import { alsoLockedEntries, alsoWritableEntries, bindableVaultNames } from './vault-slug.mjs';
 import { WORKSPACE_BINDINGS_KEY, canonicalWorkspaceKey, normalizeBinding } from './workspace-bindings.mjs';
 
 export const DESCRIPTIONS_KEY = 'vaultDescriptions';
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const remotesOf = (cfg) => (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []);
-const folderOf = (cfg, name) => registeredVaultPaths(cfg).find((folder) => vaultSlug(cfg, folder) === name) ?? null;
+/** Where the vault served under this name keeps its description: two entries may share a name, one of them turned off. */
+const placeOf = (cfg, name) => { const { folder = null, remote = null } = servedEntry(cfg, name); return { folder, remote }; };
 
 /** The description of the vault in this folder, or null. */
 export function localDescription(cfg, folder) {
@@ -31,9 +32,9 @@ export function localDescription(cfg, folder) {
 
 /** The description of the vault that goes by this name, cut to what a panel shows, or null. */
 export function descriptionOf(cfg, name) {
-  const folder = folderOf(cfg, name);
+  const { folder, remote } = placeOf(cfg, name);
   if (folder !== null) return localDescription(cfg, folder);
-  const said = remotesOf(cfg).find((r) => r?.name === name)?.description;
+  const said = remote?.description;
   const line = typeof said === 'string' ? said.replace(/\s+/g, ' ').trim() : '';
   return line === '' ? null : [...line].slice(0, DESCRIPTION_MOST).join('');
 }
@@ -41,14 +42,14 @@ export function descriptionOf(cfg, name) {
 /** The config with this vault described so; an empty text takes the description away. Pure. Null: no such vault, or not a description. */
 export function withDescription(cfg, name, text) {
   if (!isDescription(text)) return null;
-  const folder = folderOf(cfg, name);
+  const { folder, remote } = placeOf(cfg, name);
   if (folder !== null) {
     // In a form this version does not know, it is not written over.
     if (cfg[DESCRIPTIONS_KEY] !== undefined && !isObject(cfg[DESCRIPTIONS_KEY])) return null;
     const { [folder]: _before, ...others } = cfg[DESCRIPTIONS_KEY] ?? {};
     return { ...cfg, [DESCRIPTIONS_KEY]: text === '' ? others : { ...others, [folder]: text } };
   }
-  const at = remotesOf(cfg).findIndex((r) => r?.name === name);
+  const at = remotesOf(cfg).indexOf(remote);
   if (at < 0) return null;
   const { description: _before, ...entry } = cfg.remoteVaults[at];
   return { ...cfg, remoteVaults: cfg.remoteVaults.with(at, text === '' ? entry : { ...entry, description: text }) };

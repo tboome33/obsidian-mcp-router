@@ -256,7 +256,7 @@ function resumeReadable(cfg, project, installation) {
  * an old folder turned off and the address that replaced it. `incomplete`: the
  * entry lacks what the loader requires, so it is left out there.
  */
-function servedEntry(cfg, name) {
+export function servedEntry(cfg, name) {
   const off = disabledVaultEntries(cfg);
   const entries = [
     ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name)

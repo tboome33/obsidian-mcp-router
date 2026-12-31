@@ -145,8 +145,8 @@ export function createUseRecorder({
 } = {}) {
   /** Not yet written: config path → source → what was seen. */
   const pending = new Map();
-  /** When each vault's notes were last asked for, or are about to be. */
-  const askedAt = new Map();
+  /** Before when each vault's notes are not asked for again. */
+  const notBefore = new Map();
   let writing = null;
   let timer = null;
 
@@ -218,14 +218,17 @@ export function createUseRecorder({
   function countLater(configPath, vault) {
     if (!countNotes || !configPath || !vault) return;
     const source = vaultSource(vault);
-    if (now() - (askedAt.get(source) ?? -Infinity) < RETRY_COUNT_MS) return;
-    askedAt.set(source, now());
+    if (now() < (notBefore.get(source) ?? -Infinity)) return;
+    notBefore.set(source, now() + RETRY_COUNT_MS);
     setTimeout(async () => {
       try {
         const known = readUse(configPath, { readFile }).vaults.get(source)?.notes;
         if (known && Math.abs(now() - Date.parse(known.at)) < COUNT_EVERY_MS) return;
         const count = await countNotes(vault);
-        if (isCount(count)) note(configPath, vault, (seen, at) => { seen.notes = { count, at }; });
+        if (!isCount(count)) return;
+        // Known to this process, whether it can be written or not.
+        notBefore.set(source, now() + COUNT_EVERY_MS);
+        note(configPath, vault, (seen, at) => { seen.notes = { count, at }; });
       } catch {
         // Not counted this time.
       }

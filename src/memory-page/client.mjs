@@ -953,6 +953,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const drawings = [['wide', libraryDrawing], ['narrow', tableDrawing]].map(([look, drawn]) => {
       const drawing = picture(drawn(brain.drawing));
       drawing.setAttribute('class', look);
+      // By its vault, so that the keyboard finds the same book again in the next drawing.
+      for (const one of drawing.querySelectorAll('.book')) one.id = `book-${look}-${one.getAttribute('data-tip').split('\n')[0]}`;
       drawing.setAttribute('role', 'group');
       drawing.setAttribute('aria-label', brain.alt);
       const lead = ({ target }) => { const to = target.closest('[data-tab]')?.getAttribute('data-tab'); if (to) goTo(to); };

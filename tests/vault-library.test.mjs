@@ -90,3 +90,9 @@ test('the family vault is on no shelf where it is not activated, under any name'
 test('nothing is said of a name that is no vault in service here', () => {
   assert.deepEqual(libraryOf({}, { configPath, workspace: HERE, names: ['inconnu'] }).books, []);
 });
+
+test('two entries of one name: the description is that of the one in service, to read and to write', () => {
+  const cfg = config({ remoteVaults: [remote('recettes', { enabled: false, description: 'Ancienne adresse' }), remote('recettes', { baseUrl: 'https://neuve.example.test', description: 'La nouvelle' })] });
+  assert.equal(descriptionOf(cfg, 'recettes'), 'La nouvelle');
+  assert.deepEqual(withDescription(cfg, 'recettes', 'Changée').remoteVaults.map((r) => r.description), ['Ancienne adresse', 'Changée']);
+});

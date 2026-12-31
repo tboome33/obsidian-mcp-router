@@ -149,7 +149,16 @@ describe('the page', () => {
     assert.deepEqual([...books].map((n) => [n.querySelector('text').textContent, n.getAttribute('data-tip').split('\n')[0]]), [['<b>jardin</b>', '<b>jardin</b>'], ['<b>jardin</b>', '<b>jardin</b>']]);
     assert.equal(brain.querySelector('b'), null);
     assert.match(brain.querySelector('.legend').textContent, /■/);
+    // Drawn anew under the keyboard's focus, the same book keeps it.
+    const proto = Object.getPrototypeOf(books[0]);
+    const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
+    const given = [];
+    Object.defineProperty(proto, 'focus', { configurable: true, value() { given.push(this); } });
+    Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => books[0] });
     p.click(books[0].querySelector('rect'));
+    if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus;
+    delete p.document.activeElement;
+    assert.ok(given.length === 1 && given[0] !== books[0] && given[0].closest('svg.wide') && given[0].querySelector('text').textContent === '<b>jardin</b>');
     assert.equal(p.document.querySelector('nav [aria-current]').id, 'tab-secondary');
     assert.equal(brain.hidden, false);
     p.click(toggle);

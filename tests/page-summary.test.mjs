@@ -51,6 +51,9 @@ describe('what opens a page', () => {
     'a language and then a section': `# T\n\n## Version française\n\n### Contexte\n\n${SUMMARY}\n`,
     'one language with it and the other without': `# T\n\n## English version\n\n${SUMMARY}\n\n### Context\n\n## Version française\n\n### Contexte\n\nx\n`,
     'a letter and a long link': '# T\n\nA [[long document with a good many letters in it]]\n\n## A\n',
+    'an address': '# T\n\n<https://example.org/long-reference-document>\nhttps://example.org/another-long-document\n\n## A\n',
+    'a link whose address has parentheses': '# T\n\n[A very long document title](https://example.org/a_(b))\n\n## A\n',
+    'a link by reference': '# T\n\n[A very long document title][ref]\n\n## A\n',
     'the frontmatter alone': '',
   };
   for (const [what, body] of Object.entries(doesNot)) test(`not ${what}`, () => assert.ok(!opensWithSummary(HEAD + body)));
@@ -74,4 +77,13 @@ describe('on the page just written', () => {
     assert.match(EVERY_PAGE_CONTRACT.rule, /under its title and before the first section/);
     assert.ok(Object.isFrozen(EVERY_PAGE_CONTRACT));
   });
+});
+
+test('a page of thousands of sections is read once', () => {
+  const page = (n) => `# T\n\n${`## English version\n\n${SUMMARY}\n\n`.repeat(n)}`;
+  const time = (n) => { const text = page(n); const from = process.hrtime.bigint(); assert.ok(opensWithSummary(text)); return Number(process.hrtime.bigint() - from) / 1e6; };
+  time(2000);
+  const best = (n) => Math.min(...Array.from({ length: 5 }, () => time(n)));
+  const [small, large] = [best(2000), best(16000)];
+  assert.ok(large < small * 24, `8 times the text took ${(large / small).toFixed(1)} times as long`);
 });

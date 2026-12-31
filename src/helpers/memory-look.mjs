@@ -135,8 +135,12 @@ function pileOf(books, { x, top, width, room }) {
 const SHELVED = 40;
 function shelved(books, more) {
   if (books.length <= SHELVED) return books;
-  const said = more.replace('{count}', books.length - SHELVED + 1);
-  return [...books.slice(0, SHELVED - 1), { name: said, tier: null, pages: 0, tip: [said] }];
+  // The family's is always there: it is the way to its tab.
+  const family = books.filter((one) => one.isFamily);
+  const others = books.filter((one) => !one.isFamily);
+  const room = SHELVED - 1 - family.length;
+  const said = more.replace('{count}', others.length - room);
+  return [...others.slice(0, room), { name: said, tier: null, pages: 0, tip: [said] }, ...family];
 }
 
 /** The most vaults a pile shows; past it, its last book says how many others there are. */
