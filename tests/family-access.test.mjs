@@ -30,8 +30,7 @@ import {
   withFamilyJournal,
   familyJournalOff,
   withFamilyVault,
-  withOpenVault,
-} from '../src/helpers/family-access.mjs';
+  withOpenVault, familyNamesFromConfig, sharesFamilyKeysInConfig, localFamilyCandidate } from '../src/helpers/family-access.mjs';
 import { isVaultReachable } from '../src/helpers/vault-reach.mjs';
 import { sharingRequirement, SHARING_REASONS } from '../src/helpers/vault-sharing.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
@@ -1039,6 +1038,28 @@ describe('the other names of the family vault, however long the chain', () => {
         assert.deepEqual([...familyAliases({ remoteVaults, familyAccess: { vault: 'family' } }, { isRead })].sort(), ['bridge1', 'bridge2', 'target']);
       }
     }
+  });
+
+  test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
+    for (const remoteVaults of [chain, [...chain].reverse()]) {
+      const cfg = { remoteVaults, familyAccess: { vault: 'family' } };
+      // The router builds no descriptor for a remote entry that is turned off.
+      for (const off of ['bridge1', 'bridge2', null]) {
+        const loaded = familyIdentityCandidates(remoteVaults.filter((v) => v.name !== off).map((v) => ({ ...v, type: 'remote', diskPath: v.localPath })));
+        assert.deepEqual([...familyAccessForRegistry(cfg, loaded).aliases].sort(), ['bridge1', 'bridge2', 'target'], String(off));
+      }
+      assert.deepEqual([...familyNamesFromConfig(cfg)].sort(), ['bridge1', 'bridge2', 'target']);
+      for (const { name } of chain) assert.deepEqual([isFamilyInConfig(cfg, name), sharesFamilyKeysInConfig(cfg, name)], [name !== 'other', name !== 'other'], name);
+    }
+  });
+
+  test('an http address found on the way leads to the local vault that answers there; the same port in two local vaults leads nowhere', () => {
+    const own = [localFamilyCandidate({ name: 'target', folder: path.resolve('/v/target'), https: 27124, http: 27123 })];
+    const named = (vault, more) => [...familyAccessForRegistry({ familyAccess: { vault } }, [...own, ...more]).aliases].sort();
+    const remote = familyIdentityCandidates([{ name: 'family', type: 'remote', baseUrl: 'https://vault.test', diskPath: folder }, { name: 'bridge', type: 'remote', baseUrl: 'http://127.0.0.1:27123', diskPath: folder }]);
+    assert.deepEqual([named('family', remote), named('bridge', remote)], [['bridge', 'target'], ['family', 'target']]);
+    const locals = [localFamilyCandidate({ name: 'family', folder, https: 1, http: null }), localFamilyCandidate({ name: 'bridge', folder, https: 2, http: 27123 })];
+    assert.deepEqual(named('family', locals), ['bridge']);
   });
 
   test('from the config alone, no folder is looked at', (t) => {

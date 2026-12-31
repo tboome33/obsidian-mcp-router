@@ -71,7 +71,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
+import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, familyNamesFromConfig, readFamilyAccess, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
 import {
   alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultRecordsOf, vaultSlug,
@@ -214,10 +214,11 @@ function allowedVaults(cfg, project) {
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
   const { vault: family } = readFamilyAccess(cfg);
+  const others = familyNamesFromConfig(cfg);
   return projectVaults(cfg, project).filter((name) => granted.has(name)
     && granted.get(name) === vaultIdentity(cfg, name)
     // Activated, the family vault goes by its own name only: never by another.
-    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
+    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !others.has(name)));
 }
 
 /** Where a project's resume note is, in the vault that holds it. The id is a checked UUID. */
@@ -504,8 +505,10 @@ export function askable({ state, isRestricted }) {
  */
 export function linkableVaults(cfg, project, aliases = []) {
   const bound = boundVaults(panelProjectBinding(cfg, project));
+  const { vault: family } = readFamilyAccess(cfg);
+  const others = familyNamesFromConfig(cfg);
   return [...bindableVaultNames(cfg)]
-    .filter((name) => !bound.includes(name) && !aliases.includes(name) && !sharesFamilyKeysInConfig(cfg, name) && sourceIdentity(cfg, name) !== null)
+    .filter((name) => !bound.includes(name) && !aliases.includes(name) && name !== family && !others.has(name) && sourceIdentity(cfg, name) !== null)
     .map((name) => ({ name, ...servedEntry(cfg, name) }))
     .filter(({ state }) => state === 'not-checked')
     .map(({ name, kind }) => ({ name, kind }));

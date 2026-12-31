@@ -213,6 +213,21 @@ describe('another vault linked from the panel', () => {
     assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause', 'ailleurs']);
   });
 
+  test('one of them became another name of the family\'s vault under the question, by a third name: nothing is written, whatever the right', () => {
+    for (const right of ['linking', 'actions']) {
+      const at = path.join(os.tmpdir(), 'invented-shared-folder');
+      const p = place({ right, edit: (cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').localPath = at; } });
+      const seal = p.seal();
+      const cfg = p.read();
+      cfg.remoteVaults.push({ ...cfg.remoteVaults.find((v) => v.name === 'foyer'), name: 'pont', localPath: at });
+      p.write(cfg);
+      assert.equal(p.go({ ...remove('jardin'), more: ['pause'] }, seal), 'stale', right);
+      assert.equal(p.shown('jardin'), null, right);
+      assert.equal(p.go(remove('jardin')), 'refused', right);
+      assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause']);
+    }
+  });
+
   test('what had been allowed of it before does not come back when it is linked again', () => {
     const p = place({ right: 'linking' });
     p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');

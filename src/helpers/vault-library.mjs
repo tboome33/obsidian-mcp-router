@@ -10,7 +10,7 @@
  * is kept beside the `description` it was registered with, which is never
  * written over: the address of its Obsidian on the web is read there.
  */
-import { familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig } from './family-access.mjs';
+import { familyNamesFromConfig, familyVaultBlocked, readFamilyAccess } from './family-access.mjs';
 import { servedEntry, vaultSourceOf } from './panel-projects.mjs';
 import { recentWrites } from './vault-activity.mjs';
 import { readUse } from './vault-use.mjs';
@@ -81,7 +81,8 @@ function tiersElsewhere(cfg, workspace) {
 /** The registered vaults a library may show in this workspace, in service, never the family vault where it is not activated. */
 export function shelvedNames(cfg, workspace) {
   const { vault: family } = readFamilyAccess(cfg);
-  return [...bindableVaultNames(cfg)].filter((name) => (name === family ? !familyVaultBlocked(cfg, workspace, { vaultName: name }) : !sharesFamilyKeysInConfig(cfg, name)));
+  const others = familyNamesFromConfig(cfg);
+  return [...bindableVaultNames(cfg)].filter((name) => (name === family ? !familyVaultBlocked(cfg, workspace, { vaultName: name }) : !others.has(name)));
 }
 
 /**
