@@ -949,7 +949,7 @@ function secondaryTab(project, facts, here) {
   const isOffering = controls?.status === 'allowed';
   return blocksScreen('secondary', t('memory.secondary.title', { count: vaults.length }), project, facts, here, {
     parts: partsOf(doing, vaults.length, controls, t),
-    acts: [isOffering && vaults.length > 0 && act('check', t(controls.canOpenAll ? 'memory.refresh' : 'memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })],
+    acts: [isOffering && (vaults.length > 0 || (controls.canOpenAll && (controls.isFixedUnread || controls.isFamilyUnread))) && act('check', t(controls.canOpenAll ? 'memory.refresh' : 'memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })],
     blocks: [
       !facts.controls && text(t('memory.soon', { what: [t('memory.action.rights'), t('memory.action.link')].join(', ') }), 'quiet'),
       ['not-allowed', 'unreadable'].includes(controls?.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),

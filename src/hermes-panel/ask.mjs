@@ -38,7 +38,8 @@ import { routerConfigPath } from '../helpers/workspace-hooks.mjs';
 /** The readings the page draws. The other tool of that server is the assistant's. */
 const READINGS = new Set(['read_panel_state', 'read_recent_files', 'read_server_memory']);
 
-const MAX_QUESTION = 10_000;
+/** Room for the most vaults one change moves, with long names whose every letter is written as a code. */
+const MAX_QUESTION = 300_000;
 
 async function answerChange({ change, seal, language, confirmed }, server) {
   const { CHANGE_FORMAT, checkChange, stepsOf } = await import('../helpers/panel-actions.mjs');

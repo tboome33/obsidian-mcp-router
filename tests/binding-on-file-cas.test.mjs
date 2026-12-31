@@ -236,6 +236,24 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     }
   });
 
+  test('ifAddedNotFamily: a vault that became the family\'s meanwhile, active here or not, is not added; one already held is kept', async () => {
+    const twin = { name: 'second', baseUrl: 'https://127.0.0.1:27125', apiKey: 'k' };
+    for (const [familyVault, also, isDone] of [['ref', ['work'], true], ['work', ['work'], false], ['second', ['work'], false], ['ref', ['ref', 'work'], true]]) {
+      const { file, seam, read } = disk({ ...BOUND, also: ['ref'] });
+      const digest = read().digest;
+      const key = Object.keys(file.config.workspaceBindings)[0];
+      file.config = { ...file.config, remoteVaults: [twin],
+        familyAccess: { vault: familyVault, allowWorkspaceActivation: true, activeWorkspaces: [key] } };
+      const go = confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['ref', ...also.filter((n) => n !== 'ref')], ifBindingDigest: digest, ifAddedTier: 'soft', ifAddedNotFamily: true }, seam);
+      if (isDone) await go; else await assert.rejects(go, /no longer holds/);
+      assert.equal(file.writes, isDone ? 1 : 0, familyVault);
+    }
+    const { seam, read } = disk(BOUND);
+    for (const bad of [{ ifAddedNotFamily: true }, { ifBindingDigest: read().digest, ifAddedNotFamily: false }]) {
+      await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ...bad }, seam), /`ifAddedNotFamily` is/);
+    }
+  });
+
   test('ifNoOtherSpellings is true or absent, and only with ifBindingDigest', async () => {
     const { seam, read } = disk(BOUND);
     await assert.rejects(

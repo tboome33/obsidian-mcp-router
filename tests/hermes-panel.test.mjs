@@ -622,13 +622,24 @@ describe('the closed list of questions', () => {
     assert.ok(JSON.parse(ask({ tool: 'read_recent_files', arguments: { vault: 'atelier', list: 'router-writes', limit: 5 } }).stdout).result.structuredContent.recent);
   });
 
+  test('the most vaults one change moves are carried, whatever their names: refused for the project, never for their length', () => {
+    for (const letter of ['x', '\u00e9']) {
+      const names = Array.from({ length: 201 }, (_, i) => `${i}-${letter.repeat(150)}`);
+      const [value, ...more] = names;
+      // As the plugin writes it: every letter that is not plain is a code.
+      const asked = JSON.stringify({ change: { action: 'add', value, more }, seal: 'x'.repeat(64), language: 'fr', confirmed: false }).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+      const { status, stdout } = ask(asked);
+      assert.deepEqual([status, JSON.parse(stdout || 'null')?.said.change], [0, { status: 'not-allowed' }]);
+    }
+  });
+
   for (const [name, input, args] of [
     ['another tool of that server', { tool: 'read_project_resume' }],
     ['the list that contacts the vault', { tool: 'read_recent_files', arguments: { vault: 'atelier', list: 'note-dates', limit: 5 } }],
     ['no list at all', { tool: 'read_recent_files', arguments: { vault: 'atelier' } }],
     ['the opening tool', { tool: 'open_memory_panel' }],
     ['no question', {}], ['null', 'null'], ['a text that is not JSON', '{'],
-    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(10_000) } }],
+    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(300_000) } }],
     ['no project', { page: true }, []],
     ['a relative config', { page: true }, ['--panel-project', 'unknown', '--config', 'private-name.json']],
   ]) {

@@ -1873,7 +1873,7 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
   const sent = { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true }
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifAddedNotFamily: true, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
   await turns(state)
   expect(await until(ui, { key: 'memory-tick-right-potager' })).toBe(true)
   await ui.press({ key: 'memory-tick-right-potager' })
@@ -1905,7 +1905,7 @@ test('several vaults moved by one arrow: one question naming them, one write, ea
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifAddedTier: 'soft', ifAddedReadOnly: ['normes'], also: ['recettes', 'potager', 'cercle', 'normes'] } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifAddedNotFamily: true, ifAddedTier: 'soft', ifAddedReadOnly: ['normes'], also: ['recettes', 'potager', 'cercle', 'normes'] } }])
   await ui.unmount()
 })
 
@@ -1945,6 +1945,34 @@ test('a vault of this computer known by an address is said to be local before it
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await show(ui, state, 'memory-part-link', 'memory-page-link')
   expect(await texts(ui, 'memory-row-left-cercle')).toEqual(['☐ cercle', 'Local'])
+  await ui.unmount()
+})
+
+test('what a question is about is no longer offered: the question ends for good, the ticks stay, and the rest can be used', async ($, on) => {
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
+  const { state, ui, own } = await lots($, on, { list })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await turns(state)
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  // Another window makes it the family's.
+  Object.assign(own.family, { familyVault: 'cercle', familyNames: ['cercle'] })
+  await clocks.advance!(120_000)
+  await turns(state)
+  expect(await until(ui, { key: 'memory-page-link' })).toBe(true)
+  expect(await has(ui, /Ta demande n’a pas été appliquée/)).toBe(true)
+  await ui.press({ key: 'memory-tick-left-normes' })
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: '☑ normes' })).toBe(true)
+  // Offered again: its question does not come back by itself.
+  Object.assign(own.family, { familyVault: 'famille', familyNames: ['famille'] })
+  await clocks.advance!(120_000)
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: '☑ cercle' })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
   await ui.unmount()
 })
 

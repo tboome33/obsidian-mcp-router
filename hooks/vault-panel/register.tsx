@@ -2163,7 +2163,8 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
         available: snap.available.filter(v => !names.includes(v.name)),
         secondaries: [...snap.secondaries, ...snap.available.filter(v => names.includes(v.name)).map(v => ({ ...v, mode: readOnly.includes(v.name) ? ('locked' as const) : ('soft' as const) }))],
         // The rights the question spoke of, or nothing is linked.
-      }), readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) })
+        // Nor is one that became the family's meanwhile.
+      }), { ifAddedNotFamily: true, ...(readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) }) })
     case 'remove':
       return bind(shown.primary, shown.also.filter(n => !names.includes(n)), snap => ({
         ...snap, secondaries: snap.secondaries.filter(v => !names.includes(v.name)), paused: (snap.paused ?? []).filter(v => !names.includes(v.name)),
@@ -5355,7 +5356,11 @@ export const register: Register = on => {
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
-      || (doing?.asking?.action.startsWith('family') === true && shown.family !== '' && askedOn!.family !== shown.family))
+      || (doing?.asking?.action.startsWith('family') === true && shown.family !== '' && askedOn!.family !== shown.family)
+      // All of it read, and no longer offered: kept, it would hold every other press back without being seen.
+      || (Boolean(doing?.asking) && isCurrent && snap !== null && settings !== null && family !== null && !family.invalid && facts.controls?.links === true
+        && !doing!.asking!.action.startsWith('convention')
+        && !isOffered(doing!.asking as PanelChange, { project: facts.project, controls: facts.controls, conventions: facts.conventions })))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {
       // For good: what it was asked on may come back, the question does not.

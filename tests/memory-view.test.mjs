@@ -829,6 +829,10 @@ describe('the other tabs', () => {
     // Neither the family's vault nor the rights kept for the whole computer are known: said, and not as « none left ».
     for (const lack of ['isFamilyUnread', 'isFixedUnread']) assert.match(link({}, { candidates: [], [lack]: true }).left.empty, /pas encore lus/);
     assert.equal(link({}, { candidates: [], isFamilyUnread: true }).left.title, 'Vaults disponibles');
+    // What it tells to press is there, with no vault linked yet: where one press reads them again.
+    const alone = { ...project, vaults: project.vaults.filter((v) => v.role === 'primary') };
+    const acts = (more) => memoryView({ project: alone, controls: { ...controls, ...more } }, { t: fr, now: NOW, tab: 'secondary', doing: {} }).screen.acts.map((a) => a.id);
+    assert.deepEqual([acts({ canOpenAll: true, isFamilyUnread: true }), acts({ canOpenAll: true, isFixedUnread: true }), acts({ canOpenAll: true })], [['check'], ['check'], []]);
     // More than one change may carry: the first ones, counted by the question; the server takes as many.
     const crowd = { project, controls: { ...controls, candidates: Array.from({ length: 230 }, (_, i) => ({ name: `lot-${1000 + i}`, kind: 'local' })) } };
     const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
