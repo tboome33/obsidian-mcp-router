@@ -4,8 +4,8 @@
  * home page, and nothing else. The same for Claude, ChatGPT and Hermes.
  *
  * What a vault holds may have been written by anyone who shares it. It is sent
- * as something to read, never as something to obey, and credentials in it are
- * masked. The answer is one line of text, put in a field: the person reads it
+ * as something to read, never as something to obey, and nothing of it goes that
+ * speaks of a credential. The answer is one line of text, put in a field: the person reads it
  * there, and nothing is saved without their press.
  *
  * It contacts nobody.
@@ -26,10 +26,21 @@ export const HOME_PAGES = Object.freeze(['wiki-meta/overview.md', 'README.md', '
 export const NOTES_LOOKED_AT = 1000;
 
 /** A word that announces a credential: inside a longer one too (`dbPassword`), but for the short ones. */
-const CREDENTIAL = String.raw`(?:pass[ _-]?(?:word|phrase|code|wd)|mots?\s+de\s+passe|secret|token|jeton|(?:api|access|private)[\s_-]*key|cl[ée]s?\s+(?:api|d['’]acc[èe]s|priv[ée]e)|identifiant|credential|(?<!\p{L})(?:pass|pwd|mdp|logins?|codes?\s+pin|pin\s+codes?|pin(?=[\s*_]*[:=|]))(?!\p{L}))`;
-const SPEAKS_OF_ONE = new RegExp(CREDENTIAL, 'iu');
-/** In a page's name: what comes after such a word and a sign. */
-const NAMED_AFTER = new RegExp(String.raw`(${CREDENTIAL}[^:=|–—-]*[:=|–—-]).+`, 'iu');
+const CREDENTIAL = new RegExp([
+  String.raw`pass[\s_-]*(?:word|phrase|code|wd)|mots?[\s_-]*de[\s_-]*passe|secr[eè]t|token|jeton|identifiant|credential`,
+  String.raw`(?:api|access|private|security|ssh)[\s_-]*(?:key|code)|(?:cl[eé]|code)s?[\s_-]*(?:api|ssh|pin|priv[eé]|d['’\s_-]*acc[eè]s|de[\s_-]+s[eé]curit[eé])`,
+  String.raw`(?<!\p{L})(?:pass|pwd|mdp|log[\s_-]?ins?|pin[\s_-]*codes?|pin(?=[\s*_]*(?:[:=|–—-]|\d)))(?!\p{L})`,
+].join('|'), 'iu');
+
+/** Where this text first speaks of a credential, or shows one that the masking knows; -1 when it does neither. */
+function credentialAt(text) {
+  const said = text.search(CREDENTIAL);
+  const masked = redactSecrets(text);
+  if (masked === text) return said;
+  let shown = 0;
+  while (text[shown] === masked[shown]) shown += 1;
+  return said < 0 ? shown : Math.min(said, shown);
+}
 
 /**
  * A page up to its first passage that speaks of a credential. Nothing after it
@@ -37,21 +48,23 @@ const NAMED_AFTER = new RegExp(String.raw`(${CREDENTIAL}[^:=|–—-]*[:=|–—
  * heading, a list), and this text only has to tell what the vault is about.
  */
 function beforeCredentials(text) {
-  const at = text.search(SPEAKS_OF_ONE);
+  const at = credentialAt(text);
   return at < 0 ? text : text.slice(0, at).split(/\n[ \t]*\n/).slice(0, -1).join('\n\n');
 }
 
 /** What serves the vault itself, wherever it is kept, and says nothing of its subject. */
 const isOfTheVault = (path) => /(?:^|\/)(?:wiki-meta|templates?|_templates|\.[^/]*)\//i.test(path) || /(?:^|\/)(?:CLAUDE|AGENTS|README|index|Home)\.md$/i.test(path);
 
-/** The names of the pages, newest first as given, without their folder nor their ending; none twice. */
+/** The names of the pages, newest first as given, without their folder nor their ending; none twice, none that speaks of a credential. */
 export function titlesOf(paths) {
   const titles = new Set();
   for (const path of paths.slice(0, NOTES_LOOKED_AT)) {
     if (titles.size === TITLES_SENT) break;
     if (!/\.md$/i.test(path) || isOfTheVault(path)) continue;
-    // Masked whole, then cut: half a credential is not known for one.
-    const title = oneLine(redactSecrets(path.split('/').at(-1).slice(0, -3))).replace(NAMED_AFTER, '$1 «redacted»').replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
+    const name = oneLine(path.split('/').at(-1).slice(0, -3));
+    // Left out whole: where a credential would begin and end in a name, nothing tells.
+    if (credentialAt(name) >= 0) continue;
+    const title = name.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
     if (title) titles.add(title);
   }
   return [...titles];
@@ -87,8 +100,8 @@ export function describeRequest({ vault, paths, home = null, language }) {
   const w = WORDS[tongue];
   // New each time: a page written beforehand cannot hold the mark that ends its own text.
   const mark = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-  // Masked and sifted whole, then cut.
-  const start = isTelling(home) ? beforeCredentials(redactSecrets(withoutProperties(home))).trim() : '';
+  // Sifted whole, then cut.
+  const start = isTelling(home) ? beforeCredentials(withoutProperties(home)).trim() : '';
   const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${start.slice(0, HOME_CHARS)}`]
     // A page that writes the closing mark itself would have the rest read as outside of it.
     .filter(Boolean).join('\n\n').replace(/={3,}/g, '--');

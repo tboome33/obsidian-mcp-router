@@ -43,15 +43,17 @@ describe('the text prepared for the AI', () => {
     assert.equal(describeRequest({ vault: 'atelier', paths: ['CLAUDE.md', 'wiki-meta/hot.md'], home: 'Bonjour', language: 'fr' }), null);
   });
 
-  test('is in the person\'s language, without the page\'s properties, cut, and with its credentials masked', () => {
+  test('is in the person\'s language, without the page\'s properties, cut, and without its credentials', () => {
     const key = `ghp_${'a1B2'.repeat(9)}`;
-    const { instructions, input } = describeRequest({ vault: 'atelier', paths: ['wiki/Comète.md'], home: `---\nauteur: quelqu’un\n---\nTout sur la comète. ${key}\n${'mot '.repeat(2000)}FIN`, language: 'fr' });
+    const { instructions, input } = describeRequest({ vault: 'atelier', paths: ['wiki/Comète.md'], home: `---\nauteur: quelqu’un\n---\nTout sur la comète.\n${'mot '.repeat(2000)}FIN`, language: 'fr' });
     assert.match(instructions, /^Écris en français/);
     assert.match(input, /- Comète[\s\S]*Tout sur la comète\./);
-    assert.doesNotMatch(input, /quelqu’un|FIN$|ghp_a1/);
+    assert.doesNotMatch(input, /quelqu’un|FIN$/m);
     assert.ok(input.length < 2600, String(input.length));
-    // A credential the cut would go through is masked first.
-    assert.doesNotMatch(describeRequest({ vault: 'atelier', paths: [`${'x'.repeat(65)} ${key}.md`], language: 'fr' }).input, /ghp_/);
+    // One that no word announces, but that the masking knows, in a name and in the page.
+    const shown = describeRequest({ vault: 'atelier', paths: ['a.md', `${'x'.repeat(65)} ${key}.md`], home: `Trois plans.\n\n${key}\n\nAutre chose`, language: 'fr' }).input;
+    assert.match(shown, /- a\n\n.*\nTrois plans\.\n===/);
+    assert.doesNotMatch(shown, /ghp_|xxx|Autre chose/);
     assert.match(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'de' }).instructions, /^Write in English/);
   });
 
@@ -71,7 +73,9 @@ describe('the text prepared for the AI', () => {
     const key = ['Qx7', 'mV2', 'pL9'].join('');
     const sent = (home) => describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home }).input;
     for (const said of [`DB_PASSWORD = ${key}`, `dbPassword = ${key}`, `**Password:** ${key}`, `Mot  de  passe : ${key}`, `PIN: ${key}`, `**PIN** : ${key}`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`,
-      `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le portail : ${key}\nc’est son mot de passe.`, `  ## Passwords\n\n### Site\n\n${key}`, `Passwords\n---------\n\nSite A\n\n${key}`, `login\n: ${key}`, `mdp ${key}`]) {
+      `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le portail : ${key}\nc’est son mot de passe.`, `  ## Passwords\n\n### Site\n\n${key}`, `Passwords\n---------\n\nSite A\n\n${key}`, `login\n: ${key}`, `mdp ${key}`,
+      `Clé secrète : ${key}`, `Code d’accès : ${key}`, `Access code: ${key}`, `mot_de_passe = ${key}`, `Mot-de-passe : ${key}`, `PIN - ${key}`, `Code de sécurité ${key}`,
+      `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\nAb3x\n${'-'.repeat(5)}END PRIVATE KEY${'-'.repeat(5)}\n\nUnlock with ${key}`, `https://bob:${key}@example.org\n\nThen ${key}`, `Mot de passe du site\n\n${key}\n\npassword="SYNTHETIC-DEMO-1234567890"`]) {
       for (const before of ['Trois plans de l’atelier.\n\n', `Trois plans de l’atelier.${'x'.repeat(1925 - said.indexOf(key))}\n \n`, '']) {
         const input = sent(`${before}${said}\n\n## La suite\n\nAutre chose`);
         assert.ok(!input.includes(key.slice(0, 5)) && !input.includes('Autre chose'), said);
@@ -79,8 +83,8 @@ describe('the text prepared for the AI', () => {
       }
     }
     assert.match(sent('Les passages du château, sous un pin.\n\nDes plans : trois. Un compas.'), /Les passages du château, sous un pin\.\n\nDes plans : trois\. Un compas\./);
-    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`]) assert.ok(!titlesOf([`${name}.md`]).join().includes(key), name);
-    assert.deepEqual(titlesOf(['Choisir un mot de passe.md', 'Compas - 2024.md']), ['Choisir un mot de passe', 'Compas - 2024']);
+    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`, `Password ${key}`, `Mot de passe ${key} - portail`, 'PIN - 4532', 'PIN 4532']) assert.deepEqual(titlesOf([`${name}.md`, 'Compas.md']), ['Compas'], name);
+    assert.deepEqual(titlesOf(['Le pin parasol.md', 'Compas - 2024.md', 'Passages.md']), ['Le pin parasol', 'Compas - 2024', 'Passages']);
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
