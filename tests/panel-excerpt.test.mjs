@@ -100,7 +100,15 @@ describe('the text prepared for the AI', () => {
       const { input } = describeRequest({ vault: 'atelier', paths: ['a.md', `${text.replaceAll('/', '-')}.md`], language: 'fr', home: `Trois plans.\n\n${text}\n\nAutre chose` });
       if (input.includes(key) || input.includes('Autre chose') || !input.includes('Trois plans.')) missed.push(JSON.stringify(text));
     }
+    // In small letters it is also a tree: a number after it, or a sign on its line, tells the code.
+    for (const [open, close] of [...around, ['(', ')']]) for (const gap of [...between.filter(Boolean), ' (', ' #', ' : ', ' = ']) {
+      const text = `${open}pin${close}${gap}4532`;
+      const { input } = describeRequest({ vault: 'atelier', paths: ['a.md', `Banque ${text.replaceAll('/', '-')}.md`], language: 'fr', home: `Trois plans.\n\n${text}` });
+      if (input.includes('4532')) missed.push(JSON.stringify(text));
+    }
     assert.deepEqual(missed.slice(0, 20), [], `${missed.length} missed`);
+    const tree = 'Un pin, un sapin (et le pin parasol).\n\nSous le pin.\n\n- Trois épingles : pins’ up';
+    assert.ok(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: tree }).input.includes(tree));
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
