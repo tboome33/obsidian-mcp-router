@@ -1034,7 +1034,7 @@ const TOOLS = [
         },
         ifNotFamily: {
           type: 'boolean',
-          description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it adds or removes is now the family vault, or another name of it. Pass it when the user was asked about ordinary vaults.',
+          description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it adds or removes, or a new primary, is now the family vault, or another name of it. Pass it when the user was asked about ordinary vaults.',
         },
         refuse: {
           type: 'string',

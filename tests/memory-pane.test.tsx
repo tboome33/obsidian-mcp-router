@@ -1088,7 +1088,9 @@ test('a router without read_recent_files gives the short list, said to be one', 
 })
 
 test('no primary: said, and one is chosen here, after a yes, in one write on the entry shown', async ($, on) => {
+  scripts(on)
   const state = world(on, {
+    hasScripts: true,
     list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null },
     onWrite: () => ({ ok: true }),
   })
@@ -1103,7 +1105,17 @@ test('no primary: said, and one is chosen here, after a yes, in one write on the
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', also: [], ifBindingDigest: 'vide', ifNoOtherSpellings: true, open: false, fromVaultPanel: true } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', also: [], ifBindingDigest: 'vide', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifNotFamily: true } }])
+  await ui.unmount()
+})
+
+test('no primary, and which vault is the family’s not read: none is offered as the first, and why', async ($, on) => {
+  world(on, { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null } })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^Les réglages du vault Family ne sont pas encore lus/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-first-primary-choose' })).toBeFalsy()
   await ui.unmount()
 })
 

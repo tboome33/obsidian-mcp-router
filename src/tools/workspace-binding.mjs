@@ -1115,11 +1115,15 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     }
     // Asked about as an ordinary vault: it may have become the family's, or another name of it, while the question waited.
     if (args.ifNotFamily === true) {
-      const had = readBinding(cfg, cwd)?.also ?? [];
+      const was = readBinding(cfg, cwd);
+      const had = was?.also ?? [];
       // As the config names them now, and as this router's vaults were when it loaded them: one may only be told by a third.
       const { vault: family, invalid } = readFamilyAccess(cfg);
       const names = [family, ...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
-      const moved = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
+      const across = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
+      // A new primary is asked about too. The one it replaces was linked, whatever it is: kept beside or let go, it is told by its place.
+      const isReplaced = Boolean(primary) && primary !== was?.vault;
+      const moved = isReplaced ? [primary, ...across.filter((name) => name !== was?.vault)] : across;
       // Written in a way nobody can read, it does not say which vault is the family's.
       if (moved.length > 0 && (invalid || moved.some((name) => names.includes(name)))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));

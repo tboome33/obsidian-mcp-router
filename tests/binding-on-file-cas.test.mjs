@@ -269,6 +269,15 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       if (isDone) await go; else await assert.rejects(go, /no longer holds/);
       assert.equal(file.writes, isDone ? 1 : 0, `removed, ${familyVault}`);
     }
+    // A new primary, the first or another; the one it replaces may be the family's.
+    for (const [familyVault, also, isDone] of [['ref', [], true], ['work', [], false], ['second', [], false], ['notes', ['notes'], true], ['notes', [], true]]) {
+      const { file, seam, read } = disk({ ...BOUND, also: [] });
+      const digest = read().digest;
+      file.config = { ...file.config, remoteVaults: [twin], familyAccess: { vault: familyVault, allowWorkspaceActivation: true, activeWorkspaces: Object.keys(file.config.workspaceBindings) } };
+      const go = confirmWorkspaceBinding(registry(), { vault: 'work', also, ifBindingDigest: digest, ifNotFamily: true }, seam);
+      if (isDone) await go; else await assert.rejects(go, /no longer holds/);
+      assert.equal(file.writes, isDone ? 1 : 0, `primary, ${familyVault}`);
+    }
     // Told by a third name alone, registered under the question: it has the address of one and the folder of the other.
     const { file, seam: via, read: now } = disk({ ...BOUND, also: [] });
     const digest = now().digest;

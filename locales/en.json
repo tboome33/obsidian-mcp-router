@@ -938,6 +938,7 @@
   "memory.reach.primary": "“{vault}” only",
   "memory.reach.primaryWhat": "The secondary vaults stay linked, but the assistant does not look at them.",
   "memory.primary.first": "Primary vault of this workspace",
+  "memory.noPrimaryUnread": "The settings of the Family vault are not read yet, or could not be: the choice of a first vault waits for them.",
   "memory.noPrimaryNone": "Choosing a first vault is not available here. In Claude, type /obsidian-router:bind-workspace.",
   "memory.family.all": "All",
   "memory.family.common": "Shared",

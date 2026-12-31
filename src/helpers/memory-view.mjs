@@ -891,10 +891,12 @@ function mainTab(project, facts, here) {
   }
   // Hidden, or not allowed here: the two are never told apart, nor from none.
   if (project.primaryAbsence !== 'none') return message(t('memory.primaryNotShown'), [t('memory.primaryNotShownWhy')]);
-  const all = lastKnown(facts.controls)?.candidates ?? [];
+  const controls = lastKnown(facts.controls);
+  const all = controls?.candidates ?? [];
+  const isUnread = controls?.isFamilyUnread === true;
   const names = all.filter((v) => isPlainName(v.name));
   const odd = all.filter((v) => !isPlainName(v.name)).map((v) => `${oneLine(v.name)} : ${t('memory.link.oddName')}`);
-  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), ...(odd.length > 0 ? odd : [t('memory.noPrimaryNone')])]);
+  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), ...(odd.length > 0 ? odd : [t(isUnread ? 'memory.noPrimaryUnread' : 'memory.noPrimaryNone')])], { canRetry: isUnread });
   const picked = names.some((v) => v.name === doing.pick) ? doing.pick : names[0].name;
   return blocksScreen('primary', t('memory.noPrimary'), project, facts, here, {
     blocks: [

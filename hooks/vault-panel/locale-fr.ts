@@ -941,6 +941,7 @@ export const FR: Record<string, string> = {
   "memory.reach.primary": "« {vault} » seulement",
   "memory.reach.primaryWhat": "Les vaults secondaires restent liés, mais l’assistant ne les consulte pas.",
   "memory.primary.first": "Vault principal de ce workspace",
+  "memory.noPrimaryUnread": "Les réglages du vault Family ne sont pas encore lus, ou n’ont pas pu l’être : le choix d’un premier vault attend cette lecture.",
   "memory.noPrimaryNone": "Le choix d’un premier vault n’est pas disponible ici. Dans Claude, tape /obsidian-router:bind-workspace.",
   "memory.family.all": "Tous",
   "memory.family.common": "Commun",

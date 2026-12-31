@@ -164,6 +164,10 @@ describe('without a tile', () => {
 
   test('a missing primary is "none" only for who knows it, never for a hidden one', () => {
     const none = show({ project: known([], { primaryAbsence: 'none' }) }).screen;
+    // Which vault is the family's not known: none is offered, and it can be asked again.
+    const unread = show({ project: known([], { primaryAbsence: 'none' }), controls: { status: 'allowed', links: true, candidates: [], isFamilyUnread: true } }).screen;
+    assert.match(unread.lines.at(-1), /^Les réglages du vault Family/);
+    assert.deepEqual([unread.canRetry, none.canRetry ?? false], [true, false]);
     assert.equal(none.heading, 'Aucun vault principal');
     assert.match(none.lines[1], /bind-workspace/);
     const hidden = show({ project: known([], { primaryAbsence: 'hidden' }) }).screen;

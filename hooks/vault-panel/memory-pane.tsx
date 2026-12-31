@@ -280,8 +280,8 @@ export function memoryFacts(from: {
       openable: rows.filter(isOpenable).map(v => v.name),
       // One that would be writable at once, for every project, is linked where that is said.
       // That setting not read, no one can be told apart from it: none is offered, but as the primary, which it does not concern.
-      // Nor can the family's vault be told apart while its settings are not read.
-      candidates: ((from.settings && fam) || !row ? free : [])
+      // Nor can the family's vault be told apart while its settings are not read: none is, as either.
+      candidates: (fam && (from.settings || !row) ? free : [])
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
         .map(v => ({ name: v.name, kind: fam?.places?.[v.name] === 'thisMachine' ? ('local' as const) : kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),

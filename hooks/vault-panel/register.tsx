@@ -2224,7 +2224,7 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
     case 'search':
       return { tool: 'set_search_scope_mode', args: once({ mode: change.value, ifBindingDigest: shown.digest, [FROM_VAULT_PANEL]: true }), shows: (snap: Snapshot) => ({ ...snap, searchScope: change.value }) }
     default:
-      return bind(change.value, [...('keepOld' in change && change.keepOld && shown.primary ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value))
+      return bind(change.value, [...('keepOld' in change && change.keepOld && shown.primary ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value), undefined, NOT_FAMILY)
   }
 }
 
