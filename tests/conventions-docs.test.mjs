@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PAGE_SUMMARY_ID } from '../src/helpers/page-summary.mjs';
 import { SNIPPETS_DIR } from '../src/helpers/convention-catalogue.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,6 +59,8 @@ function markdownStems(dir, ext = '.md') {
 }
 
 const snippetIds = markdownStems(SNIPPETS_DIR);
+/** What the router documents: the library, and the one convention in force everywhere, which is in no library file. */
+const documentedIds = [...snippetIds, PAGE_SUMMARY_ID].sort();
 const pageIdsIn = (ext) => markdownStems(DOCS_DIR, ext).filter((stem) => stem !== 'README');
 
 function h2Titles(markdown) {
@@ -80,12 +83,12 @@ for (const { ext, nameOf, plan, tableHead } of EDITIONS) {
   });
 
   test(`<id>${ext}: every convention snippet has its documentation page`, () => {
-    const missing = snippetIds.filter((id) => !pageIds.includes(id));
+    const missing = documentedIds.filter((id) => !pageIds.includes(id));
     assert.deepEqual(missing, [], `no docs/conventions/<id>${ext} for: ${missing.join(', ')}`);
   });
 
   test(`<id>${ext}: no documentation page is left without its convention snippet`, () => {
-    const orphans = pageIds.filter((id) => !snippetIds.includes(id));
+    const orphans = pageIds.filter((id) => !documentedIds.includes(id));
     assert.deepEqual(orphans, [], `docs/conventions/ documents no snippet for: ${orphans.join(', ')}`);
   });
 
@@ -127,7 +130,7 @@ for (const { ext, nameOf, plan, tableHead } of EDITIONS) {
       assert.equal(linked, ext, `README${ext}: ${id} is linked in the other language`);
       ids.push(id);
     }
-    assert.deepEqual(ids, snippetIds, 'the table of the index page and the snippets differ (one row each, in alphabetical order)');
+    assert.deepEqual(ids, documentedIds, 'the table of the index page and the snippets differ (one row each, in alphabetical order)');
   });
 }
 

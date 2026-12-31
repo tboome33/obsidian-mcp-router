@@ -988,7 +988,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "11ed19c104505326",
+      "fingerprint": "e9ab5564fe79fb89",
       "hermes-desktop": "unverified"
     },
     "tool:bing_search_to_markdown": {
@@ -1114,7 +1114,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "aa21a7e89d12a3b8",
+      "fingerprint": "eaf99fde580e2fb6",
       "hermes-desktop": "unverified"
     },
     "tool:get_view_link": {

@@ -3,6 +3,7 @@
  * from the facts an application gives: the panel server's own answers as they
  * are, and the richer ones Claude has. No drawing here.
  */
+import { PAGE_SUMMARY_ID } from '../src/helpers/page-summary.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -325,18 +326,21 @@ describe('what may be changed', () => {
 
   test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
     const { page, soon } = conventionsOf();
+    // The one nobody chooses comes first: a word in place of the two answers.
+    assert.deepEqual([page.items[0].id, page.items[0].always, page.items[0].choices, page.items.slice(1).every((c) => c.always === null)], ['page-summary', 'toujours', [], true]);
+    assert.equal(page.items[0].id, PAGE_SUMMARY_ID, 'the id the router states the rule under');
     assert.deepEqual(page.items.map((c) => [c.name, c.isOn, c.press]), [
-      ['Langues', false, null], ['Sources des pages', true, 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Activer « Titres en ordre »'],
+      ['Résumé en tête de page', true, null], ['Langues', false, null], ['Sources des pages', true, 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Activer « Titres en ordre »'],
     ]);
-    assert.deepEqual([page.columns, page.items[0].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
-    assert.equal(page.count, '1 sur 3 activées');
+    assert.deepEqual([page.columns, page.items[1].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
+    assert.equal(page.count, '2 sur 4 activées');
     // Read on a press alone: the time of that reading is said.
     const at = new Date(2026, 11, 28, 9, 5).toISOString();
-    assert.match(conventionsOf({}, { ...lists, at }).page.count, /^1 sur 3 activées, lues le 28\/12.* 09:05$/);
-    assert.match(conventionsOf({}, { ...lists, at }, en).page.count, /^1 of 3 on, read on 12-28.* 09:05$/);
+    assert.match(conventionsOf({}, { ...lists, at }).page.count, /^2 sur 4 activées, lues le 28\/12.* 09:05$/);
+    assert.match(conventionsOf({}, { ...lists, at }, en).page.count, /^2 of 4 on, read on 12-28.* 09:05$/);
     assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
-    assert.match(page.items[0].what, /langues du vault.*obsidian-router:conventions/);
-    assert.equal(conventionsOf({}, lists, en).page.items.length, 3);
+    assert.match(page.items[1].what, /langues du vault.*obsidian-router:conventions/);
+    assert.equal(conventionsOf({}, lists, en).page.items.length, 4);
   });
 
   test('conventions that cannot be read or changed: said why, and never offered', () => {
@@ -350,7 +354,7 @@ describe('what may be changed', () => {
       assert.deepEqual(['disabled', 'incomplete', 'unreachable'].map((state) => conventionsOf({ state }, shut, t).page.note.text), ['unread', 'unread', 'silent'].map((why) => t(`memory.conventions.${why}`)));
       for (const writeTier of ['locked', null]) {
         const { page } = conventionsOf({ writeTier }, lists, t);
-        assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [3, 0, 'string']);
+        assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [4, 0, 'string']);
       }
       assert.deepEqual([conventionsOf({}, { status: 'reading' }, t).page.items, conventionsOf({}, { status: 'failed' }, t).page.canRetry], [[], true]);
     }
@@ -802,7 +806,7 @@ describe('the other tabs', () => {
     const screen = screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { conventions });
     assert.deepEqual([screen.kind, screen.name, screen.page.vault, screen.badge], ['vault', 'jardin', 'jardin', 'secondaire']);
     const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
-    assert.deepEqual(screen.page.items[0].press !== null, true);
+    assert.deepEqual(screen.page.items[1].press !== null, true);
     assert.match(screenOf('secondary', { asking: change }, {}, { conventions }).page.title, /« jardin »/);
     assert.ok(isOffered(change, { project, controls, conventions }));
     for (const name of ['pause', 'verrou', 'inconnu']) assert.ok(!isOffered({ ...change, vault: name }, { project, controls, conventions }), name);

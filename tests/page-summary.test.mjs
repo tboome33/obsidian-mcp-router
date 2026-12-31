@@ -1,0 +1,74 @@
+// The one convention nobody chooses: a page of the wiki opens with a short summary.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { EVERY_PAGE_CONTRACT, needsSummary, opensWithSummary } from '../src/helpers/page-summary.mjs';
+import { checkWrittenPage } from '../src/helpers/write-time-page-checks.mjs';
+
+const HEAD = '---\ntype: concept\ndescription: One sentence for the indexes, which is not the summary.\n---\n\n';
+const SUMMARY = 'We keep one base for the application, and this page says why.';
+const rulesOf = (path, content) => checkWrittenPage({ path, content }).findings.map((f) => f.rule);
+
+describe('which pages the rule speaks of', () => {
+  test('the pages under wiki/, however the path is written', () => {
+    for (const path of ['wiki/a.md', 'wiki/decisions/a.md', '/wiki/a.md', 'wiki\\a.md', 'Wiki/A.MD']) assert.ok(needsSummary(path), path);
+  });
+  test('not the files of navigation, of the vault itself, or that are no page', () => {
+    for (const path of ['wiki/index.md', 'wiki/notes/index.md', 'wiki-meta/journal.md', 'wiki-meta/hot.md', 'CLAUDE.md', 'Documentation/a.md', 'wiki/plan.canvas', 'wiki/dessin.excalidraw.md', '', null]) {
+      assert.ok(!needsSummary(path), String(path));
+    }
+  });
+});
+
+describe('what opens a page', () => {
+  const opens = {
+    'a paragraph under the title': `# T\n\n${SUMMARY}\n\n## A\n\nx\n`,
+    'a quote': `# T\n\n> ${SUMMARY}\n\n## A\n`,
+    'a callout': `# T\n\n> [!summary] In short\n> ${SUMMARY}\n\n## A\n`,
+    'a page without a title': `${SUMMARY}\n\n## A\n`,
+    'a page without a section': `# T\n\n${SUMMARY}\n`,
+    'a title underlined': `T\n===\n\n${SUMMARY}\n\n## A\n`,
+    'after a line of links': `# T\n\n🇫🇷 [Lire en français](a.fr.md)\n\n${SUMMARY}\n\n## A\n`,
+    'with a link inside': `# T\n\nWe keep [[sqlite]] for the application, and here is why.\n\n## A\n`,
+    'inside the section of a language': `# T\n\n## Version française\n\nNous gardons une seule base, et cette page dit pourquoi.\n\n### Contexte\n`,
+    'lines ended the Windows way': `# T\r\n\r\n${SUMMARY}\r\n\r\n## A\r\n`,
+    'Japanese, which spends fewer signs': '# T\n\nこのページは選択の理由を説明する。\n\n## A\n',
+  };
+  for (const [what, body] of Object.entries(opens)) test(what, () => assert.ok(opensWithSummary(HEAD + body)));
+
+  const doesNot = {
+    'a section at once': `# T\n\n## A\n\n${SUMMARY}\n`,
+    'the title alone, however long': '# A very long title that says a good deal about the page\n\n## A\n',
+    'an underlined title alone': 'A very long title that says a good deal\n===\n\n## A\n',
+    'a list of links': '# T\n\n- [[the first page of the list]]\n- [[the second page of the list]]\n\n## A\n',
+    'a line made of links alone': '# T\n\n[Read this page in another language](a.fr.md) · [[another page of the wiki]]\n\n## A\n',
+    'a table': '# T\n\n| a column with words | another column |\n|---|---|\n\n## A\n',
+    'an image': '# T\n\n![a picture with a long description](a.png)\n\n## A\n',
+    'code': `# T\n\n\`\`\`\n${SUMMARY}\n\`\`\`\n\n## A\n`,
+    'a comment': `# T\n\n<!-- ${SUMMARY} -->\n\n## A\n`,
+    'a date': '# T\n\n31 December 2026\n\n## A\n',
+    'a language and then a section': `# T\n\n## Version française\n\n### Contexte\n\n${SUMMARY}\n`,
+    'the frontmatter alone': '',
+  };
+  for (const [what, body] of Object.entries(doesNot)) test(`not ${what}`, () => assert.ok(!opensWithSummary(HEAD + body)));
+});
+
+describe('on the page just written', () => {
+  test('a warning on any type of page, and on none that has its summary', () => {
+    for (const type of ['concept', 'decision', 'prompt']) {
+      const bare = `---\ntype: ${type}\n---\n\n# T\n\n## Context\n\nx\n`;
+      const found = checkWrittenPage({ path: 'wiki/a.md', content: bare });
+      assert.deepEqual([found.checked, found.findings.filter((f) => f.rule === 'summary-missing').map((f) => f.severity)], [true, ['warning']]);
+      assert.ok(!rulesOf('wiki/a.md', bare.replace('## Context', `${SUMMARY}\n\n## Context`)).includes('summary-missing'));
+    }
+    assert.deepEqual(rulesOf('wiki-meta/journal.md', '# T\n\n## A\n'), []);
+  });
+  test('nothing of the page comes back in the warning', () => {
+    const [finding] = checkWrittenPage({ path: 'wiki/a.md', content: '# Planted sentence\n\n## Another planted one\n' }).findings;
+    assert.doesNotMatch(finding.detail, /planted/i);
+  });
+  test('the rule is told as it is checked', () => {
+    assert.match(EVERY_PAGE_CONTRACT.rule, /under its title and before the first section/);
+    assert.ok(Object.isFrozen(EVERY_PAGE_CONTRACT));
+  });
+});

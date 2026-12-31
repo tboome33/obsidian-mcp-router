@@ -454,7 +454,7 @@ describe('write-time checks on a vault that declares its languages', () => {
   });
 
   test('a vault without the convention checks nothing, and a non-decision page stays unchecked', () => {
-    const r = checkWrittenPage({ path: 'wiki/a.md', content: page({ language: 'de' }) });
+    const r = checkWrittenPage({ path: 'notes/a.md', content: page({ language: 'de' }) });
     assert.equal(r.checked, false);
     assert.deepEqual(r.findings, []);
   });

@@ -606,6 +606,7 @@ export function drawMemory(
                     </Box>
                     {columnLine()}
                     <Box key={`memory-convention-choice-${one.id}`} width={STATE_COLUMN} flexDirection="row" gap={0.5} flexShrink={0} justifyContent="center" alignItems="center">
+                      {one.always && <Text size="caption" weight="semibold" color={ACCENT}>{one.always}</Text>}
                       {one.choices.map(choice => radio(one, choice, screen.isBusy, page.vault))}
                     </Box>
                   </Box>

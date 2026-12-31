@@ -28,6 +28,7 @@ import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
+import { EVERY_PAGE_CONTRACT } from '../helpers/page-summary.mjs';
 import { CANONICAL_CONVENTIONS_PATH, SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
@@ -442,7 +443,8 @@ export const UNESTABLISHED_REASONS = Object.freeze(['timeout', 'unreachable', 'e
 /**
  * What the brief says when the vault's rules could not be established: the
  * reason as one word of `UNESTABLISHED_REASONS`, the call to make, the
- * decision-page contract — and NOTHING ELSE. No language, no list of
+ * two contracts that hold in every vault (every page's summary, the decision
+ * pages) — and NOTHING ELSE. No language, no list of
  * conventions, no recommendation: each would be a statement about rules
  * nobody managed to establish.
  */
@@ -452,6 +454,7 @@ export function unestablishedBrief(vaultName, reason) {
     vault: vaultName,
     unavailable: `the vault's rules could not be established (${word}) — call ${rulesCall(vaultName)} before writing substantive pages`,
     unavailableReason: word,
+    everyPage: EVERY_PAGE_CONTRACT,
     decisionPages: DECISION_CONTRACT,
   };
 }
@@ -520,6 +523,7 @@ export function buildConventionsBrief(config, { reason } = {}) {
     conventionsFiles: files,
     installed,
     missingRecommended: RECOMMENDED_CONVENTION_IDS.filter((id) => !installed.includes(id)),
+    everyPage: EVERY_PAGE_CONTRACT,
     decisionPages: DECISION_CONTRACT,
   };
   // The one convention a writer cannot follow without its VALUE: which

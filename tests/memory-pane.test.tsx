@@ -395,6 +395,9 @@ test('the conventions: each its name, what it does, its help and its switch; one
   const { state, ui } = await opened($, on)
   state.onWrite = applying(state)
   await showConventions(ui, state)
+  // The one nobody chooses: a word, and nothing to press.
+  expect(await texts(ui, 'memory-convention-choice-page-summary')).toEqual(['toujours'])
+  expect(await ui.find({ key: 'memory-convention-switch-page-summary' })).toBeFalsy()
   expect(await texts(ui, 'memory-convention-source-type')).toEqual(['Sources des pages', '?', 'Aide : Sources des pages', expect.stringMatching(/d'où vient son contenu/), '◉ oui', '○ non'])
   expect(await texts(ui, 'memory-convention-heading-hierarchy')).toEqual(['Titres en ordre', '?', 'Aide : Titres en ordre', expect.stringMatching(/un seul titre/), '○ oui', '◉ non'])
   expect(await texts(ui, 'memory-conventions-head')).toEqual(['Conventions', 'Activé'])

@@ -303,7 +303,7 @@ function fold(text) {
 }
 
 /** The language a `## H2` heading opens, or null. */
-function languageOfHeading(text) {
+export function languageOfHeading(text) {
   // Every rule here leans toward NOT recognising: a false warning is
   // non-blocking, a missing section passed in silence is the defect. Three
   // review rounds each found a heading that is about something else being

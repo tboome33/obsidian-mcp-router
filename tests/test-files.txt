@@ -1,3 +1,4 @@
+tests/page-summary.test.mjs
 tests/panel-scenarios.test.mjs
 tests/lot-remainder.test.mjs
 tests/registry.test.mjs

@@ -589,10 +589,12 @@ describe('the page', () => {
     assert.ok(p.text('screen').includes(JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'))['config.conventions.reading']));
     await settle();
     assert.deepEqual([...p.document.querySelectorAll('th')].map((one) => one.textContent), ['Conventions', 'Activé']);
-    assert.match(p.text('screen'), /1 sur 3 activées, lues le \d\d\/\d\d/);
+    assert.match(p.text('screen'), /2 sur 4 activées, lues le \d\d\/\d\d/);
     const lines = [...p.document.querySelectorAll('tbody tr')];
-    assert.equal(lines.length, 3);
-    for (const line of lines) {
+    assert.equal(lines.length, 4);
+    const [always, ...chosen] = lines;
+    assert.deepEqual([always.querySelectorAll('input').length, always.querySelector('.answers').textContent, always.querySelector('.answers').getAttribute('role')], [0, 'toujours', null]);
+    for (const line of chosen) {
       assert.deepEqual([line.querySelectorAll('td').length, line.querySelectorAll('input[type=radio]').length, line.querySelector('.answers').textContent], [2, 2, 'ouinon']);
       assert.ok(line.querySelector('td p').textContent.length > 10);
     }
@@ -720,7 +722,7 @@ describe('the page', () => {
     p.facts.conventions = () => new Promise((r) => { say = r; });
     end({ status: 'done' });
     await settle();
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
     assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
     say(rules('source-type'));
@@ -746,7 +748,7 @@ describe('the page', () => {
     assert.equal(asked(), 1);
     p.fire(AGAIN_MS);
     await settle();
-    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 3]);
+    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 4]);
     p.facts.conventions = rules('source-type');
     answer(p, 'source-type-on');
     await settle();
@@ -766,7 +768,7 @@ describe('the page', () => {
     assert.equal(asked(), 0);
     p.click(p.document.querySelector('.retry'));
     await settle();
-    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 3]);
+    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 4]);
   });
 
   test('the conventions opened again are read again before any line is shown', async () => {
@@ -799,7 +801,7 @@ describe('the page', () => {
       p.facts.conventions = rules();
       p.click(p.document.querySelector('.retry'));
       await settle();
-      assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+      assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
     }
     const locked = known([vault({ writeTier: 'locked' }), garden]);
     const p = open({ project: locked, controls: may(locked), conventions: rules() });
@@ -1053,7 +1055,7 @@ describe('the page', () => {
     await go(p, 'tab-secondary');
     await go(p, 'check');
     await go(p, 'conventions-jardin');
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
     await go(p, 'back');
     // Closed again, then answering that its rules are where the table cannot read them.
     await go(p, 'check');
@@ -1224,7 +1226,7 @@ describe('the page', () => {
     assert.equal(at(p, 'tab-family')?.hidden ?? true, true);
     p.click(button(p, 'Conventions'));
     await settle();
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 3);
+    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
     assert.equal(p.calls().filter((c) => c.name === 'read_panel_conventions').length, 1);
   });
 

@@ -798,9 +798,13 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
         });
         return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
       }));
-      oneOf(`convention-${item.id}`, dots);
-      answers.setAttribute('role', 'radiogroup');
-      answers.setAttribute('aria-labelledby', name.id);
+      if (item.always) {
+        answers.append(make('strong', '', item.always));
+      } else {
+        oneOf(`convention-${item.id}`, dots);
+        answers.setAttribute('role', 'radiogroup');
+        answers.setAttribute('aria-labelledby', name.id);
+      }
       return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
     };
     const heads = [page.columns.name, page.columns.state].map((text) => {

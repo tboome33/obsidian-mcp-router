@@ -339,7 +339,7 @@ describe('a decision page is checked as it is written', () => {
   test('a complete page yields nothing', () => {
     const r = checkWrittenPage({
       path: 'wiki/d.md',
-      content: page('type: decision\nstatus: proposed\nscope: here\ndescription: One line.\nsource_type: inferred', FULL_BODY),
+      content: page('type: decision\nstatus: proposed\nscope: here\ndescription: One line.\nsource_type: inferred', `This page says which base the application keeps, and why.\n\n${FULL_BODY}`),
       vaultHasSourceType: true,
     });
     assert.deepEqual(r.findings, []);
@@ -508,7 +508,8 @@ describe('the first write into a vault carries its conventions', () => {
     assert.match(first.vaultConventions.read, /get_vault_rules\(\{ vault: "Acme-OS" \}\) before writing substantive pages/);
     assertNoRawConventionsPointer(first.vaultConventions);
     assert.deepEqual(first.vaultConventions.decisionPages.status, ['proposed', 'accepted', 'superseded', 'rejected']);
-    const second = await briefing.forWrite(reg, 'write_file', { vault: 'Acme-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n' }, { vault: 'Acme-OS' });
+    assert.equal(first.vaultConventions.everyPage.id, 'page-summary');
+    const second = await briefing.forWrite(reg, 'write_file', { vault: 'Acme-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n\nA short page that says at once what it is about.\n' }, { vault: 'Acme-OS' });
     assert.equal(second, null, 'no second brief, and nothing else to say about a concept page');
   });
 
@@ -706,7 +707,7 @@ describe('the first write into a vault carries its conventions', () => {
         `the vault's rules could not be established (${reason}) — call get_vault_rules({ vault: "v" }) before writing substantive pages`,
       );
       assert.equal(JSON.stringify(brief).includes('Ignore'), false, 'the upstream message is in the brief');
-      assert.deepEqual(Object.keys(brief).sort(), ['decisionPages', 'unavailable', 'unavailableReason', 'vault']);
+      assert.deepEqual(Object.keys(brief).sort(), ['decisionPages', 'everyPage', 'unavailable', 'unavailableReason', 'vault']);
     }
   });
 
@@ -795,7 +796,7 @@ describe('the brief of the first write says what get_vault_rules says — or not
     const { deps } = fakeVault(files);
     return getVaultRulesTool(registryFor('v'), { vault: 'v' }, deps);
   };
-  const note = (lang) => `---\ntype: concept\nlanguage: [${lang}]\n---\n\n# Note\n\nText.\n`;
+  const note = (lang) => `---\ntype: concept\nlanguage: [${lang}]\n---\n\n# Note\n\nA short page that says at once what it is about.\n`;
 
   test('the review\'s input: canonical file declaring English + legacy file declaring French — the brief and the tool give the same languages', async () => {
     const files = {

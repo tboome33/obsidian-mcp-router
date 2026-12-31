@@ -32,6 +32,9 @@
  * several languages — a substantive page without its language sections or
  * with them out of order. The rules live in `convention-languages.mjs`.
  *
+ * And, on every page under `wiki/` of every vault: the short summary it opens
+ * with (`page-summary.mjs`), the one convention nobody chooses.
+ *
  * NEVER BLOCKING. The page is already written when this runs; the findings
  * travel back in the tool's response for the writer to fix. Pure — no I/O.
  */
@@ -39,6 +42,7 @@ import { DECISION_TYPES, LEGACY_STATUS_MAP, VALID_STATUSES, lintDecisions } from
 import { parseFrontmatter } from './llms-txt-exporter.mjs';
 import { scanAtxHeadings } from './markdown-headings.mjs';
 import { checkPageLanguages, isExemptFromLanguageChecks } from './convention-languages.mjs';
+import { needsSummary, opensWithSummary } from './page-summary.mjs';
 
 /** Rules that need the whole corpus to be true — meaningless on one page. */
 const CORPUS_RULES = new Set([
@@ -146,14 +150,23 @@ export function checkWrittenPage({ path, content, vaultHasSourceType = null, tod
   const languageFindings = languageRules
     ? checkPageLanguages({ path, frontmatter, body: parsed?.body ?? content, vaultLanguages })
     : [];
+  const summaryRule = needsSummary(path);
+  const summaryFindings = summaryRule && !opensWithSummary(content)
+    ? [{
+      rule: 'summary-missing',
+      severity: 'warning',
+      detail: 'the page does not open with a short summary — add two to four plain sentences right under the title, before the first section: what the page concludes, what the reader will find in it',
+    }]
+    : [];
+  const everyPage = [...summaryFindings, ...languageFindings];
   if (!DECISION_TYPES.has(type)) {
     // The page's type is returned only when it is one this checker knows: a
     // `type:` value is text the vault wrote (third review: a patched page with
     // `type: <a sentence>` returned the sentence here).
-    return { type: null, checked: languageRules, findings: languageFindings };
+    return { type: null, checked: languageRules || summaryRule, findings: everyPage };
   }
 
-  const findings = [...languageFindings];
+  const findings = [...everyPage];
   const lint = lintDecisions([{ path, content }], today ? { today } : {});
   for (const f of lint.errors) {
     if (!CORPUS_RULES.has(f.rule) && RULE_CODE_RE.test(f.rule)) findings.push({ rule: f.rule, severity: 'error', detail: lintDetail(f) });

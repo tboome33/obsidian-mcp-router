@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](README.md)
 
-> This page lists the fourteen conventions that the router can install in a vault, with one line per convention and a link to its detailed sheet.
+> This page lists the router conventions: fourteen that you choose for each vault, and one that always holds. Each has one line and a link to its detailed sheet.
 
 ## What is a convention?
 
@@ -12,7 +12,9 @@ So installing a convention means adding its section to the file. Removing it mea
 
 **A convention is an instruction, not a lock.** Claude follows it because it reads it, the way a person follows a house rule. For some conventions, the router adds a real check: a warning at the time of writing, an automatic reminder, or a verification on request. For others, there is no check at all. Each sheet says which of the two cases applies, in the section "What the router really checks".
 
-## The fourteen conventions
+## The conventions, one per line
+
+All of them are a choice, except one: "Summary at the top of the page" holds in every vault, with nothing to install.
 
 | Convention | What it does, in one line |
 |---|---|
@@ -24,6 +26,7 @@ So installing a convention means adding its section to the file. Removing it mea
 | [Headings in order](heading-hierarchy.en.md) (`heading-hierarchy`) | Each page has a single main title, then sections and subsections in order. |
 | [Languages](languages.en.md) (`languages`) | Declares the languages of the vault; the first one is the main language of the pages. |
 | [Short journal](log-discipline.en.md) (`log-discipline`) | The journal stays an index of one line per step; the detail goes into one file per session. |
+| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Always on.** Each page opens with a short summary, for people and for agents alike. |
 | [Paths kept apart](path-disambiguation.en.md) (`path-disambiguation`) | Prevents mixing up the project path and the vault path when the two folders have the same name. |
 | [Prompt status](prompt-status.en.md) (`prompt-status`) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
 | [Roadmaps kept up to date](roadmap-discipline.en.md) (`roadmap-discipline`) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |

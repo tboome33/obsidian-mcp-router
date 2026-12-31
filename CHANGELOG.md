@@ -66,6 +66,9 @@ public; their entries are not reproduced here.
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
+- **A convention that is not a choice: every page opens with a short summary**, for people and for agents. The router states it with the
+  vault's rules (`everyPage`), and warns, without refusing, when a page under `wiki/` has just been written without one. Nothing is
+  installed and no page is rewritten. The memory panel shows it first in the conventions, with the word "always" in place of yes and no.
 - **The help of a convention bears the name the panel gives it**, in French and in English (« Enrichir le wiki », then its id), and a test holds
   the two together. The page of « Enrichir le wiki » says how it differs from a vault's write right.
 - **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
