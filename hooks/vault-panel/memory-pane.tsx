@@ -4,7 +4,7 @@ import type {
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS, describedAs } from '../../src/helpers/memory-view.mjs'
-import { LOOK_COLORS, legendColor, libraryPicture } from '../../src/helpers/memory-look.mjs'
+import { LOOK_COLORS, legendColor, libraryPicture, pencilDrawing, pictureOf } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
 // decided in src/helpers/memory-view.mjs, its colours and its library in
@@ -25,6 +25,7 @@ const AROUND_BLOCKS = 11
 const FRAME_ROWS = 2.6
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
+const PENCIL = pictureOf(pencilDrawing(ACCENT))
 // A line between two rows: thinner than a cell, in a grey of the person's theme.
 const LINE = 0.06
 // What stands above and below the tile, in rows: the tile takes the rest of the pane.
@@ -35,7 +36,7 @@ const FAINT = '#8080802e'
 // The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
 const FILE_ROWS = 1.12
 const AROUND_LIST = 12.8
-const BRAIN_ROWS = 19
+const BRAIN_ROWS = 22.5
 const FEWEST_FILES = 5
 // The conventions' page has its table's head above the list; its rows hold a name and a description that wraps.
 const AROUND_CONVENTIONS = 13.8
@@ -307,6 +308,12 @@ export function drawMemory(
     top: number
     onTop: (top: number) => void
     onRetry: () => void
+    /** What was being written when it was last sent, kept in the field when nothing was saved. */
+    typed: string | null
+    /** `of`: whose text it is and what the field was drawn with. */
+    onType: (of: string, said: string) => void
+    /** `of` null: `drawn` is itself what was typed. */
+    onTyped: (of: string | null, drawn: string, send: (said: string) => void) => void
     /** What a press asks, as the shared description says it. */
     onDo: (what: Do) => void
     /** A page of a vault's tile; `vault`: whose, null for the primary. */
@@ -390,7 +397,13 @@ export function drawMemory(
       </Box>
     ) : null
 
-  // The right in force alone, and an arrow that unfolds the three.
+  const pencil = () => !Svg ? <Text weight="semibold" color={ACCENT}>✎</Text> : (
+    <Box width={RING.columns + 0.7} height={RING.rows} justifyContent="center" alignItems="center" borderStyle="round" borderColor={ACCENT}>
+      <Svg source={PENCIL} alt="" width={13} height={13} />
+    </Box>
+  )
+
+  // The right in force alone, and a pencil that unfolds the three.
   const rights = (one: Rights, isBusy: boolean) => (
     <Box key={`memory-rights${of(one.vault)}`} flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={0}>
       <Text size="caption" dimColor>
@@ -403,7 +416,7 @@ export function drawMemory(
         </Text>,
         one.canChange &&
           !isBusy &&
-          bare(`memory-rights-toggle${of(one.vault)}`, [`${one.text}.`, one.what, one.toggle].filter(Boolean).join(' '), <Box width={2} justifyContent="center"><Text size="heading">{one.isOpen ? '▴' : '▾'}</Text></Box>, () =>
+          bare(`memory-rights-toggle${of(one.vault)}`, [`${one.text}.`, one.what, one.toggle].filter(Boolean).join(' '), pencil(), () =>
             given.onPage(one.isOpen ? null : 'rights', one.vault),
           ),
       )}
@@ -854,6 +867,8 @@ export function drawMemory(
   }
 
   const entry = (block: Extract<Block, { type: 'entry' }>, isBusy: boolean) => {
+    const drawn = given.typed ?? block.value
+    const of = JSON.stringify([block.vault, drawn])
     const send = (said: string) => {
       const value = describedAs(said)
       if (value !== block.value) given.onDo({ change: { action: 'describe', value, ...(block.vault ? { vault: block.vault } : {}) } })
@@ -862,7 +877,14 @@ export function drawMemory(
     return (
       <Box key={`memory-${block.id}`} flexDirection="column" gap={0.3}>
         <Text size="caption" dimColor>{block.label}</Text>
-        {isBusy || !Input ? <Text>{block.value}</Text> : <Input key={`memory-${block.id}-field`} value={block.value} submitLabel={block.send} onSubmit={send} />}
+        {isBusy || !Input ? <Text>{drawn}</Text> : (
+          <Input key={`memory-${block.id}-field`} value={drawn} rows={4} onInput={(said: string) => given.onType(of, said)} onSubmit={(said: string) => given.onTyped(null, said, send)} />
+        )}
+        {!isBusy && Input && (
+          <Box flexDirection="row" justifyContent="flex-end">
+            <Button key={`memory-${block.id}-save`} label={block.send} variant="primary" onPress={() => given.onTyped(of, drawn, send)} />
+          </Box>
+        )}
       </Box>
     )
   }
@@ -1155,13 +1177,13 @@ export function drawMemory(
 
     return (
       <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
-        <Text key="memory-brain-caption" size="caption" dimColor>{brain.caption}</Text>
+        <Text key="memory-brain-caption" weight="semibold">{brain.caption}</Text>
         {size && Svg && <Svg key="memory-brain-picture" source={size.source} alt={brain.alt} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} isInteractive />}
         <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
           {brain.legend.map(one => (
             <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">
               <Text size="caption" color={legendColor(one.key)}>■</Text>
-              <Text size="caption" dimColor>{one.text}</Text>
+              <Text size="caption">{one.text}</Text>
             </Box>
           ))}
         </Box>

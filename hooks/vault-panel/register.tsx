@@ -1614,6 +1614,8 @@ const memoryBrain = atom({ plugin: 'obsidian-router', key: 'memoryBrain' } as co
 const memoryTop = atom({ plugin: 'obsidian-router', key: 'memoryTop' } as const, 0)
 const memorySort = atom({ plugin: 'obsidian-router', key: 'memorySort' } as const, 'date')
 const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
+// The text being written: never read while drawing, which would draw the field again at each key.
+const memoryDraft = atom({ plugin: 'obsidian-router', key: 'memoryDraft' } as const, null)
 let isMemoryOpen = false
 let memoryTicker: Timer | null = null
 // Each read of the last files: a later one supersedes it.
@@ -2176,7 +2178,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
-  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, made: now?.made })
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
   if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
@@ -2341,6 +2343,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     }
     // As a page opened: an opening that ends late says nothing in it.
     memorySayers += 1
+    await update($, memoryDraft, () => null)
     await update($, memoryDoing, () => what.show as MemoryDoing)
     if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null)) {
       await update($, memoryTop, () => 0)
@@ -5297,6 +5300,14 @@ export const register: Register = on => {
         marks: MARK,
         words: { set: t('memory.workspace.countSet'), less: label => t('memory.workspace.less', { label }), more: label => t('memory.workspace.more', { label }) },
         onDo: what => void doInMemory($, what, facts, shownFor('change' in what ? what.change : undefined)).catch(() => undefined),
+        typed: doing?.typed ?? null,
+        onType: (of, said) => void update($, memoryDraft, () => ({ of, said })),
+        onTyped: (of, drawn, send) => void (async () => {
+          const draft = await read($, memoryDraft)
+          const said = of !== null && draft?.of === of ? draft.said : drawn
+          await update($, memoryDoing, now => (now && !now.isSent ? { ...now, typed: said } : now))
+          send(said)
+        })().catch(() => undefined),
         onTab: id => void showMemoryTab($, id),
         top,
         onTop: first => void update($, memoryTop, () => first),

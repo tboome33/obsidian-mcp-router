@@ -140,9 +140,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, libraryDrawing, tableDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -673,8 +673,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       return make('label', 'number', make('span', '', label), input);
     },
     entry({ id, label, value, max, send, vault }, isBusy) {
-      const input = make('input');
-      Object.assign(input, { type: 'text', id, disabled: isBusy });
+      const input = make('textarea');
+      Object.assign(input, { id, rows: 4, disabled: isBusy });
       input.value = value;
       // Whose text it is, and what is saved of it: see the drafts, in draw().
       input.setAttribute('data-saved', JSON.stringify([vault ?? null, value]));
@@ -682,7 +682,12 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
         const said = describedAs(input.value);
         if (said !== value) change({ action: 'describe', value: said, ...(vault ? { vault } : {}) });
       };
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+      // One sentence, kept on one line: Enter saves it.
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        save();
+      });
       // Not `maxLength`: it cuts a pasted text before the spaces it has too many are taken out.
       input.addEventListener('input', (e) => { if (!e.isComposing && input.value.length > max) input.value = describedAs(input.value); });
       return make('div', 'entry', make('label', 'pick', make('span', 'quiet', label), input), make('div', 'act', press(`${id}-save`, send, 'main', save, isBusy)));
@@ -829,7 +834,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       page.items.length > 0 ? list : null);
   }
 
-  /** The right in force, and the arrow that unfolds the others. */
+  /** The right in force, and the pencil that unfolds the others. */
   function rightsOf(rights, isBusy) {
     if (!rights.isKnown) return make('span', '', rights.text);
     if (!rights.canChange) {
@@ -839,7 +844,9 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       return explain(mark, rights.tip, rights.what);
     }
     const toggle = press(rights.vault ? `rights-toggle-${rights.vault}` : 'rights-toggle', `${rights.icon} `, 'bare tier', () => show(rights.isOpen ? {} : { page: 'rights', vault: rights.vault }), isBusy);
-    toggle.append(make('span', 'arrow', rights.isOpen ? '▴' : '▾'));
+    const pencil = make('span', 'pencil', picture(pencilDrawing('currentColor')));
+    pencil.setAttribute('aria-hidden', 'true');
+    toggle.append(pencil);
     toggle.setAttribute('aria-label', `${rights.text}. ${rights.toggle}`);
     toggle.setAttribute('aria-expanded', String(rights.isOpen));
     return explain(toggle, rights.tip, rights.what);
@@ -971,7 +978,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       drawing.addEventListener('keydown', (e) => { if (e.key === 'Enter') lead(e); });
       return drawing;
     });
-    place.replaceChildren(make('p', 'quiet', brain.caption), ...drawings,
+    place.replaceChildren(make('p', 'caption', brain.caption), ...drawings,
       make('div', 'legend', ...brain.legend.map((one) => {
         const square = make('span', 'square', '■');
         square.style.setProperty('color', legendColor(one.key));
@@ -1023,7 +1030,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
     const by = { vault: vaultTile, workspace: workspaceBox, blocks: blocksPage, message: words };
     // A text being written outlives a drawing that something else asked for, as long as what is saved of it has not changed.
-    const drafts = [...screen.querySelectorAll('input[data-saved]')].map((input) => [input.id, input.getAttribute('data-saved'), input.value, input.selectionStart, input.selectionEnd]);
+    const drafts = [...screen.querySelectorAll('[data-saved]')].map((input) => [input.id, input.getAttribute('data-saved'), input.value, input.selectionStart, input.selectionEnd]);
     screen.replaceChildren(by[view.screen.kind](view.screen, view.retry));
     for (const [id, saved, said, from, to] of drafts) {
       const input = at(id);

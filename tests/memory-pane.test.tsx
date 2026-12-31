@@ -226,7 +226,9 @@ test('/vault-memory shows the project, its primary, its rights and its last file
     expect(await until(ui, { type: 'Text', text: /^wiki\/colle\.md$/ })).toBe(true)
     expect(await texts(ui, 'memory-project')).toEqual(['Workspace :', 'projet-fictif'])
     expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
-    expect(await texts(ui, 'memory-rights')).toEqual(['Droit dans le vault principal pour ce workspace :', '✏️', '▾'])
+    expect(await texts(ui, 'memory-rights')).toEqual(['Droit dans le vault principal pour ce workspace :', '✏️'])
+    const pencil = await ui.find({ key: 'memory-rights-toggle' })
+    expect(JSON.stringify(pencil).includes('M4 20L5.2 14.8')).toBe(true)
     for (const tier of ['locked', 'soft', 'writable']) expect(await ui.find({ key: `memory-tier-${tier}` })).toBeFalsy()
     const recent = await texts(ui, 'memory-recent')
     expect(recent.slice(0, 2)).toEqual(['Dernières mises à jour', '2 fichiers'])
@@ -321,7 +323,7 @@ test('an icon explains itself: a bubble that moves nothing, lit by its own icon,
   }
   const main = await seen()
   expect(Object.keys(main).sort()).toEqual(['brain', 'conventions', 'rights', 'sort', 'state', 'workspace'])
-  expect(main.rights).toMatch(/^Lecture seule\. .*La petite flèche/)
+  expect(main.rights).toMatch(/^Lecture seule\. .*Le petit crayon/)
   expect([main.state, main.sort]).toEqual(['Ce vault est ouvert et il répond.', 'Trier par nom'])
   await showConventions(ui, state)
   const table = await seen()
@@ -2175,11 +2177,31 @@ test('the library is drawn from the script and only of vaults the router lists; 
   expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
   // Written elsewhere since it was shown: said, and the page stays.
   own.fails = 'moved'
-  await ui.input({ key: 'memory-description-field', text: 'Un autre texte', kind: 'submit' })
+  expect((await ui.find({ key: 'memory-description-field' })).props.rows).toBe(4)
+  await ui.input({ key: 'memory-description-field', text: 'Un autre texte', kind: 'change' })
+  await ui.press({ key: 'memory-description-save' })
   expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
   expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  // What was typed is still there, and the button sends what is in the field.
+  expect((await ui.find({ key: 'memory-description-field' })).props.value).toBe('Un autre texte')
+  own.runs.length = 0
+  await ui.press({ key: 'memory-description-save' })
+  await turns(state)
+  expect(own.runs.filter(r => r[1] === 'describe').map(r => r[5])).toEqual(['Un autre texte'])
+  // Left without saving: the next opening starts from what is saved.
+  for (const forgotten of ['Oublié', 'Oublié encore']) {
+    await ui.input({ key: 'memory-description-field', text: forgotten, kind: 'change' })
+    await ui.press({ key: 'memory-back' })
+    await ui.press({ key: 'memory-describe' })
+    expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  }
+  expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  expect((await ui.find({ key: 'memory-description-field' })).props.value).toBe('')
   own.fails = undefined
   own.runs.length = 0
+  await ui.press({ key: 'memory-description-save' })
+  await turns(state)
+  expect(own.runs.filter(r => r[1] === 'describe')).toEqual([])
   await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier\u200e ', kind: 'submit' })
   await turns(state)
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '']])

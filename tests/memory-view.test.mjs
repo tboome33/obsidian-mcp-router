@@ -219,18 +219,18 @@ describe('what may be changed', () => {
   const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk' };
   const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
 
-  test('each icon has its help: the right in force, what it allows, and the arrow only where there is one', () => {
+  test('each icon has its help: the right in force, what it allows, and the pencil only where there is one', () => {
     const tips = (writeTier, here = {}, on = controls) => {
       const { rights } = memoryView({ project: known([vault({ writeTier })]), controls: on }, { t: fr, now: NOW, ...here }).screen;
       return rights.tip;
     };
-    const arrow = /flèche/;
+    const pencil = /crayon/;
     for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture sur accord\. .*après ton accord/], ['writable', /sans te demander/]]) {
       assert.match(tips(tier), right);
-      assert.match(tips(tier), arrow);
-      assert.doesNotMatch(tips(tier, {}, null), arrow);
-      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), arrow);
-      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), arrow);
+      assert.match(tips(tier), pencil);
+      assert.doesNotMatch(tips(tier, {}, null), pencil);
+      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), pencil);
+      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), pencil);
       const { rights } = show({ project: known([vault({ writeTier: tier })]) }).screen;
       assert.equal(rights.tip, `${rights.text}. ${rights.what}`, 'said once: the name, then what it allows');
     }

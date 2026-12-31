@@ -75,7 +75,7 @@ public; their entries are not reproduced here.
 - **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
   project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
   vaults, by when they last served. Colour is the right, thickness the number of pages; a bubble names and describes each.
-  A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
+  A book under the pointer grows. A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
 - **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a
   local vault, `shownDescription` on a remote one's entry, whose own `description` is left as it was registered). `list_vaults` (detail: "full") gives them to the assistant.
 - **When each vault was last read**: the router keeps, in `vault-use.json` beside the config, the last date a vault was consulted
@@ -97,7 +97,7 @@ public; their entries are not reproduced here.
   answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
   tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
   Their descriptions speak of "the assistant", no longer of Claude.
-- **The rights in the memory panel take one icon**: the one in force, with an arrow that unfolds the three choices, one a line with
+- **The rights in the memory panel take one icon**: the one in force, with a pencil that unfolds the three choices, one a line with
   what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
   by the application afterwards.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and

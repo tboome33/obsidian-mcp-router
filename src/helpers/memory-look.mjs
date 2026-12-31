@@ -33,7 +33,7 @@ export const legendColor = (key) => BOOK_COLORS[key];
 
 const BRAIN = 'M60 185C38 150 48 100 92 78C112 42 168 28 212 40C262 20 326 34 352 70C400 86 422 134 402 176C398 214 356 232 318 226C286 246 236 246 206 232C176 250 128 244 112 218C84 218 66 206 60 185Z';
 /** The brain, wide enough for its shelves. */
-const PLACE = 'matrix(1.7 0 0 2 0 0)';
+const PLACE = 'matrix(1.7 0 0 2.35 0 0)';
 const HEART = 'M96 293C60 270 50 254 58 241C66 229 86 231 96 246C106 231 126 229 134 241C142 254 132 270 96 293Z';
 const INK = '#2f2b3d';
 const WOOD = '#8a6a2a';
@@ -41,10 +41,21 @@ const cut = (name, most) => ([...name].length > most ? `${[...name].slice(0, mos
 const near = (n) => Math.round(n * 10) / 10;
 const sum = (list) => list.reduce((all, n) => all + n, 0);
 const word = (x, y, fill, said, size, more = {}) => ['text', {
-  x: near(x), y: near(y), fill, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': size, 'font-weight': 600, 'pointer-events': 'none', ...more,
+  x: near(x), y: near(y), fill, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': size, 'font-weight': 700, 'pointer-events': 'none', ...more,
 }, said];
-/** How many letters of this size hold in this room. */
-const letters = (room, size) => Math.max(1, Math.floor(room / (size * 0.58)));
+/** How wide a bold name is, for a size of 1: about, and rather more than less. */
+const wideOf = (name) => sum([...name].map((c) => (/[ijl.,:;'’|!]/.test(c) ? 0.31 : /[frt\s()-]/.test(c) ? 0.42 : /[mwMW…]|[^\u0000-\u024f]/u.test(c) ? 0.95 : /[A-Z\u00c0-\u00de]/.test(c) ? 0.7 : 0.6)));
+/** A name, cut where its room ends. */
+function fitted(name, room, size) {
+  let said = name;
+  for (let most = [...name].length - 1; most > 0 && wideOf(said) * size > room; most -= 1) said = cut(name, most);
+  return said;
+}
+/** A name as large as its room lets it be, between two sizes; under the smaller one, it is cut. */
+function named(name, room, least, most) {
+  const size = Math.max(Math.min(least, most), Math.min(most, Math.floor((room / Math.max(1, wideOf(name))) * 2) / 2));
+  return { size, said: fitted(name, room, size) };
+}
 
 /** A vault whose size nobody counted yet is drawn as one of this many pages. */
 const PAGES_UNKNOWN = 200;
@@ -64,14 +75,14 @@ const bookOf = (book, at, ...inside) => ['g', {
 
 /** From the lowest, the most used, to the archives at the top, where the brain is narrower. */
 const SHELVES = Object.freeze([
-  { base: 302, x1: 116, x2: 676, tall: 66 },
-  { base: 226, x1: 168, x2: 622, tall: 64 },
-  { base: 152, x1: 246, x2: 552, tall: 60 },
+  { base: 374, x1: 116, x2: 676, tall: 84 },
+  { base: 280, x1: 168, x2: 622, tall: 82 },
+  { base: 186, x1: 246, x2: 552, tall: 78 },
 ]);
 const BETWEEN = 6;
 
 function shelfOf(books, { base, x1, x2, tall }, isArchive) {
-  const thick = (book) => 14 + Math.sqrt(Math.min(pagesOf(book), 2500)) * 0.75;
+  const thick = (book) => 18 + Math.sqrt(Math.min(pagesOf(book), 2500)) * 0.75;
   const natural = sum(books.map(thick)) + BETWEEN * Math.max(0, books.length - 1);
   const fit = Math.min(1, (x2 - x1) / natural);
   let x = (x1 + x2 - natural * fit) / 2;
@@ -86,8 +97,9 @@ function shelfOf(books, { base, x1, x2, tall }, isArchive) {
     const color = isArchive && !book.isFamily ? 'archive' : colorOf(book);
     const middle = left + width / 2;
     const dust = color === 'archive' ? [0.2, 0.55, 0.8].map((k, i) => ['circle', { cx: near(left + width * k), cy: top - 3 - (i % 2) * 3, r: 1.6, fill: '#a39a89' }]) : [];
+    const { size, said } = named(book.name ?? '', tall - 6, 11.5, Math.min(14, near(width - 2)));
     return bookOf(book, { x: middle, top, foot: base }, ['rect', { class: 'edge', ...shape, fill: BOOK_COLORS[color] }], ...dust,
-      ...(book.name && width >= 11 ? [word(middle, base - tall / 2 + 4, INKS[color], cut(book.name, letters(tall, 10)), 10, { transform: `rotate(-90 ${near(middle)} ${near(base - tall / 2)})` })] : []));
+      ...(book.name && width >= 11 ? [word(middle, base - tall / 2 + size * 0.36, INKS[color], said, size, { transform: `rotate(-90 ${near(middle)} ${near(base - tall / 2)})` })] : []));
   })];
 }
 
@@ -101,16 +113,16 @@ function openBook(book, x, top, width) {
   const pages = `M${across(8)} ${near(low - 4)}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(48)} ${near(low - 12)} ${across(8)} ${near(low - 4)}Z`
     + `M${across(172)} ${near(low - 4)}V${near(low - 52)}Q${across(132)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(132)} ${near(low - 12)} ${across(172)} ${near(low - 4)}Z`;
   const lines = [42, 31, 20].map((up) => `M${across(18)} ${near(low - up)}Q${across(48)} ${near(low - up - 8)} ${across(78)} ${near(low - up + 4)}M${across(162)} ${near(low - up)}Q${across(132)} ${near(low - up - 8)} ${across(102)} ${near(low - up + 4)}`).join('');
-  const size = 13;
+  const { size, said } = named(book.name, width - 24, 12, 16);
   return bookOf(book, { x: x + width / 2, top: low - 64, foot: top },
     ['path', { class: 'edge', d: `M${x} ${top}V${near(low - 52)}Q${across(45)} ${near(low - 68)} ${across(90)} ${near(low - 52)}Q${across(135)} ${near(low - 68)} ${across(180)} ${near(low - 52)}V${top}Z`, fill: BOOK_COLORS[colorOf(book)] }],
     ['path', { d: `M${across(8)} ${top - 4}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}Q${across(132)} ${near(low - 64)} ${across(172)} ${near(low - 52)}V${top - 4}Z`, fill: '#d9d2ea' }],
     ['path', { d: pages, fill: '#ffffff', stroke: '#7656c0', 'stroke-width': 1 }],
     ['path', { d: lines, fill: 'none', stroke: '#b9a8e6', 'stroke-width': 1.8 }],
-    word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', cut(book.name, letters(width - 24, size)), size));
+    word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', said, size));
 }
 
-const lying = (book) => 18 + Math.min(pagesOf(book), 650) / 40;
+const lying = (book) => 22 + Math.min(pagesOf(book), 650) / 40;
 
 /** Books lying one on the other, from the table up; the thickest first. */
 function pileOf(books, { x, top, width, room }) {
@@ -121,13 +133,13 @@ function pileOf(books, { x, top, width, room }) {
     const tall = lying(book) * fit;
     y -= tall + 2 * fit;
     const left = x + (i % 2) * 6;
-    const size = Math.min(13, near(tall * 0.75));
+    const { size, said } = named(book.name, width - (book.isFamily ? 40 : 16), 12, Math.min(15, near(tall * 0.75)));
     const middle = left + width / 2 + (book.isFamily ? 8 : 0);
     const color = colorOf(book);
     return bookOf(book, { x: left + width / 2, top: y, foot: y + tall },
       ['rect', { class: 'edge', x: near(left), y: near(y), width, height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
       ...(book.isFamily ? [['path', { transform: `translate(${near(left + 16)} ${near(y + tall / 2)}) scale(.14) translate(-96 -262)`, d: HEART, fill: '#ffffff' }]] : []),
-      word(middle, y + tall / 2 + size * 0.36, INKS[color], cut(book.name, letters(width - (book.isFamily ? 40 : 16), size)), size));
+      word(middle, y + tall / 2 + size * 0.36, INKS[color], said, size));
   });
 }
 
@@ -157,7 +169,7 @@ const plank = (x, y, width, height) => ['rect', { x, y, width, height, rx: 2, fi
 /** Its edge bears the project's name. */
 const tableOf = (project, x, top, width, foot) => [
   ['path', { d: `M${x + 30} ${top}V${foot}M${x + width - 30} ${top}V${foot}`, stroke: WOOD, 'stroke-width': 9, fill: 'none' }],
-  plank(x, top, width, 24), word(x + width / 2, top + 17, '#4a3410', cut(project, letters(width - 20, 13)), 13),
+  plank(x, top, width, 28), word(x + width / 2, top + 19.5, '#4a3410', fitted(project, width - 20, 16), 16),
 ];
 
 /**
@@ -171,21 +183,21 @@ const tableOf = (project, x, top, width, foot) => [
  * @returns {Drawing}
  */
 export function libraryDrawing(library) {
-  const top = 420;
+  const top = 493;
   const { project, primary, family, shelves, hooks } = library;
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 664, height: 480, viewBox: '66 42 664 480' },
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 664, height: 554, viewBox: '66 52 664 554' },
     ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { transform: PLACE, d: BRAIN }]]],
-    ['ellipse', { 'data-tab': 'workspace', cx: 596, cy: 474, rx: 74, ry: 34, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 2 }],
-    ['path', { d: 'M425 470C430 495 440 508 448 522', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 24, 'stroke-linecap': 'round' }],
+    ['ellipse', { 'data-tab': 'workspace', cx: 596, cy: 557, rx: 74, ry: 34, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 2 }],
+    ['path', { d: 'M425 552C430 577 440 592 448 606', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 24, 'stroke-linecap': 'round' }],
     ['path', { transform: PLACE, d: BRAIN, fill: '#fbfaff' }],
     ['g', { 'clip-path': 'url(#memory-brain)' },
       ...shelves.flatMap((books, i) => shelfOf(shelved(books, library.more), SHELVES[i], i === shelves.length - 1)),
-      ...tableOf(project, 196, top, 414, 500),
-      ...(primary ? [openBook(primary, 206, top, 146)] : []),
-      ...pileOf(piled({ ...library, family: null }), { x: 364, top, width: 122, room: 108 }),
-      ...(family ? pileOf([family], { x: 500, top, width: 100, room: 108 }) : [])],
+      ...tableOf(project, 196, top, 414, 584),
+      ...(primary ? [openBook(primary, 206, top, 140)] : []),
+      ...pileOf(piled({ ...library, family: null }), { x: 356, top, width: 134, room: 108 }),
+      ...(family ? pileOf([family], { x: 504, top, width: 96, room: 108 }) : [])],
     ['path', { transform: PLACE, d: BRAIN, fill: 'none', stroke: '#7a62c4', 'stroke-width': 4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }],
-    word(600, 491, '#6a4c12', hooks, 14)];
+    word(600, 578, '#6a4c12', hooks, 17)];
 }
 
 /** The same for a narrow panel: the table alone, its other books on a small shelf above the open one. */
@@ -223,6 +235,13 @@ function held(texts, most) {
   return texts;
 }
 
+/** The book under the pointer, or reached by the keyboard, grows from its foot: it never slips from under the pointer. `page.css` says the same. */
+export const LIFT = Object.freeze([
+  ['.book', 'outline:none;transform-box:fill-box;transform-origin:50% 100%;transition:transform .15s ease-out,filter .15s ease-out'],
+  ['.book:is(:hover,:focus-visible)', 'transform:scale(1.1);filter:brightness(1.08) drop-shadow(0 3px 4px rgba(47,43,61,.45))'],
+  ['.book:is(:hover,:focus-visible) .edge', 'stroke:#2f2b3d;stroke-width:2.5'],
+]);
+
 /**
  * The drawing with its books' bubbles in it, for an application that shows a
  * picture and no bubble over its parts: a pointer or the keyboard on a book is
@@ -248,13 +267,13 @@ export function withBubbles(drawing) {
     const width = Math.min(wide - 8, Math.max(...said.map(([l]) => [...l].length)) * size * 0.56 + 24);
     const height = said.length * size * 1.35 + 14;
     const left = Math.min(Math.max(book['data-x'] - width / 2, x0 + 4), x0 + wide - width - 4);
-    const above = book['data-top'] - height - 6;
+    const above = book['data-top'] - height - 12;
     const top = above >= y0 + 2 ? above : Math.min(book['data-foot'] + 6, y0 + high - height - 2);
     return ['g', { class: `tip t${i + 1}`, 'aria-hidden': 'true' },
       ['rect', { x: near(left), y: near(top), width: near(width), height: near(height), rx: 8, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 1.5 }],
       ...said.map(([line, isName], n) => ['text', { x: near(left + 12), y: near(top + 6 + size * (0.95 + n * 1.35)), fill: INK, 'font-family': FONT, 'font-size': size, 'font-weight': isName ? 700 : 400 }, line])];
   });
-  const rules = ['.tip{visibility:hidden;pointer-events:none}.book{outline:none}.book:is(:hover,:focus-visible) .edge{stroke:#2f2b3d;stroke-width:2.5}',
+  const rules = [`.tip{visibility:hidden;pointer-events:none}${LIFT.map(([on, said]) => `${on}{${said}}`).join('')}@media (prefers-reduced-motion:reduce){.book{transition:none}}`,
     ...books.map((_, i) => `svg:has(.b${i + 1}:is(:hover,:focus-visible)) .t${i + 1}{visibility:visible}`)];
   return [name, attributes, ['style', {}, rules.join('')], ...inside, ...bubbles];
 }
@@ -268,6 +287,10 @@ export function pictureOf(drawing) {
   const written = Object.entries(attributes).map(([key, value]) => ` ${key}="${safe(value)}"`).join('');
   return `<${name}${written}>${inside.map(pictureOf).join('')}</${name}>`;
 }
+
+/** The pencil that lets a right be changed: in lines of one colour, unlike the ✏️ that says « read and write ». */
+export const pencilDrawing = (color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
+  ['path', { d: 'M4 20L5.2 14.8L16 4L20 8L9.2 18.8ZM13.4 6.6L17.4 10.6', fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]];
 
 /** Claude draws no longer picture. */
 export const PICTURE_MOST = 131072;

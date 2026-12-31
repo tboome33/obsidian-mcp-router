@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseHTML } from 'linkedom';
 
-import { BOOK_COLORS, LOOK_COLORS, PICTURE_MOST, legendColor, libraryDrawing, libraryPicture, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
+import { BOOK_COLORS, LIFT, LOOK_COLORS, PICTURE_MOST, legendColor, libraryDrawing, libraryPicture, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
 
 const css = fs.readFileSync(new URL('../src/memory-page/page.css', import.meta.url), 'utf8');
 const book = (name, more = {}) => ({ name, tier: 'writable', pages: 100, tab: 'secondary', tip: [name, 'Une description.'], ...more });
@@ -22,6 +22,31 @@ test('the page writes the shared colours, light then dark', () => {
     const [light, dark] = LOOK_COLORS[name];
     assert.ok(css.includes(`--${name}: light-dark(${light}, ${dark});`), name);
   }
+});
+
+test('the page moves a book under the pointer as Claude\'s picture does, and not where movement is refused', () => {
+  const plain = (text) => text.replace(/\s+/g, '').replace(/;}/g, '}');
+  for (const [on, said] of LIFT) assert.ok(plain(css).includes(plain(`#brain ${on}{${said}}`)), on);
+  const still = 'prefers-reduced-motion:reduce){#brain.book{transition:none}}';
+  assert.ok(plain(css).includes(still));
+  const svg = plain(pictureOf(withBubbles(libraryDrawing(library()))));
+  assert.ok(svg.includes(still.replace('#brain', '')) && svg.includes('transform:scale(1.1)'));
+});
+
+test('a name is written as large as its room allows, never under a size that can be read, and is cut past it', () => {
+  const written = (name, at) => {
+    const doc = parse(libraryDrawing(library(at === 'shelf' ? { shelves: [[book(name, { pages: 400 })], [], []] } : { secondaries: [book(name)] })));
+    const text = booksOf(doc).find((n) => nameOf(n) === name).querySelector('text');
+    return [text.textContent, number(text, 'font-size')];
+  };
+  for (const [at, most, least] of [['shelf', 14, 11.5], ['pile', 15, 12]]) {
+    assert.deepEqual(written('notes', at), ['notes', most]);
+    const [said, size] = written('un-nom-vraiment-beaucoup-trop-long', at);
+    assert.ok(said.endsWith('…') && said.length > 9, said);
+    assert.equal(size, least);
+  }
+  assert.equal(written('cuisine-pro', 'shelf')[0], 'cuisine-pro');
+  assert.ok(written('MMMMMMMMMMMMMMMM', 'shelf')[0].length < 9, 'wide letters take more room');
 });
 
 test('a book has the colour of its rights, the same as in the legend; the archives have their own', () => {
@@ -102,7 +127,7 @@ test('with its bubbles: one for each book, inside the picture, shown by the poin
       assert.ok(number(box, 'y') >= y && number(box, 'y') + number(box, 'height') <= y + high, `${nameOf(one)} inside, top and bottom`);
       const [top, foot] = [number(one, 'data-top'), number(one, 'data-foot')];
       const [first, last] = [number(box, 'y'), number(box, 'y') + number(box, 'height')];
-      assert.ok(last <= top || first >= foot || top - (last - first) - 6 < y + 2, `${nameOf(one)} is not under its own bubble while there is room`);
+      assert.ok(last <= top || first >= foot || top - (last - first) - 12 < y + 2, `${nameOf(one)} is not under its own bubble while there is room`);
       assert.ok(svg.includes(`.b${i + 1}:is(:hover,:focus-visible)) .t${i + 1}{visibility:visible}`));
     });
   }

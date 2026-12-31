@@ -243,6 +243,8 @@ export type MemoryDoing = {
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
+  /** The description last sent, as it was typed. */
+  typed?: string | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
   asking?: { action: string; value: string; keepOld?: boolean; isOn?: boolean; vault?: string } | null
@@ -354,6 +356,8 @@ declare module 'claude-code' {
       memorySort: string
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
+      /** The description being written; `of`: whose, and what the field was drawn with. */
+      memoryDraft: { of: string; said: string } | null
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }

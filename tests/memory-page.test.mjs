@@ -464,14 +464,14 @@ describe('the page', () => {
     assert.equal(new Set(books.map((one) => one.id)).size, books.length);
   });
 
-  test('a description being written outlives a drawing asked for by something else', async () => {
+  for (const isByKey of [false, true]) test(`a description being written outlives a drawing asked for by something else, and is saved by ${isByKey ? 'Enter' : 'its button'}`, async () => {
     const project = known([vault()]);
     const say = (description, more) => may(project, { canDescribe: true, library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 1, description, tier: null }] }, ...more });
     const p = open({ project, controls: say('Ancien texte') });
     await settle();
     p.click(p.document.getElementById('describe'));
     const input = () => p.document.getElementById('description');
-    assert.equal(input().value, 'Ancien texte');
+    assert.deepEqual([input().value, input().tagName, input().rows], ['Ancien texte', 'TEXTAREA', 4]);
     // Pasted: what fits once its spaces are put right is kept whole, and the rest is cut at once.
     for (const [pasted, kept] of [[`Projet  ${'x'.repeat(188)} 2026`, `Projet ${'x'.repeat(188)} 2026`], ['x'.repeat(250), 'x'.repeat(200)], ['Un  mot', 'Un  mot']]) {
       input().value = pasted;
@@ -486,7 +486,18 @@ describe('the page', () => {
     assert.equal(input().value, 'Écrit ailleurs');
     // Saved as it may be kept: what is hidden or too long is not a reason to do nothing.
     input().value = ` ${'x'.repeat(199)} suite\u200e`;
-    p.click(p.document.getElementById('description-save'));
+    // Shift or not, Enter adds no line; while a character is being composed it is not for the field.
+    const enter = (more) => {
+      const e = Object.assign(new p.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' });
+      if (more) Object.defineProperty(e, 'isComposing', { value: true });
+      input().dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    assert.equal(enter(true), false);
+    await settle();
+    assert.equal(p.calls().some((one) => one.name === 'change_panel_setting'), false);
+    if (isByKey) assert.equal(enter(), true);
+    else p.click(p.document.getElementById('description-save'));
     await settle();
     const asked = p.calls().filter((one) => one.name === 'change_panel_setting').map((one) => one.arguments);
     assert.equal(asked.length, 1);
@@ -612,7 +623,7 @@ describe('the page', () => {
     const lines = () => [...p.document.querySelectorAll('.choices button[aria-pressed]')].map((one) => one.textContent);
     assert.deepEqual(lines(), []);
     const toggle = () => p.document.getElementById('rights-toggle');
-    assert.deepEqual([toggle().textContent, toggle().getAttribute('aria-expanded')], ['✋ ▾', 'false']);
+    assert.deepEqual([toggle().textContent.trim(), toggle().getAttribute('aria-expanded'), toggle().querySelectorAll('.pencil[aria-hidden] svg path').length], ['✋', 'false', 1]);
     p.click(toggle());
     assert.deepEqual(lines(), ['☐ 🔒 Lecture seule', '☑ ✋ Écriture sur accord', '☐ ✏️ Écriture automatique']);
     assert.equal(p.document.querySelectorAll('.choices p').length, 3);
@@ -620,7 +631,7 @@ describe('the page', () => {
     p.click(p.document.getElementById('tier-locked'));
     assert.deepEqual(lines().map((one) => one[0]), ['☑', '☐', '☐']);
     assert.equal(p.document.getElementById('rights-confirm').textContent, 'Confirmer le changement');
-    assert.equal(toggle().textContent, '✋ ▴', 'the one in force, until it is changed');
+    assert.deepEqual([toggle().textContent.trim(), toggle().getAttribute('aria-expanded')], ['✋', 'true'], 'the one in force, until it is changed');
     assert.equal(p.document.querySelectorAll('.path').length, 1, 'the last files stay under it');
     p.click(toggle());
     assert.deepEqual([lines(), p.calls().length], [[], count]);
@@ -890,7 +901,7 @@ describe('the page', () => {
     assert.match(p.text('screen'), /C’est changé/);
     assert.equal(p.text('said'), 'C’est changé.');
     // Done, it folds back on the new one.
-    assert.equal(p.document.getElementById('rights-toggle').textContent, '🔒 ▾');
+    assert.equal(p.document.getElementById('rights-toggle').textContent.trim(), '🔒');
     give(p, 'soft');
     assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
   });

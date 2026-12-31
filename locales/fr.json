@@ -617,7 +617,7 @@
   "memory.tip.open": "Ce vault est ouvert et il répond.",
   "memory.tip.soft": "L’assistant peut écrire dans ce vault depuis ce projet, après ton accord à chaque fois.",
   "memory.tip.writable": "L’assistant peut écrire dans ce vault depuis ce projet sans te demander.",
-  "memory.tip.change": "La petite flèche permet de changer ce droit.",
+  "memory.tip.change": "Le petit crayon permet de changer ce droit.",
   "memory.tip.workspace": "Les réglages de ce workspace, comme l’enrichissement du wiki.",
   "memory.tip.conventions": "Les règles que l’assistant suit quand il travaille dans ce vault.",
   "memory.door.primary": "Changer de vault principal",
