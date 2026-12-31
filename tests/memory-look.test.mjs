@@ -27,6 +27,8 @@ test('the page writes the shared colours, light then dark', () => {
 test('the page moves a book under the pointer as Claude\'s picture does, and not where movement is refused', () => {
   const plain = (text) => text.replace(/\s+/g, '').replace(/;}/g, '}').replace(/#brain/g, '');
   for (const [on, said] of [...LIFT, ...ZOOM]) assert.ok(plain(css).includes(plain(`${on}{${said}}`)), on);
+  // And the other way round: a rule kept in one place only is a difference between the applications.
+  assert.equal(css.split('\n').filter((line) => /^#brain .*\.(?:book|more|zoom|pile)\b/.test(line)).length, LIFT.length + ZOOM.length);
   assert.ok(plain(css).includes('prefers-reduced-motion:reduce){:is(.book,.zoom){transition:none}}'));
   const svg = plain(pictureOf(withBubbles(libraryDrawing(library()))));
   assert.ok(svg.includes('prefers-reduced-motion:reduce){.book,.zoom{transition:none}}') && svg.includes('transform:scale(1.1)'));

@@ -309,12 +309,12 @@ export const ZOOM = Object.freeze([
   ['.more:is(:hover,:focus) rect', 'stroke:#6040b0;stroke-width:2.5'],
   ['.zoom', 'visibility:hidden;opacity:0;transform:scale(.6);transform-box:fill-box;transform-origin:50% 50%;transition:transform .15s ease-out,opacity .15s ease-out'],
   ['.pile:is(:hover,:focus-within) .zoom', 'outline:none;visibility:visible;opacity:1;transform:none'],
-  // One pile at a time: the one the keyboard is in, else the one under the pointer, before the one that was pressed.
+  // One pile at a time: the one that was pressed or that the keyboard is in, until a press elsewhere; else the one under the pointer.
   // Not `visibility`: between two books the keyboard is nowhere for a moment, and could not enter a hidden one.
-  ['svg:has(.pile :focus-visible) .pile:not(:focus-within) .zoom', 'opacity:0;pointer-events:none'],
-  ['svg:has(.pile:hover):not(:has(.pile :focus-visible)) .pile:not(:hover) .zoom', 'opacity:0;pointer-events:none'],
+  ['svg:has(.pile:focus-within) .pile:not(:focus-within) .zoom', 'opacity:0;pointer-events:none'],
   // The lines of the other piles are under it, and do not answer through it.
-  ['.pile:is(:has(:focus-visible),:has(.zoom:hover)) ~ .pile .more', 'pointer-events:none'],
+  ['svg:has(.pile:focus-within) .pile:not(:focus-within) .more', 'pointer-events:none'],
+  ['.pile:has(.zoom:hover) ~ .pile .more', 'pointer-events:none'],
 ]);
 
 /**

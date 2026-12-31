@@ -28,14 +28,19 @@ export const NOTES_LOOKED_AT = 1000;
 /** A word that announces a credential: inside a longer one too (`dbPassword`), but for the short ones. */
 const CREDENTIAL = new RegExp([
   String.raw`pass[\s_-]*(?:word|phrase|code|wd)|mots?[\s_-]*de[\s_-]*passe|secr[eè]t|token|jeton|identifiant|credential`,
-  String.raw`(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm)[\s_-]*(?:key|code|phrase)|seed[\s_-]*phrase|(?:cl[eé]|code|phrase)s?[\s_-]*(?:api|ssh|pin|wi-?fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d['’\s_-]*|de[\s_-]+(?:la[\s_-]+|l['’\s_-]*)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))`,
+  String.raw`(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi-?fi|card|safe)[\s_-]*(?:key|code|phrase)|seed[\s_-]*phrase|(?:cl[eé]|code|phrase)s?[\s_-]*(?:api|ssh|pin|wi-?fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d['’\s_-]*|de[\s_-]+(?:la[\s_-]+|l['’\s_-]*)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))`,
   String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log[\s_-]?ins?|pin[\s_-]*codes?|pin(?=[\s*_]*(?:[:=|–—-]|\d)))(?!\p{L})`,
 ].join('|'), 'iu');
 /** In capitals it is the code, whatever follows; "pin" is also a tree in French. */
 const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
 
-/** An accent may be written apart from its letter: the words are looked for, and the text cut, in one and the same writing. */
-const written = (text) => text.normalize('NFC');
+/**
+ * The text as it is sent, before anything is looked for in it: a word that a
+ * later change would make readable would not have been seen. One writing for a
+ * letter and its accent, nothing invisible inside a word, and no closing mark
+ * of ours, that would have the rest read as outside of the page.
+ */
+const written = (text) => text.normalize('NFKC').replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').replace(/={3,}/g, '--');
 
 /** Where this text first speaks of a credential, or shows one that the masking knows; -1 when it does neither. */
 function credentialAt(text) {
@@ -66,10 +71,10 @@ export function titlesOf(paths) {
   for (const path of paths.slice(0, NOTES_LOOKED_AT)) {
     if (titles.size === TITLES_SENT) break;
     if (!/\.md$/i.test(path) || isOfTheVault(path)) continue;
-    const name = oneLine(written(path.split('/').at(-1).slice(0, -3)));
+    const name = oneLine(written(path.split('/').at(-1).slice(0, -3))).replace(/\s+/g, ' ').trim();
     // Left out whole: where a credential would begin and end in a name, nothing tells.
     if (credentialAt(name) >= 0) continue;
-    const title = name.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS);
+    const title = name.slice(0, TITLE_CHARS);
     if (title) titles.add(title);
   }
   return [...titles];
@@ -107,8 +112,7 @@ export function describeRequest({ vault, paths, home = null, language }) {
   const mark = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
   // Sifted whole, then cut.
   const start = isTelling(home) ? beforeCredentials(written(withoutProperties(home))).trim() : '';
-  const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${start.slice(0, HOME_CHARS)}`]
-    // A page that writes the closing mark itself would have the rest read as outside of it.
-    .filter(Boolean).join('\n\n').replace(/={3,}/g, '--');
+  const content = [`${w.vault} : ${written(vault)}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${start.slice(0, HOME_CHARS)}`]
+    .filter(Boolean).join('\n\n');
   return { instructions: ASKED[tongue], input: `=== ${w.from} ${mark} ===\n${redactSecrets(content)}\n=== ${w.to} ${mark} ===` };
 }
