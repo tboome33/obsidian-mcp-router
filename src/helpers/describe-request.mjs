@@ -20,12 +20,27 @@ const HOME_CHARS = 2000;
 /** The pages that say what a vault is about, the most telling first. */
 export const HOME_PAGES = Object.freeze(['wiki-meta/overview.md', 'README.md', 'index.md', 'Home.md']);
 
-/** What serves the vault itself, and says nothing of its subject. */
-const isOfTheVault = (path) => /^(?:wiki-meta|templates?|_templates|\.[^/]*)\//i.test(path) || /(?:^|\/)(?:CLAUDE|AGENTS|README|index|Home)\.md$/i.test(path);
+/** Of the latest notes, how many are looked at to find the names: the same everywhere, whoever reads the list. */
+export const NOTES_LOOKED_AT = 1000;
 
-/** The names of the pages, without their folder nor their ending; none twice. */
-export const titlesOf = (paths) => [...new Set(paths.filter((path) => /\.md$/i.test(path) && !isOfTheVault(path))
-  .map((path) => path.split('/').at(-1).slice(0, -3).trim().slice(0, TITLE_CHARS)).filter(Boolean))].slice(0, TITLES_SENT);
+/** What serves the vault itself, wherever it is kept, and says nothing of its subject. */
+const isOfTheVault = (path) => /(?:^|\/)(?:wiki-meta|templates?|_templates|\.[^/]*)\//i.test(path) || /(?:^|\/)(?:CLAUDE|AGENTS|README|index|Home)\.md$/i.test(path);
+
+/** The names of the pages, newest first as given, without their folder nor their ending; none twice. */
+export function titlesOf(paths) {
+  const titles = new Set();
+  for (const path of paths.slice(0, NOTES_LOOKED_AT)) {
+    if (titles.size === TITLES_SENT) break;
+    if (!/\.md$/i.test(path) || isOfTheVault(path)) continue;
+    // Masked whole, then cut: half a credential is not known for one.
+    const title = redactSecrets(path.split('/').at(-1).slice(0, -3)).trim().slice(0, TITLE_CHARS);
+    if (title) titles.add(title);
+  }
+  return [...titles];
+}
+
+/** Does this page say something, once its properties are left out? */
+export const isTelling = (text) => typeof text === 'string' && withoutProperties(text).trim() !== '';
 
 const withoutProperties = (text) => text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
 

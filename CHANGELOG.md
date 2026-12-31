@@ -14,10 +14,11 @@ public; their entries are not reproduced here.
 ### Added
 
 - **A vault's description can be proposed by the application's AI.** On the page where it is written, a button sends the
-  AI the names of 60 pages at most and the beginning of the vault's home page, credentials masked, and gets one sentence:
+  AI the vault's name, the names of 60 pages at most and the beginning of its home page, known credentials masked, and gets one sentence:
   in the field in Claude and Hermes, in the discussion in ChatGPT. Nothing is saved without a press on "Save". For
   ChatGPT and Hermes it needs an authorization of its own, one vault at a time
   (`panel-project.mjs allow-excerpt`, `revoke-excerpt`). Tested on invented vaults; not seen yet in the real applications.
+  `read_recent_files` accepts a `limit` up to 1000 for `note-dates` (100 before).
 - **The documentation exists in French and in English.** Each page keeps its name and has its translation beside
   it (`.en.md` or `.fr.md`), with a link from one to the other. A new test fails when a page has no translation,
   when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between

@@ -423,7 +423,7 @@
         "sentenceFor"
       ],
       "codex": "unverified",
-      "fingerprint": "e84df0c7355f324e",
+      "fingerprint": "0d749d6b1032db34",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, on a press, have the application's AI propose a vault's description from the names of some of its pages and the beginning of its home page; nothing is saved."
     },
@@ -1264,7 +1264,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "f8e4ebcb57c57acd",
+      "fingerprint": "9237664b34eb7dc2",
       "hermes-desktop": "unverified"
     },
     "tool:read_server_memory": {

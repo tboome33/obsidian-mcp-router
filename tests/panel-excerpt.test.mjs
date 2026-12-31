@@ -37,6 +37,9 @@ describe('the text prepared for the AI', () => {
     assert.deepEqual(titlesOf(['wiki/Comète.md', 'autre/Comète.md', 'wiki-meta/hot.md', 'templates/Fiche.md', '.trash/Vieux.md', 'CLAUDE.md', 'wiki/index.md', 'image.png']), ['Comète']);
     assert.equal(titlesOf(Array.from({ length: 200 }, (_, i) => `wiki/Page ${i}.md`)).length, TITLES_SENT);
     assert.equal(titlesOf([`wiki/${'x'.repeat(300)}.md`])[0].length, 100);
+    assert.deepEqual(titlesOf(['projet/.cache/Brouillon.md', 'projet/Templates/Fiche.md', 'projet/wiki-meta/Journal.md', 'projet/Vrai.md']), ['Vrai'], 'at any depth');
+    // Those that serve the vault do not take the place of the others.
+    assert.deepEqual(titlesOf([...Array.from({ length: 300 }, (_, i) => `wiki-meta/${i}.md`), 'Vrai.md']), ['Vrai']);
     assert.equal(describeRequest({ vault: 'atelier', paths: ['CLAUDE.md', 'wiki-meta/hot.md'], home: 'Bonjour', language: 'fr' }), null);
   });
 
@@ -47,6 +50,8 @@ describe('the text prepared for the AI', () => {
     assert.match(input, /- Comète[\s\S]*Tout sur la comète\./);
     assert.doesNotMatch(input, /quelqu’un|FIN$|ghp_a1/);
     assert.ok(input.length < 2600, String(input.length));
+    // A credential the cut would go through is masked first.
+    assert.doesNotMatch(describeRequest({ vault: 'atelier', paths: [`${'x'.repeat(65)} ${key}.md`], language: 'fr' }).input, /ghp_/);
     assert.match(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'de' }).instructions, /^Write in English/);
   });
 
@@ -119,6 +124,11 @@ describe('its reading for another application', () => {
     assert.ok(excerptSaid(said, 'atelier'), 'what the engine says is what the page accepts');
     assert.equal(excerptSaid(said, 'jardin'), null);
     assert.deepEqual(readControls(p.server).said.controls.suggestable, ['atelier']);
+  });
+
+  test('a home page that says nothing gives way to the next one', async () => {
+    const p = await place({ files: { 'wiki/Comète.md': 'x', 'README.md': '---\ntitre: rien\n---\n \n', 'index.md': 'Bienvenue.' } });
+    assert.match((await p.ask()).input, /Bienvenue\./);
   });
 
   test('needs both authorizations, for this vault and this application, and asks the vault nothing without them', async () => {

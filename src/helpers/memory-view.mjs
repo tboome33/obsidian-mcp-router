@@ -107,7 +107,7 @@
  *   | { type: 'chips', id: string, label: string, options: Option[] }
  *   | { type: 'check', id: string, label: string, what: string|null, isOn: boolean, do: Do|null }
  *   | { type: 'number', id: string, label: string, value: number, min: number, max: number, place: Place|null }
- *   | { type: 'entry', id: string, label: string, value: string, max: number, send: string, vault: string|null }
+ *   | { type: 'entry', id: string, label: string, value: string, max: number, send: string, vault: string|null, of: string }
  *   | { type: 'select', id: string, label: string, options: { name: string, label: string }[], picked: string, show: PanelDoing }
  *   | { type: 'acts', acts: Act[] }
  *   | { type: 'names', id: string, title: string, empty: string, rows: { name: string, act: Act|null }[] }
@@ -781,7 +781,8 @@ const describeAct = (vault, said, t) => act(vault.role === 'primary' ? 'describe
 
 /**
  * May the AI be asked for one here? The application says how (`suggests`) and of
- * which vaults (`suggestable`). One known to hold no page has nothing to sum up.
+ * which vaults (`suggestable`). One known to hold no page has nothing to sum up;
+ * where that is not known yet, the press finds it out and says it.
  */
 export function isSuggestible(vault, { project, controls }) {
   return ['field', 'discussion'].includes(controls?.suggests) && controls.suggestable?.includes(vault.name) === true
@@ -798,7 +799,7 @@ function describePage(project, vault, facts, here) {
     back: act('back', '←', { show: {} }, { tip: t('memory.describe.back') }),
     blocks: [
       text(t('memory.describe.what')),
-      { type: 'entry', id: 'description', label: t('memory.describe.label', { count: DESCRIPTION_MOST }), value: bookNamed(controls, vault.name)?.description ?? '', max: DESCRIPTION_MOST, send: t('memory.describe.save'), vault: vault.role === 'primary' ? null : vault.name },
+      { type: 'entry', id: 'description', label: t('memory.describe.label', { count: DESCRIPTION_MOST }), value: bookNamed(controls, vault.name)?.description ?? '', max: DESCRIPTION_MOST, send: t('memory.describe.save'), vault: vault.role === 'primary' ? null : vault.name, of: vault.name },
       isSuggestible(vault, { project, controls }) && { type: 'acts', acts: [act('suggest', t('memory.suggest'), { suggest: vault.name })] },
       isSuggestible(vault, { project, controls }) && text(t(`memory.suggest.${controls.suggests}`, { count: TITLES_SENT }), 'quiet'),
     ],

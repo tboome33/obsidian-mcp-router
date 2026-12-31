@@ -57,7 +57,7 @@
  * withdraws every vault's.
  *
  * `allow-excerpt` lets the PANEL have a description of ONE vault proposed by the
- * application's own AI, when the person presses that button: the names of 60 of
+ * application's own AI, when the person presses that button: its name, the names of 60 of
  * its pages at most and the beginning of its home page are then sent to that AI.
  * It needs `allow-actions` too. `revoke-excerpt` without `--vault` withdraws every
  * vault's.
@@ -260,7 +260,7 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         const next = allow ? withVaultReading(cfg, id, kind, vault, given) : withoutVaultReading(cfg, id, kind, vault ?? null);
         const covers = kind === 'recent'
           ? `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included`
-          : kind === 'excerpt' ? `with allow-actions, sending the names of 60 pages at most of "${vault}" and the beginning of its home page to the application's AI, when the person presses "propose a description"`
+          : kind === 'excerpt' ? `with allow-actions, sending the name of "${vault}", the names of 60 of its pages at most and the beginning of its home page to the application's AI, when the person presses "propose a description"`
           : `which writing conventions are on in "${vault}"; with allow-actions, changing them for every workspace and member that uses it`;
         // The same words for a vault that does not exist and for one that may not be shown.
         if (next === null) throw new Refusal(allow ? 'this vault is not among those allowed for that project (see: list). Nothing was changed.' : 'no project has that id. Nothing was changed.');

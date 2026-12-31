@@ -9,7 +9,7 @@
  * It is read on a press alone, once, under one deadline, and is not kept.
  */
 import { getFileContentStrict, noteDatesStrict } from '../rest-client.mjs';
-import { HOME_PAGES, describeRequest } from './describe-request.mjs';
+import { HOME_PAGES, describeRequest, isTelling } from './describe-request.mjs';
 import { panelActionsSource, panelExcerptSource, readAllowed } from './panel-projects.mjs';
 import { endpointOf } from './vault-connection.mjs';
 
@@ -42,13 +42,19 @@ export async function readPanelExcerpt({ findLocal, application, vault = null, l
       if (!holds()) return { status: 'not-allowed' };
       const notes = await noteDatesStrict(place, { deadlineAt });
       const paths = notes.sort((a, b) => b.mtime - a.mtime || (a.path < b.path ? -1 : 1)).map((n) => n.path);
-      const page = HOME_PAGES.find((one) => paths.includes(one));
-      if (page && !holds()) return { status: 'not-allowed' };
-      // Without its home page, the names still say something.
-      const home = page ? await getFileContentStrict(place, page, { deadlineAt }).catch(() => null) : null;
+      let home = null;
+      for (const page of HOME_PAGES.filter((one) => paths.includes(one))) {
+        if (!holds()) return { status: 'not-allowed' };
+        // Empty or not readable, the next one is tried; without any, the names still say something.
+        const got = await getFileContentStrict(place, page, { deadlineAt }).catch(() => null);
+        if (Date.now() > deadlineAt) return { status: 'unreachable' };
+        if (got && got.status === 200 && got.finalUrlMatches && !got.redirected && got.contentRange === null && isTelling(got.content)) {
+          home = got.content;
+          break;
+        }
+      }
       if (Date.now() > deadlineAt) return { status: 'unreachable' };
-      const isWhole = home && home.status === 200 && home.finalUrlMatches && !home.redirected && home.contentRange === null;
-      const request = describeRequest({ vault: target.vault, paths, home: isWhole ? home.content : null, language });
+      const request = describeRequest({ vault: target.vault, paths, home, language });
       return request ? { status: 'found', vault: target.vault, ...request } : { status: 'empty' };
     } catch (err) {
       return { status: err?.kind === 'unreachable' || err?.kind === 'timeout' ? 'unreachable' : 'failed' };

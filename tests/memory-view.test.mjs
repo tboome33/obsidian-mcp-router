@@ -1109,7 +1109,7 @@ test('a description may be asked of the AI only where the application can, the v
   const pressed = (screen) => screen.blocks.flatMap((b) => b.acts ?? []).find((a) => a.id === 'suggest')?.do ?? null;
   assert.deepEqual(pressed(page()), { suggest: 'atelier' });
   // What leaves, and that it costs, is said before the press.
-  assert.match(JSON.stringify(page().blocks), /60 pages au plus[^"]*rien n’est enregistré[^"]*abonnement/);
+  assert.match(JSON.stringify(page().blocks), /nom du vault, le nom de 60 de ses pages au plus[^"]*rien n’est enregistré[^"]*abonnement ou paiement/);
   assert.match(JSON.stringify(page({ suggests: 'discussion' }).blocks), /session \(discussion\)[^"]*copie-la/);
   for (const [why, controls, of] of [
     ['no way to ask', { suggests: null }], ['not of this vault', { suggestable: ['jardin'] }], ['an older router', { suggestable: undefined }],

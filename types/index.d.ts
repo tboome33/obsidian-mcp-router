@@ -243,8 +243,8 @@ export type MemoryDoing = {
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
-  /** The description last sent, as it was typed, or the one the AI proposed. */
-  typed?: string | null
+  /** The description last sent, as it was typed, or the one the AI proposed; and the vault it is about. */
+  typed?: { vault: string; said: string } | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
   asking?: { action: string; value: string; keepOld?: boolean; isOn?: boolean; vault?: string } | null

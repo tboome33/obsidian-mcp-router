@@ -22,6 +22,9 @@ export const RECENT_LISTS = Object.freeze(['router-writes', 'note-dates']);
 /** For the whole question to the vault, its connection and the body included. */
 export const NOTE_DATES_TIMEOUT_MS = 10000;
 
+/** The dates of a vault's notes may be asked further back than what the router keeps of its own writes. */
+export const NOTE_DATES_MAX = 1000;
+
 export const RECENT_INPUT = Object.freeze({
   type: 'object',
   properties: {
@@ -31,7 +34,7 @@ export const RECENT_INPUT = Object.freeze({
       enum: [...RECENT_LISTS],
       description: '"router-writes": files the router of this computer wrote there; the vault is not contacted. "note-dates": the dates of all the vault\'s notes, asked of the vault.',
     },
-    limit: { type: 'integer', minimum: 1, maximum: RECENT_MAX, description: 'How many files at most, newest first.' },
+    limit: { type: 'integer', minimum: 1, maximum: NOTE_DATES_MAX, description: `How many files at most, newest first. "router-writes": ${RECENT_MAX} at most. Ask for no more than needed.` },
   },
   required: ['vault', 'list', 'limit'],
   additionalProperties: false,
@@ -54,7 +57,8 @@ export function checkRecentArguments(args) {
   const { vault, list, limit } = given;
   if (extra || typeof vault !== 'string' || vault === '') return { error: 'vault, list and limit are required, and nothing else.' };
   if (!RECENT_LISTS.includes(list)) return { error: `list must be one of ${RECENT_LISTS.map((l) => `"${l}"`).join(', ')}.` };
-  if (!Number.isInteger(limit) || limit < 1 || limit > RECENT_MAX) return { error: `limit must be a whole number from 1 to ${RECENT_MAX}.` };
+  const most = list === 'note-dates' ? NOTE_DATES_MAX : RECENT_MAX;
+  if (!Number.isInteger(limit) || limit < 1 || limit > most) return { error: `limit must be a whole number from 1 to ${most} for "${list}".` };
   return { vault, list, limit };
 }
 

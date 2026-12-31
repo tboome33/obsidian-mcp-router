@@ -76,13 +76,15 @@ const ended = (status) => ({ structuredContent: { format: 1, change: { status } 
 
 const proposed = (excerpt) => ({ structuredContent: { format: 1, excerpt } })
 
-/** One sentence from Hermes' AI: the model of the conversation in front, or Hermes' own choice where there is none. */
+/** One sentence from Hermes' AI: the model of the conversation in front, or that agent's own setting where there is none. */
 async function sentenceFor({ vault, instructions, input }) {
   // The request goes to the window's own machine: another one's conversation is not known there. This computer's own may have no name.
-  if (host.state.focusedSessionOwner.get()?.connectionId !== (host.state.connectionId?.get() || 'local')) return { status: 'failed' }
+  const owner = host.state.focusedSessionOwner.get()
+  if (!owner?.profile || owner.connectionId !== (host.state.connectionId?.get() || 'local')) return { status: 'failed' }
   const session = host.state.focusedSessionId?.get()
   try {
-    const said = await host.request('llm.oneshot', { ...(session ? { session_id: session } : {}), instructions, input, max_tokens: 1024 }, SENTENCE_MS)
+    // The agent is always named: without it, Hermes takes the one its window started with.
+    const said = await host.request('llm.oneshot', { profile: owner.profile, ...(session ? { session_id: session } : {}), instructions, input, max_tokens: 1024 }, SENTENCE_MS)
     return typeof said?.text === 'string' && said.text.trim() !== '' ? { status: 'said', vault, text: said.text.slice(0, 2000) } : { status: 'failed' }
   } catch {
     // Hermes' own words may hold an address or a model's: none of them goes on.

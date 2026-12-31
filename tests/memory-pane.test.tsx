@@ -2236,6 +2236,16 @@ test('a description asked of the AI comes in the field, and only another press s
   expect(String(asked[0]!.system)).toMatch(/^Écris en français/)
   expect(String(asked[0]!.prompt)).toMatch(/- etabli\n- colle[\s\S]*Bienvenue à l’établi/)
   expect(own.runs.filter(r => r[1] === 'describe')).toEqual([])
+  // Another vault takes the primary's place while the page is open: the sentence was not about that one.
+  state.list = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, vault: 'recettes', also: ['atelier', 'potager'] }, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, digest: 'empreinte-2', vault: 'recettes', also: ['atelier', 'potager'] } }
+  await clocks.advance(120_000)
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: /Description de « recettes »/ })).toBe(true)
+  expect(await field()).toBe('')
+  state.list = MORE
+  await clocks.advance(120_000)
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: /Description de « atelier »/ })).toBe(true)
   // No answer: said, and what was being typed is still there.
   answer = { isAnswered: false, reason: 'aborted', usage: {} }
   await ui.input({ key: 'memory-description-field', text: 'À moi', kind: 'change' })

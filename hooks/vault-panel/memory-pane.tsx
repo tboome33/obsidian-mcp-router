@@ -312,11 +312,11 @@ export function drawMemory(
     onTop: (top: number) => void
     onRetry: () => void
     /** What was being written when it was last sent, kept in the field when nothing was saved. */
-    typed: string | null
+    typed: { vault: string; said: string } | null
     /** `of`: whose text it is and what the field was drawn with. */
     onType: (of: string, said: string) => void
     /** `of` null: `drawn` is itself what was typed. */
-    onTyped: (of: string | null, drawn: string, send: (said: string) => void) => void
+    onTyped: (vault: string, of: string | null, drawn: string, send: (said: string) => void) => void
     /** What a press asks, as the shared description says it. */
     onDo: (what: Do) => void
     /** A page of a vault's tile; `vault`: whose, null for the primary. */
@@ -870,8 +870,9 @@ export function drawMemory(
   }
 
   const entry = (block: Extract<Block, { type: 'entry' }>, isBusy: boolean) => {
-    const drawn = given.typed ?? block.value
-    const of = JSON.stringify([block.vault, drawn])
+    // What was written for another vault, whose place this one took, is not this one's.
+    const drawn = given.typed?.vault === block.of ? given.typed.said : block.value
+    const of = JSON.stringify([block.of, drawn])
     const send = (said: string) => {
       const value = describedAs(said)
       if (value !== block.value) given.onDo({ change: { action: 'describe', value, ...(block.vault ? { vault: block.vault } : {}) } })
@@ -881,11 +882,11 @@ export function drawMemory(
       <Box key={`memory-${block.id}`} flexDirection="column" gap={0.3}>
         <Text size="caption" dimColor>{block.label}</Text>
         {isBusy || !Input ? <Text>{drawn}</Text> : (
-          <Input key={`memory-${block.id}-field`} value={drawn} rows={4} onInput={(said: string) => given.onType(of, said)} onSubmit={(said: string) => given.onTyped(null, said, send)} />
+          <Input key={`memory-${block.id}-field`} value={drawn} rows={4} onInput={(said: string) => given.onType(of, said)} onSubmit={(said: string) => given.onTyped(block.of, null, said, send)} />
         )}
         {!isBusy && Input && (
           <Box flexDirection="row" justifyContent="flex-end">
-            <Button key={`memory-${block.id}-save`} label={block.send} variant="primary" onPress={() => given.onTyped(of, drawn, send)} />
+            <Button key={`memory-${block.id}-save`} label={block.send} variant="primary" onPress={() => given.onTyped(block.of, of, drawn, send)} />
           </Box>
         )}
       </Box>

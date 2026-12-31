@@ -5,7 +5,7 @@ import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, Me
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
-import { HOME_PAGES, describeRequest } from '../../src/helpers/describe-request.mjs'
+import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
 import { countOf, isOffered, madeIn, memoryView, proposedIn, questionOf } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
@@ -2335,10 +2335,17 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
 const SENTENCE_MS = 40_000
 
 // The AI's sentence about this vault, from the names of its latest pages and its home page.
-async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: string; typed?: string; detail?: string }> {
+async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: string; typed?: NonNullable<MemoryDoing['typed']>; detail?: string }> {
   let request: ReturnType<typeof describeRequest>
   try {
-    const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', { vault, list: 'note-dates', limit: 100 }))) as { recent?: { status?: string; vault?: string; files?: { path: string }[] } }
+    const ask = (limit: number) => withTimeout($, call($, 'read_recent_files', { vault, list: 'note-dates', limit }))
+    // A router started before this version gives a hundred at most.
+    const text = await ask(NOTES_LOOKED_AT).catch((err: unknown) => {
+      if (!/limit must be/.test(message(err))) throw err
+
+      return ask(100)
+    })
+    const said = JSON.parse(text) as { recent?: { status?: string; vault?: string; files?: { path: string }[] } }
     if (said.recent?.vault !== vault || said.recent.status !== 'found') {
       return { ended: said.recent?.status === 'unreachable' ? 'suggest-silent' : 'suggest-failed' }
     }
@@ -2351,7 +2358,7 @@ async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: 
 
         return null
       })
-      if (typeof page === 'string' && page.trim() !== '') {
+      if (typeof page === 'string' && isTelling(page)) {
         home = page
         break
       }
@@ -2364,9 +2371,9 @@ async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: 
     return { ended: 'suggest-empty' }
   }
   const answer = await $.model.complete({ model: 'haiku', system: request.instructions, prompt: request.input, maxTokens: 300, timeoutMs: SENTENCE_MS })
-  const typed = answer.isAnswered ? proposedIn(answer.text) : ''
+  const sentence = answer.isAnswered ? proposedIn(answer.text) : ''
 
-  return typed ? { ended: 'suggested', typed } : { ended: 'suggest-failed' }
+  return sentence ? { ended: 'suggested', typed: { vault, said: sentence } } : { ended: 'suggest-failed' }
 }
 
 // Only when the person presses the button. It fills the field: saving it is another press.
@@ -2383,7 +2390,7 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
   const tab = await read($, memoryTab)
   // What is typed and not saved stays if the AI proposes nothing.
   const draft = await read($, memoryDraft)
-  const typed = draft?.of === JSON.stringify([was.vault ?? null, was.typed ?? saved]) ? draft.said : was.typed
+  const typed = draft?.of === JSON.stringify([vault, was.typed?.vault === vault ? was.typed.said : saved]) ? { vault, said: draft.said } : was.typed
   await update($, memoryDraft, () => null)
   await update($, memoryDoing, now => ({ ...now, typed, isSuggesting: true, ended: null, detail: null, made: { tab, vault } }))
   const said = await sentenceFor($, vault).catch(() => ({ ended: 'suggest-failed' }))
@@ -5371,10 +5378,10 @@ export const register: Register = on => {
         onDo: what => void doInMemory($, what, facts, shownFor('change' in what ? what.change : undefined)).catch(() => undefined),
         typed: doing?.typed ?? null,
         onType: (of, said) => void update($, memoryDraft, () => ({ of, said })),
-        onTyped: (of, drawn, send) => void (async () => {
+        onTyped: (vault, of, drawn, send) => void (async () => {
           const draft = await read($, memoryDraft)
           const said = of !== null && draft?.of === of ? draft.said : drawn
-          await update($, memoryDoing, now => (now && !now.isSent ? { ...now, typed: said } : now))
+          await update($, memoryDoing, now => (now && !now.isSent ? { ...now, typed: { vault, said } } : now))
           send(said)
         })().catch(() => undefined),
         onTab: id => void showMemoryTab($, id),

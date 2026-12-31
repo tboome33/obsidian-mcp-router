@@ -428,11 +428,12 @@ describe('the pane in Hermes', () => {
       const [[method, params, limit]] = p.requests;
       assert.equal(p.requests.length, 1);
       assert.equal(method, 'llm.oneshot');
-      assert.deepEqual(JSON.parse(JSON.stringify(params)), { session_id: 'session-1', instructions: 'Écris une phrase.', input: 'Pages', max_tokens: 1024 });
+      assert.deepEqual(JSON.parse(JSON.stringify(params)), { profile: 'comete', session_id: 'session-1', instructions: 'Écris une phrase.', input: 'Pages', max_tokens: 1024 });
       assert.ok(limit + ANSWER_MS < PROPOSE_MS);
       p.app.state.focusedSessionId.set(null);
       await p.press();
       assert.ok(!('session_id' in p.requests[1][1]));
+      assert.equal(p.requests[1][1].profile, 'comete', 'never the one the window started with');
     });
 
     test('this computer\'s own Hermes, which has no name for the window, is asked too', async () => {
