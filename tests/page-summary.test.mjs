@@ -30,7 +30,8 @@ describe('what opens a page', () => {
     'a title underlined': `T\n===\n\n${SUMMARY}\n\n## A\n`,
     'after a line of links': `# T\n\n🇫🇷 [Lire en français](a.fr.md)\n\n${SUMMARY}\n\n## A\n`,
     'with a link inside': `# T\n\nWe keep [[sqlite]] for the application, and here is why.\n\n## A\n`,
-    'inside the section of a language': `# T\n\n## Version française\n\nNous gardons une seule base, et cette page dit pourquoi.\n\n### Contexte\n`,
+    'inside the section of each language': `# T\n\n## Version française\n\nNous gardons une seule base, et cette page dit pourquoi.\n\n### Contexte\n\n## English version\n\n${SUMMARY}\n\n### Context\n`,
+    'a language named further down is one section among others': `# T\n\n${SUMMARY}\n\n## Versions\n\n### English version\n\n- x\n`,
     'lines ended the Windows way': `# T\r\n\r\n${SUMMARY}\r\n\r\n## A\r\n`,
     'Japanese, which spends fewer signs': '# T\n\nこのページは選択の理由を説明する。\n\n## A\n',
   };
@@ -48,6 +49,8 @@ describe('what opens a page', () => {
     'a comment': `# T\n\n<!-- ${SUMMARY} -->\n\n## A\n`,
     'a date': '# T\n\n31 December 2026\n\n## A\n',
     'a language and then a section': `# T\n\n## Version française\n\n### Contexte\n\n${SUMMARY}\n`,
+    'one language with it and the other without': `# T\n\n## English version\n\n${SUMMARY}\n\n### Context\n\n## Version française\n\n### Contexte\n\nx\n`,
+    'a letter and a long link': '# T\n\nA [[long document with a good many letters in it]]\n\n## A\n',
     'the frontmatter alone': '',
   };
   for (const [what, body] of Object.entries(doesNot)) test(`not ${what}`, () => assert.ok(!opensWithSummary(HEAD + body)));

@@ -2180,6 +2180,23 @@ test('the library is drawn from the script and only of vaults the router lists; 
   await ui.unmount()
 })
 
+test('the family vault put away is not named by a library read before, under any of its names', async ($, on) => {
+  const book = (name: string) => ({ name, usedAt: null, readAt: null, notes: 10, description: null as string | null, tier: null })
+  const library = { since: null, books: [book('atelier'), book('potager'), book('famille'), book('cercle')] }
+  const { ui } = await lots($, on, {}, {
+    settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'],
+    family: { ...FAMILY_ON, familyNames: ['famille', 'cercle'], savedHere: false, activeHere: false },
+  })
+  await ui.press({ key: 'memory-brain-toggle' })
+  expect(await until(ui, { key: 'memory-brain' })).toBe(true)
+  const { source } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg').props
+  expect(source.includes('potager')).toBe(true)
+  // Its own name, not the word in the sentence that tells of it.
+  expect(['famille', 'cercle'].filter(name => source.includes(`>${name}<`))).toEqual([])
+  expect(source.includes('>potager<')).toBe(true)
+  await ui.unmount()
+})
+
 test('a number out of bounds is brought back inside, and nothing typed asks nothing', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

@@ -76,8 +76,7 @@ function tiersElsewhere(cfg, workspace) {
 /** The registered vaults a library may show in this workspace, in service, never the family vault where it is not activated. */
 export function shelvedNames(cfg, workspace) {
   const { vault: family } = readFamilyAccess(cfg);
-  return [...bindableVaultNames(cfg)].filter((name) => (name === family ? !familyVaultBlocked(cfg, workspace, { vaultName: name }) : !sharesFamilyKeysInConfig(cfg, name))
-    && vaultSourceOf(cfg, name) !== null);
+  return [...bindableVaultNames(cfg)].filter((name) => (name === family ? !familyVaultBlocked(cfg, workspace, { vaultName: name }) : !sharesFamilyKeysInConfig(cfg, name)));
 }
 
 /**
@@ -90,8 +89,10 @@ export function shelvedNames(cfg, workspace) {
 export function libraryOf(cfg, { configPath, workspace, names, canName = () => true }) {
   const use = readUse(configPath);
   const tierOf = tiersElsewhere(cfg, workspace);
-  const books = names.map((name) => {
+  const books = names.flatMap((name) => {
     const source = vaultSourceOf(cfg, name);
+    // Not a vault in service here: nothing is said of it.
+    if (source === null) return [];
     const { lastReadAt: readAt = null, notes = null } = use.vaults.get(source) ?? {};
     const written = recentWrites(configPath, name, source, 1).files?.[0]?.at ?? null;
     // Both are ISO dates of the same form: the later one sorts last.

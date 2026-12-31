@@ -4,7 +4,7 @@ import type {
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
-import { LOOK_COLORS, legendColor, libraryDrawing, pictureOf, tableDrawing, withBubbles } from '../../src/helpers/memory-look.mjs'
+import { LOOK_COLORS, legendColor, libraryPicture } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
 // decided in src/helpers/memory-view.mjs, its colours and its library in
@@ -260,7 +260,7 @@ export function memoryFacts(from: {
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
       // Only what this session's router lists too: a vault it hides is not told by the library.
       canDescribe: Boolean(from.settings?.library),
-      library: from.settings?.library ? { ...from.settings.library, books: from.settings.library.books.filter(b => rows.some(v => v.name === b.name)) } : null,
+      library: from.settings?.library ? { ...from.settings.library, books: from.settings.library.books.filter(b => rows.some(v => v.name === b.name) && (b.name === familyRow?.name || linked.some(v => v.name === b.name) || b.name === row?.name || !familyNames.includes(b.name))) } : null,
       ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : from.hooks === null ? { hooks: null } : {}),
       ...(fam ? {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
@@ -1149,15 +1149,14 @@ export function drawMemory(
   const isTitleOnTwoLines = cells(view.title) + cells(view.workspace.label) + 14 > given.columns
   const brainPicture = () => {
     const isWide = given.columns >= SHELVES_FROM
-    const drawing = brain.drawing && withBubbles((isWide ? libraryDrawing : tableDrawing)(brain.drawing))
-    const size = drawing?.[1] as { width: number; height: number } | undefined
+    const size = brain.drawing && libraryPicture(brain.drawing, isWide)
     // About eight pixels a cell, less the frame.
     const scale = size ? Math.min(1, ((given.columns - 5) * 8) / size.width) : 1
 
     return (
       <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
         <Text key="memory-brain-caption" size="caption" dimColor>{brain.caption}</Text>
-        {drawing && size && Svg && <Svg key="memory-brain-picture" source={pictureOf(drawing)} alt={brain.alt} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} isInteractive />}
+        {size && Svg && <Svg key="memory-brain-picture" source={size.source} alt={brain.alt} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} isInteractive />}
         <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
           {brain.legend.map(one => (
             <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">

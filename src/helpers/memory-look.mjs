@@ -131,6 +131,14 @@ function pileOf(books, { x, top, width, room }) {
   });
 }
 
+/** The most books on a shelf; past it, the last one says how many others there are. */
+const SHELVED = 40;
+function shelved(books, more) {
+  if (books.length <= SHELVED) return books;
+  const said = more.replace('{count}', books.length - SHELVED + 1);
+  return [...books.slice(0, SHELVED - 1), { name: said, tier: null, pages: 0, tip: [said] }];
+}
+
 /** The most vaults a pile shows; past it, its last book says how many others there are. */
 const PILED = 5;
 function piled({ secondaries, family, more }) {
@@ -167,7 +175,7 @@ export function libraryDrawing(library) {
     ['path', { d: 'M425 470C430 495 440 508 448 522', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 24, 'stroke-linecap': 'round' }],
     ['path', { transform: PLACE, d: BRAIN, fill: '#fbfaff' }],
     ['g', { 'clip-path': 'url(#memory-brain)' },
-      ...shelves.flatMap((books, i) => shelfOf(books, SHELVES[i], i === shelves.length - 1)),
+      ...shelves.flatMap((books, i) => shelfOf(shelved(books, library.more), SHELVES[i], i === shelves.length - 1)),
       ...tableOf(project, 196, top, 414, 500),
       ...(primary ? [openBook(primary, 206, top, 146)] : []),
       ...pileOf(piled({ ...library, family: null }), { x: 364, top, width: 122, room: 108 }),
@@ -199,6 +207,18 @@ function linesOf(text, most) {
   return lines;
 }
 
+/** As many of a bubble's lines as the picture has room for: its longest text is cut first, then its last ones go. */
+function held(texts, most) {
+  const lines = () => sum(texts.map((one) => one.length));
+  while (lines() > most) {
+    const longest = texts.reduce((a, b) => (b.length > a.length ? b : a));
+    if (longest.length === 1) return [...texts.slice(0, most - 1), ['…']];
+    longest.pop();
+    longest.push(`${longest.pop().replace(/…$/, '')}…`);
+  }
+  return texts;
+}
+
 /**
  * The drawing with its books' bubbles in it, for an application that shows a
  * picture and no bubble over its parts: a pointer or the keyboard on a book is
@@ -219,7 +239,8 @@ export function withBubbles(drawing) {
   const size = wide > 400 ? 14 : 11;
   const most = Math.min(60, Math.floor((wide - 40) / (size * 0.56)));
   const bubbles = books.map((book, i) => {
-    const said = book['data-tip'].split('\n').flatMap((line, n) => linesOf(line, most).map((l) => [l, n === 0]));
+    const said = held(book['data-tip'].split('\n').map((line) => linesOf(line, most)), Math.floor((high - 18) / (size * 1.35)))
+      .flatMap((lines, n) => lines.map((l) => [l, n === 0]));
     const width = Math.min(wide - 8, Math.max(...said.map(([l]) => [...l].length)) * size * 0.56 + 24);
     const height = said.length * size * 1.35 + 14;
     const left = Math.min(Math.max(book['data-x'] - width / 2, x0 + 4), x0 + wide - width - 4);
@@ -242,4 +263,28 @@ export function pictureOf(drawing) {
   const [name, attributes, ...inside] = drawing;
   const written = Object.entries(attributes).map(([key, value]) => ` ${key}="${safe(value)}"`).join('');
   return `<${name}${written}>${inside.map(pictureOf).join('')}</${name}>`;
+}
+
+/** Claude draws no longer picture. */
+export const PICTURE_MOST = 131072;
+/** What the bubbles say, less and less: all; a short description; none. */
+const SAYING = [(tip) => tip, (tip) => tip.slice(0, 12).map((line) => cut(line, 60)), (tip) => tip.slice(0, 1).map((line) => cut(line, 40))];
+
+/**
+ * The library as one picture, with its bubbles, wide or narrow: with many
+ * vaults the bubbles say less, so that it is still drawn. Null: even so it
+ * would be too long.
+ *
+ * @returns {{ source: string, width: number, height: number }|null}
+ */
+export function libraryPicture(library, isWide) {
+  for (const say of SAYING) {
+    const less = (book) => (book?.tip ? { ...book, tip: say(book.tip) } : book);
+    const drawing = withBubbles((isWide ? libraryDrawing : tableDrawing)({
+      ...library, primary: less(library.primary), family: less(library.family), secondaries: library.secondaries.map(less), shelves: library.shelves.map((books) => books.map(less)),
+    }));
+    const source = pictureOf(drawing);
+    if (source.length < PICTURE_MOST) return { source, width: drawing[1].width, height: drawing[1].height };
+  }
+  return null;
 }

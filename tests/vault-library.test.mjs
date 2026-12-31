@@ -86,3 +86,7 @@ test('the family vault is on no shelf where it is not activated, under any name'
   assert.deepEqual(shelvedNames(cfg, HERE).sort(), ['atelier', 'recettes']);
   assert.ok(shelvedNames(config(), HERE).includes('potager'), 'an ordinary vault otherwise');
 });
+
+test('nothing is said of a name that is no vault in service here', () => {
+  assert.deepEqual(libraryOf({}, { configPath, workspace: HERE, names: ['inconnu'] }).books, []);
+});

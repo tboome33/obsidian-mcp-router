@@ -680,6 +680,7 @@
   "memory.conventions.always": "always",
   "memory.conventions.turnOn": "Turn “{name}” on",
   "memory.conventions.turnOff": "Turn “{name}” off",
+  "memory.conventions.guide": "{id}.en.md",
   "memory.conventions.help": "Help: {name}",
   "memory.conventions.count": "{on} of {total} on",
   "memory.conventions.countAt": "{on} of {total} on, read on {when}",

@@ -122,7 +122,7 @@
  * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', vault: string|null, title: string, back: string, scope: string, count: string|null,
  *   note: { text: string, tone: 'plain'|'warning' }|null, open: string|null, canRetry: boolean,
- *   items: { id: string, name: string, what: string, isOn: boolean, always: string|null, choices: { isOn: boolean, label: string }[], press: string|null, help: string }[],
+ *   items: { id: string, name: string, what: string, isOn: boolean, always: string|null, choices: { isOn: boolean, label: string }[], press: string|null, help: string, guide: string }[],
  *   columns: { name: string, state: string } }} ConventionsPage
  *   (a table of two columns; `always`: the word said in place of the choices, for the one nobody chooses; `choices`: yes and no, of which one holds; `press`: what choosing the other does, null when it cannot be changed; `open`: the button that opens the closed vault)
  * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
@@ -496,7 +496,7 @@ function conventionsPage(project, vault, controls, conventions, t, now) {
   }
   const always = ALWAYS_ON.map((id) => ({
     id, name: conventionName(id, t), what: conventionText(id, 'what', t), isOn: true, always: t('memory.conventions.always'), choices: [], press: null,
-    help: t('memory.conventions.help', { name: conventionName(id, t) }),
+    help: t('memory.conventions.help', { name: conventionName(id, t) }), guide: t('memory.conventions.guide', { id }),
   }));
   const chosen = conventions.items.map(({ id, isOn }) => {
     const name = conventionName(id, t);
@@ -505,7 +505,7 @@ function conventionsPage(project, vault, controls, conventions, t, now) {
     return {
       id, name, what, isOn, always: null, choices: [{ isOn: true, label: t('memory.conventions.on') }, { isOn: false, label: t('memory.conventions.off') }],
       press: canChange ? t(isOn ? 'memory.conventions.turnOff' : 'memory.conventions.turnOn', { name }) : null,
-      help: t('memory.conventions.help', { name }),
+      help: t('memory.conventions.help', { name }), guide: t('memory.conventions.guide', { id }),
     };
   }).sort((a, b) => order(nameKey(a.name), nameKey(b.name)) || order(a.id, b.id));
   const items = [...always, ...chosen];
@@ -1146,6 +1146,8 @@ function brainOf(project, controls, isOpen, isFamilyHidden, now, t) {
   const shelves = [...SHELF_DAYS, null].map(() => []);
   const byUse = [...(library?.books ?? [])].sort((a, b) => order(b.usedAt ?? '', a.usedAt ?? '') || order(a.name ?? '', b.name ?? ''));
   for (const book of byUse) {
+    // Read before the family vault was put away: from here on it has no name.
+    if (!family && book.name !== null && book.name === controls.familyName) continue;
     const pages = book.notes ?? null;
     const isOut = book.name !== null && taken.has(book.name);
     const right = book.tier ? t('memory.library.elsewhere', { right: t(`mode.${book.tier}`) }) : t('memory.library.unused');

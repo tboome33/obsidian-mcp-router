@@ -341,6 +341,7 @@ describe('what may be changed', () => {
     assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
     assert.match(page.items[1].what, /langues du vault.*obsidian-router:conventions/);
     assert.equal(conventionsOf({}, lists, en).page.items.length, 4);
+    assert.deepEqual([fr, en].map((t) => conventionsOf({}, lists, t).page.items.slice(0, 2).map((c) => c.guide)), [['page-summary.md', 'languages.md'], ['page-summary.en.md', 'heading-hierarchy.en.md']]);
   });
 
   test('conventions that cannot be read or changed: said why, and never offered', () => {
@@ -1095,4 +1096,12 @@ test('every text of the panel is used, and each exists in both languages', () =>
   // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
   const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.ask.held', 'memory.reach.notKept', 'memory.rights.overridden'].includes(k) || k.startsWith('memory.page.');
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
+});
+
+test('the family vault just put away has no name on the shelves, even in a library read before', () => {
+  const books = [{ name: 'foyer', usedAt: ago(1), readAt: ago(1), notes: 3, tier: null, description: 'chez nous' }];
+  const facts = { family: 'ready', familyName: 'foyer' };
+  const drawn = JSON.stringify(libraryIn([vault({ name: 'atelier', role: 'primary' })], books, facts));
+  assert.ok(!drawn.includes('foyer') && !drawn.includes('chez nous'));
+  assert.ok(drawn.includes('Family'));
 });

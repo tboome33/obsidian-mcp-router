@@ -53,7 +53,7 @@ import { familyAccessMalformed, withWorkspaceActivation } from './family-access.
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
-import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, vaultSourceOf, withVaultLeft, withVaultShown } from './panel-projects.mjs';
+import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
@@ -202,7 +202,7 @@ function hooksOf(configPath, workspace) {
  */
 function libraryHere(cfg, configPath, { workspace, project, state, controls, aliases }) {
   const named = [...state.vaults, ...(controls.candidates ?? [])].map((v) => v.name);
-  const names = [...new Set([...named, ...linkableVaults(cfg, project, aliases).map((v) => v.name)])].filter((name) => vaultSourceOf(cfg, name) !== null);
+  const names = [...new Set([...named, ...linkableVaults(cfg, project, aliases).map((v) => v.name)])];
   return libraryOf(cfg, { configPath, workspace, names, canName: (name) => named.includes(name) });
 }
 

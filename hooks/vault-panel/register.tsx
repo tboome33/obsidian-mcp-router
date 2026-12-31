@@ -2859,9 +2859,9 @@ const WG_INSTALL_URL = 'https://www.wireguard.com/install/'
 const DOCS = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/deploy/remote-vault'
 const GUIDE_URL = `${DOCS}/README.md`
 // The hooks' help: what each one is for, the three always on, the eight to switch on.
-const HOOKS_HELP_URL = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md'
-// A convention's own page: what it does, an example, its limits (docs/conventions/<id>.md).
-const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`
+const hooksHelpUrl = () => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/${t('memory.conventions.guide', { id: '14-guide-des-hooks' })}`
+// A convention's own page, in the panel's language: what it does, an example, its limits (docs/conventions/<id>.md, <id>.en.md).
+const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${t('memory.conventions.guide', { id })}`
 const PROMPT_URL = `${DOCS}/PROMPT.md`
 
 async function detectWireguard($: EngineInterface): Promise<WireguardState> {
@@ -6469,7 +6469,7 @@ export const register: Register = on => {
             </Text>
           )}
         </Box>
-        <Button key="hooks-help" label={t('hooks.help')} plain onPress={() => void openUrl($, HOOKS_HELP_URL)} />
+        <Button key="hooks-help" label={t('hooks.help')} plain onPress={() => void openUrl($, hooksHelpUrl())} />
       </Box>
       {hooks &&
         settingRows('admin-hooks-rows', [

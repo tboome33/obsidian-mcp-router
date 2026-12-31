@@ -683,6 +683,7 @@ export const FR: Record<string, string> = {
   "memory.conventions.always": "toujours",
   "memory.conventions.turnOn": "Activer « {name} »",
   "memory.conventions.turnOff": "Désactiver « {name} »",
+  "memory.conventions.guide": "{id}.md",
   "memory.conventions.help": "Aide : {name}",
   "memory.conventions.count": "{on} sur {total} activées",
   "memory.conventions.countAt": "{on} sur {total} activées, lues le {when}",

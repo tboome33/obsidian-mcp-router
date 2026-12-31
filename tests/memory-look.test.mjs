@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseHTML } from 'linkedom';
 
-import { BOOK_COLORS, LOOK_COLORS, legendColor, libraryDrawing, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
+import { BOOK_COLORS, LOOK_COLORS, PICTURE_MOST, legendColor, libraryDrawing, libraryPicture, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
 
 const css = fs.readFileSync(new URL('../src/memory-page/page.css', import.meta.url), 'utf8');
 const book = (name, more = {}) => ({ name, tier: 'writable', pages: 100, tab: 'secondary', tip: [name, 'Une description.'], ...more });
@@ -106,4 +106,41 @@ test('with its bubbles: one for each book, inside the picture, shown by the poin
       assert.ok(svg.includes(`.b${i + 1}:is(:hover,:focus-visible)) .t${i + 1}{visibility:visible}`));
     });
   }
+});
+
+test('a bubble holds in the picture, however little room there is: its name and its last line stay', () => {
+  const words = Array.from({ length: 8 }, () => 'x'.repeat(22)).join(' ');
+  const cases = [['comete', words, 'Écriture automatique', 'Lu hier'], ['comete', ...Array.from({ length: 30 }, (_, i) => `v${i}`)]];
+  for (const tip of cases) {
+    const drawing = withBubbles(tableDrawing(library({ primary: book('comete', { tab: 'main', tip }) })));
+    const [, y, , high] = drawing[1].viewBox.split(' ').map(Number);
+    const bubble = parse(drawing).querySelector('.tip');
+    const box = bubble.querySelector('rect');
+    assert.ok(number(box, 'y') >= y && number(box, 'y') + number(box, 'height') <= y + high);
+    const lines = [...bubble.querySelectorAll('text')].map((n) => n.textContent);
+    assert.equal(lines[0], 'comete');
+    assert.ok(lines.some((l) => l.endsWith('…')), 'what is left out is told');
+    if (tip.length === 4) assert.equal(lines.at(-1), 'Lu hier');
+  }
+});
+
+test('past forty books, the last of a shelf says how many others there are', () => {
+  const doc = parse(libraryDrawing(library({ shelves: [[], Array.from({ length: 70 }, (_, i) => book(`v${i}`)), []] })));
+  const names = booksOf(doc).map(nameOf).filter((n) => n !== 'comete');
+  assert.deepEqual([names.length, names[38], names[39]], [40, 'v38', '+ 31 autres']);
+});
+
+test('with many vaults the picture is still one Claude draws: its bubbles say less', () => {
+  const many = (count, line) => library({ shelves: [0, 1, 2].map((s) => Array.from({ length: count }, (_, i) => book(`v${s}-${i}`, { tip: [`v${s}-${i}`, line, 'Lu hier'] }))) });
+  for (const isWide of [true, false]) {
+    const small = libraryPicture(many(2, 'd'.repeat(200)), isWide);
+    assert.equal(small.source, pictureOf(withBubbles((isWide ? libraryDrawing : tableDrawing)(many(2, 'd'.repeat(200))))), 'whole while there is room');
+    assert.ok(small.width > 0 && small.height > 0);
+  }
+  for (const line of ['d'.repeat(200), '&'.repeat(200)]) {
+    const { source } = libraryPicture(many(60, line), true);
+    assert.ok(source.length < PICTURE_MOST, String(source.length));
+    assert.ok(source.includes('v0-0') && source.includes('class="tip t1"'));
+  }
+  assert.ok(pictureOf(withBubbles(libraryDrawing(many(60, '&'.repeat(200))))).length > PICTURE_MOST, 'the case is a real one');
 });

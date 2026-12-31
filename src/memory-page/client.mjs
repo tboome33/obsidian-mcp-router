@@ -780,7 +780,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       let help = null;
       if (canOpenLinks && guides) {
         // The application opens it, in the person's browser; one that will not leaves things as they are.
-        help = press(`help-${item.id}`, '?', 'help', () => { ask('ui/open-link', { url: `${guides}${item.id}.md` }).catch(() => {}); });
+        help = press(`help-${item.id}`, '?', 'help', () => { ask('ui/open-link', { url: `${guides}${item.guide}` }).catch(() => {}); });
         help.setAttribute('aria-label', item.help);
         explain(help, item.help);
       }

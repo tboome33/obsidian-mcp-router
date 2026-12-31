@@ -867,22 +867,12 @@
     },
     "panel:system-link": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-29",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::every convention's Documentation link opens its own page on GitHub",
-          "result": "The launcher receives the documentation URL of each convention; the repository, hooks guide and WireGuard addresses are asserted by their own tests in the same file.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "71b5f05384222c6f",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "openUrl"
       ],
       "codex": "unverified",
-      "fingerprint": "71b5f05384222c6f",
+      "fingerprint": "0988b5649b101b6e",
       "hermes-desktop": "unverified",
       "what": "Open in the browser a web address the panel offers: convention page, repository, hooks guide, WireGuard installation, guide and prompt."
     },

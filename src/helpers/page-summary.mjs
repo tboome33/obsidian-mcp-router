@@ -37,33 +37,34 @@ export function needsSummary(path) {
   return at.startsWith('wiki/') && at.endsWith('.md') && !at.endsWith('.excalidraw.md') && !isExemptFromLanguageChecks(at);
 }
 
-/** The letters of a line of plain prose; none for a list, a table, an image, or a line made of links alone. */
+/** The letters of a line of plain prose, its links left out; none for a list, a table or an image. */
 function lettersOf(raw) {
-  const line = raw.replace(/^\s*(?:>\s*)+/, '').replace(/^\[![^\]]*\][+-]?\s*/, '').trim();
+  const line = raw.replace(/^\s*(?:>\s*)+/, '').replace(/^\[![^\][]*\][+-]?\s*/, '').trim();
   if (/^(?:[-*+]\s|\d+[.)]\s|\||!\[|%%)/.test(line)) return 0;
-  const besidesLinks = line.replace(/!?\[\[[^\]]*\]\]/g, '').replace(/!?\[[^\]]*\]\([^)]*\)/g, '');
-  if (!/\p{L}/u.test(besidesLinks)) return 0;
+  const said = line.replace(/!?\[\[[^\][]*\]\]/g, '').replace(/!?\[[^\][]*\]\([^()]*\)/g, '');
   // One sign of Chinese, Japanese or Korean says about what three letters do.
-  const dense = line.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) ?? [];
-  return (line.match(/\p{L}/gu) ?? []).length + 2 * dense.length;
+  const dense = said.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) ?? [];
+  return (said.match(/\p{L}/gu) ?? []).length + 2 * dense.length;
 }
 
 /**
- * Does this page open with prose, before its first section? The headings
- * stepped over are the page's own title and those that open a language.
+ * Does this page open with prose, before its first section? A page that holds
+ * one section per language opens each of them with it.
  *
  * @param {string} content the whole page, frontmatter included
  */
 export function opensWithSummary(content) {
   const headings = scanHeadings(content);
-  const isOpening = (h, i) => (i === 0 && h.level === 1) || languageOfHeading(h.text) !== null;
-  const firstSection = headings.find((h, i) => !isOpening(h, i));
+  const isLanguage = (h) => languageOfHeading(h.text) !== null;
+  const isTitle = headings[0]?.level === 1 && !isLanguage(headings[0]);
+  const first = headings[isTitle ? 1 : 0];
+  const starts = first && isLanguage(first) ? headings.filter((h) => h.level === first.level && isLanguage(h)).map((h) => h.line) : [isTitle ? headings[0].line : 0];
   const titles = new Set(headings.map((h) => h.line));
-  let letters = 0;
-  for (const { line, lineNo, kind } of classifyLines(content)) {
-    if (firstSection && lineNo >= firstSection.line) break;
-    if (kind === 'prose' && !titles.has(lineNo)) letters += lettersOf(line);
-    if (letters >= LEAST_LETTERS) return true;
-  }
-  return false;
+  const lines = [...classifyLines(content)].filter(({ kind, lineNo }) => kind === 'prose' && !titles.has(lineNo));
+  return starts.every((start) => {
+    const end = headings.find((h) => h.line > start)?.line ?? Infinity;
+    let letters = 0;
+    for (const { line, lineNo } of lines) if (lineNo > start && lineNo < end) letters += lettersOf(line);
+    return letters >= LEAST_LETTERS;
+  });
 }

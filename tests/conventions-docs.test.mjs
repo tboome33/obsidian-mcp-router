@@ -154,11 +154,11 @@ test('the panel link and the pages agree on where a page lives', () => {
   // there must be exactly one: a second builder, or a template that only
   // contains the right folder somewhere, does not pass. (What a press on the
   // button really opens, for every row, is tests/vault-panel.test.tsx's.)
-  const templates = [...source.matchAll(/`(https:\/\/[^`]*\$\{id\}[^`]*)`/g)].map((m) => m[1]);
+  const templates = [...source.matchAll(/`(https:\/\/[^`]*docs\/conventions\/[^`]*)`/g)].map((m) => m[1]);
   const folder = path.relative(REPO_ROOT, DOCS_DIR).split(path.sep).join('/');
   assert.deepEqual(
     templates,
-    [`https://github.com/tboome33/obsidian-mcp-router/blob/main/${folder}/\${id}.md`],
+    [`https://github.com/tboome33/obsidian-mcp-router/blob/main/${folder}/\${t('memory.conventions.guide', { id })}`],
     'register.tsx does not build the documentation URL from exactly one template of the expected shape',
   );
 });

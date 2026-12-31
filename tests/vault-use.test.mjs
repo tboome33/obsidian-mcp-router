@@ -227,3 +227,25 @@ test('a read-only deployment writes no such file', async () => {
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(fs.existsSync(usePathFor(r.configPath)), false);
 });
+
+test('a file that is there and cannot be read now, or is of a later version, is not written over', async () => {
+  const configPath = config();
+  const file = usePathFor(configPath);
+  let fails = true;
+  const use = createUseRecorder({ now: () => NOON, readFile: (f) => { if (fails) throw Object.assign(new Error('EIO'), { code: 'EIO' }); return fs.readFileSync(f, 'utf8'); } });
+  const old = JSON.stringify({ version: 1, since: iso(NOON - 9 * DAY), vaults: { ancien: { name: 'ancien', days: { '2026-12-22': 4 } } } });
+  fs.writeFileSync(file, old);
+  use.noteRead(configPath, WORK);
+  await use.flush();
+  assert.equal(fs.readFileSync(file, 'utf8'), old);
+  fails = false;
+  await use.flush();
+  const { since, vaults } = readUse(configPath);
+  assert.deepEqual([since, vaults.get('ancien').days, vaults.get(vaultSource(WORK)).days], [iso(NOON - 9 * DAY), { '2026-12-22': 4 }, { '2026-12-31': 1 }]);
+  const later = JSON.stringify({ version: 2, vaults: { x: 1 } });
+  fs.writeFileSync(file, later);
+  use.noteRead(configPath, WORK);
+  await use.flush();
+  assert.equal(fs.readFileSync(file, 'utf8'), later);
+  assert.equal(readUse(configPath).vaults.size, 0);
+});

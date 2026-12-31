@@ -28,7 +28,7 @@ export const USE_FILE = 'vault-use.json';
 export const DAYS_KEPT = 90;
 /** Readings that follow one another are written together, this often at most. */
 export const WRITE_EVERY_MS = 2000;
-/** A vault's notes are counted again after this long, and only once it was consulted. */
+/** A vault's notes are counted again after this long, and only once it was consulted. Two routers that count at the same moment both do: it is harmless. */
 export const COUNT_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 /** A count that failed is not tried again by this process before this long. */
 const RETRY_COUNT_MS = 24 * 60 * 60 * 1000;
@@ -75,6 +75,20 @@ function cleanEntry(raw) {
 
 const nothing = () => ({ since: null, vaults: new Map() });
 
+/** The file's own content, checked. Null: in a form this version does not know. */
+function useIn(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return nothing();
+  }
+  if (isRecord(data) && data.version !== undefined && data.version !== 1) return null;
+  if (!isRecord(data?.vaults)) return nothing();
+  const entries = Object.entries(data.vaults).map(([source, raw]) => [source, cleanEntry(raw)]).filter(([, entry]) => entry);
+  return { since: isDate(data.since) ? data.since : null, vaults: new Map(entries) };
+}
+
 const readText = (file) => fs.readFileSync(file, 'utf8');
 
 /**
@@ -88,13 +102,21 @@ export function readUse(configPath, { readFile = readText } = {}) {
   const file = usePathFor(configPath);
   if (!file) return nothing();
   try {
-    const data = JSON.parse(readFile(file));
-    if (data?.version !== 1 || !isRecord(data.vaults)) return nothing();
-    const entries = Object.entries(data.vaults).map(([source, raw]) => [source, cleanEntry(raw)]).filter(([, entry]) => entry);
-    return { since: isDate(data.since) ? data.since : null, vaults: new Map(entries) };
+    return useIn(readFile(file)) ?? nothing();
   } catch {
     return nothing();
   }
+}
+
+/** What stands in the file before it is written over: one that is there and cannot be read now is left alone. */
+function useToAddTo(file, readFile) {
+  let text;
+  try {
+    text = readFile(file);
+  } catch (err) {
+    return err?.code === 'ENOENT' ? nothing() : null;
+  }
+  return useIn(text);
 }
 
 /** One vault's entry with what this router saw added to it: sums and latest dates, so two routers never undo each other. */
@@ -143,7 +165,9 @@ export function createUseRecorder({
     try {
       release = await lock(file);
       if (!release) return false;
-      const { since, vaults } = readUse(configPath, { readFile });
+      const before = useToAddTo(file, readFile);
+      if (!before) return false;
+      const { since, vaults } = before;
       for (const [source, one] of seen) vaults.set(source, merged(vaults.get(source), one));
       writeFile(file, `${JSON.stringify({ version: 1, since: since ?? new Date(now()).toISOString(), vaults: Object.fromEntries(vaults) }, null, 2)}\n`);
       return true;
