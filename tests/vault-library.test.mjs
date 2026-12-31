@@ -11,6 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { DESCRIPTION_MOST } from '../src/helpers/memory-view.mjs';
+import { remoteVaultDescriptor } from '../src/registry.mjs';
+import { buildVaultCatalog } from '../src/resources.mjs';
 import { DESCRIPTIONS_KEY, SHOWN_KEY, descriptionOf, libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
 import { createUseRecorder } from '../src/helpers/vault-use.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
@@ -104,5 +106,9 @@ test('the text a remote vault was registered with stays: the address of its web 
     cfg = withDescription(cfg, 'recettes', text);
     assert.equal(cfg.remoteVaults[0].description, said);
     assert.equal(descriptionOf(cfg, 'recettes'), text || null);
+    // The assistant is told both, apart.
+    const told = remoteVaultDescriptor(cfg.remoteVaults[0]);
+    assert.deepEqual([told.description, told.shownDescription], [said, text || undefined]);
+    assert.equal(JSON.parse(buildVaultCatalog([told])).vaults[0].description, text || said);
   }
 });

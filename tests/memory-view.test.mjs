@@ -8,7 +8,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, isOffered, madeIn, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, madeIn, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -1034,6 +1034,13 @@ const DAY = 24 * 60 * 60 * 1000;
 const ago = (days) => new Date(NOW - days * DAY).toISOString();
 const shelved = (name, days, more = {}) => ({ name, usedAt: days === null ? null : ago(days), readAt: days === null ? null : ago(days), notes: 12, description: null, tier: 'writable', ...more });
 const libraryIn = (vaults, books, { since = ago(400), ...more } = {}) => show({ project: known(vaults), controls: { status: 'allowed', library: { since, books }, ...more } }, { isBrainOpen: true }).brain;
+
+test('whatever is typed becomes a description that may be kept', () => {
+  for (const [typed, kept] of [[`${'x'.repeat(199)} suite`, 'x'.repeat(199)], [`${'x'.repeat(199)}🌱`, 'x'.repeat(199)], [' deux\u200e\nlignes ', 'deux lignes'], ['   ', '']]) {
+    assert.equal(describedAs(typed), kept);
+    assert.ok(isDescription(describedAs(typed)));
+  }
+});
 
 test('a vault read last evening was read yesterday, whatever the hour', () => {
   const [evening, morning] = [new Date(2026, 11, 30, 18), new Date(2026, 11, 31, 8)];

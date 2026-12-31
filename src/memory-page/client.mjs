@@ -142,7 +142,7 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
  * @param {Window} win the page's window; its parent is the application
  * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, libraryDrawing, tableDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, libraryDrawing, tableDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -679,7 +679,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       // Whose text it is, and what is saved of it: see the drafts, in draw().
       input.setAttribute('data-saved', JSON.stringify([vault ?? null, value]));
       const save = () => {
-        const said = input.value.replace(/\s+/g, ' ').trim();
+        const said = describedAs(input.value);
         if (said !== value) change({ action: 'describe', value: said, ...(vault ? { vault } : {}) });
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });

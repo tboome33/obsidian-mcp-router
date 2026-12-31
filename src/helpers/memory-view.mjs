@@ -157,6 +157,8 @@ export function countOf(value) {
 /** What says in one line what a vault holds. Empty, there is none. */
 export const DESCRIPTION_MOST = 200;
 export const isDescription = (said) => typeof said === 'string' && said.length <= DESCRIPTION_MOST && said === said.trim() && said === oneLine(said);
+/** What a person typed, as a description may be: never cut in the middle of a sign, nor left with a space at its end. */
+export const describedAs = (typed) => oneLine(typed).replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MOST).replace(/[\ud800-\udbff]$/, '').trim();
 
 /** Which linked vaults the assistant reaches, and how far it may search beyond them: from the narrowest to the widest. */
 export const REACHES = Object.freeze(['primary', 'linked']);

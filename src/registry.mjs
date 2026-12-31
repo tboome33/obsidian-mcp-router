@@ -74,7 +74,7 @@ import {
   isGatedDeployment,
 } from './helpers/workspace-dotenv.mjs';
 import { safeForMessage } from './helpers/sanitize.mjs';
-import { localDescription } from './helpers/vault-library.mjs';
+import { SHOWN_KEY, localDescription } from './helpers/vault-library.mjs';
 import {
   readBinding,
   classifyBindingHint,
@@ -144,6 +144,8 @@ export function remoteVaultDescriptor(r) {
     type: 'remote',
     ...remoteEndpoint(r),
     description: r.description,
+    // What the panel's person wrote of it, beside the text it was registered with.
+    ...(typeof r[SHOWN_KEY] === 'string' && r[SHOWN_KEY] !== '' ? { shownDescription: r[SHOWN_KEY] } : {}),
     timeoutMs: r.timeoutMs ?? 10000,
     // OPTIONAL, and it only ever buys back a click-to-open link. A vault with
     // no local disk has no data.json to read the plaintext port from, so

@@ -3,7 +3,7 @@ import type {
   Act, Block, BlocksScreen, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage,
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
-import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
+import { ENRICHMENTS, describedAs } from '../../src/helpers/memory-view.mjs'
 import { LOOK_COLORS, legendColor, libraryPicture } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
@@ -855,7 +855,7 @@ export function drawMemory(
 
   const entry = (block: Extract<Block, { type: 'entry' }>, isBusy: boolean) => {
     const send = (said: string) => {
-      const value = said.replace(/\s+/g, ' ').trim().slice(0, block.max)
+      const value = describedAs(said)
       if (value !== block.value) given.onDo({ change: { action: 'describe', value, ...(block.vault ? { vault: block.vault } : {}) } })
     }
 

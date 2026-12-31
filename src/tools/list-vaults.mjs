@@ -232,7 +232,7 @@ export const SUMMARY_OMITTED_FIELDS = Object.freeze([
 // Per-vault fields only the full answer carries. `reachability` is the one
 // conditional omission: the summary keeps it for any vault that is NOT healthy,
 // because there it is the explanation of the problem.
-export const SUMMARY_OMITTED_VAULT_FIELDS = Object.freeze(['description', 'readLink']);
+export const SUMMARY_OMITTED_VAULT_FIELDS = Object.freeze(['description', 'shownDescription', 'readLink']);
 
 // The one sentence every vault awaiting declaration carried, word for word.
 export const AWAITING_DECLARATION_REASON = 'not reachable from this workspace (vaultReach: "declared" — bind this '
@@ -411,6 +411,8 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
         path: v.path,
         // Full only: the summary leaves it out, so it does not even read it.
         description: full ? v.description : undefined,
+        // What the person wrote of a remote vault in the panel, beside the text it was registered with.
+        ...(full && v.shownDescription ? { shownDescription: v.shownDescription } : {}),
         isDefault: v.name === registry.defaultVault,
         online: ping.online,
         // WHY it is up or down, which `online` alone cannot say. The one that

@@ -2180,7 +2180,7 @@ test('the library is drawn from the script and only of vaults the router lists; 
   expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
   own.fails = undefined
   own.runs.length = 0
-  await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier ', kind: 'submit' })
+  await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier\u200e ', kind: 'submit' })
   await turns(state)
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '']])
   expect(await ui.find({ key: 'memory-description-field' })).toBeFalsy()

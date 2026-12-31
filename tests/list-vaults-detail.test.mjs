@@ -44,7 +44,7 @@ const REFUSED = 'http://127.0.0.1:1';
 
 // The contract, independently of the code.
 const OMITTED_TOP = ['conversionToolbox', 'viewAgent', 'vaultActivity', 'portDiagnostics', 'routerBuild', 'sessionHooks'];
-const OMITTED_PER_VAULT = ['description', 'readLink'];
+const OMITTED_PER_VAULT = ['description', 'shownDescription', 'readLink'];
 // The full answer's keys, in order, as v0.129.0 answered (plus `detail` first).
 const FULL_TOP_KEYS = [
   'detail', 'defaultVault', 'defaultVaultStatus', 'defaultVaultSource', 'lockSource', 'autoEnrichModeSource',
