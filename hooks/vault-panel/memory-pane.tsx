@@ -899,7 +899,7 @@ export function drawMemory(
       </Box>
     )
   }
-  const markedRows = (one: { what: string | null }) => 0.95 + (one.what ? SMALL_ROWS * smallLines(one.what, 6) : 0)
+  const markedRows = (one: { label: string; what: string | null }) => 0.95 * linesOf(one.label, Math.max(12, wide - 6)) + (one.what ? SMALL_ROWS * smallLines(one.what, 6) : 0)
   const listed = (key: string, options: Option[], isBusy: boolean) => options.map(o => marked(`${key}-${o.id}`, o.isChosen ? '◉' : '○', { ...o, do: o.isChosen ? null : o.do }, o.isChosen, isBusy))
 
   const picker = (block: Extract<Block, { type: 'select' }>, isBusy: boolean) => {

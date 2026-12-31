@@ -860,7 +860,7 @@ describe('the other tabs', () => {
     const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
     assert.deepEqual([most.more.length, isOffered(most, crowd), checkChange(most)], [MORE_MOST, true, most]);
     // A name that another could be drawn like, or that an application would refuse for its length, is not moved with others.
-    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel', 'bl\u200beu', 'bleu\u2060', 'bleu\u00ad', 'bleu\ufe0f', 'bleu\u2800']) {
+    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel', 'bl\u200beu', 'bleu\u2060', 'bleu\u00ad', 'bleu\ufe0f', 'bleu\u2800', 'ble\u0301']) {
       const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }, { name: '❤️ santé', kind: 'local' }, { name: '👩🏽‍🌾 ferme', kind: 'local' }] } };
       const can = (...more) => isOffered({ action: 'add', value: 'libre', more }, facts);
       assert.deepEqual(['❤️ santé', '👩🏽‍🌾 ferme'].map((name) => isOffered({ action: 'add', value: name }, facts)), [true, true]);
@@ -1122,10 +1122,10 @@ describe('the other tabs', () => {
     // The page of the vaults the assistant reaches leads there.
     for (const [has, to] of [[true, 'open-vaults'], [undefined, 'admin']]) assert.equal(acts(screenOf('secondary', { page: 'access' }, { hasConsole: has })).find((a) => a.id === 'see-open-vaults').do.tab, to);
     // Two names drawn the same way may each be closed: written so that they are told apart.
-    const twins = { isAll: false, vaults: ['a\tb', 'a\nb', 'a b', 'a  b', 'a\u200bb'].map((name) => ({ name, isOpen: true, isKnown: true })) };
+    const twins = { isAll: false, vaults: ['a\tb', 'a\nb', 'a b', 'a  b', 'a\u200bb', 'a\\u{200b}b', 'caf\u00e9', 'cafe\u0301'].map((name) => ({ name, isOpen: true, isKnown: true })) };
     const drawn = screenOf('open-vaults', {}, { hasConsole: true, openVaults: twins });
     const labels = twins.vaults.map((v) => { const at = (o) => (o && typeof o === 'object' ? (o.id === `open-vault-${v.name}` ? o.label : Object.values(o).map(at).find(Boolean)) : undefined); return at(drawn); });
-    assert.deepEqual(labels.sort(), ['a b', 'a \\u{20}b', 'a\\u{200b}b', 'a\\u{9}b', 'a\\u{a}b'].sort());
+    assert.deepEqual(labels.sort(), ['a b', 'a \\u{20}b', 'a\\u{200b}b', 'a\\u{9}b', 'a\\u{a}b', 'a\\u{5c}u{200b}b', 'caf\u00e9', 'cafe\\u{301}'].sort());
     assert.equal(screenOf('open-vaults').id, 'admin');
     assert.match(textIn(screenOf('admin')), /Ce choix se fait dans le panneau de Claude/);
   });

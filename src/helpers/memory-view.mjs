@@ -201,10 +201,10 @@ export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{C}\u2800]/u;
 const EMOJI = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)*/gu;
 /** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
-const isPlainName = (name) => name === oneLine(name) && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
+const isPlainName = (name) => name === oneLine(name) && name === name.normalize('NFC') && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
 
 /** A name that can be mistaken, written so that no other is written the same: what is not seen of it is spelled. */
-const spelled = (name) => (isPlainName(name) ? name : name.replace(/^ | $|(?<= ) |[^\S ]|[\\\p{Default_Ignorable_Code_Point}\p{C}\u2800]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
+const spelled = (name) => (isPlainName(name) && !name.includes('\\u{') ? name : name.replace(/^ | $|(?<= ) |[^\S ]|[\\\p{M}\p{Default_Ignorable_Code_Point}\p{C}\u2800]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());

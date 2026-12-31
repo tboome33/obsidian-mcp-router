@@ -3506,6 +3506,20 @@ test('the vaults open to all workspaces: from the page that speaks of them, aske
   await ui.unmount()
 })
 
+test('the vaults open to all, under names that take several lines: the list is known to be longer', async ($, on) => {
+  const long = Array.from({ length: 8 }, (_, at) => `${'nom de vault '.repeat(14)}${at}`)
+  const { state, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON, openVaults: long } })
+  await wide.unmount()
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-access', 'memory-page-access')
+  await show(ui, state, 'memory-see-open-vaults', 'memory-page-open-vaults')
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(long.filter(name => drawn.includes(name)).length).toBeLessThan(long.length)
+  expect(drawn).toMatch(/memory-(bar|scroll|thumb)/)
+  await ui.unmount()
+})
+
 test('the pages of the workspace, in a pane of the usual size: whole, with no bar; a hook opens its page of the guide', async ($, on) => {
   const optIn = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter', 'hot-cache-update-prompt', 'doc-propagation-checker', 'vault-doc-startup-check', 'check-router-update'].map(name => ({ name, enabled: false, global: false }))
   const { state, own, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON }, hooks: { alwaysOn: ['hot-cache-load', 'workspace-briefing', 'decisions-recall'], optIn } as Scripts['hooks'] })
