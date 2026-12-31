@@ -87,6 +87,8 @@ const BETWEEN = 14;
 const LINES = 4;
 /** Of an enlarged pile: its columns, and the books in each. */
 const ZOOMED = Object.freeze({ columns: 3, lines: 14, width: 190 });
+/** Of a pile's other books, how many the line that stands for them names to a screen reader: the enlarged pile has them all. */
+const NAMED = 8;
 export const ZOOM_MOST = ZOOMED.columns * ZOOMED.lines;
 
 /** A shelf's three piles, always in this order: written to at once, on request, never; with these last, the vaults no project uses. */
@@ -115,7 +117,7 @@ function firstOf(books, most) {
  * while the pointer rests on the line that says how many others there are, or
  * once it was pressed. `at`: that line's middle.
  */
-function enlarged(books, at, id, more, most) {
+function enlarged(books, at, more, most) {
   const shown = firstOf(books, most);
   const left = books.length - shown.length;
   const lines = Math.ceil((shown.length + (left > 0 ? 1 : 0)) / Math.min(ZOOMED.columns, Math.ceil(shown.length / 8)));
@@ -126,7 +128,7 @@ function enlarged(books, at, id, more, most) {
   const y = Math.min(Math.max(at.y - height / 2, 56), 602 - height);
   const place = (i) => ({ x: x + edge + Math.floor(i / lines) * (ZOOMED.width + 8), y: y + edge + (i % lines) * step });
   const last = place(shown.length);
-  return ['g', { class: `zoom z${id}` },
+  return ['g', { class: 'zoom', tabindex: -1 },
     ['rect', { x: near(x), y: near(y), width: near(width), height: near(height), rx: 10, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 2 }],
     ...shown.map((book, i) => lyingBook(book, { ...place(i), width: ZOOMED.width, tall: 26, most: 16 })),
     ...(left > 0 ? [word(last.x + ZOOMED.width / 2, last.y + 18, INK, more.replace('{count}', left), 14)] : [])];
@@ -150,13 +152,15 @@ function shelfOf(books, { base, x1, x2, tall }, number, { isArchive, more, zoomM
       y -= high + fit;
       const [x, wide] = [x1 + at * (width + BETWEEN) + (i % 2) * 5, width - 5];
       if (line.book) { drawn.push(lyingBook(line.book, { x, y, width: wide, tall: high, most: 14 })); return; }
-      const id = number * 3 + at;
       const said = more.replace('{count}', left);
       const middle = { x: x + wide / 2, y: y + high / 2 };
-      drawn.push(['g', { class: `more m${id}`, tabindex: 0, role: 'img', 'aria-label': [said, ...pile.filter((one) => !shown.includes(one)).map((one) => one.name).filter(Boolean)].join(', ') },
-        ['rect', { x: near(x), y: near(y), width: near(wide), height: near(high), rx: 3, fill: '#ffffff', stroke: '#6f6f78', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }],
-        word(middle.x, middle.y + 4.7, INK, said, 13)]);
-      zooms.push(enlarged(pile, middle, id, more, zoomMost));
+      const place = { x: near(x), y: near(y), width: near(wide), height: near(high), rx: 3 };
+      drawn.push(['rect', { ...place, fill: '#ffffff', stroke: '#6f6f78', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }], word(middle.x, middle.y + 4.7, INK, said, 13));
+      // What answers is over everything, and the books it shows come right after it for the keyboard.
+      const others = pile.filter((one) => !shown.includes(one) && one.name).slice(0, NAMED).map((one) => cut(one.name, 40));
+      zooms.push(['g', { class: 'pile' },
+        ['g', { class: `more m${number * 3 + at}`, tabindex: 0, role: 'img', 'aria-label': [said, ...others].join(', ') }, ['rect', { ...place, fill: '#ffffff', 'fill-opacity': 0 }]],
+        enlarged(pile, middle, more, zoomMost)]);
     });
     if (isArchive && lines.length > 0) {
       drawn.push(...[0.2, 0.55, 0.8].map((k, i) => ['circle', { cx: near(x1 + at * (width + BETWEEN) + width * k), cy: near(y - 3 - (i % 2) * 3), r: 1.6, fill: '#a39a89' }]));
@@ -292,14 +296,14 @@ export const LIFT = Object.freeze([
   ['.book:is(:hover,:focus-visible)', 'transform:scale(1.1);filter:brightness(1.08) drop-shadow(0 3px 4px rgba(47,43,61,.45))'],
   ['.book:is(:hover,:focus-visible) .edge', 'stroke:#2f2b3d;stroke-width:2.5'],
 ]);
-/** Three shelves of three piles. */
-const PILES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 /** A pile's other books, enlarged over it: under the pointer, or from a press until another one elsewhere. `page.css` says the same. */
 export const ZOOM = Object.freeze([
   ['.more', 'outline:none;cursor:zoom-in'],
   ['.more:is(:hover,:focus) rect', 'stroke:#6040b0;stroke-width:2.5'],
   ['.zoom', 'visibility:hidden;opacity:0;transform:scale(.6);transform-box:fill-box;transform-origin:50% 50%;transition:transform .15s ease-out,opacity .15s ease-out'],
-  [[...PILES.map((i) => `svg:has(.m${i}:is(:hover,:focus)) .z${i}`), '.zoom:is(:hover,:focus-within)'].join(','), 'visibility:visible;opacity:1;transform:none'],
+  ['.pile:is(:hover,:focus-within) .zoom', 'outline:none;visibility:visible;opacity:1;transform:none'],
+  // The lines of the other piles are under it, and do not answer through it.
+  ['.pile:has(.zoom:hover) ~ .pile .more', 'pointer-events:none'],
 ]);
 
 /**

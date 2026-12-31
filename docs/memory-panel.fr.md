@@ -20,7 +20,7 @@ La **table** porte ce que le projet utilise maintenant. Le livre ouvert est le v
 
 Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre posé sur la table n'est plus sur son étagère.
 
-Chaque étagère porte **trois piles**, toujours dans le même ordre : écriture automatique, écriture sur accord, lecture seule. Un vault qu'aucun projet n'utilise est en gris, dans la troisième. Une pile montre quatre livres au plus. S'il y en a davantage, elle en montre trois, puis « + 5 autres » par exemple : passez la souris dessus, et la pile s'agrandit avec tous ses livres. Un clic la garde ouverte ; un clic ailleurs la referme.
+Chaque étagère porte **trois piles**, toujours dans le même ordre : écriture automatique, écriture sur accord, lecture seule. Un vault qu'aucun projet n'utilise est en gris, dans la troisième. Une pile montre quatre livres au plus. S'il y en a davantage, elle en montre trois, puis « + 5 autres » par exemple : passez la souris dessus, et la pile s'agrandit avec tous ses livres ; si elle en a trop pour l'image, elle dit combien il en manque. Un clic la garde ouverte ; un clic ailleurs la referme.
 
 - La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Gris : droit inconnu ou aucun projet. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
 - L'**épaisseur** dit le nombre de pages.

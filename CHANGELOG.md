@@ -80,7 +80,7 @@ public; their entries are not reproduced here.
   the two together. The page of « Enrichir le wiki » says how it differs from a vault's write right.
 - **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
   project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
-  vaults, by when they last served, lying in three piles by write right; a pile shows four lines, and is enlarged with all its books under
+  vaults, by when they last served, lying in three piles by write right; a pile shows four lines, and is enlarged with its other books under
   the pointer or by a click on "+ n more". Colour is the right, thickness the number of pages; a bubble names and describes each.
   A book under the pointer grows. A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
 - **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a

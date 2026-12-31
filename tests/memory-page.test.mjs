@@ -472,8 +472,8 @@ describe('the page', () => {
     await settle();
     p.click(p.document.getElementById('brain-toggle'));
     const more = p.document.querySelector('#brain svg.wide .more');
-    assert.deepEqual([more.id, more.getAttribute('tabindex'), more.querySelector('text').textContent, more.getAttribute('aria-label')], ['book-wide-more-m1', '0', '+ 3 autres', '+ 3 autres, v3, v4, v5']);
-    assert.deepEqual([...p.document.querySelectorAll('#brain .zoom.z1 .book')].map((n) => n.querySelector('text').textContent), library.books.map((b) => b.name));
+    assert.deepEqual([more.id, more.getAttribute('tabindex'), more.getAttribute('aria-label')], ['book-wide-more-m1', '0', '+ 3 autres, v3, v4, v5']);
+    assert.deepEqual([...p.document.querySelectorAll('#brain .zoom .book')].map((n) => n.querySelector('text').textContent), library.books.map((b) => b.name));
     assert.equal(p.document.querySelector('#brain svg.narrow .more'), null);
   });
 

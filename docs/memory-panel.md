@@ -20,7 +20,7 @@ The **table** holds what the project uses now. The open book is the primary vaul
 
 The **shelves** hold this computer's other vaults, by when the router last read or wrote them: at the bottom, less than a month ago; in the middle, less than six months; at the top, the archives. An archived vault is only little used: its rights do not change. A book laid on the table is no longer on its shelf.
 
-Each shelf holds **three piles**, always in the same order: automatic write, write on request, read-only. A vault no project uses is grey, in the third one. A pile shows four books at most. When there are more, it shows three, then "+ 5 more" for instance: rest the pointer on it, and the pile is enlarged with all its books. A click keeps it open; a click elsewhere closes it.
+Each shelf holds **three piles**, always in the same order: automatic write, write on request, read-only. A vault no project uses is grey, in the third one. A pile shows four books at most. When there are more, it shows three, then "+ 5 more" for instance: rest the pointer on it, and the pile is enlarged with all its books; when they are too many for the picture, it says how many are missing. A click keeps it open; a click elsewhere closes it.
 
 - The **colour** tells the assistant's right: purple, automatic write; lilac, write on request; blue, read-only. Grey: right not known, or no project. On a shelf, it is the widest right the vault has in another project.
 - The **thickness** tells the number of pages.

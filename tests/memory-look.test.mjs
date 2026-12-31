@@ -96,17 +96,20 @@ test('a bigger vault is a thicker book, under the others, and a full pile holds 
 test('four books are all there; past them, the last line of the pile says how many others there are, and enlarges it with all of them', () => {
   const draw = (count, more = []) => parse(libraryDrawing(library({ shelves: [[], [...Array.from({ length: count }, (_, i) => book(`v${i}`, { tier: 'locked' })), ...more], []] })));
   assert.deepEqual([draw(4).querySelectorAll('.more, .zoom').length, booksOf(draw(4)).length], [0, 5]);
+  const saidOf = (d) => [...d.querySelectorAll('g[clip-path] > text')].map((n) => n.textContent).find((said) => said.startsWith('+ '));
   const doc = draw(5);
   const more = doc.querySelector('.more');
-  assert.deepEqual([more.getAttribute('class'), more.querySelector('text').textContent, more.getAttribute('aria-label')], ['more m5', '+ 2 autres', '+ 2 autres, v3, v4']);
+  assert.deepEqual([more.getAttribute('class'), saidOf(doc), more.getAttribute('aria-label')], ['more m5', '+ 2 autres', '+ 2 autres, v3, v4']);
   const zoom = doc.querySelector('.zoom');
-  assert.equal(zoom.getAttribute('class'), 'zoom z5');
-  assert.equal(doc.querySelector('svg').lastElementChild, zoom, 'over everything else');
+  // Right after what shows it, for the keyboard; a press between two books keeps it open too.
+  assert.equal(more.nextElementSibling, zoom);
+  assert.equal(zoom.getAttribute('tabindex'), '-1');
+  assert.equal(doc.querySelector('svg').lastElementChild, zoom.parentElement, 'over everything else');
   assert.deepEqual([...zoom.querySelectorAll('.book')].map(nameOf), ['v0', 'v1', 'v2', 'v3', 'v4']);
   // The family's is shown whatever its place: it is the way to its tab.
   const family = draw(9, [book('Family', { isFamily: true, tier: null, tab: 'family' })]);
   assert.ok([...family.querySelectorAll('g[clip-path] > .book')].some((n) => nameOf(n) === 'Family'));
-  assert.equal(family.querySelector('.more text').textContent, '+ 7 autres');
+  assert.equal(saidOf(family), '+ 7 autres');
 });
 
 test('an enlarged pile holds in the picture, over the line it comes from, and says what it leaves out', () => {
@@ -193,6 +196,14 @@ test('a bubble holds in the picture, however little room there is: its name and 
     assert.ok(lines.some((l) => l.endsWith('…')), 'what is left out is told');
     if (tip.length === 4) assert.equal(lines.at(-1), 'Lu hier');
   }
+});
+
+test('thousands of vaults with endless names never make the picture go away', () => {
+  const name = (s, i) => `${'collection-de-notes-de-projet-'.repeat(6)}${s}-${i}`;
+  const shelves = [0, 1, 2].map((s) => Array.from({ length: 900 }, (_, i) => book(name(s, i), { tier: TIERS[i % 3], tip: [name(s, i), 'd'.repeat(200)] })));
+  const picture = libraryPicture(library({ shelves }), true);
+  assert.ok(picture && picture.source.length <= PICTURE_MOST);
+  assert.equal((picture.source.match(/class="zoom"/g) ?? []).length, 9);
 });
 
 test('with many vaults the picture is still one Claude draws: its bubbles say less', () => {

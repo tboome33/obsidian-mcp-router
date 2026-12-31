@@ -56,9 +56,18 @@ describe('the text prepared for the AI', () => {
   });
 
   test('a very long home page is sent by its beginning, not as a notice', () => {
-    const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: `Début ${'mot '.repeat(200_000)}` });
+    const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: `Début ${'mot '.repeat(100_000)}\n${'mot '.repeat(100_000)}` });
     assert.match(input, /Début mot mot/);
     assert.ok(input.length < 2500 && !input.includes('redacted'));
+  });
+
+  test('where a long home page is cut, no credential loses the end it is known by', () => {
+    const sent = (home) => describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home }).input;
+    for (const first of [19_970, 499_960]) {
+      const input = sent(`password="${'x'.repeat(first)}"\npassword="SYNTHETIC-DEMO-1234567890"\n${'mot '.repeat(150_000)}`);
+      assert.ok(!input.includes('SYNTH') && !input.includes('xxxx'), String(first));
+    }
+    assert.ok(!sent(`password="${'x'.repeat(600_000)}"`).includes('xxxx'));
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
