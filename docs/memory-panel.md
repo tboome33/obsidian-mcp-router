@@ -26,7 +26,7 @@ The **cerebellum**, at the back, bears what the assistant does by itself or know
 
 - The **colour** tells the assistant's right: purple, automatic write; lilac, write on request; blue, read-only. Grey: right not known, or no project. On a shelf, it is the widest right the vault has in another project.
 - The **thickness** tells the number of pages.
-- The **bubble**, with the pointer or the keyboard, gives the name, the description, the right, the number of pages and the last reading.
+- The **bubble**, with the pointer or the keyboard, gives the name, the description, the right, the number of pages and the last reading. With very many vaults, Claude shortens it, then leaves only the names, so that the picture is not too large.
 
 **The description** is yours to write: the "Describe" button on the vault's tile, 200 characters at most. It holds for all your projects, and the assistant can read it.
 

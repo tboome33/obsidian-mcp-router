@@ -29,7 +29,7 @@ export const NOTES_LOOKED_AT = 1000;
 const CREDENTIAL = new RegExp([
   String.raw`pass[\s_-]*(?:word|phrase|code|wd)|mots?[\s_-]*de[\s_-]*passe|secr[eè]t|token|jeton|identifiant|credential`,
   String.raw`(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi-?fi|card|safe)[\s_-]*(?:key|code|phrase)|seed[\s_-]*phrase|(?:cl[eé]|code|phrase)s?[\s_-]*(?:api|ssh|pin|wi-?fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d['’\s_-]*|de[\s_-]+(?:la[\s_-]+|l['’\s_-]*)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))`,
-  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log[\s_-]?ins?|pin[\s_-]*codes?|pin(?=[\s*_]*(?:[:=|–—-]|\d)))(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log[\s_-]*ins?|pin[\s_-]*codes?|pin(?=[\s*_]*(?:[:=|–—-]|\d)))(?!\p{L})`,
 ].join('|'), 'iu');
 /** In capitals it is the code, whatever follows; "pin" is also a tree in French. */
 const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
@@ -40,7 +40,7 @@ const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
  * letter and its accent, nothing invisible inside a word, and no closing mark
  * of ours, that would have the rest read as outside of the page.
  */
-const written = (text) => text.normalize('NFKC').replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').replace(/={3,}/g, '--');
+const written = (text) => text.replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').normalize('NFKC').replace(/={3,}/g, '--');
 
 /** Where this text first speaks of a credential, or shows one that the masking knows; -1 when it does neither. */
 function credentialAt(text) {

@@ -26,7 +26,7 @@ Le **cervelet**, à l'arrière, porte ce que l'assistant fait de lui-même ou sa
 
 - La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Gris : droit inconnu ou aucun projet. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
 - L'**épaisseur** dit le nombre de pages.
-- La **bulle**, à la souris ou au clavier, donne le nom, la description, le droit, le nombre de pages et la dernière lecture.
+- La **bulle**, à la souris ou au clavier, donne le nom, la description, le droit, le nombre de pages et la dernière lecture. Avec beaucoup de vaults, Claude la raccourcit, puis n'y laisse que le nom, pour que l'image ne soit pas trop lourde.
 
 **La description**, c'est vous qui l'écrivez : bouton « Décrire » sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
 
