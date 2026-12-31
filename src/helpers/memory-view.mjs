@@ -197,8 +197,8 @@ const COUNTED = [...Object.keys(TONES), 'disabled', 'incomplete'];
 /** One line on screen whatever the text holds: no control, separator or direction character. */
 export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
 
-/** Can a question name it beside others? Another could be drawn the same way, and an application may cut a longer one. */
-const isPlainName = (name) => name === oneLine(name) && name.length <= NAME_MOST;
+/** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
+const isPlainName = (name) => name === oneLine(name) && !/^\s|\s$|\s\s|[^\S ]/.test(name) && name.length <= NAME_MOST;
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
@@ -389,8 +389,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
     // In use, it is always there.
     return typeof controls.hidesFamily === 'boolean' && (change.value === 'hidden' ? !controls.hidesFamily && !familyOf(project) : controls.hidesFamily);
   }
-  if (change?.action === 'family') return change.value === 'off' ? familyOf(project) !== null : change.value === 'on' && controls.family === 'ready' && !familyOf(project);
-  if (change?.action === 'family-vault') return change.value !== controls.familyName && isPlainName(String(change.value)) && controls.familyVaults?.some((v) => v.name === change.value) === true;
+  if (change?.action === 'family') return change.value === 'off' ? familyOf(project) !== null : change.value === 'on' && !controls.isFamilyAhead && controls.family === 'ready' && !familyOf(project);
+  if (change?.action === 'family-vault') return !controls.isFamilyAhead && change.value !== controls.familyName && isPlainName(String(change.value)) && controls.familyVaults?.some((v) => v.name === change.value) === true;
   if (change?.action === 'open-vault') {
     const one = controls.openVaults?.vaults.find((v) => v.name === change.value);
     return Boolean(one) && typeof change.isOn === 'boolean' && change.isOn !== one.isOpen && (!change.isOn || (one.isKnown && isPlainName(one.name)));
@@ -504,7 +504,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), t(project.isLimitSaved ? 'memory.ask.familyVaultLimit' : controls?.links ? 'memory.ask.familyVaultResume' : 'memory.ask.familyVaultAway')].join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), t(!controls?.links ? 'memory.ask.familyVaultAway' : project.isLimitSaved ? 'memory.ask.familyVaultLimit' : 'memory.ask.familyVaultResume')].join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
@@ -1136,7 +1136,7 @@ function familyTab(project, facts, here) {
   const vault = familyOf(project);
   const isChoosing = controls?.familyVaults !== undefined && (doing.page === 'family-vault' || doing.asking?.action === 'family-vault' || (!vault && controls.family === 'none'));
   if (isChoosing) return familyChoice(project, facts, here, controls);
-  const change = controls?.familyVaults ? act('family-change', t('memory.family.change'), { show: { page: 'family-vault' } }, { tip: t('memory.family.changeWhat') }) : null;
+  const change = controls?.familyVaults && !controls.isFamilyAhead ? act('family-change', t('memory.family.change'), { show: { page: 'family-vault' } }, { tip: t('memory.family.changeWhat') }) : null;
   if (vault) {
     const writing = describePage(project, vault, facts, here);
     if (writing) return writing;
@@ -1161,8 +1161,8 @@ function familyTab(project, facts, here) {
     blocks: [
       text(t('memory.family.inactiveWhat')),
       { type: 'acts', acts: [
-        act('family-here', t('memory.family.activateHere'), { change: { action: 'family', value: 'on' } }, { look: 'main' }),
-        ...(change ? [change] : [])] },
+        isOffered({ action: 'family', value: 'on' }, { project, controls }) && act('family-here', t('memory.family.activateHere'), { change: { action: 'family', value: 'on' } }, { look: 'main' }),
+        change].filter(Boolean) },
     ],
   });
 }
@@ -1188,7 +1188,7 @@ function familyChoice(project, facts, here, controls) {
         ...odd.map((v) => text(`${oneLine(v.name)} : ${t('memory.link.oddName')}`, 'quiet')),
         { type: 'acts', acts: [
           act('family-register', t('memory.family.register'), { tab: 'admin' }),
-          ...(picked === null ? [] : [act('family-use', t('memory.family.use'), { change: { action: 'family-vault', value: picked } }, { look: 'main' })]),
+          ...(picked === null || controls.isFamilyAhead ? [] : [act('family-use', t('memory.family.use'), { change: { action: 'family-vault', value: picked } }, { look: 'main' })]),
         ] },
       ]),
       box('family-kiveshub', t('memory.family.kiveshub'), [text(t('memory.family.kiveshubWhat'), 'quiet')]),

@@ -235,6 +235,8 @@ export function status(cfg, workspace, readFile) {
     ...vaultPlaces(cfg, readFile),
     // What a question about these vaults rests on: given back with the answer (--expect-seal).
     seal: sealOf(cfg, workspace),
+    // This folder's links as they are now: the panel read them elsewhere, perhaps before.
+    binding: workspace ? bindingEntryDigest(cfg, workspace) : null,
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };

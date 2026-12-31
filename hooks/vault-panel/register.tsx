@@ -2029,6 +2029,10 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 
 // What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
+// The script read this workspace's links as they are, the router as they were: what is drawn is the older of the two.
+const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
+// The links the router was last asked again for: once for each, whatever it answers.
+let askedAgainFor: string | null = null
 const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
@@ -3337,6 +3341,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     openable: Array.isArray(answer.openable) ? answer.openable.filter((n): n is string => typeof n === 'string') : [],
     isReachOpen: answer.isReachOpen === true,
     ...(typeof answer.seal === 'string' ? { seal: answer.seal } : {}),
+    ...(typeof answer.binding === 'string' ? { binding: answer.binding } : {}),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,
@@ -3394,6 +3399,10 @@ async function readFamilyNow($: EngineInterface) {
     if (generation !== session) return
     await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
     await update($, readFailures, now => ({ ...now, family: null }))
+    if (isFamilyAhead(await read($, familyAccess), await read($, snapshot)) && askedAgainFor !== found.binding) {
+      askedAgainFor = found.binding ?? null
+      $.clock.after(0, () => background($))
+    }
   } catch (err) {
     if (generation !== session) return
     await update($, familyAccess, () => null)
@@ -5368,6 +5377,7 @@ export const register: Register = on => {
       oldRouter: t('memory.conventions.oldRouter'),
       others: isCurrent ? others : {},
       family: isCurrent ? family : null,
+      isFamilyAhead: isFamilyAhead(family, snap),
       // Another router than the plugin's never says it: that is no failure to try again.
       familyFailure: isCurrent && server === SERVERS[0] ? failures.family : null,
       settings: isCurrent ? settings : null,

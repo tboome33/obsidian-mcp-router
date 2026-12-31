@@ -432,6 +432,7 @@ describe('one script, one write', () => {
     }
     const { at, here, other } = file(t);
     // The same links in another workspace are another question.
+    assert.equal(typeof run(['status', '--workspace', here], at).binding, 'string');
     assert.notEqual(run(['status', '--workspace', other], at).seal, run(['status', '--workspace', here], at).seal);
     run(['activate', '--workspace', here, '--on', '--with-option'], at);
     const { seal } = run(['status', '--workspace', here], at);

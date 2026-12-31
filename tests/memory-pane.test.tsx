@@ -2332,6 +2332,26 @@ test('a vault that moved under the question: the script refuses it, and it is as
   await ui.unmount()
 })
 
+test('the family read on newer links than those drawn: no question until the router is read again', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0, binding: 'empreinte-2' } })
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  expect(await ui.find({ key: 'memory-family-use' })).toBeFalsy()
+  // Asked again by itself, once for these links whatever it answers.
+  const asks = () => state.calls.filter(c => c.tool === 'list_vaults').length
+  expect(asks()).toBe(3)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  expect(asks()).toBe(3)
+  // The router says the same links now.
+  state.list = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, digest: 'empreinte-2' } }
+  const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  await ui.press({ key: 'memory-family-use' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.unmount()
+})
+
 test('the family vault kept paused from its time as a secondary: resumed in its own tab', async ($, on) => {
   const { state, ui } = await lots($, on, { list: { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, alsoPaused: ['potager'] } } }, { family: { ...FAMILY_ON, familyVault: 'potager', familyNames: ['potager'] } })
   await turns(state)

@@ -66,6 +66,8 @@ export type FamilyAccess = {
   openable?: string[]
   /** What a question about these vaults rests on, given back to the script with the answer. */
   seal?: string
+  /** The digest of this workspace's links when this was read. */
+  binding?: string | null
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number

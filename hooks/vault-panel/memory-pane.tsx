@@ -166,6 +166,8 @@ export function memoryFacts(from: {
   others?: Record<string, MemoryRecent>
   /** The family vault and where it stands, as the person's own script says; null: not known. */
   family?: FamilyAccess | null
+  /** They were read on other links than those drawn: no question about them would be sure. */
+  isFamilyAhead?: boolean
   /** Why that could not be read, where asking again may help. */
   familyFailure?: string | null
   /** How the panel is shown here, and the rights written for the whole computer; null: not known. */
@@ -295,6 +297,7 @@ export function memoryFacts(from: {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
         family: familyName === null ? ('none' as const) : ('ready' as const),
         familyName,
+        isFamilyAhead: from.isFamilyAhead === true,
         // The same vault under another name is no other vault, and one the router does not load is no choice.
         familyVaults: fam.vaults.filter(name => name === familyName || (!familyNames.includes(name) && (fam.invalid || !fam.openable || fam.openable.includes(name)))).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
       } : {}),

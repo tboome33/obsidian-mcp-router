@@ -847,7 +847,7 @@ describe('the other tabs', () => {
     const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
     assert.deepEqual([most.more.length, isOffered(most, crowd), checkChange(most)], [MORE_MOST, true, most]);
     // A name that another could be drawn like, or that an application would refuse for its length, is not moved with others.
-    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201)]) {
+    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel']) {
       const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }] } };
       const can = (...more) => isOffered({ action: 'add', value: 'libre', more }, facts);
       assert.deepEqual([can(odd), can('n'.repeat(200)), isOffered({ action: 'add', value: odd }, facts)], [false, true, false]);
@@ -976,6 +976,9 @@ describe('the other tabs', () => {
     const away = q({ ...chosen, value: 'pause' }, { ...controls, links: false }, known([vault(), linked('pause', { paused: true })], { isLive: true })).lines[1];
     assert.match(away, /ne se changent pas dans ce panneau/);
     assert.doesNotMatch(away, /Reprendre/);
+    assert.match(q({ ...chosen, value: 'pause' }, { ...controls, links: false }, limited).lines[1], /ne se changent pas dans ce panneau/);
+    // The links drawn are older than those the family was read on.
+    assert.deepEqual([{}, { isFamilyAhead: true }].map((more) => isOffered(chosen, { project: known([vault()]), controls: { ...controls, familyVaults: [{ name: 'libre' }], ...more } })), [true, false]);
     // Its primary not shown here, or a limit saved: the press would be refused.
     const lifted = { action: 'pause', value: 'foyer', isOn: false };
     const paused = vault({ name: 'foyer', role: 'secondary', family: true, paused: true });
