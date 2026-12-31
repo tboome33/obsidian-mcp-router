@@ -52,7 +52,8 @@ nav button[aria-current] { color: var(--accent); font-weight: 700; }
 #brain .more:is(:hover, :focus) rect { stroke: #6040b0; stroke-width: 2.5; }
 #brain .zoom { visibility: hidden; opacity: 0; transform: scale(.6); transform-box: fill-box; transform-origin: 50% 50%; transition: transform .15s ease-out, opacity .15s ease-out; }
 #brain .pile:is(:hover, :focus-within) .zoom { outline: none; visibility: visible; opacity: 1; transform: none; }
-#brain svg:has(.pile:hover) .pile:not(:hover) .zoom { opacity: 0; pointer-events: none; }
+#brain svg:has(.pile :focus-visible) .pile:not(:focus-within) .zoom { opacity: 0; pointer-events: none; }
+#brain svg:has(.pile:hover):not(:has(.pile :focus-visible)) .pile:not(:hover) .zoom { opacity: 0; pointer-events: none; }
 #brain .pile:has(.zoom:hover) ~ .pile .more { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { #brain :is(.book, .zoom) { transition: none; } }
 .square { margin-right: 6px; }

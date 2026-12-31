@@ -307,8 +307,10 @@ export const ZOOM = Object.freeze([
   ['.more:is(:hover,:focus) rect', 'stroke:#6040b0;stroke-width:2.5'],
   ['.zoom', 'visibility:hidden;opacity:0;transform:scale(.6);transform-box:fill-box;transform-origin:50% 50%;transition:transform .15s ease-out,opacity .15s ease-out'],
   ['.pile:is(:hover,:focus-within) .zoom', 'outline:none;visibility:visible;opacity:1;transform:none'],
-  // One pile at a time: the one under the pointer, before the one that was pressed.
-  ['svg:has(.pile:hover) .pile:not(:hover) .zoom', 'opacity:0;pointer-events:none'],
+  // One pile at a time: the one the keyboard is in, else the one under the pointer, before the one that was pressed.
+  // Not `visibility`: between two books the keyboard is nowhere for a moment, and could not enter a hidden one.
+  ['svg:has(.pile :focus-visible) .pile:not(:focus-within) .zoom', 'opacity:0;pointer-events:none'],
+  ['svg:has(.pile:hover):not(:has(.pile :focus-visible)) .pile:not(:hover) .zoom', 'opacity:0;pointer-events:none'],
   // The lines of the other piles are under it, and do not answer through it.
   ['.pile:has(.zoom:hover) ~ .pile .more', 'pointer-events:none'],
 ]);
@@ -363,7 +365,7 @@ export function pictureOf(drawing) {
 export const pencilDrawing = (color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
   ['path', { d: 'M4 20L5.2 14.8L16 4L20 8L9.2 18.8ZM13.4 6.6L17.4 10.6', fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]];
 
-/** Claude draws no longer picture. */
+/** Claude takes no longer picture; a page draws elements, and has no such limit. */
 export const PICTURE_MOST = 131072;
 /** What the bubbles say, less and less: all; a short description; none. Then the enlarged piles show fewer books. */
 const [WHOLE, SHORT, NAME] = [(tip) => tip, (tip) => tip.slice(0, 12).map((line) => cut(line, 60)), (tip) => tip.slice(0, 1).map((line) => cut(line, 40))];
