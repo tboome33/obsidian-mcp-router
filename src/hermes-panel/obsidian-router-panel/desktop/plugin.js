@@ -39,8 +39,11 @@ const QUESTION_MS = 45000
 /** For Hermes' AI to write one sentence. With the reading before it, under the 60 seconds the page waits. */
 const SENTENCE_MS = 40000
 
-/** An older Hermes has no way to ask its AI: the page is told, and shows no button. */
-const canPropose = () => typeof host.request === 'function'
+/** Is the agent in front on the window's own machine? A request goes there, and another one's conversation is not known to it. This computer's own may have no name. */
+const isHere = (owner) => Boolean(owner?.profile) && owner.connectionId === (host.state.connectionId?.get() || 'local')
+
+/** An older Hermes has no way to ask its AI, nor has any for an agent on another machine: the page is told, and shows no button. */
+const canPropose = () => typeof host.request === 'function' && isHere(host.state.focusedSessionOwner.get())
 
 /** From the first request to the page's first word: Hermes may answer nothing, and a page may not start. */
 const OPENING_MS = 15000
@@ -78,9 +81,8 @@ const proposed = (excerpt) => ({ structuredContent: { format: 1, excerpt } })
 
 /** One sentence from Hermes' AI: the model of the conversation in front, or that agent's own setting where there is none. */
 async function sentenceFor({ vault, instructions, input }) {
-  // The request goes to the window's own machine: another one's conversation is not known there. This computer's own may have no name.
   const owner = host.state.focusedSessionOwner.get()
-  if (!owner?.profile || owner.connectionId !== (host.state.connectionId?.get() || 'local')) return { status: 'failed' }
+  if (!isHere(owner)) return { status: 'failed' }
   const session = host.state.focusedSessionId?.get()
   try {
     // The agent is always named: without it, Hermes takes the one its window started with.

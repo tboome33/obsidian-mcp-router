@@ -161,10 +161,12 @@ export const isDescription = (said) => typeof said === 'string' && said.length <
 /** What a person typed, as a description may be: never cut in the middle of a sign, nor left with a space at its end. */
 export const describedAs = (typed) => oneLine(typed).replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MOST).replace(/[\ud800-\udbff]$/, '').trim();
 
-/** The AI's answer as a description may be: its first line, without the quotes some put around it; empty when it holds none. */
+/** The AI's answer as a description may be: its first line that says something, without the quotes some put around it; empty when it holds none. */
 export function proposedIn(answer) {
   if (typeof answer !== 'string') return '';
-  const line = answer.split(/\r?\n/).map((one) => one.trim()).find(Boolean) ?? '';
+  const lines = answer.split(/\r?\n/).map((one) => one.trim()).filter(Boolean);
+  // « Here it is: » says nothing of the vault.
+  const line = lines.find((one, i) => i === lines.length - 1 || !/:[*_\s]*$/.test(one)) ?? '';
   return describedAs(line.replace(/^["'“”«*_`\s]+|["'“”»*_`\s]+$/g, ''));
 }
 
@@ -189,7 +191,7 @@ const TONES = { open: 'ok', closed: 'off', unreachable: 'bad' };
 const COUNTED = [...Object.keys(TONES), 'disabled', 'incomplete'];
 
 /** One line on screen whatever the text holds: no control, separator or direction character. */
-const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
+export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
@@ -1180,10 +1182,11 @@ function brainOf(project, controls, isOpen, isFamilyHidden, now, t) {
     // Read before the family vault was put away: from here on it has no name.
     if (!family && book.name !== null && book.name === controls.familyName) continue;
     const pages = book.notes ?? null;
-    const isOut = book.name !== null && taken.has(book.name);
+    // On the table.
+    if (book.name !== null && taken.has(book.name)) continue;
     const right = book.tier ? t('memory.library.elsewhere', { right: t(`mode.${book.tier}`) }) : t('memory.library.unused');
-    shelves[shelfNumber(book.usedAt, library.since, now)].push(isOut ? { isOut, pages }
-      : { name: book.name === null ? null : oneLine(book.name), tier: book.tier ?? null, pages, tip: book.name === null ? [t('memory.library.unnamed')] : tipOf(oneLine(book.name), book, right, pages) });
+    shelves[shelfNumber(book.usedAt, library.since, now)].push(
+      { name: book.name === null ? null : oneLine(book.name), tier: book.tier ?? null, pages, tip: book.name === null ? [t('memory.library.unnamed')] : tipOf(oneLine(book.name), book, right, pages) });
   }
   // Not in use here, it is back on its shelf, without its name.
   if (!family && controls?.family === 'ready') shelves[0].push({ name: t('memory.tab.family'), tier: null, isFamily: true, pages: null, tab: familyTab, tip: [t('memory.tab.family'), t('memory.library.familyOff')] });
@@ -1194,9 +1197,9 @@ function brainOf(project, controls, isOpen, isFamilyHidden, now, t) {
     family: family && family !== primary ? onTable(family, familyTab) : null,
     shelves, more: t('memory.library.more', { count: '{count}' }), hooks: t('memory.brain.hooksShort'),
   };
-  const shown = drawing ? [drawing.primary, ...drawing.secondaries, ...shelves.slice(0, -1).flat()].filter((b) => b && !b.isOut && !b.isFamily) : [];
+  const shown = drawing ? [drawing.primary, ...drawing.secondaries, ...shelves.flat()].filter((b) => b && !b.isFamily) : [];
   const legend = [...TIERS.map((r) => r.tier).reverse().filter((tier) => shown.some((b) => b.tier === tier)),
-    ...(shown.some((b) => b.tier === null) ? ['none'] : []), ...(shelves.at(-1).some((b) => !b.isOut) ? ['archive'] : []),
+    ...(shown.some((b) => b.tier === null) ? ['none'] : []),
     ...(drawing?.family || shelves[0].some((b) => b.isFamily) ? ['family'] : [])];
   return {
     isOpen, label: t(isOpen ? 'memory.brain.hide' : 'memory.brain.show'), alt: t('memory.brain.alt'),

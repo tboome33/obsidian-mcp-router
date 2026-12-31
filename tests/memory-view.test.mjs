@@ -1055,15 +1055,15 @@ test('the library: what the project uses on the table, the rest on the shelves b
   const { drawing } = brain;
   assert.deepEqual([brain.isOpen, brain.label, brain.caption], [true, 'Masquer la bibliothèque', 'Ce projet utilise 3 vaults.']);
   assert.deepEqual([drawing.primary.name, drawing.primary.pages, drawing.secondaries.map((b) => `${b.name} ${b.tier}`)], ['atelier', 300, ['un locked']]);
-  assert.deepEqual(drawing.shelves.map((s) => s.map((b) => (b.isOut ? 'sorti' : b.name))), [['sorti', null, 'hier'], ['avant', 'sorti', 'printemps'], ['oublié']]);
+  assert.deepEqual(drawing.shelves.map((s) => s.map((b) => b.name)), [[null, 'hier'], ['avant', 'printemps'], ['oublié']]);
   assert.deepEqual(drawing.primary.tip.slice(0, 2), ['atelier', 'Tout sur Comète.']);
   assert.match(drawing.primary.tip[2], /300 pages$/);
   assert.equal(drawing.primary.tip[3], 'Lu aujourd’hui');
-  const [avant, , printemps] = drawing.shelves[1];
+  const [avant, printemps] = drawing.shelves[1];
   assert.deepEqual(avant.tip, ['avant', 'Pas encore de description.', 'Dans un autre projet : Écriture automatique · 12 pages', 'Lu il y a 31 jours']);
   assert.match(printemps.tip.join(' '), /Aucun projet ne l’utilise · 1 page Lu il y a 6 mois/);
-  assert.match(drawing.shelves[0][1].tip.join(' '), /Son nom n’est pas montré/);
-  assert.deepEqual(brain.legend.map((l) => l.key), ['writable', 'locked', 'none', 'archive', 'family']);
+  assert.match(drawing.shelves[0][0].tip.join(' '), /Son nom n’est pas montré/);
+  assert.deepEqual(brain.legend.map((l) => l.key), ['writable', 'locked', 'none', 'family']);
   // The family's vault goes by the name of its tab.
   assert.equal(drawing.family.name, 'Family');
   assert.doesNotMatch(JSON.stringify(brain), /foyer/);

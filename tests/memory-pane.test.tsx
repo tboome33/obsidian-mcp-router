@@ -61,6 +61,7 @@ type State = {
   isRecentHeld?: boolean
   isListHeld?: boolean
   isAuditHeld?: boolean
+  isFileHeld?: boolean
   /** The next audit is answered when the test lets it, with what the vault held when it was asked. */
   auditUntil?: Promise<void>
   holdOpen?: Promise<void>
@@ -123,7 +124,7 @@ function world(on: On, given: Partial<State> = {}): State {
   on('mcp.call', (_, e): any => {
     if (state.isOther && e.server !== 'obsidian-router') throw new Error(`${e.server}: server not found`)
     state.calls.push({ tool: e.tool, args: e.args })
-    if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults') || (state.isAuditHeld && e.tool === 'audit_vault_conventions')) return new Promise(() => undefined)
+    if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isFileHeld && e.tool === 'get_file') || (state.isListHeld && e.tool === 'list_vaults') || (state.isAuditHeld && e.tool === 'audit_vault_conventions')) return new Promise(() => undefined)
     const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : e.tool === 'audit_vault_conventions' ? state.audit : e.tool === 'get_file' ? (state.pages?.[String(e.args.path)] ?? null) : null
     // What the engine says of a call the permissions refuse, carried as the call's text.
     if (state.refuse === e.tool) {
@@ -2265,6 +2266,17 @@ test('a description asked of the AI comes in the field, and only another press s
   release()
   await turns(state)
   expect(await field()).toBe('Ancien')
+  // Pages that never come share one limit: the names alone are then sent, and no other page is asked for.
+  held = undefined
+  state.isFileHeld = true
+  const [files, sent] = [state.calls.filter(c => c.tool === 'get_file').length, asked.length]
+  await ui.press({ key: 'memory-suggest' })
+  await turns(state)
+  await clocks.advance(15_100)
+  expect(await until(ui, { type: 'Text', text: /Voici une proposition/ })).toBe(true)
+  expect([state.calls.filter(c => c.tool === 'get_file').length - files, asked.length - sent]).toEqual([1, 1])
+  expect(String(asked.at(-1)!.prompt)).toMatch(/- etabli/)
+  state.isFileHeld = false
   // The vault may not be read: the AI is asked nothing.
   const before = asked.length
   state.refuse = 'read_recent_files'

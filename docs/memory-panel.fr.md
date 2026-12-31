@@ -18,15 +18,17 @@
 
 La **table** porte ce que le projet utilise maintenant. Le livre ouvert est le vault principal, la pile à côté ses vaults secondaires, le livre rose le vault familial. Le bord de la table porte le nom du projet.
 
-Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre sorti sur la table laisse sa place en pointillés.
+Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre posé sur la table n'est plus sur son étagère.
 
-- La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
+Chaque étagère porte **trois piles**, toujours dans le même ordre : écriture automatique, écriture sur accord, lecture seule. Un vault qu'aucun projet n'utilise est en gris, dans la troisième. Une pile montre quatre livres au plus. S'il y en a davantage, elle en montre trois, puis « + 5 autres » par exemple : passez la souris dessus, et la pile s'agrandit avec tous ses livres. Un clic la garde ouverte ; un clic ailleurs la referme.
+
+- La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Gris : droit inconnu ou aucun projet. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
 - L'**épaisseur** dit le nombre de pages.
 - La **bulle**, à la souris ou au clavier, donne le nom, la description, le droit, le nombre de pages et la dernière lecture.
 
 **La description**, c'est vous qui l'écrivez : bouton « Décrire » sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
 
-**« ✨ Proposer une description »** demande cette phrase à l'IA. Elle reçoit le nom du vault, le nom de 60 de ses pages au plus et le début de sa page d'accueil. Rien n'est enregistré sans votre clic sur « Enregistrer ». Dans Claude et Hermes, la phrase arrive dans le champ ; dans ChatGPT, elle arrive dans la discussion et vous la copiez. Chaque proposition compte dans l'utilisation de votre IA (abonnement ou paiement à l'usage). Le bouton n'apparaît pas pour un vault en pause, ou que l'on sait fermé ou vide ; si on ne le sait pas encore, le panneau le dit après votre clic ; dans ChatGPT et Hermes, il demande l'accord `allow-excerpt`.
+**« ✨ Proposer une description »** demande cette phrase à l'IA. Elle reçoit le nom du vault, le nom de 60 de ses pages au plus et le début de sa page d'accueil. Rien n'est enregistré sans votre clic sur « Enregistrer ». Dans Claude et Hermes, la phrase arrive dans le champ ; dans ChatGPT, elle arrive dans la discussion et vous la copiez. Chaque proposition compte dans l'utilisation de votre IA (abonnement ou paiement à l'usage). Le bouton n'apparaît pas pour un vault en pause, ou que l'on sait fermé ou vide ; si on ne le sait pas encore, le panneau le dit après votre clic ; dans ChatGPT et Hermes, il demande l'accord `allow-excerpt`. Dans Hermes, il n'apparaît pas pour un agent placé sur une autre machine. Dans Claude, une proposition compte comme une lecture du vault : elle peut le faire changer d'étagère.
 
 Le routeur note les lectures depuis la version qui apporte cette bibliothèque : un vault jamais lu n'est rangé aux archives qu'après six mois d'observation. Il ne voit pas ce que vous ouvrez vous-même dans Obsidian. Il garde le nom du vault, la date et le nombre de lectures par jour, jamais vos questions ni les fichiers lus.
 

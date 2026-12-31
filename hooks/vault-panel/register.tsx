@@ -2337,8 +2337,16 @@ const SENTENCE_MS = 40_000
 // The AI's sentence about this vault, from the names of its latest pages and its home page.
 async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: string; typed?: NonNullable<MemoryDoing['typed']>; detail?: string }> {
   let request: ReturnType<typeof describeRequest>
+  // One limit for all the readings: the person waits for the AI after them.
+  let isLate = false
+  const late = $.clock.sleep(READ_TIMEOUT_MS).then(() => {
+    isLate = true
+    throw new Error(t('error.timeout'))
+  })
+  late.catch(() => undefined)
+  const inTime = (work: Promise<string>) => Promise.race([work, late])
   try {
-    const ask = (limit: number) => withTimeout($, call($, 'read_recent_files', { vault, list: 'note-dates', limit }))
+    const ask = (limit: number) => inTime(call($, 'read_recent_files', { vault, list: 'note-dates', limit }))
     // A router started before this version gives a hundred at most.
     const text = await ask(NOTES_LOOKED_AT).catch((err: unknown) => {
       if (!/limit must be/.test(message(err))) throw err
@@ -2353,7 +2361,8 @@ async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: 
     let home: string | null = null
     for (const path of HOME_PAGES) {
       // Most vaults have one of them only. Without any, the names still say something.
-      const page = await withTimeout($, call($, 'get_file', { vault, path })).then(text => (JSON.parse(text) as { content?: unknown }).content, (err: unknown) => {
+      if (isLate) break
+      const page = await inTime(call($, 'get_file', { vault, path })).then(text => (JSON.parse(text) as { content?: unknown }).content, (err: unknown) => {
         if (err instanceof Refused) throw err
 
         return null

@@ -25,8 +25,8 @@ export const LOOK_COLORS = Object.freeze({
 const FONT = 'system-ui, "Segoe UI", sans-serif';
 
 /** A book's cover, by the rights the assistant has in it; `none`: no right is known. */
-export const BOOK_COLORS = Object.freeze({ writable: '#7656c0', soft: '#cbbdf0', locked: '#3f78ad', none: '#b9b6c4', archive: '#cdc4b4', family: '#e0527a' });
-const INKS = Object.freeze({ writable: '#ffffff', soft: '#3a2a66', locked: '#ffffff', none: '#2f2b3d', archive: '#4d4637', family: '#ffffff' });
+export const BOOK_COLORS = Object.freeze({ writable: '#7656c0', soft: '#cbbdf0', locked: '#3f78ad', none: '#b9b6c4', family: '#e0527a' });
+const INKS = Object.freeze({ writable: '#ffffff', soft: '#3a2a66', locked: '#ffffff', none: '#2f2b3d', family: '#ffffff' });
 
 /** The square beside a word of the library's legend. */
 export const legendColor = (key) => BOOK_COLORS[key];
@@ -37,6 +37,8 @@ const PLACE = 'matrix(1.7 0 0 2.35 0 0)';
 const HEART = 'M96 293C60 270 50 254 58 241C66 229 86 231 96 246C106 231 126 229 134 241C142 254 132 270 96 293Z';
 const INK = '#2f2b3d';
 const WOOD = '#8a6a2a';
+/** The family's mark, on its book. */
+const heartAt = (x, y) => ['path', { transform: `translate(${near(x)} ${near(y)}) scale(.14) translate(-96 -262)`, d: HEART, fill: '#ffffff' }];
 const cut = (name, most) => ([...name].length > most ? `${[...name].slice(0, most - 1).join('')}…` : name);
 const near = (n) => Math.round(n * 10) / 10;
 const sum = (list) => list.reduce((all, n) => all + n, 0);
@@ -77,30 +79,90 @@ const bookOf = (book, at, ...inside) => ['g', {
 const SHELVES = Object.freeze([
   { base: 374, x1: 116, x2: 676, tall: 84 },
   { base: 280, x1: 168, x2: 622, tall: 82 },
-  { base: 186, x1: 246, x2: 552, tall: 78 },
+  { base: 186, x1: 238, x2: 540, tall: 78 },
 ]);
-const BETWEEN = 6;
+/** Between two piles of a shelf. */
+const BETWEEN = 14;
+/** How many books a pile of a shelf shows, and the line that says how many others there are: four lines can be read, no more. */
+const LINES = 4;
+/** Of an enlarged pile: its columns, and the books in each. */
+const ZOOMED = Object.freeze({ columns: 3, lines: 14, width: 190 });
+export const ZOOM_MOST = ZOOMED.columns * ZOOMED.lines;
 
-function shelfOf(books, { base, x1, x2, tall }, isArchive) {
-  const thick = (book) => 18 + Math.sqrt(Math.min(pagesOf(book), 2500)) * 0.75;
-  const natural = sum(books.map(thick)) + BETWEEN * Math.max(0, books.length - 1);
-  const fit = Math.min(1, (x2 - x1) / natural);
-  let x = (x1 + x2 - natural * fit) / 2;
-  return [['path', { d: `M50 ${base + 2}H730`, stroke: '#b08d57', 'stroke-width': 4, fill: 'none' }], ...books.map((book) => {
-    const width = thick(book) * fit;
-    const left = x;
-    x += width + BETWEEN * fit;
-    const top = base - tall;
-    const shape = { x: near(left), y: top, width: near(width), height: tall, rx: 2 };
-    // On the table: its place is kept.
-    if (book.isOut) return ['rect', { ...shape, fill: 'none', stroke: '#87878d', 'stroke-width': 1.2, 'stroke-dasharray': '4 4' }];
-    const color = isArchive && !book.isFamily ? 'archive' : colorOf(book);
-    const middle = left + width / 2;
-    const dust = color === 'archive' ? [0.2, 0.55, 0.8].map((k, i) => ['circle', { cx: near(left + width * k), cy: top - 3 - (i % 2) * 3, r: 1.6, fill: '#a39a89' }]) : [];
-    const { size, said } = named(book.name ?? '', tall - 6, 11.5, Math.min(14, near(width - 2)));
-    return bookOf(book, { x: middle, top, foot: base }, ['rect', { class: 'edge', ...shape, fill: BOOK_COLORS[color] }], ...dust,
-      ...(book.name && width >= 11 ? [word(middle, base - tall / 2 + size * 0.36, INKS[color], said, size, { transform: `rotate(-90 ${near(middle)} ${near(base - tall / 2)})` })] : []));
-  })];
+/** A shelf's three piles, always in this order: written to at once, on request, never; with these last, the vaults no project uses. */
+const PILE_OF = Object.freeze({ writable: 0, soft: 1 });
+const onShelf = (book) => 19 + Math.min(pagesOf(book), 1500) / 220;
+
+/** A book lying down, its name along it. `x`, `y`: its left end and its top. */
+function lyingBook(book, { x, y, width, tall, most }) {
+  const color = colorOf(book);
+  const { size, said } = named(book.name ?? '', width - (book.isFamily ? 40 : 14), 11.5, Math.max(11.5, Math.min(most, near(tall * 0.72))));
+  return bookOf(book, { x: x + width / 2, top: y, foot: y + tall },
+    ['rect', { class: 'edge', x: near(x), y: near(y), width: near(width), height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
+    ...(book.isFamily ? [heartAt(x + 16, y + tall / 2)] : []),
+    ...(book.name ? [word(x + width / 2 + (book.isFamily ? 8 : 0), y + tall / 2 + size * 0.36, INKS[color], said, size)] : []));
+}
+
+/** The first ones of a pile, the family's among them whatever its place: it is the way to its tab. */
+function firstOf(books, most) {
+  if (books.length <= most) return books;
+  const family = books.filter((one) => one.isFamily);
+  return [...books.filter((one) => !one.isFamily).slice(0, most - 1 - family.length), ...family];
+}
+
+/**
+ * A pile too high for its shelf, enlarged over it with all its books: shown
+ * while the pointer rests on the line that says how many others there are, or
+ * once it was pressed. `at`: that line's middle.
+ */
+function enlarged(books, at, id, more, most) {
+  const shown = firstOf(books, most);
+  const left = books.length - shown.length;
+  const lines = Math.ceil((shown.length + (left > 0 ? 1 : 0)) / Math.min(ZOOMED.columns, Math.ceil(shown.length / 8)));
+  const columns = Math.ceil((shown.length + (left > 0 ? 1 : 0)) / lines);
+  const [step, edge] = [29, 12];
+  const [width, height] = [columns * (ZOOMED.width + 8) - 8 + 2 * edge, lines * step - 3 + 2 * edge];
+  const x = Math.min(Math.max(at.x - width / 2, 70), 726 - width);
+  const y = Math.min(Math.max(at.y - height / 2, 56), 602 - height);
+  const place = (i) => ({ x: x + edge + Math.floor(i / lines) * (ZOOMED.width + 8), y: y + edge + (i % lines) * step });
+  const last = place(shown.length);
+  return ['g', { class: `zoom z${id}` },
+    ['rect', { x: near(x), y: near(y), width: near(width), height: near(height), rx: 10, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 2 }],
+    ...shown.map((book, i) => lyingBook(book, { ...place(i), width: ZOOMED.width, tall: 26, most: 16 })),
+    ...(left > 0 ? [word(last.x + ZOOMED.width / 2, last.y + 18, INK, more.replace('{count}', left), 14)] : [])];
+}
+
+/** @returns {{ drawn: Drawing[], zooms: Drawing[] }} the shelf, and what goes over everything else */
+function shelfOf(books, { base, x1, x2, tall }, number, { isArchive, more, zoomMost = ZOOM_MOST }) {
+  const width = (x2 - x1 - 2 * BETWEEN) / 3;
+  const drawn = [['path', { d: `M50 ${base + 2}H730`, stroke: '#b08d57', 'stroke-width': 4, fill: 'none' }]];
+  const zooms = [];
+  [0, 1, 2].forEach((at) => {
+    const pile = books.filter((book) => (PILE_OF[book.tier] ?? 2) === at);
+    const shown = firstOf(pile, LINES);
+    const left = pile.length - shown.length;
+    const sorted = [...shown].sort((a, b) => Number(Boolean(a.isFamily)) - Number(Boolean(b.isFamily)) || pagesOf(b) - pagesOf(a));
+    const lines = [...sorted.map((book) => ({ book, tall: onShelf(book) })), ...(left > 0 ? [{ tall: 19 }] : [])];
+    const fit = Math.min(1, tall / (sum(lines.map((one) => one.tall)) + lines.length));
+    let y = base;
+    lines.forEach((line, i) => {
+      const high = line.tall * fit;
+      y -= high + fit;
+      const [x, wide] = [x1 + at * (width + BETWEEN) + (i % 2) * 5, width - 5];
+      if (line.book) { drawn.push(lyingBook(line.book, { x, y, width: wide, tall: high, most: 14 })); return; }
+      const id = number * 3 + at;
+      const said = more.replace('{count}', left);
+      const middle = { x: x + wide / 2, y: y + high / 2 };
+      drawn.push(['g', { class: `more m${id}`, tabindex: 0, role: 'img', 'aria-label': [said, ...pile.filter((one) => !shown.includes(one)).map((one) => one.name).filter(Boolean)].join(', ') },
+        ['rect', { x: near(x), y: near(y), width: near(wide), height: near(high), rx: 3, fill: '#ffffff', stroke: '#6f6f78', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }],
+        word(middle.x, middle.y + 4.7, INK, said, 13)]);
+      zooms.push(enlarged(pile, middle, id, more, zoomMost));
+    });
+    if (isArchive && lines.length > 0) {
+      drawn.push(...[0.2, 0.55, 0.8].map((k, i) => ['circle', { cx: near(x1 + at * (width + BETWEEN) + width * k), cy: near(y - 3 - (i % 2) * 3), r: 1.6, fill: '#a39a89' }]));
+    }
+  });
+  return { drawn, zooms };
 }
 
 // --- the table ---------------------------------------------------------------
@@ -138,21 +200,9 @@ function pileOf(books, { x, top, width, room }) {
     const color = colorOf(book);
     return bookOf(book, { x: left + width / 2, top: y, foot: y + tall },
       ['rect', { class: 'edge', x: near(left), y: near(y), width, height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
-      ...(book.isFamily ? [['path', { transform: `translate(${near(left + 16)} ${near(y + tall / 2)}) scale(.14) translate(-96 -262)`, d: HEART, fill: '#ffffff' }]] : []),
+      ...(book.isFamily ? [heartAt(left + 16, y + tall / 2)] : []),
       word(middle, y + tall / 2 + size * 0.36, INKS[color], said, size));
   });
-}
-
-/** The most books on a shelf; past it, the last one says how many others there are. */
-const SHELVED = 40;
-function shelved(books, more) {
-  if (books.length <= SHELVED) return books;
-  // The family's is always there: it is the way to its tab.
-  const family = books.filter((one) => one.isFamily);
-  const others = books.filter((one) => !one.isFamily);
-  const room = SHELVED - 1 - family.length;
-  const said = more.replace('{count}', others.length - room);
-  return [...others.slice(0, room), { name: said, tier: null, pages: 0, tip: [said] }, ...family];
 }
 
 /** The most vaults a pile shows; past it, its last book says how many others there are. */
@@ -174,30 +224,31 @@ const tableOf = (project, x, top, width, foot) => [
 
 /**
  * The project's memory. What it uses now is on the table: the primary, open,
- * its secondaries in a pile and the family's pink book. The other vaults stand
- * on the shelves of a brain, by when they last served.
+ * its secondaries in a pile and the family's pink book. The other vaults lie
+ * on the shelves of a brain, by when they last served, in three piles by right.
  *
- * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean, isOut?: boolean }} Book
- * @param {{ project: string, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string }} library
- *   `shelves`: from the lowest to the archives
+ * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean }} Book
+ * @param {{ project: string, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string, zoomMost?: number }} library
+ *   `shelves`: from the lowest to the archives; `zoomMost`: the most books an enlarged pile shows
  * @returns {Drawing}
  */
 export function libraryDrawing(library) {
   const top = 493;
-  const { project, primary, family, shelves, hooks } = library;
+  const { project, primary, family, hooks, more, zoomMost } = library;
+  const shelves = library.shelves.map((books, i) => shelfOf(books, SHELVES[i], i, { isArchive: i === library.shelves.length - 1, more, zoomMost }));
   return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 664, height: 554, viewBox: '66 52 664 554' },
     ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { transform: PLACE, d: BRAIN }]]],
     ['ellipse', { 'data-tab': 'workspace', cx: 596, cy: 557, rx: 74, ry: 34, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 2 }],
     ['path', { d: 'M425 552C430 577 440 592 448 606', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 24, 'stroke-linecap': 'round' }],
     ['path', { transform: PLACE, d: BRAIN, fill: '#fbfaff' }],
     ['g', { 'clip-path': 'url(#memory-brain)' },
-      ...shelves.flatMap((books, i) => shelfOf(shelved(books, library.more), SHELVES[i], i === shelves.length - 1)),
+      ...shelves.flatMap((one) => one.drawn),
       ...tableOf(project, 196, top, 414, 584),
       ...(primary ? [openBook(primary, 206, top, 140)] : []),
       ...pileOf(piled({ ...library, family: null }), { x: 356, top, width: 134, room: 108 }),
       ...(family ? pileOf([family], { x: 504, top, width: 96, room: 108 }) : [])],
     ['path', { transform: PLACE, d: BRAIN, fill: 'none', stroke: '#7a62c4', 'stroke-width': 4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }],
-    word(600, 578, '#6a4c12', hooks, 17)];
+    word(600, 578, '#6a4c12', hooks, 17), ...shelves.flatMap((one) => one.zooms)];
 }
 
 /** The same for a narrow panel: the table alone, its other books on a small shelf above the open one. */
@@ -241,6 +292,15 @@ export const LIFT = Object.freeze([
   ['.book:is(:hover,:focus-visible)', 'transform:scale(1.1);filter:brightness(1.08) drop-shadow(0 3px 4px rgba(47,43,61,.45))'],
   ['.book:is(:hover,:focus-visible) .edge', 'stroke:#2f2b3d;stroke-width:2.5'],
 ]);
+/** Three shelves of three piles. */
+const PILES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/** A pile's other books, enlarged over it: under the pointer, or from a press until another one elsewhere. `page.css` says the same. */
+export const ZOOM = Object.freeze([
+  ['.more', 'outline:none;cursor:zoom-in'],
+  ['.more:is(:hover,:focus) rect', 'stroke:#6040b0;stroke-width:2.5'],
+  ['.zoom', 'visibility:hidden;opacity:0;transform:scale(.6);transform-box:fill-box;transform-origin:50% 50%;transition:transform .15s ease-out,opacity .15s ease-out'],
+  [[...PILES.map((i) => `svg:has(.m${i}:is(:hover,:focus)) .z${i}`), '.zoom:is(:hover,:focus-within)'].join(','), 'visibility:visible;opacity:1;transform:none'],
+]);
 
 /**
  * The drawing with its books' bubbles in it, for an application that shows a
@@ -273,7 +333,7 @@ export function withBubbles(drawing) {
       ['rect', { x: near(left), y: near(top), width: near(width), height: near(height), rx: 8, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 1.5 }],
       ...said.map(([line, isName], n) => ['text', { x: near(left + 12), y: near(top + 6 + size * (0.95 + n * 1.35)), fill: INK, 'font-family': FONT, 'font-size': size, 'font-weight': isName ? 700 : 400 }, line])];
   });
-  const rules = [`.tip{visibility:hidden;pointer-events:none}${LIFT.map(([on, said]) => `${on}{${said}}`).join('')}@media (prefers-reduced-motion:reduce){.book{transition:none}}`,
+  const rules = [`.tip{visibility:hidden;pointer-events:none}${[...LIFT, ...ZOOM].map(([on, said]) => `${on}{${said}}`).join('')}@media (prefers-reduced-motion:reduce){.book,.zoom{transition:none}}`,
     ...books.map((_, i) => `svg:has(.b${i + 1}:is(:hover,:focus-visible)) .t${i + 1}{visibility:visible}`)];
   return [name, attributes, ['style', {}, rules.join('')], ...inside, ...bubbles];
 }
@@ -294,8 +354,9 @@ export const pencilDrawing = (color) => ['svg', { xmlns: 'http://www.w3.org/2000
 
 /** Claude draws no longer picture. */
 export const PICTURE_MOST = 131072;
-/** What the bubbles say, less and less: all; a short description; none. */
-const SAYING = [(tip) => tip, (tip) => tip.slice(0, 12).map((line) => cut(line, 60)), (tip) => tip.slice(0, 1).map((line) => cut(line, 40))];
+/** What the bubbles say, less and less: all; a short description; none. Then the enlarged piles show fewer books. */
+const [WHOLE, SHORT, NAME] = [(tip) => tip, (tip) => tip.slice(0, 12).map((line) => cut(line, 60)), (tip) => tip.slice(0, 1).map((line) => cut(line, 40))];
+const SAYING = [[WHOLE, ZOOM_MOST], [SHORT, ZOOM_MOST], [NAME, ZOOM_MOST], [NAME, 20], [NAME, 8]];
 
 /**
  * The library as one picture, with its bubbles, wide or narrow: with many
@@ -305,10 +366,10 @@ const SAYING = [(tip) => tip, (tip) => tip.slice(0, 12).map((line) => cut(line, 
  * @returns {{ source: string, width: number, height: number }|null}
  */
 export function libraryPicture(library, isWide) {
-  for (const say of SAYING) {
+  for (const [say, zoomMost] of SAYING) {
     const less = (book) => (book?.tip ? { ...book, tip: say(book.tip) } : book);
     const drawing = withBubbles((isWide ? libraryDrawing : tableDrawing)({
-      ...library, primary: less(library.primary), family: less(library.family), secondaries: library.secondaries.map(less), shelves: library.shelves.map((books) => books.map(less)),
+      ...library, zoomMost, primary: less(library.primary), family: less(library.family), secondaries: library.secondaries.map(less), shelves: library.shelves.map((books) => books.map(less)),
     }));
     const source = pictureOf(drawing);
     if (source.length < PICTURE_MOST) return { source, width: drawing[1].width, height: drawing[1].height };

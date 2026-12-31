@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseHTML } from 'linkedom';
 
-import { BOOK_COLORS, LIFT, LOOK_COLORS, PICTURE_MOST, legendColor, libraryDrawing, libraryPicture, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
+import { BOOK_COLORS, LIFT, LOOK_COLORS, PICTURE_MOST, ZOOM, ZOOM_MOST, legendColor, libraryDrawing, libraryPicture, pictureOf, tableDrawing, withBubbles } from '../src/helpers/memory-look.mjs';
 
 const css = fs.readFileSync(new URL('../src/memory-page/page.css', import.meta.url), 'utf8');
 const book = (name, more = {}) => ({ name, tier: 'writable', pages: 100, tab: 'secondary', tip: [name, 'Une description.'], ...more });
@@ -25,12 +25,11 @@ test('the page writes the shared colours, light then dark', () => {
 });
 
 test('the page moves a book under the pointer as Claude\'s picture does, and not where movement is refused', () => {
-  const plain = (text) => text.replace(/\s+/g, '').replace(/;}/g, '}');
-  for (const [on, said] of LIFT) assert.ok(plain(css).includes(plain(`#brain ${on}{${said}}`)), on);
-  const still = 'prefers-reduced-motion:reduce){#brain.book{transition:none}}';
-  assert.ok(plain(css).includes(still));
+  const plain = (text) => text.replace(/\s+/g, '').replace(/;}/g, '}').replace(/#brain/g, '');
+  for (const [on, said] of [...LIFT, ...ZOOM]) assert.ok(plain(css).includes(plain(`${on}{${said}}`)), on);
+  assert.ok(plain(css).includes('prefers-reduced-motion:reduce){:is(.book,.zoom){transition:none}}'));
   const svg = plain(pictureOf(withBubbles(libraryDrawing(library()))));
-  assert.ok(svg.includes(still.replace('#brain', '')) && svg.includes('transform:scale(1.1)'));
+  assert.ok(svg.includes('prefers-reduced-motion:reduce){.book,.zoom{transition:none}}') && svg.includes('transform:scale(1.1)'));
 });
 
 test('a name is written as large as its room allows, never under a size that can be read, and is cut past it', () => {
@@ -41,44 +40,91 @@ test('a name is written as large as its room allows, never under a size that can
   };
   for (const [at, most, least] of [['shelf', 14, 11.5], ['pile', 15, 12]]) {
     assert.deepEqual(written('notes', at), ['notes', most]);
-    const [said, size] = written('un-nom-vraiment-beaucoup-trop-long', at);
+    const [said, size] = written('un-nom-vraiment-beaucoup-trop-long-pour-un-livre', at);
     assert.ok(said.endsWith('…') && said.length > 9, said);
     assert.equal(size, least);
   }
-  assert.equal(written('cuisine-pro', 'shelf')[0], 'cuisine-pro');
-  assert.ok(written('MMMMMMMMMMMMMMMM', 'shelf')[0].length < 9, 'wide letters take more room');
+  assert.equal(written('Documentation technique', 'shelf')[0], 'Documentation technique');
+  assert.ok(written('MMMMMMMMMMMMMMMMMMMMMM', 'shelf')[0].length < 18, 'wide letters take more room');
 });
 
-test('a book has the colour of its rights, the same as in the legend; the archives have their own', () => {
+test('a book has the colour of its rights, the same as in the legend, in the archives too', () => {
   const colorOf = (doc, name) => booksOf(doc).find((n) => nameOf(n) === name).querySelector('.edge').getAttribute('fill');
   const secondaries = ['writable', 'soft', 'locked', null].map((tier) => book(String(tier), { tier }));
   const doc = parse(libraryDrawing(library({ secondaries, family: book('Family', { isFamily: true }), shelves: [[book('proche', { tier: 'locked' })], [], [book('oublié', { tier: 'locked' })]] })));
   assert.deepEqual(['writable', 'soft', 'locked', 'null', 'Family', 'proche', 'oublié'].map((n) => colorOf(doc, n)),
-    [...['writable', 'soft', 'locked', 'none', 'family', 'locked', 'archive'].map(legendColor)]);
+    [...['writable', 'soft', 'locked', 'none', 'family', 'locked', 'locked'].map(legendColor)]);
   assert.equal(new Set(Object.values(BOOK_COLORS)).size, Object.keys(BOOK_COLORS).length);
 });
 
-test('the open book bears the primary\'s name, the table\'s edge the project\'s; a book out leaves its place', () => {
+test('the open book bears the primary\'s name, the table\'s edge the project\'s', () => {
   for (const draw of [libraryDrawing, tableDrawing]) {
     const doc = parse(draw(library()));
     assert.equal(booksOf(doc)[0].querySelector('text').textContent, 'comete');
     assert.ok([...doc.querySelectorAll('svg > text, svg > g > text')].some((n) => n.textContent === 'Projet Comète'), draw.name);
   }
-  const doc = parse(libraryDrawing(library({ shelves: [[{ isOut: true, pages: 100 }, book('autre')], [], []] })));
-  assert.equal(doc.querySelectorAll('rect[stroke-dasharray]').length, 1);
-  assert.equal(booksOf(doc).length, 2, 'a place is no book');
 });
 
-test('a bigger vault is a thicker book, and forty of them still hold on their shelf', () => {
-  const doc = parse(libraryDrawing(library({ shelves: [[book('petit', { pages: 5 }), book('gros', { pages: 900 })], [], []] })));
-  const width = (name) => number(booksOf(doc).find((n) => nameOf(n) === name).querySelector('rect'), 'width');
-  assert.ok(width('gros') > width('petit') + 10);
+const boxOf = (node) => { const r = node.querySelector('rect'); return ['x', 'y', 'width', 'height'].map((k) => number(r, k)); };
+const TIERS = ['writable', 'soft', 'locked', null];
+
+test('a shelf holds three piles by right, always in the same order; a vault no project uses is with those only read', () => {
+  const doc = parse(libraryDrawing(library({ shelves: [['locked', null, 'soft', 'writable'].map((tier) => book(String(tier), { tier })), [book('seul', { tier: 'locked' })], []] })));
+  const x = (name) => boxOf(booksOf(doc).find((n) => nameOf(n) === name))[0];
+  assert.ok(x('writable') + 150 < x('soft') && x('soft') + 150 < x('locked'));
+  assert.ok(Math.abs(x('null') - x('locked')) < 10);
+  assert.ok(x('seul') > 450, 'an empty pile keeps its place');
+});
+
+test('a bigger vault is a thicker book, under the others, and a full pile holds between its shelf and the one above', () => {
+  const doc = parse(libraryDrawing(library({ shelves: [[book('petit', { pages: 5 }), book('gros', { pages: 1400 })], [], []] })));
+  const [small, big] = ['petit', 'gros'].map((name) => boxOf(booksOf(doc).find((n) => nameOf(n) === name)));
+  assert.ok(big[3] > small[3] + 5 && big[1] > small[1]);
   for (const at of [0, 1, 2]) {
     const shelves = [[], [], []];
-    shelves[at] = Array.from({ length: 40 }, (_, i) => book(`v${i}`, { pages: 2000 }));
-    const rects = booksOf(parse(libraryDrawing(library({ shelves })))).slice(0, 40).map((n) => n.querySelector('rect'));
-    const [left, right] = [Math.min(...rects.map((r) => number(r, 'x'))), Math.max(...rects.map((r) => number(r, 'x') + number(r, 'width')))];
-    assert.ok(left >= [116, 168, 246][at] - 1 && right <= [676, 622, 552][at] + 1, `${left}–${right}`);
+    shelves[at] = TIERS.flatMap((tier) => Array.from({ length: 9 }, (_, i) => book(`v${i}`, { tier, pages: 2000 })));
+    const full = parse(libraryDrawing(library({ shelves })));
+    const boxes = [...full.querySelectorAll('g[clip-path] > .book:not([data-tab="main"]), .more')].map(boxOf);
+    assert.equal(boxes.length, 12);
+    for (const [x, y, width, height] of boxes) {
+      assert.ok(x >= [116, 168, 238][at] - 1 && x + width <= [676, 622, 540][at] + 1, `${x}–${x + width}`);
+      assert.ok(y >= [288, 196, 107][at] && y + height <= [374, 280, 186][at] + 1 && height > 14, `${y}–${y + height}`);
+    }
+  }
+});
+
+test('four books are all there; past them, the last line of the pile says how many others there are, and enlarges it with all of them', () => {
+  const draw = (count, more = []) => parse(libraryDrawing(library({ shelves: [[], [...Array.from({ length: count }, (_, i) => book(`v${i}`, { tier: 'locked' })), ...more], []] })));
+  assert.deepEqual([draw(4).querySelectorAll('.more, .zoom').length, booksOf(draw(4)).length], [0, 5]);
+  const doc = draw(5);
+  const more = doc.querySelector('.more');
+  assert.deepEqual([more.getAttribute('class'), more.querySelector('text').textContent, more.getAttribute('aria-label')], ['more m5', '+ 2 autres', '+ 2 autres, v3, v4']);
+  const zoom = doc.querySelector('.zoom');
+  assert.equal(zoom.getAttribute('class'), 'zoom z5');
+  assert.equal(doc.querySelector('svg').lastElementChild, zoom, 'over everything else');
+  assert.deepEqual([...zoom.querySelectorAll('.book')].map(nameOf), ['v0', 'v1', 'v2', 'v3', 'v4']);
+  // The family's is shown whatever its place: it is the way to its tab.
+  const family = draw(9, [book('Family', { isFamily: true, tier: null, tab: 'family' })]);
+  assert.ok([...family.querySelectorAll('g[clip-path] > .book')].some((n) => nameOf(n) === 'Family'));
+  assert.equal(family.querySelector('.more text').textContent, '+ 7 autres');
+});
+
+test('an enlarged pile holds in the picture, over the line it comes from, and says what it leaves out', () => {
+  for (const at of [0, 1, 2]) for (const tier of ['writable', 'soft', 'locked']) for (const count of [5, 9, 25, ZOOM_MOST, 60]) {
+    const shelves = [[], [], []];
+    shelves[at] = Array.from({ length: count }, (_, i) => book(`v${i}`, { tier }));
+    const drawing = libraryDrawing(library({ shelves }));
+    const doc = parse(drawing);
+    const [x0, y0, wide, high] = drawing[1].viewBox.split(' ').map(Number);
+    const [x, y, width, height] = boxOf(doc.querySelector('.zoom'));
+    assert.ok(x >= x0 && y >= y0 && x + width <= x0 + wide && y + height <= y0 + high, `${count} at ${at}`);
+    const [mx, my, mw, mh] = boxOf(doc.querySelector('.more'));
+    assert.ok(x < mx + mw / 2 && mx + mw / 2 < x + width && y < my + mh / 2 && my + mh / 2 < y + height, 'the pointer is already on it');
+    const books = [...doc.querySelectorAll('.zoom .book')].map(boxOf);
+    for (const [bx, by, bw, bh] of books) assert.ok(bx >= x && by >= y && bx + bw <= x + width && by + bh <= y + height);
+    assert.equal(books.length, count > ZOOM_MOST ? ZOOM_MOST - 1 : count);
+    const left = [...doc.querySelectorAll('.zoom > text')].map((n) => n.textContent);
+    assert.deepEqual(left, count > ZOOM_MOST ? [`+ ${count - ZOOM_MOST + 1} autres`] : []);
   }
 });
 
@@ -149,16 +195,8 @@ test('a bubble holds in the picture, however little room there is: its name and 
   }
 });
 
-test('past forty books, the last of a shelf says how many others there are', () => {
-  const doc = parse(libraryDrawing(library({ shelves: [[], Array.from({ length: 70 }, (_, i) => book(`v${i}`)), []] })));
-  const names = booksOf(doc).map(nameOf).filter((n) => n !== 'comete');
-  assert.deepEqual([names.length, names[38], names[39]], [40, 'v38', '+ 31 autres']);
-  const withFamily = booksOf(parse(libraryDrawing(library({ shelves: [[...Array.from({ length: 40 }, (_, i) => book(`v${i}`)), book('Family', { isFamily: true })], [], []] })))).map(nameOf);
-  assert.deepEqual(withFamily.slice(-4), ['v37', '+ 2 autres', 'Family', 'comete'].slice(0, 4));
-});
-
 test('with many vaults the picture is still one Claude draws: its bubbles say less', () => {
-  const many = (count, line) => library({ shelves: [0, 1, 2].map((s) => Array.from({ length: count }, (_, i) => book(`v${s}-${i}`, { tip: [`v${s}-${i}`, line, 'Lu hier'] }))) });
+  const many = (count, line) => library({ shelves: [0, 1, 2].map((s) => Array.from({ length: count }, (_, i) => book(`v${s}-${i}`, { tier: TIERS[i % 3], tip: [`v${s}-${i}`, line, 'Lu hier'] }))) });
   for (const isWide of [true, false]) {
     const small = libraryPicture(many(2, 'd'.repeat(200)), isWide);
     assert.equal(small.source, pictureOf(withBubbles((isWide ? libraryDrawing : tableDrawing)(many(2, 'd'.repeat(200))))), 'whole while there is room');

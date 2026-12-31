@@ -262,6 +262,7 @@ export function memoryFacts(from: {
       // Only what this session's router lists too: a vault it hides is not told by the library.
       canDescribe: Boolean(from.settings?.library),
       // The mod asks the AI itself, and reads the vault as this session may.
+      // An application too old to have an AI to ask cannot be told beforehand: the press then says that it failed.
       suggests: 'field',
       suggestable: rows.map(v => v.name),
       library: from.settings?.library ? { ...from.settings.library, books: from.settings.library.books.filter(b => rows.some(v => v.name === b.name) && (b.name === familyRow?.name || linked.some(v => v.name === b.name) || b.name === row?.name || !familyNames.includes(b.name))) } : null,

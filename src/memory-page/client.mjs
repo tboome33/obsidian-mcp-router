@@ -1023,6 +1023,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
         seen[called] = (seen[called] ?? 0) + 1;
         one.id = `${called}-${seen[called]}`;
       }
+      for (const one of drawing.querySelectorAll('.more')) one.id = `book-${look}-${one.getAttribute('class')}`.replace(' ', '-');
       drawing.setAttribute('role', 'group');
       drawing.setAttribute('aria-label', brain.alt);
       const lead = ({ target }) => { const to = target.closest('[data-tab]')?.getAttribute('data-tab'); if (to) goTo(to); };

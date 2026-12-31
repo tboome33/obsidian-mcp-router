@@ -465,6 +465,18 @@ describe('the page', () => {
     assert.equal(new Set(books.map((one) => one.id)).size, books.length);
   });
 
+  test('a pile too high is enlarged by its last line, which the keyboard finds again after another drawing', async () => {
+    const at = new Date().toISOString();
+    const library = { since: at, books: Array.from({ length: 6 }, (_, i) => ({ name: `v${i}`, usedAt: at, readAt: at, notes: 1, description: null, tier: 'soft' })) };
+    const p = open({ project: both, controls: may(both, { links: true, library }) });
+    await settle();
+    p.click(p.document.getElementById('brain-toggle'));
+    const more = p.document.querySelector('#brain svg.wide .more');
+    assert.deepEqual([more.id, more.getAttribute('tabindex'), more.querySelector('text').textContent, more.getAttribute('aria-label')], ['book-wide-more-m1', '0', '+ 3 autres', '+ 3 autres, v3, v4, v5']);
+    assert.deepEqual([...p.document.querySelectorAll('#brain .zoom.z1 .book')].map((n) => n.querySelector('text').textContent), library.books.map((b) => b.name));
+    assert.equal(p.document.querySelector('#brain svg.narrow .more'), null);
+  });
+
   for (const isByKey of [false, true]) test(`a description being written outlives a drawing asked for by something else, and is saved by ${isByKey ? 'Enter' : 'its button'}`, async () => {
     const project = known([vault()]);
     const say = (description, more) => may(project, { canDescribe: true, library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 1, description, tier: null }] }, ...more });

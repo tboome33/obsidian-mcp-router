@@ -543,7 +543,6 @@
   "memory.library.familyOff": "Le vault de la famille n’est pas activé dans ce projet.",
   "memory.library.more": "+ {count} autres",
   "memory.library.legend.none": "Droit inconnu ou aucun projet",
-  "memory.library.legend.archive": "Archives : pas utilisé depuis plus de 6 mois",
   "memory.library.legend.family": "Family",
   "memory.describe.none": "Pas encore de description.",
   "memory.describe.write": "Décrire",

@@ -48,7 +48,20 @@ nav button[aria-current] { color: var(--accent); font-weight: 700; }
 #brain .book:is(:hover, :focus-visible) .edge { stroke: #2f2b3d; stroke-width: 2.5; }
 #brain p { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 #brain .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
-@media (prefers-reduced-motion: reduce) { #brain .book { transition: none; } }
+#brain .more { outline: none; cursor: zoom-in; }
+#brain .more:is(:hover, :focus) rect { stroke: #6040b0; stroke-width: 2.5; }
+#brain .zoom { visibility: hidden; opacity: 0; transform: scale(.6); transform-box: fill-box; transform-origin: 50% 50%; transition: transform .15s ease-out, opacity .15s ease-out; }
+#brain svg:has(.m0:is(:hover, :focus)) .z0,
+#brain svg:has(.m1:is(:hover, :focus)) .z1,
+#brain svg:has(.m2:is(:hover, :focus)) .z2,
+#brain svg:has(.m3:is(:hover, :focus)) .z3,
+#brain svg:has(.m4:is(:hover, :focus)) .z4,
+#brain svg:has(.m5:is(:hover, :focus)) .z5,
+#brain svg:has(.m6:is(:hover, :focus)) .z6,
+#brain svg:has(.m7:is(:hover, :focus)) .z7,
+#brain svg:has(.m8:is(:hover, :focus)) .z8,
+#brain .zoom:is(:hover, :focus-within) { visibility: visible; opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { #brain :is(.book, .zoom) { transition: none; } }
 .square { margin-right: 6px; }
 .tile { display: flex; flex-direction: column; flex: 1 0 auto; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
 .tile.workspace { border-color: var(--edge); }

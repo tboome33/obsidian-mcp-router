@@ -464,13 +464,14 @@ describe('the pane in Hermes', () => {
     });
 
     test('the page is told that it can be asked, only where it can', async () => {
-      for (const request of [() => ({}), undefined]) {
+      for (const [request, machine] of [[() => ({}), 'pc'], [undefined, 'pc'], [() => ({}), 'server']]) {
         const { app } = await setup(request);
+        app.state.connectionId.set(machine);
         const heard = [];
         app.frame.contentWindow.postMessage = (data) => heard.push(data);
         app.post({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'x' } });
         await settle();
-        assert.equal(Boolean(heard[0].result.hostCapabilities.experimental?.['obsidian-router/propose']), Boolean(request));
+        assert.equal(Boolean(heard[0].result.hostCapabilities.experimental?.['obsidian-router/propose']), Boolean(request) && machine === 'pc');
       }
     });
   });
