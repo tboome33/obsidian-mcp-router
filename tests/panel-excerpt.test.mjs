@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { describeRequest, titlesOf } from '../src/helpers/describe-request.mjs';
+import { describeRequest, isTelling, titlesOf } from '../src/helpers/describe-request.mjs';
 import { TITLES_SENT, proposedIn } from '../src/helpers/memory-view.mjs';
 import { readControls } from '../src/helpers/panel-actions.mjs';
 import { readPanelExcerpt } from '../src/helpers/panel-excerpt.mjs';
@@ -53,6 +53,17 @@ describe('the text prepared for the AI', () => {
     // A credential the cut would go through is masked first.
     assert.doesNotMatch(describeRequest({ vault: 'atelier', paths: [`${'x'.repeat(65)} ${key}.md`], language: 'fr' }).input, /ghp_/);
     assert.match(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'de' }).instructions, /^Write in English/);
+  });
+
+  test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
+    for (const nl of ['\n', '\r\n']) {
+      for (const properties of [[], ['titre: rien']]) {
+        const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: ['---', ...properties, '---', `Début ${'mot '.repeat(700)}`, '---', 'Plus loin'].join(nl) });
+        assert.match(input, /Début mot/);
+        assert.doesNotMatch(input, /Plus loin|titre/);
+        assert.equal(isTelling(['---', ...properties, '---'].join(nl)), false);
+      }
+    }
   });
 
   test('a page cannot close the marks that say what comes from the vault', () => {
