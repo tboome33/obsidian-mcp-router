@@ -28,7 +28,7 @@ import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
-import { EVERY_PAGE_CONTRACT } from '../helpers/page-summary.mjs';
+import { EVERY_PAGE_CONTRACT, needsSummary } from '../helpers/page-summary.mjs';
 import { CANONICAL_CONVENTIONS_PATH, SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
@@ -602,11 +602,12 @@ function pagesTouched(name, args) {
     }
   } else if (name === 'append_to_file') {
     // Not checked: an append adds to the END of a page and cannot remove a
-    // frontmatter field or a section — and checking it meant downloading the
-    // whole page (a large journal.md) on every append. Unless what is added is
-    // itself the opening of a page: the append may well have created it.
-    const isPage = /^\s*(?:---\r?\n[\w-]+:|# )/.test(typeof args?.content === 'string' ? args.content : '');
-    if (isPage && isMd(args?.path) && args.requireExisting !== true && args.ifMatch === undefined) pages.push({ path: args.path, content: args.content });
+    // frontmatter field or a section. Unless it CREATED the page, which only the
+    // page itself can tell: it then holds what was added and nothing else. The
+    // navigation files (a large journal.md) are not downloaded for it.
+    if (needsSummary(args?.path) && typeof args.content === 'string' && args.requireExisting !== true && args.ifMatch === undefined) {
+      pages.push({ path: args.path, content: null, onlyIfWhole: args.content });
+    }
   } else if (isMd(args?.path)) {
     pages.push({ path: args.path, content: name === 'write_file' && typeof args.content === 'string' ? args.content : null });
   }
@@ -750,6 +751,7 @@ export function createConventionsBriefing(deps = {}) {
           if (Date.now() - started >= deadlineMs) { skipped.push(page.path); continue; }
           try { content = asText(await withDeadline(read(vault, page.path, { deadlineAt }), remaining(), `reading ${page.path}`)); } catch { skipped.push(page.path); continue; }
         }
+        if (page.onlyIfWhole !== undefined && content.trim() !== page.onlyIfWhole.trim()) continue;
         const r = checkWrittenPage({ path: page.path, content, vaultHasSourceType, vaultLanguages });
         if (r.checked && r.findings.length > 0) checks.push({ path: page.path, type: r.type, findings: r.findings });
       }

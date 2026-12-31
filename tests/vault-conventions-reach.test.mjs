@@ -720,15 +720,18 @@ describe('the first write into a vault carries its conventions', () => {
     assert.ok(real.vaultConventions, 'the brief was kept for the first write that happened');
   });
 
-  test('an append that brings a whole page is checked as one, unless the page had to be there', async () => {
-    const checks = async (args) => {
-      const { deps } = fakeVault({});
+  test('an append that created its page is checked, and one that added to a page is not', async () => {
+    const checks = async ({ before = '', ...args }) => {
+      const { deps } = fakeVault({ 'wiki/neuve.md': before + args.content });
       const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki/neuve.md', ...args }, { vault: 'v' });
       return (out?.pageChecks ?? []).flatMap((one) => one.findings).map((f) => f.rule).includes('summary-missing');
     };
     assert.equal(await checks({ content: '# Titre\n\n## Section\n\nx\n' }), true);
     assert.equal(await checks({ content: '---\ntype: concept\n---\n\n# Titre\n\n## Section\n' }), true);
-    for (const args of [{ content: '# Titre\n\n## Section\n', requireExisting: true }, { content: '# Titre\n\n## Section\n', ifMatch: 'a'.repeat(64) }, { content: '\n---\n\n## Section\n' }, { content: '## Section\n' }]) {
+    assert.equal(await checks({ content: 'Titre\n=====\n\n## Section\n' }), true);
+    assert.equal(await checks({ content: '---\n# Classement\ntype: concept\n---\n# Titre\n\n## Section\n' }), true);
+    const whole = '# Titre\n\n## Section\n';
+    for (const args of [{ content: whole, requireExisting: true }, { content: whole, ifMatch: 'a'.repeat(64) }, { content: whole, before: '# Page\n\nCe que dit cette page, en une phrase bien assez longue.\n\n' }, { content: '## Section\n', before: '# Page\n\n' }]) {
       assert.equal(await checks(args), false, JSON.stringify(args));
     }
   });

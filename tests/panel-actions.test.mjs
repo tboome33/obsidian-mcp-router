@@ -111,7 +111,7 @@ describe('what may be asked', () => {
 
   test('a vault of the project is described, the primary when none is named, and no other', () => {
     const p = place();
-    const kept = (name) => p.read().remoteVaults.find((v) => v.name === name).description;
+    const kept = (name) => p.read().remoteVaults.find((v) => v.name === name).shownDescription;
     assert.equal(p.go({ action: 'describe', value: 'Les plans.' }), 'done');
     assert.equal(p.go({ action: 'describe', value: 'Les semis.', vault: 'jardin' }), 'done');
     assert.deepEqual([kept('atelier'), kept('jardin')], ['Les plans.', 'Les semis.']);

@@ -37,15 +37,38 @@ export function needsSummary(path) {
   return at.startsWith('wiki/') && at.endsWith('.md') && !at.endsWith('.excalidraw.md') && !isExemptFromLanguageChecks(at);
 }
 
-/** The letters of a line of plain prose, its links left out; none for a list, a table or an image. */
+/** A line without what stands between brackets, nor the address that follows: a link, a picture, a callout's kind. Read once, whatever is in it. */
+function outOfBrackets(line) {
+  const closes = new Map();
+  const open = [];
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '(') open.push(i);
+    else if (line[i] === ')' && open.length > 0) closes.set(open.pop(), i);
+  }
+  const kept = [];
+  const starts = [];
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '[') starts.push(kept.length);
+    if (line[i] === ']' && starts.length > 0) {
+      kept.length = starts.pop();
+      i = closes.get(i + 1) ?? i;
+    } else kept.push(line[i]);
+  }
+  return kept.join('');
+}
+
+/** The letters of a line of plain prose, its links left out; none for a list, a table, an image or a link's address. */
 function lettersOf(raw) {
-  const line = raw.replace(/^\s*(?:>\s*)+/, '').replace(/^\[![^\][]*\][+-]?\s*/, '').trim();
-  if (/^(?:[-*+]\s|\d+[.)]\s|\||!\[|%%)/.test(line)) return 0;
-  const said = line.replace(/!?\[\[[^\][]*\]\]/g, '').replace(/!?\[[^\][]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\][]*\])/g, '').replace(/https?:\/\/[^\s<>]+/g, '');
+  const line = raw.replace(/^\s*(?:>\s*)+/, '').trim();
+  if (/^(?:[-*+]\s|\d+[.)]\s|\||!\[|\[[^\][]*\]:)/.test(line)) return 0;
+  const said = outOfBrackets(line).replace(/https?:\/\/[^\s<>]+/g, '').replace(/<[^<>]*>/g, '');
   // One sign of Chinese, Japanese or Korean says about what three letters do.
   const dense = said.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) ?? [];
   return (said.match(/\p{L}/gu) ?? []).length + 2 * dense.length;
 }
+
+/** The line under a table's headings, which makes a table of the lines around it. */
+const isTableRule = (line) => line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(line);
 
 /**
  * Does this page open with prose, before its first section? A page that holds
@@ -63,11 +86,23 @@ export function opensWithSummary(content) {
   const isStart = new Set(starts);
   const titles = new Set(headings.map((h) => h.line));
   let letters = isStart.has(0) ? 0 : null;
+  // Obsidian shows nothing of what stands between two `%%`, on one line or over several.
+  let isHidden = false;
+  let isTable = false;
+  let last = 0;
   for (const { line, lineNo, kind } of classifyLines(content)) {
     if (titles.has(lineNo)) {
       if (letters !== null && letters < LEAST_LETTERS) return false;
       letters = isStart.has(lineNo) ? 0 : null;
-    } else if (letters !== null && kind === 'prose') letters += lettersOf(line);
+      isTable = false;
+      last = 0;
+    } else if (letters !== null && kind === 'prose') {
+      const shown = line.split('%%').filter((_, at) => { if (at > 0) isHidden = !isHidden; return !isHidden; }).join('');
+      if (isTableRule(shown)) { letters -= last; isTable = true; }
+      if (shown.trim() === '') isTable = false;
+      last = isTable ? 0 : lettersOf(shown);
+      letters += last;
+    }
   }
   return letters === null || letters >= LEAST_LETTERS;
 }

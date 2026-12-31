@@ -53,6 +53,12 @@ describe('what opens a page', () => {
     'a letter and a long link': '# T\n\nA [[long document with a good many letters in it]]\n\n## A\n',
     'an address': '# T\n\n<https://example.org/long-reference-document>\nhttps://example.org/another-long-document\n\n## A\n',
     'a link whose address has parentheses': '# T\n\n[A very long document title](https://example.org/a_(b))\n\n## A\n',
+    'a link named by its own text': '# T\n\n[A very long document title]\n\n[A very long document title]: https://example.org\n\n## A\n',
+    'an address with parentheses in parentheses': '# T\n\n[A very long document title](https://example.org/a_(b_(c)))\n\n## A\n',
+    'a link to a file': '# T\n\n[A title](documents/a-very-long-name-of-file.md)\n\n## A\n',
+    'where a link leads': '# T\n\n[A title]: documents/a-very-long-name-of-file.md\n\n## A\n',
+    'a text hidden from the reader': '# T\n\n%%\nThis text is invisible to the reader of the page.\n%%\n\n## A\n',
+    'a table without outer bars': '# T\n\nName of the document | Date of the document\n--- | ---\nA first long document | today\n\n## A\n',
     'a link by reference': '# T\n\n[A very long document title][ref]\n\n## A\n',
     'the frontmatter alone': '',
   };
@@ -77,6 +83,20 @@ describe('on the page just written', () => {
     assert.match(EVERY_PAGE_CONTRACT.rule, /under its title and before the first section/);
     assert.ok(Object.isFrozen(EVERY_PAGE_CONTRACT));
   });
+});
+
+test('a summary beside links, a hidden text or a table is still one', () => {
+  for (const beside of ['[A title](https://example.org/a_(b))', '%% hidden %%', 'a | b\n--- | ---\nc | d', '[unclosed', '(unclosed [link](']) {
+    assert.ok(opensWithSummary(`# T\n\n${beside}\n\n${SUMMARY}\n\n## A\n`), beside);
+  }
+});
+
+test('a line of brackets that never close is read once', () => {
+  const time = (n) => { const text = `# T\n\n${'[]('.repeat(n)}\n`; const from = process.hrtime.bigint(); opensWithSummary(text); return Number(process.hrtime.bigint() - from) / 1e6; };
+  time(4000);
+  const best = (n) => Math.min(...Array.from({ length: 5 }, () => time(n)));
+  const [small, large] = [best(8000), best(64000)];
+  assert.ok(large < small * 24, `8 times the text took ${(large / small).toFixed(1)} times as long`);
 });
 
 test('a page of thousands of sections is read once', () => {

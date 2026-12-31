@@ -6,7 +6,9 @@
  *
  * The DESCRIPTION is one line the person writes. A remote vault's is in its own
  * entry, where `register_remote_vault` puts it; a local one's in
- * `vaultDescriptions`, by folder, as `vaultNames` keeps its name.
+ * `vaultDescriptions`, by folder, as `vaultNames` keeps its name. A remote one's
+ * is kept beside the `description` it was registered with, which is never
+ * written over: the address of its Obsidian on the web is read there.
  */
 import { familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig } from './family-access.mjs';
 import { servedEntry, vaultSourceOf } from './panel-projects.mjs';
@@ -18,6 +20,8 @@ import { alsoLockedEntries, alsoWritableEntries, bindableVaultNames } from './va
 import { WORKSPACE_BINDINGS_KEY, canonicalWorkspaceKey, normalizeBinding } from './workspace-bindings.mjs';
 
 export const DESCRIPTIONS_KEY = 'vaultDescriptions';
+/** On a remote vault's entry: what the panel shows in place of its `description`, an empty text for nothing. */
+export const SHOWN_KEY = 'shownDescription';
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const remotesOf = (cfg) => (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []);
@@ -34,7 +38,7 @@ export function localDescription(cfg, folder) {
 export function descriptionOf(cfg, name) {
   const { folder, remote } = placeOf(cfg, name);
   if (folder !== null) return localDescription(cfg, folder);
-  const said = remote?.description;
+  const said = remote?.[SHOWN_KEY] ?? remote?.description;
   const line = typeof said === 'string' ? said.replace(/\s+/g, ' ').trim() : '';
   return line === '' ? null : [...line].slice(0, DESCRIPTION_MOST).join('');
 }
@@ -51,8 +55,8 @@ export function withDescription(cfg, name, text) {
   }
   const at = remotesOf(cfg).indexOf(remote);
   if (at < 0) return null;
-  const { description: _before, ...entry } = cfg.remoteVaults[at];
-  return { ...cfg, remoteVaults: cfg.remoteVaults.with(at, text === '' ? entry : { ...entry, description: text }) };
+  const { [SHOWN_KEY]: _before, ...entry } = cfg.remoteVaults[at];
+  return { ...cfg, remoteVaults: cfg.remoteVaults.with(at, text === '' && !entry.description ? entry : { ...entry, [SHOWN_KEY]: text }) };
 }
 
 const WIDEST = ['locked', 'soft', 'writable'];

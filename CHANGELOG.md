@@ -77,7 +77,7 @@ public; their entries are not reproduced here.
   vaults, by when they last served. Colour is the right, thickness the number of pages; a bubble names and describes each.
   A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
 - **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a
-  local vault, the entry's `description` for a remote one). `list_vaults` gives a local vault's too.
+  local vault, `shownDescription` on a remote one's entry, whose own `description` is left as it was registered). `list_vaults` gives a local vault's too.
 - **When each vault was last read**: the router keeps, in `vault-use.json` beside the config, the last date a vault was consulted
   through it and how many times a day (90 days), never what was read. A search over several vaults does not count. The same file keeps a
   vault's number of notes, asked of the vault in one request a few seconds after a reading, once a week at most. A read-only deployment writes none of it.

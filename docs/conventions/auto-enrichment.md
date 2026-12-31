@@ -34,6 +34,8 @@ Le panneau montre deux réglages qui emploient presque les mêmes mots. Ils rép
 - Droit **écriture automatique**, mode **écriture sur accord** : il pourrait écrire seul, mais il vous propose d'abord ce qu'il a repéré de lui-même.
 - Droit **écriture automatique**, convention désactivée : il écrit quand vous le demandez, et ne propose rien.
 
+Le panneau ne propose pas le mode **écriture automatique** : demandez-le dans la discussion, il vaut pour cette session.
+
 ## Un exemple concret
 
 **Avant.** Vous décidez avec Claude de garder SQLite plutôt que PostgreSQL. La conversation continue, la session se ferme. Un mois plus tard, personne ne retrouve pourquoi ce choix a été fait.

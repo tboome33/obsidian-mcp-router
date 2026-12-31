@@ -34,6 +34,8 @@ The panel shows two settings that use almost the same words. They answer two dif
 - **Automatic write** right, **write on request** mode: it could write alone, but first offers what it spotted by itself.
 - **Automatic write** right, convention off: it writes when you ask, and offers nothing.
 
+The panel does not offer the **automatic write** mode: ask for it in the chat, it holds for that session.
+
 ## A concrete example
 
 **Before.** You decide with Claude to keep SQLite rather than PostgreSQL. The conversation goes on, the session closes. A month later, nobody can find why this choice was made.

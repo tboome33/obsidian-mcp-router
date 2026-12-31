@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { DESCRIPTION_MOST } from '../src/helpers/memory-view.mjs';
-import { DESCRIPTIONS_KEY, descriptionOf, libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
+import { DESCRIPTIONS_KEY, SHOWN_KEY, descriptionOf, libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
 import { createUseRecorder } from '../src/helpers/vault-use.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 
@@ -40,7 +40,7 @@ test('a description is kept with its own vault, local or remote, and an empty on
   assert.equal(descriptionOf(withDescription(local, 'atelier', ''), 'atelier'), null);
 
   const far = withDescription(cfg, 'potager', 'Les semis');
-  assert.deepEqual(far.remoteVaults[1], remote('potager', { description: 'Les semis' }));
+  assert.deepEqual(far.remoteVaults[1], remote('potager', { [SHOWN_KEY]: 'Les semis' }));
   assert.deepEqual(far.remoteVaults[0], cfg.remoteVaults[0], 'the other entries stay as they were');
   assert.deepEqual(withDescription(far, 'potager', '').remoteVaults[1], remote('potager'));
   assert.deepEqual(cfg, config(), 'the config given is not changed');
@@ -94,5 +94,15 @@ test('nothing is said of a name that is no vault in service here', () => {
 test('two entries of one name: the description is that of the one in service, to read and to write', () => {
   const cfg = config({ remoteVaults: [remote('recettes', { enabled: false, description: 'Ancienne adresse' }), remote('recettes', { baseUrl: 'https://neuve.example.test', description: 'La nouvelle' })] });
   assert.equal(descriptionOf(cfg, 'recettes'), 'La nouvelle');
-  assert.deepEqual(withDescription(cfg, 'recettes', 'Changée').remoteVaults.map((r) => r.description), ['Ancienne adresse', 'Changée']);
+  assert.deepEqual(withDescription(cfg, 'recettes', 'Changée').remoteVaults.map((r) => r[SHOWN_KEY]), [undefined, 'Changée']);
+});
+
+test('the text a remote vault was registered with stays: the address of its web page is read there', () => {
+  const said = 'Remote (UI :3001)';
+  let cfg = config({ remoteVaults: [remote('recettes', { description: said })] });
+  for (const text of ['Les recettes', 'UI https://ailleurs.example.test', '']) {
+    cfg = withDescription(cfg, 'recettes', text);
+    assert.equal(cfg.remoteVaults[0].description, said);
+    assert.equal(descriptionOf(cfg, 'recettes'), text || null);
+  }
 });

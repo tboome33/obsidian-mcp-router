@@ -453,6 +453,33 @@ describe('the page', () => {
   const both = known([vault(), garden]);
   const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
 
+  test('two books that may not be named are told apart by the keyboard, and by nothing else', async () => {
+    const at = new Date().toISOString();
+    const p = open({ project: both, controls: may(both, { links: false, library: { since: at, books: [{ name: 'comete', usedAt: at, readAt: at, notes: 1, description: null, tier: null }, { name: null, usedAt: at }, { name: null, usedAt: at }] } }) });
+    await settle();
+    p.click(p.document.getElementById('brain-toggle'));
+    const books = [...p.document.querySelectorAll('#brain svg.wide .book')];
+    const tips = books.map((one) => one.getAttribute('data-tip'));
+    assert.ok(new Set(tips).size < tips.length, 'two of them say the same');
+    assert.equal(new Set(books.map((one) => one.id)).size, books.length);
+  });
+
+  test('a description being written outlives a drawing asked for by something else', async () => {
+    const project = known([vault()]);
+    const say = (description, more) => may(project, { canDescribe: true, library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 1, description, tier: null }] }, ...more });
+    const p = open({ project, controls: say('Ancien texte') });
+    await settle();
+    p.click(p.document.getElementById('describe'));
+    const input = () => p.document.getElementById('description');
+    assert.equal(input().value, 'Ancien texte');
+    const again = async (next) => { const old = input(); p.facts.controls = next; p.fire(AGAIN_MS); await settle(); assert.notEqual(input(), old, 'drawn anew'); };
+    input().value = 'Un texte en cours';
+    await again(say('Ancien texte', { fixed: ['comete'], library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 900, description: 'Ancien texte', tier: null }, { name: 'jardin', usedAt: null, readAt: null, notes: 9, description: null, tier: null }] } }));
+    assert.equal(input().value, 'Un texte en cours');
+    await again(say('Écrit ailleurs'));
+    assert.equal(input().value, 'Écrit ailleurs');
+  });
+
   /** Unfold the rights, tick one, confirm. */
   const give = (p, tier) => {
     if (!p.document.getElementById(`tier-${tier}`)) p.click(p.document.getElementById('rights-toggle'));

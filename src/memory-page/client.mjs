@@ -676,6 +676,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       const input = make('input');
       Object.assign(input, { type: 'text', id, maxLength: max, disabled: isBusy });
       input.value = value;
+      // Whose text it is, and what is saved of it: see the drafts, in draw().
+      input.setAttribute('data-saved', JSON.stringify([vault ?? null, value]));
       const save = () => {
         const said = input.value.replace(/\s+/g, ' ').trim();
         if (said !== value) change({ action: 'describe', value: said, ...(vault ? { vault } : {}) });
@@ -953,8 +955,13 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const drawings = [['wide', libraryDrawing], ['narrow', tableDrawing]].map(([look, drawn]) => {
       const drawing = picture(drawn(brain.drawing));
       drawing.setAttribute('class', look);
-      // By its vault, so that the keyboard finds the same book again in the next drawing.
-      for (const one of drawing.querySelectorAll('.book')) one.id = `book-${look}-${one.getAttribute('data-tip').split('\n')[0]}`;
+      // By its vault, so that the keyboard finds the same book again in the next drawing; by their order too for those that have no name to show.
+      const seen = {};
+      for (const one of drawing.querySelectorAll('.book')) {
+        const called = `book-${look}-${one.getAttribute('data-tip').split('\n')[0]}`;
+        seen[called] = (seen[called] ?? 0) + 1;
+        one.id = `${called}-${seen[called]}`;
+      }
       drawing.setAttribute('role', 'group');
       drawing.setAttribute('aria-label', brain.alt);
       const lead = ({ target }) => { const to = target.closest('[data-tab]')?.getAttribute('data-tab'); if (to) goTo(to); };
@@ -1013,7 +1020,15 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const screen = at('screen');
     const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
     const by = { vault: vaultTile, workspace: workspaceBox, blocks: blocksPage, message: words };
+    // A text being written outlives a drawing that something else asked for, as long as what is saved of it has not changed.
+    const drafts = [...screen.querySelectorAll('input[data-saved]')].map((input) => [input.id, input.getAttribute('data-saved'), input.value, input.selectionStart, input.selectionEnd]);
     screen.replaceChildren(by[view.screen.kind](view.screen, view.retry));
+    for (const [id, saved, said, from, to] of drafts) {
+      const input = at(id);
+      if (input?.getAttribute('data-saved') !== saved) continue;
+      input.value = said;
+      input.setSelectionRange?.(from, to);
+    }
     const files = doc.querySelector('.files');
     if (files && files.id === listId) files.scrollTop = top;
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
