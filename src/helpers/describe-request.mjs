@@ -25,12 +25,15 @@ export const HOME_PAGES = Object.freeze(['wiki-meta/overview.md', 'README.md', '
 /** Of the latest notes, how many are looked at to find the names: the same everywhere, whoever reads the list. */
 export const NOTES_LOOKED_AT = 1000;
 
+/** Between two words of an expression, whatever is no letter nor digit: spaces, a hyphen, bold, a link's brackets, a quote's mark on the next line. */
+const GAP = String.raw`[^\p{L}\p{N}]*`;
 /** A word that announces a credential: inside a longer one too (`dbPassword`), but for the short ones. */
 const CREDENTIAL = new RegExp([
-  String.raw`pass[\s_-]*(?:word|phrase|code|wd)|mots?[\s_-]*de[\s_-]*passe|secr[eè]t|token|jeton|identifiant|credential`,
-  String.raw`(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi-?fi|card|safe)[\s_-]*(?:key|code|phrase)|seed[\s_-]*phrase|(?:cl[eé]|code|phrase)s?[\s_-]*(?:api|ssh|pin|wi-?fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d['’\s_-]*|de[\s_-]+(?:la[\s_-]+|l['’\s_-]*)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))`,
-  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log[\s_-]*ins?|pin[\s_-]*codes?|pin(?=[\s*_]*(?:[:=|–—-]|\d)))(?!\p{L})`,
-].join('|'), 'iu');
+  'pass_(?:word|phrase|code|wd)|mots?_de_passe|secr[eè]t|token|jeton|identifiant|credential|seed_phrase',
+  '(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi_fi|card|safe)_(?:key|code|phrase)',
+  '(?:cl[eé]|code|phrase)s?_(?:api|ssh|pin|wi_fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d_|de_(?:la_|l_)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))',
+  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pin_codes?|pin(?=[\s*\]\x60\x5f]*(?:[:=|–—-]|\d)))(?!\p{L})`,
+].join('|').replaceAll('_', GAP), 'iu');
 /** In capitals it is the code, whatever follows; "pin" is also a tree in French. */
 const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
 
