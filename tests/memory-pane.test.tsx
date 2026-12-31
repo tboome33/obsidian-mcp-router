@@ -2332,6 +2332,19 @@ test('a vault that moved under the question: the script refuses it, and it is as
   await ui.unmount()
 })
 
+test('the family vault kept paused from its time as a secondary: resumed in its own tab', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, alsoPaused: ['potager'] } } }, { family: { ...FAMILY_ON, familyVault: 'potager', familyNames: ['potager'] } })
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-pause-potager' })).toBe(true)
+  await ui.press({ key: 'memory-pause-potager' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => [c.tool, c.args.vault, c.args.paused])).toEqual([['set_secondary_vault_mode', 'potager', false]])
+  await ui.unmount()
+})
+
 test('the family vault cut here: what the press rested on goes with it', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, seal: 'sceau' } })
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

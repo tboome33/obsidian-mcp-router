@@ -855,6 +855,7 @@ export const FR: Record<string, string> = {
   "memory.ask.familyVaultYes": "Le choisir et l’activer ici",
   "memory.ask.familyVaultOther": "Le choisir sans l’activer ici",
   "memory.ask.familyVaultOption": "L’activation du vault familial est coupée pour tout l’ordinateur : l’activer ici la rétablit aussi.",
+  "memory.ask.familyVaultPaused": "Ce vault est en pause dans ce workspace, et il le restera : pour que l’assistant puisse le lire, clique ensuite sur « ▶ Reprendre » dans l’onglet Family.",
   "memory.ask.familyVaultReset": "L’ancien vault familial est désactivé dans tous les workspaces, et le journal de session du vault familial s’arrête. Le nouveau n’est actif que là où tu l’actives.",
   "memory.ask.hook": "Activer « {hook} » dans ce workspace ?",
   "memory.ask.hookWhat": "Cet automatisme agit seul, sans te demander à chaque fois.",

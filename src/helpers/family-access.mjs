@@ -533,7 +533,12 @@ export function familyAccessForRegistry(cfg, candidates, how) {
   // The family's own name written several times: the entry turned off says what is the family's too.
   const keys = asFamilyKeys([...own.flatMap((c) => c.keys), ...(own.length === 0 || isShared(family) ? writtenKeys(family, own.length > 0) : [])]);
   const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && (!built.has(n) || isShared(n)));
-  const others = [...list.filter((c) => c.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...writtenKeys(n, built.has(n))] }))];
+  // One name is one candidate: found by what one entry says, it leads on by what the others say.
+  const keysOf = new Map();
+  for (const c of [...list.filter((one) => one.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...writtenKeys(n, built.has(n))] }))]) {
+    keysOf.set(c.name, new Set([...(keysOf.get(c.name) ?? []), ...c.keys]));
+  }
+  const others = [...keysOf].map(([name, ks]) => ({ name, keys: [...ks] }));
   for (const c of otherNamesOf(keys, others)) {
     aliases.add(c.name);
     for (const k of c.keys) if (k.startsWith('path:')) aliasFolderKeys.add(k);

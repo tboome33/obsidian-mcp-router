@@ -966,6 +966,12 @@ describe('the other tabs', () => {
     assert.deepEqual([q(chosen).yes, q(chosen).other], ['Le choisir et l’activer ici', 'Le choisir sans l’activer ici']);
     assert.deepEqual([agreedTo(chosen, false), agreedTo(chosen, true), agreedTo({ action: 'add', value: 'libre' }, false)], [{ ...chosen, isActive: true }, chosen, { action: 'add', value: 'libre' }]);
     assert.match(q(chosen, controls, kept).lines[1], /limité à son vault principal/);
+    // Paused as a secondary, it stays so: said, and lifted in its own tab.
+    assert.match(q({ ...chosen, value: 'pause' }, controls, known([vault(), linked('pause', { paused: true })], { isLive: true })).lines[1], /en pause .* Reprendre/);
+    assert.ok(!q(chosen).lines.some((l) => /en pause dans ce workspace/.test(l)));
+    const home_ = (more) => known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]);
+    const resumes = (more, given = controls) => screenOf('family', {}, given, { project: home_(more) }).acts.filter((a) => a.id === 'pause-foyer').map((a) => a.do.change);
+    assert.deepEqual([resumes({ paused: true }), resumes({}), resumes({ paused: true }, { ...controls, links: false })], [[{ action: 'pause', value: 'foyer', isOn: false }], [], []]);
     // Limited to its primary, the project still reaches the primary itself.
     const itself = { ...chosen, value: kept.vaults[0].name };
     assert.ok(!q(itself, { ...controls, familyVaults: [{ name: itself.value }] }, kept).lines.some((l) => /limité à son vault principal/.test(l)));

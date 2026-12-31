@@ -319,6 +319,7 @@ const primaryOf = (project) => project.vaults?.find((v) => v.role === 'primary')
 const vaultOf = (project, name) => (name ? project.vaults?.find((v) => v.name === name) ?? null : primaryOf(project));
 /** The secondaries the Secondary tab lists: the family vault has a tab of its own, linked or not. */
 const secondariesOf = (project) => (project.vaults ?? []).filter((v) => v.role === 'secondary' && !v.family);
+const isFamilyPaused = (project, name) => (project.vaults ?? []).some((v) => v.name === name && v.family && v.role === 'secondary' && v.paused);
 const familyOf = (project) => (project.vaults ?? []).find((v) => v.family) ?? null;
 /** The one vault the assistant is limited to, by the project's own limit or by another lock. */
 const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(project).name : project.lockedTo ?? null);
@@ -370,6 +371,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   const primary = primaryOf(project);
   const secondary = secondariesOf(project).find((v) => v.name === change?.value) ?? null;
+  // The family vault has no line among the secondaries: a pause it kept from there is lifted in its own tab.
+  if (change?.action === 'pause' && change.isOn === false && controls.links && !project.isLimitSaved && isFamilyPaused(project, change.value)) return true;
   if (change?.action === 'convention') {
     // The vault's own, not the project's: they do not depend on how the project is linked, only on what may be written.
     const one = conventions?.status === 'found' ? conventions.items.find((c) => c.id === change.value) : null;
@@ -501,7 +504,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && t('memory.ask.familyVaultPaused'), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
@@ -1137,6 +1140,8 @@ function familyTab(project, facts, here) {
   if (vault) {
     const writing = describePage(project, vault, facts, here);
     if (writing) return writing;
+    const lifted = { action: 'pause', value: vault.name, isOn: false };
+    const resume = isOffered(lifted, { project, controls }) ? act(`pause-${vault.name}`, t('memory.secondary.resume'), { change: lifted }, { tip: t('memory.tip.resume') }) : null;
     const read = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
     const access = accessOf(project, vault);
     const isAway = vault.paused || (!['On', 'Unsure'].includes(access) && (read?.status ?? 'reading') === 'reading');
@@ -1145,7 +1150,7 @@ function familyTab(project, facts, here) {
     const isThere = doing.who && latestOf(recent, most).some((f) => folderOf(f.path) === doing.who);
     const who = isThere ? doing.who : null;
     return vaultScreen(project, vault, { ...facts, recent }, here, {
-      title: t('memory.family.rights'), badge: t('memory.tab.family'), most, who, acts: change ? [change] : [],
+      title: t('memory.family.rights'), badge: t('memory.tab.family'), most, who, acts: [resume, change].filter(Boolean),
       blocks: [describedBlock(vault, controls, t), foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
     });
   }

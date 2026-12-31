@@ -1063,6 +1063,10 @@ describe('the other names of the family vault, however long the chain', () => {
     const loaded = (name) => [localFamilyCandidate({ name, folder: own, https: 42000, http: null }), ...familyIdentityCandidates([at('target', 1), { name: 'stale', baseUrl: 'https://127.0.0.1:41000' }].map((v) => ({ ...v, type: 'remote' })))];
     assert.deepEqual([...familyAccessForRegistry(cfg('family', 'family'), loaded('family')).aliases], ['target']);
     assert.deepEqual([...new Set(familyAccessForRegistry(cfg('bridge', 'target'), loaded('bridge')).aliases)], ['bridge']);
+    // From the entry that is off to the loaded vault of that name, and on to whoever shares its address.
+    const chained = { portRegistry: { [own]: 41000 }, vaultNames: { [own]: 'bridge' }, remoteVaults: [at('family', 1), { ...at('bridge', 1), enabled: false }, { name: 'target', baseUrl: 'https://127.0.0.1:41000' }], familyAccess: { vault: 'family' }, openVaults: ['target'] };
+    const there = [localFamilyCandidate({ name: 'bridge', folder: own, https: 41000, http: null }), ...familyIdentityCandidates([at('family', 1), { name: 'target', baseUrl: 'https://127.0.0.1:41000' }].map((v) => ({ ...v, type: 'remote' })))];
+    assert.deepEqual([...familyAccessForRegistry(chained, there).aliases].sort(), ['bridge', 'target']);
   });
 
   test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
