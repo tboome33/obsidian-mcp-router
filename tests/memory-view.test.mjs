@@ -1001,6 +1001,17 @@ describe('the other tabs', () => {
     const lifted = { action: 'pause', value: 'foyer', isOn: false };
     const paused = vault({ name: 'foyer', role: 'secondary', family: true, paused: true });
     assert.deepEqual([known([vault(), paused]), known([paused]), known([vault(), paused], { isLimitSaved: true })].map((here) => isOffered(lifted, { project: here, controls })), [true, false, false]);
+    // Under a name another could be drawn as: nothing of it, and why; the primary is told by its place.
+    for (const odd of ['nord\touest', 'n'.repeat(201)]) {
+      const here = (more) => known([vault(), vault({ name: odd, role: 'secondary', paused: true, ...more })]);
+      const can = (change, more) => isOffered(change, { project: here(more), controls });
+      assert.deepEqual([can({ action: 'pause', value: odd, isOn: false }), can({ action: 'pause', value: odd, isOn: false }, { family: true }), can({ action: 'pause', value: odd, isOn: true }, { paused: false })], [false, false, false]);
+      assert.equal(['locked', 'soft', 'writable'].some((value) => can({ action: 'rights', value, vault: odd }, { paused: false })), false);
+      assert.match(JSON.stringify(screenOf('family', {}, {}, { project: here({ family: true }) })), /nom à changer dans le routeur/);
+      assert.match(JSON.stringify(screenOf('secondary', {}, {}, { project: here() })), /nom à changer dans le routeur/);
+      const main = known([vault({ name: odd, writeTier: 'soft' })]);
+      assert.equal(isOffered({ action: 'rights', value: 'locked', vault: odd }, { project: main, controls }), true);
+    }
     assert.deepEqual([resumes({ paused: true }), resumes({}), resumes({ paused: true }, { ...controls, links: false })], [[{ action: 'pause', value: 'foyer', isOn: false }], [], []]);
     // Limited to its primary, the project still reaches the primary itself.
     const itself = { ...chosen, value: kept.vaults[0].name };
@@ -1122,10 +1133,11 @@ describe('the other tabs', () => {
     // The page of the vaults the assistant reaches leads there.
     for (const [has, to] of [[true, 'open-vaults'], [undefined, 'admin']]) assert.equal(acts(screenOf('secondary', { page: 'access' }, { hasConsole: has })).find((a) => a.id === 'see-open-vaults').do.tab, to);
     // Two names drawn the same way may each be closed: written so that they are told apart.
-    const twins = { isAll: false, vaults: ['a\tb', 'a\nb', 'a b', 'a  b', 'a\u200bb', 'a\\u{200b}b', 'caf\u00e9', 'cafe\u0301'].map((name) => ({ name, isOpen: true, isKnown: true })) };
+    const twins = { isAll: false, vaults: ['a\tb', 'a\nb', 'a b', 'a  b', 'a\u200bb', 'a\\u{200b}b', 'caf\u00e9', 'cafe\u0301', '\u212b ', '\u00c5 '].map((name) => ({ name, isOpen: true, isKnown: true })) };
     const drawn = screenOf('open-vaults', {}, { hasConsole: true, openVaults: twins });
     const labels = twins.vaults.map((v) => { const at = (o) => (o && typeof o === 'object' ? (o.id === `open-vault-${v.name}` ? o.label : Object.values(o).map(at).find(Boolean)) : undefined); return at(drawn); });
-    assert.deepEqual(labels.sort(), ['a b', 'a \\u{20}b', 'a\\u{200b}b', 'a\\u{9}b', 'a\\u{a}b', 'a\\u{5c}u{200b}b', 'caf\u00e9', 'cafe\\u{301}'].sort());
+    assert.deepEqual(labels.sort(), ['a b', 'a \\u{20}b', 'a\\u{200b}b', 'a\\u{9}b', 'a\\u{a}b', 'a\\u{5c}u{200b}b', 'caf\u00e9', 'cafe\\u{301}', '\\u{212b}\\u{20}', '\u00c5\\u{20}'].sort());
+    assert.equal(new Set(labels.map((l) => l.normalize('NFKC'))).size, labels.length);
     assert.equal(screenOf('open-vaults').id, 'admin');
     assert.match(textIn(screenOf('admin')), /Ce choix se fait dans le panneau de Claude/);
   });

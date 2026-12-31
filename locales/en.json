@@ -783,7 +783,7 @@
   "memory.link.unreadFamily": "The Family vault’s settings are not read yet, or could not be: for now, no vault can be added or removed. “My vaults”, then “Refresh”, asks for them again.",
   "memory.link.namesNotAllowed": "The names of the other vaults are not shown here. To add some from this application, follow the router’s guide (“allow-linking” command).",
   "memory.link.add": "Add the ticked vaults",
-  "memory.link.oddName": "name to change in the router (invisible character, extra spaces, or more than 200 characters)",
+  "memory.link.oddName": "name to change in the router (invisible character, accent stored in an unusual way, extra spaces, or more than 200 characters)",
   "memory.link.remove": "Remove the ticked vaults",
   "memory.link.hint": "Tick vaults, then → to add them or ← to remove them. No note is deleted.",
   "memory.link.hintStacked": "Tick vaults, then ↓ to add them or ↑ to remove them. No note is deleted.",

@@ -203,8 +203,12 @@ const EMOJI = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\
 /** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
 const isPlainName = (name) => name === oneLine(name) && name === name.normalize('NFC') && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
 
-/** A name that can be mistaken, written so that no other is written the same: what is not seen of it is spelled. */
-const spelled = (name) => (isPlainName(name) && !name.includes('\\u{') ? name : name.replace(/^ | $|(?<= ) |[^\S ]|[\\\p{M}\p{Default_Ignorable_Code_Point}\p{C}\u2800]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
+/**
+ * A name that can be mistaken, written so that no other is written the same:
+ * what is not seen of it is spelled, and every letter but the plainest where
+ * Unicode has another way to write it.
+ */
+const spelled = (name) => (isPlainName(name) && !name.includes('\\u{') ? name : name.replace(name === name.normalize('NFC') ? /^ | $|(?<= ) |[^\S ]|[\\\p{M}\p{Default_Ignorable_Code_Point}\p{C}\u2800]/gu : /^ | $|(?<= ) |[^ -~]|\\/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
@@ -306,6 +310,7 @@ function notesOf(project, vault, t) {
     project.isLimitSaved && { text: t('memory.reach.comesBack'), tone: 'warning' },
     project.isImported && { text: t('primary.imported'), tone: 'warning' },
     from && { text: t('memory.inherited', { from }), tone: 'plain' },
+    vault !== primaryOf(project) && !isPlainName(vault.name) && { text: `${oneLine(vault.name)} : ${t('memory.link.oddName')}`, tone: 'warning' },
   ].filter(Boolean);
 }
 
@@ -378,6 +383,9 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   const primary = primaryOf(project);
   const secondary = secondariesOf(project).find((v) => v.name === change?.value) ?? null;
+  // Named beside others, a vault whose name another could be drawn as is not changed: only the primary is told by its place.
+  const about = ['rights', 'convention'].includes(change?.action) ? change.vault : change?.action === 'pause' ? change.value : null;
+  if (about != null && about !== primary?.name && !isPlainName(String(about))) return false;
   if (change?.action === 'convention') {
     // The vault's own, not the project's: they do not depend on how the project is linked, only on what may be written.
     const one = conventions?.status === 'found' ? conventions.items.find((c) => c.id === change.value) : null;
@@ -952,6 +960,7 @@ function secondaryTile(project, vault, facts, here, controls) {
       vault.paused && { text: t('memory.secondary.pausedWhat'), tone: 'quiet' },
       !vault.paused && isRestricted && { text: t(project.isLive ? 'memory.secondary.outOfReach' : 'memory.secondary.limitSaved'), tone: 'quiet' },
       !vault.paused && vault.state !== 'open' && { text: isOpening ? t('memory.secondary.opening') : stateOf(vault, t), tone: TONES[vault.state] || isOpening ? 'warning' : 'quiet' },
+      !isPlainName(name) && { text: `${oneLine(name)} : ${t('memory.link.oddName')}`, tone: 'warning' },
       isFixed && { text: t('memory.secondary.fixed'), tone: 'quiet' },
       controls?.isFixedUnread && { text: t('memory.secondary.fixedUnread'), tone: 'quiet' },
     ].filter(Boolean),
