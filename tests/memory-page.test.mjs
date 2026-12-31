@@ -89,7 +89,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       fn();
     },
     tell: (name) => told.get(name)(),
-    click: (node) => node.dispatchEvent(new window.Event('click')),
+    click: (node) => node.dispatchEvent(new window.Event('click', { bubbles: true })),
     turn(hidden) { document.hidden = hidden; document.dispatchEvent(new window.Event('visibilitychange')); },
   };
 }
@@ -134,21 +134,22 @@ describe('the page', () => {
     ]);
   });
 
-  test('opens the brain, names the linked vaults as text, and leads to their tab without a call', async () => {
+  test('opens the library, names the vaults as text, and leads to their tab without a call', async () => {
     const p = open({ project: known([vault(), vault({ name: '<b>jardin</b>', role: 'secondary' })]) });
     assert.equal(p.document.getElementById('brain-toggle').hidden, true);
     await settle();
     const toggle = p.document.getElementById('brain-toggle');
     const brain = p.document.getElementById('brain');
-    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher le cerveau : un dessin des vaults de ce workspace']);
+    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher la bibliothèque : un dessin des vaults de votre mémoire']);
     const before = p.calls().length;
     p.click(toggle);
     assert.deepEqual([brain.hidden, toggle.getAttribute('aria-expanded')], [false, 'true']);
-    assert.equal(brain.querySelectorAll('svg path[data-tab="secondary"]').length, 1);
-    assert.equal(brain.querySelector('.names').textContent, '1. <b>jardin</b>');
+    // Drawn twice, for a wide panel and a narrow one: page.css shows one.
+    const books = brain.querySelectorAll('svg .book[data-tab="secondary"]');
+    assert.deepEqual([...books].map((n) => [n.querySelector('text').textContent, n.getAttribute('data-tip').split('\n')[0]]), [['<b>jardin</b>', '<b>jardin</b>'], ['<b>jardin</b>', '<b>jardin</b>']]);
     assert.equal(brain.querySelector('b'), null);
-    assert.match(brain.querySelector('.legend').textContent, /principal.*non vérifié.*automatismes/);
-    p.click(p.document.getElementById('brain-1'));
+    assert.match(brain.querySelector('.legend').textContent, /■/);
+    p.click(books[0].querySelector('rect'));
     assert.equal(p.document.querySelector('nav [aria-current]').id, 'tab-secondary');
     assert.equal(brain.hidden, false);
     p.click(toggle);

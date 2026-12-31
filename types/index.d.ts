@@ -221,6 +221,11 @@ export type PanelSettings = {
   /** Rights no workspace can change, and those of them that a link makes writable at once. */
   fixed: string[]
   writableEverywhere: string[]
+  /** What the memory panel's library is drawn from (src/helpers/vault-library.mjs). */
+  library?: {
+    since: string | null
+    books: { name: string | null; usedAt: string | null; readAt?: string | null; notes?: number | null; description?: string | null; tier?: 'locked' | 'soft' | 'writable' | null }[]
+  } | null
 }
 
 /** A vault's conventions as the router's audit gives them. */

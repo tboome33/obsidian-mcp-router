@@ -61,9 +61,15 @@ public; their entries are not reproduced here.
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
+- **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
+  project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
+  vaults, by when they last served. Colour is the right, thickness the number of pages; a bubble names and describes each.
+  A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
+- **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a
+  local vault, the entry's `description` for a remote one). `list_vaults` gives a local vault's too.
 - **When each vault was last read**: the router keeps, in `vault-use.json` beside the config, the last date a vault was consulted
   through it and how many times a day (90 days), never what was read. A search over several vaults does not count. The same file keeps a
-  vault's number of notes, learned when the panel asks for the dates of its notes. A read-only deployment writes none of it.
+  vault's number of notes, asked of the vault in one request a few seconds after a reading, once a week at most. A read-only deployment writes none of it.
 - **The memory panel after a first trial by hand**: the "?" of a convention is ringed, and opens its page on GitHub; the arrow of the rights is
   larger; enrichment uses the words of the write rights; "Change the primary vault" has the same ← as "Conventions"; while a
   question is asked, only the question shows. What a pause does, and who a session's limit concerns, are said in full sentences.

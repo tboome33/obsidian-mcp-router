@@ -12,7 +12,23 @@
 | **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. "Configure" links or unlinks a vault, limits the project to its primary, and says how far the assistant may search. The limit is a saved setting: an assistant already open may follow it only once restarted, and it needs the primary vault to be turned on. |
 | **Family** tab | See the family vault once it is in use in this project, and narrow its files to one folder. |
 | **🛠 Workspace** button | Wiki enrichment, access to the family vault, the number of recent files, the hooks, and the way to the administration. |
-| **🧠** button | A drawing of the project's memory. Each zone leads to its tab. |
+| **🧠** button | The library: a drawing of all your vaults, explained below. |
+
+## The library
+
+The **table** holds what the project uses now. The open book is the primary vault, the pile beside it its secondary vaults, the pink book the family vault. The table's edge bears the project's name.
+
+The **shelves** hold this computer's other vaults, by when the router last read or wrote them: at the bottom, less than a month ago; in the middle, less than six months; at the top, the archives. An archived vault is only little used: its rights do not change. A book taken out to the table leaves its place dashed.
+
+- The **colour** tells the assistant's right: purple, automatic write; lilac, write on request; blue, read-only. On a shelf, it is the widest right the vault has in another project.
+- The **thickness** tells the number of pages.
+- The **bubble**, with the pointer or the keyboard, gives the name, the description, the right, the number of pages and the last reading.
+
+**The description** is yours to write: the "Describe" button on the vault's tile, 200 characters at most. It holds for all your projects, and the assistant can read it.
+
+The router notes the readings from the version that brings this library on: a vault never read goes to the archives only after six months of watching. It does not see what you open yourself in Obsidian. It keeps the vault's name, the date and the number of readings a day, never your questions nor the files read.
+
+In a narrow panel, only the table is left, with a small shelf for the secondary vaults. In ChatGPT and Hermes, a vault outside the project is named only if you gave the `allow-linking` agreement; otherwise it is a book with no name. In Claude, a click on a book does nothing: use the tabs.
 
 ## What each application can do
 
@@ -127,7 +143,23 @@ Then, in Hermes, open Hermes Market → Plugins, choose that agent and turn the 
 | Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. « Configurer » lie ou retire un vault, limite le projet à son vault principal, et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
 | Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
 | Bouton **🛠 Workspace** | L'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents, les hooks, et l'accès à l'administration. |
-| Bouton **🧠** | Un dessin de la mémoire du projet. Chaque zone mène à son onglet. |
+| Bouton **🧠** | La bibliothèque : un dessin de tous vos vaults, expliqué plus bas. |
+
+## La bibliothèque
+
+La **table** porte ce que le projet utilise maintenant. Le livre ouvert est le vault principal, la pile à côté ses vaults secondaires, le livre rose le vault familial. Le bord de la table porte le nom du projet.
+
+Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre sorti sur la table laisse sa place en pointillés.
+
+- La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
+- L'**épaisseur** dit le nombre de pages.
+- La **bulle**, à la souris ou au clavier, donne le nom, la description, le droit, le nombre de pages et la dernière lecture.
+
+**La description**, c'est vous qui l'écrivez : bouton « Décrire » sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
+
+Le routeur note les lectures depuis la version qui apporte cette bibliothèque : un vault jamais lu n'est rangé aux archives qu'après six mois d'observation. Il ne voit pas ce que vous ouvrez vous-même dans Obsidian. Il garde le nom du vault, la date et le nombre de lectures par jour, jamais vos questions ni les fichiers lus.
+
+Dans un panneau étroit, il ne reste que la table et une petite tablette pour les vaults secondaires. Dans ChatGPT et Hermes, un vault étranger au projet n'est nommé que si vous avez donné l'accord `allow-linking` ; sinon c'est un livre sans nom. Dans Claude, un clic sur un livre ne fait rien : on passe par les onglets.
 
 ## Ce que chaque application peut faire
 

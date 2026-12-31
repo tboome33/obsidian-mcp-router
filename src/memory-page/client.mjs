@@ -99,7 +99,17 @@ export function controlsSaid(controls) {
   // Null is an answer: this application may not be told those names.
   const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote'), isReadOnly: isYesNo });
   if (!said || project?.status !== 'known' || !counts || !fixed || !openable || (candidates === null && controls.candidates !== null)) return null;
-  return { controls: { ...said, counts, fixed, openable, candidates, hooks: hooksSaid(controls.hooks) }, project };
+  return { controls: { ...said, counts, fixed, openable, candidates, canDescribe: controls.canDescribe === true, library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks) }, project };
+}
+
+/** What the router knows of the vaults, to draw the library; null when it cannot be read: the table is drawn alone. */
+function librarySaid(library) {
+  const [isSome, isText] = [(is) => (v) => v === null || is(v), (v) => typeof v === 'string'];
+  const books = Array.isArray(library?.books) ? library.books.map((book) => (book?.name === null ? take(book, { name: one(null), usedAt: isSome(isDate) }) : take(book, {
+    name: isName, usedAt: isSome(isDate), readAt: isSome(isDate), notes: isSome((n) => Number.isInteger(n) && n >= 0), description: isSome(isText), tier: one('locked', 'soft', 'writable', null),
+  }))) : [null];
+  const said = take(library, { since: isSome(isDate) });
+  return said && !books.includes(null) ? { ...said, books } : null;
 }
 
 /** Claude's automations in this workspace, to show; null when they could not be read. */
@@ -130,9 +140,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, brainDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, brainDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, libraryDrawing, tableDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -369,10 +379,10 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const { page, vault, who, tier, mode, pick, keepOld, made } = doing;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
-    const isLeft = isDone && ['rights', 'primary'].includes(wanted.action);
+    const isLeft = isDone && ['rights', 'primary', 'describe'].includes(wanted.action);
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
-    const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention'].includes(wanted.action) ? primary : null);
+    const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention', 'describe'].includes(wanted.action) ? primary : null);
     doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, made, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
@@ -662,6 +672,17 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       });
       return make('label', 'number', make('span', '', label), input);
     },
+    entry({ id, label, value, max, send, vault }, isBusy) {
+      const input = make('input');
+      Object.assign(input, { type: 'text', id, maxLength: max, disabled: isBusy });
+      input.value = value;
+      const save = () => {
+        const said = input.value.replace(/\s+/g, ' ').trim();
+        if (said !== value) change({ action: 'describe', value: said, ...(vault ? { vault } : {}) });
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+      return make('div', 'entry', make('label', 'pick', make('span', 'quiet', label), input), make('div', 'act', press(`${id}-save`, send, 'main', save, isBusy)));
+    },
     select: (block, isBusy) => chooser(block, isBusy, (pick) => show({ ...block.show, pick })),
     names({ title, empty, rows }, isBusy) {
       const list = make('ul', 'short', ...rows.map(({ name, act }) => make('li', '', make('span', 'path', name), act ? button(act, isBusy) : null)));
@@ -924,13 +945,18 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     const place = at('brain');
     place.hidden = !brain.drawing || !brain.isOpen;
     if (place.hidden) { place.replaceChildren(); return; }
-    const drawing = picture(brainDrawing(brain.drawing));
-    drawing.setAttribute('role', 'img');
-    drawing.setAttribute('aria-label', brain.alt);
-    // A pointer's shortcut: the tabs and the names below are there for the keyboard.
-    drawing.addEventListener('click', ({ target }) => { const to = target.getAttribute('data-tab'); if (to) goTo(to); });
-    place.replaceChildren(drawing,
-      make('div', 'names', ...brain.names.map((one) => press(`brain-${one.number}`, `${one.number}. ${one.name}`, 'bare', () => goTo(one.tab)))),
+    // Both are there, and the panel's width shows one (page.css): a hidden one is not reached by the keyboard either.
+    const drawings = [['wide', libraryDrawing], ['narrow', tableDrawing]].map(([look, drawn]) => {
+      const drawing = picture(drawn(brain.drawing));
+      drawing.setAttribute('class', look);
+      drawing.setAttribute('role', 'group');
+      drawing.setAttribute('aria-label', brain.alt);
+      const lead = ({ target }) => { const to = target.closest('[data-tab]')?.getAttribute('data-tab'); if (to) goTo(to); };
+      drawing.addEventListener('click', lead);
+      drawing.addEventListener('keydown', (e) => { if (e.key === 'Enter') lead(e); });
+      return drawing;
+    });
+    place.replaceChildren(make('p', 'quiet', brain.caption), ...drawings,
       make('div', 'legend', ...brain.legend.map((one) => {
         const square = make('span', 'square', '■');
         square.style.setProperty('color', legendColor(one.key));

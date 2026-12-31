@@ -74,6 +74,7 @@ import {
   isGatedDeployment,
 } from './helpers/workspace-dotenv.mjs';
 import { safeForMessage } from './helpers/sanitize.mjs';
+import { localDescription } from './helpers/vault-library.mjs';
 import {
   readBinding,
   classifyBindingHint,
@@ -425,6 +426,7 @@ export async function loadRegistry({ configPath } = {}) {
       // only reaches for this when that read fails, so a stale registry value
       // can never override a live one. v0.79.0, lot 2.
       insecurePort: restState.effectivePorts.http,
+      description: localDescription(config, vaultPath) ?? undefined,
       // WHETHER that port is being served, as a THIRD value: true / false /
       // null. `enableInsecureServer: false` with a port still recorded is the
       // normal shape of a vault whose plaintext server was turned off, so a

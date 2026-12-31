@@ -4,18 +4,18 @@ import type {
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS } from '../../src/helpers/memory-view.mjs'
-import { LOOK_COLORS, brainDrawing, legendColor, pictureOf } from '../../src/helpers/memory-look.mjs'
+import { LOOK_COLORS, legendColor, libraryDrawing, pictureOf, tableDrawing, withBubbles } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
-// decided in src/helpers/memory-view.mjs, its colours and its brain in
+// decided in src/helpers/memory-view.mjs, its colours and its library in
 // memory-look.mjs, both shared with the page ChatGPT and Hermes show. A pane
 // takes no page, so the frames are drawn here, to look like that page's.
 // This file only turns the vault pane's own reading into the facts that module
 // takes (`memoryFacts`), and its answer into elements (`drawMemory`): it reaches
 // neither the router nor the engine. register.tsx does.
 
-// Under this many cells the brain is drawn smaller, and the rights go on a line of their own.
-const STACKED_UNDER = 48
+// Under this many cells the library is a table alone: its shelves could not be read.
+const SHELVES_FROM = 58
 const RIGHTS_STACKED_UNDER = 86
 // The rows the unfolded rights take: three choices with a sentence each, and the button.
 const RIGHTS_ROWS = 9.5
@@ -258,6 +258,9 @@ export function memoryFacts(from: {
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
         .map(v => ({ name: v.name, kind: kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
+      // Only what this session's router lists too: a vault it hides is not told by the library.
+      canDescribe: Boolean(from.settings?.library),
+      library: from.settings?.library ? { ...from.settings.library, books: from.settings.library.books.filter(b => rows.some(v => v.name === b.name)) } : null,
       ...(from.hooks ? { hooks: { always: from.hooks.alwaysOn, chosen: from.hooks.optIn.map(h => ({ name: h.name, isOn: h.enabled, isEverywhere: h.global })), canChange: true } } : from.hooks === null ? { hooks: null } : {}),
       ...(fam ? {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
@@ -849,6 +852,20 @@ export function drawMemory(
     )
   }
 
+  const entry = (block: Extract<Block, { type: 'entry' }>, isBusy: boolean) => {
+    const send = (said: string) => {
+      const value = said.replace(/\s+/g, ' ').trim().slice(0, block.max)
+      if (value !== block.value) given.onDo({ change: { action: 'describe', value, ...(block.vault ? { vault: block.vault } : {}) } })
+    }
+
+    return (
+      <Box key={`memory-${block.id}`} flexDirection="column" gap={0.3}>
+        <Text size="caption" dimColor>{block.label}</Text>
+        {isBusy || !Input ? <Text>{block.value}</Text> : <Input key={`memory-${block.id}-field`} value={block.value} submitLabel={block.send} onSubmit={send} />}
+      </Box>
+    )
+  }
+
   const counter = (block: Extract<Block, { type: 'number' }>, isBusy: boolean) => {
     const ask = (count: number) => {
       const asked = Math.min(block.max, Math.max(block.min, Math.round(count)))
@@ -964,6 +981,8 @@ export function drawMemory(
         return one(`memory-${block.id}`, markedRows(block), () => marked(`memory-${block.id}`, block.isOn ? '☑' : '☐', block, block.isOn, isBusy))
       case 'number':
         return one(`memory-${block.id}`, 1.8, () => counter(block, isBusy))
+      case 'entry':
+        return one(`memory-${block.id}`, 3.2, () => entry(block, isBusy))
       case 'select':
         return one(`memory-${block.id}`, 2.8, () => picker(block, isBusy))
       case 'names':
@@ -1128,22 +1147,16 @@ export function drawMemory(
   // Too narrow, the button goes under the title: so does its bubble.
   const isTitleOnTwoLines = cells(view.title) + cells(view.workspace.label) + 14 > given.columns
   const brainPicture = () => {
-    // Its own proportions, narrower in a narrow pane.
-    const width = given.columns < STACKED_UNDER ? 280 : 400
+    const isWide = given.columns >= SHELVES_FROM
+    const drawing = brain.drawing && withBubbles((isWide ? libraryDrawing : tableDrawing)(brain.drawing))
+    const size = drawing?.[1] as { width: number; height: number } | undefined
+    // About eight pixels a cell, less the frame.
+    const scale = size ? Math.min(1, ((given.columns - 5) * 8) / size.width) : 1
 
     return (
       <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
-          {brain.drawing && Svg && <Svg key="memory-brain-picture" source={pictureOf(brainDrawing(brain.drawing))} alt={brain.alt} width={width} height={Math.round((width * 285) / 400)} />}
-          <Box key="memory-brain-names" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
-            {brain.names.map(one =>
-              bare(
-                `memory-brain-name-${one.number}`,
-                one.name,
-                <Text size="caption">{`${one.number}. ${one.name}`}</Text>,
-                () => given.onTab(one.tab),
-              ),
-            )}
-          </Box>
+        <Text key="memory-brain-caption" size="caption" dimColor>{brain.caption}</Text>
+        {drawing && size && Svg && <Svg key="memory-brain-picture" source={pictureOf(drawing)} alt={brain.alt} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} isInteractive />}
         <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
           {brain.legend.map(one => (
             <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">

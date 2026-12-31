@@ -46,10 +46,14 @@
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
- *   candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
+ *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
+ * What the router knows of the vaults beyond this project. `since`: when it began to note the readings; a book
+ * with no name may not be named in this application; `tier`: the widest rights in another project.
+ * @typedef {{ since: string|null, books: { name: string|null, usedAt: string|null, readAt?: string|null, notes?: number|null,
+ *   description?: string|null, tier?: Tier|null }[] }} Library
  * @typedef {KnownControls & { status: 'allowed'|'reading'|'not-allowed'|'unreadable' }} PanelControls
  *   (`reading` may keep what was last known: it stays on screen, and nothing can be pressed)
  * `vault`: which one, when it is not the primary. The last three are Claude's own: no other application may ask for them.
@@ -58,7 +62,7 @@
  *   | { action: 'convention', value: string, isOn: boolean, vault?: string }
  *   | { action: 'pause', value: string, isOn: boolean } | { action: 'add'|'remove'|'open', value: string }
  *   | { action: 'reach', value: 'linked'|'primary' } | { action: 'search', value: 'auto'|'ask'|'never' }
- *   | { action: 'count', value: string } | { action: 'family-tab', value: 'shown'|'hidden' }
+ *   | { action: 'describe', value: string, vault?: string } | { action: 'count', value: string } | { action: 'family-tab', value: 'shown'|'hidden' }
  *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook', value: string, isOn: boolean }} PanelChange
  *   (`count`: `primary:30`, a place and a number)
  * How much memory the dedicated server has left, where the person allowed that figure.
@@ -70,7 +74,7 @@
  * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'elsewhere'|'found', items?: { id: string, isOn: boolean }[], at?: string|null, detail?: string|null, canOpen?: boolean }} PanelConventions `at`: when the vault answered; read on a press alone, they may have changed since
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
- * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
+ * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'describe'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
  *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
  *   (`made`: the tab the last change was asked in, and the vault it is about, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
@@ -102,6 +106,7 @@
  *   | { type: 'chips', id: string, label: string, options: Option[] }
  *   | { type: 'check', id: string, label: string, what: string|null, isOn: boolean, do: Do|null }
  *   | { type: 'number', id: string, label: string, value: number, min: number, max: number, place: Place|null }
+ *   | { type: 'entry', id: string, label: string, value: string, max: number, send: string, vault: string|null }
  *   | { type: 'select', id: string, label: string, options: { name: string, label: string }[], picked: string, show: PanelDoing }
  *   | { type: 'acts', acts: Act[] }
  *   | { type: 'names', id: string, title: string, empty: string, rows: { name: string, act: Act|null }[] }
@@ -110,7 +115,7 @@
  *   | { type: 'box', id: string, title: string, count: string|null, blocks: Block[] }
  *   | { type: 'vault', id: string, name: string, tone: 'ok'|'off'|'bad'|'unknown', stateText: string, stateTip: string, isPaused: boolean, rights: Rights,
  *       lines: { text: string, tone: Tone }[], files: { path: string, when: string }[], note: string|null, acts: Act[] }} Block
- *   (`number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
+ *   (`entry`: a line to write, a vault's description; `number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
  * @typedef {{ kind: 'blocks', id: string, heading: string, acts: Act[], back: Act|null, blocks: Block[], items: Block[],
  *   question: QuestionPage|null, notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean }} BlocksScreen
  *   (`items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
@@ -133,11 +138,9 @@
  *   screen: MessageScreen | VaultScreen | WorkspaceScreen | BlocksScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
  *   (every `tip`, and `stateTip`, is the help shown while the pointer rests on that part;
  *   `workspace`: the button at the top right, beside the tabs that are the three memories)
- * The brain, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null
- * while no project is known. A vault's name goes back to the tab it is in.
- * @typedef {{ isOpen: boolean, label: string, alt: string, names: { number: number, name: string, tab: string }[],
- *   legend: { key: string, text: string }[],
- *   drawing: { primary: string|null, zones: { state: string }[], isFamilyOn: boolean, familyTab: string, words: { primary: string, hooks: string, family: string } }|null }} Brain
+ * The library, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null while no
+ * project is known. `more`: how many of the project's vaults a pile leaves out, and the button to them.
+ * @typedef {{ isOpen: boolean, label: string, alt: string, legend: { key: string, text: string }[], caption: string, drawing: object|null }} Brain
  */
 
 /** How many recent files a tile shows, until the person chooses. */
@@ -150,6 +153,10 @@ export function countOf(value) {
   const [, place, digits] = /^(primary|secondary|family):([1-9]\d{0,2})$/.exec(value) ?? [];
   return place && isRecentCount(Number(digits)) ? { place, count: Number(digits) } : null;
 }
+
+/** What says in one line what a vault holds. Empty, there is none. */
+export const DESCRIPTION_MOST = 200;
+export const isDescription = (said) => typeof said === 'string' && said.length <= DESCRIPTION_MOST && said === said.trim() && said === oneLine(said);
 
 /** Which linked vaults the assistant reaches, and how far it may search beyond them: from the narrowest to the widest. */
 export const REACHES = Object.freeze(['primary', 'linked']);
@@ -341,6 +348,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
     const asked = countOf(change.value);
     return asked !== null && Boolean(controls.counts) && controls.counts[asked.place] !== asked.count;
   }
+  if (change?.action === 'describe') return controls.canDescribe === true && vaultOf(project, change.vault) !== null && isDescription(change.value);
   if (change?.action === 'family-tab') {
     // In use, it is always there.
     return typeof controls.hidesFamily === 'boolean' && (change.value === 'hidden' ? !controls.hidesFamily && !familyOf(project) : controls.hidesFamily);
@@ -413,7 +421,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
   }
   switch (change.action) {
     // What takes something away, or only changes the drawing.
-    case 'open': case 'count': case 'family-tab':
+    case 'open': case 'count': case 'family-tab': case 'describe':
       return null;
     case 'pause':
       if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.ask.pauseWhat'), limitLost(project, change.value, t)]);
@@ -592,7 +600,7 @@ const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
 
 /** The changes whose value is a vault's name; those that are the primary's where they name no vault. */
 const OF_THEIR_VALUE = ['open', 'pause', 'add', 'remove', 'primary', 'family-vault'];
-const OF_THE_PRIMARY = ['rights', 'convention'];
+const OF_THE_PRIMARY = ['rights', 'convention', 'describe'];
 
 /** Where a change is asked: its tab, and the vault it is about; null for one about the workspace. */
 export const madeIn = (change, tab, primary) => ({
@@ -736,10 +744,39 @@ function blocksScreen(id, heading, project, { controls }, { t, doing }, { acts =
 
 const mostOf = (controls, place) => controls?.counts?.[place] ?? RECENT_DEFAULTS[place];
 
+const bookNamed = (controls, name) => controls?.library?.books.find((b) => b.name === name) ?? null;
+
+/** What this vault holds, in the person's words, and the button to write it. */
+function describedBlock(vault, controls, t) {
+  if (controls?.status !== 'allowed' || !controls.canDescribe) return null;
+  const said = bookNamed(controls, vault.name)?.description;
+  return text(said ? oneLine(said) : t('memory.describe.none'), 'quiet', [describeAct(vault, said, t)]);
+}
+const describeAct = (vault, said, t) => act(vault.role === 'primary' ? 'describe' : `describe-${vault.name}`, t(said ? 'memory.describe.change' : 'memory.describe.write'),
+  { show: { page: 'describe', ...(vault.role === 'primary' ? {} : { vault: vault.name }) } }, { tip: t('memory.describe.tip') });
+
+/** The page where it is written; written, it gives way to the tile, which shows it. */
+function describePage(project, vault, facts, here) {
+  const { t, doing } = here;
+  const controls = lastKnown(facts.controls);
+  const isAsked = doing.page === 'describe' && doing.ended !== 'done' && !doing.isDone && (doing.vault ?? null) === (vault.role === 'primary' ? null : vault.name);
+  if (!isAsked || controls?.status !== 'allowed' || !controls.canDescribe) return null;
+  return blocksScreen('describe', t('memory.describe.title', { vault: oneLine(vault.name) }), project, facts, here, {
+    back: act('back', '←', { show: {} }, { tip: t('memory.describe.back') }),
+    blocks: [
+      text(t('memory.describe.what')),
+      { type: 'entry', id: 'description', label: t('memory.describe.label', { count: DESCRIPTION_MOST }), value: bookNamed(controls, vault.name)?.description ?? '', max: DESCRIPTION_MOST, send: t('memory.describe.save'), vault: vault.role === 'primary' ? null : vault.name },
+    ],
+  });
+}
+
 function mainTab(project, facts, here) {
   const { t, doing } = here;
   const vault = primaryOf(project);
-  if (vault) return vaultScreen(project, vault, facts, here, { badge: t('primary.badge'), most: mostOf(facts.controls, 'primary') });
+  if (vault) {
+    return describePage(project, vault, facts, here)
+      ?? vaultScreen(project, vault, facts, here, { badge: t('primary.badge'), most: mostOf(facts.controls, 'primary'), blocks: [describedBlock(vault, lastKnown(facts.controls), t)].filter(Boolean) });
+  }
   // Hidden, or not allowed here: the two are never told apart, nor from none.
   if (project.primaryAbsence !== 'none') return message(t('memory.primaryNotShown'), [t('memory.primaryNotShownWhy')]);
   const names = lastKnown(facts.controls)?.candidates ?? [];
@@ -798,12 +835,14 @@ function secondaryTile(project, vault, facts, here, controls) {
   const isRestricted = primaryOf(project)?.exclusive === true;
   const isOpening = controls?.isOpening?.includes(name) === true;
   const pause = { action: 'pause', value: name, isOn: !vault.paused };
+  const said = bookNamed(controls, name)?.description;
   return {
     type: 'vault', id: name, name: oneLine(name), tone: vault.paused ? 'unknown' : TONES[vault.state] ?? 'unknown', isPaused: vault.paused === true,
     stateText: vault.paused ? t('memory.secondary.paused') : stateOf(vault, t),
     stateTip: vault.paused ? t('memory.secondary.pausedWhat') : vault.state === 'open' ? t('memory.tip.open') : stateOf(vault, t),
     rights: rightsOf(project, vault, { canChange: others, isBusy, doing, title: t('memory.secondary.rights') }, t),
     lines: [
+      said && { text: oneLine(said), tone: 'quiet' },
       vault.paused && { text: t('memory.secondary.pausedWhat'), tone: 'quiet' },
       !vault.paused && isRestricted && { text: t(project.isLive ? 'memory.secondary.outOfReach' : 'memory.secondary.limitSaved'), tone: 'quiet' },
       !vault.paused && vault.state !== 'open' && { text: isOpening ? t('memory.secondary.opening') : stateOf(vault, t), tone: TONES[vault.state] || isOpening ? 'warning' : 'quiet' },
@@ -814,6 +853,7 @@ function secondaryTile(project, vault, facts, here, controls) {
     note: vault.paused || recent.files.length > 0 ? null : recent.note,
     acts: [
       vault.state === 'closed' && !vault.paused && !isOpening && offer({ action: 'open', value: name }) && act(`open-${name}`, t('memory.open'), { change: { action: 'open', value: name } }),
+      controls?.status === 'allowed' && controls.canDescribe && describeAct(vault, said, t),
       offer(pause) && act(`pause-${name}`, t(vault.paused ? 'memory.secondary.resume' : 'memory.secondary.pause'), { change: pause }, { tip: t(vault.paused ? 'memory.tip.resume' : 'memory.tip.pause') }),
       controls?.status === 'allowed' && !vault.paused && !isRestricted && act(`conventions-${name}`, t('memory.door.conventions'), { conventions: name }, { tip: t('memory.tip.conventions') }),
     ].filter(Boolean),
@@ -826,6 +866,9 @@ function secondaryTab(project, facts, here) {
   const vaults = secondariesOf(project);
   const primary = primaryOf(project);
   if (!primary) return message(t('memory.tab.secondary'), [t(project.primaryAbsence === 'none' ? 'memory.secondary.needsPrimary' : 'memory.primaryNotShownWhy')]);
+  const described = vaults.find((v) => v.name === doing.vault);
+  const writing = described && describePage(project, described, facts, here);
+  if (writing) return writing;
   const paged = doing.page === 'conventions' || doing.asking?.action === 'convention' ? vaults.find((v) => v.name === (doing.asking?.vault ?? doing.vault)) : null;
   if (paged && !paged.paused && !isOutOfReach(project, paged)) {
     return vaultScreen(project, paged, { ...facts, recent: facts.others?.[paged.name] }, here, {
@@ -933,6 +976,8 @@ function familyTab(project, facts, here) {
   if (isChoosing) return familyChoice(project, facts, here, controls);
   const change = controls?.familyVaults ? act('family-change', t('memory.family.change'), { show: { page: 'family-vault' } }, { tip: t('memory.family.changeWhat') }) : null;
   if (vault) {
+    const writing = describePage(project, vault, facts, here);
+    if (writing) return writing;
     const read = facts.others?.[vault.name] ?? (vault.role === 'primary' ? facts.recent : null);
     const access = accessOf(project, vault);
     const isAway = vault.paused || (!['On', 'Unsure'].includes(access) && (read?.status ?? 'reading') === 'reading');
@@ -942,7 +987,7 @@ function familyTab(project, facts, here) {
     const who = isThere ? doing.who : null;
     return vaultScreen(project, vault, { ...facts, recent }, here, {
       title: t('memory.family.rights'), badge: t('memory.tab.family'), most, who, acts: change ? [change] : [],
-      blocks: [foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
+      blocks: [describedBlock(vault, controls, t), foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
     });
   }
   if (controls?.isFamilyUnread && controls.familyWhy) return message(t('memory.family.notHere'), [oneLine(controls.familyWhy)], { tone: 'warning', canRetry: true });
@@ -1044,23 +1089,79 @@ function workspaceBlocks(project, given, t) {
   ].filter(Boolean);
 }
 
-/** What the brain shows of the vaults: nothing the tabs would not say. */
-function brainOf(project, isOpen, isFamilyHidden, t) {
+const DAY = 24 * 60 * 60 * 1000;
+/** The last day of the lowest shelf, and of the one above it: a month, then six. */
+const SHELF_DAYS = Object.freeze([30, 182]);
+const daysSince = (iso, now) => Math.max(0, Math.floor((now - Date.parse(iso)) / DAY));
+
+/** The shelf of a vault that last served then. One nobody saw serve is no archive before the router has watched for that long. */
+function shelfNumber(usedAt, since, now) {
+  const days = usedAt ? daysSince(usedAt, now) : Math.max(SHELF_DAYS[0] + 1, since ? daysSince(since, now) : 0);
+  const at = SHELF_DAYS.findIndex((most) => days <= most);
+  return at < 0 ? SHELF_DAYS.length : at;
+}
+
+const plural = (key, count, t) => t(`${key}.${count === 1 ? 'one' : 'many'}`, { count });
+
+function readSaid(readAt, now, t) {
+  if (!readAt) return t('memory.library.neverRead');
+  const days = daysSince(readAt, now);
+  if (days === 0) return t('memory.library.readToday');
+  return days <= 60 ? plural('memory.library.readDays', days, t) : t('memory.library.readMonths', { count: Math.round(days / 30) });
+}
+
+/**
+ * The project's vaults on the table, the others on the shelves: nothing the
+ * tabs would not say. The family vault is not named here, its tab does it.
+ */
+function brainOf(project, controls, isOpen, isFamilyHidden, now, t) {
   const vaults = project.status === 'known' ? project.vaults : [];
-  // The family vault is the heart, never a numbered zone: its name stays in its own tab.
-  const linked = secondariesOf({ vaults });
-  const zones = linked.map((v) => ({ state: v.paused ? 'paused' : TONES[v.state] ? v.state : 'unknown' }));
+  const library = controls?.library ?? null;
   const primary = primaryOf({ vaults });
-  const isFamilyOn = vaults.some((v) => v.family);
-  const keys = [...(primary ? ['primary'] : []), ...['open', 'closed', 'unreachable', 'paused', 'unknown'].filter((k) => zones.some((z) => z.state === k)), 'hooks', ...(isFamilyOn ? ['family'] : [])];
+  const linked = secondariesOf({ vaults });
+  const family = familyOf({ vaults });
+  const familyTab = isFamilyHidden ? 'workspace' : 'family';
+  const tipOf = (name, known, right, pages, ...more) => [
+    name, known?.description ? oneLine(known.description) : t('memory.describe.none'),
+    [right, pages !== null && plural('memory.library.pages', pages, t)].filter(Boolean).join(' · '), known ? readSaid(known.readAt, now, t) : null, ...more,
+  ].filter(Boolean);
+  const onTable = (vault, tab) => {
+    const known = bookNamed(controls, vault.name);
+    const pages = known?.notes ?? null;
+    const isFamily = vault === family;
+    const name = isFamily ? t('memory.tab.family') : oneLine(vault.name);
+    const tier = TIERS.some((r) => r.tier === vault.writeTier) ? vault.writeTier : null;
+    const right = t(tier ? `mode.${tier}` : 'memory.rights.unknown');
+    return { name, tier, pages, tab, isFamily, isPaused: vault.paused === true, tip: tipOf(name, known, isFamily ? `${t('memory.library.family')}, ${right}` : right, pages, vault.paused && t('memory.secondary.paused')) };
+  };
+  const taken = new Set(vaults.map((v) => v.name));
+  const shelves = [...SHELF_DAYS, null].map(() => []);
+  const byUse = [...(library?.books ?? [])].sort((a, b) => order(b.usedAt ?? '', a.usedAt ?? '') || order(a.name ?? '', b.name ?? ''));
+  for (const book of byUse) {
+    const pages = book.notes ?? null;
+    const isOut = book.name !== null && taken.has(book.name);
+    const right = book.tier ? t('memory.library.elsewhere', { right: t(`mode.${book.tier}`) }) : t('memory.library.unused');
+    shelves[shelfNumber(book.usedAt, library.since, now)].push(isOut ? { isOut, pages }
+      : { name: book.name === null ? null : oneLine(book.name), tier: book.tier ?? null, pages, tip: book.name === null ? [t('memory.library.unnamed')] : tipOf(oneLine(book.name), book, right, pages) });
+  }
+  // Not in use here, it is back on its shelf, without its name.
+  if (!family && controls?.family === 'ready') shelves[0].push({ name: t('memory.tab.family'), tier: null, isFamily: true, pages: null, tab: familyTab, tip: [t('memory.tab.family'), t('memory.library.familyOff')] });
+  const drawing = project.status !== 'known' ? null : {
+    project: project.label ? oneLine(project.label) : t('memory.projectUnknown'),
+    primary: primary ? onTable(primary, 'main') : null, secondaries: linked.map((v) => onTable(v, 'secondary')),
+    // The primary itself may be the family's: it is not there twice.
+    family: family && family !== primary ? onTable(family, familyTab) : null,
+    shelves, more: t('memory.library.more', { count: '{count}' }), hooks: t('memory.brain.hooksShort'),
+  };
+  const shown = drawing ? [drawing.primary, ...drawing.secondaries, ...shelves.slice(0, -1).flat()].filter((b) => b && !b.isOut && !b.isFamily) : [];
+  const legend = [...TIERS.map((r) => r.tier).reverse().filter((tier) => shown.some((b) => b.tier === tier)),
+    ...(shown.some((b) => b.tier === null) ? ['none'] : []), ...(shelves.at(-1).some((b) => !b.isOut) ? ['archive'] : []),
+    ...(drawing?.family || shelves[0].some((b) => b.isFamily) ? ['family'] : [])];
   return {
     isOpen, label: t(isOpen ? 'memory.brain.hide' : 'memory.brain.show'), alt: t('memory.brain.alt'),
-    names: linked.map((v, i) => ({ number: i + 1, name: oneLine(v.name), tab: 'secondary' })),
-    legend: keys.map((key) => ({ key, text: t(`memory.brain.${key}`) })),
-    drawing: project.status !== 'known' ? null : {
-      primary: primary ? oneLine(primary.name) : null, zones, isFamilyOn, familyTab: isFamilyHidden ? 'workspace' : 'family',
-      words: { primary: t('memory.brain.primary'), hooks: t('memory.brain.hooksShort'), family: t('memory.tab.family') },
-    },
+    caption: plural('memory.library.uses', vaults.length, t),
+    legend: legend.map((key) => ({ key, text: t(['writable', 'soft', 'locked'].includes(key) ? `mode.${key}` : `memory.library.legend.${key}`) })),
+    drawing,
   };
 }
 
@@ -1098,6 +1199,6 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
     screen: ended ? { ...screen, lines: [ended.text, ...screen.lines] } : screen,
     retry: t('link.retry'),
     list: { before: t('memory.list.before'), after: t('memory.list.after') },
-    brain: brainOf(project, isBrainOpen, isFamilyHidden(project, controls), t),
+    brain: brainOf(project, lastKnown(controls), isBrainOpen, isFamilyHidden(project, controls), now, t),
   };
 }

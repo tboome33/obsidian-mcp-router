@@ -32,7 +32,8 @@ function run(...args) {
 }
 const HERE = ['--workspace', path.join(os.tmpdir(), 'projet-un')];
 const THERE = ['--workspace', path.join(os.tmpdir(), 'projet-deux')];
-const DEFAULTS = { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
+const NO_BOOKS = { since: null, books: [] };
+const DEFAULTS = { library: NO_BOOKS, counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
 
 test('nothing kept yet: the defaults, and nothing is written', () => {
   write({ vaults: VAULTS });
@@ -55,6 +56,19 @@ test('the rights written for the whole computer are told, those a link would mak
   write({ vaults: VAULTS, alsoLocked: ['recettes'], alsoWritable: ['potager', 'recettes'] });
   const { said } = run('status', ...HERE);
   assert.deepEqual([[...said.fixed].sort(), said.writableEverywhere], [['potager', 'recettes'], ['potager']]);
+});
+
+test('a vault is described for every project, and the library says so; one that is not here is refused', () => {
+  write({ portRegistry: {}, vaultNames: {}, remoteVaults: [{ name: 'recettes', baseUrl: 'https://recettes.invalid', apiKey: SECRET }] });
+  const told = (ran) => ran.said.library.books.map((b) => [b.name, b.description]);
+  assert.deepEqual(told(run('status', ...HERE)), [['recettes', null]]);
+  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', 'Les plats de la semaine', ...HERE)), [['recettes', 'Les plats de la semaine']]);
+  assert.deepEqual(told(run('status', ...THERE)), [['recettes', 'Les plats de la semaine']]);
+  assert.equal(held().remoteVaults[0].apiKey, SECRET);
+  const kept = fs.readFileSync(config, 'utf8');
+  for (const [name, text] of [['ailleurs', 'Un texte'], ['recettes', 'deux\nlignes'], ['recettes', 'x'.repeat(201)]]) assert.equal(run('describe', '--vault', name, '--text', text, ...HERE).code, 1);
+  assert.equal(fs.readFileSync(config, 'utf8'), kept);
+  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', '', ...HERE)), [['recettes', null]]);
 });
 
 test('a bad call changes nothing and says why', () => {

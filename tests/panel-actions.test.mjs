@@ -96,6 +96,31 @@ describe('what may be asked', () => {
     assert.deepEqual(project.vaults.map((v) => v.name), judged.vaults.map((v) => v.name));
     assert.equal(project.vaults[0].name, 'atelier');
   });
+
+  test('the library: a vault outside the project is named only where its name may be told, and reading one takes no change back', () => {
+    const p = place();
+    const names = () => p.controls().said.controls.library.books.map((b) => b.name);
+    assert.ok(names().includes('jardin') && names().includes(null));
+    assert.ok(!JSON.stringify(p.controls().said).includes('ailleurs') && !JSON.stringify(p.controls().said).includes('foyer'));
+    p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
+    assert.ok(names().includes('ailleurs') && !names().includes(null) && !names().includes('foyer'));
+    const { seal } = p.controls();
+    fs.writeFileSync(path.join(p.dir, 'vault-use.json'), JSON.stringify({ version: 1, since: '2026-01-01T00:00:00.000Z', vaults: {} }));
+    assert.equal(p.controls().seal, seal);
+  });
+
+  test('a vault of the project is described, the primary when none is named, and no other', () => {
+    const p = place();
+    const kept = (name) => p.read().remoteVaults.find((v) => v.name === name).description;
+    assert.equal(p.go({ action: 'describe', value: 'Les plans.' }), 'done');
+    assert.equal(p.go({ action: 'describe', value: 'Les semis.', vault: 'jardin' }), 'done');
+    assert.deepEqual([kept('atelier'), kept('jardin')], ['Les plans.', 'Les semis.']);
+    assert.equal(p.controls().said.controls.library.books.find((b) => b.name === 'jardin').description, 'Les semis.');
+    assert.notEqual(p.go({ action: 'describe', value: 'Non.', vault: 'ailleurs' }), 'done');
+    assert.equal(checkChange({ action: 'describe', value: 'deux\nlignes' }), null);
+    assert.equal(p.go({ action: 'describe', value: '' }), 'done');
+    assert.equal(kept('atelier'), undefined);
+  });
 });
 
 describe('who may ask', () => {

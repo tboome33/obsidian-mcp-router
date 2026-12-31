@@ -1271,21 +1271,19 @@ test('three tabs, the memories; the workspace is a button beside the title, whic
   await ui.unmount()
 })
 
-test('the brain opens and folds without the router, and names the linked vaults', async ($, on) => {
+test('the library opens and folds without the router, and is drawn for the width of the pane', async ($, on) => {
   const { state, ui } = await opened($, on)
   const before = state.calls.length
   expect(await ui.find({ key: 'memory-brain' })).toBeFalsy()
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
-  expect(await texts(ui, 'memory-brain-names')).toEqual(['1. recettes'])
+  expect(await until(ui, { text: /^Ce projet utilise 2 vaults\.$/ })).toBe(true)
   // Folded and opened again, it asks nothing of the router.
   await ui.press({ key: 'memory-brain-toggle' })
   await turns(state)
   await ui.press({ key: 'memory-brain-toggle' })
-  expect(await until(ui, { key: 'memory-brain-name-1' })).toBe(true)
+  expect(await until(ui, { key: 'memory-brain' })).toBe(true)
   expect(state.calls.length).toBe(before)
-  await ui.press({ key: 'memory-brain-name-1' })
-  expect(await until(ui, { key: 'memory-page-secondary' })).toBe(true)
   await ui.press({ key: 'memory-brain-toggle' })
   await turns(state)
   expect(await ui.find({ key: 'memory-brain' })).toBeFalsy()
@@ -2154,6 +2152,27 @@ test('the workspace: a number, the hidden tab and a hook, each kept by its own s
     ['panel-settings.mjs', 'family-tab', '--hidden'],
     ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on'],
   ])
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('the library is drawn from the script and only of vaults the router lists; a description is kept by the same script', async ($, on) => {
+  const book = (name: string) => ({ name, usedAt: null, readAt: null, notes: 10, description: null as string | null, tier: null })
+  const library = { since: null, books: [book('atelier'), book('potager'), book('cache-invente')] }
+  const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
+  await ui.press({ key: 'memory-brain-toggle' })
+  expect(await until(ui, { key: 'memory-brain' })).toBe(true)
+  const { source, isInteractive } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg').props
+  expect(isInteractive).toBe(true)
+  expect(source.includes('potager')).toBe(true)
+  expect(source.includes('cache-invente')).toBe(false)
+  expect(await until(ui, { key: 'memory-describe' })).toBe(true)
+  await ui.press({ key: 'memory-describe' })
+  expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier ', kind: 'submit' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier']])
+  expect(await ui.find({ key: 'memory-description-field' })).toBeFalsy()
   expect(writes(state)).toEqual([])
   await ui.unmount()
 })

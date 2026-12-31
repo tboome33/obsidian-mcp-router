@@ -1918,7 +1918,7 @@ async function panelSettingsCli($: EngineInterface, args: string[]): Promise<Pan
     throw new Error(said.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode })))
   }
 
-  return { counts: said.counts, hidesFamily: said.hidesFamily === true, fixed: said.fixed, writableEverywhere: said.writableEverywhere }
+  return { counts: said.counts, hidesFamily: said.hidesFamily === true, fixed: said.fixed, writableEverywhere: said.writableEverywhere, library: said.library ?? null }
 }
 
 async function readPanelSettings($: EngineInterface) {
@@ -2058,9 +2058,10 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
 
     return told('done')
   }
-  if (change.action === 'count' || change.action === 'family-tab') {
+  if (change.action === 'count' || change.action === 'family-tab' || change.action === 'describe') {
     const asked = change.action === 'count' ? countOf(change.value) : null
-    const args = asked ? ['count', '--place', asked.place, '--most', String(asked.count)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
+    const described = change.action === 'describe' ? (change.vault ?? shown.primary) : null
+    const args = asked ? ['count', '--place', asked.place, '--most', String(asked.count)] : described ? ['describe', '--vault', described, '--text', change.value] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
     panelSettingReads += 1
     const mine = panelSettingReads
     try {
@@ -2167,11 +2168,11 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   // The page it was pressed on stays, but for a list that has just been used.
   const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, made: now?.made })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
-  if (['open', 'hook', 'count', 'family-tab', 'family', 'family-vault'].includes(change.action)) {
+  if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
     if (epoch === memoryEpoch) {
-      await update($, memoryDoing, now => ({ ...stay(now), ...(change.action === 'family-vault' && ended?.ended === 'done' ? { page: null, pick: null } : {}), ...ended }))
+      await update($, memoryDoing, now => ({ ...stay(now), ...(['family-vault', 'describe'].includes(change.action) && ended?.ended === 'done' ? { page: null, pick: null } : {}), ...ended }))
     }
 
     return

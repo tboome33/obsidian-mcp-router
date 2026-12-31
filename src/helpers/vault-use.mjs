@@ -11,7 +11,10 @@
  * in Obsidian itself never reaches it, nor does a search over several vaults:
  * it looks everywhere, and would make every vault a recent one.
  *
- * Shape: `{ version: 1, vaults: { <vaultSource>: { name, lastReadAt, days: { "2026-12-31": 4 }, notes: { count, at } } } }`.
+ * `since` is when the file was begun: a vault with no reading was not read
+ * since then, which says nothing of the time before.
+ *
+ * Shape: `{ version: 1, since, vaults: { <vaultSource>: { name, lastReadAt, days: { "2026-12-31": 4 }, notes: { count, at } } } }`.
  * Keyed by WHICH vault it is, so a name given to another vault starts afresh.
  */
 import fs from 'node:fs';
@@ -25,6 +28,12 @@ export const USE_FILE = 'vault-use.json';
 export const DAYS_KEPT = 90;
 /** Readings that follow one another are written together, this often at most. */
 export const WRITE_EVERY_MS = 2000;
+/** A vault's notes are counted again after this long, and only once it was consulted. */
+export const COUNT_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+/** A count that failed is not tried again by this process before this long. */
+const RETRY_COUNT_MS = 24 * 60 * 60 * 1000;
+/** The count goes over the whole vault: it lets the work that follows a reading go first. */
+export const COUNT_AFTER_MS = 5000;
 
 // Those that read the content of ONE vault's notes. Listing a folder, opening a
 // link or checking the vault's rules is not consulting it.
@@ -64,33 +73,27 @@ function cleanEntry(raw) {
   };
 }
 
-function parse(text) {
-  try {
-    const data = JSON.parse(text);
-    if (data?.version === 1 && isRecord(data.vaults)) {
-      return new Map(Object.entries(data.vaults).map(([source, raw]) => [source, cleanEntry(raw)]).filter(([, entry]) => entry));
-    }
-  } catch {
-    // Missing or unreadable: figures of convenience, they start over.
-  }
-  return new Map();
-}
+const nothing = () => ({ since: null, vaults: new Map() });
 
 const readText = (file) => fs.readFileSync(file, 'utf8');
 
 /**
- * What is known of each vault, by its `vaultSource`.
+ * What is known of each vault, by its `vaultSource`. Missing or unreadable, it
+ * is nothing: figures of convenience, they start over.
  *
  * @param {string|null} configPath
- * @returns {Map<string, { name?: string, lastReadAt?: string, days: Record<string, number>, notes?: { count: number, at: string } }>}
+ * @returns {{ since: string|null, vaults: Map<string, { name?: string, lastReadAt?: string, days: Record<string, number>, notes?: { count: number, at: string } }> }}
  */
 export function readUse(configPath, { readFile = readText } = {}) {
   const file = usePathFor(configPath);
-  if (!file) return new Map();
+  if (!file) return nothing();
   try {
-    return parse(readFile(file));
+    const data = JSON.parse(readFile(file));
+    if (data?.version !== 1 || !isRecord(data.vaults)) return nothing();
+    const entries = Object.entries(data.vaults).map(([source, raw]) => [source, cleanEntry(raw)]).filter(([, entry]) => entry);
+    return { since: isDate(data.since) ? data.since : null, vaults: new Map(entries) };
   } catch {
-    return new Map();
+    return nothing();
   }
 }
 
@@ -111,14 +114,17 @@ function merged(before, seen) {
  * written at once, those of the next moments together; what could not be
  * written is kept for the next time.
  *
- * @param {{ now?: () => number, everyMs?: number, readFile?: Function, writeFile?: Function, lock?: Function }} [seams]
+ * @param {{ countNotes?: ((vault: object) => Promise<number|null>)|null, countAfterMs?: number, now?: () => number, everyMs?: number, readFile?: Function, writeFile?: Function, lock?: Function }} [seams]
+ *   `countNotes`: asks the vault how many notes it holds
  */
 export function createUseRecorder({
-  now = Date.now, everyMs = WRITE_EVERY_MS,
+  countNotes = null, countAfterMs = COUNT_AFTER_MS, now = Date.now, everyMs = WRITE_EVERY_MS,
   readFile = readText, writeFile = writeFileAtomicSync, lock = (file) => acquireLockAsync(lockPathFor(file, 'use'), { waitMs: 2000 }),
 } = {}) {
   /** Not yet written: config path → source → what was seen. */
   const pending = new Map();
+  /** When each vault's notes were last asked for, or are about to be. */
+  const askedAt = new Map();
   let writing = null;
   let timer = null;
 
@@ -137,9 +143,9 @@ export function createUseRecorder({
     try {
       release = await lock(file);
       if (!release) return false;
-      const all = readUse(configPath, { readFile });
-      for (const [source, one] of seen) all.set(source, merged(all.get(source), one));
-      writeFile(file, `${JSON.stringify({ version: 1, vaults: Object.fromEntries(all) }, null, 2)}\n`);
+      const { since, vaults } = readUse(configPath, { readFile });
+      for (const [source, one] of seen) vaults.set(source, merged(vaults.get(source), one));
+      writeFile(file, `${JSON.stringify({ version: 1, since: since ?? new Date(now()).toISOString(), vaults: Object.fromEntries(vaults) }, null, 2)}\n`);
       return true;
     } catch {
       return false;
@@ -185,17 +191,31 @@ export function createUseRecorder({
     }
   }
 
+  function countLater(configPath, vault) {
+    if (!countNotes || !configPath || !vault) return;
+    const source = vaultSource(vault);
+    if (now() - (askedAt.get(source) ?? -Infinity) < RETRY_COUNT_MS) return;
+    askedAt.set(source, now());
+    setTimeout(async () => {
+      try {
+        const known = readUse(configPath, { readFile }).vaults.get(source)?.notes;
+        if (known && Math.abs(now() - Date.parse(known.at)) < COUNT_EVERY_MS) return;
+        const count = await countNotes(vault);
+        if (isCount(count)) note(configPath, vault, (seen, at) => { seen.notes = { count, at }; });
+      } catch {
+        // Not counted this time.
+      }
+    }, countAfterMs).unref?.();
+  }
+
   return {
     /** The vault was consulted. */
     noteRead: (configPath, vault) => note(configPath, vault, (seen, at) => {
       const day = at.slice(0, 10);
       seen.lastReadAt = at;
       seen.days[day] = (seen.days[day] ?? 0) + 1;
+      countLater(configPath, vault);
     }),
-    /** The vault said how many notes it holds, to a question asked for something else. */
-    noteCount: (configPath, vault, count) => {
-      if (isCount(count)) note(configPath, vault, (seen, at) => { seen.notes = { count, at }; });
-    },
     /** Writes what waits, now. */
     flush,
   };

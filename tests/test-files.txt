@@ -219,6 +219,7 @@ tests/no-implicit-default-vault-e2e.test.mjs
 tests/no-implicit-default-hooks.test.mjs
 tests/vault-activity.test.mjs
 tests/binding-on-file-cas.test.mjs
+tests/vault-library.test.mjs
 tests/vault-identity-probe.test.mjs
 tests/rest-client-redirect.test.mjs
 tests/rest-client-strict-read.test.mjs

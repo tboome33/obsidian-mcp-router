@@ -383,13 +383,12 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
   if (state.status !== 'known') return state;
   const grant = vaultReadingGrant(cfg, readProject(cfg, id), installation, kind, name);
   if (!grant) return { status: 'unavailable' };
-  const { kind: type, folder, remote, state: served } = servedEntry(cfg, name);
+  const { folder, remote, state: served } = servedEntry(cfg, name);
   const binding = panelProjectBinding(cfg, readProject(cfg, id));
   const { paused } = describeVault(cfg, binding, name);
   // The conventions are asked of the vault itself: not of one the project is kept from. The files are this computer's own record.
   const isKeptFrom = kind === 'conventions' && binding?.locked === true && binding.vault !== name;
   if (paused || isKeptFrom || served !== 'not-checked') return { status: 'unusable' };
-  const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
   return {
     target: {
       vault: name,
@@ -397,12 +396,19 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
       readId: grant.id,
       folder,
       remote,
-      // The mark the router put on its own writes there, from the same facts.
-      source: vaultSource(type === 'local'
-        ? { type, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
-        : { type, baseUrl: remoteEndpoint(remote).baseUrl }),
+      source: vaultSourceOf(cfg, name),
     },
   };
+}
+
+/** The mark the router puts on what it notes of the vault in service under this name; null when none is. */
+export function vaultSourceOf(cfg, name) {
+  const { kind: type, folder, remote, state } = servedEntry(cfg, name);
+  if (state !== 'not-checked') return null;
+  const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
+  return vaultSource(type === 'local'
+    ? { type, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
+    : { type, baseUrl: remoteEndpoint(remote).baseUrl });
 }
 
 /** The authorization to read the server's memory, if it holds here and now. */

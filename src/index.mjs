@@ -203,6 +203,7 @@ import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './h
 // ways. See helpers/write-targets.mjs.
 import { writeTargets, isRecoveryCall } from './helpers/write-targets.mjs';
 import { activityPaths, recordActivity, vaultSource } from './helpers/vault-activity.mjs';
+import { readNoteDates } from './helpers/recent-files.mjs';
 import { createUseRecorder, readsOneVault } from './helpers/vault-use.mjs';
 import {
   alsoWriteTierFor, writeTierFor, assertVaultWritable, isVaultReachable, isPausedSecondary, vaultsContainingPath, CONFIRM_SECONDARY_WRITE_PROP,
@@ -2294,7 +2295,9 @@ function referenceVaultNameIn(reg, cfg) {
 // and checks decision pages as they are written. One per server process: the
 // "once per vault" memory is the session's. See tools/vault-conventions.mjs.
 const conventionsBriefing = createConventionsBriefing();
-const useRecorder = createUseRecorder();
+const useRecorder = createUseRecorder({
+  countNotes: async (vault) => (await readNoteDates(vault, 0)).total ?? null,
+});
 
 const projectionsScheduler = createProjectionsScheduler({
   refresh: maintainVault,
@@ -3844,7 +3847,7 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
       }
       // The vault this call consults, taken at the same moment for the same reason.
       let readVault = null;
-      if (!readonly && (readsOneVault(name, args) || (name === 'read_recent_files' && args.list === 'note-dates'))) {
+      if (!readonly && readsOneVault(name, args)) {
         try { readVault = reg.resolveVault(args.vault); } catch { /* the handler says why */ }
       }
       const result = await handler(reg, args, handlerContext);
@@ -3985,10 +3988,9 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
 
       // Vault use — when each vault was last consulted through the router, in a
       // sidecar of its own (src/helpers/vault-use.mjs), for the memory panel's
-      // library. Never what was read. Asking a vault for the dates of its notes
-      // is not consulting it, but says how many notes it holds.
-      if (readVault && name === 'read_recent_files') useRecorder.noteCount(reg.configPath, readVault, result?.recent?.total);
-      else if (readVault && result?.isError !== true) useRecorder.noteRead(reg.configPath, readVault);
+      // library. Never what was read. Once a week at most, the vault is then
+      // asked how many notes it holds.
+      if (readVault && result?.isError !== true) useRecorder.noteRead(reg.configPath, readVault);
 
       // FIRST CONTACT — verify and repair this vault's derived artefacts, once
       // per session. AFTER the handler and NOT awaited for every tool but

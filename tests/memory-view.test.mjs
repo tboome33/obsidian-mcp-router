@@ -868,7 +868,7 @@ describe('the other tabs', () => {
     assert.match(textIn({ blocks: screen.blocks, items: [] }), /peut le lire en entier/);
     // One folder alone offers no choice.
     assert.ok(!screenOf('family', {}, {}, { project: withHome, others: { foyer: lately('index.md') } }).blocks.some((b) => b.type === 'chips'));
-    assert.equal(show({ project: withHome, controls }).brain.drawing.isFamilyOn, true);
+    assert.equal(show({ project: withHome, controls }).brain.drawing.family.name, 'Family');
   });
 
   test('Family not in use: one sentence where nothing may be said, and the steps where it may', () => {
@@ -895,7 +895,6 @@ describe('the other tabs', () => {
   test('its tab can be hidden while it is not in use, never once it is', () => {
     assert.deepEqual(tab('family', {}, { hidesFamily: true }).tabs.map((one) => one.id), ['main', 'secondary']);
     assert.equal(tab('family', {}, { hidesFamily: true }).tabs[0].isSelected, true);
-    assert.equal(tab('main', {}, { hidesFamily: true }).brain.drawing.familyTab, 'workspace');
     assert.equal(tab('main', {}, { hidesFamily: true }, { project: withHome }).tabs.length, 3);
     assert.ok(!isOffered({ action: 'family-tab', value: 'hidden' }, { project: withHome, controls }));
   });
@@ -975,11 +974,14 @@ test('how a change ended is said first, also where a sentence takes the place of
   }
 });
 
-test('the brain leads to the family’s tab, or to the workspace while that tab is left out', () => {
-  const leads = (vaults, hidesFamily) => show({ project: known(vaults), controls: { status: 'allowed', hidesFamily } }, { isBrainOpen: true }).brain.drawing.familyTab;
-  assert.equal(leads([vault()], false), 'family');
-  assert.equal(leads([vault()], true), 'workspace');
-  assert.equal(leads([vault(), vault({ name: 'foyer', role: 'secondary', family: true })], true), 'family');
+test('the family’s book leads to its tab, or to the workspace while that tab is left out', () => {
+  const book = (vaults, hidesFamily) => {
+    const { drawing } = show({ project: known(vaults), controls: { status: 'allowed', hidesFamily, family: 'ready' } }, { isBrainOpen: true }).brain;
+    return drawing.family ?? drawing.shelves[0].find((b) => b.isFamily);
+  };
+  assert.equal(book([vault()], false).tab, 'family');
+  assert.equal(book([vault()], true).tab, 'workspace');
+  assert.equal(book([vault(), vault({ name: 'foyer', role: 'secondary', family: true })], true).tab, 'family');
 });
 
 test('said in another tab than its own, a change names the vault, or the tab, it was asked in', () => {
@@ -1003,12 +1005,12 @@ test('said in another tab than its own, a change names the vault, or the tab, it
   // Every change is told: about a vault, or about the workspace.
   const about = (change) => madeIn(change, 'main', 'atelier').vault;
   for (const action of ['open', 'pause', 'add', 'remove', 'primary', 'family-vault']) assert.equal(about({ action, value: 'jardin' }), 'jardin', action);
-  for (const action of ['rights', 'convention']) assert.deepEqual([about({ action, value: 'x' }), about({ action, value: 'x', vault: 'jardin' })], ['atelier', 'jardin'], action);
+  for (const action of ['rights', 'convention', 'describe']) assert.deepEqual([about({ action, value: 'x' }), about({ action, value: 'x', vault: 'jardin' })], ['atelier', 'jardin'], action);
   for (const action of ['enrichment', 'reach', 'search', 'count', 'family-tab', 'family', 'hook']) assert.equal(about({ action, value: 'x' }), null, action);
   // And no other one exists: a new one is to be told too.
   const type = fs.readFileSync(new URL('../src/helpers/memory-view.mjs', import.meta.url), 'utf8').match(/@typedef \{(\{ action: 'rights'[^]*?)\} PanelChange/)[1];
   const listed = [...type.matchAll(/action: ([a-z'|-]+)/g)].flatMap((m) => m[1].match(/[a-z-]+/g));
-  assert.deepEqual(listed.sort(), ['add', 'convention', 'count', 'enrichment', 'family', 'family-tab', 'family-vault', 'hook', 'open', 'pause', 'primary', 'reach', 'remove', 'rights', 'search']);
+  assert.deepEqual(listed.sort(), ['add', 'convention', 'count', 'describe', 'enrichment', 'family', 'family-tab', 'family-vault', 'hook', 'open', 'pause', 'primary', 'reach', 'remove', 'rights', 'search']);
   // The same tab, another vault in it: the family's, the primary's, or the secondary whose page is open.
   const inFamily = madeIn({ action: 'convention', value: 'languages', isOn: true, vault: 'foyer' }, 'family', 'atelier');
   for (const [name, text] of [['foyer', 'C’est changé.'], ['cercle', 'foyer : C’est changé.']]) {
@@ -1023,18 +1025,62 @@ test('said in another tab than its own, a change names the vault, or the tab, it
   assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'admin'), 'C’est changé.');
 });
 
-test('the brain: a numbered zone for each linked vault, a word for each state shown, the family kept apart', () => {
+const DAY = 24 * 60 * 60 * 1000;
+const ago = (days) => new Date(NOW - days * DAY).toISOString();
+const shelved = (name, days, more = {}) => ({ name, usedAt: days === null ? null : ago(days), readAt: days === null ? null : ago(days), notes: 12, description: null, tier: 'writable', ...more });
+const libraryIn = (vaults, books, { since = ago(400), ...more } = {}) => show({ project: known(vaults), controls: { status: 'allowed', library: { since, books }, ...more } }, { isBrainOpen: true }).brain;
+
+test('the library: what the project uses on the table, the rest on the shelves by its last use', () => {
   const linked = (name, more) => vault({ name, role: 'secondary', ...more });
-  const { brain } = show({ project: known([vault(), linked('un'), linked('deux', { state: 'closed' }), linked('trois', { state: 'unreachable' }),
-    linked('quatre', { paused: true }), linked('cinq', { state: 'not-checked' }), linked('foyer', { family: true })]) }, { isBrainOpen: true });
-  assert.deepEqual([brain.isOpen, brain.label], [true, 'Masquer le cerveau']);
-  assert.deepEqual(brain.names.map((n) => `${n.number} ${n.name}`), ['1 un', '2 deux', '3 trois', '4 quatre', '5 cinq']);
-  assert.deepEqual(brain.drawing.zones.map((z) => z.state), ['open', 'closed', 'unreachable', 'paused', 'unknown']);
-  assert.deepEqual(brain.legend.map((l) => l.text), ['principal', 'ouvert', 'fermé', 'ne répond pas', 'en pause', 'non vérifié', 'automatismes', 'Family activé']);
+  const brain = libraryIn([vault(), linked('un', { writeTier: 'locked' }), linked('foyer', { family: true })],
+    [shelved('atelier', 0, { notes: 300, description: 'Tout sur Comète.' }), shelved('un', 40), shelved('hier', 30), shelved('avant', 31), shelved('printemps', 182, { tier: null, notes: 1 }), shelved('oublié', 183), { name: null, usedAt: ago(2) }]);
+  const { drawing } = brain;
+  assert.deepEqual([brain.isOpen, brain.label, brain.caption], [true, 'Masquer la bibliothèque', 'Ce projet utilise 3 vaults.']);
+  assert.deepEqual([drawing.primary.name, drawing.primary.pages, drawing.secondaries.map((b) => `${b.name} ${b.tier}`)], ['atelier', 300, ['un locked']]);
+  assert.deepEqual(drawing.shelves.map((s) => s.map((b) => (b.isOut ? 'sorti' : b.name))), [['sorti', null, 'hier'], ['avant', 'sorti', 'printemps'], ['oublié']]);
+  assert.deepEqual(drawing.primary.tip.slice(0, 2), ['atelier', 'Tout sur Comète.']);
+  assert.match(drawing.primary.tip[2], /300 pages$/);
+  assert.equal(drawing.primary.tip[3], 'Lu aujourd’hui');
+  const [avant, , printemps] = drawing.shelves[1];
+  assert.deepEqual(avant.tip, ['avant', 'Pas encore de description.', 'Dans un autre projet : Écriture automatique · 12 pages', 'Lu il y a 31 jours']);
+  assert.match(printemps.tip.join(' '), /Aucun projet ne l’utilise · 1 page Lu il y a 6 mois/);
+  assert.match(drawing.shelves[0][1].tip.join(' '), /Son nom n’est pas montré/);
+  assert.deepEqual(brain.legend.map((l) => l.key), ['writable', 'locked', 'none', 'archive', 'family']);
+  // The family's vault goes by the name of its tab.
+  assert.equal(drawing.family.name, 'Family');
   assert.doesNotMatch(JSON.stringify(brain), /foyer/);
   // Nothing is drawn of a project nobody could read.
   assert.equal(show({ project: { status: 'silent' } }).brain.drawing, null);
   assert.equal(show({ project: known([]) }).brain.drawing.primary, null);
+});
+
+test('a vault nobody saw serve is no archive before the router has watched for six months', () => {
+  const shelfOf = (since) => libraryIn([vault()], [shelved('jamais', null)], { since }).drawing.shelves.findIndex((s) => s.length > 0);
+  assert.deepEqual([null, ago(0), ago(182), ago(183)].map(shelfOf), [1, 1, 1, 2]);
+});
+
+test('a vault is described from its own tile, in one line, and the page closes once it is kept', () => {
+  const linked = vault({ name: 'jardin', role: 'secondary' });
+  const controls = { status: 'allowed', links: true };
+  const can = { ...controls, canDescribe: true, library: { since: null, books: [shelved('atelier', 1, { description: 'Tout sur Comète.' })] } };
+  const main = (doing = {}) => show({ project: known([vault(), linked]), controls: can }, { doing }).screen;
+  const [described] = main().blocks;
+  assert.deepEqual([described.text, described.acts[0].label], ['Tout sur Comète.', 'Modifier la description']);
+  const page = main(described.acts[0].do.show);
+  const entry = page.blocks.find((b) => b.type === 'entry');
+  assert.deepEqual([entry.value, entry.max, entry.vault], ['Tout sur Comète.', 200, null]);
+  assert.equal(main({ page: 'describe', ended: 'done' }).kind, 'vault');
+  const list = show({ project: known([vault(), linked]), controls: can }, { tab: 'secondary' }).screen;
+  assert.match(JSON.stringify(list), /"describe-jardin","label":"Décrire"/);
+  const other = show({ project: known([vault(), linked]), controls: can }, { tab: 'secondary', doing: { page: 'describe', vault: 'jardin' } }).screen;
+  assert.equal(other.blocks.find((b) => b.type === 'entry').vault, 'jardin');
+  // An older router, or an application without the leave: no button, and no page.
+  assert.ok(!show({ project: known([vault(), linked]), controls }, { doing: { page: 'describe' } }).screen.blocks.some((b) => b.type === 'entry' || b.acts?.length));
+
+  const offered = (change, more = {}) => isOffered(change, { project: known([vault(), linked]), controls: { ...can, ...more } });
+  assert.ok(offered({ action: 'describe', value: 'Une ligne.' }) && offered({ action: 'describe', value: '', vault: 'jardin' }));
+  for (const bad of [{ value: 'a\nb' }, { value: 'x'.repeat(201) }, { value: 'Une ligne.', vault: 'ailleurs' }]) assert.ok(!offered({ action: 'describe', ...bad }), JSON.stringify(bad));
+  assert.ok(!offered({ action: 'describe', value: 'Une ligne.' }, { canDescribe: false }));
 });
 
 test('every text of the panel is used, and each exists in both languages', () => {

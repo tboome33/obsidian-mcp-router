@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { vaultSource } from '../src/helpers/vault-activity.mjs';
-import { DAYS_KEPT, createUseRecorder, readUse, readsOneVault, usePathFor } from '../src/helpers/vault-use.mjs';
+import { COUNT_EVERY_MS, DAYS_KEPT, createUseRecorder, readUse, readsOneVault, usePathFor } from '../src/helpers/vault-use.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
 import { answerGuard } from './_slow-runner.mjs';
 
@@ -39,23 +39,47 @@ test('a reading leaves the vault, its date and its count of the day, and nothing
   await use.flush();
   assert.deepEqual(JSON.parse(fs.readFileSync(usePathFor(configPath), 'utf8')), {
     version: 1,
+    since: iso(NOON),
     vaults: { [vaultSource(WORK)]: { name: 'work', lastReadAt: iso(NOON), days: { '2026-12-31': 2, '2026-12-30': 1 } } },
   });
   assert.equal(fs.existsSync(configPath), false, 'the config itself is not touched');
 });
 
-test('two routers add up, and the latest date and count stand, whichever writes last', async () => {
+test('two routers add up, and the latest date stands, whichever writes last', async () => {
   const configPath = config();
   const early = createUseRecorder({ now: () => NOON - 1000 });
   const late = createUseRecorder({ now: () => NOON });
   early.noteRead(configPath, WORK);
-  early.noteCount(configPath, WORK, 10);
   late.noteRead(configPath, WORK);
-  late.noteCount(configPath, WORK, 12);
   await late.flush();
   await early.flush();
-  const entry = readUse(configPath).get(vaultSource(WORK));
-  assert.deepEqual(entry, { name: 'work', lastReadAt: iso(NOON), days: { '2026-12-31': 2 }, notes: { count: 12, at: iso(NOON) } });
+  const entry = readUse(configPath).vaults.get(vaultSource(WORK));
+  assert.deepEqual(entry, { name: 'work', lastReadAt: iso(NOON), days: { '2026-12-31': 2 } });
+});
+
+test('its notes are counted after a reading, once a week, and a count that fails takes nothing away', async () => {
+  const configPath = config();
+  let at = NOON;
+  let asked = 0;
+  let answer = 12;
+  const router = () => createUseRecorder({ now: () => at, countAfterMs: 0, countNotes: async () => { asked += 1; if (answer === null) throw new Error('closed'); return answer; } });
+  const read = async () => {
+    const use = router();
+    use.noteRead(configPath, WORK);
+    use.noteRead(configPath, WORK);
+    await new Promise((r) => setTimeout(r, 30));
+    await use.flush();
+    return [asked, readUse(configPath).vaults.get(vaultSource(WORK)).notes];
+  };
+  const counted = { count: 12, at: iso(NOON) };
+  assert.deepEqual(await read(), [1, counted]);
+  at += COUNT_EVERY_MS - 1;
+  assert.deepEqual(await read(), [1, counted]);
+  at += 1;
+  answer = null;
+  assert.deepEqual(await read(), [2, counted]);
+  answer = 15;
+  assert.deepEqual(await read(), [3, { count: 15, at: iso(at) }]);
 });
 
 test('another vault given the same name starts afresh', async () => {
@@ -63,8 +87,8 @@ test('another vault given the same name starts afresh', async () => {
   const use = createUseRecorder();
   use.noteRead(configPath, vault('work', 'before'));
   await use.flush();
-  assert.equal(readUse(configPath).has(vaultSource(vault('work', 'now'))), false);
-  assert.equal(readUse(configPath).has(vaultSource(vault('work', 'before'))), true, 'control');
+  assert.equal(readUse(configPath).vaults.has(vaultSource(vault('work', 'now'))), false);
+  assert.equal(readUse(configPath).vaults.has(vaultSource(vault('work', 'before'))), true, 'control');
 });
 
 test(`${DAYS_KEPT} days are kept, the newest, and the last date whatever its age`, async () => {
@@ -76,7 +100,7 @@ test(`${DAYS_KEPT} days are kept, the newest, and the last date whatever its age
     use.noteRead(configPath, WORK);
   }
   await use.flush();
-  const { days } = readUse(configPath).get(vaultSource(WORK));
+  const { days } = readUse(configPath).vaults.get(vaultSource(WORK));
   assert.equal(Object.keys(days).length, DAYS_KEPT);
   assert.equal(Object.keys(days).sort().at(-1), '2026-12-31');
 });
@@ -87,11 +111,11 @@ test('what could not be written waits, and comes with the next writing', async (
   const use = createUseRecorder({ now: () => NOON, lock: async () => (free ? () => {} : null) });
   use.noteRead(configPath, WORK);
   await use.flush();
-  assert.equal(readUse(configPath).size, 0);
+  assert.equal(readUse(configPath).vaults.size, 0);
   free = true;
   use.noteRead(configPath, WORK);
   await use.flush();
-  assert.deepEqual(readUse(configPath).get(vaultSource(WORK)).days, { '2026-12-31': 2 });
+  assert.deepEqual(readUse(configPath).vaults.get(vaultSource(WORK)).days, { '2026-12-31': 2 });
 });
 
 test('readings that follow one another are written together, the first at once', async () => {
@@ -104,22 +128,22 @@ test('readings that follow one another are written together, the first at once',
   for (let i = 0; i < 20; i += 1) use.noteRead(configPath, WORK);
   await until(2);
   assert.equal(writes.length, 2);
-  assert.equal(Object.values(readUse(configPath).get(vaultSource(WORK)).days).reduce((a, b) => a + b), 21);
+  assert.equal(Object.values(readUse(configPath).vaults.get(vaultSource(WORK)).days).reduce((a, b) => a + b), 21);
 });
 
 test('a file edited by hand gives only what is well formed, and nothing recorded throws', () => {
   const configPath = config();
   const write = (data) => fs.writeFileSync(usePathFor(configPath), typeof data === 'string' ? data : JSON.stringify(data));
   write('{ not json');
-  assert.equal(readUse(configPath).size, 0);
+  assert.equal(readUse(configPath).vaults.size, 0);
   write({ version: 2, vaults: { a: { lastReadAt: iso(NOON) } } });
-  assert.equal(readUse(configPath).size, 0);
+  assert.equal(readUse(configPath).vaults.size, 0);
   write({ version: 1, vaults: {
     a: null,
     b: { name: 3, lastReadAt: '2026-02-30T00:00:00.000Z', days: { '2026-02-30': 1, '2026-12-31': -1, '2026-12-30': 2 }, notes: { count: 1.5, at: iso(NOON) } },
   } });
-  assert.deepEqual([...readUse(configPath)], [['b', { days: { '2026-12-30': 2 } }]]);
-  assert.equal(readUse(null).size, 0);
+  assert.deepEqual([...readUse(configPath).vaults], [['b', { days: { '2026-12-30': 2 } }]]);
+  assert.equal(readUse(null).vaults.size, 0);
   assert.doesNotThrow(() => createUseRecorder().noteRead(null, WORK));
   assert.doesNotThrow(() => createUseRecorder().noteRead(configPath, null));
 });
@@ -180,7 +204,7 @@ async function router(more = {}) {
   });
   await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-  const known = () => Object.fromEntries([...readUse(configPath).values()].map(({ name, days, notes }) => [name, { reads: Object.values(days).reduce((a, b) => a + b, 0), notes: notes?.count }]));
+  const known = () => Object.fromEntries([...readUse(configPath).vaults.values()].map(({ name, days, notes }) => [name, { reads: Object.values(days).reduce((a, b) => a + b, 0), notes: notes?.count }]));
   return {
     configPath, known,
     call: async (name, args) => (await rpc('tools/call', { name, arguments: args })).result,
@@ -188,11 +212,10 @@ async function router(more = {}) {
   };
 }
 
-test('the real server records the vault read, not one it could not read, and learns the number of notes from the panel’s question', async () => {
+test('the real server records the vault read, not one it could not read, and asks it for its number of notes', async () => {
   const r = await router();
   assert.notEqual((await r.call('get_file', { vault: 'work', path: 'a.md' })).isError, true);
   assert.equal((await r.call('get_file', { vault: 'garden', path: 'missing.md' })).isError, true);
-  assert.equal(JSON.parse((await r.call('read_recent_files', { vault: 'work', list: 'note-dates', limit: 1 })).content[0].text).recent.total, 2);
   assert.deepEqual(await r.until((k) => k.work?.notes !== undefined), { work: { reads: 1, notes: 2 } });
   assert.doesNotMatch(fs.readFileSync(usePathFor(r.configPath), 'utf8'), /a\.md/);
 });

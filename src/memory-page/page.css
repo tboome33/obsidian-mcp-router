@@ -39,9 +39,14 @@ button.bare:hover, #brain-toggle:hover { background: var(--soft); filter: none; 
 nav button { margin-bottom: -1px; border-color: var(--edge); border-radius: 12px 12px 0 0; padding: 8px 18px; background: var(--back); color: var(--quiet); }
 nav button[aria-current] { color: var(--accent); font-weight: 700; }
 #brain { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; text-align: center; font-size: 13px; }
-#brain svg { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
+#brain svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+#brain svg.wide { max-width: 664px; }
+#brain svg.narrow { display: none; max-width: 280px; }
 #brain [data-tab] { cursor: pointer; }
-#brain .names, #brain .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
+#brain .book { outline: none; }
+#brain .book:is(:hover, :focus-visible) .edge { stroke: #2f2b3d; stroke-width: 2.5; }
+#brain p { margin: 0 0 4px; }
+#brain .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
 #brain .legend { color: var(--quiet); }
 .square { margin-right: 6px; }
 .tile { display: flex; flex-direction: column; flex: 1 0 auto; gap: 8px; border: 1px solid var(--tile); border-radius: 12px; padding: 12px 14px; }
@@ -68,6 +73,8 @@ button.chip { border-color: var(--edge); border-radius: 999px; padding: 2px 12px
 button.chip.chosen { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .number { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .number input { width: 72px; border: 1px solid var(--edge); border-radius: 8px; padding: 4px 8px; background: var(--back); color: var(--ink); font: inherit; }
+.entry { display: flex; flex-direction: column; gap: 8px; }
+.entry input { width: 100%; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); color: var(--ink); font: inherit; }
 .bar { height: 8px; overflow: hidden; border-radius: 4px; background: var(--soft); }
 .fill { height: 100%; background: var(--accent); }
 .fill.low { background: var(--warn); }
@@ -127,6 +134,11 @@ th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: c
   nav { gap: 0 3px; }
   nav button { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
 }
+/* The shelves could not be read: the table alone. */
+@media (max-width: 470px) {
+  #brain svg.wide { display: none; }
+  #brain svg.narrow { display: block; }
+}
 @media (max-width: 340px) {
   body { padding: 16px 10px; }
   nav { gap: 0 2px; }
@@ -148,5 +160,5 @@ main:focus { outline: none; }
 /* Read aloud when it changes; the screen shows the same in full. */
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Help while the pointer rests on an icon: one bubble for the page, so that no list cuts it. */
-#tip { position: fixed; z-index: 2; top: 0; left: 0; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); font-size: 13px; pointer-events: none; }
+#tip { position: fixed; z-index: 2; top: 0; left: 0; border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; background: var(--back); font-size: 13px; white-space: pre-line; pointer-events: none; }
 .badge::before { content: '● '; color: var(--tile); }

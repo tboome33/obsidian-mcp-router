@@ -18,6 +18,7 @@
  *   family-tab  the Family tab hidden while the family vault is not in use
  *   family      the family vault's access CUT here. Never given: that is done
  *               on the computer, where its name may be told
+ *   describe    the line that says what a vault of the project holds
  *   convention  one of a vault's conventions, on or off. It is written
  *               in the vault, not in the settings: panel-conventions.mjs makes
  *               it, with the same checks and an authorization of its own
@@ -49,11 +50,12 @@ import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
 import { familyAccessMalformed, withWorkspaceActivation } from './family-access.mjs';
-import { ENRICHMENTS, REACHES, SEARCHES, countOf, isOffered, questionOf } from './memory-view.mjs';
+import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
-import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
+import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, vaultSourceOf, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
+import { libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
 import {
@@ -84,6 +86,7 @@ const SHAPES = Object.freeze({
   count: { value: (value) => countOf(value) !== null },
   'family-tab': { value: oneOf('shown', 'hidden') },
   family: { value: oneOf('off') },
+  describe: { value: isDescription, vault: isName },
 });
 
 export const ACTIONS = Object.freeze(Object.keys(SHAPES));
@@ -153,10 +156,11 @@ function look(cfg, { project: id, application }) {
     candidates: linkingId === null || !links ? null
       : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name))
         .map((v) => ({ ...v, isReadOnly: alsoLockedEntries(cfg).includes(v.name) })),
+    canDescribe: true,
     ...readPanelSettings(cfg, workspace),
   };
   return {
-    id, workspace, state, controls, aliases,
+    id, workspace, project, state, controls, aliases,
     // The conventions' authorizations beside it: they matter to a change of the conventions alone.
     seal: [createHash('sha256').update(JSON.stringify([
       workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
@@ -192,6 +196,17 @@ function hooksOf(configPath, workspace) {
 }
 
 /**
+ * The library's books: the vaults this panel shows, and this computer's others.
+ * Those are named where the person allowed their names; elsewhere a book is a
+ * book. Outside the seal: a vault read meanwhile takes nothing back.
+ */
+function libraryHere(cfg, configPath, { workspace, project, state, controls, aliases }) {
+  const named = [...state.vaults, ...(controls.candidates ?? [])].map((v) => v.name);
+  const names = [...new Set([...named, ...linkableVaults(cfg, project, aliases).map((v) => v.name)])].filter((name) => vaultSourceOf(cfg, name) !== null);
+  return libraryOf(cfg, { configPath, workspace, names, canName: (name) => named.includes(name) });
+}
+
+/**
  * What the person may change here, with the project it was judged on: a page
  * draws both from this one answer.
  *
@@ -204,7 +219,7 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
   try {
     const cfg = parseConfigText(readFile(server.configPath));
     const now = look(cfg, server);
-    if (now) return say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), project: now.state }, now.seal);
+    if (now) return say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), library: libraryHere(cfg, server.configPath, now), project: now.state }, now.seal);
     // How the panel is shown needs no leave to change anything.
     const workspace = shownWorkspace(cfg, server.project, { installation: readInstallationId() });
     return say({ status: 'not-allowed', ...(workspace !== null ? readPanelSettings(cfg, workspace) : {}) });
@@ -254,6 +269,7 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
   }
   if (change.action === 'family-tab') return withPanelSettings(cfg, workspace, { hidesFamily: change.value === 'hidden' });
   if (change.action === 'family') return familyAccessMalformed(cfg) ? null : withWorkspaceActivation(cfg, workspace, false);
+  if (change.action === 'describe') return withDescription(cfg, change.vault ?? state.vaults.find((v) => v.role === 'primary').name, change.value);
   // From the entry as it is, not from what is shown: a vault that may not be named here stays where it was.
   const binding = readBinding(cfg, workspace);
   const shown = state.vaults.find((v) => v.role === 'primary').name;

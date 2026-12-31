@@ -1,6 +1,6 @@
 /**
  * The memory panel's look, in ONE place for every application: its colours and
- * the brain, which is drawn rather than written.
+ * the library, which is drawn rather than written.
  *
  * ChatGPT and Hermes show a page, Claude draws elements of its own: neither can
  * use the other's drawing. What they share is here, so that a change of look
@@ -24,61 +24,214 @@ export const LOOK_COLORS = Object.freeze({
 
 const FONT = 'system-ui, "Segoe UI", sans-serif';
 
-/** What a zone of the brain is filled with, by the state of its vault. */
-export const ZONE_COLORS = Object.freeze({ open: '#cbbdf0', closed: '#e3e3e6', unreachable: '#f3c0bb', paused: '#d9d9de', unknown: '#ece8f6' });
-export const BRAIN_COLORS = Object.freeze({ primary: '#6040b0', hooks: '#f3dcae', family: '#e0527a', familyOff: '#e3e3e6' });
+/** A book's cover, by the rights the assistant has in it; `none`: no right is known. */
+export const BOOK_COLORS = Object.freeze({ writable: '#7656c0', soft: '#cbbdf0', locked: '#3f78ad', none: '#b9b6c4', archive: '#cdc4b4', family: '#e0527a' });
+const INKS = Object.freeze({ writable: '#ffffff', soft: '#3a2a66', locked: '#ffffff', none: '#2f2b3d', archive: '#4d4637', family: '#ffffff' });
 
-/** The square beside a word of the brain's legend. */
-export const legendColor = (key) => ZONE_COLORS[key] ?? BRAIN_COLORS[key];
+/** The square beside a word of the library's legend. */
+export const legendColor = (key) => BOOK_COLORS[key];
 
 const BRAIN = 'M60 185C38 150 48 100 92 78C112 42 168 28 212 40C262 20 326 34 352 70C400 86 422 134 402 176C398 214 356 232 318 226C286 246 236 246 206 232C176 250 128 244 112 218C84 218 66 206 60 185Z';
+/** The brain, wide enough for its shelves. */
+const PLACE = 'matrix(1.7 0 0 2 0 0)';
 const HEART = 'M96 293C60 270 50 254 58 241C66 229 86 231 96 246C106 231 126 229 134 241C142 254 132 270 96 293Z';
+const INK = '#2f2b3d';
+const WOOD = '#8a6a2a';
 const cut = (name, most) => ([...name].length > most ? `${[...name].slice(0, most - 1).join('')}…` : name);
 const near = (n) => Math.round(n * 10) / 10;
+const sum = (list) => list.reduce((all, n) => all + n, 0);
+const word = (x, y, fill, said, size, more = {}) => ['text', {
+  x: near(x), y: near(y), fill, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': size, 'font-weight': 600, 'pointer-events': 'none', ...more,
+}, said];
+/** How many letters of this size hold in this room. */
+const letters = (room, size) => Math.max(1, Math.floor(room / (size * 0.58)));
+
+/** A vault whose size nobody counted yet is drawn as one of this many pages. */
+const PAGES_UNKNOWN = 200;
+const pagesOf = (book) => book.pages ?? PAGES_UNKNOWN;
+const colorOf = (book) => (book.isFamily ? 'family' : book.tier ?? 'none');
 
 /**
- * The brain: the primary vault is the front, each secondary a zone behind it,
- * the automations the small part below, the family a heart. The zones share the
- * room whatever their number; `data-tab` says which tab a part belongs to.
+ * A book: what is drawn of it, what is said of it, and the tab it leads to.
+ * `at`: where its bubble points, its top and its foot.
+ */
+const bookOf = (book, at, ...inside) => ['g', {
+  class: 'book', tabindex: 0, role: 'img', 'aria-label': book.tip.join(' '), 'data-tip': book.tip.join('\n'),
+  'data-x': near(at.x), 'data-top': near(at.top), 'data-foot': near(at.foot), ...(book.tab ? { 'data-tab': book.tab } : {}), ...(book.isPaused ? { opacity: 0.5 } : {}),
+}, ...inside];
+
+// --- the shelves -------------------------------------------------------------
+
+/** From the lowest, the most used, to the archives at the top, where the brain is narrower. */
+const SHELVES = Object.freeze([
+  { base: 302, x1: 116, x2: 676, tall: 66 },
+  { base: 226, x1: 168, x2: 622, tall: 64 },
+  { base: 152, x1: 246, x2: 552, tall: 60 },
+]);
+const BETWEEN = 6;
+
+function shelfOf(books, { base, x1, x2, tall }, isArchive) {
+  const thick = (book) => 14 + Math.sqrt(Math.min(pagesOf(book), 2500)) * 0.75;
+  const natural = sum(books.map(thick)) + BETWEEN * Math.max(0, books.length - 1);
+  const fit = Math.min(1, (x2 - x1) / natural);
+  let x = (x1 + x2 - natural * fit) / 2;
+  return [['path', { d: `M50 ${base + 2}H730`, stroke: '#b08d57', 'stroke-width': 4, fill: 'none' }], ...books.map((book) => {
+    const width = thick(book) * fit;
+    const left = x;
+    x += width + BETWEEN * fit;
+    const top = base - tall;
+    const shape = { x: near(left), y: top, width: near(width), height: tall, rx: 2 };
+    // On the table: its place is kept.
+    if (book.isOut) return ['rect', { ...shape, fill: 'none', stroke: '#87878d', 'stroke-width': 1.2, 'stroke-dasharray': '4 4' }];
+    const color = isArchive && !book.isFamily ? 'archive' : colorOf(book);
+    const middle = left + width / 2;
+    const dust = color === 'archive' ? [0.2, 0.55, 0.8].map((k, i) => ['circle', { cx: near(left + width * k), cy: top - 3 - (i % 2) * 3, r: 1.6, fill: '#a39a89' }]) : [];
+    return bookOf(book, { x: middle, top, foot: base }, ['rect', { class: 'edge', ...shape, fill: BOOK_COLORS[color] }], ...dust,
+      ...(book.name && width >= 11 ? [word(middle, base - tall / 2 + 4, INKS[color], cut(book.name, letters(tall, 10)), 10, { transform: `rotate(-90 ${near(middle)} ${near(base - tall / 2)})` })] : []));
+  })];
+}
+
+// --- the table ---------------------------------------------------------------
+
+/** The primary, open; its name on the thickness of its pages. */
+function openBook(book, x, top, width) {
+  const low = top - Math.min(44, Math.max(30, 22 + Math.sqrt(pagesOf(book)) * 0.4));
+  const k = width / 180;
+  const across = (n) => near(x + n * k);
+  const pages = `M${across(8)} ${near(low - 4)}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(48)} ${near(low - 12)} ${across(8)} ${near(low - 4)}Z`
+    + `M${across(172)} ${near(low - 4)}V${near(low - 52)}Q${across(132)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(132)} ${near(low - 12)} ${across(172)} ${near(low - 4)}Z`;
+  const lines = [42, 31, 20].map((up) => `M${across(18)} ${near(low - up)}Q${across(48)} ${near(low - up - 8)} ${across(78)} ${near(low - up + 4)}M${across(162)} ${near(low - up)}Q${across(132)} ${near(low - up - 8)} ${across(102)} ${near(low - up + 4)}`).join('');
+  const size = 13;
+  return bookOf(book, { x: x + width / 2, top: low - 64, foot: top },
+    ['path', { class: 'edge', d: `M${x} ${top}V${near(low - 52)}Q${across(45)} ${near(low - 68)} ${across(90)} ${near(low - 52)}Q${across(135)} ${near(low - 68)} ${across(180)} ${near(low - 52)}V${top}Z`, fill: BOOK_COLORS[colorOf(book)] }],
+    ['path', { d: `M${across(8)} ${top - 4}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}Q${across(132)} ${near(low - 64)} ${across(172)} ${near(low - 52)}V${top - 4}Z`, fill: '#d9d2ea' }],
+    ['path', { d: pages, fill: '#ffffff', stroke: '#7656c0', 'stroke-width': 1 }],
+    ['path', { d: lines, fill: 'none', stroke: '#b9a8e6', 'stroke-width': 1.8 }],
+    word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', cut(book.name, letters(width - 24, size)), size));
+}
+
+const lying = (book) => 18 + Math.min(pagesOf(book), 650) / 40;
+
+/** Books lying one on the other, from the table up; the thickest first. */
+function pileOf(books, { x, top, width, room }) {
+  const sorted = [...books].sort((a, b) => Number(Boolean(a.isMore)) - Number(Boolean(b.isMore)) || Number(Boolean(a.isFamily)) - Number(Boolean(b.isFamily)) || pagesOf(b) - pagesOf(a));
+  const fit = Math.min(1, room / (sum(sorted.map(lying)) + 2 * sorted.length));
+  let y = top;
+  return sorted.map((book, i) => {
+    const tall = lying(book) * fit;
+    y -= tall + 2 * fit;
+    const left = x + (i % 2) * 6;
+    const size = Math.min(13, near(tall * 0.75));
+    const middle = left + width / 2 + (book.isFamily ? 8 : 0);
+    const color = colorOf(book);
+    return bookOf(book, { x: left + width / 2, top: y, foot: y + tall },
+      ['rect', { class: 'edge', x: near(left), y: near(y), width, height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
+      ...(book.isFamily ? [['path', { transform: `translate(${near(left + 16)} ${near(y + tall / 2)}) scale(.14) translate(-96 -262)`, d: HEART, fill: '#ffffff' }]] : []),
+      word(middle, y + tall / 2 + size * 0.36, INKS[color], cut(book.name, letters(width - (book.isFamily ? 40 : 16), size)), size));
+  });
+}
+
+/** The most vaults a pile shows; past it, its last book says how many others there are. */
+const PILED = 5;
+function piled({ secondaries, family, more }) {
+  const room = PILED - (family ? 1 : 0);
+  const shown = secondaries.length > room ? secondaries.slice(0, room - 1) : secondaries;
+  const left = secondaries.length - shown.length;
+  return [...shown, ...(left > 0 ? [{ name: more.replace('{count}', left), tier: null, pages: 0, isMore: true, tab: 'secondary', tip: secondaries.slice(-left).map((v) => v.name) }] : []), ...(family ? [family] : [])];
+}
+
+const plank = (x, y, width, height) => ['rect', { x, y, width, height, rx: 2, fill: '#e9c98f', stroke: WOOD, 'stroke-width': 1 }];
+
+/** Its edge bears the project's name. */
+const tableOf = (project, x, top, width, foot) => [
+  ['path', { d: `M${x + 30} ${top}V${foot}M${x + width - 30} ${top}V${foot}`, stroke: WOOD, 'stroke-width': 9, fill: 'none' }],
+  plank(x, top, width, 24), word(x + width / 2, top + 17, '#4a3410', cut(project, letters(width - 20, 13)), 13),
+];
+
+/**
+ * The project's memory. What it uses now is on the table: the primary, open,
+ * its secondaries in a pile and the family's pink book. The other vaults stand
+ * on the shelves of a brain, by when they last served.
  *
- * @param {{ primary: string|null, zones: { state: string }[], isFamilyOn: boolean, familyTab?: string,
- *   words: { primary: string, hooks: string, family: string } }} brain
+ * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean, isOut?: boolean }} Book
+ * @param {{ project: string, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string }} library
+ *   `shelves`: from the lowest to the archives
  * @returns {Drawing}
  */
-export function brainDrawing({ primary, zones, isFamilyOn, familyTab = 'family', words }) {
-  const cx = 196;
-  const cy = 172;
-  const from = -98;
-  const to = 30;
-  const point = (deg) => [near(cx + 400 * Math.cos(deg * Math.PI / 180)), near(cy + 400 * Math.sin(deg * Math.PI / 180))];
-  const angle = (i) => from + (to - from) * i / zones.length;
-  const text = (x, y, fill, words_, more = {}) => ['text', {
-    x: near(x), y: near(y), fill, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': 13, 'font-weight': 600, 'pointer-events': 'none', ...more,
-  }, words_];
-  const parts = zones.map((zone, i) => {
-    const [x1, y1] = point(angle(i));
-    const [x2, y2] = point(angle(i + 1));
-    return ['path', { 'data-tab': 'secondary', d: `M${cx} ${cy}L${x1} ${y1}A400 400 0 0 1 ${x2} ${y2}Z`, fill: ZONE_COLORS[zone.state] ?? ZONE_COLORS.unknown, stroke: '#ffffff', 'stroke-width': 4 }];
-  });
-  // Past this many, the numbers would run into one another: the list beside the brain has them.
-  const numbers = zones.length > 14 ? [] : zones.map((_, i) => {
-    const middle = angle(i + 0.5) * Math.PI / 180;
-    return text(cx + (132 + 10 * Math.cos(middle)) * Math.cos(middle) + 4, cy + 132 * 0.82 * Math.sin(middle) + 4, '#3a2a66', String(i + 1));
-  });
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 400, height: 285, viewBox: '30 15 400 285' },
-    ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { d: BRAIN }]]],
-    ['ellipse', { 'data-tab': 'workspace', cx: 338, cy: 248, rx: 54, ry: 32, fill: BRAIN_COLORS.hooks, stroke: '#8a6a2a', 'stroke-width': 2 }],
-    ['path', { d: 'M250 236C254 262 262 280 268 294', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 16, 'stroke-linecap': 'round' }],
+export function libraryDrawing(library) {
+  const top = 420;
+  const { project, primary, family, shelves, hooks } = library;
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 664, height: 480, viewBox: '66 42 664 480' },
+    ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { transform: PLACE, d: BRAIN }]]],
+    ['ellipse', { 'data-tab': 'workspace', cx: 596, cy: 474, rx: 74, ry: 34, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 2 }],
+    ['path', { d: 'M425 470C430 495 440 508 448 522', fill: 'none', stroke: '#8a7ab5', 'stroke-width': 24, 'stroke-linecap': 'round' }],
+    ['path', { transform: PLACE, d: BRAIN, fill: '#fbfaff' }],
     ['g', { 'clip-path': 'url(#memory-brain)' },
-      ['rect', { 'data-tab': 'main', x: 0, y: 0, width: 460, height: 300, fill: BRAIN_COLORS.primary }],
-      ...parts,
-      ['path', { d: 'M78 112c22-10 34 8 54-4s26-22 44-12M72 205c20-14 32 4 52-6s24-10 42 2M112 66c8 14 26 4 34 18', fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.45, 'stroke-width': 3, 'stroke-linecap': 'round', 'pointer-events': 'none' }]],
-    ['path', { d: BRAIN, fill: 'none', stroke: '#4a3590', 'stroke-width': 3, 'pointer-events': 'none' }],
-    ...(primary === null ? [] : [text(128, 150, '#ffffff', cut(primary, 17)), text(128, 168, '#e3d9ff', words.primary, { 'font-weight': 400 })]),
-    ...numbers,
-    text(340, 253, '#6a4c12', words.hooks, { 'font-size': 12 }),
-    ['path', { 'data-tab': familyTab, d: HEART, fill: isFamilyOn ? BRAIN_COLORS.family : BRAIN_COLORS.familyOff, stroke: isFamilyOn ? '#a32c50' : '#77777d', 'stroke-width': 2 }],
-    text(96, 264, isFamilyOn ? '#ffffff' : '#444444', words.family, { 'font-size': 12 })];
+      ...shelves.flatMap((books, i) => shelfOf(books, SHELVES[i], i === shelves.length - 1)),
+      ...tableOf(project, 196, top, 414, 500),
+      ...(primary ? [openBook(primary, 206, top, 146)] : []),
+      ...pileOf(piled({ ...library, family: null }), { x: 364, top, width: 122, room: 108 }),
+      ...(family ? pileOf([family], { x: 500, top, width: 100, room: 108 }) : [])],
+    ['path', { transform: PLACE, d: BRAIN, fill: 'none', stroke: '#7a62c4', 'stroke-width': 4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }],
+    word(600, 491, '#6a4c12', hooks, 14)];
+}
+
+/** The same for a narrow panel: the table alone, its other books on a small shelf above the open one. */
+export function tableDrawing(library) {
+  const top = 300;
+  const books = piled(library);
+  const shelf = 184;
+  const pile = pileOf(books, { x: 42, top: shelf, width: 190, room: 132 });
+  const high = books.length === 0 ? 192 : Math.min(...pile.map(([, { 'data-top': y }]) => y)) - 8;
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 280, height: near(352 - high), viewBox: `0 ${near(high)} 280 ${near(352 - high)}` },
+    ...pile, ...(books.length > 0 ? [plank(22, shelf, 236, 8)] : []),
+    ...tableOf(library.project, 14, top, 252, 350),
+    ...(library.primary ? [openBook(library.primary, 50, top, 180)] : [])];
+}
+
+/** Text cut into lines of so many letters at most, at its spaces. */
+function linesOf(text, most) {
+  const lines = [''];
+  for (const part of text.split(' ').flatMap((w) => w.match(new RegExp(`.{1,${most}}`, 'gu')) ?? [])) {
+    if (lines.at(-1) !== '' && [...lines.at(-1), ...part].length + 1 > most) lines.push('');
+    lines.push([lines.pop(), part].filter(Boolean).join(' '));
+  }
+  return lines;
+}
+
+/**
+ * The drawing with its books' bubbles in it, for an application that shows a
+ * picture and no bubble over its parts: a pointer or the keyboard on a book is
+ * enough, with no script. The page has bubbles of its own.
+ */
+export function withBubbles(drawing) {
+  const [, { viewBox }] = drawing;
+  const [x0, y0, wide, high] = viewBox.split(' ').map(Number);
+  const books = [];
+  const numbered = (part) => {
+    if (typeof part === 'string') return part;
+    const [name, attributes, ...inside] = part;
+    if (attributes.class !== 'book') return [name, attributes, ...inside.map(numbered)];
+    books.push(attributes);
+    return [name, { ...attributes, class: `book b${books.length}` }, ...inside];
+  };
+  const [name, attributes, ...inside] = numbered(drawing);
+  const size = wide > 400 ? 14 : 11;
+  const most = Math.min(60, Math.floor((wide - 40) / (size * 0.56)));
+  const bubbles = books.map((book, i) => {
+    const said = book['data-tip'].split('\n').flatMap((line, n) => linesOf(line, most).map((l) => [l, n === 0]));
+    const width = Math.min(wide - 8, Math.max(...said.map(([l]) => [...l].length)) * size * 0.56 + 24);
+    const height = said.length * size * 1.35 + 14;
+    const left = Math.min(Math.max(book['data-x'] - width / 2, x0 + 4), x0 + wide - width - 4);
+    const above = book['data-top'] - height - 6;
+    const top = above >= y0 + 2 ? above : Math.min(book['data-foot'] + 6, y0 + high - height - 2);
+    return ['g', { class: `tip t${i + 1}`, 'aria-hidden': 'true' },
+      ['rect', { x: near(left), y: near(top), width: near(width), height: near(height), rx: 8, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 1.5 }],
+      ...said.map(([line, isName], n) => ['text', { x: near(left + 12), y: near(top + 6 + size * (0.95 + n * 1.35)), fill: INK, 'font-family': FONT, 'font-size': size, 'font-weight': isName ? 700 : 400 }, line])];
+  });
+  const rules = ['.tip{visibility:hidden;pointer-events:none}.book{outline:none}.book:is(:hover,:focus-visible) .edge{stroke:#2f2b3d;stroke-width:2.5}',
+    ...books.map((_, i) => `svg:has(.b${i + 1}:is(:hover,:focus-visible)) .t${i + 1}{visibility:visible}`)];
+  return [name, attributes, ['style', {}, rules.join('')], ...inside, ...bubbles];
 }
 
 const safe = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
