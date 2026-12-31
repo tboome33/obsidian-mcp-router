@@ -233,7 +233,7 @@ export type VaultConventions = { vault: string; items: { id: string; installed: 
 
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | 'rights' | 'configure' | 'describe' | 'family-vault' | null
+  page?: 'primary' | 'conventions' | 'rights' | 'link' | 'access' | 'describe' | 'family-vault' | null
   /** Whose page or rights, when it is not the primary's. */
   vault?: string | null
   /** The folder the family vault's files are narrowed to. */
@@ -247,9 +247,13 @@ export type MemoryDoing = {
   typed?: { vault: string; said: string } | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
-  asking?: { action: string; value: string; keepOld?: boolean; isOn?: boolean; vault?: string } | null
+  /** The page that links vaults: those ticked on each side, what is searched for, and an arrow pressed with nothing ticked on its side. */
+  picks?: { left?: string[]; right?: string[] }
+  find?: string
+  lack?: 'left' | 'right' | null
+  asking?: { action: string; value: string; more?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; isReadOnly?: boolean } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; readOnly?: string[] } | null
   isSent?: boolean
   /** The AI is writing a description, for the page open. */
   isSuggesting?: boolean

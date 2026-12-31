@@ -141,7 +141,7 @@ const severalSpellingsError = () => new Error(
  * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
  */
 function bindingChangeOf(args) {
-  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier']
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly']
     .filter((k) => args[k] !== undefined);
   if (beside.length) {
     throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
@@ -295,6 +295,10 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   }
   if (args.ifAddedTier !== undefined && args.ifBindingDigest === undefined) {
     throw new Error('confirm_workspace_binding: `ifAddedTier` goes with `ifBindingDigest`, and with nothing else.');
+  }
+  // Several added at once may not all have the same: those named here are the read-only ones.
+  if (args.ifAddedReadOnly !== undefined && (args.ifAddedTier !== 'soft' || !Array.isArray(args.ifAddedReadOnly) || args.ifAddedReadOnly.some((name) => typeof name !== 'string'))) {
+    throw new Error('confirm_workspace_binding: `ifAddedReadOnly` is a list of vault names, and goes with `ifAddedTier: "soft"`.');
   }
   if (verbs.length) {
     const others = ['vault', 'also', 'locked', 'clear'].filter((k) => args[k] !== undefined);
@@ -1109,7 +1113,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       const tierOf = (locked, writable) => (name) => (locked?.includes(name) ? 'locked' : writable?.includes(name) ? 'writable' : 'soft');
       // On file, and as this router enforces them: without a watch on the file, its own copy may be older.
       const both = [tierOf(alsoLockedEntries(cfg), alsoWritableEntries(cfg)), tierOf(registry.alsoLocked, registry.alsoWritable)];
-      if ((also ?? []).some((name) => !had.includes(name) && both.some((tier) => tier(name) !== args.ifAddedTier))) {
+      if ((also ?? []).some((name) => !had.includes(name) && both.some((tier) => tier(name) !== (args.ifAddedReadOnly?.includes(name) ? 'locked' : args.ifAddedTier)))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: the rights kept for the whole computer for an added vault now differ from those '
           + 'this change was made for, so NO BINDING WAS WRITTEN. Read list_vaults again, then ask the user again; if the config file already says so, reload the router first.');

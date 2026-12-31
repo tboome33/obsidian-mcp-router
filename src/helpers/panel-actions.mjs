@@ -8,9 +8,9 @@
  *   primary     a secondary the panel shows takes the primary's place; the old
  *               primary stays as a secondary (`keepOld`) or leaves
  *   pause       a secondary set aside, or taken back
- *   add         a registered vault linked as a secondary, where the person also
+ *   add         a registered vault, or several at once, linked as a secondary, where the person also
  *               allowed this panel to be told their names (`linking`)
- *   remove      a secondary unlinked: the vault stays registered, its notes stay
+ *   remove      a secondary, or several at once, unlinked: the vault stays registered, its notes stay
  *   reach       all the linked vaults, or the primary alone
  *   search      may the assistant search vaults that are not linked
  *   open        a local vault opened in Obsidian: panel-states.mjs does it
@@ -50,7 +50,7 @@ import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
 import { familyAccessMalformed, withWorkspaceActivation } from './family-access.mjs';
-import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, questionOf } from './memory-view.mjs';
+import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, panelExcerptSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
@@ -71,15 +71,22 @@ const isName = (value) => typeof value === 'string' && value !== '';
 const oneOf = (...values) => (value) => values.includes(value);
 const isYesNo = (value) => typeof value === 'boolean';
 
-/** For each action, what its value may be, and what goes with it: `vault` may be left out, for the primary. */
+/** The other vaults moved by the same press. */
+const areNames = (value) => Array.isArray(value) && value.length > 0 && value.length <= VAULTS_MOST && value.every(isName);
+/** The most other vaults one press moves. */
+export const VAULTS_MOST = 200;
+/** Left out: `vault`, for the primary; `more`, for one vault alone. */
+const MAY_LACK = Object.freeze(['vault', 'more']);
+
+/** For each action, what its value may be, and what goes with it. */
 const SHAPES = Object.freeze({
   rights: { value: oneOf('locked', 'soft', 'writable'), vault: isName },
   enrichment: { value: oneOf(...ENRICHMENTS) },
   primary: { value: isName, keepOld: isYesNo },
   convention: { value: isName, isOn: isYesNo, vault: isName },
   pause: { value: isName, isOn: isYesNo },
-  add: { value: isName },
-  remove: { value: isName },
+  add: { value: isName, more: areNames },
+  remove: { value: isName, more: areNames },
   reach: { value: oneOf(...REACHES) },
   search: { value: oneOf(...SEARCHES) },
   open: { value: isName },
@@ -99,7 +106,7 @@ export function checkChange(given) {
   // Said with no value, a part is not there.
   const said = Object.fromEntries(Object.entries(parts).filter(([, part]) => part !== undefined));
   const isShaped = Object.keys(said).every((part) => Object.hasOwn(shape, part) && shape[part](said[part]))
-    && Object.keys(shape).every((part) => part === 'vault' || said[part] !== undefined);
+    && Object.keys(shape).every((part) => MAY_LACK.includes(part) || said[part] !== undefined);
   return isShaped ? { action, ...said } : null;
 }
 
@@ -299,11 +306,11 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
     case 'search':
       return withBinding(cfg, workspace, { ...binding, searchScope: change.value });
     case 'remove':
-      return withVaultLeft(linked(binding.vault, without(binding.also, change.value)), id, change.value);
+      return namesIn(change).reduce((next, name) => withVaultLeft(next, id, name), linked(binding.vault, binding.also.filter((name) => !namesIn(change).includes(name))));
     case 'add': {
       // Linked and shown by one write, or not at all.
-      const next = linked(binding.vault, [...binding.also, change.value]);
-      return withVaultShown(next, id, change.value, { installation: readInstallationId(), aliases });
+      const installation = readInstallationId();
+      return namesIn(change).reduce((next, name) => next && withVaultShown(next, id, name, { installation, aliases }), linked(binding.vault, [...binding.also, ...namesIn(change)]));
     }
     default: {
       const next = linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also]);

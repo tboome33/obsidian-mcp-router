@@ -190,6 +190,19 @@ function openBook(book, x, top, width) {
     word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', said, size));
 }
 
+/** What a book or a pile is for this project, just above it: a small label of its own light colour, so that it reads on the brain's folds and on a dark panel; around a pile, a line with an end at each side. */
+function titled(words, { x, width, y, size = 13, isPile = false }) {
+  const said = fitted(words, width + 20, size);
+  const wide = wideOf(said) * size + 10;
+  const foot = y - (isPile ? 7 : 2);
+  return [
+    ...(isPile ? [['path', { d: `M${near(x)} ${near(y - 1)}V${near(y - 5)}H${near(x + width)}V${near(y - 1)}`, fill: 'none', stroke: '#7656c0', 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }]] : []),
+    ['rect', { x: near(x + width / 2 - wide / 2), y: near(foot - size - 2), width: near(wide), height: size + 2, rx: 5, fill: '#f6f2fd' }],
+    word(x + width / 2, foot - size * 0.22, '#5b3fa8', said, size),
+  ];
+}
+const topOf = (drawn) => Math.min(...drawn.map(([, { 'data-top': y }]) => y));
+
 const lying = (book, least) => least + Math.min(pagesOf(book), 650) / 40;
 
 /** Books lying one on the other, from the table up; the thickest first. */
@@ -223,8 +236,8 @@ function piled({ secondaries, family, more }) {
 const plank = (x, y, width, height) => ['rect', { x, y, width, height, rx: 2, fill: '#e9c98f', stroke: WOOD, 'stroke-width': 1 }];
 
 /** Its edge bears the project's name. */
-const tableOf = (project, x, top, width, foot) => [
-  ['path', { d: `M${x + 30} ${top}V${foot}M${x + width - 30} ${top}V${foot}`, stroke: WOOD, 'stroke-width': 9, fill: 'none' }],
+const tableOf = (project, x, top, width, foot, inset = 30) => [
+  ['path', { d: `M${x + inset} ${top}V${foot}M${x + width - inset} ${top}V${foot}`, stroke: WOOD, 'stroke-width': 9, fill: 'none' }],
   plank(x, top, width, 28), word(x + width / 2, top + 19.5, '#4a3410', fitted(project, width - 20, 16), 16),
 ];
 
@@ -234,14 +247,16 @@ const tableOf = (project, x, top, width, foot) => [
  * on the shelves of a brain, by when they last served, in three piles by right.
  *
  * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean }} Book
- * @param {{ project: string, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string, zoomMost?: number }} library
+ * @param {{ project: string, names: { primary: string, secondaries: string, withFamily: string }, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string, zoomMost?: number }} library
  *   `hooks`: the words at the back of the brain, one a line, « · » between them;
  *   `shelves`: from the lowest to the archives; `zoomMost`: the most books an enlarged pile shows
  * @returns {Drawing}
  */
 export function libraryDrawing(library) {
-  const top = 572;
-  const { project, primary, family, hooks, more, zoomMost } = library;
+  const top = 588;
+  const { project, names, primary, family, hooks, more, zoomMost } = library;
+  const open = primary && openBook(primary, 180, top, 156);
+  const pile = pileOf(piled({ ...library, family: null }), { x: 346, top, width: 142, room: 118, least: 27, most: 17 });
   const shelves = library.shelves.map((books, i) => shelfOf(books, SHELVES[i], i, { isArchive: i === library.shelves.length - 1, more, zoomMost }));
   return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 1400, height: near(1400 * 734 / 842), viewBox: '6 -8 842 734', preserveAspectRatio: 'xMidYMin meet' },
     ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { d: BRAIN.outline }]]],
@@ -253,9 +268,9 @@ export function libraryDrawing(library) {
       ['path', { d: BRAIN.folds, fill: 'none', stroke: '#d3c6f1', 'stroke-width': 4.5, 'stroke-linecap': 'round' }],
       ['path', { d: BRAIN.furrow, fill: 'none', stroke: '#a48fd8', 'stroke-width': 5, 'stroke-linecap': 'round' }],
       ...shelves.flatMap((one) => one.drawn),
-      ...tableOf(project, 168, top, 440, 680),
-      ...(primary ? [openBook(primary, 180, top, 156)] : []),
-      ...pileOf(piled({ ...library, family: null }), { x: 346, top, width: 142, room: 124, least: 27, most: 17 }),
+      ...tableOf(project, 168, top, 440, 672, 96),
+      ...(open ? [open, ...titled(names.primary, { x: 180, width: 156, y: topOf([open]), size: 15 })] : []),
+      ...pile, ...(pile.length > 0 ? titled(names.secondaries, { x: 346, width: 148, y: topOf(pile), size: 15, isPile: true }) : []),
       ...(family ? pileOf([family], { x: 500, top, width: 100, room: 124, least: 27, most: 17 }) : [])],
     ['path', { d: BRAIN.outline, fill: 'none', stroke: '#7a62c4', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none' }],
     // What the assistant does by itself and knows how to do: a brain keeps that at the back, too.
@@ -264,15 +279,19 @@ export function libraryDrawing(library) {
 
 /** The same for a narrow panel: the table alone, its other books on a small shelf above the open one. */
 export function tableDrawing(library) {
-  const top = 300;
+  const top = 318;
   const books = piled(library);
   const shelf = 184;
   const pile = pileOf(books, { x: 42, top: shelf, width: 190, room: 132 });
-  const high = books.length === 0 ? 192 : Math.min(...pile.map(([, { 'data-top': y }]) => y)) - 8;
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 280, height: near(352 - high), viewBox: `0 ${near(high)} 280 ${near(352 - high)}`, preserveAspectRatio: 'xMidYMin meet' },
-    ...pile, ...(books.length > 0 ? [plank(22, shelf, 236, 8)] : []),
-    ...tableOf(library.project, 14, top, 252, 350),
-    ...(library.primary ? [openBook(library.primary, 50, top, 180)] : [])];
+  const open = library.primary && openBook(library.primary, 50, top, 180);
+  const { names } = library;
+  // The family's book lies on the same pile here, and its words say so; alone, it says who it is.
+  const said = library.secondaries.length === 0 ? null : library.family ? names.withFamily : names.secondaries;
+  const high = books.length === 0 ? 192 : topOf(pile) - (said ? 26 : 8);
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 280, height: near(370 - high), viewBox: `0 ${near(high)} 280 ${near(370 - high)}`, preserveAspectRatio: 'xMidYMin meet' },
+    ...pile, ...(said ? titled(said, { x: 42, width: 196, y: topOf(pile), isPile: true }) : []), ...(books.length > 0 ? [plank(22, shelf, 236, 8)] : []),
+    ...tableOf(library.project, 14, top, 252, 368),
+    ...(open ? [open, ...titled(names.primary, { x: 50, width: 180, y: topOf([open]) })] : [])];
 }
 
 /** Text cut into lines of so many letters at most, at its spaces. */

@@ -11,7 +11,7 @@ import { BOOK_COLORS, LIFT, LOOK_COLORS, PICTURE_MOST, ZOOM, ZOOM_MOST, legendCo
 
 const css = fs.readFileSync(new URL('../src/memory-page/page.css', import.meta.url), 'utf8');
 const book = (name, more = {}) => ({ name, tier: 'writable', pages: 100, tab: 'secondary', tip: [name, 'Une description.'], ...more });
-const library = (more = {}) => ({ project: 'Projet Comète', primary: book('comete', { tab: 'main' }), secondaries: [], family: null, shelves: [[], [], []], more: '+ {count} autres', hooks: 'Hooks', ...more });
+const library = (more = {}) => ({ project: 'Projet Comète', names: { primary: 'Vault principal', secondaries: 'Vaults secondaires', withFamily: 'Vaults secondaires et Family' }, primary: book('comete', { tab: 'main' }), secondaries: [], family: null, shelves: [[], [], []], more: '+ {count} autres', hooks: 'Hooks', ...more });
 const parse = (drawing) => parseHTML(`<html><body>${pictureOf(drawing)}</body></html>`).document;
 const booksOf = (doc) => [...doc.querySelectorAll('.book')];
 const nameOf = (node) => node.getAttribute('data-tip').split('\n')[0];
@@ -69,6 +69,26 @@ test('the open book bears the primary\'s name, the table\'s edge the project\'s'
 
 const boxOf = (node) => { const r = node.querySelector('rect'); return ['x', 'y', 'width', 'height'].map((k) => number(r, k)); };
 const TIERS = ['writable', 'soft', 'locked', null];
+
+test('the words above the open book and above the pile say which is the primary and which are the secondaries, and only where there are some', () => {
+  const wordsOf = (d) => [...d.querySelectorAll('text')].map((n) => n.textContent).filter((said) => said.startsWith('Vault'));
+  const two = [book('jardin'), book('cave')];
+  const home = book('Family', { isFamily: true });
+  const all = (given) => [libraryDrawing(library(given)), tableDrawing(library(given))].map(parse);
+  assert.deepEqual(all({ secondaries: two }).map((d) => wordsOf(d).sort()), [['Vault principal', 'Vaults secondaires'], ['Vault principal', 'Vaults secondaires']]);
+  assert.deepEqual(all({}).map(wordsOf), [['Vault principal'], ['Vault principal']]);
+  assert.deepEqual(all({ primary: null, secondaries: two }).map(wordsOf), [['Vaults secondaires'], ['Vaults secondaires']]);
+  // The family's book lies on the pile of the narrow drawing alone, whose words say so; by itself it says who it is.
+  assert.deepEqual(all({ secondaries: two, family: home }).map((d) => wordsOf(d).at(-1) && wordsOf(d).some((said) => /et Family/.test(said))), [false, true]);
+  assert.deepEqual(all({ family: home }).map(wordsOf), [['Vault principal'], ['Vault principal']]);
+  // Never on a book, nor out of the picture, however high the pile.
+  for (const d of all({ secondaries: Array.from({ length: 12 }, (_, i) => book(`v${i}`, { pages: 3000 })), family: home })) {
+    const svg = d.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
+    const label = [...d.querySelectorAll('text')].find((n) => n.textContent.startsWith('Vaults secondaires'));
+    const tops = booksOf(d).filter((n) => /^v\d/.test(nameOf(n))).map((n) => number(n, 'data-top'));
+    assert.ok(number(label, 'y') < Math.min(...tops) && number(label, 'y') - number(label, 'font-size') > svg[1], `${number(label, 'y')} ${tops}`);
+  }
+});
 
 test('a shelf holds three piles by right, always in the same order; a vault no project uses is with those only read', () => {
   const doc = parse(libraryDrawing(library({ shelves: [['locked', null, 'soft', 'writable'].map((tier) => book(String(tier), { tier })), [book('seul', { tier: 'locked' })], []] })));

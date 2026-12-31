@@ -6,7 +6,7 @@ import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { countOf, isOffered, madeIn, memoryView, proposedIn, questionOf } from '../../src/helpers/memory-view.mjs'
+import { countOf, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -2150,21 +2150,23 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
     args: once({ vault, also, ifBindingDigest: shown.digest, ifNoOtherSpellings: true, ...more, open: false, [FROM_VAULT_PANEL]: true }),
     shows,
   })
+  const names = change.action === 'add' || change.action === 'remove' ? namesIn(change) : []
+  const readOnly = names.filter(n => shown.readOnly?.includes(n))
   switch (change.action) {
     case 'rights':
       return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
     case 'pause':
       return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
     case 'add':
-      return bind(shown.primary, [...shown.also.filter(n => n !== change.value), change.value], snap => {
-        const row = snap.available.find(v => v.name === change.value)
-
-        return row ? { ...snap, available: snap.available.filter(v => v !== row), secondaries: [...snap.secondaries, { ...row, mode: shown.isReadOnly ? 'locked' : 'soft' }] } : snap
+      return bind(shown.primary, [...shown.also.filter(n => !names.includes(n)), ...names], snap => ({
+        ...snap,
+        available: snap.available.filter(v => !names.includes(v.name)),
+        secondaries: [...snap.secondaries, ...snap.available.filter(v => names.includes(v.name)).map(v => ({ ...v, mode: readOnly.includes(v.name) ? ('locked' as const) : ('soft' as const) }))],
         // The rights the question spoke of, or nothing is linked.
-      }, { ifAddedTier: shown.isReadOnly ? 'locked' : 'soft' })
+      }), readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) })
     case 'remove':
-      return bind(shown.primary, shown.also.filter(n => n !== change.value), snap => ({
-        ...snap, secondaries: snap.secondaries.filter(v => v.name !== change.value), paused: (snap.paused ?? []).filter(v => v.name !== change.value),
+      return bind(shown.primary, shown.also.filter(n => !names.includes(n)), snap => ({
+        ...snap, secondaries: snap.secondaries.filter(v => !names.includes(v.name)), paused: (snap.paused ?? []).filter(v => !names.includes(v.name)),
       }))
     case 'reach':
       return change.value === 'primary'
@@ -2181,7 +2183,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
-  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made })
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
   if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
@@ -2317,6 +2319,8 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     tier: null,
     page: outcome === 'done' && (change.action === 'primary' || change.action === 'rights') ? null : now?.page,
     of: !other && (change.action === 'rights' || change.action === 'convention') ? shown.primary : null,
+    // Refused, the ticks stay for another try.
+    picks: ended === 'done' ? leftTicked(now?.picks, change) : now?.picks,
     ended,
     detail: ended === 'failed' ? why : null,
   }))
@@ -2412,9 +2416,22 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
 }
 
 // What a press of the memory pane asks, as the shared description says it.
-async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shown: NonNullable<MemoryDoing['shown']>) {
+async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shownFor: (change?: PanelChange) => NonNullable<MemoryDoing['shown']>) {
   if ('change' in what) {
-    await pressMemoryChange($, what.change, facts, shown)
+    await pressMemoryChange($, what.change, facts, shownFor(what.change))
+  } else if ('tick' in what) {
+    // On what is ticked now, not when it was drawn: two quick presses both count.
+    await update($, memoryDoing, now => (now?.isSent || now?.asking ? now : { ...now, picks: ticked(now?.picks, what.side, what.tick), lack: null, ended: null }))
+  } else if ('move' in what) {
+    const now = await read($, memoryDoing)
+    if (now?.isSent || now?.asking) {
+      return
+    }
+    const change = facts.controls ? movedBy(what.move, { project: facts.project, controls: facts.controls }, now ?? {}) : null
+    await update($, memoryDoing, was => ({ ...was, lack: change ? null : what.move, ended: null }))
+    if (change) {
+      await pressMemoryChange($, change, facts, shownFor(change))
+    }
   } else if ('tab' in what) {
     await showMemoryTab($, what.tab)
   } else if ('conventions' in what) {
@@ -5362,9 +5379,9 @@ export const register: Register = on => {
       const vault = change && 'vault' in change && change.vault ? change.vault : null
       const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
 
-      const isReadOnly = change?.action === 'add' && facts.controls?.candidates?.find(v => v.name === change.value)?.isReadOnly === true
+      const readOnly = change?.action === 'add' ? namesIn(change).filter(name => facts.controls?.candidates?.find(v => v.name === name)?.isReadOnly === true) : []
 
-      return row ? { ...shown, tier: row.writeTier } : isReadOnly ? { ...shown, isReadOnly } : shown
+      return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
     }
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
 
@@ -5384,8 +5401,9 @@ export const register: Register = on => {
         rows: e.props.scroll?.bodyRows ?? 0,
         marks: MARK,
         words: { set: t('memory.workspace.countSet'), less: label => t('memory.workspace.less', { label }), more: label => t('memory.workspace.more', { label }) },
-        onDo: what => void doInMemory($, what, facts, shownFor('change' in what ? what.change : undefined)).catch(() => undefined),
+        onDo: what => void doInMemory($, what, facts, shownFor).catch(() => undefined),
         typed: doing?.typed ?? null,
+        onFind: find => void update($, memoryDoing, now => ({ ...now, find, lack: null })).then(() => update($, memoryTop, () => 0)).catch(() => undefined),
         onType: (of, said) => void update($, memoryDraft, () => ({ of, said })),
         onTyped: (vault, of, drawn, send) => void (async () => {
           const draft = await read($, memoryDraft)

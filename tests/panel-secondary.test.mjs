@@ -83,8 +83,9 @@ const rightsIn = (vault, value) => ({ action: 'rights', value, vault });
 describe('the shapes', () => {
   test('are a closed list, each with its own parts', () => {
     for (const change of [pause('jardin', true), add('jardin'), remove('jardin'), reach('primary'), search('never'), count('primary:1'), count('family:100'),
-      open('jardin'), rightsIn('jardin', 'soft'), { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }]) assert.deepEqual(checkChange(change), change);
-    for (const bad of [{ action: 'pause', value: 'jardin' }, add(''), { ...add('jardin'), isOn: true }, reach('all'), search('yes'), count('primary:0'), count('primary:101'),
+      open('jardin'), rightsIn('jardin', 'soft'), { ...add('jardin'), more: ['cave'] }, { ...remove('jardin'), more: ['cave', 'pause'] }, { action: 'family-tab', value: 'hidden' }, { action: 'family', value: 'off' }]) assert.deepEqual(checkChange(change), change);
+    for (const bad of [{ action: 'pause', value: 'jardin' }, add(''), { ...add('jardin'), isOn: true }, { ...add('jardin'), more: [] }, { ...add('jardin'), more: 'cave' }, { ...add('jardin'), more: [''] }, { ...pause('jardin', true), more: ['cave'] },
+      { ...add('jardin'), more: Array.from({ length: 201 }, (_, i) => `v${i}`) }, reach('all'), search('yes'), count('primary:0'), count('primary:101'),
       count('primary:1.5'), count('other:3'), count('primary:03'), rightsIn('', 'soft'),
       // Claude's own: never asked for by another application.
       { action: 'family', value: 'on' }, { action: 'family-vault', value: 'jardin' }, { action: 'hook', value: 'wiki-autocommit', isOn: true }]) {
@@ -175,6 +176,25 @@ describe('another vault linked from the panel', () => {
     assert.equal(p.shown('ailleurs').writeTier, 'soft');
     assert.equal(p.shown('grenier'), null);
     assert.deepEqual([p.grant().recent ?? [], p.grant().conventions ?? []], [[], []]);
+  });
+
+  test('several at once: one question that names them, one write; refused whole when one may not go', () => {
+    const p = place({ right: 'linking', edit: (cfg) => { cfg.remoteVaults.push(remote('normes')); cfg.alsoLocked = ['normes']; } });
+    const both = { ...add('ailleurs'), more: ['normes'] };
+    const { title, lines } = p.question(both).question;
+    assert.match(title, /ces 2 vaults/);
+    assert.match(lines.join('\n'), /« ailleurs », « normes »/);
+    assert.match(lines.join('\n'), /Exception, en lecture seule : « normes »/);
+    const before = p.entry();
+    for (const bad of [{ ...add('ailleurs'), more: ['jardin'] }, { ...add('ailleurs'), more: ['foyer'] }, { ...add('ailleurs'), more: ['ailleurs'] }]) assert.equal(p.go(bad), 'refused', JSON.stringify(bad));
+    assert.deepEqual(p.entry(), before);
+    assert.equal(p.go(both), 'done');
+    assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause', 'ailleurs', 'normes']);
+    assert.deepEqual(['ailleurs', 'normes'].map((name) => p.shown(name)?.writeTier), ['soft', 'locked']);
+    // Taken away together: the one left keeps its place, and nothing of theirs stays.
+    assert.equal(p.go({ ...remove('ailleurs'), more: ['verrou', 'pause'] }), 'done');
+    assert.deepEqual([p.entry().also, p.entry().alsoLocked ?? [], p.entry().alsoPaused ?? []], [['jardin', 'normes'], [], []]);
+    assert.deepEqual(['ailleurs', 'verrou', 'jardin'].map((name) => Boolean(p.shown(name))), [false, false, true]);
   });
 
   test('what had been allowed of it before does not come back when it is linked again', () => {

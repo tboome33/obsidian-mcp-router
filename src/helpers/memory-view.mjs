@@ -60,11 +60,11 @@
  * @typedef {{ action: 'rights', value: Tier, vault?: string } | { action: 'enrichment', value: Enrichment }
  *   | { action: 'primary', value: string, keepOld: boolean }
  *   | { action: 'convention', value: string, isOn: boolean, vault?: string }
- *   | { action: 'pause', value: string, isOn: boolean } | { action: 'add'|'remove'|'open', value: string }
+ *   | { action: 'pause', value: string, isOn: boolean } | { action: 'open', value: string } | { action: 'add'|'remove', value: string, more?: string[] }
  *   | { action: 'reach', value: 'linked'|'primary' } | { action: 'search', value: 'auto'|'ask'|'never' }
  *   | { action: 'describe', value: string, vault?: string } | { action: 'count', value: string } | { action: 'family-tab', value: 'shown'|'hidden' }
  *   | { action: 'family', value: 'on'|'off' } | { action: 'family-vault', value: string } | { action: 'hook', value: string, isOn: boolean }} PanelChange
- *   (`count`: `primary:30`, a place and a number)
+ *   (`count`: `primary:30`, a place and a number; `more`: the other vaults moved by the same press, `namesIn`)
  * How much memory the dedicated server has left, where the person allowed that figure.
  * @typedef {{ status: 'found', usedGb: number, totalGb: number, percent: number|null, isLow: boolean } | { status: 'unmeasured' }} PanelMemory
  * The conventions of the vault whose page is open, null where the application cannot reach them.
@@ -74,9 +74,10 @@
  * @typedef {{ status: 'reading'|'failed'|'not-allowed'|'silent'|'elsewhere'|'found', items?: { id: string, isOn: boolean }[], at?: string|null, detail?: string|null, canOpen?: boolean }} PanelConventions `at`: when the vault answered; read on a press alone, they may have changed since
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
- * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'describe'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
- *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
+ * @typedef {{ page?: 'primary'|'conventions'|'rights'|'link'|'access'|'describe'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
+ *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, picks?: { left?: string[], right?: string[] }, find?: string, lack?: 'left'|'right'|null, made?: { tab: string, vault: string|null }|null }} PanelDoing
  *   (`made`: the tab the last change was asked in, and the vault it is about, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
+ *   (`picks`: the vaults ticked on each side of the page that links them; `find`: what is searched for there; `lack`: an arrow was pressed with nothing ticked on that side)
  *   (`isSuggesting`: the AI is writing a description, for the page open)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
@@ -98,7 +99,7 @@
  *
  * The other screens are made of BLOCKS, a small vocabulary each application draws once. An `Act` is a button and
  * what it does: put something on screen, ask for one change, go to a tab, or have the application read, open or explain something.
- * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { open: 'closed' } | { guide: string } | { console: string }} Do
+ * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { console: string }} Do
  * @typedef {{ id: string, label: string, look: 'main'|'plain'|'bare', do: Do, isOff: boolean, tip: string|null }} Act
  * @typedef {{ id: string, label: string, what: string|null, isChosen: boolean, do: Do|null }} Option
  * @typedef {'plain'|'quiet'|'warning'|'strong'} Tone
@@ -110,16 +111,17 @@
  *   | { type: 'entry', id: string, label: string, value: string, max: number, send: string, vault: string|null, of: string }
  *   | { type: 'select', id: string, label: string, options: { name: string, label: string }[], picked: string, show: PanelDoing }
  *   | { type: 'acts', acts: Act[] }
- *   | { type: 'names', id: string, title: string, empty: string, rows: { name: string, act: Act|null }[] }
- *   | { type: 'columns', columns: Block[] }
+ *   | { type: 'transfer', id: string, left: Side, right: Side, find: { label: string, value: string, send: string }|null, acts: (Act & { sign: string, stacked: string })[], hint: string|null, hintStacked: string|null }
  *   | { type: 'meter', title: string, label: string, percent: number|null, isLow: boolean, lines: string[] }
  *   | { type: 'box', id: string, title: string, count: string|null, blocks: Block[] }
  *   | { type: 'vault', id: string, name: string, tone: 'ok'|'off'|'bad'|'unknown', stateText: string, stateTip: string, isPaused: boolean, rights: Rights,
  *       lines: { text: string, tone: Tone }[], files: { path: string, when: string }[], note: string|null, acts: Act[] }} Block
  *   (`entry`: a line to write, a vault's description; `number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
- * @typedef {{ kind: 'blocks', id: string, heading: string, acts: Act[], back: Act|null, blocks: Block[], items: Block[],
+ *   (`transfer`: two lists of names to tick, and an arrow each way; `stacked`: the same where one is under the other; `find`: narrows the left one)
+ * @typedef {{ id: 'left'|'right', title: string, empty: string, rows: { name: string, label: string, note: string, isPicked: boolean, do: Do|null }[] }} Side
+ * @typedef {{ kind: 'blocks', id: string, heading: string, parts: { id: string, label: string, isChosen: boolean, do: Do }[], acts: Act[], back: Act|null, blocks: Block[], items: Block[],
  *   question: QuestionPage|null, notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean }} BlocksScreen
- *   (`items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
+ *   (`parts`: the pages of this tab, in sight on each of them, in the place of its heading; `items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
  * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', vault: string|null, title: string, back: string, scope: string, count: string|null,
  *   note: { text: string, tone: 'plain'|'warning' }|null, open: string|null, canRetry: boolean,
@@ -345,9 +347,18 @@ const NEEDS_A_VALUE = 'languages';
 /** Why a vault's conventions cannot be read, or null. */
 const SHUT = { closed: 'closed', disabled: 'unread', incomplete: 'unread', unreachable: 'silent' };
 
+/** The vaults a change is about, where it may be about several. */
+export const namesIn = (change) => [change.value, ...(change.more ?? [])];
+
 /** Is this change one the panel offers in this state? What is already so is no change. */
 export function isOffered(change, { project, controls, conventions = null }) {
   if (controls?.status !== 'allowed') return false;
+  // Several at once: each has to be one, and none is there twice.
+  if (change?.more !== undefined) {
+    const names = namesIn(change);
+    return ['add', 'remove'].includes(change.action) && names.length > 1 && new Set(names).size === names.length
+      && names.every((value) => isOffered({ action: change.action, value }, { project, controls }));
+  }
   const primary = primaryOf(project);
   const secondary = secondariesOf(project).find((v) => v.name === change?.value) ?? null;
   if (change?.action === 'convention') {
@@ -411,6 +422,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
   const vault = change.action === 'rights' || change.action === 'convention' ? vaultOf(project, change.vault) : primary;
   const name = oneLine(vault?.name);
   const value = oneLine(change.value);
+  const listed = (names) => names.map((one) => t('memory.ask.quoted', { vault: oneLine(one) })).join(', ');
   const ask = (title, lines) => ({ title, lines: lines.filter(Boolean), yes: t('memory.ask.yes'), no: t('memory.ask.no') });
   if (change.action === 'rights') {
     const rank = (tier) => TIERS.findIndex((r) => r.tier === tier);
@@ -442,10 +454,22 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.ask.pauseWhat'), limitLost(project, change.value, t)]);
       return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
     case 'add':
+      if (change.more) {
+        const readOnly = namesIn(change).filter((one) => controls?.candidates?.find((v) => v.name === one)?.isReadOnly);
+        return ask(t('memory.ask.addMany', { count: namesIn(change).length }), [listed(namesIn(change)),
+          primary?.exclusive && t('memory.ask.restrictedMany'), namesIn(change).some((one) => isHeldElsewhere(project, one)) && t('memory.ask.heldMany'),
+          readOnly.length < namesIn(change).length && t('memory.ask.addWhatMany'),
+          readOnly.length > 0 && t(readOnly.length < namesIn(change).length ? 'memory.ask.addReadOnlySome' : 'memory.ask.addReadOnlyMany', { vaults: listed(readOnly) }), isShared && t('memory.ask.addSharedMany')]);
+      }
       return ask(t('memory.ask.add', { vault: value }), [
         primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         t(controls?.candidates?.find((v) => v.name === change.value)?.isReadOnly ? 'memory.ask.addReadOnly' : 'memory.ask.addWhat'), isShared && t('memory.ask.addShared')]);
     case 'remove':
+      if (change.more) {
+        const held = namesIn(change).find((one) => project.isLive && limitedTo(project) === one);
+        return ask(t('memory.ask.removeMany', { count: namesIn(change).length }), [listed(namesIn(change)), t('memory.ask.removeWhatMany'), primary?.exclusive && t('memory.ask.restrictedMany'), t('memory.ask.removeReachMany'),
+          held === undefined ? t('memory.ask.limitMayGoMany') : t('memory.ask.limitLostMany', { vault: oneLine(held) })]);
+      }
       return ask(t('memory.ask.remove', { vault: value }), [t('memory.ask.removeWhat'), primary?.exclusive && t('memory.ask.restricted'), t('memory.ask.removeReach'), limitLost(project, change.value, t)]);
     case 'reach':
       return change.value === 'primary' ? null : project.isLimitSaved ? ask(t('memory.ask.reachSaved'), [t('memory.ask.reachSavedWhat'), t('memory.ask.reachOthers')]) : ask(t('memory.ask.reach'), [t('memory.ask.reachWhat'), t('memory.ask.reachOthers'), !project.isLive && t('memory.reach.nextStart')]);
@@ -629,7 +653,7 @@ const OF_THE_PRIMARY = ['rights', 'convention', 'describe'];
 
 /** Where a change is asked: its tab, and the vault it is about; null for one about the workspace. */
 export const madeIn = (change, tab, primary) => ({
-  tab, vault: change.vault ?? (OF_THEIR_VALUE.includes(change.action) ? change.value : OF_THE_PRIMARY.includes(change.action) ? primary || null : null),
+  tab, vault: change.more ? null : change.vault ?? (OF_THEIR_VALUE.includes(change.action) ? change.value : OF_THE_PRIMARY.includes(change.action) ? primary || null : null),
 });
 
 /** Is what is on screen what that was about? The tab says it, or the one vault it shows: another may have taken its place. */
@@ -650,6 +674,7 @@ function progressOf(doing, t) {
   if (doing.isChecking) return { text: t('memory.checking'), tone: 'plain' };
   if (doing.isSuggesting) return { text: t('memory.suggest.doing'), tone: 'plain' };
   if (doing.isSent) return { text: t(doing.isAskedElsewhere ? 'memory.change.asked' : 'memory.change.sent'), tone: 'plain' };
+  if (doing.lack) return { text: t(`memory.link.lack.${doing.lack}`), tone: 'plain' };
   if (!Object.hasOwn(ENDS, doing.ended ?? '')) return null;
   const detail = doing.detail ? ` ${t('memory.detail', { detail: oneLine(doing.detail) })}` : '';
   return { text: `${t(`memory.change.${doing.ended}`)}${detail}`, tone: ENDS[doing.ended] };
@@ -758,11 +783,11 @@ const lastKnown = (controls) => (controls?.status === 'reading' && controls.link
 const isBusyWith = (doing, controls) => doing.isSent === true || doing.isChecking === true || doing.isSuggesting === true || controls?.status === 'reading';
 
 /** A screen made of blocks; a question takes the place of all the rest until it is answered. */
-function blocksScreen(id, heading, project, { controls }, { t, doing }, { acts = [], back = null, blocks = [], items = [] }) {
+function blocksScreen(id, heading, project, { controls }, { t, doing }, { parts = [], acts = [], back = null, blocks = [], items = [] }) {
   const isBusy = isBusyWith(doing, controls);
   const question = doing.asking ? askedOf(project, controls, null, doing, t) : null;
   return {
-    kind: 'blocks', id, heading, back,
+    kind: 'blocks', id, heading, back, parts: question ? [] : parts,
     acts: question ? [] : acts.filter(Boolean), blocks: question ? [] : blocks.filter(Boolean), items: question ? [] : items,
     question, notice: noticeOf(doing, t), isBusy,
   };
@@ -913,15 +938,16 @@ function secondaryTab(project, facts, here) {
       title: t('memory.secondary.rights'), badge: t('memory.badge.secondary'), most: mostOf(controls, 'secondary'),
     });
   }
-  if (doing.page === 'configure' && controls) return configurePage(project, facts, here, controls);
-  const configure = controls ? act('configure', t('memory.configure'), { show: { page: 'configure' } }) : null;
+  if (doing.page === 'link' && controls) return linkPage(project, facts, here, controls);
+  if (doing.page === 'access' && controls) return accessPage(project, facts, here, controls);
   const closed = vaults.filter((v) => v.state === 'closed' && !v.paused && controls?.openable?.includes(v.name));
   // One known otherwise since (just opened): the time would be said of it too.
   const isDated = vaults.some((v) => v.isAsked) && !vaults.some((v) => v.isAsked === false);
   const counted = ['local', 'remote'].map((kind) => [kind, vaults.filter((v) => v.kind === kind)]).filter(([, some]) => some.length > 0);
   const isOffering = controls?.status === 'allowed';
   return blocksScreen('secondary', t('memory.secondary.title', { count: vaults.length }), project, facts, here, {
-    acts: [configure, isOffering && vaults.length > 0 && act('check', t(controls.canOpenAll ? 'memory.refresh' : 'memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })],
+    parts: partsOf(doing, vaults.length, controls, t),
+    acts: [isOffering && vaults.length > 0 && act('check', t(controls.canOpenAll ? 'memory.refresh' : 'memory.check'), { read: 'states' }, { tip: t('memory.tip.check') })],
     blocks: [
       !facts.controls && text(t('memory.soon', { what: [t('memory.action.rights'), t('memory.action.link')].join(', ') }), 'quiet'),
       ['not-allowed', 'unreadable'].includes(controls?.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
@@ -952,41 +978,103 @@ function savedLimit(project, controls, t) {
   ];
 }
 
-/** Which vaults are linked, which of them the assistant reaches, and how far it may search beyond. */
-function configurePage(project, facts, here, controls) {
-  const { t } = here;
-  const vaults = secondariesOf(project);
-  const primary = primaryOf(project);
-  const offer = (change) => (isOffered(change, { project, controls }) ? { change } : null);
-  const option = (action, value, label, what, isChosen) => ({ id: value, label, what, isChosen, do: offer({ action, value }) });
-  const rows = (some, action, word) => some.map(({ name }) => {
-    const change = offer({ action, value: name });
-    return { name: oneLine(name), act: change && act(`${action}-${name}`, t(word), change, { tip: t(`${word}Of`, { vault: oneLine(name) }) }) };
+/** The three pages of the tab, always in sight above them. */
+function partsOf(doing, count, controls, t) {
+  if (!controls) return [];
+  const shown = PARTS.includes(doing.page) ? doing.page : null;
+  const part = (page, label) => ({ id: page ?? 'vaults', label, isChosen: shown === page, do: { show: page ? { page } : {} } });
+  return [part(null, t('memory.part.vaults', { count })), part('link', t('memory.part.link')), part('access', t('memory.part.access'))];
+}
+const PARTS = Object.freeze(['link', 'access']);
+
+/** Why nothing can be changed here, on either of those two pages. */
+const heldBack = (project, controls, t) => [
+  ['not-allowed', 'unreadable'].includes(controls.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
+  controls.status === 'allowed' && !controls.links && text(t('memory.links.elsewhere'), 'warning'),
+  ...savedLimit(project, controls, t),
+];
+
+/** The names of one side of the page that links vaults, in the order they are shown: what can be ticked, and what the search leaves in sight. */
+function sideOf(side, project, controls, doing) {
+  const action = side === 'left' ? 'add' : 'remove';
+  const wanted = side === 'left' ? nameKey(String(doing.find ?? '').trim()) : '';
+  const all = side === 'left' ? [...controls?.candidates ?? []].sort((a, b) => order(nameKey(a.name), nameKey(b.name))) : secondariesOf(project);
+  return all.filter((v) => nameKey(oneLine(v.name)).includes(wanted)).map((v) => {
+    const canPick = isOffered({ action, value: v.name }, { project, controls });
+    return { ...v, canPick, isPicked: canPick && doing.picks?.[side]?.includes(v.name) === true };
   });
-  return blocksScreen('configure', t('memory.configure.title'), project, facts, here, {
-    back: act('back', '←', { show: {} }, { tip: t('memory.configure.back') }),
+}
+
+/** The one change an arrow asks for: the vaults ticked on its side and in sight, all at once; null where there is none. @returns {PanelChange|null} */
+export function movedBy(side, { project, controls }, doing) {
+  const [value, ...more] = sideOf(side, project, controls, doing).filter((v) => v.isPicked).map((v) => v.name);
+  return value === undefined ? null : { action: side === 'left' ? 'add' : 'remove', value, ...(more.length > 0 ? { more } : {}) };
+}
+
+/** What is ticked, once this one is pressed. */
+export function ticked(picks, side, name) {
+  const here = picks?.[side] ?? [];
+  return { ...picks, [side]: here.includes(name) ? here.filter((n) => n !== name) : [...here, name] };
+}
+
+/** What stays ticked once this change is made: the vaults it moved are on the other side. */
+export function leftTicked(picks, change) {
+  const side = { add: 'left', remove: 'right' }[change.action];
+  return side && picks?.[side] ? { ...picks, [side]: picks[side].filter((n) => !namesIn(change).includes(n)) } : picks;
+}
+
+/** Two lists face to face, and an arrow each way. */
+function linkPage(project, facts, here, controls) {
+  const { t, doing } = here;
+  const side = (id, title, count, empty) => {
+    const rows = sideOf(id, project, controls, doing);
+    return {
+      id, title: count === null ? title : `${title} (${count})`, empty,
+      rows: rows.map((v) => ({ name: v.name, label: oneLine(v.name), note: [v.kind && t(`link.${v.kind}Short`), v.paused && t('memory.secondary.paused')].filter(Boolean).join(' · '), isPicked: v.isPicked, do: v.canPick ? { tick: v.name, side: id } : null })),
+    };
+  };
+  const arrow = (from, label, sign, stacked) => ({ ...act(from === 'left' ? 'move-right' : 'move-left', t(label), { move: from }, { look: movedBy(from, { project, controls }, doing) ? 'main' : 'plain' }), sign, stacked });
+  const vaults = secondariesOf(project);
+  const isFound = Boolean(String(doing.find ?? '').trim());
+  const canMove = controls.links && !project.isLimitSaved;
+  return blocksScreen('link', t('memory.part.link'), project, facts, here, {
+    parts: partsOf(doing, vaults.length, controls, t),
     blocks: [
-      ['not-allowed', 'unreadable'].includes(controls.status) && text(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'), 'quiet'),
-      controls.status === 'allowed' && !controls.links && text(t('memory.links.elsewhere'), 'warning'),
-      ...savedLimit(project, controls, t),
-      controls.links && box('link', t('memory.configure.link'), [
-        { type: 'columns', columns: [
-          controls.candidates ? { type: 'names', id: 'available', title: t('memory.configure.available'), empty: t('memory.configure.noneAvailable'), rows: rows(controls.candidates, 'add', 'memory.link.add') }
-            : box('available', t('memory.configure.available'), [text(t('memory.configure.namesNotAllowed'), 'quiet')]),
-          { type: 'names', id: 'linked', title: t('memory.configure.linked'), empty: t('memory.secondary.none'), rows: rows(vaults, 'remove', 'memory.link.remove') },
-        ] },
-        text(t('memory.configure.linkNote'), 'quiet'),
-      ]),
-      controls.links && box('reach', t('memory.configure.reach'), [
-        { type: 'choice', id: 'reach', label: t('memory.configure.reach'), options: [
+      ...heldBack(project, controls, t),
+      controls.links && {
+        type: 'transfer', id: 'link',
+        left: side('left', t('memory.link.available'), controls.candidates?.length ?? null, t(!controls.candidates ? 'memory.link.namesNotAllowed' : isFound ? 'add.noMatch' : 'memory.link.noneAvailable')),
+        right: side('right', t('memory.link.linked'), vaults.length, t('memory.secondary.none')),
+        find: controls.candidates?.length > 0 ? { label: t('add.search'), value: doing.find ?? '', send: t('add.filter') } : null,
+        acts: canMove ? [arrow('left', 'memory.link.add', '→', '↓'), arrow('right', 'memory.link.remove', '←', '↑')] : [],
+        hint: canMove ? t('memory.link.hint') : null, hintStacked: canMove ? t('memory.link.hintStacked') : null,
+      },
+    ],
+  });
+}
+
+/** Which of the linked vaults the assistant reaches, and how far it may search beyond. */
+function accessPage(project, facts, here, controls) {
+  const { t, doing } = here;
+  const primary = primaryOf(project);
+  const option = (action, value, label, what, isChosen) => {
+    const change = { action, value };
+    return { id: value, label, what, isChosen, do: isOffered(change, { project, controls }) ? { change } : null };
+  };
+  return blocksScreen('access', t('memory.part.access'), project, facts, here, {
+    parts: partsOf(doing, secondariesOf(project).length, controls, t),
+    blocks: [
+      ...heldBack(project, controls, t),
+      controls.links && box('reach', t('memory.access.reach'), [
+        { type: 'choice', id: 'reach', label: t('memory.access.reach'), options: [
           option('reach', 'linked', t('memory.reach.linked'), t('memory.reach.linkedWhat'), !primary.exclusive),
           option('reach', 'primary', t('memory.reach.primary', { vault: oneLine(primary.name) }), t('memory.reach.primaryWhat'), primary.exclusive === true),
         ] },
         isOutOfUse(primary) && !primary.exclusive && text(t('memory.reach.outOfUse'), 'quiet'),
         !project.isLive && text(t('memory.reach.nextStart'), 'quiet'),
       ]),
-      controls.links && controls.search && box('search', t('memory.configure.search'), [
-        { type: 'choice', id: 'search', label: t('memory.configure.search'),
+      controls.links && controls.search && box('search', t('memory.access.search'), [
+        { type: 'choice', id: 'search', label: t('memory.access.search'),
           options: [...SEARCHES].reverse().map((value) => option('search', value, t(`memory.search.label.${value}`), t(`memory.search.${value}`), controls.search === value)) },
       ]),
     ],
@@ -1192,6 +1280,7 @@ function brainOf(project, controls, isOpen, isFamilyHidden, now, t) {
   if (!family && controls?.family === 'ready') shelves[0].push({ name: t('memory.tab.family'), tier: null, isFamily: true, pages: null, tab: familyTab, tip: [t('memory.tab.family'), t('memory.library.familyOff')] });
   const drawing = project.status !== 'known' ? null : {
     project: project.label ? oneLine(project.label) : t('memory.projectUnknown'),
+    names: { primary: t('memory.library.primary'), secondaries: plural('memory.library.secondaries', linked.length, t), withFamily: t('memory.library.withFamily') },
     primary: primary ? onTable(primary, 'main') : null, secondaries: linked.map((v) => onTable(v, 'secondary')),
     // The primary itself may be the family's: it is not there twice.
     family: family && family !== primary ? onTable(family, familyTab) : null,

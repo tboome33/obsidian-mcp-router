@@ -52,7 +52,7 @@ import {
 } from './helpers/recent-files.mjs';
 import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
 import { endpointOf } from './helpers/vault-connection.mjs';
-import { ACTIONS, CHANGE_FORMAT, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
+import { ACTIONS, CHANGE_FORMAT, VAULTS_MOST, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
 import { PAGE_TYPE, memoryPage, pageWords } from './memory-page/page.mjs';
 
 export const PANEL_TOOL = Object.freeze({
@@ -170,6 +170,7 @@ export const CHANGE_TOOL = Object.freeze({
     properties: {
       action: { type: 'string', enum: ACTIONS },
       value: { type: 'string', maxLength: 200 },
+      more: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: VAULTS_MOST },
       vault: { type: 'string', maxLength: 200 },
       keepOld: { type: 'boolean' },
       isOn: { type: 'boolean' },

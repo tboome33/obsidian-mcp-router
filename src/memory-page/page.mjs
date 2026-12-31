@@ -17,7 +17,7 @@ export const PAGE_TYPE = 'text/html;profile=mcp-app';
 export const PAGE_LANGUAGES = Object.freeze(['fr', 'en']);
 
 /** Of the panel's texts, those the shared logic and this page can ask for. */
-const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|convention\.|config\.enrich\.(?:title|label\.)|config\.conventions\.reading$|hook\.|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
+const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|add\.(?:search|filter|noMatch)$|link\.(?:local|remote)Short$|convention\.|config\.enrich\.(?:title|label\.)|config\.conventions\.reading$|hook\.|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
 
 const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const hashOf = (text) => createHash('sha256').update(text).digest('base64');
@@ -35,7 +35,7 @@ export function pageWords(language) {
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
-  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts: ${texts} });\n`;
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts: ${texts} });\n`;
   const style = source('./page.css');
   if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
   const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;

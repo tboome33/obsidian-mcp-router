@@ -9,14 +9,14 @@
 | Endroit | Ce que vous y faites |
 |---|---|
 | Onglet **Principale** | Voir le vault principal, son droit d'écriture et ses derniers fichiers. Choisir un autre vault principal. |
-| Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. « Configurer » lie ou retire un vault, limite le projet à son vault principal, et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
+| Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. Trois boutons en haut, toujours visibles, ouvrent ses trois pages : « Mes vaults » ; « Ajouter ou retirer », avec deux listes côte à côte, où vous cochez un ou plusieurs vaults puis appuyez sur → pour les ajouter ou sur ← pour les retirer (aucune note n'est effacée) ; « Accès et recherche », qui limite le projet à son vault principal et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
 | Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
 | Bouton **🛠 Workspace** | L'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents, les hooks, et l'accès à l'administration. |
 | Bouton **🧠** | La bibliothèque : un dessin de tous vos vaults, expliqué plus bas. |
 
 ## La bibliothèque
 
-La **table** porte ce que le projet utilise maintenant. Le livre ouvert est le vault principal, la pile à côté ses vaults secondaires, le livre rose le vault familial. Le bord de la table porte le nom du projet.
+La **table** porte ce que le projet utilise maintenant. Le livre ouvert, sous les mots « Vault principal », est le vault principal ; la pile à côté, sous les mots « Vaults secondaires », ses vaults secondaires ; le livre rose est le vault familial. Le bord de la table porte le nom du projet.
 
 Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre posé sur la table n'est plus sur son étagère.
 

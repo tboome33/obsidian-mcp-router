@@ -221,6 +221,21 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifAddedTier: 'soft' }, seam), /goes with `ifBindingDigest`/);
   });
 
+  test('ifAddedReadOnly: among several added at once, those named are the read-only ones, and the others are not', async () => {
+    for (const [lists, readOnly, isDone] of [[{ alsoLocked: ['work'] }, ['work'], true], [{}, ['work'], false], [{ alsoLocked: ['work'] }, [], false], [{ alsoLocked: ['work', 'ref'] }, ['work'], false]]) {
+      const { file, seam, read } = disk({ ...BOUND, also: [] });
+      const digest = read().digest;
+      file.config = { ...file.config, ...lists };
+      const go = confirmWorkspaceBinding({ ...registry(), ...lists }, { vault: 'notes', also: ['ref', 'work'], ifBindingDigest: digest, ifAddedTier: 'soft', ifAddedReadOnly: readOnly }, seam);
+      if (isDone) await go; else await assert.rejects(go, /for an added vault now differ/);
+      assert.equal(file.writes, isDone ? 1 : 0, JSON.stringify([lists, readOnly]));
+    }
+    const { seam, read } = disk(BOUND);
+    for (const bad of [{ ifAddedTier: 'locked', ifAddedReadOnly: ['work'] }, { ifAddedReadOnly: ['work'] }, { ifAddedTier: 'soft', ifAddedReadOnly: 'work' }]) {
+      await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifBindingDigest: read().digest, ...bad }, seam), /`ifAddedReadOnly` is a list/);
+    }
+  });
+
   test('ifNoOtherSpellings is true or absent, and only with ifBindingDigest', async () => {
     const { seam, read } = disk(BOUND);
     await assert.rejects(

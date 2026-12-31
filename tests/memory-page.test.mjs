@@ -1326,17 +1326,37 @@ describe('the page', () => {
     assert.equal(p.document.querySelectorAll('.tile').length, 3);
   });
 
-  test('Configure: linked, unlinked, and how far it reaches; each sent once, and the page stays', async () => {
-    const p = open({ project: many, controls: may(many, { candidates: [{ name: '<i>libre</i>', kind: 'local', isReadOnly: false }] }), recent: written, change: { status: 'done' } });
+  test('Add or remove, then Access and search: ticked, moved at once, each sent once, and the page stays', async () => {
+    const p = open({ project: many, controls: may(many, { candidates: [{ name: '<i>libre</i>', kind: 'local', isReadOnly: false }, { name: 'normes', kind: 'remote', isReadOnly: true }] }), recent: written, change: { status: 'done' } });
     await settle();
     await go(p, 'tab-secondary');
-    p.click(at(p, 'configure'));
+    p.click(at(p, 'part-link'));
+    assert.equal(at(p, 'part-link').getAttribute('aria-current'), 'true');
+    assert.equal(at(p, 'part-vaults').getAttribute('aria-current'), null);
     assert.equal(p.document.querySelector('#screen i'), null);
-    await go(p, 'add-<i>libre</i>');
-    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['add', '<i>libre</i>']);
-    assert.ok(at(p, 'sheet-configure'));
-    await go(p, 'remove-cave');
-    assert.deepEqual([lastChange(p).action, lastChange(p).value], ['remove', 'cave']);
+    const tick = (id) => { const box = at(p, id); box.checked = !box.checked; box.dispatchEvent(new p.window.Event('change')); };
+    // Nothing ticked: said, and nothing sent.
+    p.click(at(p, 'move-right'));
+    assert.match(p.document.getElementById('screen').textContent, /Coche d’abord un vault parmi les vaults disponibles/);
+    assert.equal(lastChange(p), undefined);
+    assert.equal(at(p, 'move-right').getAttribute('aria-label'), 'Ajouter les vaults cochés');
+    tick('tick-left-normes');
+    tick('tick-left-<i>libre</i>');
+    assert.equal(at(p, 'tick-left-normes').checked, true);
+    // The search narrows the left list alone, and what is out of sight does not go.
+    const search = (said) => { const field = at(p, 'find'); field.value = said; field.dispatchEvent(new p.window.Event('input')); };
+    search('NORM');
+    assert.deepEqual(['tick-left-<i>libre</i>', 'tick-right-cave'].map((id) => Boolean(at(p, id))), [false, true]);
+    assert.equal(at(p, 'find').value, 'NORM');
+    search('');
+    await go(p, 'move-right');
+    assert.deepEqual([lastChange(p).action, lastChange(p).value, lastChange(p).more], ['add', '<i>libre</i>', ['normes']]);
+    assert.ok(at(p, 'sheet-link'));
+    assert.equal(at(p, 'tick-left-normes').checked, false);
+    tick('tick-right-cave');
+    await go(p, 'move-left');
+    assert.deepEqual([lastChange(p).action, lastChange(p).value, lastChange(p).more], ['remove', 'cave', undefined]);
+    p.click(at(p, 'part-access'));
     const never = at(p, 'search-never');
     never.checked = true;
     never.dispatchEvent(new p.window.Event('change'));

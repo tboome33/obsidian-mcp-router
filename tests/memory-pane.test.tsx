@@ -256,7 +256,7 @@ test('a tab, or a door, changes nothing; only the conventions are read, when the
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await until(ui, { key: 'memory-main' })).toBe(true)
   const before = state.calls.length
-  for (const [tab, said] of [['secondary', /^Vaults secondaires/], ['family', /^Aucun vault familial ici|vault familial/i]] as const) {
+  for (const [tab, said] of [['secondary', /^Mes vaults/], ['family', /^Aucun vault familial ici|vault familial/i]] as const) {
     await ui.press({ key: `memory-tab-${tab}` })
     expect(await until(ui, { type: 'Text', text: said })).toBe(true)
     expect(await ui.find({ key: 'memory-main' })).toBeFalsy()
@@ -1747,7 +1747,7 @@ const FAMILY_ON = { familyVault: 'famille', invalid: false, familyNames: ['famil
 test('the secondaries: each its tile, its own rights and buttons; a right is changed in the vault it was ticked in', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  expect((await texts(ui, 'memory-page-secondary'))[0]).toBe('Vaults secondaires de ce workspace : 2')
+  expect((await texts(ui, 'memory-page-secondary'))[0]).toBe('Mes vaults (2)')
   expect(await ui.find({ key: 'memory-open-potager' })).toBeTruthy()
   expect(await ui.find({ key: 'memory-open-recettes' })).toBeFalsy()
   await ui.press({ key: 'memory-rights-toggle-potager' })
@@ -1766,11 +1766,11 @@ test('the secondaries: each its tile, its own rights and buttons; a right is cha
 test('a pause waits for a yes: a limit to that vault may be lost; it names the one vault', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  expect(await has(ui, /^Vaults secondaires de ce workspace/)).toBe(true)
+  expect(await has(ui, /^Mes vaults/)).toBe(true)
   await ui.press({ key: 'memory-pause-recettes' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   // The question is alone: the count of the vaults is of no use to answer it.
-  expect(await has(ui, /^Vaults secondaires de ce workspace/)).toBe(false)
+  expect(await has(ui, /^Mes vaults/)).toBe(false)
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
@@ -1802,8 +1802,9 @@ test('a closed vault Obsidian does not list is not offered to open', async ($, o
 test('a yes that arrives once its question is gone sends nothing', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  await show(ui, state, 'memory-configure', 'memory-page-configure')
-  await ui.press({ key: 'memory-remove-potager' })
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-right-potager' })
+  await ui.press({ key: 'memory-move-left' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   // Both presses were made on the same drawing.
   await Promise.all([ui.press({ key: 'memory-no' }), ui.press({ key: 'memory-yes' })])
@@ -1858,10 +1859,15 @@ test('a tab left while its vaults were being read: the next ones are not asked',
 test('a vault is linked, or taken away, after a yes, with the others kept and on the entry shown', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  await show(ui, state, 'memory-configure', 'memory-page-configure')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
   // The family's own vault is never offered as an ordinary one.
-  expect(await ui.find({ key: 'memory-add-famille' })).toBeFalsy()
-  await ui.press({ key: 'memory-add-cercle' })
+  expect(await ui.find({ key: 'memory-tick-left-famille' })).toBeFalsy()
+  // An arrow with nothing ticked on its side says so, and asks nothing.
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { type: 'Text', text: /^Coche d’abord un vault parmi les vaults disponibles/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await ui.press({ key: 'memory-move-right' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-yes' })
@@ -1869,8 +1875,9 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   const sent = { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true }
   expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
   await turns(state)
-  expect(await until(ui, { key: 'memory-remove-potager' })).toBe(true)
-  await ui.press({ key: 'memory-remove-potager' })
+  expect(await until(ui, { key: 'memory-tick-right-potager' })).toBe(true)
+  await ui.press({ key: 'memory-tick-right-potager' })
+  await ui.press({ key: 'memory-move-left' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
@@ -1878,10 +1885,51 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.unmount()
 })
 
+test('several vaults moved by one arrow: one question naming them, one write, each with the right it was said to have', async ($, on) => {
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
+  const { state, ui } = await lots($, on, { list }, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['normes'], writableEverywhere: [] } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  // Two presses on the same drawing both count.
+  await Promise.all([ui.press({ key: 'memory-tick-left-cercle' }), ui.press({ key: 'memory-tick-left-normes' })])
+  await turns(state)
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  expect(await has(ui, /« cercle », « normes »/)).toBe(true)
+  expect(await has(ui, /Exception, en lecture seule : « normes »/)).toBe(true)
+  // Declined, both stay ticked for another try.
+  await ui.press({ key: 'memory-no' })
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: '☑ cercle' })).toBe(true)
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifAddedTier: 'soft', ifAddedReadOnly: ['normes'], also: ['recettes', 'potager', 'cercle', 'normes'] } }])
+  await ui.unmount()
+})
+
+test('the search narrows the left list, keeps what is ticked, and moves only what is in sight', async ($, on) => {
+  const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
+  const { state, ui } = await lots($, on, { list })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await ui.input({ key: 'memory-find', text: 'NORM', kind: 'change' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-tick-left-cercle' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-tick-right-potager' })).toBeTruthy()
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { type: 'Text', text: /^Coche d’abord un vault parmi les vaults disponibles/ })).toBe(true)
+  await ui.input({ key: 'memory-find', text: '', kind: 'change' })
+  expect(await until(ui, { type: 'Text', text: '☑ cercle' })).toBe(true)
+  await ui.unmount()
+})
+
 test('kept to its primary: one write, and it can be undone here', async ($, on) => {
   const { state, ui } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
-  await show(ui, state, 'memory-configure', 'memory-page-configure')
+  await show(ui, state, 'memory-part-access', 'memory-page-access')
   await ui.press({ key: 'memory-reach-primary' })
   await turns(state)
   expect(writes(state)).toEqual([{ tool: 'lock_vault', args: { vault: 'atelier', persist: true, ifBindingDigest: 'empreinte-1' } }])
@@ -2600,9 +2648,9 @@ for (const since of ['nothing', 'change', 'page', 'settings']) {
     if (since === 'page') void ui.press({ key: 'memory-door-conventions' })
     if (since === 'settings') {
       void ui.press({ key: 'memory-tab-secondary' })
-      expect(await until(ui, { key: 'memory-configure' })).toBe(true)
-      void ui.press({ key: 'memory-configure' })
-      expect(await until(ui, { key: 'memory-page-configure' })).toBe(true)
+      expect(await until(ui, { key: 'memory-part-link' })).toBe(true)
+      void ui.press({ key: 'memory-part-link' })
+      expect(await until(ui, { key: 'memory-page-link' })).toBe(true)
     }
     await turns(state)
     if (isChanged) {

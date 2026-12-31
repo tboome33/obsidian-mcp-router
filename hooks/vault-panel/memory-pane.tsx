@@ -1,6 +1,6 @@
 import type { FamilyAccess, MemoryRecent, PanelSettings, Secondary, Snapshot, VaultRow, WorkspaceHooks } from '../../types'
 import type {
-  Act, Block, BlocksScreen, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage,
+  Act, Block, BlocksScreen, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage, Side,
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS, describedAs } from '../../src/helpers/memory-view.mjs'
@@ -23,6 +23,13 @@ const RIGHTS_ROWS = 9.5
 const AROUND_BLOCKS = 11
 // What a frame and its title take, and the blank under a block.
 const FRAME_ROWS = 2.6
+// The page that links vaults: from how many columns its two lists stand side by side, and the rows of a name, of a list's own frame and title, of its search, of the arrows.
+const SIDE_BY_SIDE_FROM = 72
+const PICK_ROWS = 1.6
+const SIDE_ROWS = 3.4
+const FIND_ROWS = 2.6
+const ARROW_ROWS = 3
+const FEWEST_PICKS = 3
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 const PENCIL = pictureOf(pencilDrawing(ACCENT))
@@ -317,6 +324,8 @@ export function drawMemory(
     onRetry: () => void
     /** What was being written when it was last sent, kept in the field when nothing was saved. */
     typed: { vault: string; said: string } | null
+    /** What is searched for among the vaults that can be linked. */
+    onFind: (said: string) => void
     /** `of`: whose text it is and what the field was drawn with. */
     onType: (of: string, said: string) => void
     /** `of` null: `drawn` is itself what was typed. */
@@ -950,37 +959,79 @@ export function drawMemory(
     </Box>
   )
 
-  // Two lists side by side, a line of each at a time: a long one is moved as any other list is.
-  const beside = (columns: Block[], isBusy: boolean, box: Piece['box']): Piece[] => {
-    const all = columns.map(column =>
-      column.type === 'names'
-        ? {
-            title: column.title,
-            lines: column.rows.length === 0
-              ? [<Text size="caption" dimColor>{column.empty}</Text>]
-              : column.rows.map(row => (
-                  <Box key={`memory-name-${column.id}-${row.name}`} flexDirection="row" justifyContent="space-between" gap={1} alignItems="center">
-                    <Text wrap="truncate-end">{row.name}</Text>
-                    {row.act && (isBusy ? <Text size="caption" dimColor>{row.act.label}</Text> : bare(`memory-${row.act.id}`, row.act.tip ?? row.act.label, <Text size="caption" color={ACCENT}>{row.act.label}</Text>, () => given.onDo(row.act!.do)))}
-                  </Box>
-                )),
-          }
-        : { title: column.type === 'box' ? column.title : '', lines: (column.type === 'box' ? column.blocks : [column]).flatMap(block => piecesOf(block, isBusy)).map(piece => piece.draw()) },
-    )
-    const line = (key: string, rows: number, one: (column: (typeof all)[number]) => unknown): Piece => ({
-      key, rows, box,
-      draw: () => (
-        <Box key={key} flexDirection="row" gap={3}>
-          {all.map((column, at) => <Box key={`${key}-${at}`} flexDirection="column" width={`${Math.floor(100 / all.length) - 2}%`} flexShrink={1}>{one(column) as never}</Box>)}
-        </Box>
-      ),
-    })
+  // The two lists of names and the arrows between them. One grey bar moves both: a list that fits whole stays as it is, so a long one moves alone.
+  const transfer = (block: Extract<Block, { type: 'transfer' }>, taken: number, isBusy: boolean) => {
+    const isWide = given.columns >= SIDE_BY_SIDE_FROM
+    const { left, right, find, acts } = block
+    const hint = isWide ? block.hint : block.hintStacked
+    const own = { left: SIDE_ROWS + (find ? FIND_ROWS : 0), right: SIDE_ROWS }
+    const around = taken + brainRows + (hint ? 0.9 * linesOf(hint) + BLOCK_GAP : 0)
+    const room = given.rows - AROUND_BLOCKS - around
+    const windowOf = (side: Side) => {
+      // One under the other, they share the height that the rest leaves.
+      const beside = isWide ? own[side.id] : room - (room - own.left - own.right - (acts.length > 0 ? ARROW_ROWS : 0)) / 2
 
-    return [
-      line('memory-columns-head', 1.2, column => <Text size="caption" weight="semibold">{column.title}</Text>),
-      ...Array.from({ length: Math.max(...all.map(column => column.lines.length)) }, (_, at) => line(`memory-columns-${at}`, 1.7, column => column.lines[at] ?? null)),
-    ]
+      return listWindow({ total: side.rows.length, rows: given.rows, taken: around + beside, top: given.top, heights: side.rows.map(() => PICK_ROWS), around: AROUND_BLOCKS, fewest: FEWEST_PICKS })
+    }
+    const lists = { left: windowOf(left), right: windowOf(right) }
+    const longest = lists.left.last >= lists.right.last ? left : right
+    const column = (side: Side, tools: unknown) => {
+      const list = lists[side.id]
+
+      return (
+        <Box key={`memory-side-${side.id}`} flexDirection="column" gap={0.4} flexGrow={1} flexShrink={1} width={isWide ? 0 : undefined} borderStyle="round" borderColor="promptBorder" paddingX={1}>
+          <Text weight="semibold">{side.title}</Text>
+          {tools as never}
+          {side.rows.length === 0 && <Text size="caption" dimColor>{side.empty}</Text>}
+          {side.rows.slice(list.top, list.top + list.size).map(row => {
+            const words = <Text wrap="truncate-end" weight={row.isPicked ? 'semibold' : undefined}>{`${row.isPicked ? '☑' : '☐'} ${row.label}`}</Text>
+
+            return (
+              <Box key={`memory-row-${side.id}-${row.name}`} flexDirection="row" justifyContent="space-between" gap={1} alignItems="center" backgroundColor={row.isPicked ? 'userMessageBackground' : undefined}>
+                <Box flexShrink={1}>{row.do && !isBusy ? bare(`memory-tick-${side.id}-${row.name}`, `${row.isPicked ? '☑' : '☐'} ${row.label}`, words, () => given.onDo(row.do!)) : <Box paddingX={0.65}>{words}</Box>}</Box>
+                {row.note && <Box flexShrink={0}><Text size="caption" dimColor>{row.note}</Text></Box>}
+              </Box>
+            )
+          })}
+        </Box>
+      )
+    }
+
+    return (
+      <Box key="memory-transfer" flexDirection="column" gap={BLOCK_GAP}>
+        <Box flexDirection="row" gap={1}>
+          <Box key="memory-sides" flexDirection={isWide ? 'row' : 'column'} gap={1} flexGrow={1} flexShrink={1}>
+            {column(left, find && Input && !isBusy ? (
+              <Input key="memory-find" placeholder={find.label} value={find.value} submitLabel={find.send} onInput={given.onFind} onSubmit={given.onFind} />
+            ) : null)}
+            {acts.length > 0 && (
+              <Box key="memory-arrows" flexDirection={isWide ? 'column' : 'row'} gap={1} alignItems="center" justifyContent="center" flexShrink={0}>
+                {acts.map(act => isBusy ? <Text key={`memory-${act.id}`} dimColor>{isWide ? act.sign : act.stacked}</Text> : (
+                  <Button key={`memory-${act.id}`} label={act.label} variant={act.look === 'main' ? 'primary' : 'secondary'} onPress={() => given.onDo(act.do)}>
+                    <Text weight="bold" size="title">{`  ${isWide ? act.sign : act.stacked}  `}</Text>
+                  </Button>
+                ))}
+              </Box>
+            )}
+            {column(right, null)}
+          </Box>
+          {barOf(lists[longest.id], longest.rows.length, lists[longest.id].room)}
+        </Box>
+        {hint && <Text key="memory-transfer-hint" size="caption" dimColor>{hint}</Text>}
+      </Box>
+    )
   }
+
+  // The pages of a tab: the one in sight is violet, as the enrichment's.
+  const partsRow = (parts: BlocksScreen['parts']) => (
+    <Box key="memory-parts" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+      {parts.map(part => (
+        <Box key={`memory-part-frame-${part.id}`} borderStyle="round" borderColor={part.isChosen ? ACCENT : 'promptBorder'} paddingX={0.5} paddingY={0.1}>
+          {bare(`memory-part-${part.id}`, part.label, <Text weight={part.isChosen ? 'bold' : undefined} color={part.isChosen ? ACCENT : undefined}>{part.label}</Text>, () => given.onDo(part.do))}
+        </Box>
+      ))}
+    </Box>
+  )
 
   function piecesOf(block: Block, isBusy: boolean, box: Piece['box'] = null): Piece[] {
     const one = (key: string, rows: number, draw: () => unknown): Piece[] => [{ key, rows: rows + BLOCK_GAP, box, draw }]
@@ -1017,10 +1068,9 @@ export function drawMemory(
         return one(`memory-${block.id}`, 3.2, () => entry(block, isBusy))
       case 'select':
         return one(`memory-${block.id}`, 2.8, () => picker(block, isBusy))
-      case 'names':
-        return beside([block], isBusy, box)
-      case 'columns':
-        return beside(block.columns, isBusy, box)
+      case 'transfer':
+        // Alone on its page, it moves its own lists: see blocksPage.
+        return []
       case 'meter':
         return one('memory-meter', 4 + rowsOfLines(block.lines), () => (
           <Box key="memory-meter" flexDirection="column" gap={0.4} borderStyle="round" borderColor="promptBorder" paddingX={1}>
@@ -1080,22 +1130,31 @@ export function drawMemory(
       </Text>
     )
 
-  const blocksPage = (screen: BlocksScreen) => (
+  const blocksPage = (screen: BlocksScreen) => {
+    const pieces = [...screen.blocks, ...screen.items].flatMap(block => piecesOf(block, screen.isBusy))
+    const linking = screen.blocks.find(block => block.type === 'transfer')
+    // Too narrow for one line, the pages' buttons take several.
+    const lines = Math.ceil((screen.parts.reduce((sum, part) => sum + cells(part.label) + 6, 0) + screen.acts.reduce((sum, act) => sum + cells(act.label) + 5, 0)) / Math.max(1, given.columns))
+    const taken = (screen.notice ? 1.5 : 0) + (screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0)
+
+    return (
     <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5}>
       {/* A question is alone on screen: what stood above it is of no use to answer it. */}
       {!screen.question && (
         <Box key="memory-blocks-head" flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" gap={1} alignItems="center">
             {screen.back && actButton(screen.back, screen.isBusy)}
-            <Text key="memory-heading" weight="semibold">{screen.heading}</Text>
+            {/* Its pages say where one is: the heading would say it twice. */}
+            {screen.parts.length > 0 ? partsRow(screen.parts) : <Text key="memory-heading" weight="semibold">{screen.heading}</Text>}
           </Box>
           <Box flexDirection="row" flexWrap="wrap" gap={1}>{screen.acts.map(act => actButton(act, screen.isBusy))}</Box>
         </Box>
       )}
       {noticeOf(screen.notice)}
-      {screen.question ? acting(screen.isBusy).ask(screen.question) : sheet([...screen.blocks, ...screen.items].flatMap(block => piecesOf(block, screen.isBusy)), screen.notice ? 1.5 : 0)}
+      {screen.question ? acting(screen.isBusy).ask(screen.question) : linking ? [...pieces.map(piece => piece.draw()), transfer(linking, taken + rowsOf(pieces), screen.isBusy)] : sheet(pieces, taken)}
     </Box>
-  )
+    )
+  }
 
   const workspace = (screen: WorkspaceScreen) => {
     const { enrichment } = screen

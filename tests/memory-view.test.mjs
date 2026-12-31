@@ -8,7 +8,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, madeIn, memoryOf, memoryView, primaryChoices, questionOf } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -604,7 +604,7 @@ describe('the other tabs', () => {
     // The primary's own right sets no lock.
     assert.equal(can({ action: 'rights', value: 'locked' }), true);
     // Nothing is drawn that would be refused: neither a button, nor a right to unfold and confirm.
-    for (const doing of [{}, { page: 'configure' }]) {
+    for (const doing of [{}, { page: 'link' }, { page: 'access' }]) {
       for (const one of acts(screenOf('secondary', doing, may, { project: lifted }))) {
         if (one.do.change) assert.ok(can(one.do.change), one.id);
       }
@@ -613,7 +613,7 @@ describe('the other tabs', () => {
     assert.deepEqual([tile.rights.canChange, tile.rights.confirm, open.rights.confirm?.tier], [false, null, 'locked']);
     assert.equal(tab('main', { page: 'rights', tier: 'locked' }, may, { project: lifted }).screen.rights.confirm?.tier, 'locked');
     assert.deepEqual([can({ action: 'reach', value: 'linked' }), can({ action: 'reach', value: 'linked' }, free), can({ action: 'reach', value: 'primary' })], [true, false, true]);
-    for (const page of [undefined, 'configure']) {
+    for (const page of [undefined, 'link', 'access']) {
       const screen = screenOf('secondary', { page }, may, { project: lifted });
       assert.match(JSON.stringify(screen), /Supprimer cette limite/);
       assert.match(JSON.stringify(screen), /ne se changent pas d’ici/);
@@ -625,7 +625,7 @@ describe('the other tabs', () => {
     assert.doesNotMatch(JSON.stringify(tab('main', { page: 'primary' }, may, { project: free }).screen), /limite enregistrée empêche/);
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
     assert.match(textIn(none), /Aucun vault secondaire/);
-    assert.equal(none.acts[0].id, 'configure');
+    assert.deepEqual(none.parts.map((p) => p.id), ['vaults', 'link', 'access']);
     assert.match(textIn(screenOf('secondary', {}, {}, { project: known([vault()]), controls: null })), /Aucun vault secondaire à montrer ici/);
     // The advice only where there is one to add.
     assert.match(textIn(none), /Tu peux en ajouter/);
@@ -643,7 +643,7 @@ describe('the other tabs', () => {
     const garden = vault({ name: 'jardin', role: 'secondary' });
     const at = (isLive, here, more = {}) => JSON.stringify(show({ project: known([vault({ exclusive: true, ...more }), garden], { isLive }), controls: may }, here).screen);
     const asking = { action: 'reach', value: 'linked' };
-    for (const here of [{ tab: 'main' }, { tab: 'secondary' }, { tab: 'secondary', doing: { page: 'configure' } }, { tab: 'secondary', doing: { asking } }]) {
+    for (const here of [{ tab: 'main' }, { tab: 'secondary' }, { tab: 'secondary', doing: { page: 'access' } }, { tab: 'secondary', doing: { asking } }]) {
       assert.deepEqual([at(true, here), at(false, here)].map((said) => /jusqu’à son redémarrage/.test(said)), [false, true], JSON.stringify(here));
     }
     assert.doesNotMatch(at(false, { tab: 'main' }), /ne répondent pas/);
@@ -651,7 +651,7 @@ describe('the other tabs', () => {
     // The router drops a limit to a vault it does not serve.
     const limit = (state) => isOffered({ action: 'reach', value: 'primary' }, { project: known([vault({ state }), garden]), controls: may });
     assert.deepEqual(['open', 'closed', 'not-checked', 'disabled', 'incomplete'].map(limit), [true, true, true, false, false]);
-    const page = (state) => JSON.stringify(screenOf('secondary', { page: 'configure' }, may, { project: known([vault({ state }), garden]) }));
+    const page = (state) => JSON.stringify(screenOf('secondary', { page: 'access' }, may, { project: known([vault({ state }), garden]) }));
     assert.deepEqual(['open', 'disabled'].map((state) => /ne peut pas être limité à lui/.test(page(state))), [false, true]);
     // The family vault out of reach, the limit to it is gone.
     const off = (vaults, more) => { const change = { action: 'family', value: 'off' }; questionOf(change, known(vaults, more), en); return questionOf(change, known(vaults, more), fr)?.lines ?? null; };
@@ -787,19 +787,95 @@ describe('the other tabs', () => {
     for (const status of ['not-allowed', 'not-configured', 'refused']) assert.equal(meter(memoryOf({ status })), undefined);
   });
 
-  test('Configure: what can be linked beside what is, how far the assistant reaches, how far it may search', () => {
-    const screen = screenOf('secondary', { page: 'configure' });
-    const [available, bound] = all(screen.blocks).filter((b) => b.type === 'names');
-    assert.deepEqual([available.rows.map((r) => r.name), bound.rows.map((r) => r.name)], [['libre'], ['jardin', 'verrou', 'cave', 'pause', 'loin']]);
-    assert.ok([...available.rows, ...bound.rows].every((r) => r.act));
+  const COUPLE = [{ name: 'Zinc', kind: 'local' }, { name: 'libre', kind: 'local' }, { name: 'normes', kind: 'remote', isReadOnly: true }];
+  const transferOf = (screen) => screen.blocks.find((b) => b.type === 'transfer');
+
+  test('the three pages of the tab are in sight on each of them, the one shown told, and under no question', () => {
+    const parts = (doing) => screenOf('secondary', doing).parts.map((p) => [p.id, p.isChosen]);
+    assert.deepEqual([{}, { page: 'link' }, { page: 'access' }].map((doing) => parts(doing).filter(([, isChosen]) => isChosen).map(([id]) => id)), [['vaults'], ['link'], ['access']]);
+    assert.deepEqual(parts({}).map(([id]) => id), ['vaults', 'link', 'access']);
+    assert.match(screenOf('secondary').parts[0].label, /5/);
+    assert.deepEqual(parts({ page: 'link', asking: { action: 'remove', value: 'jardin' } }), []);
+    assert.deepEqual(screenOf('secondary', {}, {}, { controls: null }).parts, []);
+  });
+
+  test('Add or remove: two lists, an arrow each way, and what is ticked and in sight goes at once', () => {
+    const link = (doing = {}, more = {}, facts = {}) => transferOf(screenOf('secondary', { page: 'link', ...doing }, { candidates: COUPLE, ...more }, facts));
+    const { left, right, acts: arrows, find } = link({ picks: { left: ['normes'], right: ['pause'] } });
+    assert.deepEqual([left.rows.map((r) => r.name), right.rows.map((r) => r.name)], [['libre', 'normes', 'Zinc'], ['jardin', 'verrou', 'cave', 'pause', 'loin']]);
+    assert.deepEqual([left, right].map((s) => s.rows.filter((r) => r.isPicked).map((r) => r.name)), [['normes'], ['pause']]);
+    assert.deepEqual([left.rows[0].do, right.rows[0].do], [{ tick: 'libre', side: 'left' }, { tick: 'jardin', side: 'right' }]);
+    assert.deepEqual(arrows.map((a) => [a.id, a.do, a.look, a.sign, a.stacked]), [['move-right', { move: 'left' }, 'main', '→', '↓'], ['move-left', { move: 'right' }, 'main', '←', '↑']]);
+    assert.deepEqual(link().acts.map((a) => a.look), ['plain', 'plain']);
+    assert.equal(find.value, '');
+    const given = { project, controls: { ...controls, candidates: COUPLE } };
+    const doing = { picks: { left: ['Zinc', 'libre', 'parti'], right: ['jardin'] } };
+    assert.deepEqual(movedBy('left', given, doing), { action: 'add', value: 'libre', more: ['Zinc'] });
+    assert.deepEqual(movedBy('right', given, doing), { action: 'remove', value: 'jardin' });
+    // Ticked, then hidden by the search: it stays, and does not go unseen.
+    assert.deepEqual(movedBy('left', given, { ...doing, find: ' zINC ' }), { action: 'add', value: 'Zinc' });
+    assert.deepEqual([movedBy('left', given, { ...doing, find: 'normes' }), movedBy('left', given, {})], [null, null]);
+    assert.deepEqual(link({ find: 'nor' }).left.rows.map((r) => r.name), ['normes']);
+    assert.equal(link({ find: 'nor' }).right.rows.length, 5);
+    assert.match(link({ find: 'aucun de ce nom' }).left.empty, /./);
+    // The names of the others are not told without being allowed.
+    assert.match(link({}, { candidates: null }).left.empty, /allow-linking/);
+    assert.equal(link({}, { candidates: null }).find, null);
+    assert.match(link({}, { candidates: [] }).left.empty, /Aucun autre vault à ajouter/);
+    assert.equal(link({}, { links: false }), undefined);
+    // A saved limit holds them all: nothing to tick, no arrow.
+    const held = link({}, {}, { project: known([vault(), linked('jardin')], { isLimitSaved: true }) });
+    assert.deepEqual([held.acts, held.hint, [...held.left.rows, ...held.right.rows].filter((r) => r.do)], [[], null, []]);
+    for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', { page: 'link' }, {}, { controls: { status } })).length, 0);
+  });
+
+  test('an arrow with nothing ticked on its side says what to do', () => {
+    const said = ['left', 'right'].map((lack) => screenOf('secondary', { page: 'link', lack }).notice.text);
+    assert.match(said[0], /parmi les vaults disponibles/);
+    assert.match(said[1], /parmi les vaults secondaires/);
+  });
+
+  test('what is ticked: pressed twice it is not, and once moved it is no more', () => {
+    const two = ticked(ticked(undefined, 'left', 'a'), 'left', 'b');
+    assert.deepEqual([two, ticked(two, 'left', 'a'), ticked(two, 'right', 'a')], [{ left: ['a', 'b'] }, { left: ['b'] }, { left: ['a', 'b'], right: ['a'] }]);
+    assert.deepEqual(leftTicked({ left: ['a', 'b', 'c'], right: ['a'] }, { action: 'add', value: 'a', more: ['c'] }), { left: ['b'], right: ['a'] });
+    assert.deepEqual(leftTicked(two, { action: 'search', value: 'ask' }), two);
+  });
+
+  test('several at once: offered only if each is, named in one question, with the right of each', () => {
+    const given = { project, controls: { ...controls, candidates: COUPLE.map((v) => ({ ...v })) } };
+    const can = (change) => isOffered(change, given);
+    assert.equal(can({ action: 'add', value: 'libre', more: ['normes'] }), true);
+    for (const bad of [{ action: 'add', value: 'libre', more: ['libre'] }, { action: 'add', value: 'libre', more: ['jardin'] }, { action: 'add', value: 'libre', more: [] },
+      { action: 'remove', value: 'jardin', more: ['libre'] }, { action: 'open', value: 'verrou', more: ['cave'] }]) assert.equal(can(bad), false, JSON.stringify(bad));
+    const lines = (change, words = fr, more = project) => { const q = questionOf(change, more, words, { controls: given.controls, isShared: true }); return [q.title, ...q.lines].join('\n'); };
+    for (const words of [en, fr]) for (const change of [{ action: 'add', value: 'libre', more: ['normes'] }, { action: 'add', value: 'normes', more: ['autre'] }, { action: 'remove', value: 'jardin', more: ['cave'] }]) assert.doesNotMatch(lines(change, words), /memory\.|\{/);
+    const mixed = lines({ action: 'add', value: 'libre', more: ['normes'] });
+    assert.match(mixed, /Lier ces 2 vaults/);
+    assert.match(mixed, /« libre », « normes »/);
+    assert.match(mixed, /Exception, en lecture seule : « normes »/);
+    assert.doesNotMatch(lines({ action: 'add', value: 'libre', more: ['Zinc'] }), /lecture seule/);
+    const gone = lines({ action: 'remove', value: 'jardin', more: ['cave'] });
+    assert.match(gone, /Retirer ces 2 vaults/);
+    assert.match(gone, /« jardin », « cave »/);
+    assert.match(gone, /commande lock/);
+    assert.match(lines({ action: 'remove', value: 'cave', more: ['jardin'] }, fr, known(project.vaults, { isLive: true, lockedTo: 'jardin' })), /limité à « jardin »/);
+    // What a limit or a lock holds back is said for several as for one.
+    const pair = { action: 'add', value: 'normes', more: ['Zinc'] };
+    assert.match(lines(pair, fr, known([vault({ exclusive: true }), linked('jardin')])), /limité à son vault principal/);
+    assert.match(lines(pair, fr, known(project.vaults, { lockedTo: 'atelier' })), /verrou limite/);
+    given.controls.candidates[0].isReadOnly = true;
+    assert.match(lines(pair), /jamais y écrire/);
+    assert.doesNotMatch(lines(pair), /Exception|demandera ton accord/);
+  });
+
+  test('Access and search: how far the assistant reaches, and how far it may search, on one page', () => {
+    const screen = screenOf('secondary', { page: 'access' });
     const [reach, search] = all(screen.blocks).filter((b) => b.type === 'choice');
     assert.deepEqual(reach.options.map((o) => [o.id, o.isChosen]), [['linked', true], ['primary', false]]);
     assert.deepEqual(search.options.map((o) => [o.id, o.isChosen, Boolean(o.do)]), [['auto', false, true], ['ask', true, false], ['never', false, true]]);
-    // The names of the others are not told without being allowed.
-    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: null })), /allow-linking/);
-    assert.match(textIn(screenOf('secondary', { page: 'configure' }, { candidates: [] })), /Aucun autre vault à ajouter/);
-    assert.equal(all(screenOf('secondary', { page: 'configure' }, { links: false }).blocks).filter((b) => b.type !== 'text').length, 0);
-    for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', { page: 'configure' }, {}, { controls: { status } })).length, 0);
+    assert.equal(all(screenOf('secondary', { page: 'access' }, { links: false }).blocks).filter((b) => b.type !== 'text').length, 0);
+    for (const status of ['not-allowed', 'unreadable']) assert.equal(acts(screenOf('secondary', { page: 'access' }, {}, { controls: { status } })).length, 0);
   });
 
   test('each vault has its own conventions, and its own question', () => {

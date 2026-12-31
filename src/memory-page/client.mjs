@@ -150,9 +150,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -426,14 +426,14 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     } catch { /* unsure */ }
     if (stopped) return;
     // As it is now: its tab may have been left meanwhile, and its page with it.
-    const { page, vault, who, tier, mode, pick, keepOld, made } = doing;
+    const { page, vault, who, tier, mode, pick, keepOld, made, picks, find } = doing;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary', 'describe'].includes(wanted.action);
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
     const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention', 'describe'].includes(wanted.action) ? primary : null);
-    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, ended: isDone ? null : ended, isDone, made, of: target === primary ? primary : null };
+    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, ended: isDone ? null : ended, isDone, made, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -639,6 +639,11 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     else if (what.conventions) openConventions(what.conventions);
     else if (what.suggest) propose(what.suggest);
     else if (what.read) checkStates();
+    else if (what.tick) show({ ...doing, picks: ticked(doing.picks, what.side, what.tick), lack: null, ended: null });
+    else if (what.move) {
+      const moved = movedBy(what.move, facts, doing);
+      if (moved) { doing = { ...doing, lack: null }; change(moved); } else show({ ...doing, lack: what.move, ended: null });
+    }
   }
 
   const button = (act, isBusy) => explain(press(act.id, act.label, act.look === 'plain' ? '' : act.look, () => perform(act.do), isBusy || act.isOff), act.tip);
@@ -747,12 +752,37 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       return make('div', 'entry', make('label', 'pick', make('span', 'quiet', label), input), make('div', 'act', press(`${id}-save`, send, 'main', save, isBusy)));
     },
     select: (block, isBusy) => chooser(block, isBusy, (pick) => show({ ...block.show, pick })),
-    names({ title, empty, rows }, isBusy) {
-      const list = make('ul', 'short', ...rows.map(({ name, act }) => make('li', '', make('span', 'path', name), act ? button(act, isBusy) : null)));
-      list.setAttribute('aria-label', title);
-      return make('div', 'page', make('h4', '', title), rows.length > 0 ? list : make('p', 'quiet', empty));
+    /** Two lists to tick and an arrow each way: each list scrolls alone, so the arrows stay in sight. */
+    transfer({ left, right, find, acts, hint, hintStacked }, isBusy) {
+      const side = ({ id, title, empty, rows }, tools) => {
+        const list = make('ul', 'names', ...rows.map((row) => make('li', row.isPicked ? 'ticked' : '',
+          make('label', 'keep', mark('checkbox', `tick-${id}-${row.name}`, row.isPicked, row.do, isBusy), make('span', 'path', row.label)), row.note ? make('span', 'when', row.note) : null)));
+        list.id = `names-${id}`;
+        list.setAttribute('aria-label', title);
+        return make('section', 'box side', make('h3', '', title), tools, rows.length > 0 ? list : make('p', 'quiet', empty));
+      };
+      let search = null;
+      if (find) {
+        search = make('input');
+        Object.assign(search, { type: 'search', id: 'find', placeholder: find.label, disabled: isBusy });
+        search.value = find.value;
+        search.setAttribute('aria-label', find.label);
+        // Kept over a drawing, the caret with it: see the drafts, in draw().
+        search.setAttribute('data-saved', 'find');
+        const narrow = () => { at('names-left')?.scrollTo?.(0, 0); show({ ...doing, find: search.value, lack: null }); };
+        search.addEventListener('input', (e) => { if (!e.isComposing) narrow(); });
+        search.addEventListener('compositionend', narrow);
+      }
+      const arrows = acts.map((one) => {
+        const node = press(one.id, '', one.look === 'main' ? 'main' : '', () => perform(one.do), isBusy);
+        node.append(make('span', 'beside', one.sign), make('span', 'stacked', one.stacked));
+        node.setAttribute('aria-label', one.label);
+        return explain(node, one.label);
+      });
+      return make('div', 'linking',
+        make('div', 'transfer', side(left, search), arrows.length > 0 ? make('div', 'arrows', ...arrows) : null, side(right, null)),
+        hint ? make('p', 'quiet beside', hint) : null, hintStacked ? make('p', 'quiet stacked', hintStacked) : null);
     },
-    columns: ({ columns }, isBusy) => make('div', 'columns', ...columns.map((block) => drawBlock(block, isBusy))),
     meter({ title, label, percent, isLow, lines }) {
       const node = make('section', 'box', make('div', 'row', make('h3', '', title), make('span', isLow ? 'warning' : 'quiet', label)));
       if (percent !== null) {
@@ -806,8 +836,14 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   function blocksPage(screen) {
     const back = screen.back ? button(screen.back, screen.isBusy) : null;
     if (back) back.setAttribute('aria-label', screen.back.tip);
+    // Its pages say where one is: the heading would say it twice.
+    const title = screen.parts.length === 0 ? make('h2', '', back, screen.heading) : group('parts', t('memory.tab.secondary'), ...screen.parts.map((part) => {
+      const node = press(`part-${part.id}`, part.label, '', () => perform(part.do), false);
+      if (part.isChosen) node.setAttribute('aria-current', 'true');
+      return node;
+    }));
     return make('section', 'sheet',
-      make('div', 'row', make('h2', '', back, screen.heading), screen.acts.length > 0 ? make('div', 'act', ...screen.acts.map((a) => button(a, screen.isBusy))) : null),
+      make('div', 'row', title, screen.acts.length > 0 ? make('div', 'act', ...screen.acts.map((a) => button(a, screen.isBusy))) : null),
       noticeIn(screen),
       scrolled(`sheet-${screen.id}`, screen.heading, ...[...screen.blocks, ...screen.items].map((block) => drawBlock(block, screen.isBusy))));
   }
@@ -1084,7 +1120,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     open.textContent = view.workspace.label;
     explain(open, view.workspace.tip);
     if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
-    const { id: listId, scrollTop: top } = doc.querySelector('.files') ?? {};
+    const lists = () => [...doc.querySelectorAll('.files, .names')];
+    const tops = new Map(lists().map((list) => [list.id, list.scrollTop]));
     const screen = at('screen');
     const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
     const by = { vault: vaultTile, workspace: workspaceBox, blocks: blocksPage, message: words };
@@ -1097,8 +1134,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       input.value = said;
       input.setSelectionRange?.(from, to);
     }
-    const files = doc.querySelector('.files');
-    if (files && files.id === listId) files.scrollTop = top;
+    for (const list of lists()) if (tops.has(list.id)) list.scrollTop = tops.get(list.id);
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     const same = heldId ? at(heldId) : null;
     if (heldId !== null) refocus(same && !same.disabled ? same : screen);
