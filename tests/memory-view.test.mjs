@@ -267,6 +267,16 @@ describe('what may be changed', () => {
   test('a new primary is one of the secondaries the assistant may write in', () => {
     assert.deepEqual(primaryChoices(project), ['jardin']);
     assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
+    // Two names drawn the same way: neither the change nor the first choice offers the odd one.
+    assert.deepEqual(primaryChoices(known([vault(), garden, { ...garden, name: 'jar\u200bdin' }])), ['jardin']);
+    const first = (names) => {
+      const facts = { project: { ...known([]), primaryAbsence: 'none' }, controls: { ...controls, candidates: names.map((name) => ({ name, kind: 'remote' })) } };
+      return [names.map((value) => isOffered({ action: 'primary', value, keepOld: false }, facts)), JSON.stringify(memoryView(facts, { t: fr, now: NOW, tab: 'main' }).screen)];
+    };
+    const [can, drawn] = first(['libre', 'li\u200bbre']);
+    assert.deepEqual(can, [true, false]);
+    assert.match(drawn, /nom à changer dans le routeur/);
+    assert.match(first(['li\u200bbre'])[1], /nom à changer dans le routeur/);
     const { page } = tile({ page: 'primary' });
     assert.deepEqual([page.choices, page.picked, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], 'jardin', true]);
     // The arrow of the conventions' page leads back from this one too, and stands alone in the foot.

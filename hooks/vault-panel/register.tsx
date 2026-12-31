@@ -2037,7 +2037,10 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 // What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
 // The script read this workspace's links as they are, the router as they were: what is drawn is the older of the two.
-const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
+const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true
+  // No digest is given of links that may not all be named: the limit they save is what the question shows of them.
+  || Boolean(fam && snap?.hiddenLink === 'secondary' && fam.isLimitedHere !== undefined && fam.isLimitedHere !== snap.isLocked)
+  || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
 // The links the router was last asked again for: once for each, whatever it answers.
 let askedAgainFor: string | null = null
 let behindFor: string | null = null
@@ -5410,10 +5413,13 @@ export const register: Register = on => {
     }
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const askedOn = doing?.asking || doing?.tier ? doing.shown : null
+    // Those of the vaults to add that would be read-only: said in the question, and sent with the answer.
+    const readOnlyIn = (change?: PanelChange | null) => (change?.action === 'add' ? namesIn(change).filter(name => facts.controls?.candidates?.find(v => v.name === name)?.isReadOnly === true) : [])
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
       || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
+      || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
       || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.links === true
         && !doing!.asking!.action.startsWith('convention')
@@ -5441,7 +5447,7 @@ export const register: Register = on => {
       const vault = change && 'vault' in change && change.vault ? change.vault : null
       const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
 
-      const readOnly = change?.action === 'add' ? namesIn(change).filter(name => facts.controls?.candidates?.find(v => v.name === name)?.isReadOnly === true) : []
+      const readOnly = readOnlyIn(change)
 
       return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
     }

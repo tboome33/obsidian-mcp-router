@@ -347,7 +347,7 @@ export function primaryChoices(project) {
   const primary = primaryOf(project);
   if (!primary || primary.exclusive || project.isLimitSaved) return [];
   return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused
-    && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete').map((v) => v.name);
+    && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete' && isPlainName(v.name)).map((v) => v.name);
 }
 
 /** "languages" carries the vault's own value: it can be turned off here, but turning it on asks which languages. */
@@ -404,7 +404,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   const isCandidate = controls.candidates?.some((v) => v.name === change?.value) === true;
   // The first one of a project known to have none.
-  if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && isCandidate;
+  if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && isCandidate && isPlainName(change.value);
   if (!controls.links) return false;
   // Any write about a linked vault puts a saved limit back in force at once: it is removed first.
   if (project.isLimitSaved && (['pause', 'remove', 'add'].includes(change?.action) || (change?.action === 'rights' && change.vault !== undefined && change.vault !== primary.name))) return false;
@@ -878,13 +878,16 @@ function mainTab(project, facts, here) {
   }
   // Hidden, or not allowed here: the two are never told apart, nor from none.
   if (project.primaryAbsence !== 'none') return message(t('memory.primaryNotShown'), [t('memory.primaryNotShownWhy')]);
-  const names = lastKnown(facts.controls)?.candidates ?? [];
-  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), t('memory.noPrimaryNone')]);
+  const all = lastKnown(facts.controls)?.candidates ?? [];
+  const names = all.filter((v) => isPlainName(v.name));
+  const odd = all.filter((v) => !isPlainName(v.name)).map((v) => `${oneLine(v.name)} : ${t('memory.link.oddName')}`);
+  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), ...(odd.length > 0 ? odd : [t('memory.noPrimaryNone')])]);
   const picked = names.some((v) => v.name === doing.pick) ? doing.pick : names[0].name;
   return blocksScreen('primary', t('memory.noPrimary'), project, facts, here, {
     blocks: [
       text(t('memory.noPrimaryWhat')),
       { type: 'select', id: 'first-primary', label: t('memory.primary.first'), options: names.map((v) => ({ name: v.name, label: oneLine(v.name) })), picked, show: {} },
+      ...odd.map((one) => text(one, 'quiet')),
       { type: 'acts', acts: [act('first-primary-choose', t('memory.primary.pick'), { change: { action: 'primary', value: picked, keepOld: false } }, { look: 'main' })] },
     ],
   });

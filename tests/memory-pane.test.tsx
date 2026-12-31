@@ -1908,6 +1908,21 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.unmount()
 })
 
+test('a vault to add that became read-only under the question: it is asked again, not redrawn over the old answer', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  Object.assign(own.settings, { fixed: ['cercle'] })
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('several vaults moved by one arrow: one question naming them, one write, each with the right it was said to have', async ($, on) => {
   const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
   const { state, ui } = await lots($, on, { list }, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: ['normes'], writableEverywhere: [] } })
@@ -2378,6 +2393,19 @@ test('links that may not be named and are not applied yet: no choice of the fami
   await turns(state)
   expect(await ui.find({ key: 'memory-family-change' })).toBeTruthy()
   expect(await ui.find({ key: 'memory-family-here' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a limit saved since the links were drawn, beside a vault that may not be named: no choice until they are read again', async ($, on) => {
+  const list = { ...MORE, workspaceBindingOnFile: { hidden: true, digest: null, vault: null, also: [], aliases: 0, isInForce: true } }
+  const { state, ui } = await lots($, on, { list }, { family: { ...FAMILY_ON, savedHere: false, activeHere: false, activeWorkspaceCount: 0, isLimitedHere: true } })
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeFalsy()
+  state.list = { ...list, workspaceBinding: { ...MORE.workspaceBinding, locked: true } }
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeTruthy()
   await ui.unmount()
 })
 
