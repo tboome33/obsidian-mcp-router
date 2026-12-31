@@ -623,7 +623,7 @@ describe('the closed list of questions', () => {
   });
 
   test('the most vaults one change moves are carried, whatever their names: refused for the project, never for their length', () => {
-    for (const letter of ['x', '\u00e9']) {
+    for (const letter of ['x', '\u00e9', '\u{1f33f}']) {
       const names = Array.from({ length: 201 }, (_, i) => `${i}-${letter.repeat(150)}`);
       const [value, ...more] = names;
       // As the plugin writes it: every letter that is not plain is a code.
@@ -639,7 +639,7 @@ describe('the closed list of questions', () => {
     ['no list at all', { tool: 'read_recent_files', arguments: { vault: 'atelier' } }],
     ['the opening tool', { tool: 'open_memory_panel' }],
     ['no question', {}], ['null', 'null'], ['a text that is not JSON', '{'],
-    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(300_000) } }],
+    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(1_000_000) } }],
     ['no project', { page: true }, []],
     ['a relative config', { page: true }, ['--panel-project', 'unknown', '--config', 'private-name.json']],
   ]) {

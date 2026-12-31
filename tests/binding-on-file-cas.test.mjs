@@ -248,6 +248,14 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       if (isDone) await go; else await assert.rejects(go, /no longer holds/);
       assert.equal(file.writes, isDone ? 1 : 0, familyVault);
     }
+    // Told by a third name alone, registered under the question: it has the address of one and the folder of the other.
+    const { file, seam: via, read: now } = disk({ ...BOUND, also: [] });
+    const digest = now().digest;
+    const folder = path.resolve('/v/Work');
+    file.config = { ...file.config, portRegistry: { '/v/Notes': 27124, [folder]: 27125 }, familyAccess: { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: Object.keys(file.config.workspaceBindings) },
+      remoteVaults: [{ name: 'foyer', baseUrl: 'https://127.0.0.1:39001', apiKey: 'k' }, { name: 'pont', baseUrl: 'https://127.0.0.1:39001', localPath: folder, apiKey: 'k' }] };
+    await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['work'], ifBindingDigest: digest, ifAddedNotFamily: true }, via), /no longer holds/);
+    assert.equal(file.writes, 0);
     const { seam, read } = disk(BOUND);
     for (const bad of [{ ifAddedNotFamily: true }, { ifBindingDigest: read().digest, ifAddedNotFamily: false }]) {
       await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ...bad }, seam), /`ifAddedNotFamily` is/);

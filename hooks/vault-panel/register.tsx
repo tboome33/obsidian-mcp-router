@@ -5357,8 +5357,8 @@ export const register: Register = on => {
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
       || (doing?.asking?.action.startsWith('family') === true && shown.family !== '' && askedOn!.family !== shown.family)
-      // All of it read, and no longer offered: kept, it would hold every other press back without being seen.
-      || (Boolean(doing?.asking) && isCurrent && snap !== null && settings !== null && family !== null && !family.invalid && facts.controls?.links === true
+      // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
+      || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.links === true
         && !doing!.asking!.action.startsWith('convention')
         && !isOffered(doing!.asking as PanelChange, { project: facts.project, controls: facts.controls, conventions: facts.conventions })))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
@@ -5408,7 +5408,17 @@ export const register: Register = on => {
         words: { set: t('memory.workspace.countSet'), less: label => t('memory.workspace.less', { label }), more: label => t('memory.workspace.more', { label }) },
         onDo: what => void doInMemory($, what, facts, shownFor).catch(() => undefined),
         typed: doing?.typed ?? null,
-        onFind: find => void update($, memoryDoing, now => ({ ...now, find, lack: null })).then(() => update($, memoryTop, () => 0)).catch(() => undefined),
+        onFind: find => void (async () => {
+          let isTaken = false
+          await update($, memoryDoing, now => {
+            isTaken = !now?.isSent && !now?.asking && now?.page === 'link'
+
+            return isTaken ? { ...now, find, lack: null } : now
+          })
+          if (isTaken) {
+            await update($, memoryTop, () => 0)
+          }
+        })().catch(() => undefined),
         onType: (of, said) => void update($, memoryDraft, () => ({ of, said })),
         onTyped: (vault, of, drawn, send) => void (async () => {
           const draft = await read($, memoryDraft)

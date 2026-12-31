@@ -1976,6 +1976,26 @@ test('what a question is about is no longer offered: the question ends for good,
   await ui.unmount()
 })
 
+test('the settings can no longer be read under a question: it ends, and what is linked can still be ticked', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await turns(state)
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  own.family = { error: 'illisible' } as unknown as typeof own.family
+  await clocks.advance!(120_000)
+  await turns(state)
+  expect(await until(ui, { key: 'memory-page-link' })).toBe(true)
+  expect(await has(ui, /Ta demande n’a pas été appliquée/)).toBe(true)
+  await ui.press({ key: 'memory-tick-right-potager' })
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: '☑ potager' })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('where a saved limit holds the links, the names have no box and there is no arrow', async ($, on) => {
   const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: null, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')

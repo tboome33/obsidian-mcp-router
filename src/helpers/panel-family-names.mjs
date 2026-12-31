@@ -13,12 +13,17 @@ import { readLocalRestEndpoint } from './plugin-inventory.mjs';
 import { portEntryOf } from './port-registry.mjs';
 import { registeredVaultPaths, vaultSlug } from './vault-slug.mjs';
 
-/** @returns {string[]} */
-export function familyAliases(cfg) {
+/**
+ * @param {object} cfg
+ * @param {{ isRead?: boolean, known?: readonly object[] }} [how] `isRead: false`: from the config alone, which a
+ *   slow or absent folder never holds up; `known`: the identities a router took when it loaded its vaults
+ * @returns {string[]}
+ */
+export function familyAliases(cfg, { isRead = true, known = [] } = {}) {
   // Read whether or not a family vault is set, so that no reading is left out where there is none.
   const local = registeredVaultPaths(cfg).map((folder) => {
     const ports = portEntryOf(cfg, folder);
-    const real = readLocalRestEndpoint(folder, { registryPorts: ports });
+    const real = isRead ? readLocalRestEndpoint(folder, { registryPorts: ports }) : null;
     return localFamilyCandidate({
       name: vaultSlug(cfg, folder), folder,
       https: real ? Number(new URL(real.baseUrl).port || 443) : ports.https,
@@ -27,5 +32,5 @@ export function familyAliases(cfg) {
   });
   const remote = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter(Boolean)
     .map((r) => ({ name: r.name, type: 'remote', baseUrl: r.baseUrl, diskPath: isFullPath(r.localPath) ? r.localPath : undefined }));
-  return familyAccessForRegistry(cfg, [...local, ...familyIdentityCandidates(remote)]).aliases;
+  return familyAccessForRegistry(cfg, [...known, ...local, ...familyIdentityCandidates(remote)]).aliases;
 }

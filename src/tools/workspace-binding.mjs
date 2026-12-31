@@ -82,7 +82,8 @@ import {
   noteConfigSeen,
   parseConfigText,
 } from '../helpers/workspace-bindings.mjs';
-import { familyAccessForRegistry, isFamilyInConfig, isFamilyVault } from '../helpers/family-access.mjs';
+import { isFamilyInConfig } from '../helpers/family-access.mjs';
+import { familyAliases } from '../helpers/panel-family-names.mjs';
 
 /** A clear refused because it would lift a "never" search scope. */
 export const CLEAR_HOLDS_NEVER_CODE = 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE';
@@ -1115,8 +1116,9 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // Offered as an ordinary vault: it may have become the family's, or another name of it, while the question waited.
     if (args.ifAddedNotFamily === true) {
       const had = readBinding(cfg, cwd)?.also ?? [];
-      const live = { ...registry, familyAccess: familyAccessForRegistry(cfg, registry.familyCandidates ?? []) };
-      if ((also ?? []).some((name) => !had.includes(name) && (isFamilyInConfig(cfg, name) || isFamilyVault(name, live)))) {
+      // As the config names them now, and as this router's vaults were when it loaded them: one may only be told by a third.
+      const aliases = familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] });
+      if ((also ?? []).some((name) => !had.includes(name) && (isFamilyInConfig(cfg, name) || aliases.includes(name)))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: what this change was asked about an added vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');

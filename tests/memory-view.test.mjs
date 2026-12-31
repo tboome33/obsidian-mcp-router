@@ -829,6 +829,11 @@ describe('the other tabs', () => {
     // Neither the family's vault nor the rights kept for the whole computer are known: said, and not as « none left ».
     for (const lack of ['isFamilyUnread', 'isFixedUnread']) assert.match(link({}, { candidates: [], [lack]: true }).left.empty, /pas encore lus/);
     assert.equal(link({}, { candidates: [], isFamilyUnread: true }).left.title, 'Vaults disponibles');
+    // Two names are never read as two others, whatever they hold.
+    const asks = (value, more) => questionOf({ action: 'add', value, more }, project, fr, { controls }).lines[0];
+    assert.equal(asks('A', ['B']), '« A », « B »');
+    assert.notEqual(asks('A', ['B », « C']), asks('A », « B', ['C']));
+    assert.notEqual(asks('A\\', ['B']), asks('A', ['\\B']));
     // What it tells to press is there, with no vault linked yet: where one press reads them again.
     const alone = { ...project, vaults: project.vaults.filter((v) => v.role === 'primary') };
     const acts = (more) => memoryView({ project: alone, controls: { ...controls, ...more } }, { t: fr, now: NOW, tab: 'secondary', doing: {} }).screen.acts.map((a) => a.id);

@@ -424,7 +424,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
   const vault = change.action === 'rights' || change.action === 'convention' ? vaultOf(project, change.vault) : primary;
   const name = oneLine(vault?.name);
   const value = oneLine(change.value);
-  const listed = (names) => names.map((one) => t('memory.ask.quoted', { vault: oneLine(one) })).join(', ');
+  // A quotation mark inside a name is marked, so that no name reads as two.
+  const listed = (names) => names.map((one) => t('memory.ask.quoted', { vault: oneLine(one).replace(/[\\«»“”]/g, '\\$&') })).join(', ');
   const ask = (title, lines) => ({ title, lines: lines.filter(Boolean), yes: t('memory.ask.yes'), no: t('memory.ask.no') });
   if (change.action === 'rights') {
     const rank = (tier) => TIERS.findIndex((r) => r.tier === tier);
