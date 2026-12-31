@@ -29,8 +29,9 @@ export const NOTES_LOOKED_AT = 1000;
 const GAP = String.raw`[^\p{L}\p{N}]*`;
 /**
  * A word that announces a credential: inside a longer one too (`dbPassword`),
- * but for the short ones, there with a capital only (`cardPin`). `pin` is also
- * a tree in French: a page about it is read less far, which costs little.
+ * but for the short ones, there where capitals set them apart only (`cardPin`,
+ * `cardPIN`, `pinCarte`). `pin` is also a tree in French: a page about it is
+ * read less far, which costs little.
  */
 const CREDENTIAL = new RegExp([
   'pass_(?:word|phrase|code|wd)|mots?_de_passe|secr[eè]t|token|jeton|identifiant|credential|seed_phrase',
@@ -38,7 +39,10 @@ const CREDENTIAL = new RegExp([
   '(?:cl[eé]|code|phrase)s?_(?:api|ssh|pin|wi_fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d_|de_(?:la_|l_)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))',
   String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pins?|pin_codes?)(?!\p{L})`,
 ].join('|').replaceAll('_', GAP), 'iu');
-const SHORT_INSIDE = /(?<=\p{Ll})(?:Pass|Pwd|Mdp|Otp|Pin|Login)(?!\p{Ll})/u;
+const SHORT_INSIDE = new RegExp(['pass', 'pwd', 'mdp', '2fa', 'otp', 'totp', 'cvv', 'cvc', 'iban', 'login', 'logIn', 'pin', 'pins'].flatMap((word) => {
+  const [title, capitals] = [word[0].toUpperCase() + word.slice(1), word.toUpperCase()];
+  return [`${title}(?!\\p{Ll})`, `(?<=\\p{Ll})${capitals}(?!\\p{Ll})`, `(?<!\\p{L})${word}(?=\\p{Lu})`, `(?<!\\p{L})${capitals}(?=\\p{Lu}\\p{Ll})`];
+}).join('|'), 'u');
 
 /**
  * The text as it is sent, before anything is looked for in it: a word that a

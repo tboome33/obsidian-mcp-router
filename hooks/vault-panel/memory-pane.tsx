@@ -36,7 +36,10 @@ const FAINT = '#8080802e'
 // The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
 const FILE_ROWS = 1.12
 const AROUND_LIST = 12.8
-const BRAIN_ROWS = 22.5
+// The library: its caption and its legend, then the picture, about two fifths of a row a cell of its width, less the frame.
+const brainRowsAt = (columns: number) => 4 + (columns < SHELVES_FROM ? 11 : 0.36 * Math.min(170, columns - 5))
+/** Nothing to see, but a size: an image keeps its proportions when the application narrows it. */
+const blankOf = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="M0 0" fill="none"/></svg>`
 const FEWEST_FILES = 5
 // The conventions' page has its table's head above the list; its rows hold a name and a description that wraps.
 const AROUND_CONVENTIONS = 13.8
@@ -341,7 +344,7 @@ export function drawMemory(
 ) {
   const { Box, Text, Button, Svg, Select, Client, Input } = els
   const isNarrow = given.columns < RIGHTS_STACKED_UNDER
-  const brainRows = view.brain.drawing && view.brain.isOpen ? BRAIN_ROWS : 0
+  const brainRows = view.brain.drawing && view.brain.isOpen ? brainRowsAt(given.columns) : 0
 
   // Several vaults on one screen: each one's parts are told apart by its name.
   const of = (vault: string | null) => (vault === null ? '' : `-${vault}`)
@@ -376,8 +379,9 @@ export function drawMemory(
   )
   // A "?" in a ring; both take the accent colour while the pointer is on the keyed box of `tipOn` around them.
   // Where nothing is drawn smaller than a character, a ring would leave no room for it.
+  // The application pads a frame by itself, more than these rings are wide: said to be none, or an image in one is drawn 0 wide.
   const helpMark = () => !Svg ? <Text weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>?</Text> : (
-    <Box width={RING.columns} height={RING.rows} justifyContent="center" alignItems="center" borderStyle="round" borderColor="promptBorder" hover={{ borderColor: ACCENT }}>
+    <Box width={RING.columns} height={RING.rows} paddingX={0} paddingY={0} justifyContent="center" alignItems="center" borderStyle="round" borderColor="promptBorder" hover={{ borderColor: ACCENT }}>
       <Text size="caption" weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>
         ?
       </Text>
@@ -402,7 +406,7 @@ export function drawMemory(
     ) : null
 
   const pencil = () => !Svg ? <Text weight="semibold" color={ACCENT}>✎</Text> : (
-    <Box width={RING.columns + 0.7} height={RING.rows} justifyContent="center" alignItems="center" borderStyle="round" borderColor={ACCENT}>
+    <Box width={RING.columns + 0.7} height={RING.rows} paddingX={0} paddingY={0} justifyContent="center" alignItems="center" borderStyle="round" borderColor={ACCENT}>
       <Svg source={PENCIL} alt="" width={13} height={13} />
     </Box>
   )
@@ -1181,8 +1185,16 @@ export function drawMemory(
     return (
       <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
         <Text key="memory-brain-caption" weight="semibold">{brain.caption}</Text>
-        {/* No size given: it then fills the frame's width, whatever a cell measures on this screen. */}
-        {size && Svg && <Svg key="memory-brain-picture" source={size.source} alt={brain.alt} isInteractive />}
+        {/* What answers the pointer is drawn in a frame, whose height never follows its width: 300 by 150 when nothing is said.
+            So an image that shows nothing takes the width there is and gives the height; the frame lies over it, cut to it. */}
+        {size && Svg && (
+          <Box key="memory-brain-picture" flexDirection="column">
+            <Svg source={blankOf(size.width, size.height)} alt="" width={size.width} />
+            <Box position="absolute" top={0} bottom={0} left={0} right={0} overflow="hidden">
+              <Svg source={size.source} alt={brain.alt} width={size.width} height={size.height} isInteractive />
+            </Box>
+          </Box>
+        )}
         <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
           {brain.legend.map(one => (
             <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">

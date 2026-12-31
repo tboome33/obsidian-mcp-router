@@ -243,7 +243,7 @@ export function libraryDrawing(library) {
   const top = 572;
   const { project, primary, family, hooks, more, zoomMost } = library;
   const shelves = library.shelves.map((books, i) => shelfOf(books, SHELVES[i], i, { isArchive: i === library.shelves.length - 1, more, zoomMost }));
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 1000, height: 872, viewBox: '6 -8 842 734' },
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 1400, height: near(1400 * 734 / 842), viewBox: '6 -8 842 734', preserveAspectRatio: 'xMidYMin meet' },
     ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { d: BRAIN.outline }]]],
     ['path', { d: BRAIN.stem, fill: '#b7a6de', stroke: '#7a62c4', 'stroke-width': 4, 'stroke-linejoin': 'round' }],
     ['path', { 'data-tab': 'workspace', d: BRAIN.back, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 3 }],
@@ -269,7 +269,7 @@ export function tableDrawing(library) {
   const shelf = 184;
   const pile = pileOf(books, { x: 42, top: shelf, width: 190, room: 132 });
   const high = books.length === 0 ? 192 : Math.min(...pile.map(([, { 'data-top': y }]) => y)) - 8;
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 280, height: near(352 - high), viewBox: `0 ${near(high)} 280 ${near(352 - high)}` },
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 280, height: near(352 - high), viewBox: `0 ${near(high)} 280 ${near(352 - high)}`, preserveAspectRatio: 'xMidYMin meet' },
     ...pile, ...(books.length > 0 ? [plank(22, shelf, 236, 8)] : []),
     ...tableOf(library.project, 14, top, 252, 350),
     ...(library.primary ? [openBook(library.primary, 50, top, 180)] : [])];

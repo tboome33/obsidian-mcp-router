@@ -232,6 +232,9 @@ test('/vault-memory shows the project, its primary, its rights and its last file
     expect(await texts(ui, 'memory-rights')).toEqual(['Droit dans le vault principal pour ce workspace :', '✏️'])
     const pencil = await ui.find({ key: 'memory-rights-toggle' })
     expect(JSON.stringify(pencil).includes('M4 20L5.2 14.8')).toBe(true)
+    // The application's own padding of a frame would leave the pencil no width.
+    const ringOf = (node: any): any => (node?.children ?? []).some((one: any) => one?.type === 'Svg') ? node : (node?.children ?? []).map(ringOf).find(Boolean)
+    expect([ringOf(pencil).props.paddingX, ringOf(pencil).props.paddingY]).toEqual([0, 0])
     for (const tier of ['locked', 'soft', 'writable']) expect(await ui.find({ key: `memory-tier-${tier}` })).toBeFalsy()
     const recent = await texts(ui, 'memory-recent')
     expect(recent.slice(0, 2)).toEqual(['Dernières mises à jour', '2 fichiers'])
@@ -1286,10 +1289,17 @@ test('the library opens and folds without the router, and is drawn for the width
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
   expect(await until(ui, { text: /^Ce projet utilise 2 vaults\.$/ })).toBe(true)
-  // The picture gives its own size alone: the application then fills the frame's width, whatever a cell measures.
-  const { props } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg')
-  expect([props.width, props.height]).toEqual([undefined, undefined])
-  expect(props.source).toMatch(/^<svg [^>]*width="\d+" height="\d+"/)
+  // An image that shows nothing takes the width there is, and its height follows; the picture lies over it, at least as high, cut to it.
+  const [blank, over] = (await ui.find({ key: 'memory-brain-picture' })).children
+  expect([blank.type, blank.props.height, blank.props.isInteractive ?? false, blank.props.alt]).toEqual(['Svg', undefined, false, ''])
+  expect([over.props.position, over.props.top, over.props.bottom, over.props.left, over.props.right, over.props.overflow]).toEqual(['absolute', 0, 0, 0, 0, 'hidden'])
+  const [{ props }] = over.children
+  expect(props.isInteractive).toBe(true)
+  expect(blank.props.width).toBe(props.width)
+  expect(blank.props.source.includes(`viewBox="0 0 ${props.width} ${props.height}"`)).toBe(true)
+  expect(/preserveAspectRatio="xMidYMin meet"/.test(props.source)).toBe(true)
+  const [, wide, high] = /viewBox="\S+ \S+ (\S+) (\S+)"/.exec(props.source)!
+  expect(Math.abs(props.height / props.width - Number(high) / Number(wide)) < 0.002).toBe(true)
   // Folded and opened again, it asks nothing of the router.
   await ui.press({ key: 'memory-brain-toggle' })
   await turns(state)
@@ -2175,7 +2185,7 @@ test('the library is drawn from the script and only of vaults the router lists; 
   const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
-  const { source, isInteractive } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg').props
+  const { source, isInteractive } = (await ui.find({ key: 'memory-brain-picture' })).children[1].children[0].props
   expect(isInteractive).toBe(true)
   expect(source.includes('potager')).toBe(true)
   expect(source.includes('cache-invente')).toBe(false)
@@ -2300,7 +2310,7 @@ test('the family vault put away is not named by a library read before, under any
   })
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
-  const { source } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg').props
+  const { source } = (await ui.find({ key: 'memory-brain-picture' })).children[1].children[0].props
   expect(source.includes('potager')).toBe(true)
   // Its own name, not the word in the sentence that tells of it.
   expect(['famille', 'cercle'].filter(name => source.includes(`>${name}<`))).toEqual([])
