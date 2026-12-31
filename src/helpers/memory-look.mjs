@@ -31,13 +31,14 @@ const INKS = Object.freeze({ writable: '#ffffff', soft: '#3a2a66', locked: '#fff
 /** The square beside a word of the library's legend. */
 export const legendColor = (key) => BOOK_COLORS[key];
 
-/** A brain seen from its side: its outline, its folds, and what is under it at the back, with its own. */
+/** A brain seen from its side: its outline, its folds, the long furrow above its lower lobe, and what is under it at the back. */
 const BRAIN = Object.freeze({
-  outline: 'M30 350A146 146 0 0 1 40 218A139 139 0 0 1 116 110A136 136 0 0 1 236 45A174 174 0 0 1 392 17A172 172 0 0 1 548 28A152 152 0 0 1 690 83A151 151 0 0 1 790 187A133 133 0 0 1 828 314A120 120 0 0 1 790 428A95 95 0 0 1 704 490A116 116 0 0 1 622 526A115 115 0 0 1 556 585A149 149 0 0 1 392 604A226 226 0 0 1 220 579A102 102 0 0 1 146 509A55 55 0 0 1 134 449A201 201 0 0 1 30 350Z',
-  folds: 'M40 218C66 216 84 231 82 254S96 293 120 288M58 318C76 314 88 329 84 348S96 386 116 384M116 110C130 131 122 153 138 165S172 167 174 193M176 98C196 102 200 121 218 123S244 106 262 114M236 45C240 66 258 74 276 68S306 76 304 98M330 42C336 59 356 64 370 55S398 59 402 78M392 17C398 36 420 45 438 38S470 47 470 68M548 28C540 49 552 66 572 66S598 85 590 106M500 47C508 61 526 61 530 83M690 83C672 93 672 114 688 125S700 157 684 170M628 78C634 95 652 102 650 121M790 187C768 189 758 208 768 225S764 261 744 263M742 144C726 151 724 167 734 178M828 314C804 310 790 324 794 343S780 375 760 371M800 250C784 259 784 278 796 284M790 428C772 418 756 426 754 443S734 464 720 456M134 449C170 445 190 466 220 458',
-  back: 'M636 515C690 479 786 466 806 524C822 579 762 636 696 630C644 623 606 572 636 515Z',
-  backFolds: 'M646 536C700 509 756 502 800 524M638 560C700 534 760 530 808 549M644 585C700 562 756 558 800 575M662 608C704 589 744 585 778 600',
-  stem: 'M560 562C584 589 596 625 598 664L652 664C648 625 642 594 632 558Z',
+  outline: 'M62 456A103 103 0 0 1 22 384A120 120 0 0 1 18 304A61 61 0 0 1 40 254A68 68 0 0 1 46 190A112 112 0 0 1 100 124A133 133 0 0 1 176 78A147 147 0 0 1 270 38A142 142 0 0 1 372 20A127 127 0 0 1 478 6A143 143 0 0 1 580 28A142 142 0 0 1 668 62A120 120 0 0 1 742 116A103 103 0 0 1 796 184A119 119 0 0 1 824 266A109 109 0 0 1 836 352A96 96 0 0 1 814 430A87 87 0 0 1 776 488A133 133 0 0 1 704 512A146 146 0 0 1 632 542A117 117 0 0 1 596 604A134 134 0 0 1 506 642A141 141 0 0 1 404 654A169 169 0 0 1 300 646A124 124 0 0 1 214 618A98 98 0 0 1 160 572A81 81 0 0 1 136 512A186 186 0 0 1 62 456Z',
+  folds: 'M270 38C286 66 262 88 284 112S332 120 330 150S286 176 292 204S250 236 262 262M176 78C202 96 186 122 212 138S262 142 262 170S216 196 226 224M100 124C130 132 128 160 158 166S204 164 204 190S166 214 176 240S150 262 156 284M372 20C392 42 374 66 400 82S452 84 452 112S410 142 418 170S374 204 384 232S346 262 356 290M478 6C486 34 514 40 524 62S506 98 528 118S560 150 542 176S500 206 512 234S478 268 488 296M580 28C570 56 602 70 596 98S562 128 584 152S622 178 604 206S570 240 584 266M668 62C652 90 684 108 674 136S640 164 660 190S690 220 670 246S650 282 662 304M742 116C718 134 740 160 718 180S690 206 712 226S736 256 716 278M796 184C768 192 772 222 750 230S744 262 762 272M824 266C794 268 796 298 772 300S740 322 752 344M836 352C806 346 800 372 776 368S744 384 752 408M814 430C790 416 776 438 754 430S722 440 716 462M46 190C76 194 82 218 112 216S140 240 132 262M40 254C66 250 92 262 94 288S72 324 96 340S134 352 128 378M22 384C46 374 70 386 78 410S108 440 140 432S176 416 200 430M232 74C246 84 258 74 270 84M330 60C346 54 352 70 368 66M424 36C436 44 446 36 458 46M622 78C638 84 634 102 648 110M786 238C776 250 790 262 784 274M56 316C74 312 82 330 74 346M786 392C776 402 788 412 780 422M430 262C452 250 466 268 456 286S424 300 420 322M328 330C350 320 372 336 366 356M560 316C584 306 604 322 598 344S570 360 572 380M234 306C258 298 274 316 264 336S236 346 238 368M690 330C704 340 694 360 706 372M170 330C186 342 176 362 190 374M476 344C492 356 482 376 498 388M648 372C660 384 650 402 664 412M650 502C658 482 690 490 700 470S736 456 748 468M600 480C616 470 632 482 646 470M180 560C204 610 262 598 300 618S380 634 420 616S500 620 540 598M236 630C258 618 280 634 302 626M352 640C370 630 392 642 410 634',
+  furrow: 'M136 512C176 472 220 492 266 480S352 456 404 470S492 490 540 470S606 458 634 482',
+  back: 'M628 536C690 470 800 470 806 528C812 594 744 660 664 662C616 662 578 628 592 590Z',
+  backFolds: 'M622 566C680 548 756 520 804 516M606 592C680 584 754 560 800 548M606 618C676 614 742 594 784 584M626 642C680 640 720 626 752 616',
+  stem: 'M534 622C560 650 578 682 592 718L656 704C650 676 640 652 622 628Z',
 });
 const HEART = 'M96 293C60 270 50 254 58 241C66 229 86 231 96 246C106 231 126 229 134 241C142 254 132 270 96 293Z';
 const INK = '#2f2b3d';
@@ -81,7 +82,7 @@ const bookOf = (book, at, ...inside) => ['g', {
 // --- the shelves -------------------------------------------------------------
 
 /** From the lowest, the most used, to the archives at the top, where the brain is narrower. */
-const SHELVES = Object.freeze([{ base: 392, x1: 104, x2: 750, tall: 101 }, { base: 284, x1: 132, x2: 738, tall: 101 }, { base: 176, x1: 196, x2: 672, tall: 98 }]);
+const SHELVES = Object.freeze([{ base: 444, x1: 104, x2: 750, tall: 115 }, { base: 322, x1: 132, x2: 738, tall: 115 }, { base: 200, x1: 190, x2: 652, tall: 112 }]);
 /** Between two piles of a shelf. */
 const BETWEEN = 14;
 /** How many books a pile of a shelf shows, and the line that says how many others there are: four lines can be read, no more. */
@@ -94,7 +95,7 @@ export const ZOOM_MOST = ZOOMED.columns * ZOOMED.lines;
 
 /** A shelf's three piles, always in this order: written to at once, on request, never; with these last, the vaults no project uses. */
 const PILE_OF = Object.freeze({ writable: 0, soft: 1 });
-const onShelf = (book) => 24 + Math.min(pagesOf(book), 1500) / 220;
+const onShelf = (book) => 28 + Math.min(pagesOf(book), 1500) / 220;
 
 /** A book lying down, its name along it. `x`, `y`: its left end and its top. */
 function lyingBook(book, { x, y, width, tall, most }) {
@@ -123,40 +124,40 @@ function enlarged(books, at, more, most) {
   const left = books.length - shown.length;
   const lines = Math.ceil((shown.length + (left > 0 ? 1 : 0)) / Math.min(ZOOMED.columns, Math.ceil(shown.length / 8)));
   const columns = Math.ceil((shown.length + (left > 0 ? 1 : 0)) / lines);
-  const [step, edge] = [32, 12];
+  const [step, edge] = [36, 12];
   const [width, height] = [columns * (ZOOMED.width + 8) - 8 + 2 * edge, lines * step - 3 + 2 * edge];
   const x = Math.min(Math.max(at.x - width / 2, 16), 834 - width);
-  const y = Math.min(Math.max(at.y - height / 2, 8), 660 - height);
+  const y = Math.min(Math.max(at.y - height / 2, 8), 714 - height);
   const place = (i) => ({ x: x + edge + Math.floor(i / lines) * (ZOOMED.width + 8), y: y + edge + (i % lines) * step });
   const last = place(shown.length);
   return ['g', { class: 'zoom', tabindex: -1 },
     ['rect', { x: near(x), y: near(y), width: near(width), height: near(height), rx: 10, fill: '#ffffff', stroke: '#7a62c4', 'stroke-width': 2 }],
-    ...shown.map((book, i) => lyingBook(book, { ...place(i), width: ZOOMED.width, tall: 29, most: 17 })),
-    ...(left > 0 ? [word(last.x + ZOOMED.width / 2, last.y + 20, INK, more.replace('{count}', left), 14)] : [])];
+    ...shown.map((book, i) => lyingBook(book, { ...place(i), width: ZOOMED.width, tall: 33, most: 18 })),
+    ...(left > 0 ? [word(last.x + ZOOMED.width / 2, last.y + 22, INK, more.replace('{count}', left), 14)] : [])];
 }
 
 /** @returns {{ drawn: Drawing[], zooms: Drawing[] }} the shelf, and what goes over everything else */
 function shelfOf(books, { base, x1, x2, tall }, number, { isArchive, more, zoomMost = ZOOM_MOST }) {
   const width = (x2 - x1 - 2 * BETWEEN) / 3;
-  const drawn = [['path', { d: `M20 ${base + 2}H836`, stroke: '#b08d57', 'stroke-width': 4, fill: 'none' }]];
+  const drawn = [['path', { d: `M0 ${base + 2}H850`, stroke: '#b08d57', 'stroke-width': 4, fill: 'none' }]];
   const zooms = [];
   [0, 1, 2].forEach((at) => {
     const pile = books.filter((book) => (PILE_OF[book.tier] ?? 2) === at);
     const shown = firstOf(pile, LINES);
     const left = pile.length - shown.length;
     const sorted = [...shown].sort((a, b) => Number(Boolean(a.isFamily)) - Number(Boolean(b.isFamily)) || pagesOf(b) - pagesOf(a));
-    const lines = [...sorted.map((book) => ({ book, tall: onShelf(book) })), ...(left > 0 ? [{ tall: 24 }] : [])];
+    const lines = [...sorted.map((book) => ({ book, tall: onShelf(book) })), ...(left > 0 ? [{ tall: 28 }] : [])];
     const fit = Math.min(1, tall / (sum(lines.map((one) => one.tall)) + lines.length));
     let y = base;
     lines.forEach((line, i) => {
       const high = line.tall * fit;
       y -= high + fit;
       const [x, wide] = [x1 + at * (width + BETWEEN) + (i % 2) * 5, width - 5];
-      if (line.book) { drawn.push(lyingBook(line.book, { x, y, width: wide, tall: high, most: 17 })); return; }
+      if (line.book) { drawn.push(lyingBook(line.book, { x, y, width: wide, tall: high, most: 18 })); return; }
       const said = more.replace('{count}', left);
       const middle = { x: x + wide / 2, y: y + high / 2 };
       const place = { x: near(x), y: near(y), width: near(wide), height: near(high), rx: 3 };
-      drawn.push(['rect', { ...place, fill: '#ffffff', stroke: '#6f6f78', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }], word(middle.x, middle.y + 5.4, INK, said, 15));
+      drawn.push(['rect', { ...place, fill: '#ffffff', stroke: '#6f6f78', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }], word(middle.x, middle.y + 5.8, INK, said, 16));
       // What answers is over everything, and the books it shows come right after it for the keyboard.
       const others = pile.filter((one) => !shown.includes(one) && one.name).slice(0, NAMED).map((one) => cut(one.name, 40));
       zooms.push(['g', { class: 'pile' },
@@ -189,18 +190,18 @@ function openBook(book, x, top, width) {
     word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', said, size));
 }
 
-const lying = (book) => 22 + Math.min(pagesOf(book), 650) / 40;
+const lying = (book, least) => least + Math.min(pagesOf(book), 650) / 40;
 
 /** Books lying one on the other, from the table up; the thickest first. */
-function pileOf(books, { x, top, width, room }) {
+function pileOf(books, { x, top, width, room, least = 22, most = 15 }) {
   const sorted = [...books].sort((a, b) => Number(Boolean(a.isMore)) - Number(Boolean(b.isMore)) || Number(Boolean(a.isFamily)) - Number(Boolean(b.isFamily)) || pagesOf(b) - pagesOf(a));
-  const fit = Math.min(1, room / (sum(sorted.map(lying)) + 2 * sorted.length));
+  const fit = Math.min(1, room / (sum(sorted.map((book) => lying(book, least))) + 2 * sorted.length));
   let y = top;
   return sorted.map((book, i) => {
-    const tall = lying(book) * fit;
+    const tall = lying(book, least) * fit;
     y -= tall + 2 * fit;
     const left = x + (i % 2) * 6;
-    const { size, said } = named(book.name, width - (book.isFamily ? 40 : 16), 12, Math.min(15, near(tall * 0.75)));
+    const { size, said } = named(book.name, width - (book.isFamily ? 40 : 16), 12, Math.min(most, near(tall * 0.7)));
     const middle = left + width / 2 + (book.isFamily ? 8 : 0);
     const color = colorOf(book);
     return bookOf(book, { x: left + width / 2, top: y, foot: y + tall },
@@ -239,25 +240,26 @@ const tableOf = (project, x, top, width, foot) => [
  * @returns {Drawing}
  */
 export function libraryDrawing(library) {
-  const top = 522;
+  const top = 572;
   const { project, primary, family, hooks, more, zoomMost } = library;
   const shelves = library.shelves.map((books, i) => shelfOf(books, SHELVES[i], i, { isArchive: i === library.shelves.length - 1, more, zoomMost }));
-  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 900, height: 737, viewBox: '12 -8 828 678' },
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', width: 1000, height: 872, viewBox: '6 -8 842 734' },
     ['defs', {}, ['clipPath', { id: 'memory-brain' }, ['path', { d: BRAIN.outline }]]],
-    ['path', { d: BRAIN.stem, fill: '#b7a6de', stroke: '#7a62c4', 'stroke-width': 4 }],
+    ['path', { d: BRAIN.stem, fill: '#b7a6de', stroke: '#7a62c4', 'stroke-width': 4, 'stroke-linejoin': 'round' }],
     ['path', { 'data-tab': 'workspace', d: BRAIN.back, fill: '#f3dcae', stroke: WOOD, 'stroke-width': 3 }],
     ['path', { d: BRAIN.backFolds, fill: 'none', stroke: '#dfc48c', 'stroke-width': 3, 'stroke-linecap': 'round', 'pointer-events': 'none' }],
     ['path', { d: BRAIN.outline, fill: '#f6f2fd' }],
     ['g', { 'clip-path': 'url(#memory-brain)' },
-      ['path', { d: BRAIN.folds, fill: 'none', stroke: '#c9baec', 'stroke-width': 5, 'stroke-linecap': 'round' }],
+      ['path', { d: BRAIN.folds, fill: 'none', stroke: '#d3c6f1', 'stroke-width': 4.5, 'stroke-linecap': 'round' }],
+      ['path', { d: BRAIN.furrow, fill: 'none', stroke: '#a48fd8', 'stroke-width': 5, 'stroke-linecap': 'round' }],
       ...shelves.flatMap((one) => one.drawn),
-      ...tableOf(project, 168, top, 440, 620),
+      ...tableOf(project, 168, top, 440, 680),
       ...(primary ? [openBook(primary, 180, top, 156)] : []),
-      ...pileOf(piled({ ...library, family: null }), { x: 346, top, width: 142, room: 116 }),
-      ...(family ? pileOf([family], { x: 500, top, width: 100, room: 116 }) : [])],
+      ...pileOf(piled({ ...library, family: null }), { x: 346, top, width: 142, room: 124, least: 27, most: 17 }),
+      ...(family ? pileOf([family], { x: 500, top, width: 100, room: 124, least: 27, most: 17 }) : [])],
     ['path', { d: BRAIN.outline, fill: 'none', stroke: '#7a62c4', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none' }],
     // What the assistant does by itself and knows how to do: a brain keeps that at the back, too.
-    ...hooks.split(' · ').map((said, i, all) => word(722, 566 + (i - (all.length - 1) / 2) * 25, '#6a4c12', said, 19)), ...shelves.flatMap((one) => one.zooms)];
+    ...hooks.split(' · ').map((said, i, all) => word(706, 590 + (i - (all.length - 1) / 2) * 25, '#6a4c12', said, 19)), ...shelves.flatMap((one) => one.zooms)];
 }
 
 /** The same for a narrow panel: the table alone, its other books on a small shelf above the open one. */
@@ -312,7 +314,7 @@ export const ZOOM = Object.freeze([
   ['svg:has(.pile :focus-visible) .pile:not(:focus-within) .zoom', 'opacity:0;pointer-events:none'],
   ['svg:has(.pile:hover):not(:has(.pile :focus-visible)) .pile:not(:hover) .zoom', 'opacity:0;pointer-events:none'],
   // The lines of the other piles are under it, and do not answer through it.
-  ['.pile:has(.zoom:hover) ~ .pile .more', 'pointer-events:none'],
+  ['.pile:is(:has(:focus-visible),:has(.zoom:hover)) ~ .pile .more', 'pointer-events:none'],
 ]);
 
 /**

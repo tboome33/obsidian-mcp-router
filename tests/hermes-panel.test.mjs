@@ -463,6 +463,20 @@ describe('the pane in Hermes', () => {
       }
     });
 
+    test('the window goes to another machine: the page starts afresh, without the button', async () => {
+      const { app } = await setup(() => ({ text: 'Oui.' }));
+      const before = app.frame;
+      app.state.connectionId.set('server');
+      app.draw();
+      await app.settled();
+      assert.ok(app.frame && app.frame !== before);
+      const heard = [];
+      app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      app.post({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'x' } });
+      await settle();
+      assert.equal(heard[0].result.hostCapabilities.experimental, undefined);
+    });
+
     test('the page is told that it can be asked, only where it can', async () => {
       for (const [request, machine] of [[() => ({}), 'pc'], [undefined, 'pc'], [() => ({}), 'server']]) {
         const { app } = await setup(request);

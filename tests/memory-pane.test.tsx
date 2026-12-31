@@ -1286,6 +1286,10 @@ test('the library opens and folds without the router, and is drawn for the width
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
   expect(await until(ui, { text: /^Ce projet utilise 2 vaults\.$/ })).toBe(true)
+  // The picture gives its own size alone: the application then fills the frame's width, whatever a cell measures.
+  const { props } = (await ui.find({ key: 'memory-brain' })).children.find((one: any) => one.type === 'Svg')
+  expect([props.width, props.height]).toEqual([undefined, undefined])
+  expect(props.source).toMatch(/^<svg [^>]*width="\d+" height="\d+"/)
   // Folded and opened again, it asks nothing of the router.
   await ui.press({ key: 'memory-brain-toggle' })
   await turns(state)

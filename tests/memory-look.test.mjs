@@ -38,7 +38,7 @@ test('a name is written as large as its room allows, never under a size that can
     const text = booksOf(doc).find((n) => nameOf(n) === name).querySelector('text');
     return [text.textContent, number(text, 'font-size')];
   };
-  for (const [at, most, least] of [['shelf', 17, 11.5], ['pile', 15, 12]]) {
+  for (const [at, most, least] of [['shelf', 18, 11.5], ['pile', 17, 12]]) {
     assert.deepEqual(written('notes', at), ['notes', most]);
     const [said, size] = written('un-nom-vraiment-beaucoup-trop-long-pour-un-livre', at);
     assert.ok(said.endsWith('…') && said.length > 9, said);
@@ -87,8 +87,8 @@ test('a bigger vault is a thicker book, under the others, and a full pile holds 
     const boxes = [...full.querySelectorAll('g[clip-path] > .book:not([data-tab="main"]), .more')].map(boxOf);
     assert.equal(boxes.length, 12);
     for (const [x, y, width, height] of boxes) {
-      assert.ok(x >= [104, 132, 196][at] - 1 && x + width <= [750, 738, 672][at] + 1, `${x}–${x + width}`);
-      assert.ok(y >= [290, 182, 76][at] && y + height <= [392, 284, 176][at] + 1 && height > 19, `${y}–${y + height}`);
+      assert.ok(x >= [104, 132, 190][at] - 1 && x + width <= [750, 738, 652][at] + 1, `${x}–${x + width}`);
+      assert.ok(y >= [326, 204, 85][at] && y + height <= [444, 322, 200][at] + 1 && height > 22, `${y}–${y + height}`);
     }
   }
 });

@@ -1177,13 +1177,12 @@ export function drawMemory(
   const brainPicture = () => {
     const isWide = given.columns >= SHELVES_FROM
     const size = brain.drawing && libraryPicture(brain.drawing, isWide)
-    // About eight pixels a cell, less the frame.
-    const scale = size ? Math.min(1, ((given.columns - 5) * 8) / size.width) : 1
 
     return (
       <Box key="memory-brain" flexDirection="column" gap={0.5} borderStyle="round" borderColor="promptBorder" paddingX={1} alignItems="center">
         <Text key="memory-brain-caption" weight="semibold">{brain.caption}</Text>
-        {size && Svg && <Svg key="memory-brain-picture" source={size.source} alt={brain.alt} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} isInteractive />}
+        {/* No size given: it then fills the frame's width, whatever a cell measures on this screen. */}
+        {size && Svg && <Svg key="memory-brain-picture" source={size.source} alt={brain.alt} isInteractive />}
         <Box key="memory-brain-legend" flexDirection="row" flexWrap="wrap" columnGap={2} justifyContent="center">
           {brain.legend.map(one => (
             <Box key={`memory-brain-${one.key}`} flexDirection="row" gap={1} alignItems="center">

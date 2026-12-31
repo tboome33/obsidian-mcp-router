@@ -275,6 +275,8 @@ function Pane({ visible, ...given }) {
 
 function Shown({ rest, openLink }) {
   useValue(host.state.focusedSessionOwner)
+  // An older Hermes does not tell it: the same one all along, so this hook is always there or never.
+  if (host.state.connectionId) useValue(host.state.connectionId)
   const { locale } = useI18n()
   const box = useRef(null)
   const [isDrawn, setIsDrawn] = useState(false)
@@ -291,7 +293,8 @@ function Shown({ rest, openLink }) {
     h('style', null, UNDER_THE_BAND),
     !isDrawn ? null : agent === null
       ? h('p', { role: 'status', style: { padding: '16px' } }, wordsOf(locale).whose)
-      : h(Panel, { key: agent, agent, rest, openLink }))
+      // What the page was told at its start would no longer hold: it starts afresh.
+      : h(Panel, { key: `${agent} ${canPropose()}`, agent, rest, openLink }))
 }
 
 export default {
