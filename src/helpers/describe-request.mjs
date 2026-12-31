@@ -32,7 +32,7 @@ const CREDENTIAL = new RegExp([
   'pass_(?:word|phrase|code|wd)|mots?_de_passe|secr[eè]t|token|jeton|identifiant|credential|seed_phrase',
   '(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi_fi|card|safe)_(?:key|code|phrase)',
   '(?:cl[eé]|code|phrase)s?_(?:api|ssh|pin|wi_fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d_|de_(?:la_|l_)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))',
-  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pin_codes?|pin(?=_\d|[^\p{L}\p{N}\n]*[:=|–—-]))(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pin_codes?|pin(?=_\p{Nd}|[^\p{L}\p{N}\n]*[:=|–—-]))(?!\p{L})`,
 ].join('|').replaceAll('_', GAP), 'iu');
 /** In capitals it is the code, whatever follows; "pin" is also a tree in French. */
 const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
