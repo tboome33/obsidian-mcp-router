@@ -265,13 +265,13 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['work'], ifBindingDigest: digest, ifNotFamily: true }, via), /no longer holds/);
     assert.equal(file.writes, 0);
     // Told by two entries under one name, the one that says so turned off.
-    for (const [held, also] of [[['ref'], ['ref', 'work']], [['ref', 'work'], []]]) {
+    for (const [held, also, twice] of [[['ref'], ['ref', 'work'], 'pont'], [['ref', 'work'], [], 'pont'], [['ref'], ['ref', 'work'], 'foyer']]) {
       const at = disk({ ...BOUND, also: held });
       const seen = at.read().digest;
       const entry = (name, port, more) => ({ name, baseUrl: `https://127.0.0.1:${port}`, apiKey: 'k', ...more });
-      at.file.config = { ...at.file.config, remoteVaults: [entry('foyer', 39001), entry('pont', 39001, { disabled: true }), entry('pont', 27125)],
+      at.file.config = { ...at.file.config, remoteVaults: [entry('foyer', 39001), ...(twice === 'pont' ? [entry('pont', 39001, { disabled: true }), entry('pont', 27125)] : [entry('foyer', 27125, { disabled: true })])],
         familyAccess: { vault: 'foyer', allowWorkspaceActivation: true, activeWorkspaces: Object.keys(at.file.config.workspaceBindings) } };
-      const loaded = { ...registry(), familyCandidates: [{ name: 'pont', keys: ['url:https://127.0.0.1:27125'] }] };
+      const loaded = { ...registry(), familyCandidates: [{ name: 'foyer', keys: ['url:https://127.0.0.1:39001'] }, ...(twice === 'pont' ? [{ name: 'pont', keys: ['url:https://127.0.0.1:27125'] }] : [])] };
       await assert.rejects(confirmWorkspaceBinding(loaded, { vault: 'notes', also, ifBindingDigest: seen, ifNotFamily: true }, at.seam), /no longer holds/);
       assert.equal(at.file.writes, 0);
     }
