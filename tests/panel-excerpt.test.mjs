@@ -64,22 +64,22 @@ describe('the text prepared for the AI', () => {
     }
     // Under that length, it is masked before it is cut.
     const input = sent(`password="${'x'.repeat(19_970)}"\npassword="SYNTHETIC-DEMO-1234567890"\n\n# Plans\n\nDébut ${'mot '.repeat(100_000)}`);
-    assert.ok(/Début mot/.test(input) && !input.includes('SYNTH') && !input.includes('xxxx') && input.length < 2500);
+    assert.ok( !input.includes('SYNTH') && !input.includes('xxxx') && input.length < 2500);
   });
 
-  test('a passage that speaks of a credential is left out, however it is laid out, also where the page is cut', () => {
+  test('nothing is sent from the first passage that speaks of a credential on, whatever the layout', () => {
     const key = ['Qx7', 'mV2', 'pL9'].join('');
     const sent = (home) => describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home }).input;
-    for (const said of [`DB_PASSWORD = ${key}`, `**Password:** ${key}`, `- Mot de passe : ${key}`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`,
-      `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le mot de passe du portail est ${key}.`, `DB_PASSWORD - ${key}`, `## Identifiants\n\nLe site :\n\n### Alice\n\n${key}`, `login\n: ${key}`]) {
-      for (const before of ['', `${'x'.repeat(1950 - said.indexOf(key))}\n\n`]) {
-        const input = sent(`${before}${said}\n\n## Les plans\n\nTrois plans de l’atelier.`);
-        assert.ok(!input.includes(key.slice(0, 5)), said);
-        if (!before) assert.match(input, /## Les plans\n\nTrois plans de l’atelier\./, said);
+    for (const said of [`DB_PASSWORD = ${key}`, `dbPassword = ${key}`, `**Password:** ${key}`, `Mot  de  passe : ${key}`, `PIN: ${key}`, `**PIN** : ${key}`, `**Clé API :**\n${key}`, `api key = \`${key}\``, `Mots de passe du site :\n\n${key}`,
+      `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le portail : ${key}\nc’est son mot de passe.`, `  ## Passwords\n\n### Site\n\n${key}`, `Passwords\n---------\n\nSite A\n\n${key}`, `login\n: ${key}`, `mdp ${key}`]) {
+      for (const before of ['Trois plans de l’atelier.\n\n', `Trois plans de l’atelier.${'x'.repeat(1925 - said.indexOf(key))}\n \n`, '']) {
+        const input = sent(`${before}${said}\n\n## La suite\n\nAutre chose`);
+        assert.ok(!input.includes(key.slice(0, 5)) && !input.includes('Autre chose'), said);
+        assert.equal(input.includes('Trois plans de l’atelier.'), before !== '', said);
       }
     }
-    assert.match(sent('Les passages du château.\n\nDes plans : trois. Un compas.'), /Les passages du château\.\n\nDes plans : trois\. Un compas\./);
-    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`]) assert.ok(!titlesOf([`${name}.md`]).join().includes(key), name);
+    assert.match(sent('Les passages du château, sous un pin.\n\nDes plans : trois. Un compas.'), /Les passages du château, sous un pin\.\n\nDes plans : trois\. Un compas\./);
+    for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`]) assert.ok(!titlesOf([`${name}.md`]).join().includes(key), name);
     assert.deepEqual(titlesOf(['Choisir un mot de passe.md', 'Compas - 2024.md']), ['Choisir un mot de passe', 'Compas - 2024']);
   });
 

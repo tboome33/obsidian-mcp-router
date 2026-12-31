@@ -25,31 +25,20 @@ export const HOME_PAGES = Object.freeze(['wiki-meta/overview.md', 'README.md', '
 /** Of the latest notes, how many are looked at to find the names: the same everywhere, whoever reads the list. */
 export const NOTES_LOOKED_AT = 1000;
 
-/** A word that announces a credential. */
-const CREDENTIAL = String.raw`(?<!\p{L})(?:pass(?:word|phrase|code|wd)?s?|pwd|mots? de passe|secrets?|tokens?|jetons?|(?:api|access|private|secret)[ _-]?keys?|cl[ée]s? (?:api|d['’]acc[èe]s|priv[ée]es?|secr[èe]tes?)|identifiants?|credentials?|logins?|codes? pin|pin codes?)(?!\p{L})`;
+/** A word that announces a credential: inside a longer one too (`dbPassword`), but for the short ones. */
+const CREDENTIAL = String.raw`(?:pass[ _-]?(?:word|phrase|code|wd)|mots?\s+de\s+passe|secret|token|jeton|(?:api|access|private)[\s_-]*key|cl[ée]s?\s+(?:api|d['’]acc[èe]s|priv[ée]e)|identifiant|credential|(?<!\p{L})(?:pass|pwd|mdp|logins?|codes?\s+pin|pin\s+codes?|pin(?=[\s*_]*[:=|]))(?!\p{L}))`;
 const SPEAKS_OF_ONE = new RegExp(CREDENTIAL, 'iu');
 /** In a page's name: what comes after such a word and a sign. */
-const NAMED_AFTER = new RegExp(String.raw`(${CREDENTIAL}[^:=|–—-]{0,40}[:=|–—-]).+`, 'iu');
+const NAMED_AFTER = new RegExp(String.raw`(${CREDENTIAL}[^:=|–—-]*[:=|–—-]).+`, 'iu');
 
 /**
- * A page without its passages that speak of a credential, whatever their layout
- * (a table, a list, a sentence): the passage and the next one, or all that is
- * under such a heading. Leaving out more than is needed costs nothing here: the
- * text only has to tell what the vault is about.
+ * A page up to its first passage that speaks of a credential. Nothing after it
+ * is kept: which lines such a word announces depends on the layout (a table, a
+ * heading, a list), and this text only has to tell what the vault is about.
  */
-function withoutCredentials(text) {
-  const kept = [];
-  let under = 0;
-  let isNext = false;
-  for (const passage of text.split(/\n(?:[ \t]*\n)+|\n(?=#{1,6} )/)) {
-    const level = /^#{1,6}(?= )/.exec(passage)?.[0].length ?? 0;
-    if (level && level <= under) under = 0;
-    const speaks = SPEAKS_OF_ONE.test(passage);
-    if (speaks && level && !under && SPEAKS_OF_ONE.test(passage.split('\n', 1)[0])) under = level;
-    if (!speaks && !under && !(isNext && !level)) kept.push(passage);
-    isNext = speaks;
-  }
-  return kept.join('\n\n');
+function beforeCredentials(text) {
+  const at = text.search(SPEAKS_OF_ONE);
+  return at < 0 ? text : text.slice(0, at).split(/\n[ \t]*\n/).slice(0, -1).join('\n\n');
 }
 
 /** What serves the vault itself, wherever it is kept, and says nothing of its subject. */
@@ -99,7 +88,7 @@ export function describeRequest({ vault, paths, home = null, language }) {
   // New each time: a page written beforehand cannot hold the mark that ends its own text.
   const mark = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
   // Masked and sifted whole, then cut.
-  const start = isTelling(home) ? withoutCredentials(redactSecrets(withoutProperties(home))).trim() : '';
+  const start = isTelling(home) ? beforeCredentials(redactSecrets(withoutProperties(home))).trim() : '';
   const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${start.slice(0, HOME_CHARS)}`]
     // A page that writes the closing mark itself would have the rest read as outside of it.
     .filter(Boolean).join('\n\n').replace(/={3,}/g, '--');
