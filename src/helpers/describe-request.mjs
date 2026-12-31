@@ -37,10 +37,10 @@ const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
 /**
  * The text as it is sent, before anything is looked for in it: a word that a
  * later change would make readable would not have been seen. One writing for a
- * letter and its accent, nothing invisible inside a word, and no closing mark
+ * letter and its accent, one hyphen, nothing invisible inside a word, and no closing mark
  * of ours, that would have the rest read as outside of the page.
  */
-const written = (text) => text.replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').normalize('NFKC').replace(/={3,}/g, '--');
+const written = (text) => text.replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').normalize('NFKC').replace(/[\u2010\u2011]/g, '-').replace(/={3,}/g, '--');
 
 /** Where this text first speaks of a credential, or shows one that the masking knows; -1 when it does neither. */
 function credentialAt(text) {

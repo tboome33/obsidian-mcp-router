@@ -468,13 +468,32 @@ describe('the page', () => {
   test('a pile too high is enlarged by its last line, which the keyboard finds again after another drawing', async () => {
     const at = new Date().toISOString();
     const library = { since: at, books: Array.from({ length: 6 }, (_, i) => ({ name: `v${i}`, usedAt: at, readAt: at, notes: 1, description: null, tier: 'soft' })) };
-    const p = open({ project: both, controls: may(both, { links: true, library }) });
+    const project = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
+    const p = open({ project, controls: may(project, { links: true, library }) });
     await settle();
     p.click(p.document.getElementById('brain-toggle'));
     const more = p.document.querySelector('#brain svg.wide .more');
     assert.deepEqual([more.id, more.getAttribute('tabindex'), more.getAttribute('aria-label')], ['book-wide-more-m1', '0', '+ 3 autres, v3, v4, v5']);
     assert.deepEqual([...p.document.querySelectorAll('#brain .zoom .book')].map((n) => n.querySelector('text').textContent), library.books.map((b) => b.name));
     assert.equal(p.document.querySelector('#brain svg.narrow .more'), null);
+    // Drawn anew, what is in the enlarged pile is hidden and refuses the focus until the pile's line has it.
+    const proto = Object.getPrototypeOf(more);
+    const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
+    try {
+      for (const [what, tab] of [['.zoom .book:nth-of-type(2)', 'secondary'], ['.zoom', 'main']]) {
+        const held = p.document.querySelector(`#brain svg.wide ${what}`);
+        const given = [];
+        Object.defineProperty(proto, 'focus', { configurable: true, value() { given.push(this); } });
+        Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => held });
+        p.click(p.document.querySelector(`#brain svg.wide .book[data-tab="${tab}"]`));
+        assert.ok(held.id && !held.isConnected, what);
+        assert.deepEqual(given.map((one) => one.id), ['book-wide-more-m1', held.id], what);
+        assert.ok(given.every((one) => one.isConnected), what);
+      }
+    } finally {
+      if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus;
+      delete p.document.activeElement;
+    }
   });
 
   for (const isByKey of [false, true]) test(`a description being written outlives a drawing asked for by something else, and is saved by ${isByKey ? 'Enter' : 'its button'}`, async () => {

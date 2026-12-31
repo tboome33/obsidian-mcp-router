@@ -599,6 +599,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   let isRefocusing = false;
   function refocus(node) {
     isRefocusing = true;
+    // An enlarged pile is shown while something in it has the focus: its line first, or its books are hidden and refuse it.
+    node?.closest('.zoom')?.parentNode.querySelector('.more').focus();
     node?.focus();
     isRefocusing = false;
   }
@@ -1023,7 +1025,11 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
         seen[called] = (seen[called] ?? 0) + 1;
         one.id = `${called}-${seen[called]}`;
       }
-      for (const one of drawing.querySelectorAll('.more')) one.id = `book-${look}-${one.getAttribute('class')}`.replace(' ', '-');
+      for (const one of drawing.querySelectorAll('.more')) {
+        one.id = `book-${look}-${one.getAttribute('class')}`.replace(' ', '-');
+        // Pressed between two books, it is the enlarged pile itself that has the focus.
+        one.parentNode.querySelector('.zoom').id = `${one.id}-zoom`;
+      }
       drawing.setAttribute('role', 'group');
       drawing.setAttribute('aria-label', brain.alt);
       const lead = ({ target }) => { const to = target.closest('[data-tab]')?.getAttribute('data-tab'); if (to) goTo(to); };
