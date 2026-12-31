@@ -2040,7 +2040,9 @@ const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.fami
 const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true
   // No digest is given of links that may not all be named: their primary and the limit they save are what the question shows of them.
   || Boolean(fam && snap?.hiddenLink === 'secondary' && ((fam.isLimitedHere !== undefined && fam.isLimitedHere !== snap.isLocked)
-    || (fam.primaryHere && snap.primary && fam.primaryHere !== snap.primary.name)))
+    || (fam.primaryHere !== undefined && fam.primaryHere !== (snap.primary?.name ?? null))))
+  // A primary that may be named, where none could: it is another.
+  || Boolean(fam?.primaryHere && snap?.hiddenLink === 'primary')
   || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
 // The links the router was last asked again for: once for each, whatever it answers.
 let askedAgainFor: string | null = null
@@ -3356,7 +3358,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     ...(typeof answer.binding === 'string' ? { binding: answer.binding } : {}),
     ...(Array.isArray(answer.pausedHere) ? { pausedHere: answer.pausedHere.filter((n): n is string => typeof n === 'string') } : {}),
     isLimitedHere: answer.isLimitedHere === true,
-    ...(typeof answer.primaryHere === 'string' ? { primaryHere: answer.primaryHere } : {}),
+    ...(typeof answer.primaryHere === 'string' || answer.primaryHere === null ? { primaryHere: answer.primaryHere } : {}),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,

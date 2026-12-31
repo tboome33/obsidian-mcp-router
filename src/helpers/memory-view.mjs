@@ -203,6 +203,9 @@ const EMOJI = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\
 /** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
 const isPlainName = (name) => name === oneLine(name) && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
 
+/** A name that can be mistaken, written so that no other is written the same: what is not seen of it is spelled. */
+const spelled = (name) => (isPlainName(name) ? name : name.replace(/^ | $|(?<= ) |[^\S ]|[\\\p{Default_Ignorable_Code_Point}\p{C}\u2800]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`));
+
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
 
@@ -1288,7 +1291,7 @@ function openVaultsPage(project, facts, here) {
       open?.isAll && text(t('memory.openVaults.all'), 'warning'),
       open && box('open-vaults', t('memory.openVaults.which'), vaults.map((v) => {
         const change = { action: 'open-vault', value: v.name, isOn: !v.isOpen };
-        return { type: 'check', id: `open-vault-${v.name}`, label: oneLine(v.name), what: !v.isKnown ? t('memory.openVaults.gone') : isPlainName(v.name) ? null : t('memory.link.oddName'), isOn: v.isOpen, do: isOffered(change, { project, controls }) ? { change } : null };
+        return { type: 'check', id: `open-vault-${v.name}`, label: spelled(v.name), what: !v.isKnown ? t('memory.openVaults.gone') : isPlainName(v.name) ? null : t('memory.link.oddName'), isOn: v.isOpen, do: isOffered(change, { project, controls }) ? { change } : null };
       }), openCount(open, t)),
       open && text(t('memory.openVaults.applies'), 'quiet'),
     ],

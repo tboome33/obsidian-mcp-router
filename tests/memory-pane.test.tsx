@@ -2415,11 +2415,20 @@ test('another primary saved since the links were drawn, beside a vault that may 
   const { state, ui, own } = await lots($, on, { list }, { family: { ...base, primaryHere: 'potager' } })
   await ui.press({ key: 'memory-tab-family' })
   await turns(state)
+  const seen = async (now: typeof list, primaryHere: string | null) => {
+    state.list = now
+    own.family = { ...base, primaryHere } as never
+    await run($)
+    await turns(state)
+    return Boolean(await ui.find({ key: 'memory-family-change' }))
+  }
   expect(await ui.find({ key: 'memory-family-change' })).toBeFalsy()
-  own.family = { ...base, primaryHere: MORE.workspaceBinding.vault } as never
-  await run($)
-  await turns(state)
-  expect(await ui.find({ key: 'memory-family-change' })).toBeTruthy()
+  expect(await seen(list, MORE.workspaceBinding.vault)).toBe(true)
+  // From one that may be named to one that may not, and back.
+  expect(await seen(list, null)).toBe(false)
+  const unnamed = { ...list, workspaceBinding: null } as never
+  expect(await seen(unnamed, null)).toBe(true)
+  expect(await seen(unnamed, 'potager')).toBe(false)
   await ui.unmount()
 })
 
