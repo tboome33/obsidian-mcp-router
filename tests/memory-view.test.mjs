@@ -8,7 +8,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { ENRICHMENTS, MEMORY_TABS, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
+import { checkChange } from '../src/helpers/panel-actions.mjs';
+import { ENRICHMENTS, MEMORY_TABS, MORE_MOST, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -795,6 +796,8 @@ describe('the other tabs', () => {
     assert.deepEqual([{}, { page: 'link' }, { page: 'access' }].map((doing) => parts(doing).filter(([, isChosen]) => isChosen).map(([id]) => id)), [['vaults'], ['link'], ['access']]);
     assert.deepEqual(parts({}).map(([id]) => id), ['vaults', 'link', 'access']);
     assert.match(screenOf('secondary').parts[0].label, /5/);
+    // The one shown leads nowhere: pressed again, it would drop what is ticked and searched for.
+    assert.deepEqual(screenOf('secondary', { page: 'link' }).parts.map((p) => p.do), [{ show: {} }, null, { show: { page: 'access' } }]);
     assert.deepEqual(parts({ page: 'link', asking: { action: 'remove', value: 'jardin' } }), []);
     assert.deepEqual(screenOf('secondary', {}, {}, { controls: null }).parts, []);
   });
@@ -823,6 +826,14 @@ describe('the other tabs', () => {
     assert.equal(link({}, { candidates: null }).find, null);
     assert.match(link({}, { candidates: [] }).left.empty, /Aucun autre vault à ajouter/);
     assert.equal(link({}, { links: false }), undefined);
+    // Neither the family's vault nor the rights kept for the whole computer are known: said, and not as « none left ».
+    for (const lack of ['isFamilyUnread', 'isFixedUnread']) assert.match(link({}, { candidates: [], [lack]: true }).left.empty, /pas encore lus/);
+    assert.equal(link({}, { candidates: [], isFamilyUnread: true }).left.title, 'Vaults disponibles');
+    // More than one change may carry: the first ones, counted by the question; the server takes as many.
+    const crowd = { project, controls: { ...controls, candidates: Array.from({ length: 230 }, (_, i) => ({ name: `lot-${1000 + i}`, kind: 'local' })) } };
+    const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
+    assert.deepEqual([most.more.length, isOffered(most, crowd), checkChange(most)], [MORE_MOST, true, most]);
+    assert.equal(isOffered({ ...most, more: [...most.more, 'lot-1229'] }, crowd), false);
     // A saved limit holds them all: nothing to tick, no arrow.
     const held = link({}, {}, { project: known([vault(), linked('jardin')], { isLimitSaved: true }) });
     assert.deepEqual([held.acts, held.hint, [...held.left.rows, ...held.right.rows].filter((r) => r.do)], [[], null, []]);

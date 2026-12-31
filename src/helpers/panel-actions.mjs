@@ -50,7 +50,7 @@ import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
 import { familyAccessMalformed, withWorkspaceActivation } from './family-access.mjs';
-import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf } from './memory-view.mjs';
+import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf, MORE_MOST } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, panelExcerptSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
@@ -58,9 +58,7 @@ import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
-import {
-  bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding,
-} from './workspace-bindings.mjs';
+import { bindingEntryDigest, bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding, } from './workspace-bindings.mjs';
 
 export const CONTROLS_FORMAT = 1;
 export const CHANGE_FORMAT = 1;
@@ -72,9 +70,7 @@ const oneOf = (...values) => (value) => values.includes(value);
 const isYesNo = (value) => typeof value === 'boolean';
 
 /** The other vaults moved by the same press. */
-const areNames = (value) => Array.isArray(value) && value.length > 0 && value.length <= VAULTS_MOST && value.every(isName);
-/** The most other vaults one press moves. */
-export const VAULTS_MOST = 200;
+const areNames = (value) => Array.isArray(value) && value.length > 0 && value.length <= MORE_MOST && value.every(isName);
 /** Left out: `vault`, for the primary; `more`, for one vault alone. */
 const MAY_LACK = Object.freeze(['vault', 'more']);
 
@@ -172,6 +168,8 @@ function look(cfg, { project: id, application }) {
     id, workspace, project, state, controls, aliases,
     // The conventions' authorizations beside it: they matter to a change of the conventions alone.
     seal: [createHash('sha256').update(JSON.stringify([
+      // The project's whole entry: a change to a vault this panel does not show counts too.
+      bindingEntryDigest(cfg, workspace),
       workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
       // What each vault is said to hold: a text written elsewhere meanwhile is seen before it is written over.
       state.vaults.map((v) => descriptionOf(cfg, v.name)),

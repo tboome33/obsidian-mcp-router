@@ -633,7 +633,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   /** What a button of the shared screens does; the others are Claude's own, and never drawn here. */
   function perform(what) {
-    if (what.show) show(what.show);
+    // Nothing takes the place of a change on its way: its page would forget that it was sent.
+    if (what.show) { if (!doing.isSent) show(what.show); }
     else if (what.change) change(what.change);
     else if (what.tab) goTo(what.tab);
     else if (what.conventions) openConventions(what.conventions);
@@ -756,7 +757,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     transfer({ left, right, find, acts, hint, hintStacked }, isBusy) {
       const side = ({ id, title, empty, rows }, tools) => {
         const list = make('ul', 'names', ...rows.map((row) => make('li', row.isPicked ? 'ticked' : '',
-          make('label', 'keep', mark('checkbox', `tick-${id}-${row.name}`, row.isPicked, row.do, isBusy), make('span', 'path', row.label)), row.note ? make('span', 'when', row.note) : null)));
+          row.do ? make('label', 'keep', mark('checkbox', `tick-${id}-${row.name}`, row.isPicked, row.do, isBusy), make('span', 'path', row.label)) : make('span', 'keep path', row.label), row.note ? make('span', 'when', row.note) : null)));
         list.id = `names-${id}`;
         list.setAttribute('aria-label', title);
         return make('section', 'box side', make('h3', '', title), tools, rows.length > 0 ? list : make('p', 'quiet', empty));
@@ -838,7 +839,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     if (back) back.setAttribute('aria-label', screen.back.tip);
     // Its pages say where one is: the heading would say it twice.
     const title = screen.parts.length === 0 ? make('h2', '', back, screen.heading) : group('parts', t('memory.tab.secondary'), ...screen.parts.map((part) => {
-      const node = press(`part-${part.id}`, part.label, '', () => perform(part.do), false);
+      const node = press(`part-${part.id}`, part.label, '', () => { if (part.do) perform(part.do); }, screen.isBusy && !part.isChosen);
       if (part.isChosen) node.setAttribute('aria-current', 'true');
       return node;
     }));
@@ -1131,6 +1132,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     for (const [id, saved, said, from, to] of drafts) {
       const input = at(id);
       if (input?.getAttribute('data-saved') !== saved) continue;
+      // What is searched for is already in the field, or it is no longer searched for.
+      if (id === 'find' && input.value !== said) continue;
       input.value = said;
       input.setSelectionRange?.(from, to);
     }

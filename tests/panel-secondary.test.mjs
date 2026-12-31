@@ -197,6 +197,22 @@ describe('another vault linked from the panel', () => {
     assert.deepEqual(['ailleurs', 'verrou', 'jardin'].map((name) => Boolean(p.shown(name))), [false, false, true]);
   });
 
+  test('the project\'s entry moved under the question, even for a vault this panel does not show: nothing is written', () => {
+    const p = place({ right: 'linking' });
+    const seal = p.seal();
+    const cfg = p.read();
+    cfg.workspaceBindings[p.key].also.push('ailleurs');
+    p.write(cfg);
+    const moved = p.seal();
+    assert.equal(p.shown('ailleurs'), null, 'not shown here');
+    assert.equal(p.go(remove('jardin'), seal), 'stale');
+    // Its rights alone.
+    cfg.workspaceBindings[p.key].alsoLocked = ['verrou', 'ailleurs'];
+    p.write(cfg);
+    assert.equal(p.go({ ...remove('jardin'), more: ['pause'] }, moved), 'stale');
+    assert.deepEqual(p.entry().also, ['jardin', 'verrou', 'pause', 'ailleurs']);
+  });
+
   test('what had been allowed of it before does not come back when it is linked again', () => {
     const p = place({ right: 'linking' });
     p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');

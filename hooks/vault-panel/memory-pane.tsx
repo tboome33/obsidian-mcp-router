@@ -39,6 +39,8 @@ const AROUND_TILE = 5.6
 
 // Seen on a light ground as on a dark one.
 const FAINT = '#8080802e'
+// The ground of a ticked vault, as in `page.css`.
+const PICKED = `${ACCENT}29`
 // The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
 const FILE_ROWS = 1.12
 const AROUND_LIST = 12.8
@@ -264,9 +266,10 @@ export function memoryFacts(from: {
       openable: rows.filter(isOpenable).map(v => v.name),
       // One that would be writable at once, for every project, is linked where that is said.
       // That setting not read, no one can be told apart from it: none is offered, but as the primary, which it does not concern.
-      candidates: (from.settings || !row ? free : [])
+      // Nor can the family's vault be told apart while its settings are not read.
+      candidates: ((from.settings && fam) || !row ? free : [])
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
-        .map(v => ({ name: v.name, kind: kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true })),
+        .map(v => ({ name: v.name, kind: fam?.places?.[v.name] === 'thisMachine' ? ('local' as const) : kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily } : {}),
       // Only what this session's router lists too: a vault it hides is not told by the library.
       canDescribe: Boolean(from.settings?.library),
@@ -985,11 +988,13 @@ export function drawMemory(
           {tools as never}
           {side.rows.length === 0 && <Text size="caption" dimColor>{side.empty}</Text>}
           {side.rows.slice(list.top, list.top + list.size).map(row => {
-            const words = <Text wrap="truncate-end" weight={row.isPicked ? 'semibold' : undefined}>{`${row.isPicked ? '☑' : '☐'} ${row.label}`}</Text>
+            // Nothing to tick where nothing may be moved.
+            const shown = row.do ? `${row.isPicked ? '☑' : '☐'} ${row.label}` : row.label
+            const words = <Text wrap="truncate-end" weight={row.isPicked ? 'semibold' : undefined}>{shown}</Text>
 
             return (
-              <Box key={`memory-row-${side.id}-${row.name}`} flexDirection="row" justifyContent="space-between" gap={1} alignItems="center" backgroundColor={row.isPicked ? 'userMessageBackground' : undefined}>
-                <Box flexShrink={1}>{row.do && !isBusy ? bare(`memory-tick-${side.id}-${row.name}`, `${row.isPicked ? '☑' : '☐'} ${row.label}`, words, () => given.onDo(row.do!)) : <Box paddingX={0.65}>{words}</Box>}</Box>
+              <Box key={`memory-row-${side.id}-${row.name}`} flexDirection="row" justifyContent="space-between" gap={1} alignItems="center" backgroundColor={row.isPicked ? PICKED : undefined}>
+                <Box flexShrink={1}>{row.do && !isBusy ? bare(`memory-tick-${side.id}-${row.name}`, shown, words, () => given.onDo(row.do!)) : <Box paddingX={0.65}>{words}</Box>}</Box>
                 {row.note && <Box flexShrink={0}><Text size="caption" dimColor>{row.note}</Text></Box>}
               </Box>
             )
@@ -1007,11 +1012,17 @@ export function drawMemory(
             ) : null)}
             {acts.length > 0 && (
               <Box key="memory-arrows" flexDirection={isWide ? 'column' : 'row'} gap={1} alignItems="center" justifyContent="center" flexShrink={0}>
-                {acts.map(act => isBusy ? <Text key={`memory-${act.id}`} dimColor>{isWide ? act.sign : act.stacked}</Text> : (
-                  <Button key={`memory-${act.id}`} label={act.label} variant={act.look === 'main' ? 'primary' : 'secondary'} onPress={() => given.onDo(act.do)}>
-                    <Text weight="bold" size="title">{`  ${isWide ? act.sign : act.stacked}  `}</Text>
-                  </Button>
-                ))}
+                {acts.map(act => {
+                  const isLit = act.look === 'main' && !isBusy
+                  const arrow = <Text weight="bold" size="title" dimColor={isBusy} color={isLit ? '#ffffff' : undefined}>{`   ${isWide ? act.sign : act.stacked}   `}</Text>
+
+                  // The application's own main button is black: violet says here what can be pressed, as in the other two.
+                  return (
+                    <Box key={`memory-arrow-${act.id}`} borderStyle="round" borderColor={isLit ? ACCENT : FAINT} backgroundColor={isLit ? ACCENT : FAINT} paddingX={0} paddingY={0.1}>
+                      {isBusy ? arrow : bare(`memory-${act.id}`, act.label, arrow, () => given.onDo(act.do))}
+                    </Box>
+                  )
+                })}
               </Box>
             )}
             {column(right, null)}
@@ -1025,10 +1036,10 @@ export function drawMemory(
 
   // The pages of a tab: the one in sight is violet, as the enrichment's.
   const partsRow = (parts: BlocksScreen['parts']) => (
-    <Box key="memory-parts" flexDirection="row" flexWrap="wrap" gap={0.5} alignItems="center" backgroundColor="userMessageBackground" borderStyle="round" borderColor="userMessageBackground" paddingX={0.3} paddingY={0.1}>
+    <Box key="memory-parts" flexDirection="row" flexWrap="wrap" gap={0.5} alignItems="center" backgroundColor={FAINT} borderStyle="round" borderColor={FAINT} paddingX={0.3} paddingY={0.1}>
       {parts.map(part => (
-        <Box key={`memory-part-frame-${part.id}`} borderStyle="round" borderColor={part.isChosen ? ACCENT : 'userMessageBackground'} paddingX={0.5} paddingY={0.1}>
-          {bare(`memory-part-${part.id}`, part.label, <Text weight={part.isChosen ? 'bold' : undefined} color={part.isChosen ? ACCENT : undefined}>{part.label}</Text>, () => given.onDo(part.do))}
+        <Box key={`memory-part-frame-${part.id}`} borderStyle="round" borderColor={part.isChosen ? ACCENT : '#00000000'} backgroundColor={part.isChosen ? 'inverseText' : undefined} paddingX={0.5} paddingY={0.1}>
+          {bare(`memory-part-${part.id}`, part.label, <Text weight={part.isChosen ? 'bold' : undefined} color={part.isChosen ? ACCENT : undefined}>{part.label}</Text>, () => part.do && given.onDo(part.do))}
         </Box>
       ))}
     </Box>

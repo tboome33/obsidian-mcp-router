@@ -119,9 +119,9 @@
  *   (`entry`: a line to write, a vault's description; `number`: `place` is null while it cannot be changed; `select`: picking puts `show` on screen, with the name in `pick`)
  *   (`transfer`: two lists of names to tick, and an arrow each way; `stacked`: the same where one is under the other; `find`: narrows the left one)
  * @typedef {{ id: 'left'|'right', title: string, empty: string, rows: { name: string, label: string, note: string, isPicked: boolean, do: Do|null }[] }} Side
- * @typedef {{ kind: 'blocks', id: string, heading: string, parts: { id: string, label: string, isChosen: boolean, do: Do }[], acts: Act[], back: Act|null, blocks: Block[], items: Block[],
+ * @typedef {{ kind: 'blocks', id: string, heading: string, parts: { id: string, label: string, isChosen: boolean, do: Do|null }[], acts: Act[], back: Act|null, blocks: Block[], items: Block[],
  *   question: QuestionPage|null, notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean }} BlocksScreen
- *   (`parts`: the pages of this tab, in sight on each of them, in the place of its heading; `items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
+ *   (`parts`: the pages of this tab, in sight on each of them, in the place of its heading; the one shown leads nowhere, or what is ticked there would be lost; `items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
  * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', vault: string|null, title: string, back: string, scope: string, count: string|null,
  *   note: { text: string, tone: 'plain'|'warning' }|null, open: string|null, canRetry: boolean,
@@ -347,6 +347,8 @@ const NEEDS_A_VALUE = 'languages';
 /** Why a vault's conventions cannot be read, or null. */
 const SHUT = { closed: 'closed', disabled: 'unread', incomplete: 'unread', unreachable: 'silent' };
 
+/** The most OTHER vaults one press moves. */
+export const MORE_MOST = 200;
 /** The vaults a change is about, where it may be about several. */
 export const namesIn = (change) => [change.value, ...(change.more ?? [])];
 
@@ -356,7 +358,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   // Several at once: each has to be one, and none is there twice.
   if (change?.more !== undefined) {
     const names = namesIn(change);
-    return ['add', 'remove'].includes(change.action) && names.length > 1 && new Set(names).size === names.length
+    return ['add', 'remove'].includes(change.action) && names.length > 1 && names.length <= MORE_MOST + 1 && new Set(names).size === names.length
       && names.every((value) => isOffered({ action: change.action, value }, { project, controls }));
   }
   const primary = primaryOf(project);
@@ -982,7 +984,7 @@ function savedLimit(project, controls, t) {
 function partsOf(doing, count, controls, t) {
   if (!controls) return [];
   const shown = PARTS.includes(doing.page) ? doing.page : null;
-  const part = (page, label) => ({ id: page ?? 'vaults', label, isChosen: shown === page, do: { show: page ? { page } : {} } });
+  const part = (page, label) => ({ id: page ?? 'vaults', label, isChosen: shown === page, do: shown === page ? null : { show: page ? { page } : {} } });
   return [part(null, t('memory.part.vaults', { count })), part('link', t('memory.part.link')), part('access', t('memory.part.access'))];
 }
 const PARTS = Object.freeze(['link', 'access']);
@@ -1005,9 +1007,9 @@ function sideOf(side, project, controls, doing) {
   });
 }
 
-/** The one change an arrow asks for: the vaults ticked on its side and in sight, all at once; null where there is none. @returns {PanelChange|null} */
+/** The one change an arrow asks for: the vaults ticked on its side and in sight, all at once, as many as one change may carry (the question counts them, the others stay ticked); null where there is none. @returns {PanelChange|null} */
 export function movedBy(side, { project, controls }, doing) {
-  const [value, ...more] = sideOf(side, project, controls, doing).filter((v) => v.isPicked).map((v) => v.name);
+  const [value, ...more] = sideOf(side, project, controls, doing).filter((v) => v.isPicked).map((v) => v.name).slice(0, MORE_MOST + 1);
   return value === undefined ? null : { action: side === 'left' ? 'add' : 'remove', value, ...(more.length > 0 ? { more } : {}) };
 }
 
@@ -1037,13 +1039,15 @@ function linkPage(project, facts, here, controls) {
   const vaults = secondariesOf(project);
   const isFound = Boolean(String(doing.find ?? '').trim());
   const canMove = controls.links && !project.isLimitSaved;
+  // Which one is the family's, or writable everywhere, is not known: none is offered.
+  const isUnread = controls.candidates?.length === 0 && (controls.isFixedUnread || controls.isFamilyUnread) === true;
   return blocksScreen('link', t('memory.part.link'), project, facts, here, {
     parts: partsOf(doing, vaults.length, controls, t),
     blocks: [
       ...heldBack(project, controls, t),
       controls.links && {
         type: 'transfer', id: 'link',
-        left: side('left', t('memory.link.available'), controls.candidates?.length ?? null, t(!controls.candidates ? 'memory.link.namesNotAllowed' : isFound ? 'add.noMatch' : 'memory.link.noneAvailable')),
+        left: side('left', t('memory.link.available'), isUnread ? null : controls.candidates?.length ?? null, t(isUnread ? 'memory.link.unread' : !controls.candidates ? 'memory.link.namesNotAllowed' : isFound ? 'add.noMatch' : 'memory.link.noneAvailable')),
         right: side('right', t('memory.link.linked'), vaults.length, t('memory.secondary.none')),
         find: controls.candidates?.length > 0 ? { label: t('add.search'), value: doing.find ?? '', send: t('add.filter') } : null,
         acts: canMove ? [arrow('left', 'memory.link.add', '→', '↓'), arrow('right', 'memory.link.remove', '←', '↑')] : [],

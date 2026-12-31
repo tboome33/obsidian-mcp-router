@@ -60,8 +60,8 @@ public; their entries are not reproduced here.
   ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
 - **The Secondary and Family tabs, the workspace's settings and the administration, in the memory panel** of the three applications.
   Secondary: a tile for each linked vault, with its right, its last files, a pause, its opening when it is closed on this computer, and
-  its conventions. Three buttons always in sight open its pages: "My vaults"; "Add or remove", two lists side by side where one or
-  several vaults are ticked, then moved at once by an arrow, after one question that names them; "Access and search", which keeps the
+  its conventions. Three buttons always in sight open its pages: "My vaults"; "Add or remove", two lists side by side (one under
+  the other in a narrow panel) where one or several vaults are ticked, then moved at once by an arrow, after one question that names them; "Access and search", which keeps the
   project to its primary and says how far the assistant may search. (`confirm_workspace_binding` takes `ifAddedReadOnly`, so that
   vaults added together may have different rights.)
   Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done

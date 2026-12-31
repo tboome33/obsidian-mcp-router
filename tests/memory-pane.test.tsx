@@ -1929,6 +1929,35 @@ for (const [columns, sign, room] of [[70, '→', 30], [50, '↓', 34]] as const)
   })
 }
 
+test('which vault is the family\'s cannot be read: none is offered, and it is said', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { error: 'illisible' } as never })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  expect(await ui.find({ key: 'memory-tick-left-famille' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-tick-left-cercle' })).toBeFalsy()
+  expect(await has(ui, /ne sont pas encore lus/)).toBe(true)
+  expect(await ui.find({ key: 'memory-tick-right-potager' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a vault of this computer known by an address is said to be local before it is linked, as after', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, savedHere: false, activeHere: false, places: { ...PLACES, cercle: 'thisMachine' } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  expect(await texts(ui, 'memory-row-left-cercle')).toEqual(['☐ cercle', 'Local'])
+  await ui.unmount()
+})
+
+test('where a saved limit holds the links, the names have no box and there is no arrow', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...MORE, lockedTo: null, workspaceBinding: { ...MORE.workspaceBinding, locked: true } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  expect((await texts(ui, 'memory-row-right-potager'))[0]).toBe('potager')
+  expect(await ui.find({ key: 'memory-tick-right-potager' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-arrows' })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('the search narrows the left list, keeps what is ticked, and moves only what is in sight', async ($, on) => {
   const list = { ...MORE, vaults: [...MORE.vaults, { name: 'normes', type: 'remote', online: true }] }
   const { state, ui } = await lots($, on, { list })

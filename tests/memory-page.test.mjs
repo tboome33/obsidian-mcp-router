@@ -1366,6 +1366,32 @@ describe('the page', () => {
     assert.deepEqual([lastChange(p).action, lastChange(p).value], ['search', 'never']);
   });
 
+  test('while a change waits for its answer, no page takes its place: it is sent once; the page shown, pressed again, keeps its ticks and its search', async () => {
+    let answer;
+    const p = open({ project: many, controls: may(many, { candidates: ['cuisine', 'normes'].map((name) => ({ name, kind: 'local', isReadOnly: false })) }), recent: written, change: () => new Promise((r) => { answer = r; }) });
+    await settle();
+    await go(p, 'tab-secondary');
+    p.click(at(p, 'part-link'));
+    const tick = (id) => { const box = at(p, id); box.checked = !box.checked; box.dispatchEvent(new p.window.Event('change')); };
+    at(p, 'find').value = 'cui';
+    at(p, 'find').dispatchEvent(new p.window.Event('input'));
+    tick('tick-left-cuisine');
+    p.click(at(p, 'part-link'));
+    assert.deepEqual([at(p, 'find').value, at(p, 'tick-left-cuisine').checked, at(p, 'tick-left-normes')], ['cui', true, null]);
+    await go(p, 'move-right');
+    assert.deepEqual(['part-vaults', 'part-access', 'move-right', 'tick-left-cuisine'].map((id) => at(p, id).disabled), [true, true, true, true]);
+    for (const id of ['part-link', 'part-access', 'part-vaults', 'move-right']) p.click(at(p, id));
+    assert.ok(at(p, 'sheet-link'));
+    assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, 1);
+    answer({ status: 'declined' });
+    await settle();
+    assert.equal(at(p, 'tick-left-cuisine').checked, true);
+    // Another page and back: the search is over, and the field says so.
+    p.click(at(p, 'part-access'));
+    p.click(at(p, 'part-link'));
+    assert.deepEqual([at(p, 'find').value, Boolean(at(p, 'tick-left-normes'))], ['', true]);
+  });
+
   test('a check asked before the panel was hidden says nothing after the return, and does not end the new one', async () => {
     const late = [];
     const p = open({ project: many, controls: may(many), recent: written, states: () => new Promise((r) => { late.push(r); }) });

@@ -768,6 +768,7 @@
   "memory.link.available": "Vaults disponibles",
   "memory.link.linked": "Vaults secondaires",
   "memory.link.noneAvailable": "Aucun autre vault à ajouter d’ici pour l’instant.",
+  "memory.link.unread": "Les réglages de cet ordinateur ne sont pas encore lus, ou n’ont pas pu l’être : aucun vault n’est proposé pour l’instant. « Mes vaults », puis « Rafraîchir », les demande à nouveau.",
   "memory.link.namesNotAllowed": "Les noms des autres vaults ne sont pas montrés ici. Pour en ajouter depuis cette application, suis la notice du routeur (commande « allow-linking »).",
   "memory.link.add": "Ajouter les vaults cochés",
   "memory.link.remove": "Retirer les vaults cochés",

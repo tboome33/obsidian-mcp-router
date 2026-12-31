@@ -9,7 +9,7 @@
 | Place | What you do there |
 |---|---|
 | **Primary** tab | See the primary vault, its write right and its last files. Choose another primary. |
-| **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. Three buttons at the top, always in sight, open its three pages: "My vaults"; "Add or remove", with two lists side by side, where you tick one or several vaults and press → to add them or ← to remove them (no note is deleted); "Access and search", which limits the project to its primary and says how far the assistant may search. The limit is a saved setting: an assistant already open may follow it only once restarted, and it needs the primary vault to be turned on. |
+| **Secondary** tab | See each linked vault, change its right, pause it, open it, change its conventions. Three buttons at the top, always in sight, open its three pages: "My vaults"; "Add or remove", with two lists side by side, where you tick one or several vaults and press → to add them or ← to remove them (no note is deleted; in a narrow panel the lists are one under the other, and the arrows are ↓ and ↑); "Access and search", which limits the project to its primary and says how far the assistant may search. The limit is a saved setting: an assistant already open may follow it only once restarted, and it needs the primary vault to be turned on. |
 | **Family** tab | See the family vault once it is in use in this project, and narrow its files to one folder. |
 | **🛠 Workspace** button | Wiki enrichment, access to the family vault, the number of recent files, the hooks, and the way to the administration. |
 | **🧠** button | The library: a drawing of all your vaults, explained below. |
