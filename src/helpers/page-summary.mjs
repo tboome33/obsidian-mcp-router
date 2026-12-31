@@ -68,7 +68,7 @@ function lettersOf(raw) {
 }
 
 /** The line under a table's headings, which makes a table of the lines around it. */
-const isTableRule = (line) => line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(line);
+const isTableRule = (line) => line.includes('|') && line.includes('-') && /^[\s|:-]+$/.test(line);
 
 /**
  * Does this page open with prose, before its first section? A page that holds

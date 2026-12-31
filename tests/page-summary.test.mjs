@@ -91,8 +91,8 @@ test('a summary beside links, a hidden text or a table is still one', () => {
   }
 });
 
-test('a line of brackets that never close is read once', () => {
-  const time = (n) => { const text = `# T\n\n${'[]('.repeat(n)}\n`; const from = process.hrtime.bigint(); opensWithSummary(text); return Number(process.hrtime.bigint() - from) / 1e6; };
+for (const [what, line] of [['brackets that never close', (n) => '[]('.repeat(n)], ['dashes that rule no table', (n) => `|${'-'.repeat(3 * n)}x`]]) test(`a line of ${what} is read once`, () => {
+  const time = (n) => { const text = `# T\n\n${line(n)}\n`; const from = process.hrtime.bigint(); opensWithSummary(text); return Number(process.hrtime.bigint() - from) / 1e6; };
   time(4000);
   const best = (n) => Math.min(...Array.from({ length: 5 }, () => time(n)));
   const [small, large] = [best(8000), best(64000)];

@@ -744,6 +744,8 @@ describe('the first write into a vault carries its conventions', () => {
     };
     assert.equal(await checked('# Page\n\n## Section\n- un\n', '- un\n'), false);
     assert.equal(await checked('# Page\n\n## Section\n', '# Page\n\n', '## Section\n'), true);
+    // The vault puts an end of line between two of them where the first has none.
+    assert.equal(await checked('# Page\n## Section\n', '# Page', '## Section\n'), true);
   });
 
   test('an append is not read back — no whole-page download on every journal line', async () => {

@@ -29,6 +29,7 @@ import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
 import { EVERY_PAGE_CONTRACT, needsSummary } from '../helpers/page-summary.mjs';
+import { appendPostImage } from '../helpers/write-post-image.mjs';
 import { CANONICAL_CONVENTIONS_PATH, SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
@@ -587,7 +588,7 @@ const MAX_PAGES_CHECKED = 10;
 /** The page these appends may have created, to be read back: none when it had to be there already. */
 function appended(page, steps) {
   const mayCreate = needsSummary(page) && steps.every((s) => typeof s?.content === 'string' && s.requireExisting !== true && s.ifMatch === undefined);
-  return mayCreate ? [{ path: page, content: null, onlyIfWhole: steps.map((s) => s.content).join('') }] : [];
+  return mayCreate ? [{ path: page, content: null, onlyIfWhole: steps.map((s) => s.content).reduce(appendPostImage) }] : [];
 }
 
 /** The vault-relative `.md` paths a successful call wrote, and any content it already carries. */
