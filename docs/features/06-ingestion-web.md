@@ -1,5 +1,7 @@
 # 6 · Ingestion web
 
+🇬🇧 [Read this page in English](06-ingestion-web.en.md)
+
 Ramener le web dans le vault : convertir des pages et des vidéos en markdown, nettoyer le bruit avant ingestion, extraire des métadonnées fiables, suivre les liens prometteurs, préserver les images. Ces briques alimentent les workflows de plus haut niveau `wiki-ingest` et `autoresearch` ([fiche 7](07-wiki-gestion-de-connaissances.md)).
 
 ## `webpage_to_markdown`, `bing_search_to_markdown`, `youtube_to_markdown` — le web en markdown

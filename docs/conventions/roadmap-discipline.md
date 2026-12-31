@@ -1,4 +1,6 @@
-# roadmap-discipline — des roadmaps rangées dans le vault et tenues à jour
+# Roadmaps à jour (`roadmap-discipline`) — des roadmaps rangées dans le vault et tenues à jour
+
+🇬🇧 [Read this page in English](roadmap-discipline.en.md)
 
 > Avec cette convention, une roadmap demandée à Claude est créée dans le vault avec une forme fixe, et ses cases sont cochées dès que le travail correspondant est livré.
 
@@ -59,6 +61,8 @@ La phase n'est pas marquée « livrée », puisque l'export reste à faire.
 Le router fournit seulement les outils pour lire et modifier la page. Créer la roadmap au bon endroit, cocher les cases et relire avant d'annoncer une fin de phase reposent entièrement sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Roadmaps à jour**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `roadmap-discipline` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

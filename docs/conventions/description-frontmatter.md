@@ -1,4 +1,6 @@
-# description-frontmatter — une phrase qui dit ce qu'on apprend dans la page
+# Description des pages (`description-frontmatter`) — une phrase qui dit ce qu'on apprend dans la page
+
+🇬🇧 [Read this page in English](description-frontmatter.en.md)
 
 > Avec cette convention, chaque page du wiki porte une phrase de description, rangée dans son en-tête, qui dit ce que le lecteur apprend en l'ouvrant.
 
@@ -53,6 +55,8 @@ Le lecteur sait, depuis l'index, ce qui a été décidé et pourquoi.
 En dehors de ces deux cas, écrire la description repose sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Description des pages**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `description-frontmatter` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

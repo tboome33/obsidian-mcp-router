@@ -1,4 +1,6 @@
-# heading-hierarchy — un plan lisible dans chaque page
+# Titres en ordre (`heading-hierarchy`) — un plan lisible dans chaque page
+
+🇬🇧 [Read this page in English](heading-hierarchy.en.md)
 
 > Avec cette convention, chaque page a un seul grand titre, puis des sections et des sous-sections dans l'ordre, et les pages de décision portent en plus des champs obligatoires.
 
@@ -63,6 +65,8 @@ Le contrôle à l'écriture a aussi ses limites :
 **Pour tout le reste, le router ne vérifie rien** : le H1 unique, les niveaux sautés, la règle des 200 mots et les sections des autres types de page reposent sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Titres en ordre**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `heading-hierarchy` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

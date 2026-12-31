@@ -285,6 +285,7 @@ tests/panel-secondary.test.mjs
 tests/panel-settings-cli.test.mjs
 tests/project-resume.test.mjs
 tests/recent-files.test.mjs
+tests/docs-languages.test.mjs
 tests/memory-view.test.mjs
 tests/memory-look.test.mjs
 tests/memory-page.test.mjs

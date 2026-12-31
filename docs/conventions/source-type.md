@@ -1,4 +1,6 @@
-# source-type — dire d'où vient le contenu d'une page
+# Sources des pages (`source-type`) — dire d'où vient le contenu d'une page
+
+🇬🇧 [Read this page in English](source-type.en.md)
 
 > Avec cette convention, chaque page de fond indique si son contenu est cité d'une source, déduit d'une source, ou rédigé par Claude sans appui direct.
 
@@ -59,6 +61,8 @@ Pour tous les autres types de page, **rien n'est contrôlé**. Et nulle part le 
 Le reste repose sur Claude, qui suit la consigne, et sur les commandes d'enregistrement du router, dont les instructions demandent de remplir ce champ.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Sources des pages**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `source-type` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

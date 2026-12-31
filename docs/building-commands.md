@@ -1,6 +1,8 @@
 # Building your own slash commands on top of obsidian-mcp-router
 
-The router exposes 14 generic MCP tools. They're domain-agnostic on purpose: they work the same whether your vault is for trading, academic research, recipes, gardening logs, or fiction writing.
+🇫🇷 [Lire cette page en français](building-commands.fr.md)
+
+The router exposes generic MCP tools. They're domain-agnostic on purpose: they work the same whether your vault is for trading, academic research, recipes, gardening logs, or fiction writing.
 
 If you want to streamline your *own* workflows on top of those tools, the right place for that is **slash commands in your Claude home** — not in the router itself. The router stays neutral; you build the conventions you need on top of it.
 
@@ -12,7 +14,7 @@ This guide shows the pattern with a few illustrative examples. **Adapt the paths
 
 | Layer | Owns | Lives where |
 |---|---|---|
-| **MCP tools** (the 14) | Reading/writing/searching primitives — agnostic of your folder structure | The router process (this repo) |
+| **MCP tools** | Reading/writing/searching primitives — agnostic of your folder structure | The router process (this repo) |
 | **Slash commands** (your macros) | Workflow orchestration — opinionated about your folders, templates, naming | `~/.claude/commands/*.md` (or per-project `.claude/commands/`) |
 
 Slash commands consume the router's tools; the router knows nothing about your slash commands. That separation keeps the router reusable across vaults and users.

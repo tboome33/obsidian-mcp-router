@@ -1,5 +1,7 @@
 # 15 · Des réponses plus légères (la « compression »)
 
+🇬🇧 [Read this page in English](15-reponses-allegees.en.md)
+
 Le router envoie à l'agent des réponses plus courtes, sans résumer ni reformuler vos notes. Cette fiche explique pourquoi, comment, et ce que cela change pour vous.
 
 ## L'idée en une minute

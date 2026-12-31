@@ -1,4 +1,6 @@
-# default-vault-health-check — vérifier que le vault répond avant d'y écrire
+# Vérifier le vault au départ (`default-vault-health-check`) — vérifier que le vault répond avant d'y écrire
+
+🇬🇧 [Read this page in English](default-vault-health-check.en.md)
 
 > Avec cette convention, Claude vérifie au début de la session que le vault par défaut est ouvert et joignable ; s'il ne l'est pas, il vous le dit en clair et vous donne un lien pour l'ouvrir.
 
@@ -9,7 +11,7 @@ Le router parle à un vault (votre dossier de notes) à travers Obsidian : si Ob
 Cette convention demande à Claude de poser la question au router **avant** la première lecture ou écriture : « le vault par défaut répond-il ? ». Le **vault par défaut** est celui que la session utilise quand vous n'en nommez aucun.
 
 - S'il répond, Claude ne dit rien et continue.
-- S'il ne répond pas, Claude explique la situation en français courant, propose un lien qui ouvre Obsidian sur ce vault, et attend.
+- S'il ne répond pas, Claude explique la situation en langage courant, propose un lien qui ouvre Obsidian sur ce vault, et attend.
 
 La convention demande aussi, quand un appel au router échoue en cours de session, de **ne pas contourner** le problème en modifiant directement les fichiers du vault sur le disque.
 
@@ -46,6 +48,8 @@ Le router **n'oblige pas** Claude à poser la question, ni à vous prévenir. Au
 Le fait de prévenir tôt et en clair repose donc entièrement sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Vérifier le vault au départ**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `default-vault-health-check` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

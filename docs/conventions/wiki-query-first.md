@@ -1,4 +1,6 @@
-# wiki-query-first — chercher dans le wiki avant de répondre
+# Chercher avant de répondre (`wiki-query-first`) — chercher dans le wiki avant de répondre
+
+🇬🇧 [Read this page in English](wiki-query-first.en.md)
 
 > Avec cette convention, quand vous posez une question de fond, Claude commence par regarder ce que le wiki contient déjà, puis répond en citant les notes trouvées.
 
@@ -52,6 +54,8 @@ Le router applique en revanche une vraie règle sur un point voisin : dans un pr
 Si le hook n'est pas activé, la règle repose entièrement sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Chercher avant de répondre**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `wiki-query-first` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

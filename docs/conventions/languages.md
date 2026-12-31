@@ -1,4 +1,6 @@
-# languages — déclarer les langues du vault
+# Langues (`languages`) — déclarer les langues du vault
+
+🇬🇧 [Read this page in English](languages.en.md)
 
 > Avec cette convention, le vault déclare une liste ordonnée de langues ; les pages sont écrites dans ces langues, quelle que soit la langue de la conversation.
 
@@ -63,6 +65,8 @@ Ce contrôle à l'écriture ne couvre pas tout. Voici ce qu'il regarde vraiment 
 Ces signalements sont des **avertissements, jamais des refus** : la page est écrite, et c'est à Claude de la corriger. Si le vault a deux fichiers de conventions concurrents, ou une valeur illisible, le router ne contrôle rien plutôt que de deviner.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Langues** (pour la retirer ; l'installation demande de choisir les langues, voir plus bas).
 
 **Installer dans un vault existant : depuis la conversation.** Cette convention a besoin d'une valeur, et l'onglet **Configuration** du panneau ne la demande pas. Tapez `/obsidian-router:conventions install languages` : Claude vous demande la liste des langues, puis l'installe. Dans l'onglet **Configuration**, tant qu'elle est absente, sa case n'est pas cochable et une ligne vous renvoie vers cette commande.
 

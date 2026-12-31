@@ -13,6 +13,11 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- **The documentation exists in French and in English.** Each page keeps its name and has its translation beside
+  it (`.en.md` or `.fr.md`), with a link from one to the other. A new test fails when a page has no translation,
+  when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between
+  pages is dead. It does not compare the meaning of the sentences. Outdated statements found on the way are corrected
+  (number of tools, content of the reference vault, commands to type).
 - **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
   beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
   last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
@@ -61,6 +66,8 @@ public; their entries are not reproduced here.
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
+- **The help of a convention bears the name the panel gives it**, in French and in English (« Enrichir le wiki », then its id), and a test holds
+  the two together. The page of « Enrichir le wiki » says how it differs from a vault's write right.
 - **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
   project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
   vaults, by when they last served. Colour is the right, thickness the number of pages; a bubble names and describes each.
@@ -94,7 +101,7 @@ public; their entries are not reproduced here.
 - In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.
 - The documentation explains in plain words how the router makes its answers lighter ("compression"): what it
   removes, what it never touches, how to get the full answer, and what was measured. New sheet
-  `docs/features/15-reponses-allegees.md` (French), with a short section in both halves of the README.
+  `docs/features/15-reponses-allegees.md`, with a short section in both halves of the README.
 - **Every change to the server or the panel now considers four hosts**: Claude, ChatGPT Desktop,
   Codex and Hermes Desktop. `contracts/host-capabilities.json` states, for each tool and each
   panel result, what is proven on each host; what has no proof is written `unverified`.

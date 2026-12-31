@@ -1,5 +1,7 @@
 # 14 · Guide des hooks
 
+🇬🇧 [Read this page in English](14-guide-des-hooks.en.md)
+
 > Cette fiche est l'aide de la section **Hooks de ce workspace** du panneau des vaults (onglet **Configuration**). Elle dit, pour chacun des onze hooks du router, **à quoi il sert**, **quand l'activer** et **ce qu'il fait concrètement** : s'il lit seulement, s'il écrit, s'il peut bloquer une réponse, s'il va sur le réseau. Pour l'historique et le fonctionnement interne détaillé, voir la [fiche 12](12-hooks-et-automatisations.md).
 
 ## Un hook, c'est quoi ?

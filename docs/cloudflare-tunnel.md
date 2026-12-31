@@ -1,5 +1,7 @@
 # Exposing a vault through a Cloudflare Tunnel
 
+🇫🇷 [Lire cette page en français](cloudflare-tunnel.fr.md)
+
 This guide walks you through making a local Obsidian vault reachable from anywhere over HTTPS via a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), with optional authentication via Cloudflare Access. Once the tunnel is up, the router on any other machine can talk to the vault as if it were local.
 
 There are three levels of polish, from "5 minutes, no account" to "rock-solid setup with auth in front":

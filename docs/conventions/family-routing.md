@@ -1,4 +1,6 @@
-# family-routing — un seul vault pour la famille, un dossier par personne, rien de privé
+# Rangement familial (`family-routing`) — un seul vault pour la famille, un dossier par personne, rien de privé
+
+🇬🇧 [Read this page in English](family-routing.en.md)
 
 > Avec cette convention, dans un vault partagé par toute une famille, Claude range chaque note dans le dossier de la personne qu'elle concerne, met le commun dans un dossier commun, et n'écrit rien de sensible sans un « oui » clair de la personne concernée, puisque tout le monde peut tout lire.
 
@@ -103,6 +105,8 @@ Le router fournit seulement ce que Claude utilise : l'écriture d'une note renvo
 Un guide d'accompagnement, `who-is-speaking`, aide Claude à poser la question « qui parle ? » et à reconnaître les surnoms.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Rangement familial**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `family-routing` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 
