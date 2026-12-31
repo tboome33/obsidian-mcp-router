@@ -621,7 +621,7 @@ describe('the other tabs', () => {
     }
     const asked = (project) => screenOf('secondary', { asking: { action: 'reach', value: 'linked' } }, may, { project }).question;
     assert.match(asked(lifted).title, /limite enregistrée/);
-    for (const project of [lifted, known([vault({ exclusive: true }), vault({ name: 'jardin', role: 'secondary' })])]) assert.match(asked(project).lines[1], /atteindre d’autres vaults/);
+    for (const project of [lifted, known([vault({ exclusive: true }), vault({ name: 'jardin', role: 'secondary' })])]) assert.match(asked(project).lines[1], /atteindre les vaults ouverts à tous tes workspaces.*réglage de l’ordinateur/);
     assert.match(JSON.stringify(tab('main', { page: 'primary' }, may, { project: lifted }).screen), /limite enregistrée empêche/);
     assert.doesNotMatch(JSON.stringify(tab('main', { page: 'primary' }, may, { project: free }).screen), /limite enregistrée empêche/);
     const none = screenOf('secondary', {}, {}, { project: known([vault()]) });
