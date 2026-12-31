@@ -978,6 +978,10 @@ describe('the other tabs', () => {
     assert.match(away, /ne se changent pas dans ce panneau/);
     assert.doesNotMatch(away, /Reprendre/);
     assert.match(q({ ...chosen, value: 'pause' }, { ...controls, links: false }, limited).lines[1], /ne se changent pas dans ce panneau/);
+    // Where the links may not be named, what the family's script says of them.
+    const unseen = q({ ...chosen, value: 'pause' }, { ...controls, links: false, familyVaults: [{ name: 'pause', isPaused: true }], isLimitUnseen: true }, { ...known([]), primaryAbsence: 'hidden' }).lines.join(' ');
+    assert.match(unseen, /en pause dans ce workspace.*limité à son vault principal/);
+    assert.doesNotMatch(q({ ...chosen, value: 'pause' }, { ...controls, familyVaults: [{ name: 'pause', isPaused: false }] }, known([vault(), linked('pause', { paused: true })], { isLive: true })).lines.join(' '), /en pause dans ce workspace/);
     // The links drawn are older than those the family was read on.
     assert.deepEqual([{}, { isFamilyAhead: true }].map((more) => isOffered(chosen, { project: known([vault()]), controls: { ...controls, familyVaults: [{ name: 'libre' }], ...more } })), [true, false]);
     // Its primary not shown here, or a limit saved: the press would be refused.

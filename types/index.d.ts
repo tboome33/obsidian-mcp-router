@@ -68,6 +68,9 @@ export type FamilyAccess = {
   seal?: string
   /** The digest of this workspace's links when this was read. */
   binding?: string | null
+  /** The vaults paused in this workspace, and whether it is saved as limited to its primary. */
+  pausedHere?: string[]
+  isLimitedHere?: boolean
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number

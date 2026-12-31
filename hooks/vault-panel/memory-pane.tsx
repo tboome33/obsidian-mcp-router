@@ -299,7 +299,9 @@ export function memoryFacts(from: {
         familyName,
         isFamilyAhead: from.isFamilyAhead === true,
         // The same vault under another name is no other vault, and one the router does not load is no choice.
-        familyVaults: fam.vaults.filter(name => name === familyName || (!familyNames.includes(name) && (fam.invalid || !fam.openable || fam.openable.includes(name)))).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
+        familyVaults: fam.vaults.filter(name => name === familyName || (!familyNames.includes(name) && (fam.invalid || !fam.openable || fam.openable.includes(name)))).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false, ...(fam.pausedHere ? { isPaused: fam.pausedHere.includes(name) } : {}) })),
+        // Seen on screen where the primary is: said by the script alone where it is not.
+        isLimitUnseen: !row && fam.isLimitedHere === true,
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,

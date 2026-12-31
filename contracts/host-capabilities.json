@@ -206,7 +206,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "c3e334a03f77ecc2",
+      "fingerprint": "e0876044d1fa62ff",
       "hermes-desktop": "unverified",
       "what": "Activate the permitted family vault in this workspace."
     },
@@ -218,7 +218,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "d2f03c29a53aba42",
+      "fingerprint": "98a907edcb2fe961",
       "hermes-desktop": "unverified",
       "what": "Deactivate the family vault in this workspace."
     },
@@ -230,7 +230,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "a590384cf9ba91b0",
+      "fingerprint": "1d3b153c0523491e",
       "hermes-desktop": "unverified",
       "what": "Submit a family vault selection conditional on the displayed previous vault."
     },
@@ -242,7 +242,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "599c988a6f7988f7",
+      "fingerprint": "844820d7a3d414a5",
       "hermes-desktop": "unverified",
       "what": "Enable or disable the family vault session journal."
     },
@@ -254,7 +254,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "8d029c5c23712fa3",
+      "fingerprint": "5c612dc97e8f23e1",
       "hermes-desktop": "unverified",
       "what": "Allow or stop allowing workspaces to activate the designated family vault."
     },
@@ -266,7 +266,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "5ba77d57eb7dafb4",
+      "fingerprint": "2a5493c2c8c650a6",
       "hermes-desktop": "unverified",
       "what": "Stop designating a family vault."
     },
@@ -278,7 +278,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "f0ef1942c96e2329",
+      "fingerprint": "2eaa0b6a8997b453",
       "hermes-desktop": "unverified",
       "what": "Rewrite a malformed family setting and keep its designation."
     },
@@ -457,7 +457,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "64fc609c37a9f5b8",
+      "fingerprint": "28172c75fdc3092f",
       "hermes-desktop": "unverified",
       "what": "Add a vault to the accessible open-vault list."
     },
@@ -590,7 +590,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "b054bfad6c6a9af0",
+      "fingerprint": "33c3d7aca88cbda0",
       "hermes-desktop": "unverified",
       "what": "Request family status for this workspace."
     },
@@ -650,7 +650,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "c2871b733340e909",
+      "fingerprint": "aeae17f5b337dd22",
       "hermes-desktop": "unverified",
       "what": "Submit registration and family designation through the family script."
     },
@@ -706,7 +706,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "969d95c5a5d5cfed",
+      "fingerprint": "d1c4ec1b43252726",
       "hermes-desktop": "unverified",
       "what": "Take a vault out of the accessible open-vault list, even one no longer registered."
     },

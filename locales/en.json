@@ -1009,7 +1009,7 @@
   "memory.workspace.page.hooks": "Hooks",
   "memory.workspace.page.admin": "Administration",
   "memory.openVaults": "Vaults open to all workspaces",
-  "memory.openVaults.what": "The assistant can reach these vaults from any workspace, even where they are not linked, and write in them. A workspace limited to its primary vault does not reach them.",
+  "memory.openVaults.what": "The assistant can reach these vaults from any workspace, even where they are not linked, and write in them. A workspace limited to its primary vault reaches that one only.",
   "memory.openVaults.do": "Choose these vaults",
   "memory.openVaults.how": "This is chosen in Claude’s panel: 🛠 Workspace button, then Administration.",
   "memory.openVaults.see": "See the vaults open to all",

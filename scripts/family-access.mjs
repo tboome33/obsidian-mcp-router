@@ -70,7 +70,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
-import { updateConfigBindings, bindingEntryDigest, canonicalWorkspaceKey, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
+import { updateConfigBindings, bindingEntryDigest, canonicalWorkspaceKey, readBinding, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
 import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
 import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
@@ -206,6 +206,7 @@ export function vaultPlaces(cfg, readFile) {
 export function status(cfg, workspace, readFile) {
   const access = readFamilyAccess(cfg);
   const key = workspace ? canonicalWorkspaceKey(workspace) : null;
+  const links = workspace ? readBinding(cfg, workspace) : null;
   return {
     familyVault: access.vault,
     // The block is there but not in the shape this script writes: shown, never
@@ -237,6 +238,10 @@ export function status(cfg, workspace, readFile) {
     seal: sealOf(cfg, workspace),
     // This folder's links as they are now: the panel read them elsewhere, perhaps before.
     binding: workspace ? bindingEntryDigest(cfg, workspace) : null,
+    // What of these links would keep a vault activated here out of reach, under
+    // the same seal: the router says none of it where they may not be named.
+    pausedHere: links?.alsoPaused ?? [],
+    isLimitedHere: links?.locked === true,
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };

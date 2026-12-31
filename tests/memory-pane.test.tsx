@@ -2381,6 +2381,24 @@ test('links that may not be named and are not applied yet: no choice of the fami
   await ui.unmount()
 })
 
+test('a primary that may not be named hides the pauses: those the family’s script says are in the question', async ($, on) => {
+  const list = { ...MORE, workspaceBinding: null, workspaceBindingOnFile: { hidden: true, digest: null, vault: null, also: [], aliases: 0, isInForce: true } }
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, vaults: ['famille', 'cercle'], savedHere: false, activeHere: false, activeWorkspaceCount: 0, pausedHere: ['cercle'], isLimitedHere: true } })
+  state.list = list as never
+  await run($)
+  await turns(state)
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  await ui.press({ key: 'memory-family-change' })
+  expect(await until(ui, { key: 'memory-family-use' })).toBe(true)
+  await ui.press({ key: 'memory-family-use' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  const said = (await texts(ui, 'memory-question')).join(' ')
+  expect(said).toMatch(/en pause dans ce workspace/)
+  expect(said).toMatch(/limité à son vault principal/)
+  await ui.unmount()
+})
+
 test('a router that still applies older links: nothing of them is changed from here until it has read its file', async ($, on) => {
   const older = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, isInForce: false } }
   const { state, ui } = await lots($, on, { list: older }, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })

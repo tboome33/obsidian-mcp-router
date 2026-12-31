@@ -3350,6 +3350,8 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     isReachOpen: answer.isReachOpen === true,
     ...(typeof answer.seal === 'string' ? { seal: answer.seal } : {}),
     ...(typeof answer.binding === 'string' ? { binding: answer.binding } : {}),
+    ...(Array.isArray(answer.pausedHere) ? { pausedHere: answer.pausedHere.filter((n): n is string => typeof n === 'string') } : {}),
+    isLimitedHere: answer.isLimitedHere === true,
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,

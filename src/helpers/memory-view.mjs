@@ -48,7 +48,7 @@
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
  *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
- *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean }[], familyName?: string|null,
+ *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean, isPaused?: boolean }[], isLimitUnseen?: boolean, familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
  * What the router knows of the vaults beyond this project. `since`: when it began to note the readings; a book
  * with no name may not be named in this application; `tier`: the widest rights in another project.
@@ -507,7 +507,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), t(!controls?.links ? 'memory.ask.familyVaultAway' : project.isLimitSaved ? 'memory.ask.familyVaultLimit' : 'memory.ask.familyVaultResume')].join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), (controls?.familyVaults?.find((v) => v.name === change.value)?.isPaused ?? vaultOf(project, change.value)?.paused) && [t('memory.ask.familyVaultPaused'), t(!controls?.links ? 'memory.ask.familyVaultAway' : project.isLimitSaved ? 'memory.ask.familyVaultLimit' : 'memory.ask.familyVaultResume')].join(' '), (isShutOut(change.value) || controls?.isLimitUnseen) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
