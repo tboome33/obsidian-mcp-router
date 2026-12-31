@@ -295,8 +295,8 @@ export function memoryFacts(from: {
         isFamilyOff: fam.allowWorkspaceActivation !== true,
         family: familyName === null ? ('none' as const) : ('ready' as const),
         familyName,
-        // The same vault under another name is no other vault.
-        familyVaults: fam.vaults.filter(name => name === familyName || !familyNames.includes(name)).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
+        // The same vault under another name is no other vault, and one the router does not load is no choice.
+        familyVaults: fam.vaults.filter(name => name === familyName || (!familyNames.includes(name) && (fam.invalid || !fam.openable || fam.openable.includes(name)))).map(name => ({ name, kind: fam.places?.[name] === 'thisMachine' ? ('local' as const) : ('remote' as const), isSilent: rows.find(v => v.name === name)?.online === false })),
       } : {}),
       canOpenAll: true,
       isFamilyUnread: !fam,

@@ -20,7 +20,7 @@ The router ships eleven of them, in two families:
 | [`hot-cache-load`](#hot-cache-load) | always on | startup, after a compaction | loads the summary of the vault's recent topics | reads |
 | [`workspace-briefing`](#workspace-briefing) | always on | startup, after a compaction | says which vaults this project is bound to, and whether semantic search works | reads |
 | [`decisions-recall`](#decisions-recall) | always on | at each message | recalls the already settled decisions that touch on the request | reads |
-| [`wiki-query-first-nudge`](#wiki-query-first-nudge) | optional | at each message | pushes Claude to search the wiki before answering | reads · ≈ 2,000 tokens per message |
+| [`wiki-query-first-nudge`](#wiki-query-first-nudge) | optional | at each message of at least 20 characters | pushes Claude to search the wiki before answering | reads · ≈ 2,000 tokens per message |
 | [`session-auto-journal`](#session-auto-journal) | optional | the whole session | writes a journal of each session into the vault | **writes** (vault) |
 | [`wiki-autocommit`](#wiki-autocommit) | optional | after each write into the vault | commits the wiki into git | **writes** (git) |
 | [`vault-link-linter`](#vault-link-linter) | optional | end of each response | refuses a response whose links to the vault are not clickable | **blocks** |
@@ -119,10 +119,10 @@ To turn it off: `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 **What it is for.** The worst waste of a knowledge base: asking a question whose answer is already in it, and getting a reinvented answer instead.
 
-**What it does.** At each message, it reminds Claude to consult the wiki first (index, relevant pages, semantic search). In a code project bound to a vault, it also gives the real paths of the project and the vault, to avoid paths that mix the two.
+**What it does.** At each message of at least 20 characters (not "ok" or "thanks", nor a command that starts with `/`), it reminds Claude to consult the wiki first (index, relevant pages, semantic search). In a code project bound to a vault, it also gives the real paths of the project and the vault, to avoid paths that mix the two.
 
 **When to enable it.** In a project whose vault really contains the useful knowledge (documentation, decisions, research notes).
-**Good to know.** It adds about 2,000 tokens to each message.
+**Good to know.** It adds about 2,000 tokens to each of these messages.
 **In practice.** Reads. Writes nothing, blocks nothing.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 

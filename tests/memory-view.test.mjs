@@ -966,6 +966,16 @@ describe('the other tabs', () => {
     assert.deepEqual([q(chosen).yes, q(chosen).other], ['Le choisir et l’activer ici', 'Le choisir sans l’activer ici']);
     assert.deepEqual([agreedTo(chosen, false), agreedTo(chosen, true), agreedTo({ action: 'add', value: 'libre' }, false)], [{ ...chosen, isActive: true }, chosen, { action: 'add', value: 'libre' }]);
     assert.match(q(chosen, controls, kept).lines[1], /limité à son vault principal/);
+    // Limited to its primary, the project still reaches the primary itself.
+    const itself = { ...chosen, value: kept.vaults[0].name };
+    assert.ok(!q(itself, { ...controls, familyVaults: [{ name: itself.value }] }, kept).lines.some((l) => /limité à son vault principal/.test(l)));
+    assert.ok(!q({ action: 'family', value: 'on' }, { ...controls, familyName: itself.value }, kept).lines.some((l) => /limité à son vault principal/.test(l)));
+    // Two names that would read as one: the odd one is said, never offered.
+    const twins = { ...controls, familyVaults: ['A B', 'A\tB'].map((name) => ({ name, kind: 'local', isSilent: false })) };
+    assert.deepEqual(['A B', 'A\tB'].map((value) => isOffered({ action: 'family-vault', value }, { project: inForce, controls: twins })), [true, false]);
+    const shownTwins = JSON.stringify(screenOf('family', {}, { ...twins, family: 'none', familyName: null }));
+    assert.equal(shownTwins.includes('A\\tB'), false);
+    assert.match(shownTwins, /A B : nom à changer dans le routeur/);
     // Said of a switch somebody turned off, not of one nobody needed yet.
     assert.deepEqual([{ familyName: 'foyer', isFamilyOff: true }, { familyName: null, isFamilyOff: true }, { familyName: 'foyer' }].map((more) => q(chosen, { ...controls, ...more }).lines.some((l) => /coupée pour tout l’ordinateur/.test(l))), [true, false, false]);
     assert.match(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }).title, /Garder les anciennes versions des notes/);

@@ -2027,8 +2027,8 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
   return Boolean(drawn && 'isOn' in change && drawn.installed !== change.isOn) && isUsed
 }
 
-// What a question about the family vault rests on, and which vault that was.
-const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation]) : '')
+// What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
+const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seals ?? {}]) : '')
 const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
@@ -2090,16 +2090,16 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   }
   if (change.action === 'open-vault') {
     const fam = await read($, familyAccess)
-    if (!fam || fam.invalid) {
+    if (!fam || fam.invalid || familySeen(fam) !== shown.family) {
       return { ended: 'stale' }
     }
     await update($, failure, () => null)
     // The script judges the name again, under the config's lock: registered, and no name of the family vault.
-    const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off'], () => t('memory.change.done'))
+    const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off', ...sealed(fam, change.value)], () => t('memory.change.done'))
     background($)
     readSoon($)
 
-    return outcome === 'done' ? { ended: 'done' } : { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail: await read($, failure) }
+    return familyEnded($, outcome)
   }
   if (change.action === 'family' || change.action === 'family-vault') {
     const fam = await read($, familyAccess)
@@ -2111,16 +2111,31 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     background($)
     readSoon($)
 
-    return outcome === 'done' ? { ended: 'done' } : typeof outcome === 'object' ? outcome : { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail: await read($, failure) }
+    return typeof outcome === 'object' ? outcome : familyEnded($, outcome)
   }
 
   return null
 }
 
+// How the script's write ended. Moved since the question, under the config's lock too: asked again, not a failure.
+async function familyEnded($: EngineInterface, outcome: FamilyOutcome): Promise<{ ended: string; detail?: string | null }> {
+  if (outcome === 'done') {
+    return { ended: 'done' }
+  }
+  const detail = await read($, failure)
+  if (outcome === 'refused' && /changed since this was shown/.test(detail ?? '')) {
+    await update($, failure, () => null)
+
+    return { ended: 'stale' }
+  }
+
+  return { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail }
+}
+
 async function changeFamily($: EngineInterface, fam: FamilyAccess, change: PanelChange): Promise<FamilyOutcome | { ended: string; detail: string }> {
   await update($, failure, () => null)
   if (change.action === 'family-vault') {
-    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam)], () => t('memory.change.done'))
+    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam), ...sealed(fam, change.value)], () => t('memory.change.done'))
   }
   if (change.value === 'off') {
     return setFamily($, fam, ['activate', '--off', ...expecting(fam)], () => t('memory.change.done'))
@@ -2131,7 +2146,7 @@ async function changeFamily($: EngineInterface, fam: FamilyAccess, change: Panel
   }
 
   // Both by one write, or neither; the script looks at the other workspaces again, under the config's lock.
-  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam)], () => t('memory.change.done'))
+  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam), ...sealed(fam, fam.familyVault)], () => t('memory.change.done'))
 }
 
 // One secondary's row changed, wherever it is drawn.
@@ -3321,6 +3336,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     openVaults: answer.openVaults,
     openable: Array.isArray(answer.openable) ? answer.openable.filter((n): n is string => typeof n === 'string') : [],
     isReachOpen: answer.isReachOpen === true,
+    seals: Object.fromEntries(Object.entries(answer.seals ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string')),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,
@@ -3473,6 +3489,8 @@ async function removeHiddenLink($: EngineInterface) {
 }
 
 // The family vault the click was drawn for, for `--expect-vault`.
+// What the question rested on for that vault: the script compares it under the config's lock.
+const sealed = (fam: FamilyAccess, vault: string | null) => (vault !== null && fam.seals?.[vault] ? ['--expect-seal', fam.seals[vault]!] : [])
 const expecting = (fam: FamilyAccess) => (fam.familyVault ? ['--expect-vault', fam.familyVault] : ['--expect-none'])
 
 // The primary vault's conventions: every one of the router's library, installed
@@ -5375,7 +5393,7 @@ export const register: Register = on => {
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
-      || (doing?.asking?.action.startsWith('family') === true && shown.family !== '' && askedOn!.family !== shown.family)
+      || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
       || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.links === true
         && !doing!.asking!.action.startsWith('convention')

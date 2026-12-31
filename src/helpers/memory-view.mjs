@@ -389,7 +389,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
     return typeof controls.hidesFamily === 'boolean' && (change.value === 'hidden' ? !controls.hidesFamily && !familyOf(project) : controls.hidesFamily);
   }
   if (change?.action === 'family') return change.value === 'off' ? familyOf(project) !== null : change.value === 'on' && controls.family === 'ready' && !familyOf(project);
-  if (change?.action === 'family-vault') return change.value !== controls.familyName && controls.familyVaults?.some((v) => v.name === change.value) === true;
+  if (change?.action === 'family-vault') return change.value !== controls.familyName && isPlainName(String(change.value)) && controls.familyVaults?.some((v) => v.name === change.value) === true;
   if (change?.action === 'open-vault') {
     const one = controls.openVaults?.vaults.find((v) => v.name === change.value);
     return Boolean(one) && typeof change.isOn === 'boolean' && change.isOn !== one.isOpen && (!change.isOn || (one.isKnown && isPlainName(one.name)));
@@ -440,6 +440,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
   const value = oneLine(change.value);
   // A quotation mark inside a name is marked, so that no name reads as two.
   const listed = (names) => names.map((one) => t('memory.ask.quoted', { vault: oneLine(one).replace(/[\\«»“”]/g, '\\$&') })).join(', ');
+  // A project limited to its primary leaves out every other vault, never the primary itself.
+  const isShutOut = (one) => primary?.exclusive === true && one !== primary.name;
   const ask = (title, lines) => ({ title, lines: lines.filter(Boolean), yes: t('memory.ask.yes'), no: t('memory.ask.no') });
   if (change.action === 'rights') {
     const rank = (tier) => TIERS.findIndex((r) => r.tier === tier);
@@ -496,10 +498,10 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         : ask(t(`memory.ask.search.${change.value}`), [t(`memory.search.${change.value}`)]);
     case 'family':
       if (change.value === 'off') return ask(t('memory.ask.familyOff'), [limitLost(project, familyOf(project)?.name, t)]);
-      return ask(t('memory.ask.family'), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
+      return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
@@ -1166,7 +1168,8 @@ function familyChoice(project, facts, here, controls) {
   const some = controls.familyVaults.filter((v) => v.name !== controls.familyName);
   // Asked, and no answer; one that was not asked is not said to be so.
   const silent = some.filter((v) => v.isSilent);
-  const reachable = some.filter((v) => !v.isSilent);
+  const odd = some.filter((v) => !v.isSilent && !isPlainName(v.name));
+  const reachable = some.filter((v) => !v.isSilent && isPlainName(v.name));
   const picked = reachable.some((v) => v.name === doing.pick) ? doing.pick : reachable[0]?.name ?? null;
   const kindOf = (v) => t(v.kind === 'local' ? 'memory.family.local' : 'memory.family.remote');
   return blocksScreen('family-vault', t(controls.familyName ? 'memory.family.changeTitle' : 'memory.family.none'), project, facts, here, {
@@ -1177,6 +1180,7 @@ function familyChoice(project, facts, here, controls) {
         picked === null ? text(t(some.length > 0 ? 'memory.family.haveNone' : 'memory.family.haveNoOther'), 'quiet')
           : { type: 'select', id: 'family-pick', label: t('memory.family.pick'), options: reachable.map((v) => ({ name: v.name, label: `${oneLine(v.name)} · ${kindOf(v)}` })), picked, show: { page: 'family-vault' } },
         silent.length > 0 && text(t('memory.family.silent', { vaults: silent.map((v) => oneLine(v.name)).join(', ') }), 'quiet'),
+        ...odd.map((v) => text(`${oneLine(v.name)} : ${t('memory.link.oddName')}`, 'quiet')),
         { type: 'acts', acts: [
           act('family-register', t('memory.family.register'), { tab: 'admin' }),
           ...(picked === null ? [] : [act('family-use', t('memory.family.use'), { change: { action: 'family-vault', value: picked } }, { look: 'main' })]),

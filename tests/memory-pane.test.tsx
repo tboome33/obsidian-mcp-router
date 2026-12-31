@@ -1706,7 +1706,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     if (args[0] !== 'status') {
       held.runs.push([name, ...args])
       if (held.fails === name) return answer({ error: 'refus inventé' }, 1)
-      if (held.fails === 'moved') return answer({ error: 'changed meanwhile', isStale: true }, 1)
+      if (held.fails === 'moved') return answer({ error: name === 'family-access.mjs' ? 'the settings changed since this was shown. Nothing was changed; look again and retry.' : 'changed meanwhile', isStale: true }, 1)
     }
     if (name === 'panel-settings.mjs') {
       if (args[0] === 'count') held.settings.counts[after(args, '--place')] = Number(after(args, '--most'))
@@ -2315,6 +2315,20 @@ test('the family vault is chosen among those that answer, after a yes', async ($
   expect(own.runs).toHaveLength(1)
   expect(own.runs[0]!.slice(0, 5)).toEqual(['family-access.mjs', 'family', '--vault', 'cercle', '--activate'])
   expect(await has(ui, /^Le vault familial n’est pas activé ici/)).toBe(false)
+  await ui.unmount()
+})
+
+test('a vault that moved under the question: the script refuses it, and it is asked again', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0, seals: { atelier: 'sceau-1', recettes: 'sceau-2' } } as never })
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  own.fails = 'moved'
+  await ui.press({ key: 'memory-family-use' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  const sent = own.runs[0]!
+  expect(sent[sent.indexOf('--expect-seal') + 1]).toBe({ atelier: 'sceau-1', recettes: 'sceau-2' }[sent[sent.indexOf('--vault') + 1] as 'atelier'])
+  expect(await until(ui, { type: 'Text', text: /^atelier : Ta demande n’a pas été appliquée/ })).toBe(true)
   await ui.unmount()
 })
 

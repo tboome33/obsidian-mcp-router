@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { run, readListen, vaultPlaces, Refusal } from '../scripts/family-access.mjs';
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { hostPlace, transportProblem, remoteVaultEntryFromArgs } from '../src/helpers/remote-vault-entry.mjs';
 
 // A made-up key, built in parts so that no secret scanner reads it as one.
@@ -399,5 +400,40 @@ describe('one script, one write', () => {
     assert.throws(() => run(['family', '--vault', 'plain', '--activate'], at), /--workspace <dir> is required/);
     assert.throws(() => run(['family', '--vault', 'plain', '--activate', '--workspace', here, '--expect-none'], at), /changed since/);
     assert.equal(fs.readFileSync(at, 'utf8'), before);
+  });
+
+  test('a yes given about a vault, a link or a setting that moved since writes nothing', (t) => {
+    const moves = {
+      'nothing moved': [() => {}, true],
+      'the name now leads to another vault': [(cfg) => { cfg.remoteVaults[2].baseUrl = 'http://127.0.0.1:41301'; }, false],
+      'the workspace is linked otherwise': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'work' } }; }, false],
+      'the switch was turned': [(cfg) => { cfg.familyAccess.allowWorkspaceActivation = true; }, false],
+      'something unrelated': [(cfg) => { cfg.remoteVaults[1].baseUrl = 'http://127.0.0.1:41201'; }, true],
+    };
+    for (const [name, [move, isDone]] of Object.entries(moves)) {
+      for (const args of [['family', '--vault', 'plain', '--activate'], ['open', '--vault', 'plain', '--on']]) {
+        const { at, here } = file(t);
+        const seal = run(['status', '--workspace', here], at).seals.plain;
+        const cfg = readCfg(at);
+        move(cfg, here);
+        fs.writeFileSync(at, JSON.stringify(cfg));
+        const answer = () => run([...args, '--workspace', here, '--expect-seal', seal], at);
+        if (isDone) { answer(); continue; }
+        assert.throws(answer, /changed since this was shown/, `${name}: ${args[0]}`);
+        assert.deepEqual(readCfg(at), cfg);
+      }
+    }
+    const { at, here } = file(t);
+    const seal = run(['status', '--workspace', here], at).seals.famille;
+    const cfg = readCfg(at);
+    cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999';
+    fs.writeFileSync(at, JSON.stringify(cfg));
+    assert.throws(() => run(['activate', '--workspace', here, '--on', '--with-option', '--expect-seal', seal], at), /changed since this was shown/);
+  });
+
+  test('an entry the router skips, without its address or its key, is not one to open', (t) => {
+    const { at, here } = file(t, { remoteVaults: [{ name: 'sans-cle', baseUrl: 'http://127.0.0.1:41400' }, { name: 'sans-adresse', apiKey: 'k' }, { name: 'plain', baseUrl: 'http://127.0.0.1:41300', apiKey: 'k' }] });
+    assert.deepEqual(run(['status', '--workspace', here], at).openable.filter((n) => n !== 'work'), ['plain']);
+    assert.throws(() => run(['open', '--vault', 'sans-cle', '--on'], at), /cannot be an open vault/);
   });
 });
