@@ -169,13 +169,13 @@ function urlKey(u) {
  *
  * @param {{ path?: string, diskPath?: string }|null|undefined} entry
  */
-export function vaultFolderKeys(entry) {
-  return entry ? [...pathKeys(entry.path), ...pathKeys(entry.diskPath)] : [];
+export function vaultFolderKeys(entry, how) {
+  return entry ? [...pathKeys(entry.path, how), ...pathKeys(entry.diskPath, how)] : [];
 }
 
-function identityKeys(entry) {
+function identityKeys(entry, how) {
   if (!entry) return [];
-  const keys = vaultFolderKeys(entry);
+  const keys = vaultFolderKeys(entry, how);
   const url = urlKey(entry.baseUrl);
   if (url) keys.push(url);
   if (entry.type === 'local' && entry.insecurePort && entry.httpEnabled !== false) keys.push(ownHttpKey(entry.insecurePort));
@@ -461,8 +461,10 @@ function isAbsoluteLike(p) {
  * still marks a second name of it). Codex, 2026-12-20.
  *
  * @param {unknown} cfg
+ * @param {readonly object[]} [candidates]
+ * @param {{ resolve?: boolean }} [how] `resolve: false`: no folder is looked at
  */
-export function familyAccessForRegistry(cfg, candidates) {
+export function familyAccessForRegistry(cfg, candidates, how) {
   const access = readFamilyAccess(cfg);
   const family = access.vault;
   const none = Object.freeze([]);
@@ -473,7 +475,7 @@ export function familyAccessForRegistry(cfg, candidates) {
   // config only when no descriptor was built (a disabled entry). A stale
   // configured port must not close an unrelated vault (Codex, round 2).
   const own = list.filter((c) => c.name === family);
-  const keys = asFamilyKeys(own.length > 0 ? own.flatMap((c) => c.keys) : configIdentityKeys(cfg, family));
+  const keys = asFamilyKeys(own.length > 0 ? own.flatMap((c) => c.keys) : configIdentityKeys(cfg, family, how));
   const aliases = new Set();
   const aliasFolderKeys = new Set();
   const addAlias = (name, ks) => {
@@ -481,9 +483,12 @@ export function familyAccessForRegistry(cfg, candidates) {
     for (const k of ks) if (k.startsWith('path:')) aliasFolderKeys.add(k);
   };
   // First what else the family vault answers to: another name of it brings its
-  // own folder and ports, by which a third name is recognised. One step only.
-  for (const c of list.filter((x) => x.name !== family && x.keys.some((k) => keys.has(k)))) {
-    for (const k of c.keys) keys.add(k.startsWith(OWN_HTTP) ? k.slice(OWN_HTTP.length) : k);
+  // own folder and ports, by which a third name is recognised, then a fourth, until no more is found.
+  let rest = list.filter((c) => c.name !== family);
+  for (let found = null; found === null || found.length > 0;) {
+    found = rest.filter((c) => c.keys.some((k) => keys.has(k)));
+    rest = rest.filter((c) => !found.includes(c));
+    for (const k of found.flatMap((c) => c.keys)) keys.add(k.startsWith(OWN_HTTP) ? k.slice(OWN_HTTP.length) : k);
   }
   for (const c of list) {
     if (c.name !== family && c.keys.some((k) => keys.has(k))) addAlias(c.name, c.keys);
@@ -496,7 +501,7 @@ export function familyAccessForRegistry(cfg, candidates) {
     if (n === family || built.has(n)) continue;
     // Against the family keys just computed (the effective ones when the
     // family was built), never the configured ones again.
-    const ks = [...configIdentityKeys(cfg, n)];
+    const ks = [...configIdentityKeys(cfg, n, how)];
     if (ks.some((k) => keys.has(k))) addAlias(n, ks);
   }
   return Object.freeze({
@@ -513,11 +518,12 @@ export function familyAccessForRegistry(cfg, candidates) {
  * holding no credential.
  *
  * @param {Array<object>} vaults
+ * @param {{ resolve?: boolean }} [how]
  */
-export function familyIdentityCandidates(vaults) {
+export function familyIdentityCandidates(vaults, how) {
   return Object.freeze((Array.isArray(vaults) ? vaults : [])
     .filter((v) => v && isName(v.name))
-    .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v)) })));
+    .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v, how)) })));
 }
 
 /**
@@ -527,10 +533,10 @@ export function familyIdentityCandidates(vaults) {
  * @param {{ name: string, folder: string, https: number|null, http: number|null }} vault
  *   `http`: null when that port is known to be switched off
  */
-export function localFamilyCandidate({ name, folder, https, http }) {
+export function localFamilyCandidate({ name, folder, https, http }, how) {
   return Object.freeze({
     name,
-    keys: Object.freeze([...pathKeys(folder), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
+    keys: Object.freeze([...pathKeys(folder, how), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
   });
 }
 

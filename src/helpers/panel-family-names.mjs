@@ -28,9 +28,9 @@ export function familyAliases(cfg, { isRead = true, known = [] } = {}) {
       name: vaultSlug(cfg, folder), folder,
       https: real ? Number(new URL(real.baseUrl).port || 443) : ports.https,
       http: real ? real.insecurePort : ports.http,
-    });
+    }, { resolve: isRead });
   });
   const remote = (Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter(Boolean)
     .map((r) => ({ name: r.name, type: 'remote', baseUrl: r.baseUrl, diskPath: isFullPath(r.localPath) ? r.localPath : undefined }));
-  return familyAccessForRegistry(cfg, [...known, ...local, ...familyIdentityCandidates(remote)]).aliases;
+  return familyAccessForRegistry(cfg, [...known, ...local, ...familyIdentityCandidates(remote, { resolve: isRead })], { resolve: isRead }).aliases;
 }

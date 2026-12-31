@@ -82,7 +82,7 @@ import {
   noteConfigSeen,
   parseConfigText,
 } from '../helpers/workspace-bindings.mjs';
-import { isFamilyInConfig } from '../helpers/family-access.mjs';
+import { readFamilyAccess } from '../helpers/family-access.mjs';
 import { familyAliases } from '../helpers/panel-family-names.mjs';
 
 /** A clear refused because it would lift a "never" search scope. */
@@ -143,7 +143,7 @@ const severalSpellingsError = () => new Error(
  * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
  */
 function bindingChangeOf(args) {
-  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifAddedNotFamily']
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifNotFamily']
     .filter((k) => args[k] !== undefined);
   if (beside.length) {
     throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
@@ -302,8 +302,8 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   if (args.ifAddedReadOnly !== undefined && (args.ifAddedTier !== 'soft' || !Array.isArray(args.ifAddedReadOnly) || args.ifAddedReadOnly.some((name) => typeof name !== 'string'))) {
     throw new Error('confirm_workspace_binding: `ifAddedReadOnly` is a list of vault names, and goes with `ifAddedTier: "soft"`.');
   }
-  if (args.ifAddedNotFamily !== undefined && (args.ifAddedNotFamily !== true || args.ifBindingDigest === undefined)) {
-    throw new Error('confirm_workspace_binding: `ifAddedNotFamily` is `true` or absent, and goes with `ifBindingDigest`.');
+  if (args.ifNotFamily !== undefined && (args.ifNotFamily !== true || args.ifBindingDigest === undefined)) {
+    throw new Error('confirm_workspace_binding: `ifNotFamily` is `true` or absent, and goes with `ifBindingDigest`.');
   }
   if (verbs.length) {
     const others = ['vault', 'also', 'locked', 'clear'].filter((k) => args[k] !== undefined);
@@ -1113,14 +1113,15 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       adoptRefusalsRead(readRefusals(cfg, cwd));
       throw severalSpellingsError();
     }
-    // Offered as an ordinary vault: it may have become the family's, or another name of it, while the question waited.
-    if (args.ifAddedNotFamily === true) {
+    // Asked about as an ordinary vault: it may have become the family's, or another name of it, while the question waited.
+    if (args.ifNotFamily === true) {
       const had = readBinding(cfg, cwd)?.also ?? [];
       // As the config names them now, and as this router's vaults were when it loaded them: one may only be told by a third.
-      const aliases = familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] });
-      if ((also ?? []).some((name) => !had.includes(name) && (isFamilyInConfig(cfg, name) || aliases.includes(name)))) {
+      const names = [readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
+      const moved = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
+      if (moved.some((name) => names.includes(name))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
-        throw new Error('confirm_workspace_binding: what this change was asked about an added vault no longer holds, so NO BINDING WAS WRITTEN. '
+        throw new Error('confirm_workspace_binding: what this change was asked about a vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');
       }
     }

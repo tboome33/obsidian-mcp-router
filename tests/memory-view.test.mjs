@@ -828,7 +828,10 @@ describe('the other tabs', () => {
     assert.equal(link({}, { links: false }), undefined);
     // Neither the family's vault nor the rights kept for the whole computer are known: said, and not as « none left ».
     for (const lack of ['isFamilyUnread', 'isFixedUnread']) assert.match(link({}, { candidates: [], [lack]: true }).left.empty, /pas encore lus/);
-    assert.equal(link({}, { candidates: [], isFamilyUnread: true }).left.title, 'Vaults disponibles');
+    const unsure = link({}, { candidates: [], isFamilyUnread: true });
+    assert.equal(unsure.left.title, 'Vaults disponibles');
+    // Any of the linked ones could be the family's: none is taken away either.
+    assert.deepEqual([unsure.right.rows.filter((r) => r.do).length, unsure.acts, unsure.hint, /ni retiré/.test(unsure.left.empty)], [0, [], null, true]);
     // Two names are never read as two others, whatever they hold.
     const asks = (value, more) => questionOf({ action: 'add', value, more }, project, fr, { controls }).lines[0];
     assert.equal(asks('A', ['B']), '« A », « B »');

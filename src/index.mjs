@@ -1032,9 +1032,9 @@ const TOOLS = [
           items: { type: 'string' },
           description: 'With `ifAddedTier: "soft"` only: among the secondaries the write ADDS, those that must be read-only everywhere (`locked`) instead.',
         },
-        ifAddedNotFamily: {
+        ifNotFamily: {
           type: 'boolean',
-          description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it ADDS is now the family vault, or another name of it. Pass it when the user was asked about ordinary vaults.',
+          description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it adds or removes is now the family vault, or another name of it. Pass it when the user was asked about ordinary vaults.',
         },
         refuse: {
           type: 'string',

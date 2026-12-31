@@ -1873,7 +1873,7 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
   const sent = { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true }
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifAddedNotFamily: true, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifNotFamily: true, ifAddedTier: 'soft', also: ['recettes', 'potager', 'cercle'] } }])
   await turns(state)
   expect(await until(ui, { key: 'memory-tick-right-potager' })).toBe(true)
   await ui.press({ key: 'memory-tick-right-potager' })
@@ -1881,7 +1881,7 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
-  expect(writes(state).slice(1)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, also: ['recettes'] } }])
+  expect(writes(state).slice(1)).toEqual([{ tool: 'confirm_workspace_binding', args: { ...sent, ifNotFamily: true, also: ['recettes'] } }])
   await ui.unmount()
 })
 
@@ -1905,7 +1905,7 @@ test('several vaults moved by one arrow: one question naming them, one write, ea
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
   await ui.press({ key: 'memory-yes' })
   await turns(state)
-  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifAddedNotFamily: true, ifAddedTier: 'soft', ifAddedReadOnly: ['normes'], also: ['recettes', 'potager', 'cercle', 'normes'] } }])
+  expect(writes(state)).toEqual([{ tool: 'confirm_workspace_binding', args: { vault: 'atelier', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false, fromVaultPanel: true, ifNotFamily: true, ifAddedTier: 'soft', ifAddedReadOnly: ['normes'], also: ['recettes', 'potager', 'cercle', 'normes'] } }])
   await ui.unmount()
 })
 
@@ -1936,7 +1936,8 @@ test('which vault is the family\'s cannot be read: none is offered, and it is sa
   expect(await ui.find({ key: 'memory-tick-left-famille' })).toBeFalsy()
   expect(await ui.find({ key: 'memory-tick-left-cercle' })).toBeFalsy()
   expect(await has(ui, /ne sont pas encore lus/)).toBe(true)
-  expect(await ui.find({ key: 'memory-tick-right-potager' })).toBeTruthy()
+  // Nor is one taken away: it could be the family's.
+  expect(await ui.find({ key: 'memory-tick-right-potager' })).toBeFalsy()
   await ui.unmount()
 })
 
@@ -1976,7 +1977,7 @@ test('what a question is about is no longer offered: the question ends for good,
   await ui.unmount()
 })
 
-test('the settings can no longer be read under a question: it ends, and what is linked can still be ticked', async ($, on) => {
+test('the settings can no longer be read under a question: it ends, nothing can be moved, and all can once they are read again', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await show(ui, state, 'memory-part-link', 'memory-page-link')
@@ -1984,14 +1985,22 @@ test('the settings can no longer be read under a question: it ends, and what is 
   await turns(state)
   await ui.press({ key: 'memory-move-right' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  const known = own.family
   own.family = { error: 'illisible' } as unknown as typeof own.family
   await clocks.advance!(120_000)
   await turns(state)
   expect(await until(ui, { key: 'memory-page-link' })).toBe(true)
   expect(await has(ui, /Ta demande n’a pas été appliquée/)).toBe(true)
+  // Any of them could be the family's.
+  expect((await texts(ui, 'memory-row-right-potager'))[0]).toBe('potager')
+  expect(await ui.find({ key: 'memory-arrows' })).toBeFalsy()
+  own.family = known
+  await clocks.advance!(120_000)
+  await turns(state)
   await ui.press({ key: 'memory-tick-right-potager' })
   await turns(state)
   expect(await until(ui, { type: 'Text', text: '☑ potager' })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
   expect(writes(state)).toEqual([])
   await ui.unmount()
 })

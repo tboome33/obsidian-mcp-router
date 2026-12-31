@@ -2150,6 +2150,8 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
     args: once({ vault, also, ifBindingDigest: shown.digest, ifNoOtherSpellings: true, ...more, open: false, [FROM_VAULT_PANEL]: true }),
     shows,
   })
+  // Asked about as ordinary vaults: one that became the family's meanwhile is neither linked nor unlinked.
+  const NOT_FAMILY = { ifNotFamily: true }
   const names = change.action === 'add' || change.action === 'remove' ? namesIn(change) : []
   const readOnly = names.filter(n => shown.readOnly?.includes(n))
   switch (change.action) {
@@ -2163,12 +2165,11 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
         available: snap.available.filter(v => !names.includes(v.name)),
         secondaries: [...snap.secondaries, ...snap.available.filter(v => names.includes(v.name)).map(v => ({ ...v, mode: readOnly.includes(v.name) ? ('locked' as const) : ('soft' as const) }))],
         // The rights the question spoke of, or nothing is linked.
-        // Nor is one that became the family's meanwhile.
-      }), { ifAddedNotFamily: true, ...(readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) }) })
+      }), { ...NOT_FAMILY, ...(readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) }) })
     case 'remove':
       return bind(shown.primary, shown.also.filter(n => !names.includes(n)), snap => ({
         ...snap, secondaries: snap.secondaries.filter(v => !names.includes(v.name)), paused: (snap.paused ?? []).filter(v => !names.includes(v.name)),
-      }))
+      }), NOT_FAMILY)
     case 'reach':
       return change.value === 'primary'
         ? { tool: 'lock_vault', args: once({ vault: shown.primary, persist: true, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => ({ ...snap, isLocked: true, lockedTo: shown.primary }) }

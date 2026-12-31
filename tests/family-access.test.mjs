@@ -4,6 +4,7 @@
 // folder; hidden from list_vaults; shared for the write precondition; skipped
 // by the hooks; changed only by scripts/family-access.mjs.
 
+import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1024,5 +1025,28 @@ describe('a registry still holding the name of the inactive family vault', () =>
     assert.throws(() => r.resolveVault('work'), (err) => /locked/.test(err.message) && !err.message.includes(NAME));
     const answer = await listVaults(held({ vaults: [], lockedVault: NAME, defaultVault: NAME, skipped: [] }));
     assert.deepEqual([answer.lockedTo, answer.lockedHidden, answer.defaultVault], [null, true, null]);
+  });
+});
+
+describe('the other names of the family vault, however long the chain', () => {
+  const folder = path.resolve('/v/shared');
+  const at = (name, port, localPath) => ({ name, baseUrl: `https://vault.test:${port}`, apiKey: 'k', ...(localPath ? { localPath } : {}) });
+  const chain = [at('family', 1), at('bridge1', 1, folder), at('bridge2', 2, folder), at('target', 2), at('other', 3)];
+
+  test('each name found brings the next one, in any order; another vault is left out', () => {
+    for (const remoteVaults of [chain, [...chain].reverse()]) {
+      for (const isRead of [true, false]) {
+        assert.deepEqual([...familyAliases({ remoteVaults, familyAccess: { vault: 'family' } }, { isRead })].sort(), ['bridge1', 'bridge2', 'target']);
+      }
+    }
+  });
+
+  test('from the config alone, no folder is looked at', (t) => {
+    const looks = t.mock.method(fs.realpathSync, 'native', (p) => p);
+    const cfg = { remoteVaults: chain, portRegistry: { [path.resolve('/v/own')]: 27124 }, familyAccess: { vault: 'family' } };
+    familyAliases(cfg, { isRead: false });
+    assert.equal(looks.mock.callCount(), 0);
+    familyAliases({ ...cfg, portRegistry: {} });
+    assert.ok(looks.mock.callCount() > 0);
   });
 });

@@ -400,7 +400,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
       && !(controls.isFixedUnread && vault.role === 'secondary');
   }
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
-  if (change?.action === 'remove') return secondary !== null;
+  // Which one is the family's not known, it could be this one.
+  if (change?.action === 'remove') return secondary !== null && !controls.isFamilyUnread;
   if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
@@ -1039,7 +1040,7 @@ function linkPage(project, facts, here, controls) {
   const arrow = (from, label, sign, stacked) => ({ ...act(from === 'left' ? 'move-right' : 'move-left', t(label), { move: from }, { look: movedBy(from, { project, controls }, doing) ? 'main' : 'plain' }), sign, stacked });
   const vaults = secondariesOf(project);
   const isFound = Boolean(String(doing.find ?? '').trim());
-  const canMove = controls.links && !project.isLimitSaved;
+  const canMove = controls.links && !project.isLimitSaved && !controls.isFamilyUnread;
   // Which one is the family's, or writable everywhere, is not known: none is offered.
   const isUnread = controls.candidates?.length === 0 && (controls.isFixedUnread || controls.isFamilyUnread) === true;
   return blocksScreen('link', t('memory.part.link'), project, facts, here, {
@@ -1048,7 +1049,7 @@ function linkPage(project, facts, here, controls) {
       ...heldBack(project, controls, t),
       controls.links && {
         type: 'transfer', id: 'link',
-        left: side('left', t('memory.link.available'), isUnread ? null : controls.candidates?.length ?? null, t(isUnread ? 'memory.link.unread' : !controls.candidates ? 'memory.link.namesNotAllowed' : isFound ? 'add.noMatch' : 'memory.link.noneAvailable')),
+        left: side('left', t('memory.link.available'), isUnread ? null : controls.candidates?.length ?? null, t(isUnread ? (controls.isFamilyUnread ? 'memory.link.unreadFamily' : 'memory.link.unread') : !controls.candidates ? 'memory.link.namesNotAllowed' : isFound ? 'add.noMatch' : 'memory.link.noneAvailable')),
         right: side('right', t('memory.link.linked'), vaults.length, t('memory.secondary.none')),
         find: controls.candidates?.length > 0 ? { label: t('add.search'), value: doing.find ?? '', send: t('add.filter') } : null,
         acts: canMove ? [arrow('left', 'memory.link.add', '→', '↓'), arrow('right', 'memory.link.remove', '←', '↑')] : [],
