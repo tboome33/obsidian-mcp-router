@@ -262,7 +262,8 @@ function judge(cfg, server, change, seal) {
   const { now, status } = stillHolds(cfg, server, seal);
   if (!now) return { status };
   if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
-  return (change.action === 'add' || change.action === 'remove') && isFamilyAmong(cfg, namesIn(change)) ? { status: 'refused' } : { now };
+  // A new primary too; the one it replaces is told by its place.
+  return ['add', 'remove', 'primary'].includes(change.action) && isFamilyAmong(cfg, namesIn(change)) ? { status: 'refused' } : { now };
 }
 
 /**

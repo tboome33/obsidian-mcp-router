@@ -1119,6 +1119,32 @@ test('no primary, and which vault is the family’s not read: none is offered as
   await ui.unmount()
 })
 
+test('a first primary asked about, then the family’s settings unread: the question is gone for good', async ($, on) => {
+  const own = scripts(on)
+  const state = world(on, {
+    hasScripts: true,
+    list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null },
+  })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { key: 'memory-first-primary-choose' })).toBe(true)
+  await ui.press({ key: 'memory-first-primary-choose' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  const was = own.family
+  own.family = { error: 'illisible' } as never
+  await run($)
+  await turns(state)
+  expect(await until(ui, { type: 'Text', text: /^Les réglages du vault Family ne sont pas encore lus/ })).toBe(true)
+  own.family = was
+  await run($)
+  await turns(state)
+  expect(await until(ui, { key: 'memory-first-primary-choose' })).toBe(true)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('a hidden primary is not said to be none', async ($, on) => {
   world(on, { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: null, vault: null, also: [], hidden: true } } })
   await start($)

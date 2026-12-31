@@ -241,6 +241,7 @@ describe('another vault linked from the panel', () => {
       const cfg = p.read();
       p.write({ ...cfg, remoteVaults: [...cfg.remoteVaults, { name: 'pont', baseUrl: 'http://127.0.0.1:32123', localPath: folder, apiKey: 'fictional-key' }] });
       assert.equal(p.go({ ...remove('jardin'), more: ['pause'] }, seal), 'refused', right);
+      for (const keepOld of [true, false]) assert.equal(p.go({ action: 'primary', value: 'jardin', keepOld }, seal), 'refused', right);
       for (const familyAccess of ['foyer', { vault: 'foyer', activeWorkspaces: 'all' }]) {
         p.write({ ...cfg, familyAccess });
         assert.equal(p.go(remove('jardin'), seal), 'not-allowed', right);
