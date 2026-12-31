@@ -233,7 +233,7 @@ export type VaultConventions = { vault: string; items: { id: string; installed: 
 
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | 'rights' | 'configure' | 'family-vault' | null
+  page?: 'primary' | 'conventions' | 'rights' | 'configure' | 'describe' | 'family-vault' | null
   /** Whose page or rights, when it is not the primary's. */
   vault?: string | null
   /** The folder the family vault's files are narrowed to. */
@@ -243,7 +243,7 @@ export type MemoryDoing = {
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
-  /** The description last sent, as it was typed. */
+  /** The description last sent, as it was typed, or the one the AI proposed. */
   typed?: string | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
@@ -251,6 +251,8 @@ export type MemoryDoing = {
   /** What the change was drawn on: nothing is written if it has moved since. */
   shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; isReadOnly?: boolean } | null
   isSent?: boolean
+  /** The AI is writing a description, for the page open. */
+  isSuggesting?: boolean
   /** The tab the last change was asked in, and the vault it names. */
   made?: { tab: string; vault: string | null } | null
   /** That tab was left before the change ended. */

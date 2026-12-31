@@ -5,7 +5,8 @@ import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, Me
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
-import { countOf, isOffered, madeIn, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
+import { HOME_PAGES, describeRequest } from '../../src/helpers/describe-request.mjs'
+import { countOf, isOffered, madeIn, memoryView, proposedIn, questionOf } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1630,6 +1631,8 @@ let hasMemorySettings = false
 let memoryEpoch = 0
 // Each press whose end is said in the memory pane: a later one takes the place of what an earlier one still had to say.
 let memorySayers = 0
+// The last description asked of the AI: an older answer writes nothing.
+let memorySuggestions = 0
 
 // Closed: the polling ends, a reading of the files on its way writes nothing,
 // and the next opening starts from no files rather than from these. A reading
@@ -2328,6 +2331,70 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   }
 }
 
+// How long the AI has for one sentence.
+const SENTENCE_MS = 40_000
+
+// The AI's sentence about this vault, from the names of its latest pages and its home page.
+async function sentenceFor($: EngineInterface, vault: string): Promise<{ ended: string; typed?: string; detail?: string }> {
+  let request: ReturnType<typeof describeRequest>
+  try {
+    const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', { vault, list: 'note-dates', limit: 100 }))) as { recent?: { status?: string; vault?: string; files?: { path: string }[] } }
+    if (said.recent?.vault !== vault || said.recent.status !== 'found') {
+      return { ended: said.recent?.status === 'unreachable' ? 'suggest-silent' : 'suggest-failed' }
+    }
+    const paths = (said.recent.files ?? []).map(f => f.path)
+    let home: string | null = null
+    for (const path of HOME_PAGES) {
+      // Most vaults have one of them only. Without any, the names still say something.
+      const page = await withTimeout($, call($, 'get_file', { vault, path })).then(text => (JSON.parse(text) as { content?: unknown }).content, (err: unknown) => {
+        if (err instanceof Refused) throw err
+
+        return null
+      })
+      if (typeof page === 'string' && page.trim() !== '') {
+        home = page
+        break
+      }
+    }
+    request = describeRequest({ vault, paths, home, language: await read($, language) })
+  } catch (err) {
+    return err instanceof Refused ? { ended: 'suggest-failed', detail: err.message } : { ended: 'suggest-silent' }
+  }
+  if (!request) {
+    return { ended: 'suggest-empty' }
+  }
+  const answer = await $.model.complete({ model: 'haiku', system: request.instructions, prompt: request.input, maxTokens: 300, timeoutMs: SENTENCE_MS })
+  const typed = answer.isAnswered ? proposedIn(answer.text) : ''
+
+  return typed ? { ended: 'suggested', typed } : { ended: 'suggest-failed' }
+}
+
+// Only when the person presses the button. It fills the field: saving it is another press.
+async function suggestDescription($: EngineInterface, vault: string, saved: string) {
+  const was = await read($, memoryDoing)
+  if (was?.isSent || was?.isSuggesting || was?.page !== 'describe') {
+    return
+  }
+  const epoch = memoryEpoch
+  memorySuggestions += 1
+  const mine = memorySuggestions
+  // An opening that ends late says nothing over this.
+  memorySayers += 1
+  const tab = await read($, memoryTab)
+  // What is typed and not saved stays if the AI proposes nothing.
+  const draft = await read($, memoryDraft)
+  const typed = draft?.of === JSON.stringify([was.vault ?? null, was.typed ?? saved]) ? draft.said : was.typed
+  await update($, memoryDraft, () => null)
+  await update($, memoryDoing, now => ({ ...now, typed, isSuggesting: true, ended: null, detail: null, made: { tab, vault } }))
+  const said = await sentenceFor($, vault).catch(() => ({ ended: 'suggest-failed' }))
+  // The primary's page names no vault: another one may have taken its place.
+  const isStillIt = (was.vault ?? null) !== null || (await read($, snapshot))?.primary?.name === vault
+  if (epoch === memoryEpoch && mine === memorySuggestions) {
+    // Left since, that page has nothing under way any more, and nothing is said in another.
+    await update($, memoryDoing, now => (now?.isSuggesting ? (isStillIt ? { ...now, ...said, isSuggesting: false } : null) : now))
+  }
+}
+
 // What a press of the memory pane asks, as the shared description says it.
 async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shown: NonNullable<MemoryDoing['shown']>) {
   if ('change' in what) {
@@ -2338,7 +2405,7 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     await showMemoryPage($, 'conventions', what.conventions)
   } else if ('show' in what) {
     const was = await read($, memoryDoing)
-    if (was?.isSent) {
+    if (was?.isSent || was?.isSuggesting) {
       return
     }
     // As a page opened: an opening that ends late says nothing in it.
@@ -2350,6 +2417,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     }
   } else if ('read' in what) {
     await refreshOrRedial($)
+  } else if ('suggest' in what) {
+    await suggestDescription($, what.suggest, facts.controls?.library?.books.find(b => b.name === what.suggest)?.description ?? '')
   } else if ('open' in what) {
     const epoch = memoryEpoch
     const mine = (memorySayers += 1)

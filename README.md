@@ -189,6 +189,14 @@ node scripts/panel-project.mjs allow-conventions --project <id> --vault <name>
 
 The table needs both authorizations: this one, to read which conventions are on in the vault it names, while the project uses it, and `allow-actions` for the application. Turning them on or off also needs a vault that is not read-only in this project. Turning one off always asks first, and so does turning one on where each write needs your agreement; the question explains what the convention does, with an example. The router then edits the vault's rules file, after keeping a copy of it when text is taken out, and checks the result. "Languages" can be turned off there but not on, because the languages have to be chosen. A vault whose rules are in several files, or in `wiki-meta/conventions.md`, has no table yet: the panel says so. Turning a rule on where the vault's bridge plugin is absent or old is "read, compare, write": an edit made by somebody else at that very instant could be lost. Turning one off is not possible there: the panel says so, and the copy made just before stays beside the rules file. Opening the table reads the vault; "Retry" and a change made there read it again, and nothing else does. When no answer comes back in time, the panel says that it cannot tell whether the change was made. `revoke-conventions` (one vault with `--vault`, otherwise all) withdraws the authorization, and so does `revoke`; allowing the panel again does not bring it back.
 
+**A vault's description proposed by the application's AI.** The "✨ Propose a description" button sends that AI the names of 60 pages of the vault at most and the beginning of its home page, with known credentials masked. It needs an authorization of its own, one vault at a time, on top of `allow-actions`:
+
+```
+node scripts/panel-project.mjs allow-excerpt --project <id> --vault <name>
+```
+
+Nothing is sent before you press the button, and nothing is saved before you press "Save". Hermes puts the sentence in the field. ChatGPT answers in the discussion, where the text sent can be read: you copy the sentence. `revoke-excerpt` (one vault with `--vault`, otherwise all) withdraws it, and so does `revoke`.
+
 The limits, plainly. In Hermes, the assistant's own server has none of these changes. In ChatGPT, they are marked for the panel only, and it is ChatGPT that keeps them from the assistant. An assistant that can run commands on your computer, or call its local services, may change the router's settings itself: this is not a barrier against it.
 
 One server shows one project: it does not know which conversation is calling. A vault declared only through a `VAULT_*` variable is not shown, and one that such a variable replaces is described as the config file has it.
@@ -1654,6 +1662,14 @@ node scripts/panel-project.mjs allow-conventions --project <identifiant> --vault
 ```
 
 Le tableau demande les deux autorisations : celle-ci, pour lire quelles conventions sont activées dans le vault qu'elle nomme, tant que le projet s'en sert, et `allow-actions` pour l'application. Pour les activer ou les désactiver, il faut aussi que le vault ne soit pas en lecture seule dans ce projet. Désactiver une convention demande toujours une confirmation, et en activer une aussi quand chaque écriture attend votre accord ; la question explique ce que fait la convention, avec un exemple. Le router modifie alors le fichier de règles du vault, en gardant une copie avant de retirer du texte, puis vérifie le résultat. « Langues » peut y être désactivée mais pas activée, car il faut choisir les langues. Un vault dont les règles sont dans plusieurs fichiers, ou dans `wiki-meta/conventions.md`, n'a pas encore de tableau : le panneau le dit. Là où le plugin « bridge » du vault est absent ou ancien, activer une règle se fait en trois temps, « lire, comparer, écrire » : une modification faite par quelqu'un d'autre à cet instant précis pourrait être perdue. En désactiver une n'y est pas possible : le panneau le dit, et la copie faite juste avant reste à côté du fichier de règles. Ouvrir le tableau lit le vault ; « Réessayer » et un changement fait là le relisent, et rien d'autre. Si aucune réponse n'arrive à temps, le panneau dit qu'il ne sait pas si le changement a été fait. `revoke-conventions` (un vault avec `--vault`, sinon tous) retire l'autorisation, et `revoke` aussi ; autoriser de nouveau le panneau ne la rend pas.
+
+**La description d'un vault proposée par l'IA de l'application.** Le bouton « ✨ Proposer une description » envoie à cette IA le nom de 60 pages du vault au plus et le début de sa page d'accueil ; les mots de passe et les clés reconnus sont masqués. Il demande une autorisation à part, vault par vault, en plus de `allow-actions` :
+
+```
+node scripts/panel-project.mjs allow-excerpt --project <identifiant> --vault <nom>
+```
+
+Rien n'est envoyé avant votre clic sur ce bouton, et rien n'est enregistré avant votre clic sur « Enregistrer ». Hermes met la phrase dans le champ. ChatGPT répond dans la discussion, où le texte envoyé reste lisible : vous copiez la phrase. `revoke-excerpt` (un vault avec `--vault`, sinon tous) retire l'autorisation, et `revoke` aussi.
 
 Les limites, clairement. Dans Hermes, le serveur de l'assistant n'a aucun de ces changements. Dans ChatGPT, ils sont marqués « pour le panneau seulement », et c'est ChatGPT qui les tient hors de portée de l'assistant. Un assistant qui peut lancer des commandes sur votre ordinateur, ou appeler ses services locaux, peut changer lui-même les réglages du router : ce n'est pas une barrière contre lui.
 

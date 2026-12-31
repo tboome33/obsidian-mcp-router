@@ -12,6 +12,11 @@
  * yes there is sent back. The page is told how it ended, never the question: a
  * page that could answer would make the question worthless.
  *
+ * To have a vault's description proposed, the backend prepares the request and
+ * this file hands it to Hermes' own AI, outside of any conversation. The page
+ * gets the sentence, and has no say in what is asked: it cannot use that AI for
+ * anything else.
+ *
  * Hermes loads this file as it is: no JSX, and no import but these two.
  */
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SandboxedFrame, host, useI18n, useValue } from '@hermes/plugin-sdk'
@@ -19,7 +24,7 @@ import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from
 
 const ID = 'obsidian-router-panel'
 const TITLE = 'Gestion de la mémoire (Memory)'
-const ASKED = ['read_panel_state', 'read_recent_files', 'read_server_memory', 'read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'change_panel_setting']
+const ASKED = ['read_panel_state', 'read_recent_files', 'read_server_memory', 'read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'read_panel_excerpt', 'change_panel_setting']
 const REFUSED = 'This panel cannot do that.'
 
 /** The only pages the panel may have opened in the person's browser: the guide of each convention. */
@@ -30,6 +35,12 @@ const ANSWER_MS = 14000
 
 /** Without a yes within this delay, nothing changes. With the two answers around it, under the 75 seconds the page waits. */
 const QUESTION_MS = 45000
+
+/** For Hermes' AI to write one sentence. With the reading before it, under the 60 seconds the page waits. */
+const SENTENCE_MS = 40000
+
+/** An older Hermes has no way to ask its AI: the page is told, and shows no button. */
+const canPropose = () => typeof host.request === 'function'
 
 /** From the first request to the page's first word: Hermes may answer nothing, and a page may not start. */
 const OPENING_MS = 15000
@@ -62,6 +73,22 @@ const COLOURS = {
 }
 
 const ended = (status) => ({ structuredContent: { format: 1, change: { status } } })
+
+const proposed = (excerpt) => ({ structuredContent: { format: 1, excerpt } })
+
+/** One sentence from Hermes' AI: the model of the conversation in front, or Hermes' own choice where there is none. */
+async function sentenceFor({ vault, instructions, input }) {
+  // The request goes to the window's own machine: another one's conversation is not known there. This computer's own may have no name.
+  if (host.state.focusedSessionOwner.get()?.connectionId !== (host.state.connectionId?.get() || 'local')) return { status: 'failed' }
+  const session = host.state.focusedSessionId?.get()
+  try {
+    const said = await host.request('llm.oneshot', { ...(session ? { session_id: session } : {}), instructions, input, max_tokens: 1024 }, SENTENCE_MS)
+    return typeof said?.text === 'string' && said.text.trim() !== '' ? { status: 'said', vault, text: said.text.slice(0, 2000) } : { status: 'failed' }
+  } catch {
+    // Hermes' own words may hold an address or a model's: none of them goes on.
+    return { status: 'failed' }
+  }
+}
 
 /** The question as the backend gives it, in Hermes' window. Cancel has the focus: a stray Enter changes nothing. */
 function Question({ question, onAnswer }) {
@@ -129,7 +156,7 @@ function Page({ html, locale, agent, rest, openLink, onStart }) {
     const answer = async ({ method, params }) => {
       if (method === 'ui/initialize') {
         onStart()
-        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() }
+        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {}, openLinks: {}, ...(canPropose() ? { experimental: { 'obsidian-router/propose': {} } } : {}) }, hostContext: context() }
       }
       if (method === 'ui/open-link') {
         if (typeof params?.url !== 'string' || !GUIDE.test(params.url)) throw new Error(REFUSED)
@@ -151,6 +178,12 @@ function Page({ html, locale, agent, rest, openLink, onStart }) {
         return done.result
       }
       if (!said?.result) throw new Error('')
+      if (params.name === 'read_panel_excerpt') {
+        const excerpt = said.result.structuredContent?.excerpt
+        if (excerpt?.status !== 'found') return said.result
+        // What was read is of the agent it was asked of, and goes to no other.
+        return proposed(isMine() && canPropose() ? await sentenceFor(excerpt) : { status: 'failed' })
+      }
       return said.result
     }
 

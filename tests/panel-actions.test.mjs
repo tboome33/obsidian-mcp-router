@@ -415,7 +415,7 @@ async function connect(p, { application = 'chatgpt', panels = true, answer, ques
   };
 }
 const yes = () => ({ action: 'accept', content: {} });
-const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'change_panel_setting'];
+const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'read_panel_excerpt', 'change_panel_setting'];
 
 describe('the panel server', () => {
   test('offers the page\'s tools only to an application named at launch that shows panels', async () => {

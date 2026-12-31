@@ -22,6 +22,9 @@ export const ANSWER_MS = 15000;
 /** A change may wait for the person's yes, which the application asks: longer than any limit set on that question. */
 export const CHANGE_MS = 75000;
 
+/** The vault is read, then the application's AI writes a sentence. */
+export const PROPOSE_MS = 60000;
+
 /** While the panel is in view, the settings and the files are read again after this delay. */
 export const AGAIN_MS = 60000;
 
@@ -99,7 +102,7 @@ export function controlsSaid(controls) {
   // Null is an answer: this application may not be told those names.
   const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote'), isReadOnly: isYesNo });
   if (!said || project?.status !== 'known' || !counts || !fixed || !openable || (candidates === null && controls.candidates !== null)) return null;
-  return { controls: { ...said, counts, fixed, openable, candidates, canDescribe: controls.canDescribe === true, library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks) }, project };
+  return { controls: { ...said, counts, fixed, openable, candidates, canDescribe: controls.canDescribe === true, suggestable: names(controls.suggestable) ?? [], library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks) }, project };
 }
 
 /** What the router knows of the vaults, to draw the library; null when it cannot be read: the table is drawn alone. */
@@ -133,6 +136,13 @@ export function conventionsSaid(conventions, vault) {
   return found && items ? { status: 'found', guides: found.guides, items } : null;
 }
 
+/** What `read_panel_excerpt` says of this vault: the text to hand to the AI, or, where the application asked it already, its sentence; null when it cannot be its answer. */
+export function excerptSaid(excerpt, vault) {
+  if (excerpt?.status === 'found') return take(excerpt, { status: one('found'), vault: one(vault), instructions: isName, input: isName });
+  if (excerpt?.status === 'said') return take(excerpt, { status: one('said'), vault: one(vault), text: isName });
+  return take(excerpt, { status: one('empty', 'silent', 'not-allowed', 'failed') });
+}
+
 const ENDED = one('done', 'stale', 'refused', 'not-allowed', 'busy', 'failed', 'unsure', 'declined', 'no-answer', 'cannot-ask', 'no-bridge', 'slow', 'twice', 'opening');
 
 /** Only the names of the standard's look, and never a rule that could load something. */
@@ -142,7 +152,7 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
  * @param {Window} win the page's window; its parent is the application
  * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -151,6 +161,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   let greeting = null;
   let canRead = false;
   let canOpenLinks = false;
+  /** How this application's AI can be asked for a description: into the field, in the discussion, or not at all. */
+  let suggests = null;
   let stopped = false;
   let cycle = 0;
   let timer = null;
@@ -165,6 +177,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   let checked = null;
   /** The last check of the vaults' states asked for. */
   let checks = 0;
+  /** The last description asked of the AI. */
+  let proposals = 0;
 
   const t = (key, vars = {}) => String(texts[language][key] ?? key)
     .replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
@@ -226,6 +240,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     dress(said.hostContext);
     canRead = Boolean(said.hostCapabilities.serverTools);
     canOpenLinks = Boolean(said.hostCapabilities.openLinks);
+    suggests = said.hostCapabilities.experimental?.['obsidian-router/propose'] ? 'field' : said.hostCapabilities.message ? 'discussion' : null;
     post({ method: 'ui/notifications/initialized', params: {} });
   }
 
@@ -280,7 +295,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   async function readControls() {
     try {
       const said = await call('read_panel_controls', {});
-      return (said?.format === SETTINGS_FORMAT && controlsSaid(said.controls)) || { controls: { status: 'unreadable' } };
+      const found = said?.format === SETTINGS_FORMAT ? controlsSaid(said.controls) : null;
+      return found ? { ...found, controls: { ...found.controls, suggests } } : { controls: { status: 'unreadable' } };
     } catch {
       return { controls: null };
     }
@@ -322,7 +338,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   /** Asks each vault whether it answers: only when the person presses the button. */
   async function checkStates() {
-    if (doing.isSent || doing.isChecking) return;
+    if (doing.isSent || doing.isChecking || doing.isSuggesting) return;
     checks += 1;
     const mine = checks;
     const of = signature(facts.project);
@@ -339,6 +355,40 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     // Its tab, or its page, may have been left, and a change asked since: what is said is then that change's.
     if (doing.isChecking) doing = { ...doing, isChecking: false, ended: found?.found.size ? null : 'unread' };
     draw();
+  }
+
+  /** Asks the application's AI for a sentence about this vault: only when the person presses the button. Nothing is saved. */
+  async function propose(vault) {
+    if (doing.isSent || doing.isChecking || doing.isSuggesting) return;
+    proposals += 1;
+    const mine = proposals;
+    const page = doing.vault ?? null;
+    show({ ...doing, isSuggesting: true, ended: null, detail: null, made: { tab, vault } });
+    let ended = 'suggest-failed';
+    let sentence = '';
+    // Left, by a press or by a project that changed: what comes is for nobody.
+    const isLeft = () => stopped || mine !== proposals || !doing.isSuggesting || doing.page !== 'describe' || (doing.vault ?? null) !== page;
+    try {
+      const said = await call('read_panel_excerpt', { vault, language }, PROPOSE_MS);
+      if (isLeft()) return;
+      const excerpt = said?.format === SETTINGS_FORMAT ? excerptSaid(said.excerpt, vault) : null;
+      if (excerpt?.status === 'said') {
+        sentence = proposedIn(excerpt.text);
+        if (sentence) ended = 'suggested';
+      } else if (excerpt?.status === 'found' && suggests === 'discussion') {
+        // The application may ask the person first: as long as for a change.
+        const { isError } = await ask('ui/message', { role: 'user', content: [{ type: 'text', text: `${excerpt.instructions}\n\n${excerpt.input}` }] }, CHANGE_MS);
+        if (!isError) ended = 'suggested-there';
+      } else if (excerpt && excerpt.status !== 'found') ended = `suggest-${excerpt.status}`;
+    } catch { /* said below */ }
+    if (isLeft()) return;
+    doing = { ...doing, isSuggesting: false, ended };
+    draw();
+    const input = at('description');
+    if (sentence && input) {
+      input.value = sentence;
+      input.focus();
+    }
   }
 
   /** Known by what it just did, and no longer by the check: the time of that one is not its own. */
@@ -363,7 +413,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
    */
   async function change(wanted) {
     const reading = facts.controls?.reading;
-    if (doing.isSent || doing.isChecking || !reading) return;
+    if (doing.isSent || doing.isChecking || doing.isSuggesting || !reading) return;
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
@@ -496,6 +546,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     if (!doc.hidden) { read(); return; }
     cycle += 1;
     checks += 1;
+    proposals += 1;
     doing = {};
     isRulesWanted = false;
     checked = null;
@@ -584,6 +635,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     else if (what.change) change(what.change);
     else if (what.tab) goTo(what.tab);
     else if (what.conventions) openConventions(what.conventions);
+    else if (what.suggest) propose(what.suggest);
     else if (what.read) checkStates();
   }
 

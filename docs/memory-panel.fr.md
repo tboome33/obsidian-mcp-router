@@ -26,6 +26,8 @@ Les **étagères** portent les autres vaults de l'ordinateur, selon leur derniè
 
 **La description**, c'est vous qui l'écrivez : bouton « Décrire » sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
 
+**« ✨ Proposer une description »** demande cette phrase à l'IA. Elle lit le nom de 60 pages au plus et le début de la page d'accueil du vault. Rien n'est enregistré sans votre clic sur « Enregistrer ». Dans Claude et Hermes, la phrase arrive dans le champ ; dans ChatGPT, elle arrive dans la discussion et vous la copiez. Chaque proposition utilise un peu de votre abonnement. Le bouton n'apparaît pas pour un vault vide, fermé ou en pause ; dans ChatGPT et Hermes, il demande l'accord `allow-excerpt`.
+
 Le routeur note les lectures depuis la version qui apporte cette bibliothèque : un vault jamais lu n'est rangé aux archives qu'après six mois d'observation. Il ne voit pas ce que vous ouvrez vous-même dans Obsidian. Il garde le nom du vault, la date et le nombre de lectures par jour, jamais vos questions ni les fichiers lus.
 
 Dans un panneau étroit, il ne reste que la table et une petite tablette pour les vaults secondaires. Dans ChatGPT et Hermes, un vault étranger au projet n'est nommé que si vous avez donné l'accord `allow-linking` ; sinon c'est un livre sans nom. Dans Claude, un clic sur un livre ne fait rien : on passe par les onglets.
@@ -80,8 +82,9 @@ La réponse donne l'identifiant du projet. À elle seule, cette commande permet 
 | `allow-actions --project <identifiant> --app chatgpt` | Changer les réglages du projet depuis cette application, demander à ses vaults s'ils répondent, et ouvrir dans Obsidian ceux de cet ordinateur |
 | `allow-linking --project <identifiant> --app chatgpt` | Voir le nom des autres vaults de cet ordinateur, pour en lier un |
 | `allow-conventions --project <identifiant> --vault <nom>` | Voir les conventions de ce vault. Le panneau ne les montre et ne les change que si `allow-actions` est donné aussi. Une convention appartient au vault : un changement vaut pour tous les workspaces et tous les membres qui l'utilisent |
+| `allow-excerpt --project <identifiant> --vault <nom>` | Faire proposer la description de ce vault par l'IA de l'application, si `allow-actions` est donné aussi. Quand vous cliquez sur le bouton, et seulement à ce moment, le nom de 60 de ses pages au plus et le début de sa page d'accueil sont envoyés à cette IA. Les mots de passe et les clés reconnus sont masqués |
 
-Pour Hermes, écrivez `--app hermes`. `allow-recent` et `allow-conventions` valent pour toutes les applications qui montrent ce projet. Les noms affichés peuvent parvenir au modèle de l'application.
+Pour Hermes, écrivez `--app hermes`. `allow-recent`, `allow-conventions` et `allow-excerpt` valent pour toutes les applications qui montrent ce projet. Les noms affichés peuvent parvenir au modèle de l'application.
 
 ## ChatGPT
 

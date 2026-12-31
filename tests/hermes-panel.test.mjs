@@ -17,7 +17,7 @@ import { parseHTML } from 'linkedom';
 
 import { FILES } from '../scripts/hermes-panel.mjs';
 import { CONVENTION_GUIDES } from '../src/helpers/panel-conventions.mjs';
-import { ANSWER_MS, CHANGE_MS } from '../src/memory-page/client.mjs';
+import { ANSWER_MS, CHANGE_MS, PROPOSE_MS } from '../src/memory-page/client.mjs';
 import { memoryPage } from '../src/memory-page/page.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -80,9 +80,9 @@ const flat = (node) => (node && typeof node === 'object' ? [node, ...node.childr
 const words = (node) => (typeof node === 'string' ? node : node?.children?.map(words).join(' ') ?? '');
 
 /** Hermes, with the plugin registered in it. `rest` answers the plugin's backend. */
-function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-primary': 'rgb(1, 2, 3)' } } = {}) {
+function hermes({ rest, request, locale = 'fr', code = source, colours = { '--ui-text-primary': 'rgb(1, 2, 3)' } } = {}) {
   const atom = (value) => ({ get: () => value, set: (next) => { value = next; } });
-  const state = { focusedSessionOwner: atom({ connectionId: 'pc', profile: 'comete' }), connectionId: atom('pc'), profile: atom('comete') };
+  const state = { focusedSessionOwner: atom({ connectionId: 'pc', profile: 'comete' }), connectionId: atom('pc'), profile: atom('comete'), focusedSessionId: atom('session-1') };
   const visible = atom(true);
   const asked = [];
   const opened = [];
@@ -122,7 +122,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     setTimeout: (fn, ms) => { waits.set(fn, ms); return fn; }, clearTimeout: (fn) => waits.delete(fn),
     sdk: {
       Button: 'button', SandboxedFrame: 'frame', Dialog: 'dialog', DialogContent: 'div', DialogDescription: 'div', DialogFooter: 'div', DialogHeader: 'div', DialogTitle: 'h2',
-      host: { state, paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
+      host: { state, ...(request ? { request } : {}), paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
       useI18n: () => ({ locale }), useValue: (one) => one.get(),
     },
     react: lib,
@@ -405,6 +405,73 @@ describe('the pane in Hermes', () => {
     app.visible.set(false);
     await app.settled();
     assert.equal(app.drawn.watching.size, 0);
+  });
+
+  describe('a description asked of Hermes\' own AI', () => {
+    const call = { jsonrpc: '2.0', id: 51, method: 'tools/call', params: { name: 'read_panel_excerpt', arguments: { vault: 'atelier', language: 'fr', instructions: 'Autre chose' } } };
+    const excerpt = { status: 'found', vault: 'atelier', instructions: 'Écris une phrase.', input: 'Pages' };
+    const setup = async (request, given = excerpt) => {
+      const requests = [];
+      const app = hermes({
+        request: request && (async (...args) => { requests.push(args); return request(app); }),
+        rest: (body) => (body.tool === 'read_panel_excerpt' ? said({ format: 1, excerpt: given }) : answers()(body)),
+      });
+      await app.settled();
+      const heard = [];
+      app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      return { app, requests, async press() { app.post(call); await settle(); return heard.at(-1)?.result?.structuredContent.excerpt; } };
+    };
+
+    test('the page gets the sentence alone, and what is asked is the backend\'s, in the conversation\'s own model', async () => {
+      const p = await setup(() => ({ text: 'Tout sur la comète.' }));
+      assert.deepEqual(JSON.parse(JSON.stringify(await p.press())), { status: 'said', vault: 'atelier', text: 'Tout sur la comète.' });
+      const [[method, params, limit]] = p.requests;
+      assert.equal(p.requests.length, 1);
+      assert.equal(method, 'llm.oneshot');
+      assert.deepEqual(JSON.parse(JSON.stringify(params)), { session_id: 'session-1', instructions: 'Écris une phrase.', input: 'Pages', max_tokens: 1024 });
+      assert.ok(limit + ANSWER_MS < PROPOSE_MS);
+      p.app.state.focusedSessionId.set(null);
+      await p.press();
+      assert.ok(!('session_id' in p.requests[1][1]));
+    });
+
+    test('this computer\'s own Hermes, which has no name for the window, is asked too', async () => {
+      const p = await setup(() => ({ text: 'Oui.' }));
+      p.app.state.connectionId.set(null);
+      p.app.state.focusedSessionOwner.set({ connectionId: 'local', profile: 'comete' });
+      await p.app.settled();
+      const heard = [];
+      p.app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      p.app.post(call);
+      await settle();
+      assert.equal(heard[0].result.structuredContent.excerpt.status, 'said');
+    });
+
+    test('nothing goes to the AI of another machine, nor when nothing was read', async () => {
+      const p = await setup(() => ({ text: 'Oui.' }));
+      p.app.state.connectionId.set('server');
+      assert.equal((await p.press()).status, 'failed');
+      const q = await setup(() => ({ text: 'Oui.' }), { status: 'not-allowed' });
+      assert.equal((await q.press()).status, 'not-allowed');
+      assert.deepEqual([p.requests, q.requests], [[], []]);
+    });
+
+    test('a refusal, an empty answer and an older Hermes give no sentence, and none of Hermes\' own words', async () => {
+      for (const request of [() => { throw new Error('http://interne.invalid'); }, () => ({ text: ' ' }), () => null, undefined]) {
+        assert.deepEqual(JSON.parse(JSON.stringify(await (await setup(request)).press())), { status: 'failed' });
+      }
+    });
+
+    test('the page is told that it can be asked, only where it can', async () => {
+      for (const request of [() => ({}), undefined]) {
+        const { app } = await setup(request);
+        const heard = [];
+        app.frame.contentWindow.postMessage = (data) => heard.push(data);
+        app.post({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'x' } });
+        await settle();
+        assert.equal(Boolean(heard[0].result.hostCapabilities.experimental?.['obsidian-router/propose']), Boolean(request));
+      }
+    });
   });
 
   describe('a change that needs a yes', () => {

@@ -39,15 +39,15 @@ const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(
 /** What a server says that offers no change: it has no such tool. */
 const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
 const FACTS = {
-  read_panel_states: ['states', SETTINGS_FORMAT], read_server_memory: ['memory', MEMORY_FORMAT],
+  read_panel_excerpt: ['excerpt', SETTINGS_FORMAT], read_panel_states: ['states', SETTINGS_FORMAT], read_server_memory: ['memory', MEMORY_FORMAT],
   read_panel_state: ['project', STATE_FORMAT], read_recent_files: ['recent', FILES_FORMAT],
   read_panel_controls: ['controls', SETTINGS_FORMAT], read_panel_conventions: ['conventions', SETTINGS_FORMAT], change_panel_setting: ['change', SETTINGS_FORMAT],
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
-  const facts = { project, recent, controls, conventions, change, states, memory };
+  const facts = { project, recent, controls, conventions, change, states, excerpt, memory };
   const sent = [];
   const timers = new Map();
   let serial = 0;
@@ -61,6 +61,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       const give = async () => {
         if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
         if (m.method === 'ui/open-link') return {};
+        if (m.method === 'ui/message') return typeof sending === 'function' ? sending() : sending;
         assert.equal(m.method, 'tools/call');
         const [key, format] = FACTS[m.params.name];
         const value = typeof facts[key] === 'function' ? await facts[key](m.params) : facts[key];
@@ -502,6 +503,93 @@ describe('the page', () => {
     const asked = p.calls().filter((one) => one.name === 'change_panel_setting').map((one) => one.arguments);
     assert.equal(asked.length, 1);
     assert.deepEqual([asked[0].action, asked[0].value], ['describe', 'x'.repeat(199)], JSON.stringify(asked));
+  });
+
+  describe('a description asked of the AI', () => {
+    const project = known([vault()]);
+    const controls = may(project, { canDescribe: true, suggestable: ['comete'], library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 9, description: 'Ancien texte', tier: null }] } });
+    const FIELD = { serverTools: {}, experimental: { 'obsidian-router/propose': {} } };
+    const found = { status: 'found', vault: 'comete', instructions: 'Écris une phrase.', input: 'Pages' };
+    const at = async (more) => {
+      const p = open({ project, controls, capabilities: FIELD, ...more });
+      await settle();
+      p.click(p.document.getElementById('describe'));
+      const get = (id) => p.document.getElementById(id);
+      return { ...p, get, async press() { p.click(get('suggest')); await settle(); }, asked: () => p.calls().filter((one) => one.name === 'read_panel_excerpt').map((one) => one.arguments), saved: () => p.calls().some((one) => one.name === 'change_panel_setting') };
+    };
+
+    test('comes in the field, to be corrected: nothing is saved without its own press', async () => {
+      const p = await at({ excerpt: { status: 'said', vault: 'comete', text: '« Tout sur la comète. »\nVoilà.' } });
+      assert.deepEqual(p.asked(), [], 'nothing before the press');
+      await p.press();
+      assert.deepEqual(p.asked(), [{ vault: 'comete', language: 'fr' }]);
+      assert.equal(p.get('description').value, 'Tout sur la comète.');
+      assert.match(p.text('screen'), /Voici une proposition/);
+      assert.equal(p.saved(), false);
+      p.click(p.get('description-save'));
+      await settle();
+      assert.equal(p.calls().find((one) => one.name === 'change_panel_setting').arguments.value, 'Tout sur la comète.');
+    });
+
+    test('where only the discussion reaches the AI, it is asked there, once, and the field is left as it is', async () => {
+      const p = await at({ excerpt: found, capabilities: { serverTools: {}, message: {} } });
+      p.get('description').value = 'En cours';
+      await p.press();
+      const messages = p.sent.filter((m) => m.method === 'ui/message').map((m) => m.params);
+      assert.deepEqual(messages, [{ role: 'user', content: [{ type: 'text', text: 'Écris une phrase.\n\nPages' }] }]);
+      assert.equal(p.get('description').value, 'En cours');
+      assert.match(p.text('screen'), /partie dans la session/);
+      const refused = await at({ excerpt: found, capabilities: { serverTools: {}, message: {} }, sending: { isError: true } });
+      await refused.press();
+      assert.match(refused.text('screen'), /n’a pas pu proposer/);
+    });
+
+    test('a page left while the request is on its way says nothing of it afterwards', async () => {
+      let sent;
+      const p = await at({ excerpt: found, capabilities: { serverTools: {}, message: {} }, sending: () => new Promise((r) => { sent = r; }) });
+      await p.press();
+      p.turn(true);
+      p.turn(false);
+      await settle();
+      p.click(p.get('describe'));
+      sent({});
+      await settle();
+      assert.ok(p.get('description'));
+      assert.doesNotMatch(p.text('screen'), /partie dans la session/);
+    });
+
+    test('an application that can do neither shows no button', async () => {
+      const p = await at({ capabilities: { serverTools: {} } });
+      assert.ok(p.get('description') && !p.get('suggest'));
+    });
+
+    test('no proposal, or one about another vault: said, and what was typed stays', async () => {
+      for (const [excerpt, words] of [[{ status: 'empty' }, /pas encore de page/], [{ status: 'silent' }, /ne répond pas/], [{ status: 'not-allowed' }, /plus autorisée/],
+        [{ status: 'said', vault: 'jardin', text: 'Un jardin.' }, /n’a pas pu proposer/], [{ status: 'said', vault: 'comete', text: '""' }, /n’a pas pu proposer/], [found, /n’a pas pu proposer/], [() => { throw new Error('x'); }, /n’a pas pu proposer/]]) {
+        const p = await at({ excerpt });
+        p.get('description').value = 'En cours';
+        await p.press();
+        assert.match(p.text('screen'), words);
+        assert.equal(p.get('description').value, 'En cours');
+        assert.equal(p.sent.some((m) => m.method === 'ui/message'), false);
+      }
+    });
+
+    test('while it is written nothing else can be pressed, and a page left since is not written in', async () => {
+      let give;
+      const p = await at({ excerpt: () => new Promise((r) => { give = r; }) });
+      await p.press();
+      assert.match(p.text('screen'), /écrit une proposition/);
+      assert.ok(p.get('suggest').disabled && p.get('description-save').disabled);
+      p.turn(true);
+      p.turn(false);
+      await settle();
+      p.click(p.get('describe'));
+      give({ status: 'said', vault: 'comete', text: 'Trop tard.' });
+      await settle();
+      assert.equal(p.get('description').value, 'Ancien texte');
+      assert.doesNotMatch(p.text('screen'), /proposition\./);
+    });
   });
 
   /** Unfold the rights, tick one, confirm. */

@@ -120,6 +120,8 @@ def ask(body: dict):
         return controls()
     if body.get("tool") == "read_panel_conventions":
         return as_result(put({"conventions": True, "vault": arguments.get("vault")}).get("said"))
+    if body.get("tool") == "read_panel_excerpt":
+        return as_result(put({"excerpt": True, "vault": arguments.get("vault"), "language": arguments.get("language")}).get("said"))
     if body.get("tool") == "read_panel_states":
         return as_result(put({"states": True}).get("said"))
     if body.get("tool") == "change_panel_setting":

@@ -12,9 +12,10 @@
  *
  * IT CHANGES SOMETHING IN ONE CASE. Told by its command line which application
  * it is set up in, and connected to one that shows its page, it also offers
- * that page four tools, declared as the page's and not the assistant's: what
- * may be changed, the conventions of one vault, whether the vaults answer, and
- * the change itself
+ * that page five tools, declared as the page's and not the assistant's: what
+ * may be changed, the conventions of one vault, whether the vaults answer, what
+ * a vault's description is proposed from (helpers/panel-excerpt.mjs), and the
+ * change itself
  * (helpers/panel-actions.mjs holds the closed list and the checks). Nothing is written before the person allowed it for
  * this project and this application; what widens the assistant's rights is
  * written only after the application itself showed the question to the person
@@ -153,6 +154,14 @@ export const STATES_TOOL = Object.freeze({
   _meta: PAGE_ONLY,
 });
 
+export const EXCERPT_TOOL = Object.freeze({
+  name: 'read_panel_excerpt',
+  description: 'For the memory panel\'s own page, when the person presses its button to have a description proposed: the names of some pages of one vault and the beginning of its home page. Reads only.',
+  inputSchema: { type: 'object', properties: { vault: { type: 'string', maxLength: 200 }, language: { type: 'string', enum: ['fr', 'en'] } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: PAGE_ONLY,
+});
+
 export const CHANGE_TOOL = Object.freeze({
   name: 'change_panel_setting',
   description: 'For the memory panel\'s own page, when the person presses one of its buttons. Never call it yourself: tell the person to use the panel.',
@@ -235,6 +244,7 @@ function pageChanges(server, given, questionMs) {
     // Loaded when asked: most servers never need what talks to a vault.
     [CONVENTIONS_TOOL, async (args) => (await import('./helpers/panel-conventions.mjs')).readPanelConventions({ ...given, vault: vaultAsked(args) })],
     [STATES_TOOL, async () => (await import('./helpers/panel-states.mjs')).readPanelStates(given)],
+    [EXCERPT_TOOL, async (args) => (await import('./helpers/panel-excerpt.mjs')).readPanelExcerpt({ ...given, vault: vaultAsked(args), language: args?.language })],
     [CHANGE_TOOL, async (args) => ({ format: CHANGE_FORMAT, change: await change(args) })],
   ]);
 }

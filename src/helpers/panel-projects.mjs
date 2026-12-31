@@ -21,6 +21,7 @@
  *       "resume": absent | { "vault", "identity", "read": null | { "id", "at": "<ISO date>", "installation": "<id>" } },
  *       "recent": absent | [{ "name", "identity", "id", "at": "<ISO date>", "installation": "<id>" }],
  *       "conventions": absent | [ the same as "recent" ],
+ *       "excerpt": absent | [ the same as "recent" ],
  *       "serverMemory": absent | { "address", "id", "at": "<ISO date>", "installation": "<id>" },
  *       "actions": absent | { "chatgpt"|"hermes": { "id", "at": "<ISO date>", "installation": "<id>" } } } } }
  *
@@ -351,7 +352,7 @@ export function panelResumeSource(cfg, id, { installation }) {
 }
 
 /** What is allowed one vault at a time, on top of the grant. */
-const VAULT_READINGS = Object.freeze(['recent', 'conventions']);
+const VAULT_READINGS = Object.freeze(['recent', 'conventions', 'excerpt']);
 
 /** The authorization of this kind for this vault, if it holds here and now. No disk. */
 function vaultReadingGrant(cfg, project, installation, kind, name) {
@@ -378,6 +379,14 @@ export function panelConventionsSource(cfg, id, { installation, vault = null }) 
   return name === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'conventions', name, { installation });
 }
 
+/** The same, to read what a description is proposed from. */
+export function panelExcerptSource(cfg, id, { installation, vault = null }) {
+  const { project: state } = panelProjectState(cfg, id, { installation });
+  if (state.status !== 'known') return state;
+  const name = vault ?? state.vaults.find((v) => v.role === 'primary')?.name;
+  return name === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'excerpt', name, { installation });
+}
+
 function vaultReadingSource(cfg, id, kind, name, { installation }) {
   const { project: state } = panelProjectState(cfg, id, { installation });
   if (state.status !== 'known') return state;
@@ -386,8 +395,8 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
   const { folder, remote, state: served } = servedEntry(cfg, name);
   const binding = panelProjectBinding(cfg, readProject(cfg, id));
   const { paused } = describeVault(cfg, binding, name);
-  // The conventions are asked of the vault itself: not of one the project is kept from. The files are this computer's own record.
-  const isKeptFrom = kind === 'conventions' && binding?.locked === true && binding.vault !== name;
+  // These are asked of the vault itself: not of one the project is kept from. The files are this computer's own record.
+  const isKeptFrom = kind !== 'recent' && binding?.locked === true && binding.vault !== name;
   if (paused || isKeptFrom || served !== 'not-checked') return { status: 'unusable' };
   return {
     target: {

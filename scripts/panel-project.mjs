@@ -17,6 +17,8 @@
  *   node scripts/panel-project.mjs revoke-recent --project <id> [--vault <name>]
  *   node scripts/panel-project.mjs allow-conventions  --project <id> --vault <name>
  *   node scripts/panel-project.mjs revoke-conventions --project <id> [--vault <name>]
+ *   node scripts/panel-project.mjs allow-excerpt  --project <id> --vault <name>
+ *   node scripts/panel-project.mjs revoke-excerpt --project <id> [--vault <name>]
  *   node scripts/panel-project.mjs allow-server-memory  --project <id> --server <address>
  *   node scripts/panel-project.mjs revoke-server-memory --project <id>
  *   node scripts/panel-project.mjs allow-actions  --project <id> --app <chatgpt|hermes|chatgpt,hermes>
@@ -54,6 +56,12 @@
  * every member that uses this vault. `revoke-conventions` without `--vault`
  * withdraws every vault's.
  *
+ * `allow-excerpt` lets the PANEL have a description of ONE vault proposed by the
+ * application's own AI, when the person presses that button: the names of 60 of
+ * its pages at most and the beginning of its home page are then sent to that AI.
+ * It needs `allow-actions` too. `revoke-excerpt` without `--vault` withdraws every
+ * vault's.
+ *
  * `allow-server-memory` lets them read how much memory the dedicated server at
  * that address has left. The address is the one of its view agent.
  *
@@ -70,7 +78,7 @@
  * `allow-linking`, on top of it, shows that panel the NAMES of this computer's
  * other vaults, so that the person can link one to the project there. The
  * family vault is never among them. A vault linked that way is shown to every
- * application that starts this project's server; its files and its conventions
+ * application that starts this project's server; its files, its conventions and its text
  * still have to be allowed apart.
  *
  * Exit 1 with `{ error }` on a refusal; the config is left as it was, except that a
@@ -105,6 +113,7 @@ const OPTIONS = {
   resume: ['--workspace', '--label', '--source'], 'allow-resume': ['--project'], 'revoke-resume': ['--project'],
   'allow-recent': ['--project', '--vault'], 'revoke-recent': ['--project', '--vault'],
   'allow-conventions': ['--project', '--vault'], 'revoke-conventions': ['--project', '--vault'],
+  'allow-excerpt': ['--project', '--vault'], 'revoke-excerpt': ['--project', '--vault'],
   'allow-server-memory': ['--project', '--server'], 'revoke-server-memory': ['--project'],
   'allow-actions': ['--project', '--app'], 'revoke-actions': ['--project', '--app'],
   'allow-linking': ['--project', '--app'], 'revoke-linking': ['--project', '--app'],
@@ -242,15 +251,16 @@ export function run(args, configPath = ownConfigPath(), { now = () => new Date()
         return next;
       }
       const given = { installation: readInstallationId(), at: now(), newId: newId() };
-      const ofVault = /^(allow|revoke)-(recent|conventions)$/.exec(command);
+      const ofVault = /^(allow|revoke)-(recent|conventions|excerpt)$/.exec(command);
       if (ofVault) {
         const vault = values.get('--vault');
         const allow = ofVault[1] === 'allow';
         const kind = ofVault[2];
-        if (allow && !vault) throw new Refusal(`--vault <name> is required: the ${kind === 'recent' ? 'recent files' : kind} are allowed one vault at a time`);
+        if (allow && !vault) throw new Refusal(`--vault <name> is required: the ${{ recent: 'recent files are', excerpt: 'text sent to the AI is' }[kind] ?? `${kind} are`} allowed one vault at a time`);
         const next = allow ? withVaultReading(cfg, id, kind, vault, given) : withoutVaultReading(cfg, id, kind, vault ?? null);
         const covers = kind === 'recent'
           ? `names and dates of the files written in "${vault}" from this computer, and of all the notes of that vault, its other members' included`
+          : kind === 'excerpt' ? `with allow-actions, sending the names of 60 pages at most of "${vault}" and the beginning of its home page to the application's AI, when the person presses "propose a description"`
           : `which writing conventions are on in "${vault}"; with allow-actions, changing them for every workspace and member that uses it`;
         // The same words for a vault that does not exist and for one that may not be shown.
         if (next === null) throw new Refusal(allow ? 'this vault is not among those allowed for that project (see: list). Nothing was changed.' : 'no project has that id. Nothing was changed.');

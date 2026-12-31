@@ -48,7 +48,7 @@ const AUDIT = {
   canonicalFile: null,
 }
 
-const READS = new Set(['list_vaults', 'read_recent_files', 'audit_vault_conventions'])
+const READS = new Set(['list_vaults', 'read_recent_files', 'audit_vault_conventions', 'get_file'])
 
 // The last files are read on a timer: the test's clock has to move for them.
 const clocks: { advance?: (ms: number) => Promise<unknown> } = {}
@@ -85,6 +85,8 @@ type State = {
   refuse?: string
   /** The test holds the person's own scripts itself. */
   hasScripts?: boolean
+  /** The vault's pages `get_file` finds. */
+  pages?: Record<string, { content: string }>
   closed: string[]
   opened: string[]
   clock?: { advance: (ms: number) => Promise<unknown> }
@@ -122,7 +124,7 @@ function world(on: On, given: Partial<State> = {}): State {
     if (state.isOther && e.server !== 'obsidian-router') throw new Error(`${e.server}: server not found`)
     state.calls.push({ tool: e.tool, args: e.args })
     if ((state.isRecentHeld && e.tool === 'read_recent_files') || (state.isListHeld && e.tool === 'list_vaults') || (state.isAuditHeld && e.tool === 'audit_vault_conventions')) return new Promise(() => undefined)
-    const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : e.tool === 'audit_vault_conventions' ? state.audit : null
+    const answer = e.tool === 'list_vaults' ? state.list : e.tool === 'read_recent_files' ? state.recent : e.tool === 'audit_vault_conventions' ? state.audit : e.tool === 'get_file' ? (state.pages?.[String(e.args.path)] ?? null) : null
     // What the engine says of a call the permissions refuse, carried as the call's text.
     if (state.refuse === e.tool) {
       const text = `obsidian-router: $.mcp.call(${e.server}, ${e.tool}) refused: The server-side auto mode classifier gave no verdict.`
@@ -2206,6 +2208,59 @@ test('the library is drawn from the script and only of vaults the router lists; 
   await turns(state)
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '']])
   expect(await ui.find({ key: 'memory-description-field' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a description asked of the AI comes in the field, and only another press saves it', async ($, on) => {
+  const asked: { system?: unknown; prompt: unknown }[] = []
+  let answer: any = { isAnswered: true, text: '« Les plans de l’atelier. »', usage: {} }
+  let held: Promise<void> | undefined
+  on('model.complete', async (_, e: any) => {
+    asked.push(e)
+    await held
+
+    return { value: answer }
+  })
+  const library = { since: null, books: [{ name: 'atelier', usedAt: null, readAt: null, notes: 10, description: 'Ancien', tier: null }] }
+  const { state, ui, own } = await lots($, on, { pages: { 'README.md': { content: 'Bienvenue à l’établi.' } } }, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
+  const field = async () => (await ui.find({ key: 'memory-description-field' }))?.props.value
+  await ui.press({ key: 'memory-describe' })
+  expect(await until(ui, { key: 'memory-suggest' })).toBe(true)
+  expect(asked.length).toBe(0)
+  own.runs.length = 0
+  await ui.press({ key: 'memory-suggest' })
+  expect(await until(ui, { type: 'Text', text: /Voici une proposition/ })).toBe(true)
+  expect(await field()).toBe('Les plans de l’atelier.')
+  expect(asked.length).toBe(1)
+  expect(String(asked[0]!.system)).toMatch(/^Écris en français/)
+  expect(String(asked[0]!.prompt)).toMatch(/- etabli\n- colle[\s\S]*Bienvenue à l’établi/)
+  expect(own.runs.filter(r => r[1] === 'describe')).toEqual([])
+  // No answer: said, and what was being typed is still there.
+  answer = { isAnswered: false, reason: 'aborted', usage: {} }
+  await ui.input({ key: 'memory-description-field', text: 'À moi', kind: 'change' })
+  await ui.press({ key: 'memory-suggest' })
+  expect(await until(ui, { type: 'Text', text: /n’a pas pu proposer/ })).toBe(true)
+  expect(await field()).toBe('À moi')
+  // Left while it is written: the page opened since is not written in.
+  answer = { isAnswered: true, text: 'Trop tard', usage: {} }
+  let release = () => {}
+  held = new Promise(r => { release = r })
+  await ui.press({ key: 'memory-suggest' })
+  expect(await until(ui, { type: 'Text', text: /écrit une proposition/ })).toBe(true)
+  await ui.press({ key: 'memory-tab-secondary' })
+  await ui.press({ key: 'memory-tab-main' })
+  expect(await until(ui, { key: 'memory-describe' })).toBe(true)
+  await ui.press({ key: 'memory-describe' })
+  release()
+  await turns(state)
+  expect(await field()).toBe('Ancien')
+  // The vault may not be read: the AI is asked nothing.
+  const before = asked.length
+  state.refuse = 'read_recent_files'
+  await ui.press({ key: 'memory-suggest' })
+  expect(await until(ui, { type: 'Text', text: /n’a pas pu proposer/ })).toBe(true)
+  expect(asked.length).toBe(before)
   expect(writes(state)).toEqual([])
   await ui.unmount()
 })

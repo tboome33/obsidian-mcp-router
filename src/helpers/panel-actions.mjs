@@ -53,7 +53,7 @@ import { familyAccessMalformed, withWorkspaceActivation } from './family-access.
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, questionOf } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
-import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
+import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, panelExcerptSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
@@ -157,6 +157,8 @@ function look(cfg, { project: id, application }) {
       : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name))
         .map((v) => ({ ...v, isReadOnly: alsoLockedEntries(cfg).includes(v.name) })),
     canDescribe: true,
+    // Those of which a description may be proposed by the application's own AI.
+    suggestable: state.vaults.map((v) => v.name).filter((vault) => panelExcerptSource(cfg, id, { installation: readInstallationId(), vault }).target),
     ...readPanelSettings(cfg, workspace),
   };
   return {

@@ -391,7 +391,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "e690f303f92dae97",
+      "fingerprint": "161daa61710ac825",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -413,6 +413,19 @@
       "fingerprint": "a9362e388bc86f4a",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
+    },
+    "panel:memory-suggestion": {
+      "chatgpt-desktop": "unverified",
+      "claude": "unverified",
+      "code": [
+        "doInMemory",
+        "suggestDescription",
+        "sentenceFor"
+      ],
+      "codex": "unverified",
+      "fingerprint": "e84df0c7355f324e",
+      "hermes-desktop": "unverified",
+      "what": "From the memory pane, on a press, have the application's AI propose a vault's description from the names of some of its pages and the beginning of its home page; nothing is saved."
     },
     "panel:open-closed": {
       "chatgpt-desktop": "unverified",

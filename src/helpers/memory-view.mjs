@@ -75,8 +75,9 @@
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|'configure'|'describe'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
- *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
+ *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, made?: { tab: string, vault: string|null }|null }} PanelDoing
  *   (`made`: the tab the last change was asked in, and the vault it is about, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
+ *   (`isSuggesting`: the AI is writing a description, for the page open)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
  *   `vault`: whose page it is, when it is not the primary's; `who`: the folder the family's files are narrowed to)
@@ -97,7 +98,7 @@
  *
  * The other screens are made of BLOCKS, a small vocabulary each application draws once. An `Act` is a button and
  * what it does: put something on screen, ask for one change, go to a tab, or have the application read, open or explain something.
- * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { open: 'closed' } | { guide: string } | { console: string }} Do
+ * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { open: 'closed' } | { guide: string } | { console: string }} Do
  * @typedef {{ id: string, label: string, look: 'main'|'plain'|'bare', do: Do, isOff: boolean, tip: string|null }} Act
  * @typedef {{ id: string, label: string, what: string|null, isChosen: boolean, do: Do|null }} Option
  * @typedef {'plain'|'quiet'|'warning'|'strong'} Tone
@@ -159,6 +160,16 @@ export const DESCRIPTION_MOST = 200;
 export const isDescription = (said) => typeof said === 'string' && said.length <= DESCRIPTION_MOST && said === said.trim() && said === oneLine(said);
 /** What a person typed, as a description may be: never cut in the middle of a sign, nor left with a space at its end. */
 export const describedAs = (typed) => oneLine(typed).replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MOST).replace(/[\ud800-\udbff]$/, '').trim();
+
+/** The AI's answer as a description may be: its first line, without the quotes some put around it; empty when it holds none. */
+export function proposedIn(answer) {
+  if (typeof answer !== 'string') return '';
+  const line = answer.split(/\r?\n/).map((one) => one.trim()).find(Boolean) ?? '';
+  return describedAs(line.replace(/^["'“”«*_`\s]+|["'“”»*_`\s]+$/g, ''));
+}
+
+/** How many page names go to the AI for it, at most (describe-request.mjs). */
+export const TITLES_SENT = 60;
 
 /** Which linked vaults the assistant reaches, and how far it may search beyond them: from the narrowest to the widest. */
 export const REACHES = Object.freeze(['primary', 'linked']);
@@ -604,6 +615,8 @@ const ENDS = Object.freeze({
   done: 'plain', declined: 'plain', 'no-answer': 'warning', 'cannot-ask': 'warning', busy: 'warning',
   stale: 'warning', refused: 'warning', 'not-allowed': 'warning', failed: 'warning', unsure: 'warning',
   'no-bridge': 'warning', slow: 'warning', twice: 'warning', opening: 'plain', unread: 'warning',
+  // A description asked of the AI: written in the field, or, where only the discussion reaches it, asked there.
+  suggested: 'plain', 'suggested-there': 'plain', 'suggest-empty': 'warning', 'suggest-silent': 'warning', 'suggest-not-allowed': 'warning', 'suggest-failed': 'warning',
 });
 
 const tabGroup = (tab) => (tab === 'admin' ? 'workspace' : tab);
@@ -633,6 +646,7 @@ function noticeOf(doing, t) {
 
 function progressOf(doing, t) {
   if (doing.isChecking) return { text: t('memory.checking'), tone: 'plain' };
+  if (doing.isSuggesting) return { text: t('memory.suggest.doing'), tone: 'plain' };
   if (doing.isSent) return { text: t(doing.isAskedElsewhere ? 'memory.change.asked' : 'memory.change.sent'), tone: 'plain' };
   if (!Object.hasOwn(ENDS, doing.ended ?? '')) return null;
   const detail = doing.detail ? ` ${t('memory.detail', { detail: oneLine(doing.detail) })}` : '';
@@ -739,7 +753,7 @@ const box = (id, title, blocks, count = null) => ({ type: 'box', id, title, coun
 const lastKnown = (controls) => (controls?.status === 'reading' && controls.links !== undefined ? { ...controls, status: 'allowed' } : controls);
 
 /** A change, a check or a reading of the settings under way: nothing can be pressed. */
-const isBusyWith = (doing, controls) => doing.isSent === true || doing.isChecking === true || controls?.status === 'reading';
+const isBusyWith = (doing, controls) => doing.isSent === true || doing.isChecking === true || doing.isSuggesting === true || controls?.status === 'reading';
 
 /** A screen made of blocks; a question takes the place of all the rest until it is answered. */
 function blocksScreen(id, heading, project, { controls }, { t, doing }, { acts = [], back = null, blocks = [], items = [] }) {
@@ -765,6 +779,15 @@ function describedBlock(vault, controls, t) {
 const describeAct = (vault, said, t) => act(vault.role === 'primary' ? 'describe' : `describe-${vault.name}`, t(said ? 'memory.describe.change' : 'memory.describe.write'),
   { show: { page: 'describe', ...(vault.role === 'primary' ? {} : { vault: vault.name }) } }, { tip: t('memory.describe.tip') });
 
+/**
+ * May the AI be asked for one here? The application says how (`suggests`) and of
+ * which vaults (`suggestable`). One known to hold no page has nothing to sum up.
+ */
+export function isSuggestible(vault, { project, controls }) {
+  return ['field', 'discussion'].includes(controls?.suggests) && controls.suggestable?.includes(vault.name) === true
+    && !vault.paused && !isOutOfReach(project, vault) && !SHUT[vault.state] && bookNamed(controls, vault.name)?.notes !== 0;
+}
+
 /** The page where it is written; written, it gives way to the tile, which shows it. */
 function describePage(project, vault, facts, here) {
   const { t, doing } = here;
@@ -776,6 +799,8 @@ function describePage(project, vault, facts, here) {
     blocks: [
       text(t('memory.describe.what')),
       { type: 'entry', id: 'description', label: t('memory.describe.label', { count: DESCRIPTION_MOST }), value: bookNamed(controls, vault.name)?.description ?? '', max: DESCRIPTION_MOST, send: t('memory.describe.save'), vault: vault.role === 'primary' ? null : vault.name },
+      isSuggestible(vault, { project, controls }) && { type: 'acts', acts: [act('suggest', t('memory.suggest'), { suggest: vault.name })] },
+      isSuggestible(vault, { project, controls }) && text(t(`memory.suggest.${controls.suggests}`, { count: TITLES_SENT }), 'quiet'),
     ],
   });
 }

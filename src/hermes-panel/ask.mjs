@@ -16,13 +16,14 @@
  *   { "controls": true }                      -> { "said": { ... }, "seal": "..." }
  *   { "conventions": true, "vault": absent | "..." } -> { "said": { ... } }
  *   { "states": true }                        -> { "said": { ... } }
+ *   { "excerpt": true, "vault": absent | "...", "language": "fr"|"en" } -> { "said": { ... } }
  *   { "change": { ... }, "seal": "...", "language": "fr"|"en", "confirmed": false|true }
  *                                              -> { "said": { ... }, "question": absent | { ... } }
  * and of the recent files, only what this computer's router wrote. Each may say
  * `until`: the time (ms) after which nobody waits for the answer.
  *
- * The last four are what may be changed or checked here (../helpers/panel-actions.mjs,
- * ../helpers/panel-conventions.mjs, ../helpers/panel-states.mjs).
+ * The last five are what may be changed or checked here (../helpers/panel-actions.mjs,
+ * ../helpers/panel-conventions.mjs, ../helpers/panel-states.mjs, ../helpers/panel-excerpt.mjs).
  * They are asked by the plugin's backend alone, never by the page: it keeps the
  * seal, and says `confirmed` only for the question it was given and that the
  * person answered in Hermes' own window. The panel server is not involved, so
@@ -61,6 +62,10 @@ async function answer(question, launch) {
   if (question?.conventions === true) {
     const vault = typeof question.vault === 'string' && question.vault !== '' ? question.vault : null;
     return { said: await (await import('../helpers/panel-conventions.mjs')).readPanelConventions({ ...given, vault }) };
+  }
+  if (question?.excerpt === true) {
+    const vault = typeof question.vault === 'string' && question.vault !== '' ? question.vault : null;
+    return { said: await (await import('../helpers/panel-excerpt.mjs')).readPanelExcerpt({ ...given, vault, language: question.language }) };
   }
   if (question?.states === true) return { said: await (await import('../helpers/panel-states.mjs')).readPanelStates(given) };
   if (question?.change !== undefined) return answerChange(question, given);

@@ -26,6 +26,8 @@ The **shelves** hold this computer's other vaults, by when the router last read 
 
 **The description** is yours to write: the "Describe" button on the vault's tile, 200 characters at most. It holds for all your projects, and the assistant can read it.
 
+**"✨ Propose a description"** asks the AI for that sentence. It reads the names of 60 pages at most and the beginning of the vault's home page. Nothing is saved until you press "Save". In Claude and Hermes, the sentence comes in the field; in ChatGPT, it comes in the discussion and you copy it. Each proposal uses a little of your subscription. The button does not appear for a vault that is empty, closed or paused; in ChatGPT and Hermes, it needs the `allow-excerpt` authorization.
+
 The router notes the readings from the version that brings this library on: a vault never read goes to the archives only after six months of watching. It does not see what you open yourself in Obsidian. It keeps the vault's name, the date and the number of readings a day, never your questions nor the files read.
 
 In a narrow panel, only the table is left, with a small shelf for the secondary vaults. In ChatGPT and Hermes, a vault outside the project is named only if you gave the `allow-linking` agreement; otherwise it is a book with no name. In Claude, a click on a book does nothing: use the tabs.
@@ -80,8 +82,9 @@ The answer gives the project's id. By itself this only lets the panel **show** t
 | `allow-actions --project <id> --app chatgpt` | Changing the project's settings from that application, asking its vaults whether they answer, and opening in Obsidian those of this computer |
 | `allow-linking --project <id> --app chatgpt` | Seeing the names of this computer's other vaults, to link one |
 | `allow-conventions --project <id> --vault <name>` | Seeing that vault's conventions. The panel shows and changes them only with `allow-actions` as well. A convention belongs to the vault: a change holds for every workspace and every member that uses it |
+| `allow-excerpt --project <id> --vault <name>` | Having that vault's description proposed by the application's AI, with `allow-actions` as well. When you press the button, and only then, the names of 60 of its pages at most and the beginning of its home page are sent to that AI. Known credentials are masked |
 
-Use `--app hermes` for Hermes. `allow-recent` and `allow-conventions` hold for every application that shows this project. The names shown may reach the application's model.
+Use `--app hermes` for Hermes. `allow-recent`, `allow-conventions` and `allow-excerpt` hold for every application that shows this project. The names shown may reach the application's model.
 
 ## ChatGPT
 

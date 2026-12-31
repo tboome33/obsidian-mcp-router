@@ -1101,6 +1101,30 @@ test('a vault is described from its own tile, in one line, and the page closes o
   assert.ok(!offered({ action: 'describe', value: 'Une ligne.' }, { canDescribe: false }));
 });
 
+test('a description may be asked of the AI only where the application can, the vault is in reach and something is in it', () => {
+  const linked = vault({ name: 'jardin', role: 'secondary' });
+  const book = (more = {}) => ({ since: null, books: [shelved('atelier', 1, more)] });
+  const base = { status: 'allowed', links: true, canDescribe: true, library: book(), suggests: 'field', suggestable: ['atelier'] };
+  const page = (controls = {}, of = {}, doing = {}) => show({ project: known([vault(of), linked]), controls: { ...base, ...controls } }, { doing: { page: 'describe', ...doing } }).screen;
+  const pressed = (screen) => screen.blocks.flatMap((b) => b.acts ?? []).find((a) => a.id === 'suggest')?.do ?? null;
+  assert.deepEqual(pressed(page()), { suggest: 'atelier' });
+  // What leaves, and that it costs, is said before the press.
+  assert.match(JSON.stringify(page().blocks), /60 pages au plus[^"]*rien n’est enregistré[^"]*abonnement/);
+  assert.match(JSON.stringify(page({ suggests: 'discussion' }).blocks), /session \(discussion\)[^"]*copie-la/);
+  for (const [why, controls, of] of [
+    ['no way to ask', { suggests: null }], ['not of this vault', { suggestable: ['jardin'] }], ['an older router', { suggestable: undefined }],
+    ['empty', { library: book({ notes: 0 }) }], ['closed', {}, { state: 'closed' }], ['silent', {}, { state: 'unreachable' }],
+  ]) assert.equal(pressed(page(controls, of)), null, why);
+  // How many pages it holds is not known: the button stays, and an empty one is said on the press.
+  assert.ok(pressed(page({ library: book({ notes: null }) })));
+  const busy = page({}, {}, { isSuggesting: true });
+  assert.ok(busy.isBusy);
+  assert.match(busy.notice.text, /écrit une proposition/);
+  for (const [ended, words] of [['suggested', /proposition/], ['suggested-there', /session/], ['suggest-empty', /résumer/], ['suggest-silent', /ne répond pas/], ['suggest-not-allowed', /plus autorisée/], ['suggest-failed', /n’a pas pu/]]) {
+    assert.match(page({}, {}, { ended }).notice.text, words);
+  }
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));
