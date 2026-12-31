@@ -1036,7 +1036,7 @@ const shelved = (name, days, more = {}) => ({ name, usedAt: days === null ? null
 const libraryIn = (vaults, books, { since = ago(400), ...more } = {}) => show({ project: known(vaults), controls: { status: 'allowed', library: { since, books }, ...more } }, { isBrainOpen: true }).brain;
 
 test('whatever is typed becomes a description that may be kept', () => {
-  for (const [typed, kept] of [[`${'x'.repeat(199)} suite`, 'x'.repeat(199)], [`${'x'.repeat(199)}🌱`, 'x'.repeat(199)], [' deux\u200e\nlignes ', 'deux lignes'], ['   ', '']]) {
+  for (const [typed, kept] of [[`${'x'.repeat(199)} suite`, 'x'.repeat(199)], [`${'x'.repeat(199)}🌱`, 'x'.repeat(199)], [' deux\u200e\nlignes ', 'deux lignes'], ['un\u061cdeux', 'un deux'], ['   ', '']]) {
     assert.equal(describedAs(typed), kept);
     assert.ok(isDescription(describedAs(typed)));
   }

@@ -526,7 +526,7 @@ export const FR: Record<string, string> = {
   "memory.projectUnknown": "projet inconnu",
   "memory.list.before": "Lignes précédentes",
   "memory.list.after": "Lignes suivantes",
-  "memory.brain.show": "Afficher la bibliothèque : un dessin des vaults de votre mémoire",
+  "memory.brain.show": "Afficher la bibliothèque : un dessin des vaults de ta mémoire",
   "memory.brain.hide": "Masquer la bibliothèque",
   "memory.brain.alt": "La mémoire, dessinée comme une bibliothèque dans un cerveau : sur la table, les vaults de ce projet ; sur les étagères, les autres",
   "memory.brain.hooksShort": "Hooks",

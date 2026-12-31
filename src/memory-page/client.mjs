@@ -674,7 +674,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     },
     entry({ id, label, value, max, send, vault }, isBusy) {
       const input = make('input');
-      Object.assign(input, { type: 'text', id, maxLength: max, disabled: isBusy });
+      Object.assign(input, { type: 'text', id, disabled: isBusy });
       input.value = value;
       // Whose text it is, and what is saved of it: see the drafts, in draw().
       input.setAttribute('data-saved', JSON.stringify([vault ?? null, value]));
@@ -683,6 +683,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
         if (said !== value) change({ action: 'describe', value: said, ...(vault ? { vault } : {}) });
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+      // Not `maxLength`: it cuts a pasted text before the spaces it has too many are taken out.
+      input.addEventListener('input', (e) => { if (!e.isComposing && input.value.length > max) input.value = describedAs(input.value); });
       return make('div', 'entry', make('label', 'pick', make('span', 'quiet', label), input), make('div', 'act', press(`${id}-save`, send, 'main', save, isBusy)));
     },
     select: (block, isBusy) => chooser(block, isBusy, (pick) => show({ ...block.show, pick })),

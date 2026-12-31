@@ -140,7 +140,7 @@ describe('the page', () => {
     await settle();
     const toggle = p.document.getElementById('brain-toggle');
     const brain = p.document.getElementById('brain');
-    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher la bibliothèque : un dessin des vaults de votre mémoire']);
+    assert.deepEqual([toggle.hidden, brain.hidden, toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label')], [false, true, 'false', 'Afficher la bibliothèque : un dessin des vaults de ta mémoire']);
     const before = p.calls().length;
     p.click(toggle);
     assert.deepEqual([brain.hidden, toggle.getAttribute('aria-expanded')], [false, 'true']);
@@ -472,12 +472,25 @@ describe('the page', () => {
     p.click(p.document.getElementById('describe'));
     const input = () => p.document.getElementById('description');
     assert.equal(input().value, 'Ancien texte');
+    // Pasted: what fits once its spaces are put right is kept whole, and the rest is cut at once.
+    for (const [pasted, kept] of [[`Projet  ${'x'.repeat(188)} 2026`, `Projet ${'x'.repeat(188)} 2026`], ['x'.repeat(250), 'x'.repeat(200)], ['Un  mot', 'Un  mot']]) {
+      input().value = pasted;
+      input().dispatchEvent(new p.window.Event('input', { bubbles: true }));
+      assert.equal(input().value, kept);
+    }
     const again = async (next) => { const old = input(); p.facts.controls = next; p.fire(AGAIN_MS); await settle(); assert.notEqual(input(), old, 'drawn anew'); };
     input().value = 'Un texte en cours';
     await again(say('Ancien texte', { fixed: ['comete'], library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 900, description: 'Ancien texte', tier: null }, { name: 'jardin', usedAt: null, readAt: null, notes: 9, description: null, tier: null }] } }));
     assert.equal(input().value, 'Un texte en cours');
     await again(say('Écrit ailleurs'));
     assert.equal(input().value, 'Écrit ailleurs');
+    // Saved as it may be kept: what is hidden or too long is not a reason to do nothing.
+    input().value = ` ${'x'.repeat(199)} suite\u200e`;
+    p.click(p.document.getElementById('description-save'));
+    await settle();
+    const asked = p.calls().filter((one) => one.name === 'change_panel_setting').map((one) => one.arguments);
+    assert.equal(asked.length, 1);
+    assert.deepEqual([asked[0].action, asked[0].value], ['describe', 'x'.repeat(199)], JSON.stringify(asked));
   });
 
   /** Unfold the rights, tick one, confirm. */

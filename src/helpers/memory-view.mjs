@@ -178,7 +178,7 @@ const TONES = { open: 'ok', closed: 'off', unreachable: 'bad' };
 const COUNTED = [...Object.keys(TONES), 'disabled', 'incomplete'];
 
 /** One line on screen whatever the text holds: no control, separator or direction character. */
-const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
+const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());
