@@ -68,7 +68,10 @@ test('a vault is described for every project, and the library says so; one that 
   const kept = fs.readFileSync(config, 'utf8');
   for (const [name, text] of [['ailleurs', 'Un texte'], ['recettes', 'deux\nlignes'], ['recettes', 'x'.repeat(201)]]) assert.equal(run('describe', '--vault', name, '--text', text, ...HERE).code, 1);
   assert.equal(fs.readFileSync(config, 'utf8'), kept);
-  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', '', ...HERE)), [['recettes', null]]);
+  const late = run('describe', '--vault', 'recettes', '--text', 'Un texte', '--was', '', ...HERE);
+  assert.deepEqual([late.code, late.said.isStale], [1, true], 'another text was written since');
+  assert.equal(fs.readFileSync(config, 'utf8'), kept);
+  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', '', '--was', 'Les plats de la semaine', ...HERE)), [['recettes', null]]);
 });
 
 test('a bad call changes nothing and says why', () => {

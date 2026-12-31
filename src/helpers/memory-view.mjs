@@ -1100,7 +1100,10 @@ function workspaceBlocks(project, given, t) {
 const DAY = 24 * 60 * 60 * 1000;
 /** The last day of the lowest shelf, and of the one above it: a month, then six. */
 const SHELF_DAYS = Object.freeze([30, 182]);
-const daysSince = (iso, now) => Math.max(0, Math.floor((now - Date.parse(iso)) / DAY));
+/** The number of a moment's day on the calendar, as it is where the panel is read. */
+const dayOf = (at) => { const on = new Date(at); return Date.UTC(on.getFullYear(), on.getMonth(), on.getDate()) / DAY; };
+/** Days on the calendar: what was read last evening was read yesterday. */
+const daysSince = (iso, now) => Math.max(0, dayOf(now) - dayOf(Date.parse(iso)));
 
 /** The shelf of a vault that last served then. One nobody saw serve is no archive before the router has watched for that long. */
 function shelfNumber(usedAt, since, now) {

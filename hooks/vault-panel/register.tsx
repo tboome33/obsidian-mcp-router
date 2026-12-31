@@ -1903,7 +1903,8 @@ async function lastFilesOf($: EngineInterface, vault: string): Promise<MemoryRec
 }
 
 // How the panel is shown here, and the rights written for the whole computer: in the config the plugin's own router reads, and only there.
-async function panelSettingsCli($: EngineInterface, args: string[]): Promise<PanelSettings> {
+// Null: what the change starts from has moved meanwhile, nothing was written.
+async function panelSettingsCli($: EngineInterface, args: string[]): Promise<PanelSettings | null> {
   if (server !== SERVERS[0]) {
     throw new Error(t('access.notBundled'))
   }
@@ -1913,7 +1914,10 @@ async function panelSettingsCli($: EngineInterface, args: string[]): Promise<Pan
   }
   const cwd = await $.session.cwd()
   const ran = await $.process.run(['node', `${root}/scripts/panel-settings.mjs`, ...args, '--workspace', cwd], { timeoutMs: 10_000 })
-  const said = JSON.parse(ran.stdout.trim() || '{}') as Partial<PanelSettings> & { error?: string }
+  const said = JSON.parse(ran.stdout.trim() || '{}') as Partial<PanelSettings> & { error?: string; isStale?: boolean }
+  if (said.isStale) {
+    return null
+  }
   if (ran.exitCode !== 0 || said.error || !said.counts || !Array.isArray(said.fixed) || !Array.isArray(said.writableEverywhere)) {
     throw new Error(said.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode })))
   }
@@ -2061,11 +2065,17 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   if (change.action === 'count' || change.action === 'family-tab' || change.action === 'describe') {
     const asked = change.action === 'count' ? countOf(change.value) : null
     const described = change.action === 'describe' ? (change.vault ?? shown.primary) : null
-    const args = asked ? ['count', '--place', asked.place, '--most', String(asked.count)] : described ? ['describe', '--vault', described, '--text', change.value] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
+    const was = described ? ((await read($, panelSettings))?.library?.books.find(b => b.name === described)?.description ?? '') : ''
+    const args = asked ? ['count', '--place', asked.place, '--most', String(asked.count)] : described ? ['describe', '--vault', described, '--text', change.value, '--was', was] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
     panelSettingReads += 1
     const mine = panelSettingReads
     try {
       const found = await panelSettingsCli($, args)
+      if (!found) {
+        await readPanelSettings($)
+
+        return { ended: 'stale' }
+      }
       await update($, panelSettings, now => (mine === panelSettingReads ? found : now))
 
       return { ended: 'done' }

@@ -391,7 +391,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "46627bbff4ebd150",
+      "fingerprint": "f87c0c0edd7583c9",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -978,7 +978,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "fede450b33fd85e1",
+      "fingerprint": "077a1fb717a2ddad",
       "hermes-desktop": "unverified"
     },
     "tool:bing_search_to_markdown": {

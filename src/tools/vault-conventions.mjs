@@ -584,6 +584,12 @@ export const CONVENTIONS_BRIEF_TOOLS = new Set([
 
 const MAX_PAGES_CHECKED = 10;
 
+/** The page these appends may have created, to be read back: none when it had to be there already. */
+function appended(page, steps) {
+  const mayCreate = needsSummary(page) && steps.every((s) => typeof s?.content === 'string' && s.requireExisting !== true && s.ifMatch === undefined);
+  return mayCreate ? [{ path: page, content: null, onlyIfWhole: steps.map((s) => s.content).join('') }] : [];
+}
+
 /** The vault-relative `.md` paths a successful call wrote, and any content it already carries. */
 function pagesTouched(name, args) {
   const pages = [];
@@ -593,21 +599,22 @@ function pagesTouched(name, args) {
     // frontmatter) can change a page an earlier `write` step created, so the
     // step's own content is not what the page now says.
     // A page whose LAST step is a delete no longer exists: nothing to check.
-    const lastOp = new Map();
+    const stepsOf = new Map();
     for (const step of Array.isArray(args?.steps) ? args.steps : []) {
-      if (isMd(step?.path)) lastOp.set(step.path, step.op);
+      if (isMd(step?.path)) stepsOf.set(step.path, [...(stepsOf.get(step.path) ?? []), step]);
     }
-    for (const [p, op] of lastOp) {
-      if (op !== 'delete') pages.push({ path: p, content: null });
+    for (const [p, steps] of stepsOf) {
+      if (steps.at(-1).op === 'delete') continue;
+      // Appends alone: as one append, below.
+      if (steps.every((step) => step.op === 'append')) pages.push(...appended(p, steps));
+      else pages.push({ path: p, content: null });
     }
   } else if (name === 'append_to_file') {
     // Not checked: an append adds to the END of a page and cannot remove a
     // frontmatter field or a section. Unless it CREATED the page, which only the
     // page itself can tell: it then holds what was added and nothing else. The
     // navigation files (a large journal.md) are not downloaded for it.
-    if (needsSummary(args?.path) && typeof args.content === 'string' && args.requireExisting !== true && args.ifMatch === undefined) {
-      pages.push({ path: args.path, content: null, onlyIfWhole: args.content });
-    }
+    pages.push(...appended(args?.path, [args]));
   } else if (isMd(args?.path)) {
     pages.push({ path: args.path, content: name === 'write_file' && typeof args.content === 'string' ? args.content : null });
   }

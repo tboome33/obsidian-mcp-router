@@ -736,6 +736,16 @@ describe('the first write into a vault carries its conventions', () => {
     }
   });
 
+  test('appends in a bundle are checked as one append', async () => {
+    const checked = async (page, ...contents) => {
+      const { deps } = fakeVault({ 'wiki/a.md': page });
+      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'write_bundle', { steps: contents.map((content) => ({ op: 'append', path: 'wiki/a.md', content })) }, { vault: 'v' });
+      return (out?.pageChecks ?? []).length > 0;
+    };
+    assert.equal(await checked('# Page\n\n## Section\n- un\n', '- un\n'), false);
+    assert.equal(await checked('# Page\n\n## Section\n', '# Page\n\n', '## Section\n'), true);
+  });
+
   test('an append is not read back — no whole-page download on every journal line', async () => {
     const { deps, reads } = fakeVault({ 'CLAUDE.md': '# c\n', 'wiki-meta/journal.md': '---\ntype: decision\n---\n' });
     await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki-meta/journal.md', content: 'x' }, { vault: 'v' });

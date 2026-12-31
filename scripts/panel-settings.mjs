@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 
 import { RECENT_DEFAULTS, isDescription, isRecentCount } from '../src/helpers/memory-view.mjs';
 import { readPanelSettings, withPanelSettings } from '../src/helpers/panel-settings.mjs';
-import { libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
+import { descriptionOf, libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from '../src/helpers/vault-slug.mjs';
 import { canonicalWorkspaceKey, parseConfigText, updateConfigBindings } from '../src/helpers/workspace-bindings.mjs';
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
@@ -78,8 +78,11 @@ function changeOf(args) {
   if (command === 'describe') {
     const name = option(args, '--vault');
     const said = option(args, '--text');
+    // What the panel showed: a text written elsewhere meanwhile is not written over unseen.
+    const was = option(args, '--was');
     if (!isDescription(said)) throw new Refusal('--text must be one line of 200 characters at most');
     return (cfg, workspace) => {
+      if (was !== null && was !== (descriptionOf(cfg, name) ?? '')) throw Object.assign(new Refusal('the description changed meanwhile. Nothing was changed.'), { isStale: true });
       const next = shelvedNames(cfg, workspace).includes(name) ? withDescription(cfg, name, said) : null;
       if (!next) throw new Refusal('no vault of that name can be described from this workspace. Nothing was changed.');
       return next;
@@ -103,7 +106,7 @@ if (isMain) {
     process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)))}\n`);
   } catch (err) {
     const error = err instanceof Refusal ? err.message : `the router config could not be read or written (${err?.code ?? 'error'}).`;
-    process.stdout.write(`${JSON.stringify({ error })}\n`);
+    process.stdout.write(`${JSON.stringify({ error, ...(err?.isStale ? { isStale: true } : {}) })}\n`);
     process.exit(1);
   }
 }

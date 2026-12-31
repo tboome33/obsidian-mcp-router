@@ -109,6 +109,13 @@ describe('what may be asked', () => {
     assert.equal(p.controls().seal, seal);
   });
 
+  test('a description written elsewhere meanwhile is not written over unseen', () => {
+    const p = place();
+    const { seal } = p.controls();
+    assert.equal(p.go({ action: 'describe', value: 'Écrit ailleurs.' }), 'done');
+    assert.notEqual(p.controls().seal, seal);
+  });
+
   test('a vault of the project is described, the primary when none is named, and no other', () => {
     const p = place();
     const kept = (name) => p.read().remoteVaults.find((v) => v.name === name).shownDescription;

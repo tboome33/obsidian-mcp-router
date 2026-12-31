@@ -1035,6 +1035,12 @@ const ago = (days) => new Date(NOW - days * DAY).toISOString();
 const shelved = (name, days, more = {}) => ({ name, usedAt: days === null ? null : ago(days), readAt: days === null ? null : ago(days), notes: 12, description: null, tier: 'writable', ...more });
 const libraryIn = (vaults, books, { since = ago(400), ...more } = {}) => show({ project: known(vaults), controls: { status: 'allowed', library: { since, books }, ...more } }, { isBrainOpen: true }).brain;
 
+test('a vault read last evening was read yesterday, whatever the hour', () => {
+  const [evening, morning] = [new Date(2026, 11, 30, 18), new Date(2026, 11, 31, 8)];
+  const said = (now) => show({ project: known([vault()]), controls: { status: 'allowed', library: { since: null, books: [{ ...shelved('atelier', 0), readAt: evening.toISOString() }] } } }, { now: now.getTime(), isBrainOpen: true }).brain.drawing.primary.tip.at(-1);
+  assert.deepEqual([said(evening), said(morning)], ['Lu aujourd’hui', 'Lu il y a 1 jour']);
+});
+
 test('the library: what the project uses on the table, the rest on the shelves by its last use', () => {
   const linked = (name, more) => vault({ name, role: 'secondary', ...more });
   const brain = libraryIn([vault(), linked('un', { writeTier: 'locked' }), linked('foyer', { family: true })],

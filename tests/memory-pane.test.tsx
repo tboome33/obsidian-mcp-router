@@ -1679,6 +1679,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     if (args[0] !== 'status') {
       held.runs.push([name, ...args])
       if (held.fails === name) return answer({ error: 'refus inventé' }, 1)
+      if (held.fails === 'moved') return answer({ error: 'changed meanwhile', isStale: true }, 1)
     }
     if (name === 'panel-settings.mjs') {
       if (args[0] === 'count') held.settings.counts[after(args, '--place')] = Number(after(args, '--most'))
@@ -2172,9 +2173,16 @@ test('the library is drawn from the script and only of vaults the router lists; 
   expect(await until(ui, { key: 'memory-describe' })).toBe(true)
   await ui.press({ key: 'memory-describe' })
   expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  // Written elsewhere since it was shown: said, and the page stays.
+  own.fails = 'moved'
+  await ui.input({ key: 'memory-description-field', text: 'Un autre texte', kind: 'submit' })
+  expect(await until(ui, { type: 'Text', text: /n’a pas été appliquée/ })).toBe(true)
+  expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  own.fails = undefined
+  own.runs.length = 0
   await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier ', kind: 'submit' })
   await turns(state)
-  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier']])
+  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '']])
   expect(await ui.find({ key: 'memory-description-field' })).toBeFalsy()
   expect(writes(state)).toEqual([])
   await ui.unmount()

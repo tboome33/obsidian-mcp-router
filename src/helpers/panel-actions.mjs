@@ -55,7 +55,7 @@ import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
-import { libraryOf, withDescription } from './vault-library.mjs';
+import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
 import {
@@ -164,6 +164,8 @@ function look(cfg, { project: id, application }) {
     // The conventions' authorizations beside it: they matter to a change of the conventions alone.
     seal: [createHash('sha256').update(JSON.stringify([
       workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+      // What each vault is said to hold: a text written elsewhere meanwhile is seen before it is written over.
+      state.vaults.map((v) => descriptionOf(cfg, v.name)),
     ])).digest('hex'), ...(Array.isArray(project.conventions) ? project.conventions : []).map((given) => given?.id)].join('.'),
   };
 }
