@@ -240,12 +240,12 @@ export function status(cfg, workspace, readFile) {
   };
 }
 
-// The whole config, but for what other projects are linked to. Anything of it moved, and a yes given
+// The workspace, and the whole config but for what other projects are linked to. Anything of it moved, and a yes given
 // before may be about something else: asking again costs less than a list of
 // what matters, which would forget one.
 function sealOf(cfg, workspace) {
   const { workspaceBindings: _bindings, panelProjects: _projects, ...rest } = cfg;
-  const text = JSON.stringify([rest, workspace ? bindingEntryDigest(cfg, workspace) : null]);
+  const text = JSON.stringify([rest, ...(workspace ? [canonicalWorkspaceKey(workspace), bindingEntryDigest(cfg, workspace)] : [])]);
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 

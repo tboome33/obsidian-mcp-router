@@ -430,7 +430,9 @@ describe('one script, one write', () => {
         assert.deepEqual(readCfg(at), cfg);
       }
     }
-    const { at, here } = file(t);
+    const { at, here, other } = file(t);
+    // The same links in another workspace are another question.
+    assert.notEqual(run(['status', '--workspace', other], at).seal, run(['status', '--workspace', here], at).seal);
     run(['activate', '--workspace', here, '--on', '--with-option'], at);
     const { seal } = run(['status', '--workspace', here], at);
     const cfg = readCfg(at);

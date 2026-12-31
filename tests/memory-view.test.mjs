@@ -972,7 +972,10 @@ describe('the other tabs', () => {
     const home_ = (more) => known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]);
     const resumes = (more, given = controls) => screenOf('family', {}, given, { project: home_(more) }).acts.filter((a) => a.id === 'pause-foyer').map((a) => a.do.change);
     const limited = known([vault(), linked('pause', { paused: true })], { isLive: true, isLimitSaved: true });
-    assert.match(q({ ...chosen, value: 'pause' }, controls, limited).lines[1], /Reprendre.* limite au vault principal/);
+    assert.match(q({ ...chosen, value: 'pause' }, controls, limited).lines[1], /en pause .* limite au vault principal/);
+    const away = q({ ...chosen, value: 'pause' }, { ...controls, links: false }, known([vault(), linked('pause', { paused: true })], { isLive: true })).lines[1];
+    assert.match(away, /ne se changent pas dans ce panneau/);
+    assert.doesNotMatch(away, /Reprendre/);
     // Its primary not shown here, or a limit saved: the press would be refused.
     const lifted = { action: 'pause', value: 'foyer', isOn: false };
     const paused = vault({ name: 'foyer', role: 'secondary', family: true, paused: true });

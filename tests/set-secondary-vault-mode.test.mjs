@@ -458,6 +458,12 @@ describe('set_secondary_vault_mode — pausing a secondary (v0.107.0)', () => {
     assert.equal(readBinding(dropped, CWD).alsoPaused, undefined);
     const back = withBinding(dropped, CWD, { vault: 'notes', also: ['scratch', 'ref'] });
     assert.equal(readBinding(back, CWD).alsoPaused, undefined, 'bound again, it does not come back paused');
+    // Nor from a name left by hand in the stored list, its vault not bound.
+    const left = structuredClone(dropped);
+    Object.values(left.workspaceBindings)[0].alsoPaused = ['ref'];
+    assert.equal(readBinding(withBinding(left, CWD, { vault: 'notes', also: ['scratch', 'ref'] }), CWD).alsoPaused, undefined, 'a pause of nothing starts nothing');
+    // A writer that names the pause itself is obeyed, the vault bound by the same write or not.
+    assert.deepEqual(readBinding(withBinding(dropped, CWD, { vault: 'notes', also: ['scratch', 'ref'], alsoPaused: ['ref'] }), CWD).alsoPaused, ['ref']);
   });
 
   test('asking for the same pause twice writes nothing; neither mode nor paused is refused', async () => {

@@ -1736,9 +1736,13 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // list through as it carries any field it does not write. Only the
   // secondaries that stay are kept: a vault that leaves `also` leaves its
   // pause, and does not come back paused the day it is bound again.
+  // Nor does a name the stored list kept without its vault being bound (a hand
+  // edit): it paused nothing, and does not start to for a vault bound now.
   if (Object.prototype.hasOwnProperty.call(entry, 'alsoPaused')) {
+    const isNamed = Object.prototype.hasOwnProperty.call(normalized, 'alsoPaused');
+    const was = rawSecondaryTiers(storedRaw)?.also ?? [];
     const kept = Array.isArray(entry.alsoPaused)
-      ? [...new Set(entry.alsoPaused.filter((n) => typeof n === 'string' && normalized.also.includes(n)))]
+      ? [...new Set(entry.alsoPaused.filter((n) => typeof n === 'string' && normalized.also.includes(n) && (isNamed || was.includes(n))))]
       : [];
     if (kept.length) entry.alsoPaused = kept;
     else delete entry.alsoPaused;

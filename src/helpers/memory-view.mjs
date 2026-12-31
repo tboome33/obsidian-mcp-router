@@ -504,7 +504,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), project.isLimitSaved && t('memory.ask.familyVaultLimit')].filter(Boolean).join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), t(project.isLimitSaved ? 'memory.ask.familyVaultLimit' : controls?.links ? 'memory.ask.familyVaultResume' : 'memory.ask.familyVaultAway')].join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
