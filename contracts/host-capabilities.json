@@ -577,7 +577,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "b292fca6a692ccc6",
+      "fingerprint": "854322c4206459d1",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -616,7 +616,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "35d6264056675967",
+      "fingerprint": "8de0e663952f0377",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -1066,7 +1066,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5261cb2154cbfcd5",
+      "fingerprint": "0416523f3273bd6d",
       "hermes-desktop": "unverified"
     },
     "tool:lock_vault": {

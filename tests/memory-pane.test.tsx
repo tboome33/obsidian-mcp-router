@@ -1116,6 +1116,20 @@ test('a hidden primary is not said to be none', async ($, on) => {
   await ui.unmount()
 })
 
+test('a first primary is not offered over one the file already names and the router does not apply yet', async ($, on) => {
+  const state = world(on, { list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { ...LIST.workspaceBindingOnFile, isInForce: false }, openVaults: [], defaultVault: null } })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { type: 'Text', text: /^Pas de vault principal à montrer$/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-first-primary-choose' })).toBeFalsy()
+  state.list = LIST
+  await state.clock!.advance(1_600)
+  await turns(state)
+  expect((await texts(ui, 'memory-head')).includes('atelier')).toBe(true)
+  await ui.unmount()
+})
+
 test('a router gone silent: the state is unknown, what was read before is gone, and Retry reads again', async ($, on) => {
   const state = world(on)
   await start($)
@@ -2349,6 +2363,21 @@ test('the family read on newer links than those drawn: no question until the rou
   await turns(state)
   await ui.press({ key: 'memory-family-use' })
   expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  await ui.unmount()
+})
+
+test('links that may not be named and are not applied yet: no choice of the family vault either', async ($, on) => {
+  const hidden = { hidden: true, digest: null, vault: null, also: [], aliases: 0 }
+  const { state, ui } = await lots($, on, { list: { ...MORE, workspaceBindingOnFile: { ...hidden, isInForce: false } } }, { family: { ...FAMILY_ON, savedHere: false, activeHere: false, activeWorkspaceCount: 0, binding: 'empreinte-2' } })
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-family-here' })).toBeFalsy()
+  state.list = { ...MORE, workspaceBindingOnFile: { ...hidden, isInForce: true } }
+  await state.clock!.advance(1_600)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeTruthy()
+  expect(await ui.find({ key: 'memory-family-here' })).toBeTruthy()
   await ui.unmount()
 })
 

@@ -1567,10 +1567,11 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       await update($, error, () => null)
       scheduleMemoryRecent($, next.primary?.name ?? null)
       // It reads its file again by itself: looked at again then, once for these links.
-      if (next.isBindingBehind && behindFor !== next.entryDigest) {
-        behindFor = next.entryDigest ?? null
+      const behind = next.isBindingBehind ? (next.entryDigest ?? 'hidden') : null
+      if (behind !== null && behindFor !== behind) {
         readSoon($)
       }
+      behindFor = behind
     }
 
     return true

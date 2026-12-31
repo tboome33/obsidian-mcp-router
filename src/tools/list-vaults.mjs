@@ -932,7 +932,7 @@ export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) 
     const cfg = JSON.parse(readFile(configPath));
     const found = bindingOnFileOf(cfg, cwd);
     // Whether what this router applies is what the file says: `live` may be older.
-    return live === undefined || found.hidden ? found : { ...found, isInForce: isSameReach(live, readBinding(cfg, cwd)) };
+    return live === undefined ? found : { ...found, isInForce: isSameReach(live, readBinding(cfg, cwd)) };
   } catch {
     return null;
   }

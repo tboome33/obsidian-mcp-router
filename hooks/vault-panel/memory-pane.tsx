@@ -254,8 +254,8 @@ export function memoryFacts(from: {
             ...familyVault,
           ]
         : familyVault,
-      // Hidden, or not known to be absent: the same words, which do not say "none".
-      primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread ? 'hidden' : 'none',
+      // Hidden, or not known to be absent (the file may name one the router does not apply yet): the same words, which do not say "none".
+      primaryAbsence: snap.hiddenLink === 'primary' || snap.isBindingUnread || snap.isBindingBehind ? 'hidden' : 'none',
       lockedTo: isOwnLock ? null : snap.lockedTo,
       lockedHidden: snap.isLockedHidden === true,
       // This session's own router says what is in force; elsewhere only the saved settings are known.
