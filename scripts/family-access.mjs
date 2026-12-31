@@ -242,6 +242,8 @@ export function status(cfg, workspace, readFile) {
     // the same seal: the router says none of it where they may not be named.
     pausedHere: links?.alsoPaused ?? [],
     isLimitedHere: links?.locked === true,
+    // The vault that limit leaves, but where the router may not name it.
+    primaryHere: links && hiddenLinkRole(cfg, workspace) !== 'primary' ? links.vault ?? null : null,
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };

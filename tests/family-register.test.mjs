@@ -433,9 +433,13 @@ describe('one script, one write', () => {
     const { at, here, other } = file(t);
     const linkedAs = readCfg(at);
     linkedAs.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'famille', also: ['plain', 'work'], alsoPaused: ['plain'], locked: true } };
-    const told = (cfg, where) => { fs.writeFileSync(at, JSON.stringify(cfg)); const s = run(['status', '--workspace', where], at); return [s.pausedHere, s.isLimitedHere]; };
+    const told = (cfg, where) => { fs.writeFileSync(at, JSON.stringify(cfg)); const s = run(['status', '--workspace', where], at); return [s.pausedHere, s.isLimitedHere, s.primaryHere]; };
     const was = readCfg(at);
-    assert.deepEqual([told(linkedAs, here), told(linkedAs, other), told(was, here)], [[['plain'], true], [[], false], [[], false]]);
+    assert.deepEqual([told(linkedAs, here), told(linkedAs, other), told(was, here)], [[['plain'], true, null], [[], false, null], [[], false, null]]);
+    // The primary is told, but where it is the family vault not active here.
+    const named = structuredClone(linkedAs);
+    Object.assign(Object.values(named.workspaceBindings)[0], { vault: 'work', also: ['famille', 'plain'] });
+    assert.deepEqual([told(named, here), told(was, here)], [[['plain'], true, 'work'], [[], false, null]]);
     // The same links in another workspace are another question.
     assert.equal(typeof run(['status', '--workspace', here], at).binding, 'string');
     assert.notEqual(run(['status', '--workspace', other], at).seal, run(['status', '--workspace', here], at).seal);

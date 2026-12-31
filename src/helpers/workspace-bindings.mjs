@@ -1768,7 +1768,7 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // was not its primary (a hand edit) start to apply to a primary chosen now.
   if (Object.prototype.hasOwnProperty.call(entry, 'primaryTier')) {
     const isNamed = Object.prototype.hasOwnProperty.call(normalized, 'primaryTier');
-    const wasPrimary = typeof storedRaw?.vault === 'string' && storedRaw.vault.trim() === normalized.vault;
+    const wasPrimary = storedRaw?.vault === normalized.vault;
     const kept = isNamed || wasPrimary ? normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier : undefined;
     if (kept && kept.mode !== 'writable') entry.primaryTier = kept;
     else delete entry.primaryTier;

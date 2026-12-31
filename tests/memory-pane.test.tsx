@@ -2409,6 +2409,20 @@ test('a limit saved since the links were drawn, beside a vault that may not be n
   await ui.unmount()
 })
 
+test('another primary saved since the links were drawn, beside a vault that may not be named: no choice either', async ($, on) => {
+  const list = { ...MORE, workspaceBindingOnFile: { hidden: true, digest: null, vault: null, also: [], aliases: 0, isInForce: true } }
+  const base = { ...FAMILY_ON, savedHere: false, activeHere: false, activeWorkspaceCount: 0, isLimitedHere: false }
+  const { state, ui, own } = await lots($, on, { list }, { family: { ...base, primaryHere: 'potager' } })
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeFalsy()
+  own.family = { ...base, primaryHere: MORE.workspaceBinding.vault } as never
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-change' })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('a primary that may not be named hides the pauses: those the family’s script says are in the question', async ($, on) => {
   const list = { ...MORE, workspaceBinding: null, workspaceBindingOnFile: { hidden: true, digest: null, vault: null, also: [], aliases: 0, isInForce: true } }
   const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, vaults: ['famille', 'cercle'], savedHere: false, activeHere: false, activeWorkspaceCount: 0, pausedHere: ['cercle'], isLimitedHere: true } })

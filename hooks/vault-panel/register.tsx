@@ -2038,8 +2038,9 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
 // The script read this workspace's links as they are, the router as they were: what is drawn is the older of the two.
 const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true
-  // No digest is given of links that may not all be named: the limit they save is what the question shows of them.
-  || Boolean(fam && snap?.hiddenLink === 'secondary' && fam.isLimitedHere !== undefined && fam.isLimitedHere !== snap.isLocked)
+  // No digest is given of links that may not all be named: their primary and the limit they save are what the question shows of them.
+  || Boolean(fam && snap?.hiddenLink === 'secondary' && ((fam.isLimitedHere !== undefined && fam.isLimitedHere !== snap.isLocked)
+    || (fam.primaryHere && snap.primary && fam.primaryHere !== snap.primary.name)))
   || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
 // The links the router was last asked again for: once for each, whatever it answers.
 let askedAgainFor: string | null = null
@@ -3355,6 +3356,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     ...(typeof answer.binding === 'string' ? { binding: answer.binding } : {}),
     ...(Array.isArray(answer.pausedHere) ? { pausedHere: answer.pausedHere.filter((n): n is string => typeof n === 'string') } : {}),
     isLimitedHere: answer.isLimitedHere === true,
+    ...(typeof answer.primaryHere === 'string' ? { primaryHere: answer.primaryHere } : {}),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,

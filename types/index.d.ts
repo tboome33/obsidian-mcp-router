@@ -71,6 +71,8 @@ export type FamilyAccess = {
   /** The vaults paused in this workspace, and whether it is saved as limited to its primary. */
   pausedHere?: string[]
   isLimitedHere?: boolean
+  /** The primary saved here, null where it is not to be named. */
+  primaryHere?: string | null
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number
