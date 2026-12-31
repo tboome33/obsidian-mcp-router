@@ -1033,7 +1033,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "c83511d31a24973a",
+      "fingerprint": "894a1f2973a08aac",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

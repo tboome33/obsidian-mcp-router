@@ -625,10 +625,12 @@ export function familyNamesInConfig(cfg, names) {
   // Computed at the first other name only: a config whose only name is the
   // family vault resolves nothing (Codex, 2026-12-22).
   let familyKeys = null;
+  // Those told by a third name, from the config alone.
+  const others = familyNamesFromConfig(cfg);
   const out = [];
   for (const n of names) {
     if (!isName(n)) continue;
-    if (n === family) { out.push(n); continue; }
+    if (n === family || others.has(n)) { out.push(n); continue; }
     if (familyKeys === null) familyKeys = configIdentityKeys(cfg, family);
     if (familyKeys.size === 0) continue;
     for (const k of configIdentityKeys(cfg, n, { resolve: false })) {

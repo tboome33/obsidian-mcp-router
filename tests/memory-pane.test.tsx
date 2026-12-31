@@ -2314,6 +2314,14 @@ test("the family vault's other names are not offered in its place", async ($, on
   await ui.unmount()
 })
 
+test("another name of the family vault is no secondary: it is not shown as one, nor counted", async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyNames: ['famille', 'potager'] } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await until(ui, { key: 'memory-vault-recettes' })).toBe(true)
+  expect(await ui.find({ key: 'memory-vault-potager' })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('the workspace: a number, the hidden tab and a hook, each kept by its own script', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

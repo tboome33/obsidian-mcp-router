@@ -228,6 +228,28 @@ describe('another vault linked from the panel', () => {
     }
   });
 
+  test('the same by the http port the config keeps; and nothing moves while the family\'s settings cannot be read', () => {
+    const folder = path.join(os.tmpdir(), 'invented-family-folder');
+    const target = path.join(os.tmpdir(), 'invented-local-vault');
+    for (const right of ['linking', 'actions']) {
+      const p = place({ right, edit: (cfg) => {
+        cfg.remoteVaults = cfg.remoteVaults.filter((v) => v.name !== 'jardin').map((v) => (v.name === 'foyer' ? { ...v, localPath: folder } : v));
+        cfg.portRegistry = { ...cfg.portRegistry, [target]: { https: 32124, http: 32123 } };
+        cfg.vaultNames = { ...cfg.vaultNames, [target]: 'jardin' };
+      } });
+      const seal = p.seal();
+      const cfg = p.read();
+      p.write({ ...cfg, remoteVaults: [...cfg.remoteVaults, { name: 'pont', baseUrl: 'http://127.0.0.1:32123', localPath: folder, apiKey: 'fictional-key' }] });
+      assert.equal(p.go({ ...remove('jardin'), more: ['pause'] }, seal), 'refused', right);
+      for (const familyAccess of ['foyer', { vault: 'foyer', activeWorkspaces: 'all' }]) {
+        p.write({ ...cfg, familyAccess });
+        assert.equal(p.go(remove('jardin'), seal), 'not-allowed', right);
+      }
+      p.write(cfg);
+      assert.equal(p.go(remove('jardin'), seal), 'done', right);
+    }
+  });
+
   test('what had been allowed of it before does not come back when it is linked again', () => {
     const p = place({ right: 'linking' });
     p.owner('allow-recent', '--project', p.id, '--vault', 'jardin');

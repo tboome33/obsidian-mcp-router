@@ -190,7 +190,12 @@ export function memoryFacts(from: {
   const row = snap.primary && said(snap.primary)
   const fam = from.family && !from.family.invalid ? from.family : null
   const familyName = fam?.familyVault ?? null
-  const linked: Secondary[] = [...(snap.secondaries ?? []), ...(snap.paused ?? [])]
+  const familyNames = [familyName, ...(fam?.familyNames ?? [])]
+  // Another name of the family vault is no secondary to show, nor to unlink here.
+  const isOrdinary = (v: Secondary) => v.name === familyName || !familyNames.includes(v.name)
+  const secondaries = (snap.secondaries ?? []).filter(isOrdinary)
+  const pausedOnes = (snap.paused ?? []).filter(isOrdinary)
+  const linked: Secondary[] = [...secondaries, ...pausedOnes]
   const free = snap.available ?? []
   const rows: VaultRow[] = [...(row ? [row] : []), ...linked, ...free]
   // In use here and not linked: a vault of this workspace all the same.
@@ -206,7 +211,6 @@ export function memoryFacts(from: {
     ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), isUnlisted: isUnlisted(familyRow.name), writeTier: 'writable' }]
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
-  const familyNames = [familyName, ...(fam?.familyNames ?? [])]
   const conventionsOf = from.asked ? (rows.find(v => v.name === from.asked) ?? (familyRow?.name === from.asked ? familyRow : undefined)) : row
 
   return {
@@ -225,7 +229,7 @@ export function memoryFacts(from: {
               isUnlisted: isUnlisted(row.name),
               state: stateOf(row),
             },
-            ...[...(snap.secondaries ?? []).map(s => ({ s: said(s), paused: false })), ...(snap.paused ?? []).map(s => ({ s: said(s), paused: true }))].map(
+            ...[...secondaries.map(s => ({ s: said(s), paused: false })), ...pausedOnes.map(s => ({ s: said(s), paused: true }))].map(
               ({ s, paused }) => ({
                 name: s.name,
                 role: 'secondary' as const,

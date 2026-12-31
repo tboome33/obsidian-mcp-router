@@ -264,6 +264,14 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       remoteVaults: [{ name: 'foyer', baseUrl: 'https://127.0.0.1:39001', apiKey: 'k' }, { name: 'pont', baseUrl: 'https://127.0.0.1:39001', localPath: folder, apiKey: 'k' }] };
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['work'], ifBindingDigest: digest, ifNotFamily: true }, via), /no longer holds/);
     assert.equal(file.writes, 0);
+    // Written so that nobody can read which vault it is: nothing is told apart from it.
+    for (const also of [['ref', 'work'], []]) {
+      const at = disk({ ...BOUND, also: ['ref'] });
+      const seen = at.read().digest;
+      at.file.config = { ...at.file.config, familyAccess: 'work' };
+      await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also, ifBindingDigest: seen, ifNotFamily: true }, at.seam), /no longer holds/);
+      assert.equal(at.file.writes, 0);
+    }
     const { seam, read } = disk(BOUND);
     for (const bad of [{ ifNotFamily: true }, { ifBindingDigest: read().digest, ifNotFamily: false }]) {
       await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ...bad }, seam), /`ifNotFamily` is/);

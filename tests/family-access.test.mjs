@@ -30,7 +30,7 @@ import {
   withFamilyJournal,
   familyJournalOff,
   withFamilyVault,
-  withOpenVault, familyNamesFromConfig, sharesFamilyKeysInConfig, localFamilyCandidate } from '../src/helpers/family-access.mjs';
+  withOpenVault, familyNamesInConfig, familyNamesFromConfig, sharesFamilyKeysInConfig, localFamilyCandidate } from '../src/helpers/family-access.mjs';
 import { isVaultReachable } from '../src/helpers/vault-reach.mjs';
 import { sharingRequirement, SHARING_REASONS } from '../src/helpers/vault-sharing.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
@@ -1049,6 +1049,7 @@ describe('the other names of the family vault, however long the chain', () => {
         assert.deepEqual([...familyAccessForRegistry(cfg, loaded).aliases].sort(), ['bridge1', 'bridge2', 'target'], String(off));
       }
       assert.deepEqual([...familyNamesFromConfig(cfg)].sort(), ['bridge1', 'bridge2', 'target']);
+      assert.deepEqual(familyNamesInConfig(cfg, chain.map((v) => v.name)), ['bridge1', 'bridge2', 'family', 'target']);
       for (const { name } of chain) assert.deepEqual([isFamilyInConfig(cfg, name), sharesFamilyKeysInConfig(cfg, name)], [name !== 'other', name !== 'other'], name);
     }
   });

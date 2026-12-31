@@ -1117,9 +1117,11 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     if (args.ifNotFamily === true) {
       const had = readBinding(cfg, cwd)?.also ?? [];
       // As the config names them now, and as this router's vaults were when it loaded them: one may only be told by a third.
-      const names = [readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
+      const { vault: family, invalid } = readFamilyAccess(cfg);
+      const names = [family, ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
       const moved = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
-      if (moved.some((name) => names.includes(name))) {
+      // Written in a way nobody can read, it does not say which vault is the family's.
+      if (moved.length > 0 && (invalid || moved.some((name) => names.includes(name)))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: what this change was asked about a vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');

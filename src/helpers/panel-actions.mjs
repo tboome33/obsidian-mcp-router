@@ -49,7 +49,7 @@ import { createHash } from 'node:crypto';
 import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
-import { familyAccessMalformed, withWorkspaceActivation } from './family-access.mjs';
+import { familyAccessMalformed, readFamilyAccess, withWorkspaceActivation } from './family-access.mjs';
 import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf, MORE_MOST } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
@@ -244,11 +244,22 @@ export function stillHolds(cfg, server, seal) {
   return typeof seal === 'string' && now.seal.split('.')[0] === seal.split('.')[0] ? { now } : { status: 'stale' };
 }
 
+/**
+ * Is one of these the family vault as a write judges it: by the http port the
+ * config keeps too? A display leaves that number out, since a vault may not
+ * serve it; what is linked or unlinked is stopped by it, as from Claude.
+ */
+const isFamilyAmong = (cfg, names) => {
+  const known = [readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isRead: false })];
+  return names.some((name) => known.includes(name));
+};
+
 /** Why this change is not made, or the state it would be made in. */
 function judge(cfg, server, change, seal) {
   const { now, status } = stillHolds(cfg, server, seal);
   if (!now) return { status };
-  return isOffered(change, { project: now.state, controls: now.controls }) ? { now } : { status: 'refused' };
+  if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
+  return (change.action === 'add' || change.action === 'remove') && isFamilyAmong(cfg, namesIn(change)) ? { status: 'refused' } : { now };
 }
 
 /**
