@@ -27,32 +27,35 @@ export const NOTES_LOOKED_AT = 1000;
 
 /** Between two words of an expression, whatever is no letter nor digit: spaces, a hyphen, bold, a link's brackets, a quote's mark on the next line. */
 const GAP = String.raw`[^\p{L}\p{N}]*`;
-/** A word that announces a credential: inside a longer one too (`dbPassword`), but for the short ones. */
+/**
+ * A word that announces a credential: inside a longer one too (`dbPassword`),
+ * but for the short ones, there with a capital only (`cardPin`). `pin` is also
+ * a tree in French: a page about it is read less far, which costs little.
+ */
 const CREDENTIAL = new RegExp([
   'pass_(?:word|phrase|code|wd)|mots?_de_passe|secr[eè]t|token|jeton|identifiant|credential|seed_phrase',
   '(?:api|access|private|security|ssh|recovery|backup|unlock|verification|encryption|wallet|license|door|alarm|wi_fi|card|safe)_(?:key|code|phrase)',
   '(?:cl[eé]|code|phrase)s?_(?:api|ssh|pin|wi_fi|wep|wpa|priv[eé]|personnel|confidentiel|(?:d_|de_(?:la_|l_)?)(?:acc[eè]s|s[eé]curit[eé]|secours|r[eé]cup[eé]ration|v[eé]rification|validation|d[eé]verrouillage|chiffrement|licence|porte|alarme|carte|coffre))',
-  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pin_codes?|pin(?=_\p{Nd}|[^\n]{0,60}\p{Nd}|[^\p{L}\p{N}\n]*[:=|–—-]))(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:pass|pwd|mdp|2fa|otp|totp|cvv|cvc|iban|log_ins?|pins?|pin_codes?)(?!\p{L})`,
 ].join('|').replaceAll('_', GAP), 'iu');
-/** In capitals it is the code, whatever follows; "pin" is also a tree in French. */
-const PIN = /(?<!\p{L})PINS?(?!\p{L})/u;
+const SHORT_INSIDE = /(?<=\p{Ll})(?:Pass|Pwd|Mdp|Otp|Pin|Login)(?!\p{Ll})/u;
 
 /**
  * The text as it is sent, before anything is looked for in it: a word that a
  * later change would make readable would not have been seen. One writing for a
- * letter and its accent, one hyphen, nothing invisible inside a word, and no closing mark
- * of ours, that would have the rest read as outside of the page.
+ * letter and its accent, one hyphen, nothing invisible inside a word, a sign
+ * such as № kept apart from the word it touches when it becomes letters, and no
+ * closing mark of ours, that would have the rest read as outside of the page.
  */
-const written = (text) => text.replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').normalize('NFKC').replace(/[\u2010\u2011]/g, '-').replace(/={3,}/g, '--');
+const written = (text) => text.replace(/[\u2100-\u214F]/g, ' $& ').replace(/[\u00AD\u200B\u2060\uFEFF]/g, '').normalize('NFKC').replace(/[\u2010\u2011]/g, '-').replace(/={3,}/g, '--');
 
 /** Where this text first speaks of a credential, or shows one that the masking knows; -1 when it does neither. */
 function credentialAt(text) {
-  const [said = -1] = [text.search(CREDENTIAL), text.search(PIN)].filter((at) => at >= 0).sort((a, b) => a - b);
   const masked = redactSecrets(text);
-  if (masked === text) return said;
-  let shown = 0;
-  while (text[shown] === masked[shown]) shown += 1;
-  return said < 0 ? shown : Math.min(said, shown);
+  let shown = masked === text ? -1 : 0;
+  while (shown >= 0 && text[shown] === masked[shown]) shown += 1;
+  const found = [text.search(CREDENTIAL), text.search(SHORT_INSIDE), shown].filter((at) => at >= 0);
+  return found.length === 0 ? -1 : Math.min(...found);
 }
 
 /**

@@ -76,16 +76,16 @@ describe('the text prepared for the AI', () => {
       `| User | Password |\n| --- | --- |\n| Alice | ${key} |`, `Le portail : ${key}\nc’est son mot de passe.`, `  ## Passwords\n\n### Site\n\n${key}`, `Passwords\n---------\n\nSite A\n\n${key}`, `login\n: ${key}`, `mdp ${key}`,
       `Clé secrète : ${key}`, `Code d’accès : ${key}`, `Access code: ${key}`, `mot_de_passe = ${key}`, `Mot-de-passe : ${key}`, `PIN - ${key}`, `Code de sécurité ${key}`,
       `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\nAb3x\n${'-'.repeat(5)}END PRIVATE KEY${'-'.repeat(5)}\n\nUnlock with ${key}`, `https://bob:${key}@example.org\n\nThen ${key}`, `Clé API : ${key}`.normalize('NFD'), `PIN du téléphone : ${key}`, `PIN for card - ${key}`, `PIN du portail\n\n${key}\n\nUn mot de passe`,
-      `## Recovery codes\n\n${key}`, `## Codes de secours\n\n${key}`, `Codes de récupération\n\n${key}`, `Backup code ${key}`, `Seed phrase: ${key}`, `Code de la porte : ${key}`, `Clé Wi-Fi ${key}`, `2FA ${key}`, `API===Key ${key}`, `To\u00ADken ${key}`, `Cle\u200B\u0301 API ${key}`, `log  in ${key}`, `pin ٤٥٣٢ ${key}`, `pin ४५३२ ${key}`, `pin № 4532 ${key}`, `le pin de la banque est le 4532 ${key}`, `Wi\u2011Fi key ${key}`, `API\u2010key ${key}`, `Clé **API** : ${key}`, `[[API]] key: ${key}`, `> Mot de\n> passe : ${key}`, `**Code** (de la) *porte* ${key}`, `**[[pin]]** : ${key}`, `pin_code ${key}`, `Wi-Fi key ${key}`, `Mot de passe du site\n\n${key}\n\npassword="SYNTHETIC-DEMO-1234567890"`]) {
+      `## Recovery codes\n\n${key}`, `## Codes de secours\n\n${key}`, `Codes de récupération\n\n${key}`, `Backup code ${key}`, `Seed phrase: ${key}`, `Code de la porte : ${key}`, `Clé Wi-Fi ${key}`, `2FA ${key}`, `API===Key ${key}`, `To\u00ADken ${key}`, `Cle\u200B\u0301 API ${key}`, `log  in ${key}`, `pin ٤٥٣٢ ${key}`, `pin ४५३२ ${key}`, `pin № 4532 ${key}`, `pin№4532 ${key}`, `mdp№ ${key}`, `pin du portail :\n${key}`, `Mon pin ${key}`, `cardPin = ${key}`, `userPwd ${key}`, `identi\uFB01ant ${key}`, `le pin de la banque est le 4532 ${key}`, `Wi\u2011Fi key ${key}`, `API\u2010key ${key}`, `Clé **API** : ${key}`, `[[API]] key: ${key}`, `> Mot de\n> passe : ${key}`, `**Code** (de la) *porte* ${key}`, `**[[pin]]** : ${key}`, `pin_code ${key}`, `Wi-Fi key ${key}`, `Mot de passe du site\n\n${key}\n\npassword="SYNTHETIC-DEMO-1234567890"`]) {
       for (const before of ['Trois plans de l’atelier.\n\n', `Trois plans de l’atelier.${'x'.repeat(1925 - said.indexOf(key))}\n \n`, '']) {
         const input = sent(`${before}${said}\n\n## La suite\n\nAutre chose`);
         assert.ok(!input.includes(key.slice(0, 5)) && !input.includes('Autre chose'), said);
         assert.equal(input.includes('Trois plans de l’atelier.'), before !== '', said);
       }
     }
-    assert.match(sent('Les passages du château, sous un pin.\n\nDes plans : trois. Un compas.'), /Les passages du château, sous un pin\.\n\nDes plans : trois\. Un compas\./);
+    assert.match(sent('Les passages du château, sous un sapin.\n\nDes plans : trois. Un compas.'), /Les passages du château, sous un sapin\.\n\nDes plans : trois\. Un compas\./);
     for (const name of [`DB_PASSWORD - ${key}`, `Mot de passe – ${key}`, `API key : ${key}`, `Token du site = ${key}`, `Password for the internal test system and billing dashboard - ${key}`, `Password ${key}`, `Mot de passe ${key} - portail`, 'PIN - 4532', 'PIN 4532', 'PIN bancaire 4532', 'log  in 4321', 'Clé Wi\u2011Fi 4321', 'Cle\u00AD\u0301 API 4321', 'log\nin 4321', 'Clé privée 4532'.normalize('NFD'), 'Codes de secours']) assert.deepEqual(titlesOf([`${name}.md`, 'Compas.md']), ['Compas'], name);
-    assert.deepEqual(titlesOf(['Le pin parasol.md', 'Compas - 2024.md', 'Passages.md', 'Code de la route.md', 'La clé de sol.md']), ['Le pin parasol', 'Compas - 2024', 'Passages', 'Code de la route', 'La clé de sol']);
+    assert.deepEqual(titlesOf(['Le sapin bleu.md', 'Compas - 2024.md', 'Passages.md', 'Code de la route.md', 'La clé de sol.md']), ['Le sapin bleu', 'Compas - 2024', 'Passages', 'Code de la route', 'La clé de sol']);
   });
 
   test('each expression stops the text, whatever stands between its words and around them', () => {
@@ -100,15 +100,9 @@ describe('the text prepared for the AI', () => {
       const { input } = describeRequest({ vault: 'atelier', paths: ['a.md', `${text.replaceAll('/', '-')}.md`], language: 'fr', home: `Trois plans.\n\n${text}\n\nAutre chose` });
       if (input.includes(key) || input.includes('Autre chose') || !input.includes('Trois plans.')) missed.push(JSON.stringify(text));
     }
-    // In small letters it is also a tree: a number soon after it, or a sign on its line, tells the code.
-    for (const [open, close] of [...around, ['(', ')']]) for (const gap of [...between.filter(Boolean), ' (', ' #', ' : ', ' = ', ' n° ', ' № ', ' est ']) {
-      const text = `${open}pin${close}${gap}4532`;
-      const { input } = describeRequest({ vault: 'atelier', paths: ['a.md', `Banque ${text.replaceAll('/', '-')}.md`], language: 'fr', home: `Trois plans.\n\n${text}` });
-      if (input.includes('4532')) missed.push(JSON.stringify(text));
-    }
     assert.deepEqual(missed.slice(0, 20), [], `${missed.length} missed`);
-    const tree = 'Un pin, un sapin (et le pin parasol).\n\nSous le pin.\n\n- Trois épingles : pins’ up';
-    assert.ok(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: tree }).input.includes(tree));
+    const plain = 'Un sapin, des épingles (et la spin box). Un passage, une clé de sol, le code de la route.';
+    assert.ok(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: plain }).input.includes(plain));
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {
