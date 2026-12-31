@@ -971,6 +971,12 @@ describe('the other tabs', () => {
     assert.ok(!q(chosen).lines.some((l) => /en pause dans ce workspace/.test(l)));
     const home_ = (more) => known([vault(), vault({ name: 'foyer', role: 'secondary', family: true, ...more })]);
     const resumes = (more, given = controls) => screenOf('family', {}, given, { project: home_(more) }).acts.filter((a) => a.id === 'pause-foyer').map((a) => a.do.change);
+    const limited = known([vault(), linked('pause', { paused: true })], { isLive: true, isLimitSaved: true });
+    assert.match(q({ ...chosen, value: 'pause' }, controls, limited).lines[1], /Reprendre.* limite au vault principal/);
+    // Its primary not shown here, or a limit saved: the press would be refused.
+    const lifted = { action: 'pause', value: 'foyer', isOn: false };
+    const paused = vault({ name: 'foyer', role: 'secondary', family: true, paused: true });
+    assert.deepEqual([known([vault(), paused]), known([paused]), known([vault(), paused], { isLimitSaved: true })].map((here) => isOffered(lifted, { project: here, controls })), [true, false, false]);
     assert.deepEqual([resumes({ paused: true }), resumes({}), resumes({ paused: true }, { ...controls, links: false })], [[{ action: 'pause', value: 'foyer', isOn: false }], [], []]);
     // Limited to its primary, the project still reaches the primary itself.
     const itself = { ...chosen, value: kept.vaults[0].name };

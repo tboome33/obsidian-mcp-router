@@ -371,8 +371,6 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   const primary = primaryOf(project);
   const secondary = secondariesOf(project).find((v) => v.name === change?.value) ?? null;
-  // The family vault has no line among the secondaries: a pause it kept from there is lifted in its own tab.
-  if (change?.action === 'pause' && change.isOn === false && controls.links && !project.isLimitSaved && isFamilyPaused(project, change.value)) return true;
   if (change?.action === 'convention') {
     // The vault's own, not the project's: they do not depend on how the project is linked, only on what may be written.
     const one = conventions?.status === 'found' ? conventions.items.find((c) => c.id === change.value) : null;
@@ -413,6 +411,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
       // Whether another setting comes before this one is not known.
       && !(controls.isFixedUnread && vault.role === 'secondary');
   }
+  // The family vault has no line among the secondaries: a pause it kept from there is lifted in its own tab.
+  if (change?.action === 'pause' && change.isOn === false && isFamilyPaused(project, change.value)) return true;
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
   // Which one is the family's not known, it could be this one.
   // Moved alone or with others, its name has to tell it from any other.
@@ -504,7 +504,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return ask(t('memory.ask.family'), [isShutOut(controls?.familyName) && t('memory.ask.restricted'), isHeldElsewhere(project, controls?.familyName) && t('memory.ask.held'), t('memory.ask.familyWhat'), controls?.isFamilyOff && t('memory.ask.familyOption')]);
     case 'family-vault':
       return { ...ask(t('memory.ask.familyVault', { vault: value }), [
-        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && t('memory.ask.familyVaultPaused'), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
+        t('memory.ask.familyVaultHere'), vaultOf(project, change.value)?.paused && [t('memory.ask.familyVaultPaused'), project.isLimitSaved && t('memory.ask.familyVaultLimit')].filter(Boolean).join(' '), isShutOut(change.value) && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'),
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
