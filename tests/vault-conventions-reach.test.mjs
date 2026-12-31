@@ -739,7 +739,7 @@ describe('the first write into a vault carries its conventions', () => {
   test('appends in a bundle are checked as one append', async () => {
     const checked = async (page, ...contents) => {
       const { deps } = fakeVault({ 'wiki/a.md': page });
-      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'write_bundle', { steps: contents.map((content) => ({ op: 'append', path: 'wiki/a.md', content })) }, { vault: 'v' });
+      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'write_bundle', { steps: contents.map((content, i) => ({ op: 'append', path: 'wiki/a.md', content, ...(i > 0 ? { requireExisting: true } : {}) })) }, { vault: 'v' });
       return (out?.pageChecks ?? []).length > 0;
     };
     assert.equal(await checked('# Page\n\n## Section\n- un\n', '- un\n'), false);

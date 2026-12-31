@@ -585,9 +585,9 @@ export const CONVENTIONS_BRIEF_TOOLS = new Set([
 
 const MAX_PAGES_CHECKED = 10;
 
-/** The page these appends may have created, to be read back: none when it had to be there already. */
+/** The page these appends may have created, to be read back: none when it had to be there before the first. */
 function appended(page, steps) {
-  const mayCreate = needsSummary(page) && steps.every((s) => typeof s?.content === 'string' && s.requireExisting !== true && s.ifMatch === undefined);
+  const mayCreate = needsSummary(page) && steps.every((s) => typeof s?.content === 'string') && steps[0].requireExisting !== true && steps[0].ifMatch === undefined;
   return mayCreate ? [{ path: page, content: null, onlyIfWhole: steps.map((s) => s.content).reduce(appendPostImage) }] : [];
 }
 
