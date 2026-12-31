@@ -82,7 +82,7 @@ public; their entries are not reproduced here.
   project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
   vaults, by when they last served, lying in three piles by write right; a pile shows four lines, and is enlarged with its other books under
   the pointer or by a click on "+ n more". Colour is the right, thickness the number of pages; a bubble names and describes each.
-  A book under the pointer grows. A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
+  A book under the pointer grows. The brain is seen from its side, its cerebellum bears the hooks, skills and plugins. A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
 - **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a
   local vault, `shownDescription` on a remote one's entry, whose own `description` is left as it was registered). `list_vaults` (detail: "full") gives them to the assistant.
 - **When each vault was last read**: the router keeps, in `vault-use.json` beside the config, the last date a vault was consulted

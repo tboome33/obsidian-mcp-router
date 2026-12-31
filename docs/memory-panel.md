@@ -22,13 +22,15 @@ The **shelves** hold this computer's other vaults, by when the router last read 
 
 Each shelf holds **three piles**, always in the same order: automatic write, write on request, read-only. A vault no project uses is grey, in the third one. A pile shows four books at most. When there are more, it shows three, then "+ 5 more" for instance: rest the pointer on it, and the pile is enlarged with all its books; when they are too many for the picture, it says how many are missing. A click keeps it open; a click elsewhere closes it.
 
+The **cerebellum**, at the back, bears what the assistant does by itself or knows how to do: the hooks, the skills and the plugins. For now, the panel only sets the hooks, with the 🛠 Workspace button.
+
 - The **colour** tells the assistant's right: purple, automatic write; lilac, write on request; blue, read-only. Grey: right not known, or no project. On a shelf, it is the widest right the vault has in another project.
 - The **thickness** tells the number of pages.
 - The **bubble**, with the pointer or the keyboard, gives the name, the description, the right, the number of pages and the last reading.
 
 **The description** is yours to write: the "Describe" button on the vault's tile, 200 characters at most. It holds for all your projects, and the assistant can read it.
 
-**"✨ Propose a description"** asks the AI for that sentence. It receives the vault's name, the names of 60 of its pages at most and the beginning of its home page. Nothing is saved until you press "Save". In Claude and Hermes, the sentence comes in the field; in ChatGPT, it comes in the discussion and you copy it. Each proposal counts in the use of your AI (subscription or pay as you go). The button does not appear for a vault that is paused, or known to be closed or empty; where that is not known yet, the panel says it after your press; in ChatGPT and Hermes, it needs the `allow-excerpt` authorization. In Hermes, it does not appear for an agent on another machine. In Claude, a proposal counts as a reading of the vault: it may move it to another shelf.
+**"✨ Propose a description"** asks the AI for that sentence. It receives the vault's name, the names of 60 of its pages at most and the beginning of its home page, unless that page is longer than 500,000 characters. Nothing is saved until you press "Save". In Claude and Hermes, the sentence comes in the field; in ChatGPT, it comes in the discussion and you copy it. Each proposal counts in the use of your AI (subscription or pay as you go). The button does not appear for a vault that is paused, or known to be closed or empty; where that is not known yet, the panel says it after your press; in ChatGPT and Hermes, it needs the `allow-excerpt` authorization. In Hermes, it does not appear for an agent on another machine. In Claude, a proposal counts as a reading of the vault: it may move it to another shelf.
 
 The router notes the readings from the version that brings this library on: a vault never read goes to the archives only after six months of watching. It does not see what you open yourself in Obsidian. It keeps the vault's name, the date and the number of readings a day, never your questions nor the files read.
 

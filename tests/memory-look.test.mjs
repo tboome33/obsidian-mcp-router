@@ -38,7 +38,7 @@ test('a name is written as large as its room allows, never under a size that can
     const text = booksOf(doc).find((n) => nameOf(n) === name).querySelector('text');
     return [text.textContent, number(text, 'font-size')];
   };
-  for (const [at, most, least] of [['shelf', 14, 11.5], ['pile', 15, 12]]) {
+  for (const [at, most, least] of [['shelf', 17, 11.5], ['pile', 15, 12]]) {
     assert.deepEqual(written('notes', at), ['notes', most]);
     const [said, size] = written('un-nom-vraiment-beaucoup-trop-long-pour-un-livre', at);
     assert.ok(said.endsWith('…') && said.length > 9, said);
@@ -87,8 +87,8 @@ test('a bigger vault is a thicker book, under the others, and a full pile holds 
     const boxes = [...full.querySelectorAll('g[clip-path] > .book:not([data-tab="main"]), .more')].map(boxOf);
     assert.equal(boxes.length, 12);
     for (const [x, y, width, height] of boxes) {
-      assert.ok(x >= [116, 168, 238][at] - 1 && x + width <= [676, 622, 540][at] + 1, `${x}–${x + width}`);
-      assert.ok(y >= [288, 196, 107][at] && y + height <= [374, 280, 186][at] + 1 && height > 14, `${y}–${y + height}`);
+      assert.ok(x >= [104, 132, 196][at] - 1 && x + width <= [750, 738, 672][at] + 1, `${x}–${x + width}`);
+      assert.ok(y >= [290, 182, 76][at] && y + height <= [392, 284, 176][at] + 1 && height > 19, `${y}–${y + height}`);
     }
   }
 });
@@ -200,10 +200,17 @@ test('a bubble holds in the picture, however little room there is: its name and 
 
 test('thousands of vaults with endless names never make the picture go away', () => {
   const name = (s, i) => `${'collection-de-notes-de-projet-'.repeat(6)}${s}-${i}`;
-  const shelves = [0, 1, 2].map((s) => Array.from({ length: 900 }, (_, i) => book(name(s, i), { tier: TIERS[i % 3], tip: [name(s, i), 'd'.repeat(200)] })));
-  const picture = libraryPicture(library({ shelves }), true);
-  assert.ok(picture && picture.source.length <= PICTURE_MOST);
-  assert.equal((picture.source.match(/class="zoom"/g) ?? []).length, 9);
+  // Written in the picture, a sign may take six letters.
+  for (const start of ['', '&'.repeat(45), '"'.repeat(45)]) {
+    const of = (s, i, more = {}) => book(`${start}${name(s, i)}`, { tip: [`${start}${name(s, i)}`, '"'.repeat(200)], ...more });
+    const shelves = [0, 1, 2].map((s) => Array.from({ length: 900 }, (_, i) => of(s, i, { tier: TIERS[i % 3] })));
+    const secondaries = Array.from({ length: 1000 }, (_, i) => of('s', i));
+    for (const isWide of [true, false]) {
+      const picture = libraryPicture(library({ shelves, secondaries }), isWide);
+      assert.ok(picture && picture.source.length <= PICTURE_MOST, `${start.slice(0, 1)} ${isWide}`);
+      assert.equal((picture.source.match(/class="zoom"/g) ?? []).length, isWide ? 9 : 0);
+    }
+  }
 });
 
 test('with many vaults the picture is still one Claude draws: its bubbles say less', () => {

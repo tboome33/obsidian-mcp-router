@@ -16,7 +16,7 @@ import { redactSecrets } from './redact-secrets.mjs';
 /** How long a name may be, and how much of the home page goes. */
 const TITLE_CHARS = 100;
 const HOME_CHARS = 2000;
-/** How much of it is looked at: masking gives up on a text a little longer, and would leave a notice in its place. */
+/** A longer one is not sent at all: it cannot be masked whole, and what shows a credential may be past the place where it would be cut. */
 const HOME_READ = 500_000;
 
 /** The pages that say what a vault is about, the most telling first. */
@@ -41,11 +41,8 @@ export function titlesOf(paths) {
   return [...titles];
 }
 
-/** Does this page say something, once its properties are left out? */
-export const isTelling = (text) => typeof text === 'string' && withoutProperties(text).trim() !== '';
-
-/** The beginning of a page, by whole lines: a credential cut in two is not known for one. A single endless line is left out. */
-const beginningOf = (text) => (text.length <= HOME_READ ? text : text.slice(0, text.lastIndexOf('\n', HOME_READ) + 1));
+/** Does this page say something, once its properties are left out? One too long to be sent says nothing. */
+export const isTelling = (text) => typeof text === 'string' && text.length <= HOME_READ && withoutProperties(text).trim() !== '';
 
 /** Up to the first closing mark, right after the opening one or at the very end included: a later rule of the page is not it. */
 const withoutProperties = (text) => text.replace(/\r\n?/g, '\n').replace(/^\uFEFF?---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/, '');
@@ -74,7 +71,7 @@ export function describeRequest({ vault, paths, home = null, language }) {
   const w = WORDS[tongue];
   // New each time: a page written beforehand cannot hold the mark that ends its own text.
   const mark = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-  const start = home ? beginningOf(withoutProperties(home)).trim() : '';
+  const start = isTelling(home) ? withoutProperties(home).trim() : '';
   const content = [`${w.vault} : ${vault}`, `${w.titles} :\n${titles.map((one) => `- ${one}`).join('\n')}`, start && `${w.home} :\n${redactSecrets(start).slice(0, HOME_CHARS)}`]
     // A page that writes the closing mark itself would have the rest read as outside of it.
     .filter(Boolean).join('\n\n').replace(/={3,}/g, '--');

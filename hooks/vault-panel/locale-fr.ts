@@ -529,7 +529,7 @@ export const FR: Record<string, string> = {
   "memory.brain.show": "Afficher la bibliothèque : un dessin des vaults de ta mémoire",
   "memory.brain.hide": "Masquer la bibliothèque",
   "memory.brain.alt": "La mémoire, dessinée comme une bibliothèque dans un cerveau : sur la table, les vaults de ce projet ; sur les étagères, les autres",
-  "memory.brain.hooksShort": "Hooks",
+  "memory.brain.hooksShort": "Hooks · Skills · Plugins",
   "memory.library.uses.one": "Ce projet utilise {count} vault.",
   "memory.library.uses.many": "Ce projet utilise {count} vaults.",
   "memory.library.pages.one": "{count} page",

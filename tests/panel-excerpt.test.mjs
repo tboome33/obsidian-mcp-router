@@ -55,19 +55,16 @@ describe('the text prepared for the AI', () => {
     assert.match(describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'de' }).instructions, /^Write in English/);
   });
 
-  test('a very long home page is sent by its beginning, not as a notice', () => {
-    const { input } = describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home: `Début ${'mot '.repeat(100_000)}\n${'mot '.repeat(100_000)}` });
-    assert.match(input, /Début mot mot/);
-    assert.ok(input.length < 2500 && !input.includes('redacted'));
-  });
-
-  test('where a long home page is cut, no credential loses the end it is known by', () => {
+  test('a home page too long to be masked whole is not sent: what shows a credential may be past any cut', () => {
     const sent = (home) => describeRequest({ vault: 'atelier', paths: ['a.md'], language: 'fr', home }).input;
-    for (const first of [19_970, 499_960]) {
-      const input = sent(`password="${'x'.repeat(first)}"\npassword="SYNTHETIC-DEMO-1234567890"\n${'mot '.repeat(150_000)}`);
-      assert.ok(!input.includes('SYNTH') && !input.includes('xxxx'), String(first));
+    const long = 'mot '.repeat(130_000);
+    for (const home of [`password="SYNTHETIC-DEMO-1234567890"\n${long}`, `echo SYNTHETICVALUE \\\n | sudo -S true ${long}`, `password="${long}`]) {
+      assert.equal(isTelling(home), false);
+      assert.match(sent(home), /- a\n=== FIN/);
     }
-    assert.ok(!sent(`password="${'x'.repeat(600_000)}"`).includes('xxxx'));
+    // Under that length, it is masked before it is cut.
+    const input = sent(`password="${'x'.repeat(19_970)}"\npassword="SYNTHETIC-DEMO-1234567890"\nDébut ${'mot '.repeat(100_000)}`);
+    assert.ok(/Début mot/.test(input) && !input.includes('SYNTH') && !input.includes('xxxx') && input.length < 2500);
   });
 
   test('empty properties do not take the beginning of the page with them, up to a later rule', () => {

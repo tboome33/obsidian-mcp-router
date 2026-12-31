@@ -526,7 +526,7 @@
   "memory.brain.show": "Show the library: a drawing of the vaults of your memory",
   "memory.brain.hide": "Hide the library",
   "memory.brain.alt": "The memory, drawn as a library in a brain: on the table, the vaults of this project; on the shelves, the others",
-  "memory.brain.hooksShort": "Hooks",
+  "memory.brain.hooksShort": "Hooks · Skills · Plugins",
   "memory.library.uses.one": "This project uses {count} vault.",
   "memory.library.uses.many": "This project uses {count} vaults.",
   "memory.library.pages.one": "{count} page",
