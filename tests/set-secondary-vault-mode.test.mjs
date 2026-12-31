@@ -462,6 +462,13 @@ describe('set_secondary_vault_mode — pausing a secondary (v0.107.0)', () => {
     const left = structuredClone(dropped);
     Object.values(left.workspaceBindings)[0].alsoPaused = ['ref'];
     assert.equal(readBinding(withBinding(left, CWD, { vault: 'notes', also: ['scratch', 'ref'] }), CWD).alsoPaused, undefined, 'a pause of nothing starts nothing');
+    // The same of the rights of a primary, kept by hand for a vault that was not it; those named by the writer hold.
+    const other = structuredClone(dropped);
+    Object.values(other.workspaceBindings)[0].primaryTier = { vault: 'scratch', mode: 'locked' };
+    assert.equal(readBinding(withBinding(other, CWD, { vault: 'scratch', also: [] }), CWD).primaryTier, undefined);
+    const named = withBinding(other, CWD, { vault: 'scratch', also: [], primaryTier: { vault: 'scratch', mode: 'soft' } });
+    assert.equal(readBinding(named, CWD).primaryTier.mode, 'soft');
+    assert.equal(readBinding(withBinding(named, CWD, { vault: 'scratch', also: ['ref'] }), CWD).primaryTier.mode, 'soft');
     // A writer that names the pause itself is obeyed, the vault bound by the same write or not.
     assert.deepEqual(readBinding(withBinding(dropped, CWD, { vault: 'notes', also: ['scratch', 'ref'], alsoPaused: ['ref'] }), CWD).alsoPaused, ['ref']);
   });

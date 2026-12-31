@@ -1764,9 +1764,12 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // writer that does not name it carries the stored one through — and it is
   // kept only while it still qualifies THIS primary (a re-binding leaves it
   // naming the old one). "writable" is the absence of a restriction and is
-  // never written down.
+  // never written down. Nor does one the stored entry kept for a vault that
+  // was not its primary (a hand edit) start to apply to a primary chosen now.
   if (Object.prototype.hasOwnProperty.call(entry, 'primaryTier')) {
-    const kept = normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier;
+    const isNamed = Object.prototype.hasOwnProperty.call(normalized, 'primaryTier');
+    const wasPrimary = typeof storedRaw?.vault === 'string' && storedRaw.vault.trim() === normalized.vault;
+    const kept = isNamed || wasPrimary ? normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier : undefined;
     if (kept && kept.mode !== 'writable') entry.primaryTier = kept;
     else delete entry.primaryTier;
   }

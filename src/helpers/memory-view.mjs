@@ -341,11 +341,12 @@ const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 
  * in use, and that may be written in. Read only or paused, that is lifted
  * first, on purpose. A project restricted to its primary has none: changing it
  * would lift the restriction without a word; so would it a saved one, lifted
- * for this session alone.
+ * for this session alone. Nor one whose name another could be drawn as: the
+ * question may say that it is no longer linked.
  */
 export function primaryChoices(project) {
   const primary = primaryOf(project);
-  if (!primary || primary.exclusive || project.isLimitSaved) return [];
+  if (!primary || primary.exclusive || project.isLimitSaved || !isPlainName(primary.name)) return [];
   return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused
     && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete' && isPlainName(v.name)).map((v) => v.name);
 }
@@ -602,7 +603,7 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
       keep: choices.length > 0 ? { label: t('memory.primary.keep', { vault: oneLine(primary.name) }), isOn: doing.keepOld !== false } : null,
-      note: t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
+      note: controls.links && !isPlainName(primary.name) ? `${oneLine(primary.name)} : ${t('memory.link.oddName')}` : t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
   return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t, now) : null;

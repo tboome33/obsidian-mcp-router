@@ -267,6 +267,9 @@ describe('what may be changed', () => {
   test('a new primary is one of the secondaries the assistant may write in', () => {
     assert.deepEqual(primaryChoices(project), ['jardin']);
     assert.deepEqual(primaryChoices(known([vault({ exclusive: true }), garden])), []);
+    // The one it replaces may leave the project: its name has to tell it too.
+    assert.deepEqual(primaryChoices(known([vault({ name: 'a\tb' }), garden])), []);
+    assert.match(memoryView({ project: known([vault({ name: 'a\tb' }), garden]), controls }, { t: fr, now: NOW, tab: 'main', doing: { page: 'primary' } }).screen.page.note, /^a b : nom à changer/);
     // Two names drawn the same way: neither the change nor the first choice offers the odd one.
     assert.deepEqual(primaryChoices(known([vault(), garden, { ...garden, name: 'jar\u200bdin' }])), ['jardin']);
     const first = (names) => {
