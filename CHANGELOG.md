@@ -61,7 +61,7 @@ public; their entries are not reproduced here.
   unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
   its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
   Seen in a browser with invented data for ChatGPT and Hermes, and by the plugin's tests only in Claude: not yet in the real applications.
-- **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`).
+- **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`, `docs/memory-panel.fr.md`).
 - **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
