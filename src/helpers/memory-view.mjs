@@ -197,8 +197,11 @@ const COUNTED = [...Object.keys(TONES), 'disabled', 'incomplete'];
 /** One line on screen whatever the text holds: no control, separator or direction character. */
 export const oneLine = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ' ');
 
+// Characters nothing is drawn for, but where an emoji is made of them.
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{C}\u2800]/u;
+const EMOJI = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)*/gu;
 /** Can a question name it beside others? Another could be drawn the same way (a page shows several spaces as one), and an application may cut a longer one. */
-const isPlainName = (name) => name === oneLine(name) && !/^\s|\s$|\s\s|[^\S ]/.test(name) && name.length <= NAME_MOST;
+const isPlainName = (name) => name === oneLine(name) && !/^\s|\s$|\s\s|[^\S ]/.test(name) && !UNSEEN.test(name.replace(EMOJI, '')) && name.length <= NAME_MOST;
 
 /** A copy a hand or a tool left beside a note: a write, but no note to read. Judged on the file's own name. */
 const isBackup = (path) => /\.bak(?:$|[-.~_])/i.test(path.split(/[\\/]/).pop());

@@ -577,7 +577,7 @@
         "markObsidianKnown"
       ],
       "codex": "unverified",
-      "fingerprint": "5690b98c5614a5f5",
+      "fingerprint": "b292fca6a692ccc6",
       "hermes-desktop": "unverified",
       "what": "Probe unknown vault availability and local Obsidian registration."
     },
@@ -590,7 +590,7 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "24b611159198789e",
+      "fingerprint": "b054bfad6c6a9af0",
       "hermes-desktop": "unverified",
       "what": "Request family status for this workspace."
     },
@@ -616,7 +616,7 @@
         "background"
       ],
       "codex": "unverified",
-      "fingerprint": "dddcdad9eac02eec",
+      "fingerprint": "35d6264056675967",
       "hermes-desktop": "unverified",
       "what": "Read the router inventory and workspace binding."
     },
@@ -1066,7 +1066,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "f61286b557affdd4",
+      "fingerprint": "5261cb2154cbfcd5",
       "hermes-desktop": "unverified"
     },
     "tool:lock_vault": {

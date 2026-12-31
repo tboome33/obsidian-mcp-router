@@ -176,6 +176,8 @@ export type Snapshot = {
   autoEnrichMode?: string | null
   /** The digest of the binding entry this very reading came with. */
   entryDigest?: string | null
+  /** The router still applies older links than the file holds. */
+  isBindingBehind?: boolean
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
   /** Did the router say whether this session has a lock? An older one does not. */

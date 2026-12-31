@@ -2352,6 +2352,23 @@ test('the family read on newer links than those drawn: no question until the rou
   await ui.unmount()
 })
 
+test('a router that still applies older links: nothing of them is changed from here until it has read its file', async ($, on) => {
+  const older = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, isInForce: false } }
+  const { state, ui } = await lots($, on, { list: older }, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await ui.find({ key: 'memory-pause-potager' })).toBeFalsy()
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  expect(await ui.find({ key: 'memory-family-use' })).toBeFalsy()
+  state.list = { ...MORE, workspaceBindingOnFile: { ...MORE.workspaceBindingOnFile, isInForce: true } }
+  // Looked at again by itself.
+  await state.clock!.advance(1_600)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-family-use' })).toBeTruthy()
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  expect(await ui.find({ key: 'memory-pause-potager' })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('the family vault kept paused from its time as a secondary: resumed in its own tab', async ($, on) => {
   const { state, ui } = await lots($, on, { list: { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, alsoPaused: ['potager'] } } }, { family: { ...FAMILY_ON, familyVault: 'potager', familyNames: ['potager'] } })
   await turns(state)

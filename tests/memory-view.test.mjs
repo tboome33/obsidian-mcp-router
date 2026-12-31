@@ -847,9 +847,10 @@ describe('the other tabs', () => {
     const most = movedBy('left', crowd, { picks: { left: crowd.controls.candidates.map((v) => v.name) } });
     assert.deepEqual([most.more.length, isOffered(most, crowd), checkChange(most)], [MORE_MOST, true, most]);
     // A name that another could be drawn like, or that an application would refuse for its length, is not moved with others.
-    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel']) {
-      const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }] } };
+    for (const odd of ['bleu\u2028ciel', 'n'.repeat(201), 'bleu  ciel', ' bleu', 'bleu ', 'bleu\u00a0ciel', 'bl\u200beu', 'bleu\u2060', 'bleu\u00ad', 'bleu\ufe0f', 'bleu\u2800']) {
+      const facts = { project, controls: { ...controls, candidates: [{ name: 'libre', kind: 'local' }, { name: odd, kind: 'remote' }, { name: 'n'.repeat(200), kind: 'remote' }, { name: '❤️ santé', kind: 'local' }, { name: '👩🏽‍🌾 ferme', kind: 'local' }] } };
       const can = (...more) => isOffered({ action: 'add', value: 'libre', more }, facts);
+      assert.deepEqual(['❤️ santé', '👩🏽‍🌾 ferme'].map((name) => isOffered({ action: 'add', value: name }, facts)), [true, true]);
       assert.deepEqual([can(odd), can('n'.repeat(200)), isOffered({ action: 'add', value: odd }, facts)], [false, true, false]);
       assert.equal(isOffered({ action: 'remove', value: odd }, { ...facts, project: known([vault(), vault({ name: odd, role: 'secondary' })]) }), false);
       assert.equal(movedBy('left', facts, { picks: { left: ['libre', odd] } }).more, undefined);

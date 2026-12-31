@@ -442,7 +442,7 @@ function isLoopbackUrl(url: string | undefined) {
 // `hidden`: the entry holds a link to the family vault, not activated here. The
 // router then gives neither its content nor a digest: a click names the ONE
 // change it makes (`change`), and the router keeps that link as it is.
-type OnFile = { digest: string | null; vault: string | null; also: string[]; aliases?: number; hidden?: boolean }
+type OnFile = { digest: string | null; vault: string | null; also: string[]; aliases?: number; hidden?: boolean; isInForce?: boolean }
 
 type ListVaults = {
   workspaceBinding: Binding | null
@@ -1105,6 +1105,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
     entryDigest: data.workspaceBindingOnFile?.digest ?? null,
+    ...(data.workspaceBindingOnFile?.isInForce === false ? { isBindingBehind: true } : {}),
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
     // One line on screen whatever the folder is called: control and line-separator characters become spaces.
@@ -1565,6 +1566,11 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       redialNote = null
       await update($, error, () => null)
       scheduleMemoryRecent($, next.primary?.name ?? null)
+      // It reads its file again by itself: looked at again then, once for these links.
+      if (next.isBindingBehind && behindFor !== next.entryDigest) {
+        behindFor = next.entryDigest ?? null
+        readSoon($)
+      }
     }
 
     return true
@@ -2030,9 +2036,10 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 // What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
 const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
 // The script read this workspace's links as they are, the router as they were: what is drawn is the older of the two.
-const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
+const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
 // The links the router was last asked again for: once for each, whatever it answers.
 let askedAgainFor: string | null = null
+let behindFor: string | null = null
 const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
@@ -3399,7 +3406,7 @@ async function readFamilyNow($: EngineInterface) {
     if (generation !== session) return
     await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
     await update($, readFailures, now => ({ ...now, family: null }))
-    if (isFamilyAhead(await read($, familyAccess), await read($, snapshot)) && askedAgainFor !== found.binding) {
+    if (isFamilyAhead(await read($, familyAccess), await read($, snapshot)) && askedAgainFor !== (found.binding ?? null)) {
       askedAgainFor = found.binding ?? null
       $.clock.after(0, () => background($))
     }
@@ -5387,7 +5394,7 @@ export const register: Register = on => {
       // A write may already be in the entry and not on screen: the rights shown would be the old ones, and whether to ask would be
       // judged on them. Nothing is offered until the next reading.
       isEntryKnown: typeof onFile?.digest === 'string' && !onFile.hidden && (onFile.aliases ?? 0) === 0 && onFile.vault !== null
-        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest,
+        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest && !snap.isBindingBehind,
     })
     const shown = {
       digest: onFile?.digest ?? '',

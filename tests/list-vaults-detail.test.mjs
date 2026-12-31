@@ -281,6 +281,7 @@ describe('the summary does not do the work of what it leaves out', () => {
       assert.equal(s.detail, 'summary');
       assert.notEqual(s.workspaceBindingOnFile, null, 'the summary lost the binding on file');
       assert.deepEqual(s.workspaceBindingOnFile, full.workspaceBindingOnFile);
+      assert.equal(typeof s.workspaceBindingOnFile.isInForce, 'boolean');
     }
     // Positive controls, one per skipped part.
     assert.ok(fullReads.includes(path.resolve(tokenFile)), 'control: the full answer reads the view agent token file');

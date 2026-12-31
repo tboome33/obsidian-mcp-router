@@ -611,6 +611,18 @@ export function bindingOnFileOf(config, cwd, seams = {}) {
   };
 }
 
+/** Do these two readings of a binding give the same vaults, with the same rights, pauses, limit and search scope? */
+export function isSameReach(one, other) {
+  const said = (b) => {
+    if (!b?.vault) return null;
+    const also = [...(b.also ?? [])].sort();
+    const among = (names) => also.filter((n) => (names ?? []).includes(n));
+    const mode = b.primaryTier?.vault === b.vault ? b.primaryTier.mode : 'writable';
+    return [b.vault, also, among(b.alsoLocked), among(b.alsoWritable), among(b.alsoPaused), mode, b.searchScope ?? 'ask', b.locked === true];
+  };
+  return JSON.stringify(said(one)) === JSON.stringify(said(other));
+}
+
 export function bindingEntryAliases(config, cwd) {
   const key = canonicalWorkspaceKey(cwd);
   if (!key) return [];

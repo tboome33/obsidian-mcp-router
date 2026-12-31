@@ -31,7 +31,7 @@ import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.
 import { isVaultReachable, isPausedSecondary } from '../helpers/vault-reach.mjs';
 import { hiddenRegistryName, familyVaultName, pathKeys, vaultFolderKeys } from '../helpers/family-access.mjs';
 import { sharingRequirement } from '../helpers/vault-sharing.mjs';
-import { HINT_STATUS, bindingOnFileOf } from '../helpers/workspace-bindings.mjs';
+import { HINT_STATUS, bindingOnFileOf, isSameReach, readBinding } from '../helpers/workspace-bindings.mjs';
 import { classifyVaultReachability, REACHABILITY } from '../helpers/vault-reachability.mjs';
 import { LIST_VAULTS_GUIDE } from '../helpers/list-vaults-guide.mjs';
 import { portEntryOf } from '../helpers/port-registry.mjs';
@@ -820,7 +820,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // caller computes its write from THESE and passes the digest, so the
     // write lands only on the entry it was computed from. null when the file
     // cannot be read.
-    workspaceBindingOnFile: bindingOnFile(registry.configPath),
+    workspaceBindingOnFile: bindingOnFile(registry.configPath, { live: registry.workspaceBinding }),
     // What this workspace's dotenv file PROPOSED, and how it stands against
     // the binding. A SEPARATE field, never an origin: a hint that was not
     // applied is not the source of what replaced it. `status` is one of
@@ -922,14 +922,17 @@ function safeBuild() {
  * entry has a digest too, so "still unbound" is a precondition like any
  * other). null when there is no config path or the file cannot be read.
  */
-export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8'), live } = {}) {
   if (typeof configPath !== 'string' || !configPath) return null;
   try {
     // `aliases`: other stored spellings of this same workspace (a hand edit).
     // The digest covers the selected entry only, while a write collapses EVERY
     // spelling into the canonical key — so a caller doing a compare-and-set
     // must not write while it is non-zero: the collapse would be unconditioned.
-    return bindingOnFileOf(JSON.parse(readFile(configPath)), cwd);
+    const cfg = JSON.parse(readFile(configPath));
+    const found = bindingOnFileOf(cfg, cwd);
+    // Whether what this router applies is what the file says: `live` may be older.
+    return live === undefined || found.hidden ? found : { ...found, isInForce: isSameReach(live, readBinding(cfg, cwd)) };
   } catch {
     return null;
   }

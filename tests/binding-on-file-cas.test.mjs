@@ -100,6 +100,19 @@ describe('bindingOnFile — the entry as the file holds it, read once', () => {
     assert.equal(bindingOnFile(CONFIG_PATH, { cwd: CWD, readFile }).aliases, 1);
   });
 
+  test('says whether the router applies what the file holds', () => {
+    const { config } = disk(BOUND).file;
+    const readFile = () => JSON.stringify(config);
+    const held = readBinding(config, CWD);
+    const inForce = (live, more = {}) => bindingOnFile(CONFIG_PATH, { cwd: CWD, readFile, live, ...more }).isInForce;
+    assert.deepEqual([held, { ...held, also: [...held.also].reverse(), alsoPaused: [], searchScope: 'ask', confirmedAt: 'later' }].map((b) => inForce(b)), [true, true]);
+    for (const older of [null, { ...held, vault: 'autre' }, { ...held, also: [] }, { ...held, alsoPaused: held.also }, { ...held, alsoLocked: held.also }, { ...held, alsoWritable: held.also }, { ...held, primaryTier: { vault: held.vault, mode: 'soft' } }, { ...held, searchScope: 'auto' }, { ...held, locked: !held.locked }]) {
+      assert.equal(inForce(older), false, JSON.stringify(older));
+    }
+    assert.equal(inForce(null, { readFile: () => '{}' }), true, 'no binding on either side');
+    assert.equal('isInForce' in bindingOnFile(CONFIG_PATH, { cwd: CWD, readFile }), false);
+  });
+
   test('no config path, or a file that cannot be read: null, never a throw', () => {
     assert.equal(bindingOnFile(undefined), null);
     assert.equal(bindingOnFile(CONFIG_PATH, { cwd: CWD, readFile: () => { throw new Error('ENOENT'); } }), null);
