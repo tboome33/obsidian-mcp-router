@@ -1057,6 +1057,14 @@ describe('the other names of the family vault, however long the chain', () => {
     assert.deepEqual([[...familyAccessForRegistry(cfg, loaded).aliases], [...familyNamesFromConfig(cfg)]], [['target'], ['target']]);
   });
 
+  test('a name shared by a vault of this computer and an entry turned off: what the entry says counts, the port kept for the vault does not', () => {
+    const own = path.resolve('/v/own');
+    const cfg = (name, family) => ({ portRegistry: { [own]: 41000 }, vaultNames: { [own]: name }, remoteVaults: [{ ...at(name, 1), enabled: false }, at('target', 1), { name: 'stale', baseUrl: 'https://127.0.0.1:41000' }], familyAccess: { vault: family } });
+    const loaded = (name) => [localFamilyCandidate({ name, folder: own, https: 42000, http: null }), ...familyIdentityCandidates([at('target', 1), { name: 'stale', baseUrl: 'https://127.0.0.1:41000' }].map((v) => ({ ...v, type: 'remote' })))];
+    assert.deepEqual([...familyAccessForRegistry(cfg('family', 'family'), loaded('family')).aliases], ['target']);
+    assert.deepEqual([...new Set(familyAccessForRegistry(cfg('bridge', 'target'), loaded('bridge')).aliases)], ['bridge']);
+  });
+
   test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
     for (const remoteVaults of [chain, [...chain].reverse()]) {
       const cfg = { remoteVaults, familyAccess: { vault: 'family' } };

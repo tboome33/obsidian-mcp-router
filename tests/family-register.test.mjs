@@ -409,10 +409,10 @@ describe('one script, one write', () => {
       'the workspace is linked otherwise': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'work' } }; }, false],
       'the switch was turned': [(cfg) => { cfg.familyAccess.allowWorkspaceActivation = true; }, false],
       'the family vault itself is another one': [(cfg) => { cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999'; }, false],
+      'a vault known by a word of the settings moved': [(cfg) => { cfg.vaultsById = { apiKey: { path: path.resolve('/v/b') } }; }, false, { vaultsById: { apiKey: { path: path.resolve('/v/a') } } }],
       'the name is now that of the other entry': [(cfg) => { cfg.remoteVaults[2].enabled = false; cfg.remoteVaults[3].enabled = true; }, false],
       'its settings were emptied': [(cfg) => { cfg.familyAccess = null; }, false],
       'another project was linked': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(`${here}-autre`)]: { vault: 'work' } }; }, true],
-      'a key was renewed': [(cfg) => { cfg.remoteVaults[2].apiKey = 'autre'; }, true],
       'the settings of the family were not there, and are empty now': [(cfg) => { cfg.familyAccess = null; }, false, { familyAccess: undefined }],
     };
     const twice = (at) => { const cfg = readCfg(at); cfg.remoteVaults.push({ name: 'plain', baseUrl: 'http://127.0.0.1:41302', apiKey: 'k', enabled: false }); fs.writeFileSync(at, JSON.stringify(cfg)); };

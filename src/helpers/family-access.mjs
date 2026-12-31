@@ -524,12 +524,16 @@ export function familyAccessForRegistry(cfg, candidates, how) {
   // before loading): classified from the config, and it leads to others too.
   const built = new Set(list.map((c) => c.name));
   // So is a name several entries share: the one turned off has no descriptor, and the other hides it.
-  const written = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).map((r) => r?.name);
+  // Shared with a vault of this computer too. What is added then is what the entries give, never the port kept for a loaded vault.
+  const entries = { remoteVaults: Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : [] };
+  const inFolders = { ...cfg, remoteVaults: [] };
+  const written = [...entries.remoteVaults.map((r) => r?.name), ...configVaultNames(inFolders)];
   const isShared = (n) => written.indexOf(n) !== written.lastIndexOf(n);
+  const writtenKeys = (n, isLoaded) => configIdentityKeys(isLoaded ? entries : cfg, n, how);
   // The family's own name written several times: the entry turned off says what is the family's too.
-  const keys = asFamilyKeys([...own.flatMap((c) => c.keys), ...(own.length === 0 || isShared(family) ? configIdentityKeys(cfg, family, how) : [])]);
+  const keys = asFamilyKeys([...own.flatMap((c) => c.keys), ...(own.length === 0 || isShared(family) ? writtenKeys(family, own.length > 0) : [])]);
   const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && (!built.has(n) || isShared(n)));
-  const others = [...list.filter((c) => c.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...configIdentityKeys(cfg, n, how)] }))];
+  const others = [...list.filter((c) => c.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...writtenKeys(n, built.has(n))] }))];
   for (const c of otherNamesOf(keys, others)) {
     aliases.add(c.name);
     for (const k of c.keys) if (k.startsWith('path:')) aliasFolderKeys.add(k);

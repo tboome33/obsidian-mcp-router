@@ -240,13 +240,12 @@ export function status(cfg, workspace, readFile) {
   };
 }
 
-// The whole config, but for what other projects are linked to and for the keys
-// themselves (that there is one counts). Anything of it moved, and a yes given
+// The whole config, but for what other projects are linked to. Anything of it moved, and a yes given
 // before may be about something else: asking again costs less than a list of
 // what matters, which would forget one.
 function sealOf(cfg, workspace) {
   const { workspaceBindings: _bindings, panelProjects: _projects, ...rest } = cfg;
-  const text = JSON.stringify([rest, workspace ? bindingEntryDigest(cfg, workspace) : null], (key, value) => (key === 'apiKey' || key === 'extraHeaders' ? Boolean(value) : value));
+  const text = JSON.stringify([rest, workspace ? bindingEntryDigest(cfg, workspace) : null]);
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
