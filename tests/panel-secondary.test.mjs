@@ -164,6 +164,11 @@ describe('another vault linked from the panel', () => {
     for (const name of ['foyer', 'double', 'coupe', 'libre', 'inconnu', 'jardin', 'atelier']) assert.equal(p.go(add(name)), 'refused', name);
   });
 
+  test('in both lists of the computer, the strictest holds: offered, read-only', () => {
+    const p = place({ right: 'linking', extra: { alsoWritable: ['ailleurs'], alsoLocked: ['ailleurs'] } });
+    assert.deepEqual(p.said().candidates.map((v) => [v.name, v.isReadOnly]), [['ailleurs', true]]);
+  });
+
   test('shows that one alone, and asks for agreement before writing in it', () => {
     const p = place({ right: 'linking' });
     p.edit = null;

@@ -1946,6 +1946,26 @@ test('a vault is linked, or taken away, after a yes, with the others kept and on
   await ui.unmount()
 })
 
+test('an addition asked about, then this session locked to another vault: the question does not come back with the links', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-link', 'memory-page-link')
+  await ui.press({ key: 'memory-tick-left-cercle' })
+  await ui.press({ key: 'memory-move-right' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  state.list = { ...MORE, lockedTo: 'potager' } as never
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  state.list = MORE
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(await ui.find({ key: 'memory-move-right' })).toBeTruthy()
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('a vault to add that became read-only under the question: it is asked again, not redrawn over the old answer', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')

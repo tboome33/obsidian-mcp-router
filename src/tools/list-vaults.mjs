@@ -31,7 +31,7 @@ import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.
 import { isVaultReachable, isPausedSecondary } from '../helpers/vault-reach.mjs';
 import { hiddenRegistryName, familyVaultName, pathKeys, vaultFolderKeys } from '../helpers/family-access.mjs';
 import { sharingRequirement } from '../helpers/vault-sharing.mjs';
-import { HINT_STATUS, bindingOnFileOf, isSameReach, readBinding } from '../helpers/workspace-bindings.mjs';
+import { HINT_STATUS, bindingOnFileOf, hiddenBindingName, isSameReach, readBinding } from '../helpers/workspace-bindings.mjs';
 import { classifyVaultReachability, REACHABILITY } from '../helpers/vault-reachability.mjs';
 import { LIST_VAULTS_GUIDE } from '../helpers/list-vaults-guide.mjs';
 import { portEntryOf } from '../helpers/port-registry.mjs';
@@ -820,7 +820,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // caller computes its write from THESE and passes the digest, so the
     // write lands only on the entry it was computed from. null when the file
     // cannot be read.
-    workspaceBindingOnFile: bindingOnFile(registry.configPath, { live: registry.workspaceBinding }),
+    workspaceBindingOnFile: bindingOnFile(registry.configPath, { live: registry.workspaceBinding, isUnnamed: hidden }),
     // What this workspace's dotenv file PROPOSED, and how it stands against
     // the binding. A SEPARATE field, never an origin: a hint that was not
     // applied is not the source of what replaced it. `status` is one of
@@ -922,7 +922,7 @@ function safeBuild() {
  * entry has a digest too, so "still unbound" is a precondition like any
  * other). null when there is no config path or the file cannot be read.
  */
-export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8'), live } = {}) {
+export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8'), live, isUnnamed = () => false } = {}) {
   if (typeof configPath !== 'string' || !configPath) return null;
   try {
     // `aliases`: other stored spellings of this same workspace (a hand edit).
@@ -932,7 +932,12 @@ export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) 
     const cfg = JSON.parse(readFile(configPath));
     const found = bindingOnFileOf(cfg, cwd);
     // Whether what this router applies is what the file says: `live` may be older.
-    return live === undefined ? found : { ...found, isInForce: isSameReach(live, readBinding(cfg, cwd)) };
+    // Nor do the two agree where one of them may name a linked vault and the other not:
+    // turned on here since, the family vault would be missing from what is shown, and nothing would say so.
+    if (live === undefined) return found;
+    const bound = readBinding(cfg, cwd);
+    const unnamed = (one, isHidden) => JSON.stringify([one?.vault, ...(one?.also ?? [])].filter((n) => typeof n === 'string' && isHidden(n)).sort());
+    return { ...found, isInForce: isSameReach(live, bound) && unnamed(live, isUnnamed) === unnamed(bound, (n) => hiddenBindingName(cfg, cwd, n)) };
   } catch {
     return null;
   }

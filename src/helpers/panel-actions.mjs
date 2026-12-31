@@ -160,7 +160,9 @@ function look(cfg, { project: id, application }) {
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
     candidates: linkingId === null || !links ? null
-      : linkableVaults(cfg, project, aliases).filter((v) => !alsoWritableEntries(cfg).includes(v.name))
+      : linkableVaults(cfg, project, aliases)
+        // In both lists, the strictest holds.
+        .filter((v) => !alsoWritableEntries(cfg).includes(v.name) || alsoLockedEntries(cfg).includes(v.name))
         .map((v) => ({ ...v, isReadOnly: alsoLockedEntries(cfg).includes(v.name) })),
     canDescribe: true,
     // Those of which a description may be proposed by the application's own AI.

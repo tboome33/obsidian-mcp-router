@@ -5425,9 +5425,7 @@ export const register: Register = on => {
       || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
       || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
-      || (Boolean(doing?.asking) && isCurrent && snap !== null
-        // The first primary is asked about where there are no links yet.
-        && (facts.controls?.links === true || (doing!.asking!.action === 'primary' && snap.primary === null))
+      || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.status === 'allowed'
         && !doing!.asking!.action.startsWith('convention')
         && !isOffered(doing!.asking as PanelChange, { project: facts.project, controls: facts.controls, conventions: facts.conventions })))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)

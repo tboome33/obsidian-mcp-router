@@ -294,6 +294,14 @@ describe('what the panel is told instead', () => {
     const s = await start();
     const onFile = JSON.parse((await s.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile;
     assert.deepEqual(onFile, { hidden: true, digest: null, vault: null, also: [], aliases: 0, inheritedFrom: null, isInForce: true });
+    // Turned on by another process, the router not told: the links are the same, but what is shown of them is not.
+    for (const binding of [own(), own({ vault: FAMILY, also: [] })]) {
+      const late = await start({ binding });
+      const read = async () => JSON.parse((await late.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile.isInForce;
+      assert.equal(await read(), true);
+      assert.equal(late.owner('activate', '--on', '--with-option').activeHere, true);
+      assert.equal(await read(), false);
+    }
     const active = await start({ active: true });
     const seen = JSON.parse((await active.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile;
     assert.equal(seen.vault, 'work');
