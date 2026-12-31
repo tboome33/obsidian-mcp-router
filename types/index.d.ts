@@ -64,8 +64,8 @@ export type FamilyAccess = {
   vaults: string[]
   /** Those of them that can be opened to every workspace. */
   openable?: string[]
-  /** What a question about each vault rests on, given back to the script with the answer. */
-  seals?: Record<string, string>
+  /** What a question about these vaults rests on, given back to the script with the answer. */
+  seal?: string
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number

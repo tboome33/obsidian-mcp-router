@@ -408,12 +408,19 @@ describe('one script, one write', () => {
       'the name now leads to another vault': [(cfg) => { cfg.remoteVaults[2].baseUrl = 'http://127.0.0.1:41301'; }, false],
       'the workspace is linked otherwise': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'work' } }; }, false],
       'the switch was turned': [(cfg) => { cfg.familyAccess.allowWorkspaceActivation = true; }, false],
-      'something unrelated': [(cfg) => { cfg.remoteVaults[1].baseUrl = 'http://127.0.0.1:41201'; }, true],
+      'the family vault itself is another one': [(cfg) => { cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999'; }, false],
+      'the name is now that of the other entry': [(cfg) => { cfg.remoteVaults[2].enabled = false; cfg.remoteVaults[3].enabled = true; }, false],
+      'its settings were emptied': [(cfg) => { cfg.familyAccess = null; }, false],
+      'another project was linked': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(`${here}-autre`)]: { vault: 'work' } }; }, true],
+      'a key was renewed': [(cfg) => { cfg.remoteVaults[2].apiKey = 'autre'; }, true],
+      'the settings of the family were not there, and are empty now': [(cfg) => { cfg.familyAccess = null; }, false, { familyAccess: undefined }],
     };
-    for (const [name, [move, isDone]] of Object.entries(moves)) {
+    const twice = (at) => { const cfg = readCfg(at); cfg.remoteVaults.push({ name: 'plain', baseUrl: 'http://127.0.0.1:41302', apiKey: 'k', enabled: false }); fs.writeFileSync(at, JSON.stringify(cfg)); };
+    for (const [name, [move, isDone, more]] of Object.entries(moves)) {
       for (const args of [['family', '--vault', 'plain', '--activate'], ['open', '--vault', 'plain', '--on']]) {
-        const { at, here } = file(t);
-        const seal = run(['status', '--workspace', here], at).seals.plain;
+        const { at, here } = file(t, more);
+        twice(at);
+        const { seal } = run(['status', '--workspace', here], at);
         const cfg = readCfg(at);
         move(cfg, here);
         fs.writeFileSync(at, JSON.stringify(cfg));
@@ -424,11 +431,12 @@ describe('one script, one write', () => {
       }
     }
     const { at, here } = file(t);
-    const seal = run(['status', '--workspace', here], at).seals.famille;
+    run(['activate', '--workspace', here, '--on', '--with-option'], at);
+    const { seal } = run(['status', '--workspace', here], at);
     const cfg = readCfg(at);
     cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999';
     fs.writeFileSync(at, JSON.stringify(cfg));
-    assert.throws(() => run(['activate', '--workspace', here, '--on', '--with-option', '--expect-seal', seal], at), /changed since this was shown/);
+    for (const way of [['--on', '--with-option'], ['--off']]) assert.throws(() => run(['activate', '--workspace', here, ...way, '--expect-seal', seal], at), /changed since this was shown/);
   });
 
   test('an entry the router skips, without its address or its key, is not one to open', (t) => {

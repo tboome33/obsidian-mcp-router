@@ -73,7 +73,6 @@ import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 import { updateConfigBindings, bindingEntryDigest, canonicalWorkspaceKey, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
 import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
 import { familyAliases } from '../src/helpers/panel-family-names.mjs';
-import { vaultIdentity } from '../src/helpers/panel-projects.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
 import {
   remoteVaultEntryFromArgs,
@@ -234,27 +233,27 @@ export function status(cfg, workspace, readFile) {
     familyNames: familyNamesInConfig(cfg, bindableVaultNames(cfg)),
     // Where each vault is, and what this machine's ones listen on.
     ...vaultPlaces(cfg, readFile),
-    // What a question about each vault rests on: given back with the answer (--expect-seal).
-    seals: Object.fromEntries([...bindableVaultNames(cfg)].map((name) => [name, sealOf(cfg, workspace, name)])),
+    // What a question about these vaults rests on: given back with the answer (--expect-seal).
+    seal: sealOf(cfg, workspace),
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };
 }
 
-// Which vault bears this name, the family's settings, the vaults open to all
-// and what this workspace is linked to: one of them moved, and a yes given
-// before is about something else.
-function sealOf(cfg, workspace, name) {
-  return crypto.createHash('sha256').update(JSON.stringify([
-    name, vaultIdentity(cfg, name), cfg.familyAccess ?? null, cfg.openVaults ?? null, cfg.vaultReach ?? null,
-    workspace ? bindingEntryDigest(cfg, workspace) : null,
-  ])).digest('hex').slice(0, 32);
+// The whole config, but for what other projects are linked to and for the keys
+// themselves (that there is one counts). Anything of it moved, and a yes given
+// before may be about something else: asking again costs less than a list of
+// what matters, which would forget one.
+function sealOf(cfg, workspace) {
+  const { workspaceBindings: _bindings, panelProjects: _projects, ...rest } = cfg;
+  const text = JSON.stringify([rest, workspace ? bindingEntryDigest(cfg, workspace) : null], (key, value) => (key === 'apiKey' || key === 'extraHeaders' ? Boolean(value) : value));
+  return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-// The same, for the vault a change is about, on the file as it is under the lock.
-function expectSeal(args, cfg, name) {
+// The same, on the file as it is under the lock.
+function expectSeal(args, cfg) {
   const seal = option(args, '--expect-seal');
-  if (seal !== null && seal !== sealOf(cfg, option(args, '--workspace'), name)) {
+  if (seal !== null && seal !== sealOf(cfg, option(args, '--workspace'))) {
     throw new Refusal('the settings changed since this was shown. Nothing was changed; look again and retry.');
   }
 }
@@ -413,7 +412,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     const withOption = flag(args, '--with-option');
     if (withOption && !isOn) throw new Refusal('--with-option goes with --on');
     change = (cfg) => {
-      expectFamily(args, cfg); expectSeal(args, cfg, readFamilyAccess(cfg).vault); refuseMalformed(cfg);
+      expectFamily(args, cfg); expectSeal(args, cfg); refuseMalformed(cfg);
       return withOption ? withWorkspaceActivationAndOption(cfg, workspace) : withWorkspaceActivation(cfg, workspace, isOn);
     };
   } else if (command === 'forget-link') {
@@ -429,7 +428,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     if (isHere && !workspace) throw new Refusal('--workspace <dir> is required');
     change = (cfg) => {
       expectFamily(args, cfg);
-      expectSeal(args, cfg, name);
+      expectSeal(args, cfg);
       const next = withFamilyVault(cfg, none ? null : otherThanFamily(cfg, knownVault(cfg, name)));
       return isHere ? withWorkspaceActivationAndOption(next, workspace) : next;
     };
@@ -476,7 +475,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     if (!isOn && (typeof name !== 'string' || name === '')) throw new Refusal('--vault <name> is required');
     // Taking a vault out needs no registration check: a stale name must be removable.
     change = (cfg) => {
-      expectSeal(args, cfg, name);
+      expectSeal(args, cfg);
       if (!isOn) return withOpenVault(cfg, name, false);
       refuseMalformed(cfg);
       const next = withOpenVault(cfg, knownVault(cfg, name), true);

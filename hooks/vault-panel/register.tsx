@@ -2028,7 +2028,7 @@ async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vaul
 }
 
 // What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
-const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seals ?? {}]) : '')
+const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
 const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
@@ -2095,7 +2095,7 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     }
     await update($, failure, () => null)
     // The script judges the name again, under the config's lock: registered, and no name of the family vault.
-    const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off', ...sealed(fam, change.value)], () => t('memory.change.done'))
+    const outcome = await setFamily($, fam, ['open', '--vault', change.value, change.isOn ? '--on' : '--off', ...sealed(fam)], () => t('memory.change.done'))
     background($)
     readSoon($)
 
@@ -2135,10 +2135,10 @@ async function familyEnded($: EngineInterface, outcome: FamilyOutcome): Promise<
 async function changeFamily($: EngineInterface, fam: FamilyAccess, change: PanelChange): Promise<FamilyOutcome | { ended: string; detail: string }> {
   await update($, failure, () => null)
   if (change.action === 'family-vault') {
-    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam), ...sealed(fam, change.value)], () => t('memory.change.done'))
+    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
   }
   if (change.value === 'off') {
-    return setFamily($, fam, ['activate', '--off', ...expecting(fam)], () => t('memory.change.done'))
+    return setFamily($, fam, ['activate', '--off', ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
   }
   // The general switch gives the vault back to every workspace that had asked for it: not a thing to do here without saying so.
   if (!fam.allowWorkspaceActivation && (fam.activeWorkspaceCount ?? 0) > (fam.savedHere ? 1 : 0)) {
@@ -2146,7 +2146,7 @@ async function changeFamily($: EngineInterface, fam: FamilyAccess, change: Panel
   }
 
   // Both by one write, or neither; the script looks at the other workspaces again, under the config's lock.
-  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam), ...sealed(fam, fam.familyVault)], () => t('memory.change.done'))
+  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
 }
 
 // One secondary's row changed, wherever it is drawn.
@@ -3336,7 +3336,7 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     openVaults: answer.openVaults,
     openable: Array.isArray(answer.openable) ? answer.openable.filter((n): n is string => typeof n === 'string') : [],
     isReachOpen: answer.isReachOpen === true,
-    seals: Object.fromEntries(Object.entries(answer.seals ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string')),
+    ...(typeof answer.seal === 'string' ? { seal: answer.seal } : {}),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,
@@ -3489,8 +3489,8 @@ async function removeHiddenLink($: EngineInterface) {
 }
 
 // The family vault the click was drawn for, for `--expect-vault`.
-// What the question rested on for that vault: the script compares it under the config's lock.
-const sealed = (fam: FamilyAccess, vault: string | null) => (vault !== null && fam.seals?.[vault] ? ['--expect-seal', fam.seals[vault]!] : [])
+// What the question rested on: the script compares it under the config's lock.
+const sealed = (fam: FamilyAccess) => (fam.seal ? ['--expect-seal', fam.seal] : [])
 const expecting = (fam: FamilyAccess) => (fam.familyVault ? ['--expect-vault', fam.familyVault] : ['--expect-none'])
 
 // The primary vault's conventions: every one of the router's library, installed

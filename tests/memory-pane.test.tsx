@@ -2319,7 +2319,7 @@ test('the family vault is chosen among those that answer, after a yes', async ($
 })
 
 test('a vault that moved under the question: the script refuses it, and it is asked again', async ($, on) => {
-  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0, seals: { atelier: 'sceau-1', recettes: 'sceau-2' } } as never })
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0, seal: 'sceau' } })
   await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
   own.fails = 'moved'
   await ui.press({ key: 'memory-family-use' })
@@ -2327,8 +2327,19 @@ test('a vault that moved under the question: the script refuses it, and it is as
   await ui.press({ key: 'memory-yes' })
   await turns(state)
   const sent = own.runs[0]!
-  expect(sent[sent.indexOf('--expect-seal') + 1]).toBe({ atelier: 'sceau-1', recettes: 'sceau-2' }[sent[sent.indexOf('--vault') + 1] as 'atelier'])
+  expect(sent[sent.indexOf('--expect-seal') + 1]).toBe('sceau')
   expect(await until(ui, { type: 'Text', text: /^atelier : Ta demande n’a pas été appliquée/ })).toBe(true)
+  await ui.unmount()
+})
+
+test('the family vault cut here: what the press rested on goes with it', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, seal: 'sceau' } })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-family-off' })
+  await turns(state)
+  if (own.runs.length === 0) await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(own.runs[0]!.slice(0, 7)).toEqual(['family-access.mjs', 'activate', '--off', '--expect-vault', 'famille', '--expect-seal', 'sceau'])
   await ui.unmount()
 })
 
