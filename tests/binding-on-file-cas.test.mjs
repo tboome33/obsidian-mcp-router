@@ -19,6 +19,8 @@ import path from 'node:path';
 
 import { bindingOnFile } from '../src/tools/list-vaults.mjs';
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
+import { familyAccessForRegistry, familyIdentityCandidates } from '../src/helpers/family-access.mjs';
+import { isVaultReachable, writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { canonicalWorkspaceKey, readBinding, WORKSPACE_BINDINGS_KEY } from '../src/helpers/workspace-bindings.mjs';
 
 const CWD = process.cwd();
@@ -259,6 +261,25 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     for (const bad of [{ ifAddedTier: 'locked', ifAddedReadOnly: ['work'] }, { ifAddedReadOnly: ['work'] }, { ifAddedTier: 'soft', ifAddedReadOnly: 'work' }]) {
       await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifBindingDigest: read().digest, ...bad }, seam), /`ifAddedReadOnly` is a list/);
     }
+  });
+
+  test('ifNotFamily: a former primary that is only ANOTHER NAME of the family vault may be let go: it was closed already, and nothing opens', async () => {
+    const { file, seam, read } = disk({ ...BOUND, also: ['work'], primaryTier: { vault: 'notes', mode: 'locked' } });
+    const digest = read().digest;
+    const key = Object.keys(file.config.workspaceBindings)[0];
+    file.config = { ...file.config, remoteVaults: [{ name: 'second', baseUrl: 'https://127.0.0.1:27124', apiKey: 'k' }],
+      familyAccess: { vault: 'second', allowWorkspaceActivation: true, activeWorkspaces: [key] } };
+    const vaults = [{ name: 'notes', type: 'local', path: '/v/Notes', baseUrl: 'https://127.0.0.1:27124' }, { name: 'second', type: 'remote', baseUrl: 'https://127.0.0.1:27124' }, { name: 'work', type: 'local', path: '/v/Work', baseUrl: 'https://127.0.0.1:27125' }];
+    const reach = () => {
+      const now = { vaultReach: 'declared', vaults, workspaceKey: key, workspaceBinding: readBinding(file.config, CWD),
+        familyAccess: familyAccessForRegistry(file.config, familyIdentityCandidates(vaults)) };
+      return ['notes', 'second'].map((name) => [isVaultReachable(name, now), isVaultReachable(name, now) ? writeTierFor(name, now) : 'closed']);
+    };
+    const before = reach();
+    assert.deepEqual(before, [[false, 'closed'], [true, null]]);
+    await confirmWorkspaceBinding(registry(), { vault: 'work', also: [], ifBindingDigest: digest, ifNotFamily: true }, seam);
+    assert.equal(file.writes, 1);
+    assert.deepEqual(reach(), before);
   });
 
   test('ifNotFamily: a vault that became the family\'s meanwhile, active here or not, is neither added nor removed; one already held is kept', async () => {

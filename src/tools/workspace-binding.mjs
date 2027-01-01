@@ -1123,6 +1123,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       const across = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
       // A new primary is asked about too. The one it replaces is told by its place, and may be kept beside. Let go, the family's
       // would stay in use by its own activation, without the rights this project gave it.
+      // By its own name alone: under another one it is closed as a primary too, and leaving changes nothing of what is reached.
       const isReplaced = Boolean(primary) && primary !== was?.vault;
       const moved = isReplaced ? [primary, ...across.filter((name) => name !== was?.vault)] : across;
       // Written in a way nobody can read, it does not say which vault is the family's.
