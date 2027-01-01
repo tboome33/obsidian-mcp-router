@@ -48,7 +48,9 @@ All the sheets follow the same plan, so that you find the same information in th
 
 ## Install or remove a convention
 
-There are two ways to do it, and they give the same result.
+There are two ways to do it, and they give the same result. A third one comes with the new panel.
+
+**From "Memory".** This is the new panel, expected in a version **after 0.141.1**. There, the **⚙ Conventions** button of a vault shows one card per convention, with a switch and a help text. If you do not have it yet, use one of the two ways below.
 
 **From the vault panel.** Open the **Configuration** tab, section **Conventions**. Each convention has a checkbox: tick it to install, untick it to remove. Nothing is written until you have clicked **Save**; **Cancel** discards your changes.
 

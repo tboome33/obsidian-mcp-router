@@ -48,7 +48,9 @@ Toutes les fiches suivent le même plan, pour que vous retrouviez la même infor
 
 ## Installer ou retirer une convention
 
-Il y a deux façons de faire, et elles donnent le même résultat.
+Il y a deux façons de faire, et elles donnent le même résultat. Une troisième arrive avec le nouveau panneau.
+
+**Depuis « Gestion de la mémoire ».** C'est le nouveau panneau, attendu dans une version **après la 0.141.1**. Le bouton **⚙ Conventions** d'un vault y montre une fiche par convention, avec un interrupteur et une aide. Si vous ne l'avez pas encore, utilisez l'une des deux façons ci-dessous.
 
 **Depuis le panneau des vaults.** Ouvrez l'onglet **Configuration**, section **Conventions**. Chaque convention a une case : cochez-la pour installer, décochez-la pour retirer. Rien n'est écrit tant que vous n'avez pas cliqué sur **Enregistrer** ; **Annuler** abandonne vos changements.
 
