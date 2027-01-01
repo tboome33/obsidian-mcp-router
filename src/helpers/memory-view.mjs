@@ -139,8 +139,8 @@
  * @typedef {Act & { name: string }} NamedAct `name`: what a screen reader says, where several buttons bear the same word
  * @typedef {{ id: string, name: string, what: string, isOn: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null, hasWords: boolean, other: { state: string, turn: NamedAct }|null,
  *   help: { lines: string[], guide: NamedAct|null }|null, question: QuestionPage|null }} Card
- *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `hasWords`: that help is more than the button of the guide; `other`: what it shows in the other state, null for one always on; `help`: null while folded; `question`: asked in the card, in the place of the rest)
- * @typedef {{ id: string, at: string|null, page: string, before: string, after: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight
+ *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `hasWords`: that help is more than the button of the guide; `other`: what it shows in the other state, null for one never changed from here; `help`: null while folded; `question`: asked in the card, in the place of the rest)
+ * @typedef {{ id: string, at: string|null, page: string, before: string, after: string, more: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight; `more`: the word that unfolds a card
  * @typedef {{ id: string, label: string, name: string, isChosen: boolean, do: Do|null }} CardStep a button of the bar under the cards; `do`: null for the page in sight, and past the ends
  * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
  * @typedef {{ kind: 'workspace', title: string, scope: string, note: string|null, enrichment: { title: string,
@@ -609,15 +609,15 @@ const STEPS_MOST = 5;
 function cardSet(id, items, base, question, doing, t) {
   const asked = question ? doing.asking.value : null;
   return {
-    id, at: asked ?? doing.card?.id ?? null, page: t('memory.card.page', { n: '{n}', total: '{total}' }), before: t('memory.card.before'), after: t('memory.card.after'),
-    cards: items.map(({ change, more, example, guide, ...one }) => {
+    id, at: asked ?? doing.card?.id ?? null, page: t('memory.card.page', { n: '{n}', total: '{total}' }), before: t('memory.card.before'), after: t('memory.card.after'), more: t('memory.card.more'),
+    cards: items.map(({ change, canTurn, more, example, guide, ...one }) => {
       const isOpen = asked === null && doing.card?.isOpen === true && doing.card.id === one.id;
       return {
         ...one,
         turn: change && { ...act(`turn-${one.id}`, t(one.isOn ? 'memory.card.turnOff' : 'memory.card.turnOn'), { change }), name: t(one.isOn ? 'memory.conventions.turnOff' : 'memory.conventions.turnOn', { name: one.name }) },
         hasWords: Boolean(more || example),
         // Once pressed: what its page keeps room for, whichever of the two takes more lines.
-        other: ALWAYS_ON.includes(one.id) ? null : { state: t(one.isOn ? 'memory.card.off' : 'memory.card.on'), turn: { ...act(`turn-${one.id}`, t(one.isOn ? 'memory.card.turnOn' : 'memory.card.turnOff'), {}), name: one.name } },
+        other: !canTurn ? null : { state: t(one.isOn ? 'memory.card.off' : 'memory.card.on'), turn: { ...act(`turn-${one.id}`, t(one.isOn ? 'memory.card.turnOn' : 'memory.card.turnOff'), {}), name: one.name } },
         fold: more || guide ? { ...act(`fold-${one.id}`, t(isOpen ? 'memory.card.less' : 'memory.card.more'), { show: { ...base, card: { id: one.id, isOpen: !isOpen } } }), name: `${t(isOpen ? 'memory.card.less' : 'memory.card.more')} : ${one.name}` } : null,
         help: isOpen ? { lines: [more, example].filter(Boolean), guide: guide && { ...act(`guide-${one.id}`, t('memory.card.guide'), { link: guide }), name: `${t('memory.card.guide')} : ${one.name}` } } : null,
         question: asked === one.id ? question : null,
@@ -666,7 +666,8 @@ export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
   const pages = [];
   let left = 0;
   for (const card of set.cards) {
-    const folded = { ...card, help: null, question: null };
+    // As it is folded, whatever it shows now: pressed, it stays on its page.
+    const folded = { ...card, help: null, question: null, fold: card.fold && { ...card.fold, label: set.more } };
     const size = Math.max(sizeOf(folded, false), card.other ? sizeOf({ ...folded, ...card.other }, false) : 0);
     const page = pages.at(-1);
     if (page && (page.length < CARDS_LEAST || size <= left)) { page.push(card.id); left -= size; } else { pages.push([card.id]); left = pageRoom - size; }
@@ -714,7 +715,7 @@ function conventionsPage(project, vault, controls, conventions, question, doing,
     state: t(ALWAYS_ON.includes(id) ? 'memory.card.always' : isOn ? 'memory.card.on' : 'memory.card.off'),
     // On or off: a card that changed its height once pressed could go to another page.
     note: id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
-    change: change && isOffered(change, { project, controls, conventions }) ? change : null,
+    change: change && isOffered(change, { project, controls, conventions }) ? change : null, canTurn: change !== null && isWritable(vault),
     more: conventionText(id, 'more', t), example: conventionText(id, 'example', t),
     guide: conventions.guides ? `${conventions.guides}${t('memory.conventions.guide', { id })}` : null,
   });
@@ -1411,7 +1412,7 @@ function hooksPage(project, facts, here) {
   const isOn = (h) => h.isOn || h.isEverywhere;
   const card = (id, state, holds, change = null) => ({
     id, name: t(`hook.${id}.name`), what: t(`hook.${id}`), isOn: holds, state: t(`memory.card.${state}`), note: null,
-    change: change && isOffered(change, { project, controls }) ? change : null,
+    change: change && isOffered(change, { project, controls }) ? change : null, canTurn: change !== null && hooks.canChange === true,
     more: t(`hook.${id}.more`), example: t(`hook.${id}.example`),
     // One section each in the guide, under its technical name.
     guide: hooks.guides ? `${hooks.guides}${t('memory.conventions.guide', { id: '14-guide-des-hooks' })}#${id}` : null,
