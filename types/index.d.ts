@@ -280,6 +280,8 @@ export type MemoryDoing = {
   of?: string | null
   ended?: string | null
   detail?: string | null
+  /** The last web page asked for from the page in sight: it goes with that page. `ended` once there is something to say of it. */
+  link?: { id?: number; url?: string; ended?: 'not-opened' | 'unsure' | null } | null
 }
 
 /** The closed local vaults Obsidian was asked to open. */

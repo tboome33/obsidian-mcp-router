@@ -1406,11 +1406,15 @@ test('a page of the web that did not open: its address is said, whole, in every 
   const url = 'https://example.invalid/aide.md#un-hook';
   const screen = (doing, tab) => show({ project: known([vault(), vault({ name: 'jardin', role: 'secondary' })]), controls: { status: 'allowed', links: true } }, { doing, tab }).screen;
   for (const tab of ['main', 'secondary', 'workspace', 'hooks', 'admin']) {
-    assert.deepEqual(screen({ ended: 'no-link', detail: url, made: null }, tab).notice, { text: `La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : ${url}`, tone: 'warning' }, tab);
+    assert.deepEqual(screen({ link: { id: 1, url, ended: 'not-opened' } }, tab).notice, { text: `La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : ${url}`, tone: 'warning' }, tab);
   }
-  assert.match(screen({ ended: 'link-unsure', detail: url }, 'hooks').notice.text, /n’a pas dit si la page s’est ouverte\. .*aide\.md#un-hook$/);
-  // No address to copy: nothing that would send the person looking for one.
-  assert.equal(screen({ ended: 'no-link' }, 'hooks').notice, null);
+  assert.match(screen({ link: { id: 1, url, ended: 'unsure' } }, 'hooks').notice.text, /n’a pas dit si la page s’est ouverte\. .*aide\.md#un-hook$/);
+  // Asked for, no answer yet: nothing to say.
+  assert.equal(screen({ link: { id: 1 } }, 'hooks').notice, null);
+  // How a change ended stands beside it, whole, and is the only one named after where it was made.
+  const both = screen({ ended: 'unsure', made: { tab: 'secondary', vault: 'jardin' }, link: { id: 1, url, ended: 'not-opened' } }, 'hooks').notice.text;
+  assert.match(both, /jardin.*Vérifie les réglages avant de recommencer\. La page ne s’est pas ouverte\. .*aide\.md#un-hook$/);
+  assert.doesNotMatch(both, /Détail technique/);
 });
 
 test('every text of the panel is used, and each exists in both languages', () => {

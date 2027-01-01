@@ -427,14 +427,14 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     } catch { /* unsure */ }
     if (stopped) return;
     // As it is now: its tab may have been left meanwhile, and its page with it.
-    const { page, vault, who, tier, mode, pick, keepOld, made, picks, find } = doing;
+    const { page, vault, who, tier, mode, pick, keepOld, made, picks, find, link } = doing;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary', 'describe'].includes(wanted.action);
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
     const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention', 'describe'].includes(wanted.action) ? primary : null);
-    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, ended: isDone ? null : ended, isDone, made, of: target === primary ? primary : null };
+    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, ended: isDone ? null : ended, isDone, made, link: isLeft ? null : link, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -491,10 +491,10 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       if (vault !== primaryNameOf(facts.project)) {
         // What was being prepared was for the vault that was there. How a change ended is still said, but for one made in it, beside another.
         const isOfAnother = Boolean(doing.of) && vault !== null && doing.of !== vault && (doing.isDone || doing.ended === 'done');
-        doing = isOfAnother ? {} : { ended: doing.ended, detail: doing.detail, isDone: doing.isDone, made: doing.made, of: doing.of };
+        doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
         // The page of a vault that has left the tab closes, and nothing is read for it. How a change ended is still said.
-        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, controls, doing.vault ?? vault)) doing = { ended: doing.ended, detail: doing.detail, isDone: doing.isDone, made: doing.made, of: doing.of };
+        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, controls, doing.vault ?? vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
         // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.
@@ -632,22 +632,28 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   const show = (next) => { doing = next; draw(); };
 
-  /** The application opens it, in the person's browser. Where it did not, the address is said, to be copied. */
+  /**
+   * The application opens it, in the person's browser. Where it did not, the address is said, to be copied. What was asked
+   * is kept with the page in sight: left, whatever comes is for nobody.
+   */
   async function openLink(url) {
     links += 1;
-    const mine = links;
-    const from = tab;
-    let ended = null;
+    const id = links;
+    const isMine = () => !stopped && doing.link?.id === id;
+    const say = (link) => { if (isMine()) show({ ...doing, link }); };
+    doing = { ...doing, link: { ...doing.link, id } };
+    // It may be asking the person first: no answer yet is no refusal, and the one that comes is still heard.
+    const late = win.setTimeout(() => say({ id, url, ended: 'unsure' }), ANSWER_MS);
+    let link = null;
     try {
-      if ((await ask('ui/open-link', { url })).isError) ended = 'no-link';
+      if ((await ask('ui/open-link', { url }, CHANGE_MS)).isError) link = { id, url, ended: 'not-opened' };
     } catch (e) {
-      // It may be asking the person first: no answer yet is no refusal.
-      ended = e.isLate ? 'link-unsure' : 'no-link';
+      if (e.isLate) return;
+      link = { id, url, ended: 'not-opened' };
+    } finally {
+      win.clearTimeout(late);
     }
-    // Left since, or something else is under way: that comes first.
-    if (stopped || mine !== links || from !== tab || doing.isSent || doing.isChecking || doing.isSuggesting) return;
-    if (ended) show({ ...doing, ended, detail: url, lack: null, made: null });
-    else if (['no-link', 'link-unsure'].includes(doing.ended)) show({ ...doing, ended: null, detail: null });
+    say(link);
   }
 
   /** What a button of the shared screens does; the others are Claude's own, and never drawn here. */

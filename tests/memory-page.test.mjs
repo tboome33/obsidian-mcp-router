@@ -1567,6 +1567,19 @@ describe('the page', () => {
     p.fire(ANSWER_MS);
     await settle();
     assert.equal(said(), `L’application n’a pas dit si la page s’est ouverte. Si tu ne la vois pas, copie son adresse dans ton navigateur : ${address}`);
+    // Accepted at last, or refused: that answer is still heard.
+    for (const [isError, then] of [[false, null], [true, closed]]) {
+      let accept;
+      answer = () => new Promise((r) => { accept = () => r({ isError }); });
+      await ask();
+      // Every wait of that length ends, the request's own included if it had one.
+      while ([...p.timers.values()].some((one) => one.ms === ANSWER_MS)) p.fire(ANSWER_MS);
+      await settle();
+      assert.match(said(), /n’a pas dit/);
+      accept();
+      await settle();
+      assert.equal(said(), then);
+    }
     // Late, and the tab was left: nothing is said in the next one.
     await go(p, 'leave');
     await go(p, 'workspace-open');
@@ -1575,9 +1588,36 @@ describe('the page', () => {
     answer = () => new Promise((r) => { end = () => r({ isError: true }); });
     await ask();
     await go(p, 'leave');
+    // Nor in the same page, come back to.
+    await go(p, 'workspace-open');
+    await go(p, 'part-hooks');
     end();
     await settle();
     assert.equal(said(), null);
+  });
+
+  test('a help page that fails late takes nothing from how a change ended, and is not said once its page is closed', async () => {
+    for (const [status, ended] of [['unsure', /Vérifie les réglages avant de recommencer\./], ['done', /C’est changé\./]]) {
+      let fail;
+      const p = open({ project: both, controls: may(both), conventions: { status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages'].map((id) => ({ id, isOn: false })) }, change: { status }, linking: () => new Promise((r) => { fail = () => r({ isError: true }); }), capabilities: { serverTools: {}, openLinks: {} } });
+      await settle();
+      await go(p, 'door-conventions');
+      p.click(p.document.querySelector('#screen .help'));
+      at(p, 'convention-source-type-on').dispatchEvent(new p.window.Event('change'));
+      await settle();
+      assert.match(p.text('screen'), ended);
+      fail();
+      await settle();
+      assert.match(p.text('screen'), ended);
+      assert.match(p.text('screen'), /La page ne s’est pas ouverte\. Copie son adresse dans ton navigateur : https:\/\/example\.invalid\/guides\//);
+      assert.doesNotMatch(p.text('screen'), /Détail technique/);
+      // Asked again, and the page closed before the answer.
+      p.click(p.document.querySelector('#screen .help'));
+      await go(p, 'back');
+      fail();
+      await settle();
+      assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/);
+    }
   });
 
   test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {

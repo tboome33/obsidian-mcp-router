@@ -1797,8 +1797,9 @@ type Scripts = {
   /** The addresses handed to the system. */
   links: string[]
   urls: string[]
-  /** No program opens an address. */
+  /** No program opens an address; or the one that does answers once this ends. */
   hasNoBrowser?: boolean
+  slowBrowser?: Promise<void>
   /** The answers wait for the test. */
   until?: Promise<void>
   /** The next reading of the hooks: what they are now, answered once this ends. */
@@ -1824,6 +1825,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
   on('process.run', async (_, e) => {
     const [, file = '', ...args] = e.argv as string[]
     await held.until
+    if (e.argv[0] !== 'node') await held.slowBrowser
     const answer = (stdout: unknown, exitCode = 0) => ({ value: { exitCode, stdout: stdout === null ? '' : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const name = file.split('/').at(-1)!
     held.links.push(...(e.argv as string[]).filter(a => a.startsWith('obsidian://')))
@@ -3729,6 +3731,38 @@ test('a page of help that fails to open once its tab is left says nothing in the
   await turns(state)
   expect(own.urls.length).toBeGreaterThan(0)
   expect(await ui.find(NOT_OPENED)).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a page of help that fails late: how a change ended stays said beside it, and a page closed or come back to says nothing', async ($, on) => {
+  const { state, own, ui } = await lots($, on, {}, { hasNoBrowser: true })
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  const late = async (meanwhile: () => Promise<unknown>) => {
+    let release = () => {}
+    own.slowBrowser = new Promise<void>(done => { release = done })
+    const asked = own.urls.length
+    await ui.press({ key: 'memory-convention-help-source-type' })
+    await meanwhile()
+    expect(own.urls.length).toBe(asked)
+    release()
+    own.slowBrowser = undefined
+    await turns(state)
+    expect(own.urls.length).toBeGreaterThan(asked)
+  }
+  await late(async () => {
+    await ui.press({ key: 'memory-convention-switch-heading-hierarchy' })
+    expect(await until(ui, { type: 'Text', text: /^C’est changé\./ })).toBe(true)
+  })
+  expect(await has(ui, /^C’est changé\. La page ne s’est pas ouverte\. Copie son adresse dans ton navigateur : https:/)).toBe(true)
+  await late(() => ui.press({ key: 'memory-back' }))
+  expect(await has(ui, /ne s’est pas ouverte/)).toBe(false)
+  await showConventions(ui, state)
+  await late(async () => {
+    await ui.press({ key: 'memory-back' })
+    await showConventions(ui, state)
+  })
+  expect(await has(ui, /ne s’est pas ouverte/)).toBe(false)
   await ui.unmount()
 })
 

@@ -1643,7 +1643,7 @@ let memoryEpoch = 0
 let memorySayers = 0
 // The last description asked of the AI: an older answer writes nothing.
 let memorySuggestions = 0
-// Each web page asked for in that pane: only the last one says how it went.
+// Each web page asked for in that pane, numbered: only the last one says how it went.
 let memoryLinks = 0
 
 // Closed: the polling ends, a reading of the files on its way writes nothing,
@@ -2238,13 +2238,13 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
-  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find })
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find, link: now?.isLeft ? null : now?.link })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
   if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault', 'open-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
     if (epoch === memoryEpoch) {
-      await update($, memoryDoing, now => ({ ...stay(now), ...(['family-vault', 'describe'].includes(change.action) && ended?.ended === 'done' ? { page: null, pick: null } : {}), ...ended }))
+      await update($, memoryDoing, now => ({ ...stay(now), ...(['family-vault', 'describe'].includes(change.action) && ended?.ended === 'done' ? { page: null, pick: null, link: null } : {}), ...ended }))
     }
 
     return
@@ -2372,7 +2372,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   await update($, memoryDoing, now => ({
     ...stay(now),
     tier: null,
-    page: outcome === 'done' && (change.action === 'primary' || change.action === 'rights') ? null : now?.page,
+    ...(outcome === 'done' && (change.action === 'primary' || change.action === 'rights') ? { page: null, link: null } : { page: now?.page }),
     of: !other && (change.action === 'rights' || change.action === 'convention') ? shown.primary : null,
     // Refused, the ticks stay for another try.
     picks: ended === 'done' ? leftTicked(now?.picks, change) : now?.picks,
@@ -2473,19 +2473,11 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
 // A web page asked for in the memory pane. Where it did not open, that pane says it itself, with the address to copy:
 // what the vault pane says of a failure is not seen here.
 async function openFromMemory($: EngineInterface, url: string) {
-  const epoch = memoryEpoch
-  const mine = (memoryLinks += 1)
-  const from = await read($, memoryTab)
+  const id = (memoryLinks += 1)
+  // Kept with the page in sight: left, whatever comes is for nobody.
+  await update($, memoryDoing, now => ({ ...now, link: { ...now?.link, id } }))
   const isOpened = (await isFarFromScreen($)) ? await handedOver($, url) : (await launch($, url)) === null
-  if (epoch !== memoryEpoch || mine !== memoryLinks || from !== (await read($, memoryTab))) {
-    return
-  }
-  // Something else under way comes first.
-  await update($, memoryDoing, now =>
-    now?.isSent || now?.isSuggesting ? now
-    : !isOpened ? { ...now, ended: 'no-link', detail: url, lack: null, made: null }
-    : now?.ended === 'no-link' ? { ...now, ended: null, detail: null }
-    : now)
+  await update($, memoryDoing, now => (now?.link?.id === id ? { ...now, link: isOpened ? null : { id, url, ended: 'not-opened' as const } } : now))
 }
 
 // What a press of the memory pane asks, as the shared description says it.

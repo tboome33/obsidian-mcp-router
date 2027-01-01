@@ -77,13 +77,16 @@
  * What the person is doing on this screen: the page open in the tile, the change waiting for their yes in
  * the tile itself, the one sent, and how the last one ended.
  * @typedef {{ page?: 'primary'|'conventions'|'rights'|'link'|'access'|'describe'|'family-vault'|null, vault?: string|null, who?: string|null, tier?: Tier|null, pick?: string|null, keepOld?: boolean, mode?: Enrichment|null, asking?: PanelChange|null,
- *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, picks?: { left?: string[], right?: string[] }, find?: string, lack?: 'left'|'right'|null, made?: { tab: string, vault: string|null }|null }} PanelDoing
+ *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, picks?: { left?: string[], right?: string[] }, find?: string, lack?: 'left'|'right'|null, made?: { tab: string, vault: string|null }|null, link?: PageLink|null }} PanelDoing
+ *   (`link`: the last web page asked for from the page in sight; it goes with that page, and takes nothing from how a change ended)
  *   (`made`: the tab the last change was asked in, and the vault it is about, `madeIn`; `isDone`: it was made, and the settings after it are not read yet)
  *   (`picks`: the vaults ticked on each side of the page that links them; `find`: what is searched for there; `lack`: an arrow was pressed with nothing ticked on that side)
  *   (`isSuggesting`: the AI is writing a description, for the page open)
  *   (`detail`: what the application said of a failure; `pick`: the vault picked in the list, not chosen yet;
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
  *   `vault`: whose page it is, when it is not the primary's; `who`: the folder the family's files are narrowed to)
+ *
+ * @typedef {{ id?: number, url?: string, ended?: 'not-opened'|'unsure'|null }} PageLink `ended`: null while nothing is to be said
  *
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean }} MessageScreen
@@ -706,10 +709,11 @@ const ENDS = Object.freeze({
   stale: 'warning', refused: 'warning', 'not-allowed': 'warning', failed: 'warning', unsure: 'warning',
   'no-bridge': 'warning', slow: 'warning', twice: 'warning', opening: 'plain', unread: 'warning',
   // A description asked of the AI: written in the field, or, where only the discussion reaches it, asked there.
-  // A page of the web asked for: its address is the `detail`, for the person to copy.
-  'no-link': 'warning', 'link-unsure': 'warning',
   suggested: 'plain', 'suggested-there': 'plain', 'suggest-empty': 'warning', 'suggest-silent': 'warning', 'suggest-not-allowed': 'warning', 'suggest-failed': 'warning',
 });
+
+/** A web page that did not open, or that the application says nothing of: its address is given, to be copied. */
+const LINK_ENDS = Object.freeze({ 'not-opened': 'memory.link.notOpened', unsure: 'memory.link.openUnsure' });
 
 /** The pages of the workspace's button. The last one is opened from the administration. */
 const WORKSPACE_PAGES = Object.freeze(['workspace', 'hooks', 'admin', 'open-vaults']);
@@ -734,8 +738,12 @@ function isOfScreen(made, project, tab, doing) {
 
 /** How the last change goes, or ended. Beside anything else than what it is about, it names it: it would be read as that one's. */
 function noticeOf(doing, t) {
-  const notice = progressOf(doing, t);
-  return notice && doing.elsewhere ? { ...notice, text: t('memory.change.elsewhere', { where: doing.elsewhere, text: notice.text }) } : notice;
+  const progress = progressOf(doing, t);
+  const notice = progress && doing.elsewhere ? { ...progress, text: t('memory.change.elsewhere', { where: doing.elsewhere, text: progress.text }) } : progress;
+  const { link } = doing;
+  if (!link?.url || !Object.hasOwn(LINK_ENDS, link.ended ?? '')) return notice;
+  // Said beside how a change goes, never in its place.
+  return { text: [notice?.text, t(LINK_ENDS[link.ended], { url: oneLine(link.url) })].filter(Boolean).join(' '), tone: 'warning' };
 }
 
 function progressOf(doing, t) {
@@ -744,7 +752,6 @@ function progressOf(doing, t) {
   if (doing.isSent) return { text: t(doing.isAskedElsewhere ? 'memory.change.asked' : 'memory.change.sent'), tone: 'plain' };
   if (doing.lack) return { text: t(`memory.link.lack.${doing.lack}`), tone: 'plain' };
   if (!Object.hasOwn(ENDS, doing.ended ?? '')) return null;
-  if (['no-link', 'link-unsure'].includes(doing.ended)) return doing.detail ? { text: t(`memory.change.${doing.ended}`, { url: oneLine(doing.detail) }), tone: ENDS[doing.ended] } : null;
   const detail = doing.detail ? ` ${t('memory.detail', { detail: oneLine(doing.detail) })}` : '';
   return { text: `${t(`memory.change.${doing.ended}`)}${detail}`, tone: ENDS[doing.ended] };
 }
