@@ -143,6 +143,16 @@ describe('scripts/workspace-hooks.mjs', () => {
 
     assert.throws(() => run(['set', '--workspace', ws, '--hook', 'wiki-autocommit'], file, settings), /exactly one of/);
     assert.throws(() => run(['status'], file, settings), /--workspace/);
+
+    // Asked about in another state than the one it is in: nothing is written, whichever way.
+    const set = (hook, to, was) => run(['set', '--workspace', ws, '--hook', hook, to, '--was', was], file, settings);
+    const before = fs.readFileSync(file, 'utf8');
+    for (const [hook, to, was] of [['session-auto-journal', '--on', 'off'], ['wiki-autocommit', '--off', 'on'], ['check-router-update', '--on', 'off']]) {
+      assert.throws(() => set(hook, to, was), (err) => err.isStale === true && /changed meanwhile/.test(err.message));
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    set('session-auto-journal', '--off', 'on');
+    assert.deepEqual(enabledHooks(readState(file), ws), []);
   });
 
   test('a hook switched in one workspace loses nothing written for the others, nor what this version does not know', () => {

@@ -606,6 +606,9 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   doc.addEventListener('pointercancel', () => showTip(null));
   // Reached with the keyboard, a part explains itself as well; given back its focus by a drawing, it does not.
   let isRefocusing = false;
+  /** The button the focus was on when it could no longer be pressed. */
+  let leftOn = null;
+
   function refocus(node) {
     isRefocusing = true;
     // An enlarged pile is shown while something in it has the focus: its line first, or its books are hidden and refuse it.
@@ -902,7 +905,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       ...(isSlim ? [] : [
         make('p', 'quiet', card.what),
         card.note ? make('p', 'note', card.note) : null,
-        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? button(card.help.guide, false) : null) : null,
+        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? button(card.help.guide, isBusy) : null) : null,
         fold || card.turn ? make('div', 'row', fold ?? make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
       ]));
     node.setAttribute('aria-labelledby', name.id);
@@ -1219,8 +1222,12 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     }
     for (const list of lists()) if (tops.has(list.id)) list.scrollTop = tops.get(list.id);
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
-    const same = heldId ? at(heldId) : null;
-    if (heldId !== null) refocus(same && !same.disabled ? same : screen);
+    // What cannot be pressed for a while loses the focus: it has it back as soon as it can, unless the person went elsewhere.
+    const wanted = heldId === screen.id ? leftOn ?? heldId : heldId;
+    const same = wanted ? at(wanted) : null;
+    const isThere = Boolean(same) && !same.disabled;
+    leftOn = isThere ? null : wanted;
+    if (heldId !== null) refocus(isThere ? same : screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice ? view.screen.notice.text

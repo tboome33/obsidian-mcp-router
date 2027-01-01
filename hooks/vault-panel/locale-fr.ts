@@ -706,6 +706,7 @@ export const FR: Record<string, string> = {
   "memory.conventions.unread": "Les conventions de ce vault n’ont pas pu être lues.",
   "memory.conventions.readOnly": "Lecture seule dans ce workspace : passe le vault en écriture pour changer ses conventions.",
   "memory.conventions.unknownRights": "Les droits de ce vault ne sont pas connus ici : ses conventions ne peuvent pas être changées.",
+  "memory.conventions.unknown": "Ce panneau ne connaît pas encore cette convention. Mets le plug-in à jour pour lire son explication.",
   "memory.conventions.needsValue": "Pour l’activer, il faut choisir les langues : dans Claude, tape /obsidian-router:conventions.",
   "memory.conventions.open": "Ouvrir",
   "memory.ask.conventionOn": "Activer « {name} » dans « {vault} » ?",

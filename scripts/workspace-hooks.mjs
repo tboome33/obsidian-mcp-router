@@ -67,7 +67,13 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
     if (!hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
-    writeState(withHookKept(readKnownRaw(file), workspace, hook, isOn), file);
+    const raw = readKnownRaw(file);
+    // `--was`: the state the person was asked about. In another one meanwhile, nothing is written.
+    const was = option(args, '--was');
+    if (was !== null && was !== (status(workspace, file, settings).optIn.some((h) => h.name === hook && (h.enabled || h.global)) ? 'on' : 'off')) {
+      throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
+    }
+    writeState(withHookKept(raw, workspace, hook, isOn), file);
 
     return status(workspace, file, settings);
   }
@@ -79,7 +85,7 @@ if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)))}\n`);
   } catch (err) {
-    process.stdout.write(`${JSON.stringify({ error: err.message })}\n`);
+    process.stdout.write(`${JSON.stringify({ error: err.message, ...(err.isStale ? { isStale: true } : {}) })}\n`);
     process.exit(1);
   }
 }

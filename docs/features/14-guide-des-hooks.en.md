@@ -59,7 +59,7 @@ flowchart LR
 ## Enable or disable a hook
 
 1. Open “Memory management” (`/vault-memory`), then the **🛠 Workspace** button and the **Hooks** page. In the previous panel (`/vaults`), it is the **Configuration** tab, section **This workspace’s hooks**.
-2. Each hook has its card, four a page at most; the bar at the bottom leads to the other pages. The three always-on hooks are marked “Always on”; each of the eight others has a **Turn on** or **Turn off** button, and the panel asks you to confirm. “Learn more” unfolds a hook's help; its “Read the full guide on GitHub” button opens this page at the right section, which bears the same name as in the panel. A panel in French opens the French page.
+2. Each hook has its card, four a page at most; the bar at the bottom leads to the other pages. The three always-on hooks are marked “Always on”; each of the eight others has a **Turn on** or **Turn off** button, and the panel asks you to confirm (a hook already on for the whole computer is marked “On for the whole computer” and has no button: it is not set per workspace). “Learn more” unfolds a hook's help; its “Read the full guide on GitHub” button opens this page at the right section, which bears the same name as in the panel. A panel in French opens the French page.
 3. The choice applies **to this project only** (the session's folder). It takes effect at the next event; for a startup hook, at the next session.
 
 The choice is stored in `workspace-hooks.json`, next to the router's configuration, never in the project: a cloned repository therefore cannot enable on your machine a hook that commits or blocks.

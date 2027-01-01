@@ -819,14 +819,17 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     await go(p, 'door-conventions');
+    // A name these texts do not know is read in words, and its card says so.
+    const said = ids.map((id) => id.replace('regle-', 'Regle '));
+    assert.match(cards(p)[1].textContent, /ne connaît pas encore cette convention/);
     const names = () => cards(p).map((one) => one.querySelector('h4').textContent);
     const steps = () => [...p.document.querySelectorAll('.foot.pages .steps button')].map((one) => `${one.textContent}${one.disabled ? '-' : ''}${one.hasAttribute('aria-current') ? '*' : ''}`).join(' ');
-    assert.deepEqual([names(), steps()], [['Résumé en tête de page', ...ids.slice(0, 3)], '‹- 1* 2 3 4 ›']);
+    assert.deepEqual([names(), steps()], [['Résumé en tête de page', ...said.slice(0, 3)], '‹- 1* 2 3 4 ›']);
     await go(p, 'cards-3');
-    assert.deepEqual([names(), steps()], [ids.slice(7, 11), '‹ 1 2 3* 4 ›']);
+    assert.deepEqual([names(), steps()], [said.slice(7, 11), '‹ 1 2 3* 4 ›']);
     assert.equal(p.document.getElementById('cards-3').getAttribute('aria-label'), 'Page 3 sur 4');
     await go(p, 'cards-after');
-    assert.deepEqual([names(), steps()], [ids.slice(11), '‹ 1 2 3 4* ›-']);
+    assert.deepEqual([names(), steps()], [said.slice(11), '‹ 1 2 3 4* ›-']);
     await go(p, 'cards-before');
     // One turned on there: its page stays, with its help.
     p.click(p.document.getElementById('fold-regle-08'));
@@ -834,13 +837,40 @@ describe('the page', () => {
     turn(p, 'regle-08');
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.deepEqual([names(), stateOf(p, 'regle-08'), cards(p).filter((one) => one.className.includes('used')).length], [ids.slice(7, 11), 'Activé Désactiver', 1]);
+    assert.deepEqual([names(), stateOf(p, 'regle-08'), cards(p).filter((one) => one.className.includes('used')).length], [said.slice(7, 11), 'Activé Désactiver', 1]);
     // Another page folds it.
     await go(p, 'cards-1');
     await go(p, 'cards-3');
     assert.equal(cards(p).filter((one) => one.className.includes('used')).length, 0);
     // The style that keeps the bar in sight, whatever scrolls above.
     assert.ok(/\.foot\.pages \{ position: sticky; bottom: 0;/.test(html));
+  });
+
+  test('a change by the keyboard: its button has the focus again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {
+    for (const isElsewhere of [false, true]) {
+      let end;
+      const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }), capabilities: { serverTools: {}, openLinks: {} } });
+      await settle();
+      await go(p, 'door-conventions');
+      await go(p, 'fold-source-type');
+      // As a browser does: an element taken off the page, or that cannot be pressed, holds no focus.
+      let held = null;
+      const here = () => (held?.isConnected && !held.disabled ? held.id : 'body');
+      let proto = Object.getPrototypeOf(p.document.getElementById('screen'));
+      while (proto.constructor.name !== 'HTMLElement') proto = Object.getPrototypeOf(proto);
+      const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
+      Object.defineProperty(proto, 'focus', { configurable: true, value() { if (!this.disabled) held = this; } });
+      Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => (here() === 'body' ? p.document.body : held) });
+      t.after(() => { if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus; });
+      p.document.getElementById('turn-source-type').focus();
+      turn(p, 'source-type');
+      assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], ['screen', true]);
+      if (isElsewhere) p.document.getElementById('brain-toggle').focus();
+      p.facts.conventions = rules('source-type');
+      end({ status: 'done' });
+      await settle();
+      assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], [isElsewhere ? 'brain-toggle' : 'turn-source-type', false]);
+    }
   });
 
   test('a low panel: fewer cards a page; the one unfolded leaves the others their name, or takes their place', async () => {

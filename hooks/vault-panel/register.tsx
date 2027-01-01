@@ -2086,7 +2086,9 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   }
   if (change.action === 'hook') {
     await update($, failure, () => null)
-    await setHook($, change.value, change.isOn)
+    if (!(await setHook($, change.value, change.isOn, true))) {
+      return { ended: 'stale' }
+    }
 
     return told('done')
   }
@@ -3278,9 +3280,9 @@ async function hooksCli($: EngineInterface, args: string[]): Promise<WorkspaceHo
   const ran = await $.process.run(['node', `${root}/scripts/workspace-hooks.mjs`, ...args, '--workspace', cwd], {
     timeoutMs: 10_000,
   })
-  const answer = JSON.parse(ran.stdout.trim() || '{}') as Partial<WorkspaceHooks> & { error?: string }
+  const answer = JSON.parse(ran.stdout.trim() || '{}') as Partial<WorkspaceHooks> & { error?: string; isStale?: boolean }
   if (ran.exitCode !== 0 || answer.error || !Array.isArray(answer.optIn) || !Array.isArray(answer.alwaysOn)) {
-    throw new Error(answer.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode })))
+    throw Object.assign(new Error(answer.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode }))), { isStale: answer.isStale === true })
   }
 
   return { workspace: answer.workspace ?? cwd, alwaysOn: answer.alwaysOn, optIn: answer.optIn }
@@ -3302,22 +3304,28 @@ async function readHooks($: EngineInterface) {
 }
 
 // Shown switched at once; the answer (or a re-read, on a failure) is what stays.
-async function setHook($: EngineInterface, name: string, isOn: boolean) {
+// `isAsked`: after a question, which spoke of the other state; no longer in it, nothing is written, and the answer is false.
+async function setHook($: EngineInterface, name: string, isOn: boolean, isAsked = false) {
   hookReads += 1
   await update($, workspaceHooks, now =>
     now ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
   )
   try {
-    const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off'])
+    const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off', ...(isAsked ? ['--was', isOn ? 'off' : 'on'] : [])])
     hookReads += 1
     await update($, workspaceHooks, () => found)
     await update($, readFailures, now => ({ ...now, hooks: null }))
     await update($, failure, () => null)
     $.ui.toast(t(isOn ? 'hooks.toastOn' : 'hooks.toastOff', { name }))
   } catch (err) {
-    await update($, failure, () => t('hooks.writeFailed', { name, error: message(err) }))
+    const isStale = (err as { isStale?: boolean }).isStale === true
+    await update($, failure, () => (isStale ? null : t('hooks.writeFailed', { name, error: message(err) })))
     await readHooks($)
+
+    return !isStale
   }
+
+  return true
 }
 
 // ---- The family vault and the open vaults --------------------------------
@@ -5440,6 +5448,22 @@ export const register: Register = on => {
     const besideIn = (change?: PanelChange | null) => (change?.action === 'primary' && change.keepOld && snap?.primary && snap.primaryMode !== 'locked' ? facts.controls?.primaryBeside : undefined)
     // Taken out of its pause, it is used with the right its tile shows: the question says so.
     const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
+    const shownFor = (change?: PanelChange) => {
+      const vault = change && 'vault' in change && change.vault ? change.vault : null
+      const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
+
+      const readOnly = readOnlyIn(change)
+      const right = rightIn(change)
+      if (right) {
+        return { ...shown, right }
+      }
+      const beside = besideIn(change)
+      if (beside) {
+        return { ...shown, beside }
+      }
+
+      return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
+    }
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
@@ -5447,6 +5471,8 @@ export const register: Register = on => {
       || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
       || askedOn!.beside !== besideIn(doing?.asking as PanelChange | null)
       || askedOn!.right !== rightIn(doing?.asking as PanelChange | null)
+      // The right it is written with, and that the question may have said: another one now, here or for the whole computer.
+      || (snap !== null && doing?.asking?.action === 'convention' && askedOn!.tier !== shownFor(doing.asking as PanelChange).tier)
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
       || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.status === 'allowed'
         && !doing!.asking!.action.startsWith('convention')
@@ -5470,22 +5496,6 @@ export const register: Register = on => {
       $.clock.after(0, () => void update($, memoryDoing, was => (was && was.ended === ended && was.of === of ? { ...was, ended: null, of: null } : was)).catch(() => undefined))
     }
     // What was read before a change is judged on is that vault's: its rights go with it.
-    const shownFor = (change?: PanelChange) => {
-      const vault = change && 'vault' in change && change.vault ? change.vault : null
-      const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
-
-      const readOnly = readOnlyIn(change)
-      const right = rightIn(change)
-      if (right) {
-        return { ...shown, right }
-      }
-      const beside = besideIn(change)
-      if (beside) {
-        return { ...shown, beside }
-      }
-
-      return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
-    }
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
     const seen = (doing: typeof now) => memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing, isBrainOpen, sort })
     let view = seen(now)

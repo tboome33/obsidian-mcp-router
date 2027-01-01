@@ -389,7 +389,7 @@ const applying = (state: { audit: unknown }) => (tool: string, args: Record<stri
   return { installed: ids, removed: remove, verified: true }
 }
 /** A card's state, and what its button would do. */
-const switchOf = async (ui: any, id: string) => [...(await texts(ui, `memory-state-${id}`)), ((await ui.find({ key: `memory-turn-${id}` })) as any)?.props?.label ?? '-'].join(' ')
+const switchOf = async (ui: any, id: string) => [...(await texts(ui, `memory-state-${id}`)), (await ui.find({ key: `memory-turn-${id}` })) ? (await texts(ui, `memory-turn-${id}`)).join('') : '-'].join(' ')
 /** The bar under the cards leads to the page that holds this one. */
 const reach = async (ui: any, id: string) => {
   while (!(await ui.find({ key: `memory-card-${id}` }))) await ui.press({ key: 'memory-cards-after' })
@@ -421,9 +421,9 @@ test('the conventions: each its name, what it does, its state and its button; on
   await showConventions(ui, state)
   // The one nobody chooses: a word, and nothing to press.
   expect(await switchOf(ui, 'page-summary')).toBe('Toujours activé -')
-  expect(await texts(ui, 'memory-card-source-type')).toEqual(['Sources des pages', 'Activé', expect.stringMatching(/d’où vient son contenu/), '▸ En savoir plus'])
+  expect(await texts(ui, 'memory-card-source-type')).toEqual(['Sources des pages', 'Activé', expect.stringMatching(/d’où vient son contenu/), '▸ En savoir plus', 'Désactiver'])
   expect(await switchOf(ui, 'source-type')).toBe('Activé Désactiver')
-  expect(await texts(ui, 'memory-card-heading-hierarchy')).toEqual(['Titres en ordre', 'Désactivé', expect.stringMatching(/pour un plan clair/), '▸ En savoir plus'])
+  expect(await texts(ui, 'memory-card-heading-hierarchy')).toEqual(['Titres en ordre', 'Désactivé', expect.stringMatching(/pour un plan clair/), '▸ En savoir plus', 'Activer'])
   expect(await switchOf(ui, 'heading-hierarchy')).toBe('Désactivé Activer')
   // The languages are not turned on from here, and it says where.
   expect((await texts(ui, 'memory-card-languages')).join(' ')).toMatch(/obsidian-router:conventions/)
@@ -431,7 +431,7 @@ test('the conventions: each its name, what it does, its state and its button; on
   // Four a page. One the texts do not know yet keeps its own name, on the next.
   expect(await ui.find({ key: 'memory-card-une-nouvelle' })).toBeFalsy()
   await ui.press({ key: 'memory-cards-2' })
-  expect((await texts(ui, 'memory-card-une-nouvelle'))[0]).toBe('une-nouvelle')
+  expect((await texts(ui, 'memory-card-une-nouvelle'))[0]).toBe('Une nouvelle')
   expect(await ui.find({ key: 'memory-card-source-type' })).toBeFalsy()
   await ui.press({ key: 'memory-cards-1' })
   // One help at a time, and another page folds it.
@@ -801,6 +801,28 @@ test('a change that ended is said although no primary is shown any more, or no p
   await ui.unmount()
 })
 
+test('a change on its way: nothing on the cards can be pressed, not even the guide', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  state.onWrite = applying(state)
+  await showConventions(ui, state)
+  await ask(ui, 'heading-hierarchy')
+  // Its help is open again once the question has its answer.
+  await ui.press({ key: 'memory-no' })
+  if (!(await ui.find({ key: 'memory-help-heading-hierarchy' }))) await ui.press({ key: 'memory-fold-heading-hierarchy' })
+  const onCards = async () => (await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((key: string) => /^memory-(turn|fold|guide|cards|yes|no)/.test(key))
+  expect(await onCards()).toContain('memory-guide-heading-hierarchy')
+  const looking = gate()
+  state.auditUntil = looking.until
+  await ui.press({ key: 'memory-turn-heading-hierarchy' })
+  void ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { key: 'memory-help-heading-hierarchy' })).toBe(true)
+  expect(await onCards()).toEqual([])
+  looking.open()
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(await onCards()).toContain('memory-guide-heading-hierarchy')
+  await ui.unmount()
+})
+
 test('a tab left while its change is on its way: said of its vault, whose conventions are not read again', async ($, on) => {
   const { state, ui } = await lots($, on)
   const audits = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
@@ -875,7 +897,7 @@ test('turning a convention off asks first, says it is for every workspace, and c
   expect(await Promise.all(['no', 'yes'].map(async key => ((await ui.find({ key: `memory-${key}` })) as any).props.label))).toEqual(['Annuler', 'Désactiver'])
   // In its own card: the others stay, and so does the bar.
   expect(JSON.stringify(await ui.find({ key: 'memory-card-source-type' }))).toContain('memory-question')
-  expect(await switchOf(ui, 'heading-hierarchy')).toBe('Désactivé Activer')
+  expect(await switchOf(ui, 'heading-hierarchy')).toBe('Désactivé -')
   expect(await ui.find({ key: 'memory-cards-2' })).toBeTruthy()
   await ui.press({ key: 'memory-no' })
   expect(await until(ui, { key: 'memory-cards-conventions' })).toBe(true)
@@ -899,6 +921,21 @@ test('a vault written on request: the yes is asked, and only then goes with the 
   await ui.press({ key: 'memory-yes' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
   expect(writes(state)[0]!.args).toEqual({ vault: 'atelier', ids: ['heading-hierarchy'], confirmSecondaryWrite: true })
+  await ui.unmount()
+})
+
+test('written on request when it was asked, freely now: the question is gone, and nothing is written', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: SOFT })
+  await showConventions(ui, state)
+  await ask(ui, 'heading-hierarchy')
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  // The same entry, the same everything but that right: lifted for the whole computer.
+  state.list = { ...SOFT, workspaceBinding: { ...SOFT.workspaceBinding, primaryMode: 'writable' } }
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+  expect(writes(state)).toEqual([])
   await ui.unmount()
 })
 
@@ -978,7 +1015,7 @@ test('more conventions than the pane has room for: fewer a page, the bar to the 
   const many = Array.from({ length: 14 }, (_, i) => `regle-${String(i).padStart(2, '0')}`)
   const { state, ui } = await opened($, on, { audit: { ...AUDIT, library: many } }, 30)
   await showConventions(ui, state)
-  const shown = async () => (await texts(ui, 'memory-cards-conventions')).filter(line => line.startsWith('regle-'))
+  const shown = async () => (await texts(ui, 'memory-cards-conventions')).filter(line => /^Regle \d/.test(line)).map(line => line.replace('Regle ', 'regle-'))
   const steps = async () => (await texts(ui, 'memory-cards-steps')).join(' ')
   // The one in use in every vault, then the first of these.
   expect(await shown()).toEqual(['regle-00', 'regle-01'])
@@ -2744,7 +2781,7 @@ test('the workspace: a number, the hidden tab and a hook, each kept by its own s
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([
     ['panel-settings.mjs', 'count', '--place', 'primary', '--most', '12'],
     ['panel-settings.mjs', 'family-tab', '--hidden'],
-    ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on'],
+    ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on', '--was', 'off'],
   ])
   expect(writes(state)).toEqual([])
   await ui.unmount()
@@ -3047,6 +3084,34 @@ test('a refresh under a convention being sent does not overtake the look before 
   await turns(state)
   expect(writes(state).map(c => c.args.vault)).toEqual(['recettes'])
   await other.unmount()
+  await ui.unmount()
+})
+
+test('a hook turned on elsewhere under its question: the script refuses, and the panel says nothing was applied', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await ask(ui, 'vault-link-linter')
+  own.hooks.optIn = own.hooks.optIn.map((h: any) => (h.name === 'vault-link-linter' ? { ...h, enabled: true } : h))
+  own.fails = 'moved'
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+  await reach(ui, 'vault-link-linter')
+  expect(await switchOf(ui, 'vault-link-linter')).toBe('Activé Désactiver')
+  await ui.unmount()
+})
+
+test('under a question, only its answers, and the way out of the page: no other card can take its place', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await ask(ui, 'vault-link-linter')
+  const buttons = (await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((key: string) => /^memory-(turn|fold|guide|yes|no)/.test(key))
+  expect(buttons.sort()).toEqual(['memory-no', 'memory-yes'])
+  await ui.press({ key: 'memory-no' })
+  // Its name says what it is about, its word what it does.
+  expect(((await ui.find({ key: 'memory-turn-vault-link-linter' })) as any).props.label).toBe('Activer « Vérifier les liens vers tes notes »')
+  expect(own.runs).toEqual([])
   await ui.unmount()
 })
 

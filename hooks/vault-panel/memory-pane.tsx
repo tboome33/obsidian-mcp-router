@@ -667,13 +667,16 @@ export function drawMemory(
               <Box key={`memory-help-${card.id}`} flexDirection="column" gap={0.3}>
                 {line(`memory-help-line-${card.id}`)}
                 {help.lines.map((said, at) => <Text key={`memory-help-${card.id}-${at}`} size="caption">{said}</Text>)}
-                {help.guide && <Box flexDirection="row">{button(`memory-${help.guide.id}`, help.guide.label, () => given.onDo(help.guide!.do))}</Box>}
+                {help.guide && <Box flexDirection="row">{press(`memory-${help.guide.id}`, help.guide.label, () => given.onDo(help.guide!.do))}</Box>}
               </Box>
             )}
             {!isSlim && (card.fold || turn) && (
               <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={ACT_ROWS}>
                 {foldOf(card, isBusy) ?? <Box />}
-                {turn && press(`memory-${turn.id}`, turn.label, () => given.onDo(turn.do))}
+                {turn && (isBusy ? press(`memory-${turn.id}`, turn.label, () => undefined) : (
+                  // Its name says what it is about; the eye has the card around it.
+                  <Button key={`memory-${turn.id}`} label={turn.name} variant="secondary" onPress={() => given.onDo(turn.do)}><Text>{turn.label}</Text></Button>
+                ))}
               </Box>
             )}
           </Box>
@@ -683,11 +686,13 @@ export function drawMemory(
   }
 
   const seenOf = (set: CardSet, around: number) => {
+    // Under a question, only its two answers, and leaving the page: another card pressed would take its place.
+    const isAsking = set.cards.some(card => card.question)
     const { cards, bar, slim } = cardsThatFit(set, given.rows > 0 ? given.rows - around : Infinity, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK)
 
     return {
       bar,
-      draw: (isBusy: boolean) => <Box key={`memory-cards-${set.id}`} flexDirection="column" gap={CARD_GAP}>{cards.map(card => cardOf(card, slim.includes(card.id), isBusy))}</Box>,
+      draw: (isBusy: boolean) => <Box key={`memory-cards-${set.id}`} flexDirection="column" gap={CARD_GAP}>{cards.map(card => cardOf(card, slim.includes(card.id), isBusy || (isAsking && !card.question)))}</Box>,
     }
   }
 

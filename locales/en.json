@@ -703,6 +703,7 @@
   "memory.conventions.unread": "This vault’s conventions could not be read.",
   "memory.conventions.readOnly": "Read-only in this workspace: allow writing in the vault to change its conventions.",
   "memory.conventions.unknownRights": "This vault’s rights are not known here: its conventions cannot be changed.",
+  "memory.conventions.unknown": "This panel does not know this convention yet. Update the plugin to read what it does.",
   "memory.conventions.needsValue": "To turn it on, the languages have to be chosen: in Claude, type /obsidian-router:conventions.",
   "memory.conventions.open": "Open",
   "memory.ask.conventionOn": "Turn “{name}” on in “{vault}”?",

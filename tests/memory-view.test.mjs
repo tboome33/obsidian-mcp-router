@@ -415,6 +415,8 @@ describe('what may be changed', () => {
       const asApplication = (key, vars) => (key.startsWith('convention.inconnue.') ? key : t(key, vars));
       assert.deepEqual(of('inconnue', true, 'soft', asApplication).lines, [t('memory.ask.conventionOnWhat'), t('memory.ask.conventionSoft')]);
     }
+    const newer = cardsOf(memoryView({ project: known([vault()]), controls, conventions: { ...lists, items: [{ id: 'une_regle-neuve', isOn: false }] } }, { t: (key, vars) => (key.startsWith('convention.une_regle-neuve.') ? key : fr(key, vars)), now: NOW, tab: 'main', doing: { page: 'conventions' } }).screen.page);
+    assert.deepEqual([newer[1].name, newer[1].what, newer[1].fold], ['Une regle neuve', fr('memory.conventions.unknown'), null]);
     const offered = (change, more = {}, conventions = lists) => isOffered({ action: 'convention', ...change }, { project: known([vault(more)]), controls: { ...controls, links: false }, conventions });
     assert.ok(offered({ value: 'heading-hierarchy', isOn: true }), 'whatever the project\'s links');
     for (const [change, more, conventions] of [
@@ -1452,6 +1454,21 @@ describe('the cards, page after page', () => {
     assert.deepEqual(cardsInSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
   });
 
+  test('many pages: five numbers at most, around the one in sight, and every page is reached', () => {
+    const many = Array.from({ length: 40 }, (_, i) => `regle-${i}`);
+    const set = { ...setOf(), cards: many.map((id) => ({ id })), base: {} };
+    const at = (n) => bar(cardsInSight({ ...set, at: many[n * 4] })).replaceAll('-', '');
+    assert.deepEqual([0, 1, 4, 8, 9].map(at), ['‹ 1* 2 3 4 5 ›', '‹ 1 2* 3 4 5 ›', '‹ 3 4 5* 6 7 ›', '‹ 6 7 8 9* 10 ›', '‹ 6 7 8 9 10* ›']);
+    const seen = [];
+    for (let found = cardsInSight({ ...set, at: many[0] }); ;) {
+      seen.push(...named(found));
+      const next = found.bar.at(-1).do;
+      if (!next) break;
+      found = cardsInSight({ ...set, at: next.show.card.id });
+    }
+    assert.deepEqual(seen, many);
+  });
+
   test('in the room there is: fewer a page, the same whatever is unfolded, and the bar says so', () => {
     const size = (card, isSlim) => (isSlim ? 1 : card.help || card.question ? 8 : 3);
     const at = (doing, room) => { const found = cardsThatFit(setOf(doing), room, size); return [named(found), found.slim, found.bar.length - 2]; };
@@ -1461,7 +1478,7 @@ describe('the cards, page after page', () => {
     assert.deepEqual(at(open, 17), [ids.slice(4, 8), [], 3]);
     assert.deepEqual(at(open, 16), [ids.slice(4, 8), ['regle-5', 'regle-6', 'regle-7'], 3]);
     assert.deepEqual(at(open, 9), [['regle-4'], [], 4]);
-    assert.deepEqual(at({}, 1), [ids.slice(0, 2), [], 6], 'never fewer than two');
+    assert.deepEqual(at({}, 1), [ids.slice(0, 2), [], 5], 'never fewer than two');
   });
 });
 

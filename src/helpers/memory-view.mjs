@@ -589,13 +589,17 @@ const conventionText = (id, part, t) => {
   const text = t(key);
   return text === key ? null : text;
 };
-const conventionName = (id, t) => conventionText(id, 'name', t) ?? oneLine(id);
+/** Without a text of its own, in words: « reading-order » reads « Reading order ». */
+const inWords = (id) => { const words = oneLine(id).replace(/[-_]+/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+const conventionName = (id, t) => conventionText(id, 'name', t) ?? inWords(id);
 
 /** In force in every vault, chosen by nobody: said at the head of the table (`PAGE_SUMMARY_ID` in page-summary.mjs). */
 const ALWAYS_ON = ['page-summary'];
 
 /** How many cards a page holds, where there is room for them. */
 export const CARDS_A_PAGE = 4;
+/** How many page numbers the bar shows, around the one in sight: more would push it out of a narrow panel. */
+const STEPS_MOST = 5;
 
 /**
  * What can be turned on or off, one card each: the same for the conventions of a vault and the hooks of a workspace.
@@ -629,11 +633,12 @@ export function cardsInSight(set, per = CARDS_A_PAGE) {
   const shown = Math.floor(Math.max(0, set.cards.findIndex((c) => c.id === set.at)) / per);
   const to = (n, id, label, name) => ({ id: `cards-${id}`, label, name, isChosen: id === String(n + 1) && n === shown,
     do: n < 0 || n >= total || n === shown ? null : { show: { ...set.base, card: { id: set.cards[n * per].id, isOpen: false } } } });
+  const from = Math.max(0, Math.min(shown - Math.floor(STEPS_MOST / 2), total - STEPS_MOST));
   return {
     cards: set.cards.slice(shown * per, (shown + 1) * per),
     bar: total < 2 ? [] : [
       to(shown - 1, 'before', '‹', set.before),
-      ...Array.from({ length: total }, (_, n) => to(n, String(n + 1), String(n + 1), set.page.replace('{n}', String(n + 1)).replace('{total}', String(total)))),
+      ...Array.from({ length: Math.min(STEPS_MOST, total) }, (_, i) => from + i).map((n) => to(n, String(n + 1), String(n + 1), set.page.replace('{n}', String(n + 1)).replace('{total}', String(total)))),
       to(shown + 1, 'after', '›', set.after),
     ],
   };
@@ -679,7 +684,7 @@ function conventionsPage(project, vault, controls, conventions, question, doing,
     return { ...page, note: { text: conventions.detail ? oneLine(conventions.detail) : t('memory.conventions.unread'), tone: 'warning' }, canRetry: true };
   }
   const cardFor = ({ id, isOn }, change = null) => ({
-    id, name: conventionName(id, t), what: conventionText(id, 'what', t) ?? '', isOn,
+    id, name: conventionName(id, t), what: conventionText(id, 'what', t) ?? t('memory.conventions.unknown'), isOn,
     state: t(ALWAYS_ON.includes(id) ? 'memory.card.always' : isOn ? 'memory.card.on' : 'memory.card.off'),
     note: !isOn && id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
     change: change && isOffered(change, { project, controls, conventions }) ? change : null,
