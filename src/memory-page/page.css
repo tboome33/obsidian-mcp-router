@@ -131,25 +131,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 .choices p { padding-left: 28px; }
 .choices .chosen { font-weight: 600; }
 .whole { flex: 1 0 auto; }
-.table { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; }
-/* Fewer lines than the height holds: they share it, down to the foot. */
-table { flex: 1 0 auto; width: 100%; border-spacing: 0; }
-th { position: sticky; top: 0; z-index: 1; height: 1px; padding: 6px 10px; background: var(--soft); font-size: 13px; font-weight: 600; text-align: left; }
-td { padding: 6px 10px; border-top: 1px solid var(--line); }
-th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: center; white-space: nowrap; }
-.named { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
-.named .help { margin-left: 0; }
+/* What can be turned on or off: one card each, in the room the tabs and the foot leave; `fitCards` puts there as many as it holds. */
+.card { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.card.used { border-color: var(--accent); }
+.card h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.card p { font-size: 13px; }
+.state { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.state .chip { border-radius: 999px; padding: 1px 9px; background: var(--soft); color: var(--quiet); }
+.state .on { background: color-mix(in srgb, #2da44e 16%, transparent); color: light-dark(#1a7f37, #57c47a); font-weight: 600; }
+.card button.fold { padding: 4px 0; color: var(--accent); }
+.state button.fold { padding: 0 6px; }
+.card .help { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+/* The bar under the cards never leaves the screen. */
+#pages { margin-bottom: 12px; }
+.foot.pages { position: sticky; bottom: 0; border-top: 1px solid var(--line); padding-top: 8px; background: var(--back); }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; }
+.steps button { min-width: 32px; padding: 6px 9px; }
+.steps button[aria-current] { border-color: var(--accent); background: none; color: var(--accent); font-weight: 700; }
 .action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .action > div { min-width: 0; }
 .action > button { flex: none; }
-.help { flex: none; box-sizing: border-box; width: 22px; height: 22px; margin-left: 8px; border-color: var(--edge); border-radius: 50%; padding: 0; background: none; color: var(--quiet); font-size: 13px; font-weight: 600; line-height: 1; }
-.help:hover, .help:focus-visible { border-color: var(--accent); color: var(--accent); filter: none; }
 .pencil { display: inline-flex; padding: 3px 5px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); vertical-align: middle; }
-.answers { display: flex; justify-content: center; gap: 12px; color: var(--quiet); }
-.answers label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
-.answers input { margin: 0; accent-color: var(--accent); }
-.answers .chosen { color: var(--ink); font-weight: 600; }
-.answers label:has(:disabled) { cursor: default; }
 .page { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
 .keep { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
@@ -160,13 +162,13 @@ th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: c
   nav { gap: 0 3px; }
   nav button { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
   .parts button { padding: 6px 8px; font-size: 13px; }
+  .steps { gap: 2px; }
+  .steps button { min-width: 26px; padding: 6px 4px; }
   .transfer { flex-direction: column; }
   .side { flex: 0 1 auto; min-height: 120px; }
   .arrows { flex-direction: row; }
   .beside { display: none; }
   .stacked { display: revert; }
-  /* The technical name: the guide the "?" opens gives it too. */
-  .named .quiet { display: none; }
 }
 /* The shelves could not be read: the table alone. */
 @media (max-width: 470px) {
@@ -181,12 +183,10 @@ th + th, td + td { width: 1px; border-left: 1px solid var(--line); text-align: c
   .path { flex-basis: 100%; }
   .page .short li { flex-wrap: nowrap; gap: 8px; }
   .page .short .path { flex-basis: auto; }
-  .answers { flex-direction: column; gap: 6px; }
 }
 /* Too low for a list of its own: the whole page scrolls. */
 @media (max-height: 520px) {
   .files, .names { flex: none; overflow: visible; }
-  th { position: static; }
   nav { position: sticky; top: 0; background: var(--back); }
   .foot { position: sticky; bottom: 0; background: var(--back); }
 }

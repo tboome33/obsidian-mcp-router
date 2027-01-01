@@ -2238,7 +2238,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const epoch = memoryEpoch
   const other = 'vault' in change && change.vault ? change.vault : null
   // The page it was pressed on stays, but for a list that has just been used.
-  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find, link: now?.isLeft ? null : now?.link })
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find, card: now?.isLeft ? null : now?.card, link: now?.isLeft ? null : now?.link })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
   if (['open', 'hook', 'count', 'family-tab', 'describe', 'family', 'family-vault', 'open-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
@@ -5538,7 +5538,6 @@ export const register: Register = on => {
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: (page, vault) => void showMemoryPage($, page, vault).catch(() => undefined),
         onTier: (tier, vault) => void update($, memoryDoing, now => (now?.isSent ? now : { page: 'rights' as const, vault, tier, shown })),
-        onHelp: id => void openFromMemory($, conventionDocUrl(id), view.place).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
           const epoch = memoryEpoch

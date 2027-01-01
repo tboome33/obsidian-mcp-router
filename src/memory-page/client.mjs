@@ -37,6 +37,9 @@ export const MEMORY_FORMAT = 1;
 export const FILES_FORMAT = 1;
 export const SETTINGS_FORMAT = 1;
 
+/** The blank between two cards, in pixels, as `page.css` has it. */
+const CARD_GAP = 12;
+
 const one = (...values) => (v) => values.includes(v);
 const isName = (v) => typeof v === 'string' && v !== '';
 const isYesNo = (v) => typeof v === 'boolean';
@@ -150,9 +153,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -319,6 +322,9 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   /** A press asked for the conventions, and they have not been read since. Without one, they are never read. */
   let isRulesWanted = false;
 
+  /** Puts on the page drawn as many cards as it holds, and says which page of them it is; null where there are none. */
+  let fitCards = null;
+
   /** Read anew each time: those of the last opening may be long out of date. */
   function openConventions(vault = null) {
     isRulesWanted = true;
@@ -429,14 +435,14 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     } catch { /* unsure */ }
     if (stopped) return;
     // As it is now: its tab may have been left meanwhile, and its page with it.
-    const { page, vault, who, tier, mode, pick, keepOld, made, picks, find, link } = doing;
+    const { page, vault, who, tier, mode, pick, keepOld, made, picks, find, link, card } = doing;
     // « Done » waits for the new state: beside the old one, it would read as false.
     const isDone = ended === 'done';
     const isLeft = isDone && ['rights', 'primary', 'describe'].includes(wanted.action);
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
     const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention', 'describe'].includes(wanted.action) ? primary : null);
-    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, ended: isDone ? null : ended, isDone, made, link: isLeft ? null : link, of: target === primary ? primary : null };
+    doing = { page: isLeft ? null : page, vault, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, card, ended: isDone ? null : ended, isDone, made, link: isLeft ? null : link, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -613,6 +619,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   doc.addEventListener('scroll', () => showTip(null), true);
   // The application gives the page another width, or takes the person elsewhere, while the pointer stays still.
   for (const name of ['resize', 'blur']) win.addEventListener(name, () => showTip(null));
+  // Another height holds other cards.
+  win.addEventListener('resize', () => { if (fitCards) { drawn = null; draw(); } });
 
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
@@ -694,17 +702,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   }
 
   /** Something named, ticked or chosen, and what it means under it. */
-  const marked = (node, label, what, ...beside) => {
-    const name = make('label', 'keep', node, make('span', '', label));
-    return make('div', 'choice', beside.length > 0 ? make('div', 'named', name, ...beside) : name, what ? make('p', 'quiet', what) : null);
-  };
-  /** The "?" that opens a page of the guide, where the application opens links. */
-  function helpFor(id, help) {
-    if (!help || !canOpenLinks) return null;
-    const node = press(`help-${id}`, '?', 'help', () => perform(help.do));
-    node.setAttribute('aria-label', help.label);
-    return explain(node, help.label);
-  }
+  const marked = (node, label, what) => make('div', 'choice', make('label', 'keep', node, make('span', '', label)), what ? make('p', 'quiet', what) : null);
 
   /**
    * The choices of one question, as one group of radios for a screen reader and
@@ -760,7 +758,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       chip.setAttribute('aria-pressed', String(o.isChosen));
       return chip;
     })),
-    check: ({ id, label, note, what, isOn, do: act, help }, isBusy) => marked(mark('checkbox', id, isOn, act, isBusy), label, what, ...(note || help ? [helpFor(id, help), note ? make('span', 'quiet', note) : null] : [])),
+    check: ({ id, label, what, isOn, do: act }, isBusy) => marked(mark('checkbox', id, isOn, act, isBusy), label, what),
     action: ({ title, count, what, how, acts }, isBusy) => make('div', 'action',
       make('div', '', make('h3', '', title, count ? make('span', 'quiet', count) : null), make('p', 'quiet', what), how ? make('p', '', how) : null),
       ...acts.map((a) => button(a, isBusy))),
@@ -885,8 +883,71 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     }));
   }
 
+  /** One thing that can be turned on or off; `isSlim`: no room but for its name. The application asks its question itself. */
+  function cardOf(card, isSlim, isBusy) {
+    const named = (act, look, ...inside) => {
+      const node = press(act.id, '', look, () => perform(act.do), isBusy);
+      node.append(...inside);
+      node.setAttribute('aria-label', act.name);
+      return node;
+    };
+    const arrow = make('span', '', card.help ? '▾' : '▸');
+    arrow.setAttribute('aria-hidden', 'true');
+    const fold = card.fold && named(card.fold, 'bare fold', arrow, isSlim ? '' : ` ${card.fold.label}`);
+    fold?.setAttribute('aria-expanded', String(card.help !== null));
+    const name = make('h4', '', card.name);
+    name.id = `card-${card.id}`;
+    const node = make('article', card.help ? 'card used' : 'card',
+      make('div', 'row', name, make('div', 'state', make('span', card.isOn ? 'chip on' : 'chip', card.state), isSlim ? fold : null)),
+      ...(isSlim ? [] : [
+        make('p', 'quiet', card.what),
+        card.note ? make('p', 'note', card.note) : null,
+        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? button(card.help.guide, false) : null) : null,
+        fold || card.turn ? make('div', 'row', fold ?? make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
+      ]));
+    node.setAttribute('aria-labelledby', name.id);
+    return node;
+  }
+
+  /** The cards, in what the tabs and the foot leave them, and the bar to their other pages. Filled once on the page, where they can be measured: `fitCards`. */
+  function cardsOf(set, label, isBusy) {
+    const list = scrolled(`cards-${set.id}`, label);
+    const steps = group('steps', label);
+    const fill = () => {
+      const room = list.clientHeight;
+      const sizeOf = (card, isSlim) => {
+        list.replaceChildren(cardOf(card, isSlim, isBusy));
+        return list.firstElementChild.offsetHeight + CARD_GAP;
+      };
+      // The blank after the last one takes no room.
+      const { cards, bar, slim } = cardsThatFit(set, room + CARD_GAP, sizeOf);
+      list.replaceChildren(...cards.map((card) => cardOf(card, slim.includes(card.id), isBusy)));
+      steps.replaceChildren(...bar.map((step) => {
+        const node = press(step.id, step.label, '', () => { if (step.do) perform(step.do); }, !step.isChosen && (isBusy || !step.do));
+        node.setAttribute('aria-label', step.name);
+        if (step.isChosen) node.setAttribute('aria-current', 'page');
+        return node;
+      }));
+      return { isRoomKept: list.clientHeight === room, name: bar.find((step) => step.isChosen)?.name ?? null };
+    };
+    fitCards = () => {
+      // The bar may take a second line, and the cards lose its height: measured again with it there.
+      let filled = fill();
+      for (let more = 2; more > 0 && !filled.isRoomKept; more -= 1) filled = fill();
+      return filled.name;
+    };
+    return { list, steps };
+  }
+
   /** A screen of blocks: its heading and its buttons stay, the rest scrolls. */
   function blocksPage(screen) {
+    if (screen.cards) {
+      const { list, steps } = cardsOf(screen.cards, screen.heading, screen.isBusy);
+      return make('section', 'sheet',
+        make('h3', '', screen.heading, screen.count ? make('span', 'quiet', screen.count) : null),
+        ...screen.blocks.map((block) => drawBlock(block, screen.isBusy)),
+        noticeIn(screen), list, make('div', 'foot pages', button(screen.leave, screen.isBusy), steps));
+    }
     const back = screen.back ? button(screen.back, screen.isBusy) : null;
     if (back) back.setAttribute('aria-label', screen.back.tip);
     // Its pages say where one is: the heading would say it twice.
@@ -897,7 +958,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       scrolled(`sheet-${screen.id}`, screen.heading, ...[...screen.blocks, ...screen.items].map((block) => drawBlock(block, screen.isBusy))));
   }
 
-  function pageInTile(page, isBusy) {
+  function pageInTile(page, isBusy, cards) {
     if (page.kind === 'primary') {
       const { picked } = page;
       let keep = null;
@@ -918,58 +979,12 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         make('div', 'act', press('cancel', page.cancel, '', () => show({}), isBusy),
           picked === null ? null : press('choose', page.pick, 'main', () => change({ action: 'primary', value: picked, keepOld: page.keep.isOn }), isBusy)));
     }
-    return conventionsTable(page, isBusy);
-  }
-
-  /** One convention a line: what it is, then yes or no. */
-  function conventionsTable(page, isBusy) {
-    const { guides } = facts.conventions ?? {};
-    const line = (item) => {
-      const name = make('strong', '', item.name);
-      name.id = `convention-${item.id}`;
-      let help = null;
-      if (canOpenLinks && guides) {
-        help = helpFor(item.id, { label: item.help, do: { link: `${guides}${item.guide}` } });
-      }
-      const dots = [];
-      const answers = make('div', 'answers', ...item.choices.map(({ isOn, label }) => {
-        const dot = make('input');
-        dot.type = 'radio';
-        dots.push(dot);
-        dot.id = `convention-${item.id}-${isOn ? 'on' : 'off'}`;
-        dot.checked = isOn === item.isOn;
-        dot.disabled = isBusy || item.press === null;
-        dot.addEventListener('change', () => {
-          dot.checked = isOn === item.isOn;
-          change({ action: 'convention', value: item.id, isOn, ...(page.vault ? { vault: page.vault } : {}) });
-        });
-        return make('label', dot.checked ? 'chosen' : '', dot, make('span', '', label));
-      }));
-      if (item.always) {
-        answers.append(make('strong', '', item.always));
-      } else {
-        oneOf(`convention-${item.id}`, dots);
-        answers.setAttribute('role', 'radiogroup');
-        answers.setAttribute('aria-labelledby', name.id);
-      }
-      return make('tr', '', make('td', '', make('div', 'named', name, help), make('p', 'quiet', item.what)), make('td', '', answers));
-    };
-    const heads = [page.columns.name, page.columns.state].map((text) => {
-      const head = make('th', '', text);
-      head.setAttribute('scope', 'col');
-      return head;
-    });
-    const list = make('div', 'files table', make('table', '', make('thead', '', make('tr', '', ...heads)), make('tbody', '', ...page.items.map(line))));
-    list.id = 'conventions-list';
-    list.tabIndex = 0;
-    list.setAttribute('role', 'region');
-    list.setAttribute('aria-label', page.title);
     return make('div', 'page whole',
       make('h3', '', page.title, page.count ? make('span', 'quiet', page.count) : null),
       make('p', 'quiet', page.scope),
       page.note ? make('p', page.note.tone === 'warning' ? 'warning' : 'quiet', page.note.text) : null,
       page.canRetry ? retryButton(t('link.retry'), () => { isRulesWanted = true; return { ...facts, conventions: { status: 'reading' } }; }) : null,
-      page.items.length > 0 ? list : null);
+      cards && cards.list);
   }
 
   /** The right in force, and the pencil that unfolds the others. */
@@ -1031,12 +1046,12 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     return found ? explain(press(`door-${page}`, found.label, look, () => (page === 'conventions' ? openConventions(screen.rights.vault) : show({ page })), screen.isBusy), found.tip) : null;
   }
 
-  /** Where the page was opened, an arrow closes it. */
-  function backOf({ page, isBusy }) {
-    if (!page?.back) return null;
-    const button = press('back', '←', '', () => show({}), isBusy);
-    button.setAttribute('aria-label', page.back);
-    return explain(button, page.back);
+  /** From the page that chooses another primary: its arrow stands where « Conventions » was. */
+  function arrowBack({ page, isBusy }) {
+    if (page?.kind !== 'primary') return null;
+    const arrow = press('back', '←', '', () => show({}), isBusy);
+    arrow.setAttribute('aria-label', page.back);
+    return explain(arrow, page.back);
   }
 
   function vaultTile(screen, retry) {
@@ -1044,6 +1059,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     files.id = 'files-list';
     files.tabIndex = 0;
     files.setAttribute('aria-label', screen.recent.title);
+    const isRules = screen.page?.kind === 'conventions';
+    const cards = isRules && screen.page.cards ? cardsOf(screen.page.cards, screen.page.title, screen.isBusy) : null;
     return make('section', 'tile',
       headOf(screen, screen.isBusy),
       screen.rights.isOpen ? rightsChoice(screen.rights, screen.isBusy) : null,
@@ -1051,13 +1068,14 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       noticeIn(screen),
       ...screen.blocks.map((block) => drawBlock(block, screen.isBusy)),
-      ...(screen.page ? [pageInTile(screen.page, screen.isBusy)] : [
+      ...(screen.page ? [pageInTile(screen.page, screen.isBusy, cards)] : [
         make('div', 'row', make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null), sortButton(screen.recent.sort)),
         screen.recent.canRetry ? retryButton(retry, () => ({ ...facts, recent: null, others: {} })) : null,
         screen.recent.files.length > 0 ? files : null,
         make('p', 'quiet', screen.recent.note),
       ]),
-      make('div', 'foot', door(screen, 'primary', ''), ...screen.acts.map((a) => button(a, screen.isBusy)), make('div', 'end', door(screen, 'conventions', '') ?? backOf(screen), make('span', 'badge', screen.badge))),
+      isRules ? make('div', 'foot pages', press('back', `← ${screen.page.back}`, '', () => show({}), screen.isBusy), cards && cards.steps)
+        : make('div', 'foot', door(screen, 'primary', ''), ...screen.acts.map((a) => button(a, screen.isBusy)), make('div', 'end', door(screen, 'conventions', '') ?? arrowBack(screen), make('span', 'badge', screen.badge))),
       screen.soon ? make('p', 'quiet', screen.soon) : null);
   }
 
@@ -1188,7 +1206,9 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const by = { vault: vaultTile, workspace: workspaceBox, blocks: blocksPage, message: words };
     // A text being written outlives a drawing that something else asked for, as long as what is saved of it has not changed.
     const drafts = [...screen.querySelectorAll('[data-saved]')].map((input) => [input.id, input.getAttribute('data-saved'), input.value, input.selectionStart, input.selectionEnd]);
+    fitCards = null;
     screen.replaceChildren(by[view.screen.kind](view.screen, view.retry));
+    const pageOfCards = fitCards?.() ?? null;
     for (const [id, saved, said, from, to] of drafts) {
       const input = at(id);
       if (input?.getAttribute('data-saved') !== saved) continue;
@@ -1203,8 +1223,10 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     if (heldId !== null) refocus(same && !same.disabled ? same : screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
-      : view.screen.kind === 'blocks' ? view.screen.notice?.text ?? view.screen.heading
-      : view.screen.notice?.text ?? `${view.screen.name} : ${view.screen.stateText}`;
+      : view.screen.notice ? view.screen.notice.text
+      : pageOfCards ? `${view.screen.page?.title ?? view.screen.heading} : ${pageOfCards}`
+      : view.screen.kind === 'blocks' ? view.screen.heading
+      : `${view.screen.name} : ${view.screen.stateText}`;
   }
 
   at('workspace-open').addEventListener('click', () => goTo('workspace'));

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
-import { ENRICHMENTS, MEMORY_TABS, agreedTo, MORE_MOST, RECENT_DEFAULTS, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -350,64 +350,66 @@ describe('what may be changed', () => {
   });
 
   const lists = { status: 'found', items: [{ id: 'source-type', isOn: true }, { id: 'heading-hierarchy', isOn: false }, { id: 'languages', isOn: false }] };
+  const cardsOf = ({ cards }) => cards?.cards ?? [];
+  /** The address of its page in the guide, once its help is unfolded. */
+  const guideOf = (id, t) => cardsOf(show({ project, controls, conventions: { ...lists, guides: 'guides/' } }, { doing: { page: 'conventions', card: { id, isOpen: true } }, t }).screen.page).find((c) => c.id === id).help.guide.do.link;
   const conventionsOf = (more = {}, conventions = lists, t = fr) => show({ project: known([vault(more), garden]), controls, conventions }, { doing: { page: 'conventions' }, t }).screen;
 
   test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
     const { page, soon } = conventionsOf();
-    // The one nobody chooses comes first: a word in place of the two answers.
-    assert.deepEqual([page.items[0].id, page.items[0].always, page.items[0].choices, page.items.slice(1).every((c) => c.always === null)], ['page-summary', 'toujours', [], true]);
-    assert.equal(page.items[0].id, PAGE_SUMMARY_ID, 'the id the router states the rule under');
-    assert.deepEqual(page.items.map((c) => [c.name, c.isOn, c.press]), [
-      ['Résumé en tête de page', true, null], ['Langues', false, null], ['Sources des pages', true, 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Activer « Titres en ordre »'],
+    const cards = cardsOf(page);
+    // The one nobody chooses comes first: a word, and no button.
+    assert.equal(cards[0].id, PAGE_SUMMARY_ID, 'the id the router states the rule under');
+    assert.deepEqual(cards.map((c) => [c.name, c.isOn, c.state, c.turn?.label ?? null, c.turn?.name ?? null]), [
+      ['Résumé en tête de page', true, 'Toujours activé', null, null], ['Langues', false, 'Désactivé', null, null],
+      ['Sources des pages', true, 'Activé', 'Désactiver', 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Désactivé', 'Activer', 'Activer « Titres en ordre »'],
     ]);
-    assert.deepEqual([page.columns, page.items[1].choices.map((c) => c.label)], [{ name: 'Conventions', state: 'Activé' }, ['oui', 'non']]);
     assert.equal(page.count, '2 sur 4 activées');
     // Read on a press alone: the time of that reading is said.
     const at = new Date(2026, 11, 28, 9, 5).toISOString();
     assert.match(conventionsOf({}, { ...lists, at }).page.count, /^2 sur 4 activées, lues le 28\/12.* 09:05$/);
     assert.match(conventionsOf({}, { ...lists, at }, en).page.count, /^2 of 4 on, read on 12-28.* 09:05$/);
     assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
-    assert.match(page.items[1].what, /langues du vault.*obsidian-router:conventions/);
-    assert.equal(conventionsOf({}, lists, en).page.items.length, 4);
-    assert.deepEqual([fr, en].map((t) => conventionsOf({}, lists, t).page.items.slice(0, 2).map((c) => c.guide)), [['page-summary.md', 'languages.md'], ['page-summary.en.md', 'heading-hierarchy.en.md']]);
+    assert.match(`${cards[1].what} ${cards[1].note}`, /langues.*obsidian-router:conventions/);
+    assert.equal(cardsOf(conventionsOf({}, lists, en).page).length, 4);
+    assert.deepEqual([fr, en].flatMap((t) => ['page-summary', 'languages'].map((id) => guideOf(id, t))), ['guides/page-summary.md', 'guides/languages.md', 'guides/page-summary.en.md', 'guides/languages.en.md']);
   });
 
   test('conventions that cannot be read or changed: said why, and never offered', () => {
     const shut = { status: 'found', items: lists.items, canOpen: true };
     for (const t of [fr, en]) {
       const closed = conventionsOf({ state: 'closed' }, shut, t);
-      assert.deepEqual([closed.page.items, typeof closed.page.open, closed.soon], [[], 'string', null]);
+      assert.deepEqual([cardsOf(closed.page), typeof closed.page.open, closed.soon], [[], 'string', null]);
       assert.equal(conventionsOf({ state: 'closed' }, lists, t).page.open, null, 'nothing opens it here');
-      for (const state of ['unreachable', 'disabled', 'incomplete']) assert.deepEqual([conventionsOf({ state }, shut, t).page.items, conventionsOf({ state }, shut, t).page.open], [[], null]);
+      for (const state of ['unreachable', 'disabled', 'incomplete']) assert.deepEqual([cardsOf(conventionsOf({ state }, shut, t).page), conventionsOf({ state }, shut, t).page.open], [[], null]);
       // The tile says why; nobody was asked, so nobody is said to be silent.
       assert.deepEqual(['disabled', 'incomplete', 'unreachable'].map((state) => conventionsOf({ state }, shut, t).page.note.text), ['unread', 'unread', 'silent'].map((why) => t(`memory.conventions.${why}`)));
       for (const writeTier of ['locked', null]) {
         const { page } = conventionsOf({ writeTier }, lists, t);
-        assert.deepEqual([page.items.length, page.items.filter((c) => c.press).length, typeof page.note.text], [4, 0, 'string']);
+        assert.deepEqual([cardsOf(page).length, cardsOf(page).filter((c) => c.turn).length, typeof page.note.text], [4, 0, 'string']);
       }
-      assert.deepEqual([conventionsOf({}, { status: 'reading' }, t).page.items, conventionsOf({}, { status: 'failed' }, t).page.canRetry], [[], true]);
+      assert.deepEqual([cardsOf(conventionsOf({}, { status: 'reading' }, t).page), conventionsOf({}, { status: 'failed' }, t).page.canRetry], [[], true]);
     }
     assert.match(conventionsOf({}, { status: 'failed', detail: 'port\nfermé' }).page.note.text, /port fermé/);
     for (const t of [fr, en]) {
       const other = conventionsOf({}, { status: 'elsewhere' }, t).page;
-      assert.deepEqual([other.note.text, other.items, other.canRetry], [t('memory.conventions.elsewhere'), [], true]);
+      assert.deepEqual([other.note.text, cardsOf(other), other.canRetry], [t('memory.conventions.elsewhere'), [], true]);
       const [denied, silent] = ['not-allowed', 'silent'].map((status) => conventionsOf({}, { status }, t).page);
-      assert.deepEqual([denied.canRetry, silent.canRetry, denied.items, silent.items], [false, true, [], []]);
+      assert.deepEqual([denied.canRetry, silent.canRetry, cardsOf(denied), cardsOf(silent)], [false, true, [], []]);
       assert.match(denied.note.text, /allow-conventions/);
       assert.equal(silent.note.text, t('memory.conventions.silent'));
     }
   });
 
-  test('a convention: turning one off is asked, turning one on only where the vault is written on request', () => {
+  test('a convention: turning one on or off is asked, whatever the right in the vault', () => {
     const of = (value, isOn, writeTier = 'writable', t = fr) => questionOf({ action: 'convention', value, isOn }, known([vault({ writeTier })]), t);
     for (const t of [fr, en]) {
-      assert.equal(of('source-type', true, 'writable', t), null);
-      for (const [on, tier] of [[true, 'soft'], [false, 'soft'], [false, 'writable']]) assert.ok(of('source-type', on, tier, t).lines.length > 0);
+      assert.deepEqual([true, false].map((isOn) => of('source-type', isOn, 'writable', t).yes), [t('memory.card.turnOn'), t('memory.card.turnOff')]);
       assert.ok(of('languages', false, 'writable', t).lines.some((line) => line.includes('/obsidian-router:conventions')), 'it cannot be put back from here');
-      // The person is told what the rule does, with an example, and what it changes: whichever way it goes.
-      for (const isOn of [true, false]) {
-        assert.deepEqual(of('source-type', isOn, 'soft', t).lines, [t('convention.source-type.more'), t('convention.source-type.example'),
-          t(isOn ? 'memory.ask.conventionOnWhat' : 'memory.ask.conventionOffWhat'), t('memory.ask.conventionSoft')]);
+      // The person is told what the rule does, and what it changes: whichever way it goes.
+      for (const isOn of [true, false]) for (const tier of ['soft', 'writable']) {
+        assert.deepEqual(of('source-type', isOn, tier, t).lines, [t('convention.source-type.what'),
+          t(isOn ? 'memory.ask.conventionOnWhat' : 'memory.ask.conventionOffWhat'), ...(tier === 'soft' ? [t('memory.ask.conventionSoft')] : [])]);
       }
       // One of a newer router, unknown to these texts: no bare key is shown.
       const asApplication = (key, vars) => (key.startsWith('convention.inconnue.') ? key : t(key, vars));
@@ -614,7 +616,7 @@ describe('the other tabs', () => {
     assert.equal(screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { project: kept }).items.length, 1);
   });
 
-  test('the table of one vault is not drawn in the tile of another', () => {
+  test('the conventions of one vault are not drawn in the tile of another', () => {
     const conventions = { status: 'found', items: [{ id: 'source-type', isOn: false }] };
     const page = (id, doing) => tab(id, doing, {}, { conventions }).screen.page;
     assert.equal(page('main', { page: 'conventions', vault: 'jardin', isSent: true }), null);
@@ -986,8 +988,11 @@ describe('the other tabs', () => {
     const screen = screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { conventions });
     assert.deepEqual([screen.kind, screen.name, screen.page.vault, screen.badge], ['vault', 'jardin', 'jardin', 'secondaire']);
     const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
-    assert.deepEqual(screen.page.items[1].press !== null, true);
+    assert.ok(screen.page.cards.cards[1].turn);
+    // Asked elsewhere than on that page: alone there. On it, in its own card, which its page of cards holds.
     assert.match(screenOf('secondary', { asking: change }, {}, { conventions }).page.title, /« jardin »/);
+    const { page } = screenOf('secondary', { page: 'conventions', vault: 'jardin', asking: change }, {}, { conventions });
+    assert.deepEqual([page.kind, page.cards.cards.map((c) => c.question?.title.includes('« jardin »') ?? null)], ['conventions', [null, true]]);
     assert.ok(isOffered(change, { project, controls, conventions }));
     for (const name of ['pause', 'verrou', 'inconnu']) assert.ok(!isOffered({ ...change, vault: name }, { project, controls, conventions }), name);
   });
@@ -1097,8 +1102,16 @@ describe('the other tabs', () => {
     // Said of a switch somebody turned off, not of one nobody needed yet.
     assert.deepEqual([{ familyName: 'foyer', isFamilyOff: true }, { familyName: null, isFamilyOff: true }, { familyName: 'foyer' }].map((more) => q(chosen, { ...controls, ...more }).lines.some((l) => /coupée pour tout l’ordinateur/.test(l))), [true, false, false]);
     assert.match(q({ action: 'hook', value: 'wiki-autocommit', isOn: true }).title, /Garder les anciennes versions des notes/);
-    for (const change of [{ action: 'hook', value: 'wiki-autocommit', isOn: false }, { action: 'hook', value: 'vault-link-linter', isOn: true },
-      { action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'open', value: 'cave' }]) {
+    for (const t of [fr, en]) {
+      const lines = (value, isOn) => questionOf({ action: 'hook', value, isOn }, project, t, controls).lines;
+      const [scope, kept, what] = ['hookScope', 'hookKept', 'hookWhat'].map((id) => t(`memory.ask.${id}`));
+      // What others will read is said before the yes, and that the notes stay before the no.
+      for (const id of ['session-auto-journal', 'wiki-autocommit', 'wiki-query-first-nudge']) assert.ok(lines(id, true).includes(t(`hook.${id}.warning`)), id);
+      assert.deepEqual([lines('session-auto-journal', true).includes(what), lines('session-auto-journal', false).includes(kept), lines('session-auto-journal', false).includes(t('hook.session-auto-journal.warning'))], [true, true, false]);
+      assert.deepEqual([true, false].map((isOn) => lines('vault-link-linter', isOn)), [[t('hook.vault-link-linter'), scope], [t('hook.vault-link-linter'), scope]]);
+      assert.deepEqual([true, false].map((isOn) => questionOf({ action: 'hook', value: 'vault-link-linter', isOn }, project, t, controls).yes), [t('memory.card.turnOn'), t('memory.card.turnOff')]);
+    }
+    for (const change of [{ action: 'reach', value: 'primary' }, { action: 'search', value: 'never' }, { action: 'count', value: 'primary:5' }, { action: 'family-tab', value: 'hidden' }, { action: 'open', value: 'cave' }]) {
       assert.equal(q(change), null, JSON.stringify(change));
     }
   });
@@ -1155,19 +1168,21 @@ describe('the other tabs', () => {
 
   test('Workspace: the family vault, how many files, Claude\'s automations', () => {
     const blocksOf = (more = {}, facts = {}) => all(['workspace', 'hooks'].flatMap((id) => screenOf(id, {}, more, facts).blocks));
-    const checks = (more, facts) => Object.fromEntries(blocksOf(more, facts).filter((b) => b.type === 'check').map((b) => [b.id, [b.isOn, Boolean(b.do)]]));
-    assert.deepEqual(checks(), { 'family-hide': [false, true], 'hook-hot-cache-load': [true, false], 'hook-wiki-autocommit': [false, false], 'hook-vault-link-linter': [true, false] });
+    const checks = (more, facts) => Object.fromEntries([...blocksOf(more, facts).filter((b) => b.type === 'check').map((b) => [b.id, [b.isOn, Boolean(b.do)]]),
+      ...screenOf('hooks', {}, more, facts).cards.cards.map((c) => [c.id, [c.isOn, c.state, c.turn !== null]])]);
+    const always = { 'hot-cache-load': [true, 'Toujours activé', false] };
+    assert.deepEqual(checks(), { 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', false], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
     assert.deepEqual(checks({ family: 'ready', hooks: { ...controls.hooks, canChange: true } }),
-      { 'family-on': [false, true], 'family-hide': [false, true], 'hook-hot-cache-load': [true, false], 'hook-wiki-autocommit': [false, true], 'hook-vault-link-linter': [true, false] });
+      { 'family-on': [false, true], 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', true], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
     assert.match(JSON.stringify(blocksOf()), /ne tournent pas dans cette application/);
-    assert.match(JSON.stringify(blocksOf()), /2 sur 3 activés/);
+    assert.match(screenOf('hooks').count, /2 sur 3 activés/);
     assert.ok(blocksOf({ family: 'none' }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
     // Its tab hidden, the press would lead nowhere.
     assert.ok(!blocksOf({ family: 'none', hidesFamily: true }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
     assert.ok(blocksOf({}, { project: withHome }).some((b) => b.acts?.some((a) => a.id === 'family-off')));
     assert.deepEqual(blocksOf().filter((b) => b.type === 'number').map((b) => [b.place, b.value]), [['primary', 30], ['secondary', 3], ['family', 30]]);
     assert.deepEqual(screenOf('workspace', {}, {}, { controls: { status: 'not-allowed' } }).blocks, []);
-    for (const [status, said] of [['not-allowed', /./], ['unreadable', /./], ['reading', /2 sur 3|Lecture/]]) assert.match(textIn(screenOf('hooks', {}, {}, { controls: { status } })), said);
+    for (const [status, said] of [['not-allowed', /./], ['unreadable', /./], ['reading', /./]]) assert.match(textIn(screenOf('hooks', {}, {}, { controls: { status } })), said);
     for (const [value, said] of [['primary:1', { place: 'primary', count: 1 }], ['family:100', { place: 'family', count: 100 }], ['family:101', null], ['primary:0', null], ['primary:007', null], ['x', null]]) {
       assert.deepEqual(countOf(value), said, value);
     }
@@ -1415,6 +1430,39 @@ test('a page of the web that did not open: its address is said, whole, in every 
   const both = screen({ ended: 'unsure', made: { tab: 'secondary', vault: 'jardin' }, link: { id: 1, url, ended: 'not-opened' } }, 'hooks').notice.text;
   assert.match(both, /jardin.*Vérifie les réglages avant de recommencer\. La page ne s’est pas ouverte\. .*aide\.md#un-hook$/);
   assert.doesNotMatch(both, /Détail technique/);
+});
+
+describe('the cards, page after page', () => {
+  const ids = Array.from({ length: 11 }, (_, i) => `regle-${i}`);
+  const setOf = (doing = {}) => memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: 'https://example.invalid/', always: ids.slice(0, 2), chosen: ids.slice(2).map((name) => ({ name, isOn: false, isEverywhere: false })), canChange: true } } }, { t: (key, values) => (key.startsWith('hook.') ? key : fr(key, values)), now: 0, tab: 'hooks', doing }).screen.cards;
+  const named = ({ cards }) => cards.map((c) => c.id);
+  const bar = (found) => found.bar.map((s) => `${s.label}${s.isChosen ? '*' : ''}${s.do ? '' : '-'}`).join(' ');
+
+  test('four at most, and a bar that leads to each of the others', () => {
+    const first = cardsInSight(setOf());
+    assert.deepEqual([named(first), bar(first)], [ids.slice(0, 4), '‹- 1*- 2 3 ›']);
+    const last = cardsInSight(setOf(first.bar[3].do.show));
+    assert.deepEqual([named(last), bar(last)], [ids.slice(8), '‹ 1 2 3*- ›-']);
+    assert.deepEqual(named(cardsInSight(setOf(last.bar[0].do.show))), ids.slice(4, 8));
+    // Asked about one whose help was open: the question takes its place, on the same page.
+    const asking = cardsInSight(setOf({ card: { id: 'regle-5', isOpen: true }, asking: { action: 'hook', value: 'regle-5', isOn: true } }));
+    assert.deepEqual([named(asking), asking.cards.map((c) => [c.help !== null, c.question !== null])], [ids.slice(4, 8), [[false, false], [false, true], [false, false], [false, false]]]);
+    // One that is gone meanwhile: the first page.
+    assert.deepEqual(named(cardsInSight(setOf({ card: { id: 'partie', isOpen: true } }))), ids.slice(0, 4));
+    assert.deepEqual(cardsInSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
+  });
+
+  test('in the room there is: fewer a page, the same whatever is unfolded, and the bar says so', () => {
+    const size = (card, isSlim) => (isSlim ? 1 : card.help || card.question ? 8 : 3);
+    const at = (doing, room) => { const found = cardsThatFit(setOf(doing), room, size); return [named(found), found.slim, found.bar.length - 2]; };
+    const open = { card: { id: 'regle-4', isOpen: true } };
+    assert.deepEqual([at({}, 12), at({}, 11)], [[ids.slice(0, 4), [], 3], [ids.slice(0, 3), [], 4]]);
+    // Unfolded: whole where all fit, then the others keep their name, then it is alone.
+    assert.deepEqual(at(open, 17), [ids.slice(4, 8), [], 3]);
+    assert.deepEqual(at(open, 16), [ids.slice(4, 8), ['regle-5', 'regle-6', 'regle-7'], 3]);
+    assert.deepEqual(at(open, 9), [['regle-4'], [], 4]);
+    assert.deepEqual(at({}, 1), [ids.slice(0, 2), [], 6], 'never fewer than two');
+  });
 });
 
 test('every text of the panel is used, and each exists in both languages', () => {

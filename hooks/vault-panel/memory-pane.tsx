@@ -1,9 +1,9 @@
 import type { FamilyAccess, MemoryRecent, PanelSettings, Secondary, Snapshot, VaultRow, WorkspaceHooks } from '../../types'
 import type {
-  Act, Block, BlocksScreen, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage, Side,
+  Act, Block, BlocksScreen, Card, CardSet, CardStep, Do, Enrichment, MemoryView, MessageScreen, Option, PanelChange, PanelControls, PanelConventions, PanelProject, PanelRecent, PanelVault, QuestionPage, Side,
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
-import { ENRICHMENTS, describedAs } from '../../src/helpers/memory-view.mjs'
+import { ENRICHMENTS, cardsThatFit, describedAs } from '../../src/helpers/memory-view.mjs'
 import { LOOK_COLORS, legendColor, libraryPicture, pencilDrawing, pictureOf } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
@@ -37,6 +37,7 @@ const FIND_ROWS = 1.75
 const ARROW_ROWS = 2.6
 const FEWEST_PICKS = 3
 const HOOK_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/'
+const CONVENTION_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/'
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 const PENCIL = pictureOf(pencilDrawing(ACCENT))
@@ -47,6 +48,7 @@ const AROUND_TILE = 5.6
 
 // Seen on a light ground as on a dark one.
 const FAINT = '#8080802e'
+const ON = '#2da44e29'
 // The ground of a ticked vault, as in `page.css`.
 const PICKED = `${ACCENT}29`
 // The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
@@ -57,13 +59,12 @@ const brainRowsAt = (columns: number) => 4 + (columns < SHELVES_FROM ? 11 : 0.36
 /** Nothing to see, but a size: an image keeps its proportions when the application narrows it. */
 const blankOf = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="M0 0" fill="none"/></svg>`
 const FEWEST_FILES = 5
-// The conventions' page has its table's head above the list; its rows hold a name and a description that wraps.
-const AROUND_CONVENTIONS = 13.8
-const FEWEST_CONVENTIONS = 2
-const TABLE_HEAD = 1.03
-// What stands beside a description, in cells: the frame, the second column, the bar and the blanks between.
-const BESIDE_WHAT = 20
-const STATE_COLUMN = 11
+// Around the cards that turn a function on or off: in a vault's tile, then on the hooks' own page. The bar under them never leaves.
+const AROUND_CARDS = { tile: 13, page: 10.6 }
+// A card's frame and its name, and one that shows no more than its name, for want of room.
+const CARD_ROWS = 2.5
+const SLIM_ROWS = 2.5
+const CARD_GAP = 0.4
 // The widest a bubble of help gets, in cells, and where one under the title begins.
 const TIP_COLUMNS = 40
 const UNDER_TITLE = 3.2
@@ -71,13 +72,6 @@ const UNDER_TITLE = 3.2
 const RING = { columns: 2.1, rows: 1 }
 // Characters of the small text in a cell's width, a little under what is seen: a line too many is a blank, one too few hides the foot.
 const SMALL = 1.5
-
-/** The rows each convention takes, its name and its description wrapped. */
-export function conventionRows(whats: string[], columns: number) {
-  const width = Math.max(12, (columns - BESIDE_WHAT) * SMALL)
-
-  return whats.map(what => 1.35 + 0.88 * Math.max(1, Math.ceil(cells(what) / width)))
-}
 
 const cells = (text: string) => [...text].length
 
@@ -322,7 +316,7 @@ export function memoryFacts(from: {
       ...(conventionsOf && from.conventions?.vault === conventionsOf.name
         ? from.conventions.doubt
           ? { status: from.conventions.doubt === 'unknown' ? ('failed' as const) : from.conventions.doubt, detail: from.conventions.doubt === 'unknown' ? (from.oldRouter ?? null) : null }
-          : { status: 'found', items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })), at: from.conventions.readAt === undefined ? null : new Date(from.conventions.readAt).toISOString() }
+          : { status: 'found', guides: CONVENTION_GUIDES, items: from.conventions.items.map(c => ({ id: c.id, isOn: c.installed })), at: from.conventions.readAt === undefined ? null : new Date(from.conventions.readAt).toISOString() }
         : from.conventionsFailure
           ? { status: 'failed', detail: from.conventionsFailure }
           : { status: 'reading' }),
@@ -368,8 +362,6 @@ export function drawMemory(
     onSort: (next: string) => void
     onChange: (change: PanelChange) => void
     onAnswer: (answer: boolean | 'other') => void
-    /** A convention's own page of explanations. */
-    onHelp: (id: string) => void
     /** Opens a closed vault; null: the primary. */
     onOpen: (vault: string | null) => void
     /** The words of the control for a number, where nothing can be typed. */
@@ -410,16 +402,6 @@ export function drawMemory(
   const tipOn = (id: string, ...inside: unknown[]) => (
     <Box key={`memory-tip-on-${id}`} flexDirection="row" gap={1} alignItems="center" flexShrink={0} hover={{ scope: scopeOf(id) }}>
       {inside as never}
-    </Box>
-  )
-  // A "?" in a ring; both take the accent colour while the pointer is on the keyed box of `tipOn` around them.
-  // Where nothing is drawn smaller than a character, a ring would leave no room for it.
-  // The application pads a frame by itself, more than these rings are wide: said to be none, or an image in one is drawn 0 wide.
-  const helpMark = () => !Svg ? <Text weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>?</Text> : (
-    <Box width={RING.columns} height={RING.rows} paddingX={0} paddingY={0} justifyContent="center" alignItems="center" borderStyle="round" borderColor="promptBorder" hover={{ borderColor: ACCENT }}>
-      <Text size="caption" weight="semibold" dimColor hover={{ color: ACCENT, dimColor: false }}>
-        ?
-      </Text>
     </Box>
   )
   const tip = (id: string, text: string | null | undefined, place: { top?: number; bottom?: number; left?: number; right?: number }) =>
@@ -606,30 +588,11 @@ export function drawMemory(
       )
     }
 
-    const heights = conventionRows(page.items.map(c => c.what), given.columns)
-    const list = listWindow({
-      total: page.items.length,
-      rows: given.rows,
-      taken: besides(screen) + (page.note ? 1.5 : 0),
-      top: given.top,
-      heights,
-      around: AROUND_CONVENTIONS,
-      fewest: FEWEST_CONVENTIONS,
-    })
-    // The table reaches the foot: its lines share what they leave. On a pane too low, it is as tall as its lines.
-    const shown = heights.slice(list.top, list.top + list.size).reduce((sum, h) => sum + h, 0)
-    const tall = list.isWhole ? undefined : TABLE_HEAD + Math.max(list.room, shown)
+    const { cards } = page
 
     return (
       <Box key="memory-page" flexDirection="column" gap={0.5}>
-        <Box key="memory-page-head" flexDirection="row" gap={1} alignItems="center">
-          <Text weight="semibold">{page.title}</Text>
-          {page.count && (
-            <Text size="caption" dimColor>
-              {page.count}
-            </Text>
-          )}
-        </Box>
+        {headOfCards(page.title, page.count)}
         <Text key="memory-page-scope" size="caption">{page.scope}</Text>
         {page.note && (
           <Box key="memory-conventions-note" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
@@ -640,62 +603,118 @@ export function drawMemory(
             {page.canRetry && press('memory-conventions-retry', view.retry, given.onReadConventions)}
           </Box>
         )}
-        {page.items.length > 0 && (
-          <Box flexDirection="row" gap={1}>
-            <Box key="memory-conventions" flexDirection="column" flexGrow={1} flexShrink={1} minHeight={tall}>
-              <Box key="memory-conventions-head" flexDirection="row" alignItems="stretch" backgroundColor={FAINT}>
-                <Box flexGrow={1} flexShrink={1} paddingX={0.5} paddingY={0.2}><Text size="caption" weight="semibold">{page.columns.name}</Text></Box>
-                {columnLine()}
-                <Box width={STATE_COLUMN} flexShrink={0} justifyContent="center" paddingY={0.2}><Text size="caption" weight="semibold">{page.columns.state}</Text></Box>
-              </Box>
-              {page.items.slice(list.top, list.top + list.size).map((one, at) => (
-                <Box key={`memory-convention-${one.id}`} flexDirection="column" flexGrow={1}>
-                  {at > 0 && line(`memory-convention-line-${one.id}`)}
-                  <Box flexDirection="row" alignItems="stretch" flexGrow={1}>
-                    <Box key={`memory-convention-text-${one.id}`} flexDirection="column" justifyContent="center" flexShrink={1} flexGrow={1} paddingX={0.5} paddingY={0.25}>
-                      <Box flexDirection="row" gap={1} alignItems="center">
-                        <Text weight="semibold">{one.name}</Text>
-                        {tipOn(`help-${one.id}`, bare(`memory-convention-help-${one.id}`, one.help, helpMark(), () => given.onHelp(one.id)))}
-                        {tip(`help-${one.id}`, one.help, { bottom: 1.4, left: 0 })}
-                      </Box>
-                      <Text size="caption" dimColor>
-                        {one.what}
-                      </Text>
-                    </Box>
-                    {columnLine()}
-                    <Box key={`memory-convention-choice-${one.id}`} width={STATE_COLUMN} flexDirection="row" gap={0.5} flexShrink={0} justifyContent="center" alignItems="center">
-                      {one.always && <Text size="caption" weight="semibold" color={ACCENT}>{one.always}</Text>}
-                      {one.choices.map(choice => radio(one, choice, screen.isBusy, page.vault))}
-                    </Box>
-                  </Box>
-                </Box>
-              ))}
+        {cards && cardsInTile(screen, cards).draw(screen.isBusy)}
+      </Box>
+    )
+  }
+
+  // ---- What can be turned on or off: one card each, the same for conventions and hooks ----
+  const headOfCards = (title: string, count: string | null | undefined) => (
+    <Box key="memory-page-head" flexDirection="row" flexWrap="wrap" columnGap={1} justifyContent="space-between" alignItems="center">
+      <Text key="memory-heading" weight="semibold">{title}</Text>
+      {count && <Text key="memory-cards-count" size="caption" dimColor>{count}</Text>}
+    </Box>
+  )
+
+  const cardRows = (card: Card, isSlim: boolean) => {
+    if (isSlim) return SLIM_ROWS
+    if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + ACT_ROWS + 0.6
+    const said = [card.what, card.note, ...(card.help?.lines ?? [])].filter(Boolean) as string[]
+
+    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + (card.help ? ACT_ROWS + 1.2 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
+  }
+
+  // An unfolding word, with its arrow: a press with no frame around it.
+  const foldOf = (card: Card, isBusy: boolean, isSlim = false) => {
+    if (!card.fold) return null
+    const words = <Text size="caption" color={ACCENT} dimColor={isBusy}>{`${card.help ? '▾' : '▸'}${isSlim ? '' : ` ${card.fold.label}`}`}</Text>
+
+    return isBusy ? <Box key={`memory-${card.fold.id}`} paddingX={0.65}>{words}</Box> : bare(`memory-${card.fold.id}`, card.fold.name, words, () => given.onDo(card.fold!.do))
+  }
+
+  const cardOf = (card: Card, isSlim: boolean, isBusy: boolean) => {
+    const { question, turn, help } = card
+    const isUsed = Boolean(question || help)
+    const { press } = acting(isBusy)
+
+    return (
+      <Box key={`memory-card-${card.id}`} flexDirection="column" gap={isSlim ? 0 : 0.3} borderStyle="round" borderColor={isUsed ? ACCENT : 'promptBorder'} paddingX={1} flexShrink={0}>
+        {question ? (
+          <Box key="memory-question" flexDirection="column" gap={0.3}>
+            <Text key="memory-question-title" weight="semibold">{question.title}</Text>
+            {question.lines.map((line, at) => <Text key={`memory-question-${at}`} size="caption">{line}</Text>)}
+            <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
+              {press('memory-no', question.no, () => given.onAnswer(false))}
+              {press('memory-yes', question.yes, () => given.onAnswer(true), true)}
             </Box>
-            {barOf(list, page.items.length, tall ?? 0)}
+          </Box>
+        ) : (
+          <Box key={`memory-card-in-${card.id}`} flexDirection="column" gap={0.3}>
+            <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center">
+              <Box flexShrink={1}><Text weight="semibold">{card.name}</Text></Box>
+              <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
+                <Box key={`memory-state-${card.id}`} paddingX={0.65} backgroundColor={card.isOn ? ON : FAINT}>
+                  <Text size="caption" weight={card.isOn ? 'semibold' : undefined} color={card.isOn ? 'success' : undefined} dimColor={!card.isOn}>{card.state}</Text>
+                </Box>
+                {isSlim && foldOf(card, isBusy, true)}
+              </Box>
+            </Box>
+            {!isSlim && card.what && <Text size="caption" dimColor>{card.what}</Text>}
+            {!isSlim && card.note && <Text key={`memory-card-note-${card.id}`} size="caption">{card.note}</Text>}
+            {help && (
+              <Box key={`memory-help-${card.id}`} flexDirection="column" gap={0.3}>
+                {line(`memory-help-line-${card.id}`)}
+                {help.lines.map((said, at) => <Text key={`memory-help-${card.id}-${at}`} size="caption">{said}</Text>)}
+                {help.guide && <Box flexDirection="row">{button(`memory-${help.guide.id}`, help.guide.label, () => given.onDo(help.guide!.do))}</Box>}
+              </Box>
+            )}
+            {!isSlim && (card.fold || turn) && (
+              <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={ACT_ROWS}>
+                {foldOf(card, isBusy) ?? <Box />}
+                {turn && press(`memory-${turn.id}`, turn.label, () => given.onDo(turn.do))}
+              </Box>
+            )}
           </Box>
         )}
       </Box>
     )
   }
 
-  // The line between the table's two columns.
-  const columnLine = () => <Box width={LINE * 2} flexShrink={0} backgroundColor="promptBorder" />
+  const seenOf = (set: CardSet, around: number) => {
+    const { cards, bar, slim } = cardsThatFit(set, given.rows > 0 ? given.rows - around : Infinity, (card, isSlim) => cardRows(card, isSlim) + CARD_GAP)
 
-  // Yes or no: one of the two holds, and only the other can be pressed.
-  const radio = (one: { id: string; isOn: boolean; press: string | null }, choice: { isOn: boolean; label: string }, isBusy: boolean, vault: string | null) => {
-    const isChosen = choice.isOn === one.isOn
-    const mark = (
-      <Text size="caption" weight={isChosen ? 'semibold' : undefined} color={isChosen && one.isOn ? ACCENT : undefined} dimColor={!isChosen}>
-        {`${isChosen ? '◉' : '○'} ${choice.label}`}
-      </Text>
-    )
-
-    return !isChosen && one.press && !isBusy ? (
-      bare(`memory-convention-switch-${one.id}`, one.press, mark, () => given.onChange({ action: 'convention', value: one.id, isOn: choice.isOn, ...(vault === null ? {} : { vault }) }))
-    ) : (
-      <Box key={`memory-convention-${choice.isOn ? 'yes' : 'no'}-${one.id}`} paddingX={0.65}>{mark}</Box>
-    )
+    return {
+      bar,
+      draw: (isBusy: boolean) => <Box key={`memory-cards-${set.id}`} flexDirection="column" gap={CARD_GAP}>{cards.map(card => cardOf(card, slim.includes(card.id), isBusy))}</Box>,
+    }
   }
+
+  const cardsInTile = (screen: VaultScreen, set: CardSet) => {
+    const { page } = screen
+
+    return seenOf(set, AROUND_CARDS.tile + besides(screen) + (page?.kind === 'conventions' && page.note ? SMALL_ROWS * smallLines(page.note.text) + 0.5 : 0))
+  }
+
+  // Always at the foot: the way back, and the other pages of cards.
+  const barOfCards = (steps: CardStep[], back: { key: string; label: string; go: () => void }, isBusy: boolean) => (
+    <Box key="memory-cards-bar" flexDirection="column" gap={0.5}>
+      {line('memory-cards-bar-line')}
+      <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
+        {isBusy ? <Text key={back.key} dimColor>{back.label}</Text> : button(back.key, back.label, back.go)}
+        <Box key="memory-cards-steps" flexDirection="row" gap={0.5} alignItems="center">
+          {steps.map(step =>
+            step.do && !isBusy ? (
+              <Button key={`memory-${step.id}`} label={step.name} variant="secondary" onPress={() => given.onDo(step.do!)}><Text>{step.label}</Text></Button>
+            ) : step.isChosen ? (
+              <Box key={`memory-${step.id}`} borderStyle="round" borderColor={ACCENT} paddingX={0.9} paddingY={0.1}><Text weight="bold" color={ACCENT}>{step.label}</Text></Box>
+            ) : (
+              <Box key={`memory-${step.id}`} paddingX={0.9}><Text dimColor>{step.label}</Text></Box>
+            ),
+          )}
+        </Box>
+      </Box>
+    </Box>
+  )
 
   // An address to copy takes several lines.
   const noticeRows = (notice: { text: string } | null) => (notice ? 0.3 + 1.2 * linesOf(notice.text, given.columns) : 0)
@@ -782,6 +801,7 @@ export function drawMemory(
       {screen.page ? pageOf(screen, screen.page) : recent(screen)}
       <Box key="memory-rest" flexGrow={1} />
       <Box key="memory-foot" flexDirection="column" gap={1}>
+        {screen.page?.kind === 'conventions' ? barOfCards(screen.page.cards ? cardsInTile(screen, screen.page.cards).bar : [], { key: 'memory-back', label: `← ${screen.page.back}`, go: () => given.onPage(null, null) }, screen.isBusy) : (
         <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center">
           <Box flexDirection="row" flexWrap="wrap" gap={1}>
             {screen.acts.map(act => actButton(act, screen.isBusy))}
@@ -803,6 +823,7 @@ export function drawMemory(
           {tip('conventions', screen.isBusy ? null : screen.doors.find(d => d.page === 'conventions' && !d.isOpen)?.tip, { bottom: 2, right: 0 })}
           {tip('back', wayBack(screen), { bottom: 2, right: 0 })}
         </Box>
+        )}
         {screen.soon && (
           <Text key="memory-soon" size="caption" dimColor>
             {screen.soon}
@@ -885,20 +906,13 @@ export function drawMemory(
   const toned = (tone: string) => ({ color: tone === 'warning' ? 'warning' : undefined, dimColor: tone === 'quiet', weight: tone === 'strong' ? 'semibold' : undefined, size: tone === 'quiet' ? 'caption' : undefined })
 
   // A mark to press, its words, and under them what it means.
-  const marked = (key: string, mark: string, one: { label: string; note?: string; what: string | null; do: Do | null; help?: { label: string; do: Do } }, isOn: boolean, isBusy: boolean) => {
+  const marked = (key: string, mark: string, one: { label: string; what: string | null; do: Do | null }, isOn: boolean, isBusy: boolean) => {
     const words = <Text weight={isOn ? 'semibold' : undefined}>{`${mark} ${one.label}`}</Text>
 
     return (
       <Box key={`${key}-line`} flexDirection="column">
         <Box flexDirection="row" gap={1} alignItems="center">
           {one.do && !isBusy ? bare(key, one.label, words, () => given.onDo(one.do!)) : <Box key={key} paddingX={0.65}>{words}</Box>}
-          {one.help && (
-            <Box key={`${key}-help-place`}>
-              {tipOn(`${key}-help`, bare(`${key}-help`, one.help.label, helpMark(), () => given.onDo(one.help!.do)))}
-              {tip(`${key}-help`, one.help.label, { bottom: 1.4, left: 0 })}
-            </Box>
-          )}
-          {one.note && !isNarrow && <Text size="caption" dimColor>{one.note}</Text>}
         </Box>
         {one.what && <Box paddingLeft={3.5}><Text size="caption" dimColor>{one.what}</Text></Box>}
       </Box>
@@ -1214,6 +1228,20 @@ export function drawMemory(
     // Too narrow for one line, the pages' buttons take several.
     const lines = Math.ceil((screen.parts.reduce((sum, part) => sum + cells(part.label) + 6, 0) + screen.acts.reduce((sum, act) => sum + cells(act.label) + 5, 0)) / Math.max(1, given.columns))
     const taken = noticeRows(screen.notice) + (screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0)
+    if (screen.cards) {
+      const { bar, draw } = seenOf(screen.cards, AROUND_CARDS.page + taken + rowsOf(pieces) + brainRows)
+
+      return (
+        <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5} minHeight={Math.max(0, given.rows - AROUND_TILE - brainRows)}>
+          {headOfCards(screen.heading, screen.count)}
+          {pieces.map(piece => piece.draw())}
+          {noticeOf(screen.notice)}
+          {draw(screen.isBusy)}
+          <Box key="memory-rest" flexGrow={1} />
+          {barOfCards(bar, { key: 'memory-cards-leave', label: screen.leave!.label, go: () => given.onDo(screen.leave!.do) }, screen.isBusy)}
+        </Box>
+      )
+    }
 
     return (
     <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5}>

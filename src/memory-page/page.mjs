@@ -35,7 +35,7 @@ export function pageWords(language) {
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
-  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts: ${texts} });\n`;
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts: ${texts} });\n`;
   const style = source('./page.css');
   if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
   const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;

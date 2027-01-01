@@ -258,6 +258,8 @@ export type MemoryDoing = {
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
+  /** The card in use among those that turn a function on or off: its page is in sight, and its help unfolded where `isOpen`. */
+  card?: { id: string; isOpen: boolean } | null
   /** The description last sent, as it was typed, or the one the AI proposed; and the vault it is about. */
   typed?: { vault: string; said: string } | null
   /** The enrichment tab in sight. */

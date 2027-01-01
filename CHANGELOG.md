@@ -13,9 +13,13 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- **The conventions and the hooks are shown the same way, one card each**, in Claude, ChatGPT and Hermes: the name, the
+  state, one sentence, and a single button, "Turn on" or "Turn off". Turning one on is now confirmed as turning one off
+  was, and the question says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
+  Four cards a page at most, fewer in a low panel, with a bar to the other pages that is always in sight.
 - **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
-  what it does, its technical name beside it, and a "?" opens its section of the guide on GitHub, in Claude and wherever the
-  application opens links. In Hermes the "?" of the conventions also opens now when the panel is in English.
+  what it does, and a button opens its section of the guide on GitHub, in Claude and wherever the application opens
+  links. In Hermes the guide of the conventions also opens now when the panel is in English.
   Each section of the guide is headed by the name the panel gives the hook, in French and in English.
   When a page does not open, the panel now says so and gives its address to copy; it used to say nothing.
 - **Choosing the family vault offers to turn it on in this workspace**, by one write; the other answer only chooses it. The

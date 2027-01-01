@@ -1,9 +1,9 @@
 // The guide of the hooks, held to the hooks themselves and to the panel.
 //
-// The memory panel names each hook by what it does, and the "?" beside it opens
+// The memory panel names each hook by what it does, and its card's guide opens
 // that hook's section of docs/features/14-guide-des-hooks on GitHub. A hook
 // without its section gives a link to the top of the page; a section that bears
-// another name than the panel's leaves the reader wondering where the "?" led.
+// another name than the panel's leaves the reader wondering where the button led.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,15 +30,14 @@ for (const [language, page, said] of [
     }
   });
 
-  test(`${language}: the "?" beside a hook opens the page of the panel's language, at the section of the same name`, () => {
+  test(`${language}: the card of a hook opens the page of the panel's language, at the section of the same name`, () => {
     const texts = JSON.parse(read(`locales/${language}.json`));
     const t = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
     const project = { status: 'known', label: 'projet', vaults: [] };
     const controls = { status: 'allowed', hooks: { guides: HOOK_GUIDES, always: ALWAYS_ON_HOOKS, chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: false, isEverywhere: false })) } };
-    const { screen } = memoryView({ project, controls }, { t, now: 0, tab: 'hooks' });
-    const lines = screen.blocks.flatMap((one) => one.blocks ?? []).filter((one) => one.help);
-    assert.deepEqual(lines.map((one) => one.help.do.link), HOOKS.map((hook) => `${HOOK_GUIDES}${page}#${hook}`));
-    for (const [i, hook] of HOOKS.entries()) assert.ok(lines[i].label.startsWith(texts[`hook.${hook}.name`]), hook);
+    const cards = HOOKS.map((id) => memoryView({ project, controls }, { t, now: 0, tab: 'hooks', doing: { card: { id, isOpen: true } } }).screen.cards.cards.find((one) => one.id === id));
+    assert.deepEqual(cards.map((one) => one.help.guide.do.link), HOOKS.map((hook) => `${HOOK_GUIDES}${page}#${hook}`));
+    assert.deepEqual(cards.map((one) => one.name), HOOKS.map((hook) => texts[`hook.${hook}.name`]));
   });
 
   test(`${language}: a hook is described in everyday words, never by a file or a command`, () => {

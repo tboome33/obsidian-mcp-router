@@ -37,6 +37,14 @@ const known = (vaults, label = 'Atelier Comète') => ({ status: 'known', label, 
 const files = (...paths) => ({ status: 'found', vault: 'comete', list: 'router-writes', total: paths.length, files: paths.map((p) => ({ path: p, at: '2026-12-28T09:00:00.000Z' })) });
 const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(state) }], structuredContent: state });
 
+/** What the cards and the place they have measure, which this small document cannot say: 90 folded, 200 unfolded, 40 for a name alone. */
+const rooms = new WeakMap();
+const ELEMENT = Object.getPrototypeOf(Object.getPrototypeOf(parseHTML(html).document.createElement('article')));
+Object.defineProperties(ELEMENT, {
+  offsetHeight: { configurable: true, get() { return this.querySelector('.help') ? 200 : this.querySelector('p') ? 90 : 40; } },
+  clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? rooms.get(this.ownerDocument) ?? 600 : 0; } },
+});
+
 /** What a server says that offers no change: it has no such tool. */
 const noControls = { raw: { isError: true, content: [{ type: 'text', text: 'No other tool.' }] } };
 const FACTS = {
@@ -75,7 +83,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   Object.assign(document, { hidden });
   const win = {
     document, parent, navigator: { language: 'en-US' },
-    addEventListener: (name, fn) => { if (name === 'resize' || name === 'blur') { told.set(name, fn); return; } assert.equal(name, 'message'); listener = fn; },
+    addEventListener: (name, fn) => { if (name === 'resize' || name === 'blur') { told.set(name, [...(told.get(name) ?? []), fn]); return; } assert.equal(name, 'message'); listener = fn; },
     setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
     clearTimeout: (id) => { timers.delete(id); },
   };
@@ -90,7 +98,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       timers.delete(id);
       fn();
     },
-    tell: (name) => told.get(name)(),
+    tell: (name) => told.get(name).forEach((fn) => fn()),
     click: (node) => node.dispatchEvent(new window.Event('click', { bubbles: true })),
     turn(hidden) { document.hidden = hidden; document.dispatchEvent(new window.Event('visibilitychange')); },
   };
@@ -720,7 +728,8 @@ describe('the page', () => {
 
     p.click(get('door-conventions'));
     await settle();
-    assert.deepEqual([told(get('back')), told(get('help-source-type'))], [get('back').getAttribute('aria-label'), get('help-source-type').getAttribute('aria-label')]);
+    // Words of their own: no bubble repeats them.
+    assert.deepEqual([told(get('back')), told(get('fold-source-type'))], [null, null]);
     assert.equal(p.document.querySelectorAll('[title]').length, 0);
 
     // Out of view while a change is on its way: nothing is drawn, and the bubble goes all the same.
@@ -758,47 +767,105 @@ describe('the page', () => {
   });
 
   const rules = (...on) => ({ status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages', 'log-discipline'].map((id) => ({ id, isOn: on.includes(id) })) });
-  const radio = (p, id) => p.document.getElementById(`convention-${id}`);
-  const answer = (p, id) => radio(p, id).dispatchEvent(new p.window.Event('change'));
+  const cards = (p) => [...p.document.querySelectorAll('#screen .card')];
+  /** What a card says of its state, and of what its button would do. */
+  const stateOf = (p, id) => `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.chip').textContent} ${p.document.getElementById(`turn-${id}`)?.textContent ?? '-'}`;
+  const turn = (p, id) => p.click(p.document.getElementById(`turn-${id}`));
+  const isShut = (p) => cards(p).every((one) => [...one.querySelectorAll('[id^=turn-]')].every((turning) => turning.disabled));
+  /** Its page of the guide, under the help its card unfolds. */
+  const guide = (p, id) => {
+    if (!p.document.getElementById(`guide-${id}`)) p.click(p.document.getElementById(`fold-${id}`));
+    p.click(p.document.getElementById(`guide-${id}`));
+  };
 
-  test('the conventions: read when they are opened, in a table of two columns, and closed by the arrow at the foot', async () => {
+  test('the conventions: read when they are opened, one card each, and closed by the bar at the foot', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules('log-discipline'), capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     assert.ok(!p.calls().some((c) => c.name === 'read_panel_conventions'), 'this reading contacts the vault');
     p.click(p.document.getElementById('door-conventions'));
     assert.ok(p.text('screen').includes(JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'))['config.conventions.reading']));
     await settle();
-    assert.deepEqual([...p.document.querySelectorAll('th')].map((one) => one.textContent), ['Conventions', 'Activé']);
     assert.match(p.text('screen'), /2 sur 4 activées, lues le \d\d\/\d\d/);
-    const lines = [...p.document.querySelectorAll('tbody tr')];
-    assert.equal(lines.length, 4);
-    const [always, ...chosen] = lines;
-    assert.deepEqual([always.querySelectorAll('input').length, always.querySelector('.answers').textContent, always.querySelector('.answers').getAttribute('role')], [0, 'toujours', null]);
-    for (const line of chosen) {
-      assert.deepEqual([line.querySelectorAll('td').length, line.querySelectorAll('input[type=radio]').length, line.querySelector('.answers').textContent], [2, 2, 'ouinon']);
-      assert.ok(line.querySelector('td p').textContent.length > 10);
-    }
-    assert.deepEqual([radio(p, 'log-discipline-on').checked, radio(p, 'log-discipline-off').checked, radio(p, 'source-type-on').checked, radio(p, 'source-type-off').checked], [true, false, false, true]);
-    // Turning it on asks which languages, which this page cannot.
-    // One question, one group; an arrow key moves the focus and chooses nothing, which would send the change.
-    assert.equal(radio(p, 'source-type-on').name, radio(p, 'source-type-off').name);
-    assert.notEqual(radio(p, 'source-type-on').name, radio(p, 'log-discipline-on').name);
+    assert.equal(cards(p).length, 4);
+    for (const one of cards(p)) assert.ok(one.querySelector('p').textContent.length > 10);
+    // Turning the languages on asks which ones, which this page cannot.
+    assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map((id) => stateOf(p, id)), ['Toujours activé -', 'Activé Désactiver', 'Désactivé Activer', 'Désactivé -']);
+    // The same word on several buttons: each says to a screen reader what it is about.
+    assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Activer « Sources des pages »', 'En savoir plus : Sources des pages']);
+    // Folded at first, one help at a time.
+    const open2 = () => cards(p).filter((one) => one.querySelector('.help')).map((one) => one.querySelector('h4').textContent);
+    assert.deepEqual(open2(), []);
+    p.click(p.document.getElementById('fold-languages'));
+    assert.deepEqual(open2(), ['Langues']);
     const before = p.calls().length;
-    let isFocused = false;
-    radio(p, 'source-type-on').focus = () => { isFocused = true; };
-    const arrow = new p.window.Event('keydown', { bubbles: true, cancelable: true });
-    arrow.key = 'ArrowLeft';
-    radio(p, 'source-type-off').dispatchEvent(arrow);
-    assert.deepEqual([arrow.defaultPrevented, isFocused, radio(p, 'source-type-off').checked, p.calls().length], [true, true, true, before]);
-    assert.deepEqual([radio(p, 'languages-on').disabled, radio(p, 'source-type-on').disabled], [true, false]);
-    p.click(p.document.getElementById('help-source-type'));
-    assert.deepEqual(p.sent.at(-1).params, { url: 'https://example.invalid/guides/source-type.md' });
-    const back = p.document.querySelector('.foot #back');
-    assert.deepEqual([back.textContent, back.getAttribute('aria-label')], ['←', 'Revenir aux dernières mises à jour']);
+    guide(p, 'source-type');
+    assert.deepEqual(open2(), ['Sources des pages']);
+    assert.equal(p.document.getElementById('fold-source-type').getAttribute('aria-expanded'), 'true');
+    assert.match(cards(p).find((one) => one.querySelector('.help')).textContent, /Exemple : .*Lire le guide complet sur GitHub/);
+    assert.deepEqual([p.sent.at(-1).params, p.calls().length], [{ url: 'https://example.invalid/guides/source-type.md' }, before]);
+    p.click(p.document.getElementById('fold-source-type'));
+    assert.deepEqual(open2(), []);
+    const back = p.document.querySelector('.foot.pages #back');
+    assert.equal(back.textContent, '← Retour');
     assert.equal(p.document.getElementById('door-conventions'), null);
     p.click(back);
-    assert.deepEqual([p.document.querySelectorAll('table').length, p.document.querySelectorAll('.path').length], [0, 1]);
+    assert.deepEqual([cards(p).length, p.document.querySelectorAll('.path').length], [0, 1]);
     assert.ok(p.document.getElementById('door-conventions'));
+  });
+
+  test('more cards than a page holds: the bar under them leads to the others, and never leaves', async () => {
+    const ids = Array.from({ length: 14 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
+    const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
+    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
+    await settle();
+    await go(p, 'door-conventions');
+    const names = () => cards(p).map((one) => one.querySelector('h4').textContent);
+    const steps = () => [...p.document.querySelectorAll('.foot.pages .steps button')].map((one) => `${one.textContent}${one.disabled ? '-' : ''}${one.hasAttribute('aria-current') ? '*' : ''}`).join(' ');
+    assert.deepEqual([names(), steps()], [['Résumé en tête de page', ...ids.slice(0, 3)], '‹- 1* 2 3 4 ›']);
+    await go(p, 'cards-3');
+    assert.deepEqual([names(), steps()], [ids.slice(7, 11), '‹ 1 2 3* 4 ›']);
+    assert.equal(p.document.getElementById('cards-3').getAttribute('aria-label'), 'Page 3 sur 4');
+    await go(p, 'cards-after');
+    assert.deepEqual([names(), steps()], [ids.slice(11), '‹ 1 2 3 4* ›-']);
+    await go(p, 'cards-before');
+    // One turned on there: its page stays, with its help.
+    p.click(p.document.getElementById('fold-regle-08'));
+    p.facts.conventions = many(['regle-08']);
+    turn(p, 'regle-08');
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.deepEqual([names(), stateOf(p, 'regle-08'), cards(p).filter((one) => one.className.includes('used')).length], [ids.slice(7, 11), 'Activé Désactiver', 1]);
+    // Another page folds it.
+    await go(p, 'cards-1');
+    await go(p, 'cards-3');
+    assert.equal(cards(p).filter((one) => one.className.includes('used')).length, 0);
+    // The style that keeps the bar in sight, whatever scrolls above.
+    assert.ok(/\.foot\.pages \{ position: sticky; bottom: 0;/.test(html));
+  });
+
+  test('a low panel: fewer cards a page; the one unfolded leaves the others their name, or takes their place', async () => {
+    const names = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter'];
+    const p = open({ project: both, controls: may(both, { hooks: { guides: HOOK_GUIDES, always: ['hot-cache-load'], chosen: names.map((name) => ({ name, isOn: false, isEverywhere: false })) } }) });
+    await settle();
+    await go(p, 'workspace-open');
+    const low = (room) => { rooms.set(p.document, room); p.tell('resize'); };
+    const shown = () => cards(p).map((one) => (one.querySelector('.help') ? 'help' : one.querySelector('p') ? 'whole' : 'name'));
+    await go(p, 'part-hooks');
+    assert.deepEqual(shown(), ['whole', 'whole', 'whole', 'whole']);
+    // 4 cards of 90 and 3 blanks of 12: 396.
+    low(395);
+    assert.deepEqual(shown(), ['whole', 'whole', 'whole']);
+    p.click(p.document.getElementById('fold-session-auto-journal'));
+    assert.deepEqual(shown(), ['name', 'name', 'help']);
+    assert.ok(p.document.getElementById('fold-hot-cache-load'), 'the others can still be unfolded');
+    low(303);
+    // 200 and two names of 40, with their blanks: 304.
+    assert.deepEqual(shown(), ['help']);
+    assert.ok(p.document.querySelector('.foot.pages .steps'));
+    // Never fewer than two a page: past that, the cards scroll over the bar.
+    low(50);
+    p.click(p.document.getElementById('fold-session-auto-journal'));
+    assert.deepEqual(shown(), ['whole', 'whole']);
   });
 
   test('a change that ended is said although its vault, or the project, is no longer shown; not beside another primary', async () => {
@@ -820,7 +887,7 @@ describe('the page', () => {
     await settle();
     p.facts.project = gone;
     p.facts.controls = may(gone);
-    answer(p, 'source-type-on');
+    turn(p, 'source-type');
     await settle();
     assert.match(p.text('screen'), changed);
     assert.match(p.text('screen'), /ne peut pas être affiché ici/);
@@ -866,7 +933,7 @@ describe('the page', () => {
       await settle();
       const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
       const count = asked();
-      answer(p, 'source-type-on');
+      turn(p, 'source-type');
       p.click(p.document.getElementById('tab-main'));
       assert.match(p.text('screen'), /comete/);
       assert.match(p.text('screen'), /jardin : Demande envoyée/);
@@ -875,7 +942,7 @@ describe('the page', () => {
       await settle();
       assert.equal(/jardin : C’est changé/.test(p.text('screen')), !isBack);
       assert.match(p.text('screen'), /C’est changé/);
-      assert.equal(p.document.querySelectorAll('tbody tr').length, 0, 'its page was left');
+      assert.equal(cards(p).length, 0, 'its page was left');
       assert.equal(asked(), count);
       // A press of the tab in sight takes it away.
       p.click(p.document.getElementById(isBack ? 'tab-secondary' : 'tab-main'));
@@ -883,32 +950,34 @@ describe('the page', () => {
     }
   });
 
-  test('a convention changed: sent once, the table staying, and « changed » said beside the new state', async () => {
+  test('a convention changed: sent once, the cards staying, and « changed » said beside the new state', async () => {
     let end;
     const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }) });
     await settle();
     p.click(p.document.getElementById('door-conventions'));
     await settle();
-    assert.equal(p.document.querySelectorAll('.help').length, 0, 'an application that opens no link is given none');
-    answer(p, 'source-type-on');
+    p.click(p.document.getElementById('fold-source-type'));
+    assert.deepEqual([p.document.querySelectorAll('.help').length, Boolean(p.document.getElementById('guide-source-type'))], [1, false], 'an application that opens no link is given none');
+    turn(p, 'source-type');
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'convention', value: 'source-type', isOn: true, reading: 'lecture-1', language: 'fr' });
     assert.match(p.text('screen'), /Demande envoyée/, 'written on request: it will be asked');
-    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
-    assert.equal(radio(p, 'source-type-on').checked, false, 'not said to be on before it is');
+    assert.ok(isShut(p));
+    assert.equal(stateOf(p, 'source-type'), 'Désactivé Activer', 'not said to be on before it is');
     const count = p.calls().length;
-    answer(p, 'log-discipline-on');
+    turn(p, 'log-discipline');
     assert.equal(p.calls().length, count);
     let say;
     p.facts.conventions = () => new Promise((r) => { say = r; });
     end({ status: 'done' });
     await settle();
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
-    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
+    assert.equal(cards(p).length, 4);
+    assert.ok(isShut(p));
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
     say(rules('source-type'));
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.deepEqual([radio(p, 'source-type-on').checked, radio(p, 'source-type-on').disabled], [true, false]);
+    assert.equal(stateOf(p, 'source-type'), 'Activé Désactiver');
+    assert.equal(isShut(p), false);
     // It was said of that vault: beside another one, it would be read as its own.
     const other = known([vault({ name: 'boreal' }), garden]);
     p.facts.project = other;
@@ -928,11 +997,11 @@ describe('the page', () => {
     assert.equal(asked(), 1);
     p.fire(AGAIN_MS);
     await settle();
-    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 4]);
+    assert.deepEqual([asked(), cards(p).length], [1, 4]);
     p.facts.conventions = rules('source-type');
-    answer(p, 'source-type-on');
+    turn(p, 'source-type');
     await settle();
-    assert.deepEqual([asked(), radio(p, 'source-type-on').checked], [2, true]);
+    assert.deepEqual([asked(), stateOf(p, 'source-type')], [2, 'Activé Désactiver']);
   });
 
   test('settings that could not be read: the vault is not asked later by itself, only after a new press', async () => {
@@ -948,7 +1017,7 @@ describe('the page', () => {
     assert.equal(asked(), 0);
     p.click(p.document.querySelector('.retry'));
     await settle();
-    assert.deepEqual([asked(), p.document.querySelectorAll('tbody tr').length], [1, 4]);
+    assert.deepEqual([asked(), cards(p).length], [1, 4]);
   });
 
   test('the conventions opened again are read again before any line is shown', async () => {
@@ -959,9 +1028,9 @@ describe('the page', () => {
     p.click(p.document.getElementById('back'));
     p.facts.conventions = rules('source-type');
     p.click(p.document.getElementById('door-conventions'));
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 0);
+    assert.equal(cards(p).length, 0);
     await settle();
-    assert.equal(radio(p, 'source-type-on').checked, true);
+    assert.equal(stateOf(p, 'source-type'), 'Activé Désactiver');
   });
 
   test('conventions that cannot be shown: the reason, and no line; another vault\'s are never shown', async () => {
@@ -975,13 +1044,13 @@ describe('the page', () => {
       p.click(p.document.getElementById('door-conventions'));
       await settle();
       assert.match(p.text('screen'), said);
-      assert.equal(p.document.querySelectorAll('table').length, 0);
+      assert.equal(cards(p).length, 0);
       assert.equal(p.document.querySelectorAll('.retry').length, canRetry ? 1 : 0);
       if (!canRetry) continue;
       p.facts.conventions = rules();
       p.click(p.document.querySelector('.retry'));
       await settle();
-      assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
+      assert.equal(cards(p).length, 4);
     }
     const locked = known([vault({ writeTier: 'locked' }), garden]);
     const p = open({ project: locked, controls: may(locked), conventions: rules() });
@@ -989,7 +1058,7 @@ describe('the page', () => {
     p.click(p.document.getElementById('door-conventions'));
     await settle();
     assert.match(p.text('screen'), /Lecture seule dans ce workspace/);
-    assert.ok([...p.document.querySelectorAll('tbody input')].every((one) => one.disabled));
+    assert.deepEqual(['log-discipline', 'source-type', 'languages'].map((id) => stateOf(p, id)), ['Désactivé -', 'Désactivé -', 'Désactivé -']);
   });
 
   test('offers what the server says may be changed, and sends the press with the reading it was drawn on', async () => {
@@ -1270,7 +1339,7 @@ describe('the page', () => {
     await go(p, 'tab-secondary');
     await go(p, 'check');
     await go(p, 'conventions-jardin');
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
+    assert.equal(cards(p).length, 4);
     await go(p, 'back');
     // Closed again, then answering that its rules are where the table cannot read them.
     await go(p, 'check');
@@ -1355,7 +1424,7 @@ describe('the page', () => {
     await go(p, 'conventions-jardin');
     assert.deepEqual(asked, [{ vault: 'jardin' }]);
     assert.equal(p.document.querySelector('.tile h2').textContent, 'jardin');
-    at(p, 'convention-source-type-on').dispatchEvent(new p.window.Event('change'));
+    turn(p, 'source-type');
     await settle();
     assert.deepEqual(lastChange(p), { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin', reading: 'lecture-1', language: 'fr' });
     await go(p, 'back');
@@ -1464,7 +1533,7 @@ describe('the page', () => {
       const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
       const count = asked();
       assert.equal(count, 1);
-      answer(p, 'source-type-on');
+      turn(p, 'source-type');
       state.project = known([vault({ name: isPrimary ? 'foyer' : 'comete' }), other('cercle')]);
       end({ status: 'done' });
       await settle();
@@ -1487,7 +1556,7 @@ describe('the page', () => {
     assert.equal(at(p, 'tab-family')?.hidden ?? true, true);
     p.click(button(p, 'Conventions'));
     await settle();
-    assert.equal(p.document.querySelectorAll('tbody tr').length, 4);
+    assert.equal(cards(p).length, 4);
     assert.equal(p.calls().filter((c) => c.name === 'read_panel_conventions').length, 1);
   });
 
@@ -1541,7 +1610,7 @@ describe('the page', () => {
     await settle();
     await go(p, 'workspace-open');
     await go(p, 'part-hooks');
-    const ask = async () => { p.click([...p.document.querySelectorAll('.named .help')][1]); await settle(); };
+    const ask = async () => { guide(p, 'wiki-autocommit'); await settle(); };
     const said = () => p.document.querySelector('#screen .warning')?.textContent ?? null;
     const closed = `La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : ${address}`;
     await ask();
@@ -1602,8 +1671,8 @@ describe('the page', () => {
       const p = open({ project: both, controls: may(both), conventions: { status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages'].map((id) => ({ id, isOn: false })) }, change: { status }, linking: () => new Promise((r) => { fail = () => r({ isError: true }); }), capabilities: { serverTools: {}, openLinks: {} } });
       await settle();
       await go(p, 'door-conventions');
-      p.click(p.document.querySelector('#screen .help'));
-      at(p, 'convention-source-type-on').dispatchEvent(new p.window.Event('change'));
+      guide(p, 'source-type');
+      turn(p, 'source-type');
       await settle();
       assert.match(p.text('screen'), ended);
       fail();
@@ -1612,7 +1681,7 @@ describe('the page', () => {
       assert.match(p.text('screen'), /La page ne s’est pas ouverte\. Copie son adresse dans ton navigateur : https:\/\/example\.invalid\/guides\//);
       assert.doesNotMatch(p.text('screen'), /Détail technique/);
       // Asked again: the former address goes at once. Then the page is closed before the answer.
-      p.click(p.document.querySelector('#screen .help'));
+      guide(p, 'source-type');
       assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/);
       assert.match(p.text('screen'), ended);
       await go(p, 'back');
@@ -1634,7 +1703,7 @@ describe('the page', () => {
       await settle();
       p.click(at(p, 'tab-secondary'));
       await go(p, 'conventions-jardin');
-      p.click(p.document.querySelector('#screen .help'));
+      guide(p, 'source-type');
       if (isSaid) {
         fail();
         await settle();
@@ -1648,10 +1717,10 @@ describe('the page', () => {
       };
       await read(close);
       // Counted: a whole page printed by a failed comparison exhausts the memory.
-      assert.equal(p.document.querySelectorAll('#screen .help').length, 0, of);
+      assert.equal(cards(p).length, 0, of);
       assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/, of);
       await read(() => { p.facts.project = both; });
-      assert.equal(p.document.querySelectorAll('#screen .help').length, 2, of);
+      assert.equal(cards(p).length, 2, of);
       if (!isSaid) fail();
       await settle();
       assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/, of);
@@ -1677,11 +1746,10 @@ describe('the page', () => {
     field.dispatchEvent(new p.window.Event('change'));
     assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, sentBefore);
     await go(p, 'part-hooks');
-    assert.deepEqual([at(p, 'hook-hot-cache-load').disabled, at(p, 'hook-wiki-autocommit').disabled], [true, true]);
-    // Each has its "?", where the application opens links: its own section of the guide.
-    const helps = [...p.document.querySelectorAll('.named .help')];
-    assert.equal(helps.length, 2);
-    p.click(helps[1]);
+    assert.deepEqual(['hot-cache-load', 'wiki-autocommit'].map((id) => stateOf(p, id)), ['Toujours activé -', 'Désactivé -']);
+    assert.match(p.text('screen'), /ne tournent pas dans cette application/);
+    // Each leads to its own section of the guide.
+    guide(p, 'wiki-autocommit');
     assert.equal(p.sent.filter((m) => m.method === 'ui/open-link').at(-1).params.url, `${HOOK_GUIDES}14-guide-des-hooks.md#wiki-autocommit`);
     await go(p, 'part-workspace');
     at(p, 'family-hide').dispatchEvent(new p.window.Event('change'));

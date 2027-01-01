@@ -59,7 +59,7 @@ flowchart LR
 ## Activer ou désactiver un hook
 
 1. Ouvrez la « Gestion de la mémoire » (`/vault-memory`), puis le bouton **🛠 Workspace** et la page **Hooks**. Dans le panneau précédent (`/vaults`), c'est l'onglet **Configuration**, section **Hooks de ce workspace**.
-2. Les trois hooks toujours actifs sont marqués « toujours actif » ; chacun des huit autres se coche ou se décoche. Le « ? » à côté d'un hook ouvre cette page à la bonne section, qui porte le même nom que dans le panneau. Un panneau en anglais ouvre la page en anglais.
+2. Chaque hook a sa fiche, quatre par page au plus ; la barre du bas mène aux autres pages. Les trois hooks toujours actifs sont marqués « Toujours activé » ; chacun des huit autres a un bouton **Activer** ou **Désactiver**, et le panneau demande de confirmer. « En savoir plus » déplie l'aide d'un hook ; son bouton « Lire le guide complet sur GitHub » ouvre cette page à la bonne section, qui porte le même nom que dans le panneau. Un panneau en anglais ouvre la page en anglais.
 3. Le choix vaut **pour ce projet seulement** (le dossier de la session). Il prend effet au prochain événement ; pour un hook de démarrage, à la prochaine session.
 
 Le choix est rangé dans `workspace-hooks.json`, à côté de la configuration du router, jamais dans le projet : un dépôt cloné ne peut donc pas activer chez vous un hook qui committe ou qui bloque.

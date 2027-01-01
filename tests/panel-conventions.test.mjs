@@ -204,22 +204,24 @@ describe('reading', () => {
 });
 
 describe('changing', () => {
-  test('turned on, then off after a question: the rest of the file stays, and a copy is kept', async () => {
+  test('turned on, then off, each after its question: the rest of the file stays, and a copy is kept', async () => {
     const p = await place({ tier: 'writable' });
-    assert.deepEqual(await p.go(turn('source-type', true)), { asked: null, status: 'done' });
+    const on = await p.go(turn('source-type', true));
+    assert.equal(on.status, 'done');
+    assert.match(on.asked.title, /^Activer .*atelier/);
     assert.equal(await p.isOn('source-type'), true);
     assert.ok(p.vault.files.get('CLAUDE.md').startsWith(START.trimEnd()));
     const { asked, status } = await p.go(turn('source-type', false));
     assert.equal(status, 'done');
-    assert.match(asked.title, /atelier/);
+    assert.match(asked.title, /^Désactiver .*atelier/);
     assert.equal(await p.isOn('source-type'), false);
     assert.match(p.vault.files.get('CLAUDE.md'), /Une règle à soi/);
     assert.ok([...p.vault.files.keys()].length > 1, 'a copy of the file as it was');
   });
 
-  test('on a vault where each write is agreed to, turning on asks too', async () => {
-    const p = await place({ tier: 'soft' });
-    assert.ok((await p.go(turn('source-type', true))).asked);
+  test('on a vault where each write is agreed to, the question says so', async () => {
+    const linesIn = async (tier) => (await (await place({ tier })).go(turn('source-type', true))).asked.lines.length;
+    assert.equal(await linesIn('soft'), await linesIn('writable') + 1);
   });
 
   test('not allowed, read only, unknown, already so, or a value to choose: nothing is written', async () => {
@@ -403,14 +405,16 @@ test('through the panel server: the page\'s own tool, the question, then the cha
     return (await call('change_panel_setting', { ...turn('source-type', isOn), reading, language: 'fr' })).change.status;
   };
   assert.equal((await call('read_panel_conventions')).conventions.vault, 'atelier');
-  assert.equal(await change(true), 'done');
-  assert.equal(asked.length, 0);
-  assert.equal(await change(false), 'declined');
-  assert.equal(await p.isOn('source-type'), true);
-  action = 'accept';
-  assert.equal(await change(false), 'done');
-  assert.equal(await p.isOn('source-type'), false);
-  assert.equal(asked.length, 2);
+  // A no, then a yes, whichever way it goes.
+  for (const isOn of [true, false]) {
+    action = 'decline';
+    assert.equal(await change(isOn), 'declined');
+    assert.equal(await p.isOn('source-type'), !isOn);
+    action = 'accept';
+    assert.equal(await change(isOn), 'done');
+    assert.equal(await p.isOn('source-type'), isOn);
+  }
+  assert.equal(asked.length, 4);
 });
 
 test('through what the Hermes plugin starts: nothing is changed before the yes', async () => {
