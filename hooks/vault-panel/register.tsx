@@ -2036,6 +2036,18 @@ async function isUsedStill($: EngineInterface, vault: string, isOther: boolean, 
   return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)
 }
 
+// The right the router writes with in this vault, asked now and for this alone; null: not said. Nothing holds back the
+// family's vault where it is not linked.
+async function tierNow($: EngineInterface, vault: string, isOther: boolean) {
+  const snap = toSnapshot(JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults, 0)
+  if (!isOther) {
+    return snap.primary?.name === vault ? (snap.primaryMode ?? null) : null
+  }
+  const one = [...(snap.secondaries ?? []), ...(snap.paused ?? [])].find(v => v.name === vault)
+
+  return one ? tierInForce(await panelSettingsCli($, ['status']).catch(() => null), one) : 'writable'
+}
+
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
 async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean, wasFamily: boolean) {
@@ -2308,7 +2320,9 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   // The family's as drawn, or as known now: held to the end of the change.
   const target = other ?? shown.primary
   const wasFamily = familyOfSeen(shown.family) === target || isFamilyName(await read($, familyAccess), target)
-  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, target, other !== null, wasFamily))
+  // And the right the question spoke of is the one in force, whatever the panel has read since.
+  const isAsDrawn = change.action !== 'convention' || ((await isConventionAsDrawn($, change, target, other !== null, wasFamily))
+    && (await tierNow($, target, other !== null).catch(() => undefined)) === (shown.tier ?? null))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),

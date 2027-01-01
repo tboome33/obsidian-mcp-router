@@ -136,20 +136,20 @@ describe('scripts/workspace-hooks.mjs', () => {
     const ws = path.join(dir, 'project');
     const settings = { hooks: { Stop: [{ hooks: [{ command: 'node /r/hooks/check-router-update.mjs' }] }] } };
 
-    const first = run(['status', '--workspace', ws], file, settings);
+    const first = run(['status', '--workspace', ws], file, () => settings);
     assert.deepEqual(first.alwaysOn, [...ALWAYS_ON_HOOKS]);
     assert.ok(first.optIn.every((h) => h.enabled === false));
     assert.equal(first.optIn.find((h) => h.name === 'check-router-update').global, true);
 
-    const after = run(['set', '--workspace', ws, '--hook', 'session-auto-journal', '--on'], file, settings);
+    const after = run(['set', '--workspace', ws, '--hook', 'session-auto-journal', '--on'], file, () => settings);
     assert.equal(after.optIn.find((h) => h.name === 'session-auto-journal').enabled, true);
     assert.deepEqual(enabledHooks(readState(file), ws), ['session-auto-journal']);
 
-    assert.throws(() => run(['set', '--workspace', ws, '--hook', 'wiki-autocommit'], file, settings), /exactly one of/);
-    assert.throws(() => run(['status'], file, settings), /--workspace/);
+    assert.throws(() => run(['set', '--workspace', ws, '--hook', 'wiki-autocommit'], file, () => settings), /exactly one of/);
+    assert.throws(() => run(['status'], file, () => settings), /--workspace/);
 
     // Asked about in another state than the one it is in: nothing is written, whichever way.
-    const set = (hook, to, was) => run(['set', '--workspace', ws, '--hook', hook, to, '--was', was], file, settings);
+    const set = (hook, to, was) => run(['set', '--workspace', ws, '--hook', hook, to, '--was', was], file, () => settings);
     const before = fs.readFileSync(file, 'utf8');
     for (const [hook, to, was] of [['session-auto-journal', '--on', 'off'], ['wiki-autocommit', '--off', 'on'], ['check-router-update', '--on', 'off'], ['check-router-update', '--off', 'on']]) {
       assert.throws(() => set(hook, to, was), (err) => err.isStale === true && /changed meanwhile/.test(err.message));
@@ -163,7 +163,7 @@ describe('scripts/workspace-hooks.mjs', () => {
     const home = path.join(dir, 'two');
     const file = workspaceHooksPath({ OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') });
     const ws = path.join(home, 'project');
-    run(['set', '--workspace', ws, '--hook', 'wiki-autocommit', '--on'], file, null);
+    run(['set', '--workspace', ws, '--hook', 'wiki-autocommit', '--on'], file, () => null);
     const release = acquireLock(lockPathFor(file, 'workspace-hooks'));
     let isOver = false;
     const child = spawn(process.execPath, [CLI, 'set', '--workspace', ws, '--hook', 'vault-link-linter', '--on', '--was', 'off'], { env: homeSafeEnv(home, { OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') }) });
@@ -179,6 +179,18 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.deepEqual(enabledHooks(readState(file), ws).sort(), ['session-auto-journal', 'vault-link-linter', 'wiki-autocommit']);
   });
 
+  test('turned on for the whole computer while the file was waited for: nothing is written', () => {
+    const file = path.join(dir, 'late.json');
+    const ws = path.join(dir, 'late');
+    // Read once the file is held, never before.
+    const settingsNow = () => {
+      assert.equal(acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs: 0 }), null);
+      return { hooks: { Stop: [{ hooks: [{ command: 'node /r/hooks/vault-link-linter.mjs' }] }] } };
+    };
+    assert.throws(() => run(['set', '--workspace', ws, '--hook', 'vault-link-linter', '--on', '--was', 'off'], file, settingsNow), (err) => err.isStale === true);
+    assert.equal(fs.existsSync(file), false);
+  });
+
   test('a hook switched in one workspace loses nothing written for the others, nor what this version does not know', () => {
     const file = path.join(dir, 'kept.json');
     const [mine, other] = [path.join(dir, 'mine'), path.join(dir, 'other')];
@@ -187,23 +199,23 @@ describe('scripts/workspace-hooks.mjs', () => {
     fs.writeFileSync(file, JSON.stringify(held));
     const said = () => JSON.parse(fs.readFileSync(file, 'utf8'));
     const own = () => Object.entries(said().workspaces).filter(([k]) => k !== other).map(([, entry]) => entry);
-    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, null);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, () => null);
     assert.deepEqual([said().about, said().workspaces[other]], ['mine', theirs]);
     assert.deepEqual(own(), [{ path: mine, hooks: ['session-auto-journal', 'later-too'], note: 'kept' }]);
     assert.deepEqual(enabledHooks(readState(file), mine), ['session-auto-journal']);
-    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, () => null);
     assert.deepEqual(own(), [{ path: mine, hooks: ['later-too'], note: 'kept' }]);
     // Two spellings of it, each with its own note: both notes stay, and the hook is on, then off, for both.
     const twice = { [mine]: { path: mine, hooks: ['later-too'], note: 'first' }, [`${mine}${path.sep}`]: { path: mine, hooks: ['wiki-autocommit'], note: 'second' } };
     fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: twice }));
-    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, null);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--on'], file, () => null);
     assert.deepEqual(enabledHooks(readState(file), mine).sort(), ['session-auto-journal', 'wiki-autocommit']);
-    for (const name of ['session-auto-journal', 'wiki-autocommit']) run(['set', '--workspace', mine, '--hook', name, '--off'], file, null);
+    for (const name of ['session-auto-journal', 'wiki-autocommit']) run(['set', '--workspace', mine, '--hook', name, '--off'], file, () => null);
     assert.deepEqual(enabledHooks(readState(file), mine), []);
     assert.deepEqual(Object.values(said().workspaces).map((entry) => [entry.note, entry.hooks]), [['first', ['later-too']], ['second', []]]);
     // Nothing left to keep: the entry goes, as before.
     fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: { [mine]: { path: mine, hooks: ['session-auto-journal'] } } }));
-    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, null);
+    run(['set', '--workspace', mine, '--hook', 'session-auto-journal', '--off'], file, () => null);
     assert.deepEqual(said().workspaces, {});
   });
 
@@ -212,8 +224,8 @@ describe('scripts/workspace-hooks.mjs', () => {
     const other = JSON.stringify({ version: 99, workspaces: { a: { path: 'a', hooks: ['wiki-autocommit'] } } });
     for (const held of ['{ "version": 1, "workspaces": {', other, '[]']) {
       fs.writeFileSync(file, held);
-      assert.throws(() => run(['status', '--workspace', dir], file, null), /broken\.json/);
-      assert.throws(() => run(['set', '--workspace', dir, '--hook', 'session-auto-journal', '--on'], file, null), /broken\.json/);
+      assert.throws(() => run(['status', '--workspace', dir], file, () => null), /broken\.json/);
+      assert.throws(() => run(['set', '--workspace', dir, '--hook', 'session-auto-journal', '--on'], file, () => null), /broken\.json/);
       assert.equal(fs.readFileSync(file, 'utf8'), held);
     }
   });
@@ -263,7 +275,7 @@ describe('hooks/opt-in-gate.mjs', () => {
     });
   const setOn = (isOn) => {
     const file = path.join(cfgDir, 'workspace-hooks.json');
-    run(['set', '--workspace', workspace, '--hook', 'vault-link-linter', isOn ? '--on' : '--off'], file, null);
+    run(['set', '--workspace', workspace, '--hook', 'vault-link-linter', isOn ? '--on' : '--off'], file, () => null);
   };
 
   test('off (the default): the hook does not run, nothing printed, exit 0', () => {

@@ -939,6 +939,17 @@ test('written on request when it was asked, freely now: the question is gone, an
   await ui.unmount()
 })
 
+test('written on request when it was asked, freely once the yes is pressed, and the panel not told: nothing is written', async ($, on) => {
+  const { state, ui } = await opened($, on, { list: SOFT })
+  await showConventions(ui, state)
+  await ask(ui, 'heading-hierarchy')
+  state.list = { ...SOFT, workspaceBinding: { ...SOFT.workspaceBinding, primaryMode: 'writable' } }
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('read-only: the conventions are shown, with why, and no switch can be pressed', async ($, on) => {
   const { state, ui } = await opened($, on, { list: TWO })
   await showConventions(ui, state)

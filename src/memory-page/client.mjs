@@ -1227,8 +1227,10 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const wanted = heldId === screen.id ? leftOn ?? heldId : heldId;
     const same = wanted ? at(wanted) : null;
     const isThere = Boolean(same) && !same.disabled;
-    leftOn = isThere ? null : wanted;
-    if (heldId !== null) refocus(isThere ? same : screen);
+    // The arrow that led to the first page, or to the last one, leads no further: the number of that page has it.
+    const step = isThere ? null : same?.closest('.steps')?.querySelector('[aria-current]') ?? null;
+    leftOn = isThere || step ? null : wanted;
+    if (heldId !== null) refocus(isThere ? same : step ?? screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice ? view.screen.notice.text

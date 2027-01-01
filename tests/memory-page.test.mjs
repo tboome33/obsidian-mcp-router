@@ -846,6 +846,29 @@ describe('the page', () => {
     assert.ok(/\.foot\.pages \{ position: sticky; bottom: 0;/.test(html));
   });
 
+  /** The focus as a browser keeps it: an element taken off the page, or that cannot be pressed, holds none. Answers what has it. */
+  const focusOf = (p, t) => {
+    let held = null;
+    const here = () => (held?.isConnected && !held.disabled ? held.id : 'body');
+    let proto = Object.getPrototypeOf(p.document.getElementById('screen'));
+    while (proto.constructor.name !== 'HTMLElement') proto = Object.getPrototypeOf(proto);
+    const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
+    Object.defineProperty(proto, 'focus', { configurable: true, value() { if (!this.disabled) held = this; } });
+    Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => (here() === 'body' ? p.document.body : held) });
+    t.after(() => { if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus; });
+    return here;
+  };
+
+  test('the arrows by the keyboard: at either end, the number of the page has the focus', async (t) => {
+    const items = Array.from({ length: 11 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    await settle();
+    await go(p, 'door-conventions');
+    const here = focusOf(p, t);
+    const by = async (id) => { p.document.getElementById(id).focus(); await go(p, id); return here(); };
+    assert.deepEqual([await by('cards-after'), await by('cards-after'), await by('cards-before'), await by('cards-before')], ['cards-after', 'cards-3', 'cards-before', 'cards-1']);
+  });
+
   test('a change by the keyboard: its button has the focus again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {
     for (const isElsewhere of [false, true]) {
       let end;
@@ -853,15 +876,7 @@ describe('the page', () => {
       await settle();
       await go(p, 'door-conventions');
       await go(p, 'fold-source-type');
-      // As a browser does: an element taken off the page, or that cannot be pressed, holds no focus.
-      let held = null;
-      const here = () => (held?.isConnected && !held.disabled ? held.id : 'body');
-      let proto = Object.getPrototypeOf(p.document.getElementById('screen'));
-      while (proto.constructor.name !== 'HTMLElement') proto = Object.getPrototypeOf(proto);
-      const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
-      Object.defineProperty(proto, 'focus', { configurable: true, value() { if (!this.disabled) held = this; } });
-      Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => (here() === 'body' ? p.document.body : held) });
-      t.after(() => { if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus; });
+      const here = focusOf(p, t);
       p.document.getElementById('turn-source-type').focus();
       turn(p, 'source-type');
       assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], ['screen', true]);

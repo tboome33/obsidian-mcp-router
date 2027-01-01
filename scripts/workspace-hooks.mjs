@@ -57,14 +57,15 @@ export function status(workspace, file = workspaceHooksPath(), settings = readUs
   };
 }
 
-export function run(args, file = workspaceHooksPath(), settings = readUserSettings()) {
+/** `settingsNow`: the user's Claude Code settings, read when they are judged on and not before. */
+export function run(args, file = workspaceHooksPath(), settingsNow = readUserSettings) {
   const [command] = args;
   const workspace = option(args, '--workspace');
   if (!workspace) {
     throw new Error('--workspace <dir> is required');
   }
   if (command === 'status') {
-    return status(workspace, file, settings);
+    return status(workspace, file, settingsNow());
   }
   if (command === 'set') {
     const hook = option(args, '--hook');
@@ -80,7 +81,7 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
       // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
       const was = option(args, '--was');
       const isEnabled = enabledHooks(parseState(raw), workspace).includes(hook);
-      if (was !== null && (globallyWiredHooks(settings).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
+      if (was !== null && (globallyWiredHooks(settingsNow()).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
         throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
       }
       writeState(withHookKept(raw, workspace, hook, isOn), file);
@@ -88,7 +89,7 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
       release();
     }
 
-    return status(workspace, file, settings);
+    return status(workspace, file, settingsNow());
   }
   throw new Error(`unknown command: ${command ?? '(none)'}`);
 }
