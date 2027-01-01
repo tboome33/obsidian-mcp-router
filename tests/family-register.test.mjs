@@ -410,6 +410,26 @@ describe('one script, one write', () => {
     assert.deepEqual(run(['open', '--vault', 'plain', '--on'], at).openVaults, ['plain']);
   });
 
+  test('a vault open to all that is another name of the one chosen as the family vault: taken off the list, and not open again with the next one', (t) => {
+    for (const isRegistered of [false, true]) {
+      const { at } = file(t, { familyAccess: undefined });
+      const dir = path.dirname(at);
+      const plugin = path.join(dir, 'grange', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+      fs.mkdirSync(plugin, { recursive: true });
+      fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+      const cfg = readCfg(at);
+      Object.assign(cfg, { portRegistry: { [path.join(dir, 'grange')]: { https: 45111, http: 46111 } }, vaultNames: { [path.join(dir, 'grange')]: 'grange' } });
+      // By the port read in the vault, and by the one the config keeps.
+      cfg.remoteVaults = [['miroir', 46100], ['ancien', 46111], ['plain', 41300], ['autre', 41400]].map(([name, port]) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k' }));
+      cfg.openVaults = ['miroir', 'plain', 'ancien'];
+      fs.writeFileSync(at, JSON.stringify(cfg));
+      if (isRegistered) run(['register-family', '--name', 'nouveau', '--base-url', 'https://127.0.0.1:45100'], at, { stdin: () => 'fictional' });
+      else run(['family', '--vault', 'grange'], at);
+      assert.deepEqual(readCfg(at).openVaults, ['plain'], String(isRegistered));
+      assert.deepEqual(run(['family', '--vault', 'autre'], at).openVaults, ['plain']);
+    }
+  });
+
   test('chosen and activated here: both, for this workspace alone, and the earlier vault was turned on nowhere else', (t) => {
     const { at, here, other } = file(t);
     run(['activate', '--workspace', other, '--on', '--with-option'], at);

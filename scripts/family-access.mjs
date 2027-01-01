@@ -296,6 +296,16 @@ function otherThanFamily(cfg, name) {
   return name;
 }
 
+// Chosen as the family vault, it takes every other name of it off the vaults
+// open to all, those only the vaults' own files or a kept port tell included:
+// left there, one would be open again once another family vault is chosen.
+function chosenAsFamily(cfg, name) {
+  const next = withFamilyVault(cfg, otherThanFamily(cfg, name));
+  // Nothing on that list: no vault's files are read for it.
+  if (openVaultEntries(next).length === 0) return next;
+  return familyAliases(next, { isKept: true }).reduce((out, other) => withOpenVault(out, other, false), next);
+}
+
 // An error the script can say as it is. Anything else is reported by its code
 // only, so no message can carry a piece of the config.
 class Refusal extends Error {}
@@ -438,7 +448,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     change = (cfg) => {
       expectFamily(args, cfg);
       expectSeal(args, cfg);
-      const next = withFamilyVault(cfg, none ? null : otherThanFamily(cfg, knownVault(cfg, name)));
+      const next = none ? withFamilyVault(cfg, null) : chosenAsFamily(cfg, knownVault(cfg, name));
       return isHere ? withWorkspaceActivationAndOption(next, workspace) : next;
     };
   } else if (command === 'register-family') {
@@ -476,7 +486,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
         throw new Refusal('that name is listed in disabledVaults: the vault would never load. Nothing was changed.');
       }
       const { next } = withRemoteVaultEntry(cfg, parsed.entry);
-      return withFamilyVault(next, otherThanFamily(next, parsed.name));
+      return chosenAsFamily(next, parsed.name);
     };
   } else if (command === 'open') {
     const name = option(args, '--vault');
