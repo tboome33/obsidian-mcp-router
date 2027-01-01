@@ -2115,7 +2115,7 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
   }
   if (change.action === 'hook') {
     await update($, failure, () => null)
-    if (!(await setHook($, change.value, change.isOn, true))) {
+    if (!(await setHook($, change.value, change.isOn, true, shown.folder))) {
       return { ended: 'stale' }
     }
 
@@ -3314,12 +3314,16 @@ function readSoon($: EngineInterface) {
 // choices live in the user's own workspace-hooks.json, beside the router's
 // config; scripts/workspace-hooks.mjs reads and writes it (a hooks module has
 // no Node of its own), for the session's folder.
-async function hooksCli($: EngineInterface, args: string[]): Promise<WorkspaceHooks> {
+// `folder`: the one the hooks were shown for; the session has gone to another, and nothing is written there.
+async function hooksCli($: EngineInterface, args: string[], folder?: string): Promise<WorkspaceHooks> {
   const root = pluginRoot($)
   if (!root) {
     throw new Error(t('hooks.noRoot'))
   }
   const cwd = await $.session.cwd()
+  if (folder !== undefined && folder !== cwd) {
+    throw Object.assign(new Error('another workspace'), { isStale: true })
+  }
   const ran = await $.process.run(['node', `${root}/scripts/workspace-hooks.mjs`, ...args, '--workspace', cwd], {
     timeoutMs: 10_000,
   })
@@ -3348,13 +3352,13 @@ async function readHooks($: EngineInterface) {
 
 // Shown switched at once; the answer (or a re-read, on a failure) is what stays.
 // `isAsked`: after a question, which spoke of the other state; no longer in it, nothing is written, and the answer is false.
-async function setHook($: EngineInterface, name: string, isOn: boolean, isAsked = false) {
+async function setHook($: EngineInterface, name: string, isOn: boolean, isAsked = false, folder?: string) {
   hookReads += 1
   await update($, workspaceHooks, now =>
     now ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
   )
   try {
-    const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off', ...(isAsked ? ['--was', isOn ? 'off' : 'on'] : [])])
+    const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off', ...(isAsked ? ['--was', isOn ? 'off' : 'on'] : [])], folder)
     hookReads += 1
     await update($, workspaceHooks, () => found)
     await update($, readFailures, now => ({ ...now, hooks: null }))
@@ -5482,6 +5486,7 @@ export const register: Register = on => {
       mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
       tier: snap?.primaryMode ?? null,
       family: familySeen(isCurrent ? family : null),
+      ...(hooks ? { folder: hooks.workspace } : {}),
     }
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const askedOn = doing?.asking || doing?.tier ? doing.shown : null
@@ -5508,7 +5513,8 @@ export const register: Register = on => {
       return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
     }
     const isPast = Boolean(askedOn) && (
-      (snap !== null && askedOn!.primary !== shown.primary)
+      (doing?.asking?.action === 'hook' && Boolean(hooks) && askedOn!.folder !== shown.folder)
+      || (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
       || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
       || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))

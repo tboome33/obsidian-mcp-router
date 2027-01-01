@@ -1509,6 +1509,8 @@ describe('the cards, page after page', () => {
     assert.deepEqual([cardsThatFit(setOf(), 5, size).slim, cardsThatFit(setOf(), 5, size, 6).slim], [[], ['regle-1']]);
     const bare = { ...setOf(), cards: setOf().cards.map((card) => (card.id === 'regle-2' ? { ...card, fold: null } : card)) };
     assert.deepEqual(cardsThatFit(bare, 8, size, 9).slim, ['regle-1']);
+    // Under a message that leaves too little room even so, they stay as low as they can be.
+    assert.deepEqual(cardsThatFit(setOf(), 4, size, 9).slim, ['regle-2', 'regle-1']);
     // Turned on or off, a card may take another line: its page keeps room for it, and no card moves.
     const wrapping = (card) => (card.state === 'Activé' ? 4 : 3);
     const pagesWith = (isOn) => { const set = setOf(); return named(cardsThatFit({ ...set, at: 'regle-4', cards: set.cards.map((card) => (card.id === 'regle-3' && isOn ? { ...card, ...card.other, other: { state: card.state, turn: null } } : card)) }, 12, wrapping)); };

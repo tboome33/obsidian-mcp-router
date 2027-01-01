@@ -688,7 +688,7 @@ export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
     over -= sizeOf(card, false) - sizeOf(card, true);
   }
   if (over <= 0) return { cards, bar, slim };
-  return isUsed ? { cards: [cards[used]], bar, slim: [] } : { cards, bar, slim: [] };
+  return isUsed ? { cards: [cards[used]], bar, slim: [] } : { cards, bar, slim };
 }
 
 /** The vault's conventions, one card each, or why there is none to show. */

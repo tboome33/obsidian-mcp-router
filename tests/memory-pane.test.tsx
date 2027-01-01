@@ -2033,6 +2033,8 @@ type Scripts = {
   settings: { counts: Record<string, number>; hidesFamily: boolean; fixed: string[]; writableEverywhere: string[] }
   family: Record<string, any>
   hooks: { alwaysOn: string[]; optIn: { name: string; enabled: boolean; global: boolean }[] }
+  /** The folder the session is in. */
+  cwd?: string
   /** The script whose next write is refused. */
   fails?: string
   /** The addresses handed to the system. */
@@ -2061,7 +2063,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     hooks: { alwaysOn: ['wiki-query-first'], optIn: [{ name: 'vault-link-linter', enabled: false, global: false }] },
     ...given,
   }
-  on('session.cwd', () => ({ value: '/projet-fictif' }))
+  on('session.cwd', () => ({ value: held.cwd ?? '/projet-fictif' }))
   const after = (args: string[], name: string) => args[args.indexOf(name) + 1]!
   on('process.run', async (_, e) => {
     const [, file = '', ...args] = e.argv as string[]
@@ -2937,6 +2939,19 @@ test('the workspace: a number, the hidden tab and a hook, each kept by its own s
     ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on', '--was', 'off'],
   ])
   expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a hook confirmed once the session is in another workspace: nothing is written there, and it says so', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await ask(ui, 'vault-link-linter')
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  own.cwd = '/autre-projet'
+  await ui.press({ key: 'memory-yes' })
+  expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+  expect(own.runs).toEqual([])
   await ui.unmount()
 })
 

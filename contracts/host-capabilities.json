@@ -331,7 +331,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "ec6e22517e3e8cfb",
+      "fingerprint": "52d8c68640561a2e",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -603,7 +603,7 @@
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "12d00b94a2514f10",
+      "fingerprint": "3dddd49fbdcdd7ee",
       "hermes-desktop": "unverified",
       "what": "Request hook status when Configuration opens."
     },
@@ -774,7 +774,7 @@
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "dca41bb4d12f4371",
+      "fingerprint": "88489eea8608f224",
       "hermes-desktop": "unverified",
       "what": "Switch an optional workspace hook."
     },
