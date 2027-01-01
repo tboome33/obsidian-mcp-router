@@ -2477,6 +2477,22 @@ test("a secondary's conventions: its own are read, and changed in it alone", asy
   await ui.unmount()
 })
 
+test('a secondary unlinked elsewhere once its question is asked, and the panel not told: nothing is written in it', async ($, on) => {
+  // Freely written in: an unlinked vault has no right of its own to differ by.
+  const { state, ui } = await lots($, on, { list: { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, alsoWritable: ['recettes'] } } as typeof MORE })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-conventions-recettes' })
+  expect(await until(ui, { key: 'memory-turn-heading-hierarchy' })).toBe(true)
+  await ask(ui, 'heading-hierarchy')
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  const list = state.list as typeof LIST
+  state.list = { ...list, workspaceBinding: { ...list.workspaceBinding, also: ['potager'], alsoWritable: [] }, workspaceBindingOnFile: { ...list.workspaceBindingOnFile, also: ['potager'] } } as typeof state.list
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('the family vault: named nowhere before it is in use, then its files and its folders', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   await show(ui, state, 'memory-tab-family', 'memory-page-family')

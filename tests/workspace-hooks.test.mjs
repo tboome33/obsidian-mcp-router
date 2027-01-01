@@ -191,6 +191,21 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.equal(fs.existsSync(file), false);
   });
 
+  test('the settings of the whole computer cannot be read: nothing is written; no such file is no such hook', () => {
+    const home = path.join(dir, 'unread');
+    const env = homeSafeEnv(home, { OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') });
+    const settings = path.join(home, '.claude', 'settings.json');
+    const set = () => spawnSync(process.execPath, [CLI, 'set', '--workspace', home, '--hook', 'vault-link-linter', '--on', '--was', 'off'], { env, encoding: 'utf8' }).status;
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    for (const text of ['{ "hooks": ', '[]']) {
+      fs.writeFileSync(settings, text);
+      assert.notEqual(set(), 0);
+      assert.equal(fs.existsSync(path.join(home, 'workspace-hooks.json')), false);
+    }
+    fs.rmSync(settings);
+    assert.equal(set(), 0);
+  });
+
   test('a hook switched in one workspace loses nothing written for the others, nor what this version does not know', () => {
     const file = path.join(dir, 'kept.json');
     const [mine, other] = [path.join(dir, 'mine'), path.join(dir, 'other')];

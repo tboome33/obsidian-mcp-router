@@ -2036,14 +2036,18 @@ async function isUsedStill($: EngineInterface, vault: string, isOther: boolean, 
   return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)
 }
 
-// The right the router writes with in this vault, asked now and for this alone; null: not said. Nothing holds back the
-// family's vault where it is not linked.
-async function tierNow($: EngineInterface, vault: string, isOther: boolean) {
+// The right the router writes with in this vault, asked now and for this alone; null: not said; undefined: no longer in
+// use here. Nothing holds back the family's vault where it is not linked.
+async function tierNow($: EngineInterface, vault: string, isOther: boolean, wasFamily: boolean) {
   const snap = toSnapshot(JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults, 0)
-  if (!isOther) {
-    return snap.primary?.name === vault ? (snap.primaryMode ?? null) : null
+  // By the same rule as the page's, on this answer: the one on screen may be older.
+  if ((await isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)) !== true) {
+    return undefined
   }
-  const one = [...(snap.secondaries ?? []), ...(snap.paused ?? [])].find(v => v.name === vault)
+  if (!isOther) {
+    return snap.primaryMode ?? null
+  }
+  const one = (snap.secondaries ?? []).find(v => v.name === vault)
 
   return one ? tierInForce(await panelSettingsCli($, ['status']).catch(() => null), one) : 'writable'
 }
@@ -2322,7 +2326,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const wasFamily = familyOfSeen(shown.family) === target || isFamilyName(await read($, familyAccess), target)
   // And the right the question spoke of is the one in force, whatever the panel has read since.
   const isAsDrawn = change.action !== 'convention' || ((await isConventionAsDrawn($, change, target, other !== null, wasFamily))
-    && (await tierNow($, target, other !== null).catch(() => undefined)) === (shown.tier ?? null))
+    && (await tierNow($, target, other !== null, wasFamily).catch(() => undefined)) === (shown.tier ?? null))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
     doing: t('memory.change.sent'),

@@ -229,6 +229,24 @@ export function globallyWiredHooks(settings) {
   return OPT_IN_HOOKS.filter((h) => found.has(h));
 }
 
+/**
+ * The same, to judge a change on: `null` where there is no such file. One that cannot be read throws: taken for empty, a
+ * hook on for the whole computer would be said off, and turned on here as well.
+ */
+export function readKnownSettings(file = userSettingsPath()) {
+  let settings;
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw new Error(`Claude Code's settings (${file}) could not be read, so which hooks are on for the whole computer is not known. Nothing was changed.`);
+  }
+  if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error(`Claude Code's settings (${file}) are not the expected object, so which hooks are on for the whole computer is not known. Nothing was changed.`);
+  }
+  return settings;
+}
+
 export function readUserSettings(file = userSettingsPath()) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));

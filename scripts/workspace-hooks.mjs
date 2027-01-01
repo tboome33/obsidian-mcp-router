@@ -31,7 +31,7 @@ import {
   parseState,
   readKnownRaw,
   readKnownState,
-  readUserSettings,
+  readKnownSettings,
   withHookKept,
   workspaceHooksPath,
   writeState,
@@ -45,7 +45,7 @@ function option(args, name) {
   return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
 }
 
-export function status(workspace, file = workspaceHooksPath(), settings = readUserSettings()) {
+export function status(workspace, file = workspaceHooksPath(), settings = readKnownSettings()) {
   const enabled = enabledHooks(readKnownState(file), workspace);
   const global = globallyWiredHooks(settings);
 
@@ -57,8 +57,8 @@ export function status(workspace, file = workspaceHooksPath(), settings = readUs
   };
 }
 
-/** `settingsNow`: the user's Claude Code settings, read when they are judged on and not before. */
-export function run(args, file = workspaceHooksPath(), settingsNow = readUserSettings) {
+/** `settingsNow`: the user's Claude Code settings, read when they are judged on and not before, and once. */
+export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSettings) {
   const [command] = args;
   const workspace = option(args, '--workspace');
   if (!workspace) {
@@ -76,12 +76,14 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readUserSet
     // Read, judged and written in one go: another session's change is neither missed nor lost.
     const release = acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs: LOCK_WAIT_MS });
     if (!release) throw new Error('the hooks are being changed by another session. Nothing was changed; try again.');
+    let settings;
     try {
+      settings = settingsNow();
       const raw = readKnownRaw(file);
       // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
       const was = option(args, '--was');
       const isEnabled = enabledHooks(parseState(raw), workspace).includes(hook);
-      if (was !== null && (globallyWiredHooks(settingsNow()).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
+      if (was !== null && (globallyWiredHooks(settings).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
         throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
       }
       writeState(withHookKept(raw, workspace, hook, isOn), file);
@@ -89,7 +91,7 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readUserSet
       release();
     }
 
-    return status(workspace, file, settingsNow());
+    return status(workspace, file, settings);
   }
   throw new Error(`unknown command: ${command ?? '(none)'}`);
 }

@@ -42,7 +42,7 @@ const rooms = new WeakMap();
 const ELEMENT = Object.getPrototypeOf(Object.getPrototypeOf(parseHTML(html).document.createElement('article')));
 Object.defineProperties(ELEMENT, {
   offsetHeight: { configurable: true, get() { return this.querySelector('.help') ? 200 : this.querySelector('p') ? 90 : 40; } },
-  clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? [rooms.get(this.ownerDocument) ?? 600].map((room) => (typeof room === 'function' ? room() : room))[0] : 0; } },
+  clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? [rooms.get(this.ownerDocument) ?? 600].map((room) => (typeof room === 'function' ? room(this) : room))[0] : 0; } },
 });
 
 /** What a server says that offers no change: it has no such tool. */
@@ -867,6 +867,35 @@ describe('the page', () => {
     const here = focusOf(p, t);
     const by = async (id) => { p.document.getElementById(id).focus(); await go(p, id); return here(); };
     assert.deepEqual([await by('cards-after'), await by('cards-after'), await by('cards-before'), await by('cards-before')], ['cards-after', 'cards-3', 'cards-before', 'cards-1']);
+  });
+
+  test('a panel so low that the whole page scrolls: what an unfolded card takes is no room, and the next page is the next one', async () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    await settle();
+    // As the style sheet has it there: never less than 150, and as high as what it holds.
+    rooms.set(p.document, (list) => Math.max(150, [...list.children].reduce((sum, one) => sum + (one.querySelector('.help') ? 490 : one.offsetHeight), 0)));
+    await go(p, 'door-conventions');
+    const shown = () => cards(p).map((one) => one.querySelector('h4').textContent);
+    const first = shown();
+    await go(p, 'cards-2');
+    const second = shown();
+    await go(p, 'cards-1');
+    await go(p, 'fold-page-summary');
+    await go(p, 'cards-after');
+    assert.deepEqual([first.length, second.length, shown()], [2, 2, second]);
+  });
+
+  test('a panel made lower: the card someone is on by the keyboard stays in sight, its button still held', async (t) => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    await settle();
+    await go(p, 'door-conventions');
+    const here = focusOf(p, t);
+    p.document.getElementById('turn-regle-2').focus();
+    rooms.set(p.document, 200);
+    p.tell('resize');
+    assert.deepEqual([here(), cards(p).length], ['turn-regle-2', 2]);
   });
 
   test('a change by the keyboard: its button has the focus again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {

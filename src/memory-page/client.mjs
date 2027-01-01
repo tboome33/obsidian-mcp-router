@@ -623,7 +623,14 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   // The application gives the page another width, or takes the person elsewhere, while the pointer stays still.
   for (const name of ['resize', 'blur']) win.addEventListener(name, () => showTip(null));
   // Another height holds other cards.
-  win.addEventListener('resize', () => { if (fitCards) { drawn = null; draw(); } });
+  win.addEventListener('resize', () => {
+    if (!fitCards) return;
+    const held = doc.activeElement?.closest?.('article')?.getAttribute('aria-labelledby');
+    drawn = null;
+    draw();
+    // The card someone is on by the keyboard is now on another page: that page is shown, and the focus comes back.
+    if (held && !at(held)) perform({ step: { id: held.slice('card-'.length), isOpen: false } });
+  });
 
   /** Ask again, with `shown` on screen meanwhile. */
   function retryButton(label, shown) {
@@ -918,6 +925,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const list = scrolled(`cards-${set.id}`, label);
     const steps = group('steps', label);
     const fill = () => {
+      // Measured empty: in a low panel the list grows with what it holds, which would pass for room.
+      list.replaceChildren();
       const room = list.clientHeight;
       const sizeOf = (card, isSlim) => {
         list.replaceChildren(cardOf(card, isSlim, isBusy));
@@ -932,12 +941,15 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         if (step.isChosen) node.setAttribute('aria-current', 'page');
         return node;
       }));
-      return { isRoomKept: list.clientHeight === room, name: bar.find((step) => step.isChosen)?.name ?? null };
+      return { room, name: bar.find((step) => step.isChosen)?.name ?? null };
     };
     fitCards = () => {
       // The bar may take a second line, and the cards lose its height: measured again with it there.
       let filled = fill();
-      for (let more = 2; more > 0 && !filled.isRoomKept; more -= 1) filled = fill();
+      for (let more = 2, room = null; more > 0 && filled.room !== room; more -= 1) {
+        room = filled.room;
+        filled = fill();
+      }
       return filled.name;
     };
     return { list, steps };
