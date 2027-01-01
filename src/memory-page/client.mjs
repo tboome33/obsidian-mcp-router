@@ -877,7 +877,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       make('div', 'rights', make('span', 'quiet', tile.rights.title), rightsOf(tile.rights, isBusy)));
   }
 
-  const noticeIn = ({ notice }) => (notice ? make('p', notice.tone === 'warning' ? 'warning' : 'notice', notice.text) : null);
+  const noticeIn = ({ notice }) => (notice ? make('p', notice.tone === 'warning' ? 'warning said' : 'notice said', notice.text) : null);
 
   /** What scrolls between the tabs and the foot; its name keeps its place from one drawing to the next. */
   function scrolled(id, label, ...inside) {
@@ -908,17 +908,17 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     };
     const arrow = make('span', '', card.help ? '▾' : '▸');
     arrow.setAttribute('aria-hidden', 'true');
-    const fold = card.fold && named(card.fold, 'bare fold', arrow, isSlim ? '' : ` ${card.fold.label}`);
-    fold?.setAttribute('aria-expanded', String(card.help !== null));
+    const fold = card.fold && (card.hasWords || canOpenLinks) && named(card.fold, 'bare fold', arrow, isSlim ? '' : ` ${card.fold.label}`);
+    if (fold) fold.setAttribute('aria-expanded', String(card.help !== null));
     const name = make('h4', '', card.name);
     name.id = `card-${card.id}`;
     const node = make('article', card.help ? 'card used' : 'card',
-      make('div', 'row', name, make('div', 'state', make('span', card.isOn ? 'chip on' : 'chip', card.state), isSlim ? fold : null)),
+      make('div', 'row', name, make('div', 'state', make('span', card.isOn ? 'chip on' : 'chip', card.state), isSlim && fold ? fold : null)),
       ...(isSlim ? [] : [
         make('p', 'quiet', card.what),
         card.note ? make('p', 'note', card.note) : null,
         card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? named(card.help.guide, '', card.help.guide.label) : null) : null,
-        fold || card.turn ? make('div', 'row', fold ?? make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
+        fold || card.turn ? make('div', 'row', fold || make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
       ]));
     node.setAttribute('aria-labelledby', name.id);
     return node;
@@ -932,12 +932,19 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       // Measured empty: in a low panel the list grows with what it holds, which would pass for room.
       list.replaceChildren();
       const room = list.clientHeight;
+      // What is said takes the place of the line that says what the page is about; the pages are made as with that line there.
+      const around = [...list.parentNode.closest('.tile, .sheet').querySelectorAll('[data-about], .said')];
+      const swap = () => { for (const one of around) one.hidden = !one.hidden; };
+      const isSaid = around.some((one) => one.className.includes('said'));
+      if (isSaid) swap();
+      const pageRoom = list.clientHeight;
+      if (isSaid) swap();
       const sizeOf = (card, isSlim) => {
         list.replaceChildren(cardOf(card, isSlim, isBusy));
         return list.firstElementChild.offsetHeight + CARD_GAP;
       };
       // The blank after the last one takes no room.
-      const { cards, bar, slim } = cardsThatFit(set, room + CARD_GAP, sizeOf);
+      const { cards, bar, slim } = cardsThatFit(set, room + CARD_GAP, sizeOf, pageRoom + CARD_GAP);
       list.replaceChildren(...cards.map((card) => cardOf(card, slim.includes(card.id), isBusy)));
       steps.replaceChildren(...bar.map((step) => {
         const node = press(step.id, step.label, '', () => { if (step.do) perform(step.do); }, !step.isChosen && (isBusy || !step.do));
@@ -959,13 +966,20 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     return { list, steps };
   }
 
+  /** The line that says what a page of cards is about: it leaves its place to what is said. */
+  function about(node, { notice }) {
+    node.setAttribute('data-about', '');
+    node.hidden = Boolean(notice);
+    return node;
+  }
+
   /** A screen of blocks: its heading and its buttons stay, the rest scrolls. */
   function blocksPage(screen) {
     if (screen.cards) {
       const { list, steps } = cardsOf(screen.cards, screen.heading, screen.isBusy);
       return make('section', 'sheet',
         make('h3', '', screen.heading, screen.count ? make('span', 'quiet', screen.count) : null),
-        ...screen.blocks.map((block) => drawBlock(block, screen.isBusy)),
+        ...screen.blocks.map((block) => about(drawBlock(block, screen.isBusy), screen)),
         noticeIn(screen), list, make('div', 'foot pages', button(screen.leave, screen.isBusy), steps));
     }
     const back = screen.back ? button(screen.back, screen.isBusy) : null;
@@ -978,7 +992,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       scrolled(`sheet-${screen.id}`, screen.heading, ...[...screen.blocks, ...screen.items].map((block) => drawBlock(block, screen.isBusy))));
   }
 
-  function pageInTile(page, isBusy, cards) {
+  function pageInTile({ page, isBusy, notice }, cards) {
     if (page.kind === 'primary') {
       const { picked } = page;
       let keep = null;
@@ -1001,7 +1015,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     }
     return make('div', 'page whole',
       make('h3', '', page.title, page.count ? make('span', 'quiet', page.count) : null),
-      make('p', 'quiet', page.scope),
+      cards ? about(make('p', 'quiet', page.scope), { notice }) : make('p', 'quiet', page.scope),
       page.note ? make('p', page.note.tone === 'warning' ? 'warning' : 'quiet', page.note.text) : null,
       page.canRetry ? retryButton(t('link.retry'), () => { isRulesWanted = true; return { ...facts, conventions: { status: 'reading' } }; }) : null,
       cards && cards.list);
@@ -1088,7 +1102,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
       noticeIn(screen),
       ...screen.blocks.map((block) => drawBlock(block, screen.isBusy)),
-      ...(screen.page ? [pageInTile(screen.page, screen.isBusy, cards)] : [
+      ...(screen.page ? [pageInTile(screen, cards)] : [
         make('div', 'row', make('h3', '', screen.recent.title, screen.recent.count ? make('span', 'quiet', screen.recent.count) : null), sortButton(screen.recent.sort)),
         screen.recent.canRetry ? retryButton(retry, () => ({ ...facts, recent: null, others: {} })) : null,
         screen.recent.files.length > 0 ? files : null,
@@ -1251,8 +1265,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const wanted = heldId === screen.id ? leftOn ?? heldId : heldId;
     const same = wanted ? at(wanted) : null;
     const isThere = Boolean(same) && !same.disabled;
-    // The arrow that led to the first page, or to the last one, leads no further: the number of that page has it.
-    const step = isThere ? null : same?.closest('.steps')?.querySelector('[aria-current]') ?? null;
+    // The arrow that led to the first page, or to the last one, leads no further, and a page may be no more: the number of the one in sight has it.
+    const step = isThere || !/^cards-(before|after|\d+)$/.test(wanted ?? '') ? null : screen.querySelector('.steps [aria-current]');
     leftOn = isThere || step ? null : wanted;
     if (heldId !== null) refocus(isThere ? same : step ?? screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading

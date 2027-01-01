@@ -5518,7 +5518,8 @@ export const register: Register = on => {
       || (snap !== null && doing?.asking?.action === 'convention' && askedOn!.tier !== shownFor(doing.asking as PanelChange).tier)
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
       || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.status === 'allowed'
-        && !doing!.asking!.action.startsWith('convention')
+        // A convention: judged on what its vault was last found to hold, not while it is read again.
+        && (!doing!.asking!.action.startsWith('convention') || facts.conventions?.status === 'found')
         && !isOffered(doing!.asking as PanelChange, { project: facts.project, controls: facts.controls, conventions: facts.conventions })))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {

@@ -817,6 +817,7 @@ describe('the page', () => {
     const ids = Array.from({ length: 14 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
     const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
+    rooms.set(p.document, 396);
     await settle();
     await go(p, 'door-conventions');
     // A name these texts do not know is read in words, and its card says so.
@@ -863,10 +864,16 @@ describe('the page', () => {
     const items = Array.from({ length: 11 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
     const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
     await settle();
+    rooms.set(p.document, 396);
     await go(p, 'door-conventions');
     const here = focusOf(p, t);
     const by = async (id) => { p.document.getElementById(id).focus(); await go(p, id); return here(); };
     assert.deepEqual([await by('cards-after'), await by('cards-after'), await by('cards-before'), await by('cards-before')], ['cards-after', 'cards-3', 'cards-before', 'cards-1']);
+    // The panel made higher, that page is no more: the number of the one in sight.
+    await by('cards-3');
+    rooms.set(p.document, 600);
+    p.tell('resize');
+    assert.equal(here(), 'cards-2');
   });
 
   test('a panel so low that the whole page scrolls: what an unfolded card takes is no room, and the next page is the next one', async () => {
@@ -900,9 +907,9 @@ describe('the page', () => {
 
   test('a panel made lower, a card unfolded: it stays so, and the focus goes to what is left of the card that had it', async (t) => {
     const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
-    // 200 for the one unfolded and two names of 40, with their blanks: 304; then it alone.
-    for (const [room, expected] of [[304, 'fold-regle-1'], [250, 'fold-regle-0']]) {
-      const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    // Three a page: 90 above, 200 for the one unfolded, and a name of 40, with their blanks: 354. Two a page: it alone.
+    for (const [room, expected] of [[354, 'fold-regle-1'], [230, 'fold-regle-0']]) {
+      const p = open({ project: both, controls: may(both), conventions: { ...rules(), items }, capabilities: { serverTools: {}, openLinks: {} } });
       await settle();
       await go(p, 'door-conventions');
       await go(p, 'fold-regle-0');
@@ -916,7 +923,8 @@ describe('the page', () => {
 
   test('another page of cards is read from its first one; the same page drawn again stays where it was', async () => {
     const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
-    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items }, capabilities: { serverTools: {}, openLinks: {} } });
+    rooms.set(p.document, 396);
     await settle();
     await go(p, 'door-conventions');
     const list = () => p.document.querySelector('.files article').closest('.files');
@@ -960,7 +968,7 @@ describe('the page', () => {
     }
   });
 
-  test('a low panel: fewer cards a page; the one unfolded leaves the others their name, or takes their place', async () => {
+  test('a low panel: fewer cards a page; the one unfolded leaves as many of the others whole as it can, or takes their place', async () => {
     const names = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter'];
     const p = open({ project: both, controls: may(both, { hooks: { guides: HOOK_GUIDES, always: ['hot-cache-load'], chosen: names.map((name) => ({ name, isOn: false, isEverywhere: false })) } }) });
     await settle();
@@ -968,15 +976,18 @@ describe('the page', () => {
     const low = (room) => { rooms.set(p.document, room); p.tell('resize'); };
     const shown = () => cards(p).map((one) => (one.querySelector('.help') ? 'help' : one.querySelector('p') ? 'whole' : 'name'));
     await go(p, 'part-hooks');
+    assert.deepEqual(shown(), ['whole', 'whole', 'whole', 'whole', 'whole']);
+    low(396);
     assert.deepEqual(shown(), ['whole', 'whole', 'whole', 'whole']);
     // 4 cards of 90 and 3 blanks of 12: 396.
     low(395);
     assert.deepEqual(shown(), ['whole', 'whole', 'whole']);
     p.click(p.document.getElementById('fold-session-auto-journal'));
-    assert.deepEqual(shown(), ['name', 'name', 'help']);
+    // 90, 40 and 200, with their blanks: 354.
+    assert.deepEqual(shown(), ['name', 'whole', 'help']);
     assert.ok(p.document.getElementById('fold-hot-cache-load'), 'the others can still be unfolded');
-    low(303);
-    // 200 and two names of 40, with their blanks: 304.
+    low(250);
+    // Two a page; 200 and a name of 40, with its blank: 252.
     assert.deepEqual(shown(), ['help']);
     assert.ok(p.document.querySelector('.foot.pages .steps'));
     // Never fewer than two a page: past that, the cards scroll over the bar.
@@ -985,13 +996,22 @@ describe('the page', () => {
     assert.deepEqual(shown(), ['whole', 'whole']);
   });
 
-  test('a message takes room from the cards: the one changed stays in sight, and the next page is the next one', async () => {
+  test('a convention these texts do not know, where no page can be opened: nothing to unfold', async () => {
+    for (const [capabilities, isThere] of [[{ serverTools: {} }, false], [{ serverTools: {}, openLinks: {} }, true]]) {
+      const p = open({ project: both, controls: may(both), conventions: { ...rules(), items: [{ id: 'regle-1', isOn: false }] }, capabilities });
+      await settle();
+      await go(p, 'door-conventions');
+      assert.deepEqual([Boolean(p.document.getElementById('fold-regle-1')), Boolean(p.document.getElementById('fold-page-summary'))], [isThere, true]);
+    }
+  });
+
+  test('a message takes the place of the line above the cards; longer, the lowest card keeps its name alone, and no page moves', async () => {
     const ids = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
     const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' } });
     await settle();
-    // Four cards fit; three under a message.
-    rooms.set(p.document, () => (p.document.querySelector('#screen .notice, #screen .warning') ? 370 : 396));
+    // Four cards fit; under a message, higher than the line it takes the place of, a little less.
+    rooms.set(p.document, () => (p.document.querySelector('#screen .said:not([hidden])') ? 370 : p.document.querySelector('#screen [data-about]:not([hidden])') ? 396 : 420));
     await go(p, 'door-conventions');
     await go(p, 'cards-2');
     const shown = () => cards(p).map((one) => one.querySelector('h4').textContent.replace('Regle ', ''));
@@ -1000,11 +1020,12 @@ describe('the page', () => {
     turn(p, 'regle-06');
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.deepEqual(shown(), ['05', '06', '07']);
+    const names = () => cards(p).filter((one) => !one.querySelector('p')).length;
+    assert.deepEqual([shown(), names(), p.document.querySelector('#screen [data-about]').hidden], [['03', '04', '05', '06'], 1, true]);
     await go(p, 'cards-1');
-    assert.deepEqual([shown(), /C’est changé/.test(p.text('screen'))], [['Résumé en tête de page', '00', '01'], true]);
+    assert.deepEqual([shown(), /C’est changé/.test(p.text('screen'))], [['Résumé en tête de page', '00', '01', '02'], true]);
     const seen = [...shown()];
-    for (const _ of [2, 3, 4]) { await go(p, 'cards-after'); seen.push(...shown()); }
+    for (const _ of [2, 3]) { await go(p, 'cards-after'); seen.push(...shown()); }
     assert.deepEqual(seen.slice(1), ids.map((id) => id.replace('regle-', '')));
   });
 

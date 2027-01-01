@@ -1440,18 +1440,22 @@ describe('the cards, page after page', () => {
   const named = ({ cards }) => cards.map((c) => c.id);
   const bar = (found) => found.bar.map((s) => `${s.label}${s.isChosen ? '*' : ''}${s.do ? '' : '-'}`).join(' ');
 
-  test('four at most, and a bar that leads to each of the others', () => {
-    const first = cardsInSight(setOf());
+  /** Pages of four. */
+  const fours = (cards) => Array.from({ length: Math.ceil(cards.length / 4) }, (_, n) => cards.slice(n * 4, n * 4 + 4).map((c) => c.id));
+  const inSight = (set) => cardsInSight(set, fours(set.cards));
+
+  test('the page that holds the card in use, and a bar that leads to each of the others', () => {
+    const first = inSight(setOf());
     assert.deepEqual([named(first), bar(first)], [ids.slice(0, 4), '‹- 1*- 2 3 ›']);
-    const last = cardsInSight(setOf({ card: first.bar[3].do.step }));
+    const last = inSight(setOf({ card: first.bar[3].do.step }));
     assert.deepEqual([named(last), bar(last)], [ids.slice(8), '‹ 1 2 3*- ›-']);
-    assert.deepEqual(named(cardsInSight(setOf({ card: last.bar[0].do.step }))), ids.slice(4, 8));
+    assert.deepEqual(named(inSight(setOf({ card: last.bar[0].do.step }))), ids.slice(4, 8));
     // Asked about one whose help was open: the question takes its place, on the same page.
-    const asking = cardsInSight(setOf({ card: { id: 'regle-5', isOpen: true }, asking: { action: 'hook', value: 'regle-5', isOn: true } }));
+    const asking = inSight(setOf({ card: { id: 'regle-5', isOpen: true }, asking: { action: 'hook', value: 'regle-5', isOn: true } }));
     assert.deepEqual([named(asking), asking.cards.map((c) => [c.help !== null, c.question !== null])], [ids.slice(4, 8), [[false, false], [false, true], [false, false], [false, false]]]);
     // One that is gone meanwhile: the first page.
-    assert.deepEqual(named(cardsInSight(setOf({ card: { id: 'partie', isOpen: true } }))), ids.slice(0, 4));
-    assert.deepEqual(cardsInSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
+    assert.deepEqual(named(inSight(setOf({ card: { id: 'partie', isOpen: true } }))), ids.slice(0, 4));
+    assert.deepEqual(inSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
   });
 
   test('a hook on for the whole computer meanwhile: what was asked about it is offered no more', () => {
@@ -1470,27 +1474,34 @@ describe('the cards, page after page', () => {
   test('many pages: five numbers at most, around the one in sight, and every page is reached', () => {
     const many = Array.from({ length: 40 }, (_, i) => `regle-${i}`);
     const set = { ...setOf(), cards: many.map((id) => ({ id })) };
-    const at = (n) => bar(cardsInSight({ ...set, at: many[n * 4] })).replaceAll('-', '');
+    const at = (n) => bar(inSight({ ...set, at: many[n * 4] })).replaceAll('-', '');
     assert.deepEqual([0, 1, 4, 8, 9].map(at), ['‹ 1* 2 3 4 5 ›', '‹ 1 2* 3 4 5 ›', '‹ 3 4 5* 6 7 ›', '‹ 6 7 8 9* 10 ›', '‹ 6 7 8 9 10* ›']);
     const seen = [];
-    for (let found = cardsInSight({ ...set, at: many[0] }); ;) {
+    for (let found = inSight({ ...set, at: many[0] }); ;) {
       seen.push(...named(found));
       const next = found.bar.at(-1).do;
       if (!next) break;
-      found = cardsInSight({ ...set, at: next.step.id });
+      found = inSight({ ...set, at: next.step.id });
     }
     assert.deepEqual(seen, many);
   });
 
-  test('in the room there is: fewer a page, the same whatever is unfolded, and the bar says so', () => {
+  test('in the room there is: as many a page as fit, the same whatever is unfolded, and the bar says so', () => {
     const size = (card, isSlim) => (isSlim ? 1 : card.help || card.question ? 8 : 3);
     const at = (doing, room) => { const found = cardsThatFit(setOf(doing), room, size); return [named(found), found.slim, found.bar.length - 2]; };
     const open = { card: { id: 'regle-4', isOpen: true } };
-    assert.deepEqual([at({}, 12), at({}, 11)], [[ids.slice(0, 4), [], 3], [ids.slice(0, 3), [], 4]]);
-    // Unfolded: whole where all fit, then the others keep their name, then it is alone.
-    assert.deepEqual(at(open, 17), [ids.slice(4, 8), [], 3]);
-    assert.deepEqual(at(open, 16), [ids.slice(4, 8), ['regle-5', 'regle-6', 'regle-7'], 3]);
-    assert.deepEqual(at(open, 9), [['regle-4'], [], 4]);
+    assert.deepEqual([at({}, 12), at({}, 11), at({}, 18), at({}, 33)], [[ids.slice(0, 4), [], 3], [ids.slice(0, 3), [], 4], [ids.slice(0, 6), [], 2], [ids, [], -2]]);
+    // Unfolded: as few as needed keep their name alone, the lowest first and those above it last; then it is alone.
+    assert.deepEqual(at(open, 15), [ids.slice(0, 5), ['regle-0', 'regle-1', 'regle-2'], 3]);
+    assert.deepEqual(at(open, 12), [ids.slice(4, 8), ['regle-7', 'regle-6', 'regle-5'], 3]);
+    assert.deepEqual(at({ card: { id: 'regle-5', isOpen: true } }, 15), [ids.slice(5, 10), ['regle-9', 'regle-8', 'regle-7'], 3]);
+    assert.deepEqual(at(open, 7), [['regle-4'], [], 5]);
+    // Less room for a while: no page moves, and the lowest gives way.
+    const said = cardsThatFit(setOf(), 11, size, 12);
+    assert.deepEqual([named(said), said.slim], [ids.slice(0, 4), ['regle-3']]);
+    // One higher than the others: its page alone holds fewer.
+    const tall = (n) => named(cardsThatFit({ ...setOf(), at: ids[n] }, 12, (card) => (card.id === 'regle-5' ? 6 : 3)));
+    assert.deepEqual([tall(0), tall(4), tall(7)], [ids.slice(0, 4), ids.slice(4, 7), ids.slice(7)]);
     assert.deepEqual(at({}, 1), [ids.slice(0, 2), [], 5], 'never fewer than two');
   });
 });

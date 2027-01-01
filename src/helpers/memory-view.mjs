@@ -137,9 +137,9 @@
  *   (`open`: the button that opens the closed vault)
  * What can be turned on or off, one card each, a few at a time (`cardsInSight`): a vault's conventions and a workspace's hooks look and behave alike.
  * @typedef {Act & { name: string }} NamedAct `name`: what a screen reader says, where several buttons bear the same word
- * @typedef {{ id: string, name: string, what: string, isOn: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null,
+ * @typedef {{ id: string, name: string, what: string, isOn: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null, hasWords: boolean,
  *   help: { lines: string[], guide: NamedAct|null }|null, question: QuestionPage|null }} Card
- *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `help`: null while folded; `question`: asked in the card, in the place of the rest)
+ *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `hasWords`: that help is more than the button of the guide; `help`: null while folded; `question`: asked in the card, in the place of the rest)
  * @typedef {{ id: string, at: string|null, page: string, before: string, after: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight
  * @typedef {{ id: string, label: string, name: string, isChosen: boolean, do: Do|null }} CardStep a button of the bar under the cards; `do`: null for the page in sight, and past the ends
  * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
@@ -597,7 +597,7 @@ const conventionName = (id, t) => conventionText(id, 'name', t) ?? inWords(id);
 const ALWAYS_ON = ['page-summary'];
 
 /** How many cards a page holds, where there is room for them. */
-export const CARDS_A_PAGE = 4;
+const CARDS_LEAST = 2;
 /** How many page numbers the bar shows, around the one in sight: more would push it out of a narrow panel. */
 const STEPS_MOST = 5;
 
@@ -615,6 +615,7 @@ function cardSet(id, items, base, question, doing, t) {
       return {
         ...one,
         turn: change && { ...act(`turn-${one.id}`, t(one.isOn ? 'memory.card.turnOff' : 'memory.card.turnOn'), { change }), name: t(one.isOn ? 'memory.conventions.turnOff' : 'memory.conventions.turnOn', { name: one.name }) },
+        hasWords: Boolean(more || example),
         fold: more || guide ? { ...act(`fold-${one.id}`, t(isOpen ? 'memory.card.less' : 'memory.card.more'), { show: { ...base, card: { id: one.id, isOpen: !isOpen } } }), name: `${t(isOpen ? 'memory.card.less' : 'memory.card.more')} : ${one.name}` } : null,
         help: isOpen ? { lines: [more, example].filter(Boolean), guide: guide && { ...act(`guide-${one.id}`, t('memory.card.guide'), { link: guide }), name: `${t('memory.card.guide')} : ${one.name}` } } : null,
         question: asked === one.id ? question : null,
@@ -627,19 +628,20 @@ function cardSet(id, items, base, question, doing, t) {
 export const cardAfter = (change, card) => (['convention', 'hook'].includes(change.action) ? { id: change.value, isOpen: card?.id === change.value && card?.isOpen === true } : card);
 
 /**
- * The page of cards in sight, `per` of them at most: the one that holds the card in use; and the bar to the others.
+ * The page of cards in sight, of these `pages`: the one that holds the card in use; and the bar to the others.
  * `step` changes the card alone: what was said stays, or its room would hold another card and the page would not be the next one.
  * @param {CardSet} set
+ * @param {string[][]} pages the ids of their cards
  * @returns {{ cards: Card[], bar: CardStep[] }}
  */
-export function cardsInSight(set, per = CARDS_A_PAGE) {
-  const total = Math.ceil(set.cards.length / per);
-  const shown = Math.floor(Math.max(0, set.cards.findIndex((c) => c.id === set.at)) / per);
+export function cardsInSight(set, pages) {
+  const total = pages.length;
+  const shown = Math.max(0, pages.findIndex((ids) => ids.includes(set.at)));
   const to = (n, id, label, name) => ({ id: `cards-${id}`, label, name, isChosen: id === String(n + 1) && n === shown,
-    do: n < 0 || n >= total || n === shown ? null : { step: { id: set.cards[n * per].id, isOpen: false } } });
+    do: n < 0 || n >= total || n === shown ? null : { step: { id: pages[n][0], isOpen: false } } });
   const from = Math.max(0, Math.min(shown - Math.floor(STEPS_MOST / 2), total - STEPS_MOST));
   return {
-    cards: set.cards.slice(shown * per, (shown + 1) * per),
+    cards: set.cards.filter((card) => pages[shown]?.includes(card.id)),
     bar: total < 2 ? [] : [
       to(shown - 1, 'before', '‹', set.before),
       ...Array.from({ length: Math.min(STEPS_MOST, total) }, (_, i) => from + i).map((n) => to(n, String(n + 1), String(n + 1), set.page.replace('{n}', String(n + 1)).replace('{total}', String(total)))),
@@ -649,23 +651,36 @@ export function cardsInSight(set, per = CARDS_A_PAGE) {
 }
 
 /**
- * The same in the room there is, so that the bar stays in sight: as many a page as fit there folded, two at least, on every page alike.
- * Where the card unfolded, or asked about, leaves the others too little of it, they keep their name alone (`slim`); then they leave it the page.
+ * The same in the room there is, so that the bar stays in sight: each page holds as many as fit there folded, two at least.
+ * The pages are made for `pageRoom`, the room there is while nothing is said: what is said, unfolded or asked about leaves
+ * every card on its page. Where the others have too little room left, as few as needed keep their name alone (`slim`): the
+ * lowest first, so that the one in use stays where it was pressed. Then that one has the page for itself.
  * @param {CardSet} set
  * @param {number} room
  * @param {(card: Card, isSlim: boolean) => number} sizeOf what a card takes, with the blank after it
  */
-export function cardsThatFit(set, room, sizeOf) {
-  const taken = (/** @type {Card[]} */ cards, used = null) => cards.reduce((sum, card) => sum + sizeOf(card, used !== null && card !== used), 0);
-  const folded = { ...set, cards: set.cards.map((card) => ({ ...card, help: null, question: null })) };
-  const sizes = folded.cards.map((card) => sizeOf(card, false));
-  const fits = (per) => sizes.every((_, n) => n % per !== 0 || sizes.slice(n, n + per).reduce((sum, size) => sum + size, 0) <= room);
-  let per = CARDS_A_PAGE;
-  while (per > 2 && !fits(per)) per -= 1;
-  const { cards, bar } = cardsInSight(set, per);
-  const used = cards.find((card) => card.help || card.question);
-  if (!used || taken(cards) <= room) return { cards, bar, slim: [] };
-  return taken(cards, used) <= room ? { cards, bar, slim: cards.filter((card) => card !== used).map((card) => card.id) } : { cards: [used], bar, slim: [] };
+export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
+  /** @type {string[][]} */
+  const pages = [];
+  let left = 0;
+  for (const card of set.cards) {
+    const size = sizeOf({ ...card, help: null, question: null }, false);
+    const page = pages.at(-1);
+    if (page && (page.length < CARDS_LEAST || size <= left)) { page.push(card.id); left -= size; } else { pages.push([card.id]); left = pageRoom - size; }
+  }
+  const { cards, bar } = cardsInSight(set, pages);
+  const used = Math.max(0, cards.findIndex((card) => card.id === set.at));
+  /** @type {string[]} */
+  const slim = [];
+  let over = cards.reduce((sum, card) => sum + sizeOf(card, false), 0) - room;
+  for (const card of [...cards.slice(used + 1).reverse(), ...cards.slice(0, used)]) {
+    if (over <= 0) break;
+    slim.push(card.id);
+    over -= sizeOf(card, false) - sizeOf(card, true);
+  }
+  if (over <= 0) return { cards, bar, slim };
+  // Nothing unfolded: two folded cards are the least, whatever the room.
+  return cards[used]?.help || cards[used]?.question ? { cards: [cards[used]], bar, slim: [] } : { cards, bar, slim: [] };
 }
 
 /** The vault's conventions, one card each, or why there is none to show. */

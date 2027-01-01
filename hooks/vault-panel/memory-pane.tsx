@@ -60,13 +60,17 @@ const brainRowsAt = (columns: number) => 4 + (columns < SHELVES_FROM ? 11 : 0.36
 const blankOf = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="M0 0" fill="none"/></svg>`
 const FEWEST_FILES = 5
 // Around the cards that turn a function on or off: in a vault's tile, then on the hooks' own page. The bar under them never leaves.
-const AROUND_CARDS = { tile: 13, page: 10.6 }
+const AROUND_CARDS = { tile: 12.9, page: 10.6 }
 // A card's frame and its name, and one that shows no more than its name, for want of room.
-const CARD_ROWS = 2.25
+const CARD_ROWS = 2.1
 const SLIM_ROWS = 2.25
 const CARD_GAP = 0.4
 // The blank it makes, in rows.
 const CARD_BLANK = 0.25
+// What is said above the cards, on one line: as high as the line it takes the place of.
+const NOTICE_ROWS = 1.35
+// A pane that does not say how high it is.
+const USUAL_ROWS = 44
 // The widest a bubble of help gets, in cells, and where one under the title begins.
 const TIP_COLUMNS = 40
 const UNDER_TITLE = 3.2
@@ -595,7 +599,7 @@ export function drawMemory(
     return (
       <Box key="memory-page" flexDirection="column" gap={0.5}>
         {headOfCards(page.title, page.count)}
-        <Text key="memory-page-scope" size="caption" dimColor>{page.scope}</Text>
+        {!(cards && screen.notice) && <Text key="memory-page-scope" size="caption" dimColor>{page.scope}</Text>}
         {page.note && (
           <Box key="memory-conventions-note" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
             <Text size="caption" color={page.note.tone === 'warning' ? 'warning' : undefined}>
@@ -620,10 +624,10 @@ export function drawMemory(
 
   const cardRows = (card: Card, isSlim: boolean) => {
     if (isSlim) return SLIM_ROWS
-    if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + ACT_ROWS + 0.6
+    if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + ACT_ROWS + 0.6
     const said = [card.what, card.note, ...(card.help?.lines ?? [])].filter(Boolean) as string[]
 
-    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + (card.help ? ACT_ROWS + 0.7 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
+    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + (card.help ? ACT_ROWS + 0.7 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
   }
 
   // Its name says what it is about; the eye has the card around it.
@@ -642,7 +646,7 @@ export function drawMemory(
   // What a card says, sentence by sentence: where even alone it is higher than its room, part of them, and a grey bar.
   const saidIn = (card: Card) => (card.question ? card.question.lines : [card.what, card.note, ...(card.help?.lines ?? [])]).filter(Boolean) as string[]
   const sentencesIn = (card: Card) => saidIn(card).flatMap(said => said.split(/(?<=[.!?]) (?=\p{Lu})/u))
-  const smallRows = (said: string[]) => said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0)
+  const smallRows = (said: string[]) => said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0)
   const partOf = (card: Card, room: number) => {
     const said = sentencesIn(card)
     const left = Math.max(SMALL_ROWS, room - (cardRows(card, false) - smallRows(saidIn(card))))
@@ -706,11 +710,13 @@ export function drawMemory(
     )
   }
 
-  const seenOf = (set: CardSet, around: number) => {
-    const room = given.rows > 0 ? given.rows - around : Infinity
+  // `notice`: what is said, in the place of the `about` rows that say what the page is about; the pages are made as without it.
+  const seenOf = (set: CardSet, around: number, notice: { text: string } | null, about: number) => {
+    const pageRoom = (given.rows > 0 ? given.rows : USUAL_ROWS) - around
+    const room = pageRoom - (notice ? Math.max(0, NOTICE_ROWS + 1.2 * (linesOf(notice.text, given.columns) - 1) - about) : 0)
     // Under a question, only its two answers, and leaving the page: another card pressed would take its place.
     const isAsking = set.cards.some(card => card.question)
-    const { cards, bar, slim } = cardsThatFit(set, room, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK)
+    const { cards, bar, slim } = cardsThatFit(set, room, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK, pageRoom)
 
     const isTooHigh = cards.length === 1 && Boolean(cards[0]!.help || cards[0]!.question) && cardRows(cards[0]!, false) + CARD_BLANK > room
 
@@ -723,7 +729,7 @@ export function drawMemory(
   const cardsInTile = (screen: VaultScreen, set: CardSet) => {
     const { page } = screen
 
-    return seenOf(set, AROUND_CARDS.tile + besides(screen) + (page?.kind === 'conventions' && page.note ? SMALL_ROWS * smallLines(page.note.text) + 0.5 : 0))
+    return seenOf(set, AROUND_CARDS.tile + besides(screen) - noticeRows(screen.notice) + (page?.kind === 'conventions' && page.note ? SMALL_ROWS * smallLines(page.note.text) + 0.5 : 0), screen.notice, NOTICE_ROWS)
   }
 
   // Always at the foot: the way back, and the other pages of cards.
@@ -915,6 +921,8 @@ export function drawMemory(
   const linesOf = (text: string, width = wide) => Math.max(1, Math.ceil(cells(text) / width))
   // The small text holds more of them in the same width.
   const smallLines = (text: string, less = 0) => linesOf(text, Math.max(12, (wide - less) * 1.2))
+  // In a card, as measured in the application: 87 letters in a pane of 66, less what a last word leaves blank.
+  const cardLines = (text: string) => linesOf(text, Math.max(12, wide * 0.96))
   const rowsOf = (pieces: Piece[]) => pieces.reduce((sum, piece) => sum + piece.rows, 0)
 
   const actButton = (act: Act, isBusy: boolean) => {
@@ -1258,14 +1266,15 @@ export function drawMemory(
     const linking = screen.blocks.find(block => block.type === 'transfer')
     // Too narrow for one line, the pages' buttons take several.
     const lines = Math.ceil((screen.parts.reduce((sum, part) => sum + cells(part.label) + 6, 0) + screen.acts.reduce((sum, act) => sum + cells(act.label) + 5, 0)) / Math.max(1, given.columns))
-    const taken = noticeRows(screen.notice) + (screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0)
+    const tabs = screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0
+    const taken = noticeRows(screen.notice) + tabs
     if (screen.cards) {
-      const { bar, draw } = seenOf(screen.cards, AROUND_CARDS.page + taken + rowsOf(pieces) + brainRows)
+      const { bar, draw } = seenOf(screen.cards, AROUND_CARDS.page + tabs + rowsOf(pieces) + brainRows, screen.notice, rowsOf(pieces))
 
       return (
         <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5} minHeight={Math.max(0, given.rows - AROUND_TILE - brainRows)}>
           {headOfCards(screen.heading, screen.count)}
-          {pieces.map(piece => piece.draw())}
+          {!screen.notice && pieces.map(piece => piece.draw())}
           {noticeOf(screen.notice)}
           {draw(screen.isBusy)}
           <Box key="memory-rest" flexGrow={1} />

@@ -416,7 +416,7 @@ const showConventions = async (ui: any, state: State) => {
 }
 
 test('the conventions: each its name, what it does, its state and its button; one is turned on after a yes', async ($, on) => {
-  const { state, ui } = await opened($, on)
+  const { state, ui } = await opened($, on, {}, 37)
   state.onWrite = applying(state)
   await showConventions(ui, state)
   // The one nobody chooses: a word, and nothing to press.
@@ -428,7 +428,7 @@ test('the conventions: each its name, what it does, its state and its button; on
   // The languages are not turned on from here, and it says where.
   expect((await texts(ui, 'memory-card-languages')).join(' ')).toMatch(/obsidian-router:conventions/)
   expect(await switchOf(ui, 'languages')).toBe('Désactivé -')
-  // Four a page. One the texts do not know yet keeps its own name, on the next.
+  // Four fit here. One the texts do not know yet keeps its own name, on the next.
   expect(await ui.find({ key: 'memory-card-une-nouvelle' })).toBeFalsy()
   await ui.press({ key: 'memory-cards-2' })
   expect((await texts(ui, 'memory-card-une-nouvelle'))[0]).toBe('Une nouvelle')
@@ -898,7 +898,7 @@ test('turning a convention off asks first, says it is for every workspace, and c
   // In its own card: the others stay, and so does the bar.
   expect(JSON.stringify(await ui.find({ key: 'memory-card-source-type' }))).toContain('memory-question')
   expect(await switchOf(ui, 'heading-hierarchy')).toBe('Désactivé -')
-  expect(await ui.find({ key: 'memory-cards-2' })).toBeTruthy()
+  expect(await ui.find({ key: 'memory-cards-bar' })).toBeTruthy()
   await ui.press({ key: 'memory-no' })
   expect(await until(ui, { key: 'memory-cards-conventions' })).toBe(true)
   expect(writes(state)).toEqual([])
@@ -1052,36 +1052,70 @@ for (const second of ['memory-turn-heading-hierarchy', 'memory-fold-heading-hier
     await ui.unmount()
   })
 
-test('a message takes room from the cards: the one changed stays in sight, and the message stays from a page to the next', async ($, on) => {
+test('a message takes the place of the line above the cards: no card moves, and the message stays from a page to the next', async ($, on) => {
   const many = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`)
   const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library: many } })
   state.onWrite = applying(state)
   await wide.unmount()
   const names = async (ui: any) => (await texts(ui, 'memory-cards-conventions')).filter(line => /^(Regle \d|Résumé)/.test(line)).map(line => line.replace('Regle ', ''))
-  // The lowest pane where four cards fit: under a message, three.
+  // The lowest pane where four cards fit, with no row to spare.
   const at = (rows: number) => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
   let rows = 28
   let ui: any
   for (; ; rows += 0.5) {
     ui = await at(rows)
     await showConventions(ui, state)
+    // The first page has a lower card.
+    await ui.press({ key: 'memory-cards-2' })
     if ((await names(ui)).length === 4) break
     await ui.press({ key: 'memory-back' })
     await ui.unmount()
   }
-  await ui.press({ key: 'memory-cards-2' })
   expect(await names(ui)).toEqual(['03', '04', '05', '06'])
   await turn(ui, 'regle-06')
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
-  expect(await names(ui)).toEqual(['05', '06', '07'])
+  expect(await names(ui)).toEqual(['03', '04', '05', '06'])
+  // Each still whole, with its button.
+  for (const id of ['03', '04', '05', '06']) expect(Boolean(await ui.find({ key: `memory-turn-regle-${id}` }))).toBe(true)
+  expect(await ui.find({ key: 'memory-page-scope' })).toBeFalsy()
   await ui.press({ key: 'memory-cards-1' })
   const seen = await names(ui)
-  for (const _ of [2, 3, 4]) {
+  for (const _ of [2, 3]) {
     await ui.press({ key: 'memory-cards-after' })
     seen.push(...(await names(ui)))
   }
   expect(seen.slice(1)).toEqual(many.map(id => id.replace('regle-', '')))
   expect(await has(ui, /C’est changé/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a pane of the usual size is filled: six cards, not one less than it has room for', async ($, on) => {
+  // Each says what it does on one line.
+  const library = ['path-disambiguation', 'wiki-query-first', 'description-frontmatter', 'auto-enrichment', 'claim-citations', 'source-type', 'temporal-validity', 'heading-hierarchy']
+  const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library } })
+  await wide.unmount()
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  await showConventions(ui, state)
+  expect((await texts(ui, 'memory-cards-conventions')).filter(line => line === '▸ En savoir plus').length).toBe(6)
+  await ui.unmount()
+})
+
+test('a convention changed from the other panel under its question: the question is gone for good, and the cards can be pressed', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  await showConventions(ui, state)
+  await ask(ui, 'heading-hierarchy')
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  applying(state)('install_conventions', { ids: ['heading-hierarchy'] })
+  await $.command.run({ command: 'vaults', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 90 } })
+  const old = await $.ui.mount({ ...PANE, requestId: 'vault-panel', surface: 'desktop' })
+  expect(await until(old, { key: 'nav-config' })).toBe(true)
+  await old.press({ key: 'nav-config' })
+  await turns(state)
+  await old.unmount()
+  expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+  await ui.press({ key: 'memory-fold-source-type' })
+  expect(await until(ui, { key: 'memory-help-source-type' })).toBe(true)
+  expect(writes(state)).toEqual([])
   await ui.unmount()
 })
 
@@ -3914,7 +3948,7 @@ test('the pages of the workspace, in a pane of the usual size: whole, with no ba
     expect(JSON.stringify(await ui.drawn())).not.toMatch(/memory-(list-bar|scroll|thumb)/)
   }
   // Whatever is unfolded or asked, page after page: every row of it stays over the bar.
-  expect((await texts(ui, 'memory-cards-steps')).join(' ')).toBe('‹ 1 2 3 ›')
+  expect((await texts(ui, 'memory-cards-steps')).join(' ')).toBe('‹ 1 2 ›')
   await guide(ui, 'check-router-update')
   await turns(state)
   expect(own.urls).toEqual(['https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md#check-router-update'])
