@@ -55,7 +55,7 @@ This check verifies the **value**, nothing else. It verifies neither the move fr
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Prompt status**.
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Prompt status**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `prompt-status` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 
