@@ -1,4 +1,4 @@
-# family-routing — a single vault for the family, one folder per person, nothing private
+# Family filing (`family-routing`) — a single vault for the family, one folder per person, nothing private
 
 🇫🇷 [Lire cette page en français](family-routing.md)
 
@@ -105,6 +105,8 @@ The router only provides what Claude uses: writing a note returns the vault and 
 A companion guide, `who-is-speaking`, helps Claude ask the question "who is speaking?" and recognize nicknames.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Family filing**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `family-routing` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

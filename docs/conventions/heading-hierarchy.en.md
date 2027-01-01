@@ -1,4 +1,4 @@
-# heading-hierarchy — a readable outline in every page
+# Headings in order (`heading-hierarchy`) — a readable outline in every page
 
 🇫🇷 [Lire cette page en français](heading-hierarchy.md)
 
@@ -65,6 +65,8 @@ The check on writing also has its limits:
 **For everything else, the router checks nothing**: the single H1, skipped levels, the 200-word rule and the sections of the other page types rest on Claude, which follows the instruction.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Headings in order**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `heading-hierarchy` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

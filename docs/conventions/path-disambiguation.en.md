@@ -1,4 +1,4 @@
-# path-disambiguation — not confusing the project folder and the vault folder
+# Paths kept apart (`path-disambiguation`) — not confusing the project folder and the vault folder
 
 🇫🇷 [Lire cette page en français](path-disambiguation.md)
 
@@ -49,6 +49,8 @@ The router does not stop Claude from writing a wrong location. Two automations h
 If neither of the two is turned on, the rule rests entirely on Claude, which follows the instruction.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Paths kept apart**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `path-disambiguation` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

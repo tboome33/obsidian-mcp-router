@@ -22,6 +22,11 @@ import { SNIPPETS_DIR } from '../src/helpers/convention-catalogue.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs', 'conventions');
+/** Documented ahead of the version that brings it: the page says from which one it holds. Not in the library, nor in the panel's texts yet. */
+const PAGE_SUMMARY_ID = 'page-summary';
+const AHEAD = { fr: 'Résumé en tête de page', en: 'Summary at the top of the page' };
+/** The name each convention has in the panel: its page bears the same one, so that a reader knows where the link led. */
+const nameIn = (locale) => (id) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'locales', `${locale}.json`), 'utf8'))[`convention.${id}.name`] ?? (id === PAGE_SUMMARY_ID ? AHEAD[locale] : undefined);
 
 /** The seven sections of a page, in the order the index page announces. */
 const FRENCH_PLAN = [
@@ -44,8 +49,8 @@ const ENGLISH_PLAN = [
 ];
 
 const EDITIONS = [
-  { ext: '.md', plan: FRENCH_PLAN, tableHead: '| Convention | Ce qu\'elle fait, en une ligne |' },
-  { ext: '.en.md', plan: ENGLISH_PLAN, tableHead: '| Convention | What it does, in one line |' },
+  { ext: '.md', nameOf: nameIn('fr'), plan: FRENCH_PLAN, tableHead: '| Convention | Ce qu\'elle fait, en une ligne |' },
+  { ext: '.en.md', nameOf: nameIn('en'), plan: ENGLISH_PLAN, tableHead: '| Convention | What it does, in one line |' },
 ];
 
 function markdownStems(dir, ext = '.md') {
@@ -56,6 +61,8 @@ function markdownStems(dir, ext = '.md') {
 }
 
 const snippetIds = markdownStems(SNIPPETS_DIR);
+/** What the router documents: the library, and the one convention in force everywhere, which is in no library file. */
+const documentedIds = [...snippetIds, PAGE_SUMMARY_ID].sort();
 const pageIdsIn = (ext) => markdownStems(DOCS_DIR, ext).filter((stem) => stem !== 'README');
 
 function h2Titles(markdown) {
@@ -68,7 +75,7 @@ function h2Titles(markdown) {
   return titles;
 }
 
-for (const { ext, plan, tableHead } of EDITIONS) {
+for (const { ext, nameOf, plan, tableHead } of EDITIONS) {
   const pageIds = pageIdsIn(ext);
 
   test(`<id>${ext}: the comparison has something to compare`, () => {
@@ -78,19 +85,19 @@ for (const { ext, plan, tableHead } of EDITIONS) {
   });
 
   test(`<id>${ext}: every convention snippet has its documentation page`, () => {
-    const missing = snippetIds.filter((id) => !pageIds.includes(id));
+    const missing = documentedIds.filter((id) => !pageIds.includes(id));
     assert.deepEqual(missing, [], `no docs/conventions/<id>${ext} for: ${missing.join(', ')}`);
   });
 
   test(`<id>${ext}: no documentation page is left without its convention snippet`, () => {
-    const orphans = pageIds.filter((id) => !snippetIds.includes(id));
+    const orphans = pageIds.filter((id) => !documentedIds.includes(id));
     assert.deepEqual(orphans, [], `docs/conventions/ documents no snippet for: ${orphans.join(', ')}`);
   });
 
   test(`<id>${ext}: every page follows the one plan, in order`, () => {
     for (const id of pageIds) {
       const text = fs.readFileSync(path.join(DOCS_DIR, `${id}${ext}`), 'utf8');
-      assert.ok(text.startsWith(`# ${id} — `), `${id}${ext}: the title must start with the convention id`);
+      assert.ok(text.startsWith(`# ${nameOf(id)} (\`${id}\`) — `), `${id}${ext}: the title must start with the name the panel shows, then the id`);
       assert.deepEqual(h2Titles(text), plan, `${id}${ext}: sections differ from the plan`);
     }
   });
@@ -114,16 +121,18 @@ for (const { ext, plan, tableHead } of EDITIONS) {
     assert.equal(afterTable, '', `README${ext}: the table of conventions is not followed by a blank line — "${afterTable}" would be one more row`);
     const tableLines = lines.filter((l) => l.trimStart().startsWith('|'));
     assert.equal(tableLines.length, body.length + 2, `README${ext}: a table line sits outside the table of conventions`);
-    const ROW = /^\| \[`([a-z0-9-]+)`\]\(([a-z0-9-]+)(\.[a-z.]+)\) \| ([^|]{20,}) \|$/;
+    const ROW = /^\| \[([^\]|]+)\]\(([a-z0-9-]+)(\.[a-z.]+)\) \(`([a-z0-9-]+)`\) \| ([^|]{20,}) \|$/;
     const ids = [];
     for (const line of body) {
       const m = ROW.exec(line);
-      assert.ok(m, `README${ext}: this table row is not "| [\`id\`](id.md) | one sentence |": ${line}`);
-      assert.equal(m[2], m[1], `README${ext}: the link named ${m[1]} points at ${m[2]}${m[3]}`);
-      assert.equal(m[3], ext, `README${ext}: ${m[1]} is linked in the other language`);
-      ids.push(m[1]);
+      assert.ok(m, `README${ext}: this table row is not "| [name](id.md) (\`id\`) | one sentence |": ${line}`);
+      const [, name, file, linked, id] = m;
+      assert.equal(file, id, `README${ext}: the link beside ${id} points at ${file}${linked}`);
+      assert.equal(name, nameOf(id), `README${ext}: ${id} has not the name the panel shows`);
+      assert.equal(linked, ext, `README${ext}: ${id} is linked in the other language`);
+      ids.push(id);
     }
-    assert.deepEqual(ids, snippetIds, 'the table of the index page and the snippets differ (one row each, in alphabetical order)');
+    assert.deepEqual(ids, documentedIds, 'the table of the index page and the snippets differ (one row each, in alphabetical order)');
   });
 }
 

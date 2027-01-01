@@ -1,4 +1,4 @@
-# wiki-query-first — searching the wiki before answering
+# Searching before answering (`wiki-query-first`) — searching the wiki before answering
 
 🇫🇷 [Lire cette page en français](wiki-query-first.md)
 
@@ -54,6 +54,8 @@ The router does, however, apply a real rule on a neighboring point: in a project
 If the hook is not turned on, the rule rests entirely on Claude, which follows the instruction.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Searching before answering**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `wiki-query-first` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

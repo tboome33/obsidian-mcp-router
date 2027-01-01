@@ -1,4 +1,4 @@
-# roadmap-discipline — roadmaps filed in the vault and kept up to date
+# Roadmaps kept up to date (`roadmap-discipline`) — roadmaps filed in the vault and kept up to date
 
 🇫🇷 [Lire cette page en français](roadmap-discipline.md)
 
@@ -61,6 +61,8 @@ The phase is not marked "delivered", since the export is still to be done.
 The router only provides the tools to read and change the page. Creating the roadmap in the right place, ticking the boxes and reading again before announcing the end of a phase rest entirely on Claude, which follows the instruction.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Roadmaps kept up to date**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `roadmap-discipline` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

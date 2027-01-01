@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](README.md)
 
-> This page lists the fourteen conventions that the router can install in a vault, with one line per convention and a link to its detailed sheet.
+> This page lists the router conventions: fourteen that you choose for each vault, and one that always holds. Each has one line and a link to its detailed sheet.
 
 ## What is a convention?
 
@@ -12,24 +12,27 @@ So installing a convention means adding its section to the file. Removing it mea
 
 **A convention is an instruction, not a lock.** Claude follows it because it reads it, the way a person follows a house rule. For some conventions, the router adds a real check: a warning at the time of writing, an automatic reminder, or a verification on request. For others, there is no check at all. Each sheet says which of the two cases applies, in the section "What the router really checks".
 
-## The fourteen conventions
+## The conventions, one per line
+
+All of them are a choice, except one: "Summary at the top of the page" holds in every vault, with nothing to install.
 
 | Convention | What it does, in one line |
 |---|---|
-| [`auto-enrichment`](auto-enrichment.en.md) | Claude offers to record in the wiki what is worth keeping from a conversation, according to the chosen mode. |
-| [`claim-citations`](claim-citations.en.md) | A claim taken from a long source gives the lines of the source that back it up. |
-| [`default-vault-health-check`](default-vault-health-check.en.md) | At the start of a session, Claude checks that the vault responds; if not, it says so, with a link to open it. |
-| [`description-frontmatter`](description-frontmatter.en.md) | Each page carries a "description" sentence that says what you learn from it. |
-| [`family-routing`](family-routing.en.md) | For a vault shared by a family: each note goes into the folder of the person it concerns, and nothing sensitive is written without a yes. |
-| [`heading-hierarchy`](heading-hierarchy.en.md) | Each page has a single main title, then sections and subsections in order. |
-| [`languages`](languages.en.md) | Declares the languages of the vault; the first one is the main language of the pages. |
-| [`log-discipline`](log-discipline.en.md) | The journal stays an index of one line per step; the detail goes into one file per session. |
-| [`path-disambiguation`](path-disambiguation.en.md) | Prevents mixing up the project path and the vault path when the two folders have the same name. |
-| [`prompt-status`](prompt-status.en.md) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
-| [`roadmap-discipline`](roadmap-discipline.en.md) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |
-| [`source-type`](source-type.en.md) | Each page says where its content comes from: quoted from a source, inferred from it, or written by Claude. |
-| [`temporal-validity`](temporal-validity.en.md) | A page can say from when to when it applies (a rate, a rule, a contract). |
-| [`wiki-query-first`](wiki-query-first.en.md) | Claude searches the wiki before answering a substantial question. |
+| [Enriching the wiki](auto-enrichment.en.md) (`auto-enrichment`) | Claude offers to record in the wiki what is worth keeping from a conversation, according to the chosen mode. |
+| [Evidence for claims](claim-citations.en.md) (`claim-citations`) | A claim taken from a long source gives the lines of the source that back it up. |
+| [Checking the vault at the start](default-vault-health-check.en.md) (`default-vault-health-check`) | At the start of a session, Claude checks that the vault responds; if not, it says so, with a link to open it. |
+| [Page descriptions](description-frontmatter.en.md) (`description-frontmatter`) | Each page carries a "description" sentence that says what you learn from it. |
+| [Family filing](family-routing.en.md) (`family-routing`) | For a vault shared by a family: each note goes into the folder of the person it concerns, and nothing sensitive is written without a yes. |
+| [Headings in order](heading-hierarchy.en.md) (`heading-hierarchy`) | Each page has a single main title, then sections and subsections in order. |
+| [Languages](languages.en.md) (`languages`) | Declares the languages of the vault; the first one is the main language of the pages. |
+| [Short journal](log-discipline.en.md) (`log-discipline`) | The journal stays an index of one line per step; the detail goes into one file per session. |
+| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Always on.** Each page opens with a short summary, for people and for agents alike. |
+| [Paths kept apart](path-disambiguation.en.md) (`path-disambiguation`) | Prevents mixing up the project path and the vault path when the two folders have the same name. |
+| [Prompt status](prompt-status.en.md) (`prompt-status`) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
+| [Roadmaps kept up to date](roadmap-discipline.en.md) (`roadmap-discipline`) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |
+| [Page sources](source-type.en.md) (`source-type`) | Each page says where its content comes from: quoted from a source, inferred from it, or written by Claude. |
+| [Validity in time](temporal-validity.en.md) (`temporal-validity`) | A page can say from when to when it applies (a rate, a rule, a contract). |
+| [Searching before answering](wiki-query-first.en.md) (`wiki-query-first`) | Claude searches the wiki before answering a substantial question. |
 
 ## How each sheet is built
 
@@ -45,7 +48,9 @@ All the sheets follow the same plan, so that you find the same information in th
 
 ## Install or remove a convention
 
-There are two ways to do it, and they give the same result.
+There are two ways to do it, and they give the same result. A third one comes with the new panel.
+
+**From "Memory".** This is the new panel, expected in a version **after 0.141.1**. There, the **⚙ Conventions** button of a vault shows one card per convention, with a switch and a help text. If you do not have it yet, use one of the two ways below.
 
 **From the vault panel.** Open the **Configuration** tab, section **Conventions**. Each convention has a checkbox: tick it to install, untick it to remove. Nothing is written until you have clicked **Save**; **Cancel** discards your changes.
 

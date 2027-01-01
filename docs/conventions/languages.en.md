@@ -1,4 +1,4 @@
-# languages — declaring the languages of the vault
+# Languages (`languages`) — declaring the languages of the vault
 
 🇫🇷 [Lire cette page en français](languages.md)
 
@@ -65,6 +65,8 @@ This check on writing does not cover everything. Here is what it really looks at
 These reports are **warnings, never refusals**: the page is written, and it is up to Claude to fix it. If the vault has two competing conventions files, or an unreadable value, the router checks nothing rather than guess.
 
 ## Install or remove
+
+**From "Memory"**: the vault's **⚙ Conventions** button, **Languages** (to remove it; installing it asks for the languages, see below).
 
 **Installing in an existing vault: from the conversation.** This convention needs a value, and the **Configuration** tab of the panel does not ask for it. Type `/obsidian-router:conventions install languages`: Claude asks you for the list of languages, then installs it. In the **Configuration** tab, as long as it is absent, its checkbox cannot be ticked and a line points you to this command.
 
