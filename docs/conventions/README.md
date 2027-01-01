@@ -2,7 +2,7 @@
 
 🇬🇧 [Read this page in English](README.en.md)
 
-> Cette page liste les conventions du router : quatorze que vous choisissez pour chaque vault, et une qui vaut toujours, à partir de la version qui suit la 0.141.1. Chacune a une ligne et un lien vers sa fiche détaillée.
+> Cette page liste les conventions du router : quatorze que vous choisissez pour chaque vault, et une, à venir, qui vaudra toujours. Chacune a une ligne et un lien vers sa fiche détaillée.
 
 ## Une convention, c'est quoi ?
 
@@ -14,7 +14,7 @@ Installer une convention, c'est donc ajouter sa section au fichier. La retirer, 
 
 ## Les conventions, une par ligne
 
-Toutes se choisissent, sauf une : « Résumé en tête de page » vaut dans tous les vaults, sans rien installer. La version 0.141.1 et les précédentes ne l'ont pas.
+Toutes se choisissent, sauf une, à venir : « Résumé en tête de page » vaudra dans tous les vaults, sans rien installer. La version 0.141.1 et les précédentes ne l'ont pas.
 
 | Convention | Ce qu'elle fait, en une ligne |
 |---|---|
@@ -26,7 +26,7 @@ Toutes se choisissent, sauf une : « Résumé en tête de page » vaut dans tous
 | [Titres en ordre](heading-hierarchy.md) (`heading-hierarchy`) | Chaque page a un seul grand titre, puis des sections et sous-sections dans l'ordre. |
 | [Langues](languages.md) (`languages`) | Déclare les langues du vault ; la première est la langue principale des pages. |
 | [Journal court](log-discipline.md) (`log-discipline`) | Le journal reste un index d'une ligne par étape ; le détail va dans un fichier par session. |
-| [Résumé en tête de page](page-summary.md) (`page-summary`) | **Toujours active** (après la 0.141.1). Chaque page commence par un court résumé, pour les personnes comme pour les agents. |
+| [Résumé en tête de page](page-summary.md) (`page-summary`) | **À venir, toujours active.** Chaque page commence par un court résumé, pour les personnes comme pour les agents. |
 | [Chemins sans confusion](path-disambiguation.md) (`path-disambiguation`) | Empêche de mélanger le chemin du projet et celui du vault quand les deux dossiers portent le même nom. |
 | [Suivi des prompts](prompt-status.md) (`prompt-status`) | Une page de type « prompt » (un ordre de travail) porte un statut qui dit où en est son exécution. |
 | [Roadmaps à jour](roadmap-discipline.md) (`roadmap-discipline`) | Les roadmaps du vault ont une forme fixe, et leurs cases sont cochées dès que le travail est livré. |
