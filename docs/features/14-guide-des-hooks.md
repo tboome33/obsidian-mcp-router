@@ -20,7 +20,7 @@ Le router en livre onze, en deux familles :
 | [Reprendre où on en était](#hot-cache-load)<br>`hot-cache-load` | toujours actif | démarrage, après un compactage | charge le résumé des sujets récents du vault | lit |
 | [Dire quels vaults sont liés](#workspace-briefing)<br>`workspace-briefing` | toujours actif | démarrage, après un compactage | dit à quels vaults ce projet est lié, et si la recherche sémantique marche | lit |
 | [Rappeler les décisions déjà prises](#decisions-recall)<br>`decisions-recall` | toujours actif | à chaque message | rappelle les décisions déjà tranchées qui touchent la demande | lit |
-| [Chercher dans tes notes avant de répondre](#wiki-query-first-nudge)<br>`wiki-query-first-nudge` | au choix | à chaque message | pousse Claude à chercher dans le wiki avant de répondre | lit · ≈ 2 000 tokens par message |
+| [Chercher dans tes notes avant de répondre](#wiki-query-first-nudge)<br>`wiki-query-first-nudge` | au choix | à chaque message d'au moins 20 caractères | pousse Claude à chercher dans le wiki avant de répondre | lit · ≈ 2 000 tokens par message |
 | [Tenir un journal des sessions](#session-auto-journal)<br>`session-auto-journal` | au choix | toute la session | écrit un journal de chaque session dans le vault | **écrit** (vault) |
 | [Garder les anciennes versions des notes](#wiki-autocommit)<br>`wiki-autocommit` | au choix | après chaque écriture dans le vault | committe le wiki dans git | **écrit** (git) |
 | [Vérifier les liens vers tes notes](#vault-link-linter)<br>`vault-link-linter` | au choix | fin de chaque réponse | refuse une réponse dont les liens vers le vault ne sont pas cliquables | **bloque** |
@@ -127,10 +127,10 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 **À quoi il sert.** Le pire gaspillage d'une base de connaissances : poser une question dont la réponse y est déjà, et recevoir une réponse réinventée à la place.
 
-**Ce qu'il fait.** À chaque message, il rappelle à Claude de consulter d'abord le wiki (index, pages pertinentes, recherche sémantique). Dans un projet de code lié à un vault, il donne aussi les chemins réels du projet et du vault, pour éviter les chemins qui mélangent les deux.
+**Ce qu'il fait.** À chaque message d'au moins 20 caractères (pas « ok » ou « merci », ni une commande qui commence par `/`), il rappelle à Claude de consulter d'abord le wiki (index, pages pertinentes, recherche sémantique). Dans un projet de code lié à un vault, il donne aussi les chemins réels du projet et du vault, pour éviter les chemins qui mélangent les deux.
 
 **Quand l'activer.** Dans un projet dont le vault contient vraiment le savoir utile (documentation, décisions, notes de recherche).
-**À savoir.** Il ajoute environ 2 000 tokens à chaque message.
+**À savoir.** Il ajoute environ 2 000 tokens à chacun de ces messages.
 **Concrètement.** Lit. N'écrit rien, ne bloque rien.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 
