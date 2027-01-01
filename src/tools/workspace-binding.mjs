@@ -292,8 +292,8 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   // `ifAddedTier`: the digest covers this workspace's entry, not the lists of
   // rights kept for the whole computer. A caller that said which rights an added
   // vault will have asks the router to refuse, inside the write lock, when they moved.
-  if (args.ifAddedTier !== undefined && !['soft', 'locked'].includes(args.ifAddedTier)) {
-    throw new Error('confirm_workspace_binding: `ifAddedTier` is `soft`, `locked` or absent.');
+  if (args.ifAddedTier !== undefined && !['soft', 'locked', 'writable'].includes(args.ifAddedTier)) {
+    throw new Error('confirm_workspace_binding: `ifAddedTier` is `soft`, `locked`, `writable` or absent.');
   }
   if (args.ifAddedTier !== undefined && args.ifBindingDigest === undefined) {
     throw new Error('confirm_workspace_binding: `ifAddedTier` goes with `ifBindingDigest`, and with nothing else.');

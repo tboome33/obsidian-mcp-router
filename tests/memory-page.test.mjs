@@ -448,7 +448,7 @@ describe('the page', () => {
   });
 
   const may = (project, more = {}) => ({
-    status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, search: 'ask', fixed: [], openable: [], candidates: null,
+    status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'lecture-1', project, search: 'ask', fixed: [], primaryBeside: 'soft', openable: [], candidates: null,
     counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, hooks: { guides: HOOK_GUIDES, always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }] }, ...more,
   });
   const garden = vault({ name: 'jardin', role: 'secondary' });

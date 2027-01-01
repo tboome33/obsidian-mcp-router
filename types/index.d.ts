@@ -268,7 +268,7 @@ export type MemoryDoing = {
   lack?: 'left' | 'right' | null
   asking?: { action: string; value: string; more?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; readOnly?: string[] } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; readOnly?: string[]; beside?: string } | null
   isSent?: boolean
   /** The AI is writing a description, for the page open. */
   isSuggesting?: boolean

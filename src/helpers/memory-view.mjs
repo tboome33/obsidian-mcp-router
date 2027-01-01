@@ -38,14 +38,15 @@
  * the project's folder asks for, null when it cannot be set from here; `inForce`: the one of this very
  * session, where the application knows it. The rest is what the other tabs need, each absent where the
  * application does not know it: `search`, how far the assistant may search; `fixed`, the secondaries whose
- * rights are written for the whole computer; `openable`, the local vaults it can open; `candidates`, the
+ * rights are written for the whole computer; `primaryBeside`, the rights the primary would have as a secondary, as the
+ * settings of the whole computer say (absent: not known, and it cannot be replaced yet); `openable`, the local vaults it can open; `candidates`, the
  * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
  * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known, and `familyWhy`, why, where asking again may help; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
- * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], openable?: string[],
+ * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier, openable?: string[],
  *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean, isPaused?: boolean }[], isLimitUnseen?: boolean, familyName?: string|null,
@@ -437,7 +438,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
-  return change?.action === 'primary' && typeof change.keepOld === 'boolean' && primaryChoices(project).includes(change.value);
+  return change?.action === 'primary' && typeof change.keepOld === 'boolean' && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
 }
 
 /**
@@ -536,12 +537,15 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
   return ask(t('memory.ask.primary', { vault: value }), [
     isHeldElsewhere(project, change.value) && t('memory.ask.held'),
     t('memory.ask.primaryWhat', { vault: value }),
-    primary && (change.keepOld ? t(primary.writeTier === 'locked' ? 'memory.ask.primaryKeptLocked' : 'memory.ask.primaryKept', { vault: name }) : t('memory.ask.primaryLeft', { vault: name })),
+    primary && (change.keepOld ? t(primary.writeTier === 'locked' ? 'memory.ask.primaryKeptLocked' : KEPT_BESIDE[controls?.primaryBeside ?? 'soft'], { vault: name }) : t('memory.ask.primaryLeft', { vault: name })),
     // Not linked, nothing kept for this project holds it back any more.
     primary && !change.keepOld && t('memory.ask.removeReach'),
     primary && !change.keepOld && limitLost(project, primary.name, t),
   ]);
 }
+
+/** The rights of the former primary, once a secondary. */
+const KEPT_BESIDE = Object.freeze({ soft: 'memory.ask.primaryKept', locked: 'memory.ask.primaryKeptReadOnly', writable: 'memory.ask.primaryKeptWritable' });
 
 /** What a yes sends: choosing the family's vault turns it on here too, unless the other yes was pressed. */
 export const agreedTo = (change, isOther) => (change.action === 'family-vault' && !isOther ? { ...change, isActive: true } : change);
@@ -608,14 +612,16 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
   if (question) return question;
   if (doing.page === 'primary' && vault.role === 'primary') {
     const primary = vault;
-    const choices = controls.links ? primaryChoices(project) : [];
+    const possible = controls.links ? primaryChoices(project) : [];
+    const isUnread = possible.length > 0 && controls.primaryBeside === undefined;
+    const choices = isUnread ? [] : possible;
     return {
       kind: 'primary', title: t('memory.primary.title'), back: t('memory.back'), cancel: t('memory.ask.no'), label: t('memory.primary.label'),
       choices: choices.map((name) => ({ name, label: oneLine(name) })),
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
       keep: choices.length > 0 ? { label: t('memory.primary.keep', { vault: oneLine(primary.name) }), isOn: doing.keepOld !== false } : null,
-      note: controls.links && !isPlainName(primary.name) ? `${oneLine(primary.name)} : ${t('memory.link.oddName')}` : t(!controls.links ? 'memory.links.elsewhere' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
+      note: controls.links && !isPlainName(primary.name) ? `${oneLine(primary.name)} : ${t('memory.link.oddName')}` : t(!controls.links ? 'memory.links.elsewhere' : isUnread ? 'memory.primary.fixedUnread' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }
   return isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, t, now) : null;
@@ -1091,7 +1097,8 @@ function linkPage(project, facts, here, controls) {
   const arrow = (from, label, sign, stacked) => ({ ...act(from === 'left' ? 'move-right' : 'move-left', t(label), { move: from }, { look: movedBy(from, { project, controls }, doing) ? 'main' : 'plain' }), sign, stacked });
   const vaults = secondariesOf(project);
   const isFound = Boolean(String(doing.find ?? '').trim());
-  const canMove = controls.links && !project.isLimitSaved && !controls.isFamilyUnread;
+  // Whatever the search hides: is there one that could be ticked?
+  const canMove = controls.links && !project.isLimitSaved && !controls.isFamilyUnread && ['left', 'right'].some((id) => sideOf(id, project, controls, {}).some((v) => v.canPick));
   // Which one is the family's, or writable everywhere, is not known: none is offered.
   const isUnread = controls.candidates?.length === 0 && (controls.isFixedUnread || controls.isFamilyUnread) === true;
   return blocksScreen('link', t('memory.part.link'), project, facts, here, {

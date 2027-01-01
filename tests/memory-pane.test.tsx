@@ -978,8 +978,36 @@ test('another primary: one write, the old one kept unless it is unticked', async
   expect(writes(state).map(c => c.tool)).toEqual(['confirm_workspace_binding', 'confirm_workspace_binding'])
   expect(writes(state).map(c => c.args.also)).toEqual([['atelier'], []])
   expect(writes(state)[0]!.args).toMatchObject({ vault: 'recettes', ifBindingDigest: 'empreinte-1', ifNoOtherSpellings: true, open: false })
+  // The rights the question gave the former one go with it; none left, none is spoken of.
+  expect(writes(state).map(c => c.args.ifAddedTier)).toEqual(['soft', undefined])
   await ui.unmount()
 })
+
+for (const [what, settings, said] of [['writable everywhere', { fixed: ['atelier'], writableEverywhere: ['atelier'] }, 'writable'], ['read-only everywhere', { fixed: ['atelier'], writableEverywhere: [] }, 'locked']] as const) {
+  test(`another primary, the former one become ${what} under the question: asked again, then written with that`, async ($, on) => {
+    const { state, ui, own } = await lots($, on)
+    const ask = async () => {
+      await ui.press({ key: 'memory-door-primary' })
+      expect(await until(ui, { key: 'memory-pick-list' })).toBe(true)
+      await ui.press({ key: 'memory-choose' })
+      expect(await until(ui, { key: 'memory-question' })).toBe(true)
+    }
+    await ask()
+    expect(await has(ui, /devra demander ton accord/)).toBe(true)
+    Object.assign(own.settings, settings)
+    await run($)
+    await turns(state)
+    expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+    expect(writes(state)).toEqual([])
+    if (!(await ui.find({ key: 'memory-door-primary' }))) await ui.press({ key: 'memory-back' })
+    await ask()
+    expect(await has(ui, /réglage commun à tout l’ordinateur/)).toBe(true)
+    await ui.press({ key: 'memory-yes' })
+    await turns(state)
+    expect(writes(state).map(c => c.args.ifAddedTier)).toEqual([said])
+    await ui.unmount()
+  })
+}
 
 test('the enrichment: the mode in force goes with it, and a mode the folder could not keep is said', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => ({ mode: 'off', persisted: false }) })

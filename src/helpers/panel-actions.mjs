@@ -141,6 +141,9 @@ const isListed = (folder) => {
   return found.state === 'known' && typeof found.id === 'string' && found.id.trim() !== '';
 };
 
+/** The rights of a linked vault this project says nothing of: in both lists of the computer, the strictest holds. */
+const tierEverywhere = (cfg, name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
+
 /** What can be changed now, and the seal of everything that decides it. */
 function look(cfg, { project: id, application }) {
   const { target } = panelActionsSource(cfg, id, application, { installation: readInstallationId() });
@@ -156,14 +159,14 @@ function look(cfg, { project: id, application }) {
     search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
+    primaryBeside: tierEverywhere(cfg, state.vaults.find((v) => v.role === 'primary')?.name),
     openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
     candidates: linkingId === null || !links ? null
       : linkableVaults(cfg, project, aliases)
-        // In both lists, the strictest holds.
-        .filter((v) => !alsoWritableEntries(cfg).includes(v.name) || alsoLockedEntries(cfg).includes(v.name))
-        .map((v) => ({ ...v, isReadOnly: alsoLockedEntries(cfg).includes(v.name) })),
+        .filter((v) => tierEverywhere(cfg, v.name) !== 'writable')
+        .map((v) => ({ ...v, isReadOnly: tierEverywhere(cfg, v.name) === 'locked' })),
     canDescribe: true,
     // Those of which a description may be proposed by the application's own AI.
     suggestable: state.vaults.map((v) => v.name).filter((vault) => panelExcerptSource(cfg, id, { installation: readInstallationId(), vault }).target),

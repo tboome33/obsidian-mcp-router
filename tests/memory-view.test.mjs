@@ -222,7 +222,7 @@ test('an answer in an unknown form, and a view that lets nothing be read, show n
 describe('what may be changed', () => {
   const garden = vault({ name: 'jardin', role: 'secondary', writeTier: 'soft', state: 'not-checked' });
   const project = known([vault(), garden, vault({ name: 'verrou', role: 'secondary', writeTier: 'locked' }), vault({ name: 'pause', role: 'secondary', paused: true }), vault({ name: 'foyer', role: null, family: true })]);
-  const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk' };
+  const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk', primaryBeside: 'soft' };
   const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
 
   test('each icon has its help: the right in force, what it allows, and the pencil only where there is one', () => {
@@ -448,6 +448,21 @@ describe('what may be changed', () => {
     assert.ok(!isOffered({ action: 'rights', value: 'soft' }, { project, controls: { status: 'not-allowed' } }));
   });
 
+  test('the former primary kept: its rights as a secondary are said as they will be, and not known, it stays the primary', () => {
+    const asked = (primaryBeside, tier, t = fr) => questionOf({ action: 'primary', value: 'jardin', keepOld: true }, known([vault({ writeTier: tier }), garden]), t, { controls: { ...controls, primaryBeside } }).lines.at(-1);
+    for (const tier of ['writable', 'soft']) {
+      assert.match(asked('soft', tier), /demander ton accord/);
+      assert.match(asked('writable', tier), /sans te demander.*tout l’ordinateur/);
+      assert.match(asked('locked', tier), /en lecture seule.*tout l’ordinateur/);
+    }
+    for (const beside of ['soft', 'writable', 'locked']) assert.match(asked(beside, 'locked'), /toujours en lecture seule/);
+    for (const beside of ['soft', 'writable', 'locked']) assert.match(asked(beside, 'writable', en), /secondary vault/);
+    const unread = { ...controls, primaryBeside: undefined };
+    for (const keepOld of [true, false]) assert.equal(isOffered({ action: 'primary', value: 'jardin', keepOld }, { project, controls: unread }), false);
+    const { page } = tile({ page: 'primary' }, { primaryBeside: undefined });
+    assert.deepEqual([page.choices, page.keep, /pas encore lus/.test(page.note)], [[], null, true]);
+  });
+
   test('a yes is asked for what widens, and says what it gives', () => {
     const of = (change, tier = 'writable', t = fr) => questionOf(change, known([vault({ writeTier: tier }), garden]), t);
     for (const t of [fr, en]) {
@@ -517,7 +532,7 @@ describe('the other tabs', () => {
   const project = known([vault(), linked('jardin'), linked('verrou', { writeTier: 'locked', state: 'closed' }), linked('cave', { state: 'closed' }),
     linked('pause', { paused: true }), linked('loin', { kind: 'remote', state: 'unreachable' })]);
   const controls = {
-    status: 'allowed', links: true, enrichment: 'ClaudeAsk', search: 'ask', fixed: [], openable: ['verrou'],
+    status: 'allowed', links: true, enrichment: 'ClaudeAsk', search: 'ask', fixed: [], primaryBeside: 'soft', openable: ['verrou'],
     candidates: [{ name: 'libre', kind: 'local' }], counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false,
     hooks: { always: ['hot-cache-load'], chosen: [{ name: 'wiki-autocommit', isOn: false, isEverywhere: false }, { name: 'vault-link-linter', isOn: false, isEverywhere: true }], canChange: false },
   };
@@ -611,7 +626,7 @@ describe('the other tabs', () => {
     assert.match(JSON.stringify(show({ project: lifted }, { tab: 'main' }).screen), /reviendra au prochain démarrage/);
     assert.doesNotMatch(textIn(restricted), /reviendra au prochain démarrage/);
     // Any other change of the links would put that limit back, or drop it, without a word: it is removed first.
-    const may = { status: 'allowed', links: true, candidates: [{ name: 'libre', kind: 'local' }] };
+    const may = { status: 'allowed', links: true, primaryBeside: 'soft', candidates: [{ name: 'libre', kind: 'local' }] };
     const can = (change, project = lifted) => isOffered(change, { project, controls: may });
     const free = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
     for (const change of [{ action: 'add', value: 'libre' }, { action: 'remove', value: 'jardin' }, { action: 'primary', value: 'jardin', keepOld: true },
@@ -839,6 +854,13 @@ describe('the other tabs', () => {
     assert.deepEqual(link({ find: 'nor' }).left.rows.map((r) => r.name), ['normes']);
     assert.equal(link({ find: 'nor' }).right.rows.length, 5);
     assert.match(link({ find: 'aucun de ce nom' }).left.empty, /./);
+    // None that could be ticked on either side: no arrow, no word of how to use it. A search that hides them all changes nothing.
+    assert.equal(link({ find: 'aucun de ce nom' }).acts.length, 2);
+    assert.equal(link({}, { candidates: [] }).acts.length, 2);
+    const hidden = show({ project: known([vault()]), controls }, { tab: 'secondary', doing: { page: 'link', find: 'aucun de ce nom' } }).screen.blocks.find((b) => b.type === 'transfer');
+    assert.deepEqual([hidden.left.rows.length, hidden.right.rows.length, hidden.acts.length], [0, 0, 2]);
+    const bare = show({ project: known([vault()]), controls: { ...controls, candidates: null } }, { tab: 'secondary', doing: { page: 'link' } }).screen.blocks.find((b) => b.type === 'transfer');
+    assert.deepEqual([bare.acts, bare.hint, bare.hintStacked], [[], null, null]);
     // The names of the others are not told without being allowed.
     assert.match(link({}, { candidates: null }).left.empty, /allow-linking/);
     assert.equal(link({}, { candidates: null }).find, null);

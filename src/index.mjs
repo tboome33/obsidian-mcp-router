@@ -1024,8 +1024,8 @@ const TOOLS = [
         },
         ifAddedTier: {
           type: 'string',
-          enum: ['soft', 'locked'],
-          description: 'With `ifBindingDigest` only: also refuse the write when a secondary it ADDS would not have these rights, as the lists kept for the whole computer say (`locked`: read-only everywhere; `soft`: writes on request). Pass it when the user was told which rights the vault would have.',
+          enum: ['soft', 'locked', 'writable'],
+          description: 'With `ifBindingDigest` only: also refuse the write when a secondary it ADDS would not have these rights, as the lists kept for the whole computer say (`locked`: read-only everywhere; `soft`: writes on request; `writable`: writes without asking). A former primary kept beside the new one is added too. Pass it when the user was told which rights the vault would have.',
         },
         ifAddedReadOnly: {
           type: 'array',

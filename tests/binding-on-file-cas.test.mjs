@@ -216,7 +216,8 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
 
   test('ifAddedTier: an added vault whose rights for the whole computer moved is not linked; one kept is no matter', async () => {
     for (const [lists, tier, isDone] of [[{}, 'soft', true], [{}, 'locked', false], [{ alsoLocked: ['work'] }, 'locked', true], [{ alsoLocked: ['work'] }, 'soft', false],
-      [{ alsoWritable: ['work'] }, 'soft', false], [{ alsoWritable: ['ref'] }, 'soft', true]]) {
+      [{ alsoWritable: ['work'] }, 'soft', false], [{ alsoWritable: ['ref'] }, 'soft', true],
+      [{ alsoWritable: ['work'] }, 'writable', true], [{}, 'writable', false], [{ alsoLocked: ['work'], alsoWritable: ['work'] }, 'writable', false]]) {
       const { file, seam, read } = disk({ ...BOUND, also: ['ref'] });
       const digest = read().digest;
       file.config = { ...file.config, ...lists };
@@ -232,6 +233,17 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     assert.equal(late.file.writes, 0);
     const { seam } = disk(BOUND);
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifAddedTier: 'soft' }, seam), /goes with `ifBindingDigest`/);
+  });
+
+  test('ifAddedTier: a former primary kept beside the new one is judged as an added vault', async () => {
+    for (const [lists, isDone] of [[{}, true], [{ alsoWritable: ['notes'] }, false], [{ alsoLocked: ['notes'] }, false]]) {
+      const { file, seam, read } = disk({ ...BOUND, vault: 'notes', also: ['ref'] });
+      const digest = read().digest;
+      file.config = { ...file.config, ...lists };
+      const go = confirmWorkspaceBinding({ ...registry(), ...lists }, { vault: 'ref', also: ['notes'], ifBindingDigest: digest, ifAddedTier: 'soft' }, seam);
+      if (isDone) await go; else await assert.rejects(go, /for an added vault now differ/);
+      assert.equal(file.writes, isDone ? 1 : 0, JSON.stringify(lists));
+    }
   });
 
   test('ifAddedReadOnly: among several added at once, those named are the read-only ones, and the others are not', async () => {

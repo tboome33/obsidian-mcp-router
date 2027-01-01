@@ -94,7 +94,7 @@ export function controlsSaid(controls) {
   }
   const said = take(controls, {
     status: one('allowed'), links: isYesNo, enrichment: one('ClaudeAsk', 'Hybrid', 'off', null), reading: isName,
-    search: one('auto', 'ask', 'never', null), hidesFamily: isYesNo,
+    search: one('auto', 'ask', 'never', null), hidesFamily: isYesNo, primaryBeside: one('locked', 'soft', 'writable'),
   });
   const project = projectSaid(controls?.project);
   const names = (list) => (Array.isArray(list) && list.every(isName) ? [...list] : null);

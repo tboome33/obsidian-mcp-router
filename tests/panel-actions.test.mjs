@@ -341,6 +341,18 @@ describe('another primary', () => {
     assert.deepEqual([entry.vault, [...entry.also].sort()], ['jardin', ['pause', 'verrou']]);
   });
 
+  test('the primary kept beside another: its rights for the whole computer are said, and moved under the question, nothing is written', () => {
+    for (const [lists, said] of [[{}, 'soft'], [{ alsoWritable: ['atelier'] }, 'writable'], [{ alsoLocked: ['atelier'], alsoWritable: ['atelier'] }, 'locked']]) {
+      const p = place({ extra: lists });
+      const { seal } = p.controls();
+      assert.equal(p.controls().said.controls.primaryBeside, said);
+      assert.match(prepareChange(p.server, primary('jardin'), seal, t).question.lines.at(-1), { soft: /demander ton accord/, writable: /sans te demander/, locked: /en lecture seule/ }[said]);
+      p.edit((entry, cfg) => { cfg.alsoWritable = said === 'soft' ? ['atelier'] : []; cfg.alsoLocked = []; });
+      assert.equal(p.go(primary('jardin'), seal), 'stale');
+      assert.equal(p.entry().vault, 'atelier');
+    }
+  });
+
   test('a read-only primary that is kept stays read-only', () => {
     const p = place();
     p.go(rights('locked'));
