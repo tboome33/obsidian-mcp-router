@@ -3776,6 +3776,8 @@ test('the guide asked from the page that chooses the family vault: its failure s
     let release = () => {}
     own.slowBrowser = new Promise<void>(done => { release = done })
     await ui.press({ key: 'memory-family-guide' })
+    // What the one before said is gone at once.
+    expect(await failed()).toBe(false)
     await meanwhile()
     expect(await failed()).toBe(false)
     release()
@@ -3796,6 +3798,8 @@ test('the guide asked from the page that chooses the family vault: its failure s
   await ui.press({ key: 'memory-tab-family' })
   await turns(state)
   expect(await failed()).toBe(false)
+  await slowly(async () => {})
+  expect(await failed()).toBe(true)
   await slowly(async () => {})
   expect(await failed()).toBe(true)
   // Chosen in another window: this page closes, and what it said with it.

@@ -1611,8 +1611,10 @@ describe('the page', () => {
       assert.match(p.text('screen'), ended);
       assert.match(p.text('screen'), /La page ne s’est pas ouverte\. Copie son adresse dans ton navigateur : https:\/\/example\.invalid\/guides\//);
       assert.doesNotMatch(p.text('screen'), /Détail technique/);
-      // Asked again, and the page closed before the answer.
+      // Asked again: the former address goes at once. Then the page is closed before the answer.
       p.click(p.document.querySelector('#screen .help'));
+      assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/);
+      assert.match(p.text('screen'), ended);
       await go(p, 'back');
       fail();
       await settle();

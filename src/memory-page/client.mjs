@@ -644,7 +644,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const isMine = () => !stopped && doing.link?.id === id;
     const from = place;
     const say = (link) => { if (isMine()) show({ ...doing, link: link && { ...link, place: from } }); };
-    doing = { ...doing, link: { ...doing.link, id, place: from } };
+    // What the last one said is another page's.
+    show({ ...doing, link: { id, place: from } });
     // It may be asking the person first: no answer yet is no refusal, and the one that comes is still heard.
     const late = win.setTimeout(() => say({ id, url, ended: 'unsure' }), ANSWER_MS);
     let link = null;

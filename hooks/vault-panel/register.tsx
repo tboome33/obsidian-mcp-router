@@ -2475,7 +2475,7 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
 async function openFromMemory($: EngineInterface, url: string, place: string | null) {
   const id = (memoryLinks += 1)
   // Kept with the page in sight: left, whatever comes is for nobody.
-  await update($, memoryDoing, now => ({ ...now, link: { ...now?.link, id, place } }))
+  await update($, memoryDoing, now => ({ ...now, link: { id, place } }))
   const isOpened = (await isFarFromScreen($)) ? await handedOver($, url) : (await launch($, url)) === null
   await update($, memoryDoing, now => (now?.link?.id === id ? { ...now, link: isOpened ? null : { id, place, url, ended: 'not-opened' as const } } : now))
 }
