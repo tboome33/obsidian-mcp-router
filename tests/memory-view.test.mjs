@@ -1029,8 +1029,11 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'family-vault', value: 'libre' }).lines[1], /ne donne accès à personne d’autre/);
     // It leaves the vaults open to all for good: said where one is, since it may be this one under another name.
     for (const isOpen of [true, false]) {
-      const given = { ...controls, openVaults: { isAll: false, vaults: [{ name: 'verger', isOpen, isKnown: true }] } };
-      assert.equal(/ne le rouvrira pas/.test(q({ action: 'family-vault', value: 'libre' }, given).lines.join(' ')), isOpen);
+      // Where every vault is reached without that list, it will be reached again with the next choice: said too.
+      for (const isAll of [true, false]) {
+        const lines = q({ action: 'family-vault', value: 'libre' }, { ...controls, openVaults: { isAll, vaults: [{ name: 'verger', isOpen, isKnown: true }] } }).lines.join(' ');
+        assert.deepEqual([/ne l’y remettra pas/.test(lines), /redeviendra donc accessible partout/.test(lines)], [isOpen, isAll]);
+      }
     }
     // The one that was and the one that will be, even where they are drawn the same way.
     for (const words of [fr, en]) {
@@ -1128,18 +1131,18 @@ describe('the other tabs', () => {
     const none = screenOf('family', { pick: 'loin' }, { family: 'none', familyVaults: vaults, familyName: null, hasGuides: true });
     assert.deepEqual([none.heading, none.back], ['Aucun vault familial pour l’instant', null]);
     assert.equal(acts(none).find((a) => a.id === 'family-use').do.change.value, 'loin');
-    assert.match(textIn(none), /Pas joignables pour l’instant : muet/);
+    assert.match(textIn(none), /Pas accessibles pour l’instant : muet/);
     assert.match(textIn(none), /KivesHub, bientôt disponible/);
     const change = screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [], familyName: 'foyer' });
     assert.equal(change.back.id, 'back');
     // None to choose is not none that answers.
     assert.match(textIn(change), /pas d’autre vault enregistré/);
-    assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun des vaults à choisir ne répond/);
+    assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun des vaults à choisir n’est accessible/);
     assert.ok(!acts(change).some((a) => a.id === 'family-use'));
     assert.ok(screenOf('family', { asking: { action: 'family-vault', value: 'libre' } }, { family: 'none', familyVaults: vaults }).question);
     // One that answers, held back by its name alone: not said to be silent.
     const oddOnly = textIn(screenOf('family', {}, { family: 'none', familyVaults: [{ name: 'a  b', kind: 'remote', isSilent: false }] }));
-    assert.deepEqual([/Aucun des vaults à choisir ne répond/.test(oddOnly), /nom à changer dans le routeur/.test(oddOnly)], [false, true]);
+    assert.deepEqual([/Aucun des vaults à choisir n’est accessible/.test(oddOnly), /nom à changer dans le routeur/.test(oddOnly)], [false, true]);
   });
 
   test('its tab can be hidden while it is not in use, never once it is', () => {

@@ -534,6 +534,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
         // Under any of its names, those this question cannot know included.
         controls?.openVaults?.vaults.some((v) => v.isOpen) && t('memory.ask.familyVaultClosed'),
+        // Where that list does not count, every ordinary vault is reached: what closes here opens again with the next choice.
+        controls?.openVaults?.isAll && t('memory.ask.familyVaultReopens'),
         limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: spelled(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]), yes: t('memory.ask.familyVaultYes'), other: t('memory.ask.familyVaultOther') };
