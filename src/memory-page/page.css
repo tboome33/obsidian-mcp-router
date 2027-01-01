@@ -139,7 +139,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .state { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .state .now { color: var(--quiet); }
 .state svg { display: block; flex: none; }
-.card button.switch { border-radius: 999px; padding: 1px; }
+.card .switch { border: 1px solid transparent; border-radius: 999px; padding: 1px; }
 .card button.fold { padding: 3px 0; color: var(--accent); }
 .card button.guide { display: inline-flex; align-items: center; gap: 7px; border-color: #80808066; background: var(--back); }
 .state button.fold { padding: 0 6px; }

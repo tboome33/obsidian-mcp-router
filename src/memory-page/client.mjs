@@ -913,7 +913,14 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     if (fold) fold.setAttribute('aria-expanded', String(card.help !== null));
     const guide = canOpenLinks && card.help?.guide ? named(card.help.guide, 'guide', picture(githubDrawing()), card.help.guide.label) : null;
     // Its state in a word, and what changes it: a switch, fainter where nothing can be changed from here; a lock on what is always on.
-    const turning = card.isAlways ? null : card.turn ? named(card.turn, 'bare switch', picture(switchDrawing(card.isOn, true))) : picture(switchDrawing(card.isOn, false));
+    // As wide either way: a card must not wrap in one state alone, or its page would hold another number of them.
+    const turning = card.isAlways ? null : card.turn ? named(card.turn, 'bare switch', picture(switchDrawing(card.isOn, true))) : make('span', 'switch', picture(switchDrawing(card.isOn, false)));
+    if (card.turn) {
+      turning.setAttribute('role', 'switch');
+      turning.setAttribute('aria-checked', String(card.isOn));
+      // A switch says its state by itself: its name is the function's, not what a press would do.
+      turning.setAttribute('aria-label', card.name);
+    }
     const name = make('h4', '', card.name);
     name.id = `card-${card.id}`;
     const node = make('article', card.help ? 'card used' : 'card',

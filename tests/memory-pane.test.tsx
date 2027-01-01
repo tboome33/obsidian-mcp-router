@@ -3345,6 +3345,25 @@ test('hooks read before a change, answered after it: the change stays', async ($
   await ui.unmount()
 })
 
+test('a hook being changed: its switch keeps its place until the script has answered', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await turns(state)
+  const slow = gate()
+  await ask(ui, 'vault-link-linter')
+  own.until = slow.until
+  void ui.press({ key: 'memory-yes' })
+  await until(ui, { key: 'memory-switch-vault-link-linter' })
+  await turns(state)
+  expect(await texts(ui, 'memory-state-vault-link-linter')).toEqual(['Désactivé'])
+  slow.open()
+  own.until = undefined
+  await turns(state)
+  expect(await switchOf(ui, 'vault-link-linter')).toBe('Activé Désactiver')
+  await ui.unmount()
+})
+
 test('hooks that cannot be read any more: no card is drawn as it was', async ($, on) => {
   const { state, ui, own } = await lots($, on)
   const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })

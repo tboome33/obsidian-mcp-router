@@ -768,8 +768,12 @@ describe('the page', () => {
 
   const rules = (...on) => ({ status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages', 'log-discipline'].map((id) => ({ id, isOn: on.includes(id) })) });
   const cards = (p) => [...p.document.querySelectorAll('#screen .card')];
-  /** What a card says of its state, and of what its switch would do: the first word it says to a screen reader. */
-  const stateOf = (p, id) => `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.now').textContent} ${p.document.getElementById(`turn-${id}`)?.getAttribute('aria-label').split(' ')[0] ?? '-'}`;
+  /** What a card says of its state, and of what its switch would do; a screen reader is told that state, and the function. */
+  const stateOf = (p, id) => {
+    const turning = p.document.getElementById(`turn-${id}`);
+    if (turning) assert.deepEqual(['role', 'aria-label'].map((name) => turning.getAttribute(name)), ['switch', p.document.getElementById(`card-${id}`).textContent]);
+    return `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.now').textContent} ${turning ? { true: 'Désactiver', false: 'Activer' }[turning.getAttribute('aria-checked')] : '-'}`;
+  };
   const turn = (p, id) => p.click(p.document.getElementById(`turn-${id}`));
   const isShut = (p) => cards(p).every((one) => [...one.querySelectorAll('[id^=turn-]')].every((turning) => turning.disabled));
   /** Its page of the guide, under the help its card unfolds. */
@@ -793,8 +797,10 @@ describe('the page', () => {
     // A switch shows the state, its knob at the right when on; fainter where it cannot be changed from here; a lock on what is always on.
     const drawn = (id) => { const svg = p.document.getElementById(`card-${id}`).parentNode.querySelector('.state svg'); return [svg.querySelector('circle')?.getAttribute('cx') ?? 'lock', Boolean(svg.querySelector('[opacity]'))]; };
     assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map(drawn), [['lock', false], ['24', false], ['10', false], ['10', true]]);
+    // The same room whether it can be pressed or not.
+    assert.ok(p.document.getElementById('card-languages').parentNode.querySelector('.state span.switch svg'));
     // The same word on several buttons: each says to a screen reader what it is about.
-    assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Activer « Sources des pages »', 'En savoir plus : Sources des pages']);
+    assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Sources des pages', 'En savoir plus : Sources des pages']);
     // Folded at first, one help at a time.
     const open2 = () => cards(p).filter((one) => one.querySelector('.help')).map((one) => one.querySelector('h4').textContent);
     assert.deepEqual(open2(), []);

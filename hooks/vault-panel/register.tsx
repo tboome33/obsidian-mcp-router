@@ -3354,12 +3354,12 @@ async function readHooks($: EngineInterface) {
   }
 }
 
-// Shown switched at once; the answer (or a re-read, on a failure) is what stays.
+// Shown switched at once, but after a question; the answer (or a re-read, on a failure) is what stays.
 // `isAsked`: after a question, which spoke of the other state; no longer in it, nothing is written, and the answer is false.
 async function setHook($: EngineInterface, name: string, isOn: boolean, isAsked = false, folder?: string) {
   hookReads += 1
   await update($, workspaceHooks, now =>
-    now ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
+    now && !isAsked ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
   )
   try {
     const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off', ...(isAsked ? ['--was', isOn ? 'off' : 'on'] : [])], folder)
