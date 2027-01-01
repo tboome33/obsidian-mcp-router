@@ -8,7 +8,7 @@
  * ones are on; changing one needs `actions` for that application as well, and
  * a vault the assistant may write in.
  *
- * A change is one convention turned on or off, never a file or a text chosen by
+ * A change is one convention, or several at once, turned on or off, never a file or a text chosen by
  * a page. It is judged twice, before the question and before writing, each time
  * on the vault as it is then; and what allows it is read again right before
  * every request that writes. The writing itself, its backup and its check are
@@ -23,7 +23,7 @@ import { BACKUP_INFIX, installConventionsTool } from '../tools/install-conventio
 import { readFailureCategory, readVaultConventionsOverRest } from '../tools/vault-conventions.mjs';
 import { detectConventions } from './claude-md-conventions.mjs';
 import { loadConventionCatalogue } from './convention-catalogue.mjs';
-import { isOffered, questionOf } from './memory-view.mjs';
+import { isOffered, questionOf, turnedBy } from './memory-view.mjs';
 import { stillHolds } from './panel-actions.mjs';
 import { panelConventionsSource, readAllowed, readInstallationId } from './panel-projects.mjs';
 import { endpointOf } from './vault-connection.mjs';
@@ -112,10 +112,11 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
   const vault = until(deadlineAt, target.vault, endpoint);
   const { items, twice } = await inForce(vault, deadlineAt);
   if (!items) return { status: 'failed' };
-  // Somebody else did it meanwhile: what the person saw is no longer so.
-  if (items.some((c) => c.id === change.value && c.isOn === change.isOn)) return { status: 'stale' };
+  const turned = turnedBy(change);
+  // Somebody else did one of them meanwhile: what the person saw is no longer so.
+  if (items.some((c) => turned.some((one) => one.id === c.id && one.isOn === c.isOn))) return { status: 'stale' };
   if (!isOffered(change, { project: now.state, controls: now.controls, conventions: { status: 'found', items } })) return { status: 'refused' };
-  if (!change.isOn && twice.includes(change.value)) return { status: 'twice' };
+  if (turned.some((one) => !one.isOn && twice.includes(one.id))) return { status: 'twice' };
   /** Why it may not be written any more, or null. */
   const lost = () => {
     try {
@@ -131,6 +132,12 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
 
 /** The end of a step: its own, or that of the application's whole request where it is told (`deadlineAt`). */
 const endOf = (server, ms) => Math.min(Date.now() + ms, server.deadlineAt ?? Infinity);
+
+/** What the router's own tool is asked for: all of it in one write of the file. */
+function idsOf(change) {
+  const some = (isOn) => turnedBy(change).filter((one) => one.isOn === isOn).map((one) => one.id);
+  return { ids: some(true), ...(some(false).length > 0 ? { remove: some(false) } : {}) };
+}
 
 /** As `prepareChange` (panel-actions.mjs), for a convention. */
 export async function prepareConvention(server, change, seal, t) {
@@ -163,7 +170,7 @@ export async function applyConvention(server, change, seal) {
       if (held) throw new Error('not written');
       isSent ||= !isCopy;
     };
-    const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] });
+    const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, idsOf(change));
     // Somebody else did it since the look above: not this change.
     if (!written) return { status: 'stale' };
     return { status: verified ? 'done' : 'unsure' };

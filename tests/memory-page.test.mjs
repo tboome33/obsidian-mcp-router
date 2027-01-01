@@ -54,7 +54,7 @@ const FACTS = {
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, linking = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, linking = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false, page = script } = {}) {
   const { window, document } = parseHTML(html);
   const facts = { project, recent, controls, conventions, change, states, excerpt, memory };
   const sent = [];
@@ -82,12 +82,12 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   };
   Object.assign(document, { hidden });
   const win = {
-    document, parent, navigator: { language: 'en-US' },
+    document, parent, navigator: { language: 'en-US' }, Event: window.Event,
     addEventListener: (name, fn) => { if (name === 'resize' || name === 'blur') { told.set(name, [...(told.get(name) ?? []), fn]); return; } assert.equal(name, 'message'); listener = fn; },
     setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
     clearTimeout: (id) => { timers.delete(id); },
   };
-  runInNewContext(script, { window: win });
+  runInNewContext(page, { window: win });
   const text = (id) => document.getElementById(id).textContent;
   return {
     window, document, sent, facts, timers, text,
@@ -104,6 +104,15 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   };
 }
 
+/** The name of the workspace, where the settings say whom they are for: `strong` holds it. */
+const contextOf = (p) => {
+  p.click(p.document.getElementById('workspace-open'));
+  const line = p.document.querySelector('.settings .context');
+  const said = [line.querySelector('strong').textContent, line.textContent.trim()];
+  p.click(p.document.getElementById('leave'));
+  return said;
+};
+
 describe('the page', () => {
   test('is one document that loads nothing, and says so itself', () => {
     const policy = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
@@ -112,7 +121,9 @@ describe('the page', () => {
     assert.equal(html.split('<script').length, 2);
     // The name of the drawing's own kind of element: an address nobody opens.
     const own = html.replaceAll(/(['"])http:\/\/www\.w3\.org\/2000\/svg\1/g, '');
-    assert.doesNotMatch(own, /innerHTML|insertAdjacent|localStorage|sessionStorage|\bfetch\(|https?:|\bimport\b[ (]|^export /m);
+    assert.doesNotMatch(own, /innerHTML|insertAdjacent|localStorage|sessionStorage|\bfetch\(|\bimport\b[ (]|^export /m);
+    // Two more, in words only: whose drawings the signs are, and the example of an address in the texts.
+    assert.deepEqual([...new Set(own.match(/https?:[^\s"')]*/g))].sort(), ['https://10.0.0.5:27124.', 'https://lucide.dev']);
     assert.match(uri, /^ui:\/\/obsidian-mcp-router\/memory-[0-9a-f]{16}\.html$/);
   });
 
@@ -165,14 +176,15 @@ describe('the page', () => {
     const given = [];
     Object.defineProperty(proto, 'focus', { configurable: true, value() { given.push(this); } });
     Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => books[0] });
-    p.click(books[0].querySelector('rect'));
+    p.say({ method: 'ui/notifications/host-context-changed', params: { locale: 'en-GB' } });
     if (kept) Object.defineProperty(proto, 'focus', kept); else delete proto.focus;
     delete p.document.activeElement;
     assert.ok(given.length === 1 && given[0] !== books[0] && given[0].closest('svg.wide') && given[0].querySelector('text').textContent === '<b>jardin</b>');
-    assert.equal(p.document.querySelector('nav [aria-current]').id, 'tab-secondary');
-    assert.equal(brain.hidden, false);
-    p.click(toggle);
-    assert.equal(brain.hidden, true);
+    assert.deepEqual([p.document.querySelector('nav [aria-current]').id, brain.hidden], ['tab-main', false]);
+    // Pressed, a book folds the library and its vaults' tab takes its place.
+    p.click(brain.querySelector('svg .book[data-tab="secondary"] rect'));
+    assert.deepEqual([p.document.querySelector('nav [aria-current]').id, brain.hidden, toggle.getAttribute('aria-expanded')], ['tab-secondary', true, 'false']);
+    assert.deepEqual(['tabs', 'screen'].map((id) => p.document.getElementById(id).hidden), [false, false]);
     assert.equal(p.calls().length, before);
   });
 
@@ -180,12 +192,13 @@ describe('the page', () => {
     const p = open();
     await settle();
     assert.equal(p.document.documentElement.lang, 'fr');
-    assert.deepEqual([p.text('project-title'), p.text('project-name'), p.text('title')], ['Workspace :', 'Atelier Comète', 'Gestion de la mémoire']);
+    assert.equal(p.text('title'), 'Gestion de la mémoire');
+    assert.deepEqual(contextOf(p), ['Atelier Comète', 'Uniquement dans Atelier Comète']);
     assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
     assert.equal(p.document.querySelector('.dot').className, 'dot unknown');
-    // The icon of the right in force, alone; the words are for a screen reader and a pointer.
-    assert.equal(p.document.querySelector('.rights').textContent, 'Droit dans le vault principal pour ce workspace :✋');
-    assert.equal(p.document.querySelector('.tier').getAttribute('aria-label'), 'Écriture sur accord');
+    // The right in force in words, its sign beside them; nothing to press where nothing can be changed.
+    assert.equal(p.document.querySelector('.rights').textContent, 'Accès de l’assistant pour le workspaceÉcriture avec confirmation');
+    assert.deepEqual([p.document.querySelectorAll('.tier svg').length, p.document.querySelectorAll('.rights button').length], [1, 0]);
     assert.deepEqual([...p.document.querySelectorAll('.path')].map((n) => n.textContent), ['wiki/a.md']);
     assert.match(p.text('screen'), /État non vérifié/);
     assert.match(p.text('screen'), /Pas encore disponible ici/);
@@ -201,8 +214,10 @@ describe('the page', () => {
     const p = open({ project: known([vault({ name })], name), recent: { ...files(name), vault: name } });
     await settle();
     assert.equal(p.document.querySelectorAll('img').length, 0);
-    assert.equal(p.text('project-name'), name);
     assert.equal(p.document.querySelector('.path').textContent, name);
+    assert.equal(contextOf(p)[0], name);
+    p.click(p.document.getElementById('workspace-open'));
+    assert.equal(p.document.querySelectorAll('img').length, 0);
   });
 
   test('stays neutral, and asks for no file, without a project or a primary', async () => {
@@ -291,7 +306,8 @@ describe('the page', () => {
     const none = open({ project: { status: 'unknown', label: 'Ancien projet' } });
     await settle();
     assert.equal(more.text('screen'), plain.text('screen'));
-    assert.equal(none.text('project-name'), 'projet inconnu');
+    assert.equal(contextOf(none)[0], 'projet inconnu');
+    assert.doesNotMatch(none.document.body.textContent, /Ancien projet/);
   });
 
   test('the family vault, activated without being bound, does not hide the primary', async () => {
@@ -448,8 +464,8 @@ describe('the page', () => {
     const tabs = [...p.document.querySelectorAll('#tabs button')];
     assert.equal(tabs.length, 3);
     assert.deepEqual(tabs.map((one) => one.getAttribute('data-tip')), ['Le vault que l’assistant utilise quand tu n’en nommes aucun.', null, null]);
-    // No word at the end of the foot that would say the tab again; here no button stands there either.
-    assert.equal(p.document.querySelector('.tile .foot .end').textContent, '');
+    // No foot that would say the tab again: nothing can be opened from here.
+    assert.equal(p.document.querySelectorAll('.tile .foot').length, 0);
     p.click(tabs[1]);
     assert.equal(tabs[1].getAttribute('aria-current'), 'true');
     assert.equal(tabs[0].getAttribute('aria-current'), null);
@@ -464,6 +480,8 @@ describe('the page', () => {
   });
   const garden = vault({ name: 'jardin', role: 'secondary' });
   const both = known([vault(), garden]);
+  /** A radio or a box pressed, as a browser says it. */
+  const choose = (p, id) => p.document.getElementById(id).dispatchEvent(new p.window.Event('change'));
   const button = (p, label) => [...p.document.querySelectorAll('#screen button')].find((one) => one.textContent.includes(label));
 
   test('two books that may not be named are told apart by the keyboard, and by nothing else', async () => {
@@ -492,12 +510,12 @@ describe('the page', () => {
     const proto = Object.getPrototypeOf(more);
     const kept = Object.getOwnPropertyDescriptor(proto, 'focus');
     try {
-      for (const [what, tab] of [['.zoom .book:nth-of-type(2)', 'secondary'], ['.zoom', 'main']]) {
+      for (const [what, locale] of [['.zoom .book:nth-of-type(2)', 'en'], ['.zoom', 'fr']]) {
         const held = p.document.querySelector(`#brain svg.wide ${what}`);
         const given = [];
         Object.defineProperty(proto, 'focus', { configurable: true, value() { given.push(this); } });
         Object.defineProperty(p.document, 'activeElement', { configurable: true, get: () => held });
-        p.click(p.document.querySelector(`#brain svg.wide .book[data-tab="${tab}"]`));
+        p.say({ method: 'ui/notifications/host-context-changed', params: { locale } });
         assert.ok(held.id && !held.isConnected, what);
         assert.deepEqual(given.map((one) => one.id), ['book-wide-more-m1', held.id], what);
         assert.ok(given.every((one) => one.isConnected), what);
@@ -515,7 +533,7 @@ describe('the page', () => {
     await settle();
     p.click(p.document.getElementById('describe'));
     const input = () => p.document.getElementById('description');
-    assert.deepEqual([input().value, input().tagName, input().rows], ['Ancien texte', 'TEXTAREA', 4]);
+    assert.deepEqual([input().value, input().tagName, input().rows], ['Ancien texte', 'TEXTAREA', 3]);
     // Pasted: what fits once its spaces are put right is kept whole, and the rest is cut at once.
     for (const [pasted, kept] of [[`Projet  ${'x'.repeat(188)} 2026`, `Projet ${'x'.repeat(188)} 2026`], ['x'.repeat(250), 'x'.repeat(200)], ['Un  mot', 'Un  mot']]) {
       input().value = pasted;
@@ -638,7 +656,7 @@ describe('the page', () => {
   /** Unfold the rights, tick one, confirm. */
   const give = (p, tier) => {
     if (!p.document.getElementById(`tier-${tier}`)) p.click(p.document.getElementById('rights-toggle'));
-    p.click(p.document.getElementById(`tier-${tier}`));
+    choose(p, `tier-${tier}`);
     p.click(p.document.getElementById('rights-confirm'));
   };
 
@@ -660,11 +678,14 @@ describe('the page', () => {
     // The words are those of the common description, on every icon; the application's own bubble would be a second one.
     const texts = JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'));
     const t = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), texts[key]);
-    const { screen, workspace, brain } = memoryView({ project: both, controls: may(both), recent: files('wiki/a.md', 'wiki/b.md') }, { t, now: Date.now() });
+    // Its conventions were just read for their count: the vault answers.
+    const answering = known([vault({ state: 'open' }), garden]);
+    const { screen, gear, brain } = memoryView({ project: answering, controls: may(both), recent: files('wiki/a.md', 'wiki/b.md') }, { t, now: Date.now() });
     const told = (node) => node.getAttribute('data-tip');
     assert.deepEqual([told(get('workspace-open')), told(get('brain-toggle')), told(p.document.querySelector('.dot')), told(get('rights-toggle')), told(get('door-conventions'))],
-      [workspace.tip, brain.label, screen.stateTip, screen.rights.tip, screen.doors[1].tip]);
-    assert.equal(told(get('door-primary')), null);
+      [gear.tip, brain.label, screen.stateTip, screen.rights.tip, screen.door.tip]);
+    for (const tip of [gear.tip, screen.stateTip, screen.rights.tip, screen.door.tip, screen.pick.label]) assert.ok(tip.length > 3, String(tip));
+    assert.equal(told(get('pick')), screen.pick.label);
 
     // At the right edge it stays inside; above when there is room, under otherwise.
     const place = () => [bubble.style.getPropertyValue('left'), bubble.style.getPropertyValue('top')];
@@ -737,9 +758,7 @@ describe('the page', () => {
 
     // Out of view while a change is on its way: nothing is drawn, and the bubble goes all the same.
     p.click(get('back'));
-    if (!get('rights-confirm')) p.click(get('rights-toggle'));
-    p.click([...p.document.querySelectorAll('.choices button[aria-pressed]')].find((one) => /Lecture seule/.test(one.textContent)));
-    p.click(get('rights-confirm'));
+    give(p, 'locked');
     fire('pointerover', get('workspace-open'));
     const before = get('screen').firstChild;
     p.turn(true);
@@ -752,21 +771,32 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(both) });
     await settle();
     const count = p.calls().length;
-    const lines = () => [...p.document.querySelectorAll('.choices button[aria-pressed]')].map((one) => one.textContent);
+    const lines = () => [...p.document.querySelectorAll('.choices label')].map((one) => `${one.querySelector('input').checked ? '*' : ''}${one.querySelector('strong').textContent}`);
     assert.deepEqual(lines(), []);
     const toggle = () => p.document.getElementById('rights-toggle');
-    assert.deepEqual([toggle().textContent.trim(), toggle().getAttribute('aria-expanded'), toggle().querySelectorAll('.pencil[aria-hidden] svg path').length], ['✋', 'false', 1]);
+    const confirm = () => p.document.getElementById('rights-confirm');
+    assert.deepEqual([toggle().textContent, toggle().getAttribute('aria-expanded'), toggle().querySelectorAll('svg[aria-hidden]').length], ['Écriture avec confirmation', 'false', 2]);
     p.click(toggle());
-    assert.deepEqual(lines(), ['☐ 🔒 Lecture seule', '☑ ✋ Écriture sur accord', '☐ ✏️ Écriture automatique']);
-    assert.equal(p.document.querySelectorAll('.choices p').length, 3);
-    assert.equal(p.document.getElementById('rights-confirm'), null, 'nothing to confirm yet');
-    p.click(p.document.getElementById('tier-locked'));
-    assert.deepEqual(lines().map((one) => one[0]), ['☑', '☐', '☐']);
-    assert.equal(p.document.getElementById('rights-confirm').textContent, 'Confirmer le changement');
-    assert.deepEqual([toggle().textContent.trim(), toggle().getAttribute('aria-expanded')], ['✋', 'true'], 'the one in force, until it is changed');
+    assert.deepEqual(lines(), ['Lecture seule', '*Écriture avec confirmation', 'Écriture sans confirmation']);
+    assert.equal(p.document.querySelectorAll('.choices label .quiet').length, 3);
+    assert.equal(confirm().disabled, true, 'nothing to confirm yet');
+    choose(p, 'tier-locked');
+    assert.deepEqual(lines(), ['*Lecture seule', 'Écriture avec confirmation', 'Écriture sans confirmation']);
+    assert.deepEqual([confirm().disabled, confirm().textContent], [false, 'Appliquer']);
+    assert.deepEqual([toggle().textContent, toggle().getAttribute('aria-expanded')], ['Écriture avec confirmation', 'true'], 'the one in force, until it is changed');
     assert.equal(p.document.querySelectorAll('.path').length, 1, 'the last files stay under it');
-    p.click(toggle());
-    assert.deepEqual([lines(), p.calls().length], [[], count]);
+    assert.ok(p.document.getElementById('files-list').hasAttribute('inert') && p.document.getElementById('door-conventions').closest('[inert]'), 'and nothing there answers meanwhile');
+    // Folded by its own line, by « Annuler », by Escape or by a press beside it: nothing was sent.
+    const ways = [
+      () => p.click(toggle()), () => p.click(p.document.getElementById('rights-cancel')),
+      () => p.document.dispatchEvent(Object.assign(new p.window.Event('keydown'), { key: 'Escape' })),
+      () => p.document.getElementById('brain-toggle').dispatchEvent(new p.window.Event('pointerdown', { bubbles: true })),
+    ];
+    for (const fold of ways) {
+      if (lines().length === 0) { p.click(toggle()); choose(p, 'tier-writable'); }
+      fold();
+      assert.deepEqual([lines(), p.calls().length], [[], count]);
+    }
   });
 
   const rules = (...on) => ({ status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages', 'log-discipline'].map((id) => ({ id, isOn: on.includes(id) })) });
@@ -775,9 +805,20 @@ describe('the page', () => {
   const stateOf = (p, id) => {
     const turning = p.document.getElementById(`turn-${id}`);
     if (turning) assert.deepEqual(['role', 'aria-label'].map((name) => turning.getAttribute(name)), ['switch', p.document.getElementById(`card-${id}`).textContent]);
-    return `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.now').textContent} ${turning ? { true: 'Désactiver', false: 'Activer' }[turning.getAttribute('aria-checked')] : '-'}`;
+    const state = p.document.getElementById(`card-${id}`).closest('article').querySelector('.state');
+    if (!turning) return `${state.querySelector('.always')?.textContent ?? state.querySelector('[role=img]').getAttribute('aria-label')} -`;
+    return { true: 'Activé Désactiver', false: 'Désactivé Activer' }[turning.getAttribute('aria-checked')];
   };
+  /** Nothing is sent before « Tout enregistrer ». */
   const turn = (p, id) => p.click(p.document.getElementById(`turn-${id}`));
+  const keep = (p, id) => { turn(p, id); p.click(p.document.getElementById('cards-save')); };
+  const changesSent = (p) => p.calls().filter((c) => c.name === 'change_panel_setting').length;
+  const rulesAsked = (p, ...of) => p.calls().filter((c) => c.name === 'read_panel_conventions' && (of.length === 0 || c.arguments.vault === of[0])).length;
+  /**
+   * The cards have `room` while the bar that saves is there. The pages are made as with it, so the list has its height more while it is not:
+   * two lines of it in a narrow panel (99), one (57) where there is only « Rétablir ».
+   */
+  const sized = (p, room) => rooms.set(p.document, () => (typeof room === 'function' ? room() : room) + 99 - (p.document.getElementById('cards-save') ? 99 : p.document.getElementById('cards-reset') ? 57 : 0));
   const isShut = (p) => cards(p).every((one) => [...one.querySelectorAll('[id^=turn-]')].every((turning) => turning.disabled));
   /** Its page of the guide, under the help its card unfolds. */
   const guide = (p, id) => {
@@ -788,38 +829,44 @@ describe('the page', () => {
   test('the conventions: read when they are opened, one card each, and closed by the bar at the foot', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules('log-discipline'), capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
-    assert.ok(!p.calls().some((c) => c.name === 'read_panel_conventions'), 'this reading contacts the vault');
+    // This reading contacts the vault: once for the count on its door, then at each press alone.
+    assert.deepEqual([rulesAsked(p), p.document.querySelector('#door-conventions .end').textContent], [1, '2 sur 4 activées']);
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(rulesAsked(p), 1);
     p.click(p.document.getElementById('door-conventions'));
+    assert.equal(cards(p).length, 0);
     assert.ok(p.text('screen').includes(JSON.parse(fs.readFileSync(new URL('../locales/fr.json', import.meta.url), 'utf8'))['config.conventions.reading']));
     await settle();
-    assert.match(p.text('screen'), /2 sur 4 activées, lues le \d\d\/\d\d/);
+    assert.equal(rulesAsked(p), 2);
+    assert.match(p.text('screen'), /2 sur 4 activées.*Lues le \d\d\/\d\d/);
     assert.equal(cards(p).length, 4);
     for (const one of cards(p)) assert.ok(one.querySelector('p').textContent.length > 10);
     // Turning the languages on asks which ones, which this page cannot.
     assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map((id) => stateOf(p, id)), ['Toujours activé -', 'Activé Désactiver', 'Désactivé Activer', 'Désactivé -']);
     // A switch shows the state, its knob at the right when on; fainter where it cannot be changed from here; a lock on what is always on.
-    const drawn = (id) => { const svg = p.document.getElementById(`card-${id}`).parentNode.querySelector('.state svg'); return [svg.querySelector('circle')?.getAttribute('cx') ?? 'lock', Boolean(svg.querySelector('[opacity]'))]; };
-    assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map(drawn), [['lock', false], ['24', false], ['10', false], ['10', true]]);
-    assert.equal(Boolean(p.document.getElementById('card-page-summary').parentNode.querySelector('.switch')), false, 'a lock has no switch beside it');
+    const drawn = (id) => { const svg = p.document.getElementById(`card-${id}`).closest('article').querySelector('.state svg'); return [svg.querySelector('circle')?.getAttribute('cx') ?? 'lock', Boolean(svg.querySelector('[opacity]'))]; };
+    assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map(drawn), [['lock', false], ['26', false], ['11', false], ['11', true]]);
+    assert.equal(Boolean(p.document.getElementById('card-page-summary').closest('article').querySelector('.switch')), false, 'a lock has no switch beside it');
     // The same room whether it can be pressed or not.
-    assert.ok(p.document.getElementById('card-languages').parentNode.querySelector('.state span.switch svg'));
+    assert.ok(p.document.getElementById('card-languages').closest('article').querySelector('.state span.switch svg'));
     // The same word on several buttons: each says to a screen reader what it is about.
-    assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Sources des pages', 'En savoir plus : Sources des pages']);
+    assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Origine du contenu', 'En savoir plus : Origine du contenu']);
     // Folded at first, one help at a time.
     const open2 = () => cards(p).filter((one) => one.querySelector('.help')).map((one) => one.querySelector('h4').textContent);
     assert.deepEqual(open2(), []);
     p.click(p.document.getElementById('fold-languages'));
-    assert.deepEqual(open2(), ['Langues']);
+    assert.deepEqual(open2(), ['Langues du vault']);
     const before = p.calls().length;
     guide(p, 'source-type');
-    assert.deepEqual(open2(), ['Sources des pages']);
+    assert.deepEqual(open2(), ['Origine du contenu']);
     assert.equal(p.document.getElementById('fold-source-type').getAttribute('aria-expanded'), 'true');
-    assert.match(cards(p).find((one) => one.querySelector('.help')).textContent, /Exemple : .*Lire le guide complet sur GitHub/);
+    assert.match(cards(p).find((one) => one.querySelector('.help')).textContent, /Exemple .*Lire le guide complet sur GitHub/);
     assert.deepEqual([p.sent.at(-1).params, p.calls().length], [{ url: 'https://example.invalid/guides/source-type.md' }, before]);
     p.click(p.document.getElementById('fold-source-type'));
     assert.deepEqual(open2(), []);
     const back = p.document.querySelector('.foot.pages #back');
-    assert.equal(back.textContent, '← Retour');
+    assert.deepEqual([back.textContent, back.querySelectorAll('svg').length], ['Retour', 1]);
     assert.equal(p.document.getElementById('door-conventions'), null);
     p.click(back);
     assert.deepEqual([cards(p).length, p.document.querySelectorAll('.path').length], [0, 1]);
@@ -829,15 +876,15 @@ describe('the page', () => {
   test('more cards than a page holds: the bar under them leads to the others, and never leaves', async () => {
     const ids = Array.from({ length: 14 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
-    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
-    rooms.set(p.document, 396);
+    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'declined' }, capabilities: { serverTools: {}, openLinks: {} } });
+    sized(p, 363);
     await settle();
     await go(p, 'door-conventions');
     // A name these texts do not know is read in words, and its card says so.
     const said = ids.map((id) => id.replace('regle-', 'Regle '));
     assert.match(cards(p)[1].textContent, /ne connaît pas encore cette convention/);
     const names = () => cards(p).map((one) => one.querySelector('h4').textContent);
-    const steps = () => [...p.document.querySelectorAll('.foot.pages .steps button')].map((one) => `${one.textContent}${one.disabled ? '-' : ''}${one.hasAttribute('aria-current') ? '*' : ''}`).join(' ');
+    const steps = () => [...p.document.querySelectorAll('.foot.pages .steps button')].map((one) => `${{ 'cards-before': '‹', 'cards-after': '›' }[one.id] ?? one.textContent}${one.disabled ? '-' : ''}${one.hasAttribute('aria-current') ? '*' : ''}`).join(' ');
     assert.deepEqual([names(), steps()], [['Résumé en tête de page', ...said.slice(0, 3)], '‹- 1* 2 3 4 ›']);
     await go(p, 'cards-3');
     assert.deepEqual([names(), steps()], [said.slice(7, 11), '‹ 1 2 3* 4 ›']);
@@ -845,12 +892,13 @@ describe('the page', () => {
     await go(p, 'cards-after');
     assert.deepEqual([names(), steps()], [said.slice(11), '‹ 1 2 3 4* ›-']);
     await go(p, 'cards-before');
-    // One turned on there: its page stays, with its help.
+    // One turned on there: its page stays, with its help, and so it does when the change was refused.
     p.click(p.document.getElementById('fold-regle-08'));
-    p.facts.conventions = many(['regle-08']);
     turn(p, 'regle-08');
+    assert.deepEqual([names(), changesSent(p)], [said.slice(7, 11), 0]);
+    p.click(p.document.getElementById('cards-save'));
     await settle();
-    assert.match(p.text('screen'), /C’est changé/);
+    assert.match(p.text('screen'), /Rien n’a changé/);
     assert.deepEqual([names(), stateOf(p, 'regle-08'), cards(p).filter((one) => one.className.includes('used')).length], [said.slice(7, 11), 'Activé Désactiver', 1]);
     // Another page folds it.
     await go(p, 'cards-1');
@@ -874,13 +922,16 @@ describe('the page', () => {
   };
 
   test('the languages turned off by the keyboard: what unfolds their card has the focus, for they are turned on elsewhere', async (t) => {
-    const p = open({ project: both, controls: may(both), conventions: rules('languages'), change: { status: 'done' } });
+    const p = open({ project: both, controls: may(both), conventions: rules('languages'), change: { status: 'unsure' } });
     await settle();
     await go(p, 'door-conventions');
     const here = focusOf(p, t);
     p.document.getElementById('turn-languages').focus();
-    p.facts.conventions = rules();
     turn(p, 'languages');
+    assert.equal(here(), 'turn-languages');
+    // Pressed without taking the focus, as some browsers do; the answer is lost, and the state read again says it was done.
+    p.facts.conventions = rules();
+    p.click(p.document.getElementById('cards-save'));
     await settle();
     assert.deepEqual([stateOf(p, 'languages'), here()], ['Désactivé -', 'fold-languages']);
   });
@@ -889,14 +940,14 @@ describe('the page', () => {
     const items = Array.from({ length: 11 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
     const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
     await settle();
-    rooms.set(p.document, 396);
+    sized(p, 363);
     await go(p, 'door-conventions');
     const here = focusOf(p, t);
     const by = async (id) => { p.document.getElementById(id).focus(); await go(p, id); return here(); };
     assert.deepEqual([await by('cards-after'), await by('cards-after'), await by('cards-before'), await by('cards-before')], ['cards-after', 'cards-3', 'cards-before', 'cards-1']);
     // The panel made higher, that page is no more: the number of the one in sight.
     await by('cards-3');
-    rooms.set(p.document, 600);
+    sized(p, 600);
     p.tell('resize');
     assert.equal(here(), 'cards-2');
   });
@@ -932,7 +983,7 @@ describe('the page', () => {
 
   test('a panel made lower, a card unfolded: it stays so, and the focus goes to what is left of the card that had it', async (t) => {
     const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
-    // Three a page: 90 above, 200 for the one unfolded, and a name of 40, with their blanks: 354. Two a page: it alone.
+    // Three a page: 90 above, 200 for the one unfolded, and a name of 40, with their lines. Two a page: it alone.
     for (const [room, expected] of [[354, 'turn-regle-1'], [230, 'fold-regle-0']]) {
       const p = open({ project: both, controls: may(both), conventions: { ...rules(), items }, capabilities: { serverTools: {}, openLinks: {} } });
       await settle();
@@ -949,7 +1000,7 @@ describe('the page', () => {
   test('another page of cards is read from its first one; the same page drawn again stays where it was', async () => {
     const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
     const p = open({ project: both, controls: may(both), conventions: { ...rules(), items }, capabilities: { serverTools: {}, openLinks: {} } });
-    rooms.set(p.document, 396);
+    sized(p, 363);
     await settle();
     await go(p, 'door-conventions');
     const list = () => p.document.querySelector('.files article').closest('.files');
@@ -974,7 +1025,7 @@ describe('the page', () => {
     }
   });
 
-  test('a change by the keyboard: its button has the focus again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {
+  test('a change by the keyboard: the switch keeps the focus, then the button that saves has it again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {
     for (const isElsewhere of [false, true]) {
       let end;
       const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }), capabilities: { serverTools: {}, openLinks: {} } });
@@ -984,12 +1035,14 @@ describe('the page', () => {
       const here = focusOf(p, t);
       p.document.getElementById('turn-source-type').focus();
       turn(p, 'source-type');
+      assert.equal(here(), 'turn-source-type');
+      p.document.getElementById('cards-save').focus();
+      p.click(p.document.getElementById('cards-save'));
       assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], ['screen', true]);
       if (isElsewhere) p.document.getElementById('brain-toggle').focus();
-      p.facts.conventions = rules('source-type');
-      end({ status: 'done' });
+      end({ status: 'declined' });
       await settle();
-      assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], [isElsewhere ? 'brain-toggle' : 'turn-source-type', false]);
+      assert.deepEqual([here(), p.document.getElementById('guide-source-type').disabled], [isElsewhere ? 'brain-toggle' : 'cards-save', false]);
     }
   });
 
@@ -1002,17 +1055,17 @@ describe('the page', () => {
     const shown = () => cards(p).map((one) => (one.querySelector('.help') ? 'help' : one.querySelector('p') ? 'whole' : 'name'));
     await go(p, 'part-hooks');
     assert.deepEqual(shown(), ['whole', 'whole', 'whole', 'whole', 'whole']);
-    low(396);
+    low(363);
     assert.deepEqual(shown(), ['whole', 'whole', 'whole', 'whole']);
-    // 4 cards of 90 and 3 blanks of 12: 396.
-    low(395);
+    // 4 cards of 90 and 3 lines of 1 between them: 363.
+    low(362);
     assert.deepEqual(shown(), ['whole', 'whole', 'whole']);
     p.click(p.document.getElementById('fold-session-auto-journal'));
-    // 90, 40 and 200, with their blanks: 354.
+    // 90, 40 and 200, with their lines: 332.
     assert.deepEqual(shown(), ['name', 'whole', 'help']);
     assert.ok(p.document.getElementById('fold-hot-cache-load'), 'the others can still be unfolded');
-    low(250);
-    // Two a page; 200 and a name of 40, with its blank: 252.
+    low(240);
+    // Two a page; 200 and a name of 40, with its line: 241.
     assert.deepEqual(shown(), ['help']);
     assert.ok(p.document.querySelector('.foot.pages .steps'));
     // Never fewer than two a page: past that, the cards scroll over the bar.
@@ -1021,14 +1074,15 @@ describe('the page', () => {
     assert.deepEqual(shown(), ['whole', 'whole']);
   });
 
-  test('the help unfolded: « fold » at the left, its guide with GitHub’s mark at the right', async () => {
+  test('the help unfolded: « fold » above it, then its words, its example and its guide, with the sign of a page that opens elsewhere', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules(), capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     await go(p, 'door-conventions');
     await go(p, 'fold-source-type');
-    const foot = p.document.getElementById('guide-source-type').closest('.row');
-    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.textContent), ['▴ Replier l’aide', 'Lire le guide complet sur GitHub']);
-    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.querySelectorAll('svg').length), [0, 1]);
+    const card = p.document.getElementById('guide-source-type').closest('article');
+    assert.equal(card.getAttribute('aria-labelledby'), 'card-source-type');
+    assert.deepEqual([...card.querySelectorAll('button:not(.switch)')].map((one) => [one.textContent, one.querySelectorAll('svg').length]), [['Replier l’aide', 1], ['Lire le guide complet sur GitHub', 1]]);
+    assert.deepEqual([...card.querySelector('.help').children].map((one) => one.tagName), ['P', 'P', 'BUTTON']);
   });
 
   test('a convention these texts do not know, where no page can be opened: nothing to unfold', async () => {
@@ -1043,22 +1097,21 @@ describe('the page', () => {
   test('a message takes the place of the line above the cards; longer, the lowest card keeps its name alone, and no page moves', async () => {
     const ids = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
-    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
+    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'declined' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     // Four cards fit; under a message, higher than the line it takes the place of, a little less.
-    rooms.set(p.document, () => (p.document.querySelector('#screen .said:not([hidden])') ? 370 : p.document.querySelector('#screen [data-about]:not([hidden])') ? 396 : 420));
+    sized(p, () => (p.document.querySelector('#screen .said:not([hidden])') ? 340 : p.document.querySelector('#screen [data-about]:not([hidden])') ? 363 : 385));
     await go(p, 'door-conventions');
     await go(p, 'cards-2');
     const shown = () => cards(p).map((one) => one.querySelector('h4').textContent.replace('Regle ', ''));
     assert.deepEqual(shown(), ['03', '04', '05', '06']);
-    p.facts.conventions = many(['regle-06']);
-    turn(p, 'regle-06');
+    keep(p, 'regle-06');
     await settle();
-    assert.match(p.text('screen'), /C’est changé/);
+    assert.match(p.text('screen'), /Rien n’a changé/);
     const names = () => cards(p).filter((one) => !one.querySelector('p')).length;
     assert.deepEqual([shown(), names(), p.document.querySelector('#screen [data-about]').hidden], [['03', '04', '05', '06'], 1, true]);
     await go(p, 'cards-1');
-    assert.deepEqual([shown(), /C’est changé/.test(p.text('screen'))], [['Résumé en tête de page', '00', '01', '02'], true]);
+    assert.deepEqual([shown(), /Rien n’a changé/.test(p.text('screen'))], [['Résumé en tête de page', '00', '01', '02'], true]);
     const seen = [...shown()];
     for (const _ of [2, 3]) { await go(p, 'cards-after'); seen.push(...shown()); }
     assert.deepEqual(seen.slice(1), ids.map((id) => id.replace('regle-', '')));
@@ -1083,7 +1136,7 @@ describe('the page', () => {
     await settle();
     p.facts.project = gone;
     p.facts.controls = may(gone);
-    turn(p, 'source-type');
+    keep(p, 'source-type');
     await settle();
     assert.match(p.text('screen'), changed);
     assert.match(p.text('screen'), /ne peut pas être affiché ici/);
@@ -1127,9 +1180,10 @@ describe('the page', () => {
       await settle();
       p.click(button(p, 'Conventions'));
       await settle();
-      const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
+      const asked = () => rulesAsked(p, 'jardin');
       const count = asked();
-      turn(p, 'source-type');
+      assert.equal(count, 1);
+      keep(p, 'source-type');
       p.click(p.document.getElementById('tab-main'));
       assert.match(p.text('screen'), /comete/);
       assert.match(p.text('screen'), /jardin : Demande envoyée/);
@@ -1146,7 +1200,7 @@ describe('the page', () => {
     }
   });
 
-  test('a convention changed: sent once, the cards staying, and « changed » said beside the new state', async () => {
+  test('a convention changed: turned, then sent once; the cards stay until it is done, and « changed » waits for the settings read after it', async () => {
     let end;
     const p = open({ project: both, controls: may(both), conventions: rules(), change: () => new Promise((r) => { end = r; }) });
     await settle();
@@ -1154,28 +1208,33 @@ describe('the page', () => {
     await settle();
     p.click(p.document.getElementById('fold-source-type'));
     assert.deepEqual([p.document.querySelectorAll('.help').length, Boolean(p.document.getElementById('guide-source-type'))], [1, false], 'an application that opens no link is given none');
+    const before = p.calls().length;
     turn(p, 'source-type');
+    assert.deepEqual([p.calls().length, stateOf(p, 'source-type')], [before, 'Activé Désactiver'], 'nothing is sent by the switch');
+    p.click(p.document.getElementById('cards-save'));
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'convention', value: 'source-type', isOn: true, reading: 'lecture-1', language: 'fr' });
     assert.match(p.text('screen'), /Demande envoyée/, 'written on request: it will be asked');
     assert.ok(isShut(p));
-    assert.equal(stateOf(p, 'source-type'), 'Désactivé Activer', 'not said to be on before it is');
+    assert.match(p.document.querySelector('.foot.pages').textContent, /Tout enregistrer/, 'still said to be waiting before it is done');
     const count = p.calls().length;
     turn(p, 'log-discipline');
     assert.equal(p.calls().length, count);
+    // Another card unfolded meanwhile would forget that it was sent.
+    assert.equal(p.document.getElementById('fold-log-discipline').disabled, true);
+    assert.equal(cards(p).length, 4);
     let say;
-    p.facts.conventions = () => new Promise((r) => { say = r; });
+    p.facts.controls = () => new Promise((r) => { say = r; });
+    p.facts.conventions = rules('source-type');
     end({ status: 'done' });
     await settle();
-    assert.equal(cards(p).length, 4);
-    assert.ok(isShut(p));
-    assert.doesNotMatch(p.text('screen'), /C’est changé/);
-    // Another card unfolded meanwhile would forget that it was done.
-    assert.equal(p.document.getElementById('fold-log-discipline').disabled, true);
-    say(rules('source-type'));
+    // Done, its page closes; the count that is no longer true is not said, nor is « changed » before the settings are read.
+    assert.equal(cards(p).length, 0);
+    assert.doesNotMatch(p.text('screen'), /C’est changé|sur 4 activées/);
+    say(may(both));
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.equal(stateOf(p, 'source-type'), 'Activé Désactiver');
-    assert.equal(isShut(p), false);
+    assert.equal(p.document.querySelector('#door-conventions .end').textContent, '2 sur 4 activées');
+    assert.equal(changesSent(p), 1);
     // It was said of that vault: beside another one, it would be read as its own.
     const other = known([vault({ name: 'boreal' }), garden]);
     p.facts.project = other;
@@ -1188,34 +1247,37 @@ describe('the page', () => {
 
   test('the table left open asks the vault nothing more by itself; a change made there does', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules(), change: { status: 'done' } });
-    const asked = () => p.calls().filter((one) => one.name === 'read_panel_conventions').length;
     await settle();
     p.click(p.document.getElementById('door-conventions'));
     await settle();
-    assert.equal(asked(), 1);
+    // Once for the count on its door, once for the press.
+    assert.equal(rulesAsked(p), 2);
     p.fire(AGAIN_MS);
     await settle();
-    assert.deepEqual([asked(), cards(p).length], [1, 4]);
+    assert.deepEqual([rulesAsked(p), cards(p).length], [2, 4]);
     p.facts.conventions = rules('source-type');
-    turn(p, 'source-type');
+    keep(p, 'source-type');
     await settle();
-    assert.deepEqual([asked(), stateOf(p, 'source-type')], [2, 'Activé Désactiver']);
+    assert.deepEqual([rulesAsked(p), p.document.querySelector('#door-conventions .end').textContent], [3, '2 sur 4 activées']);
+    await go(p, 'door-conventions');
+    assert.equal(stateOf(p, 'source-type'), 'Activé Désactiver');
   });
 
   test('settings that could not be read: the vault is not asked later by itself, only after a new press', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules() });
-    const asked = () => p.calls().filter((one) => one.name === 'read_panel_conventions').length;
+    const asked = () => rulesAsked(p);
     await settle();
+    assert.equal(asked(), 1, 'for the count on its door');
     p.facts.controls = { status: 'unreadable' };
     p.click(p.document.getElementById('door-conventions'));
     await settle();
     p.facts.controls = may(both);
     p.fire(AGAIN_MS);
     await settle();
-    assert.equal(asked(), 0);
+    assert.equal(asked(), 1);
     p.click(p.document.querySelector('.retry'));
     await settle();
-    assert.deepEqual([asked(), cards(p).length], [1, 4]);
+    assert.deepEqual([asked(), cards(p).length], [2, 4]);
   });
 
   test('the conventions opened again are read again before any line is shown', async () => {
@@ -1288,10 +1350,16 @@ describe('the page', () => {
     assert.match(p.text('screen'), /C’est changé/);
     assert.equal(p.text('said'), 'C’est changé.');
     // Done, it folds back on the new one.
-    assert.equal(p.document.getElementById('rights-toggle').textContent.trim(), '🔒');
+    assert.equal(p.document.getElementById('rights-toggle').textContent, 'Lecture seule');
     give(p, 'soft');
     assert.equal(p.calls().at(-1).arguments.reading, 'lecture-2');
   });
+
+  /** The list of the vaults that can be the primary, opened from its name, one of them ticked. */
+  const pickPrimary = (p, name) => {
+    if (!p.document.getElementById(`pick-${name}`)) p.click(p.document.getElementById('pick'));
+    choose(p, `pick-${name}`);
+  };
 
   for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary', { name: 'jardin' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' } });
@@ -1300,8 +1368,8 @@ describe('the page', () => {
     p.facts.project = after;
     p.facts.controls = { status: 'unreadable' };
     if (moreOfPrimary.name) {
-      p.click(button(p, 'Changer de vault principal'));
-      p.click(button(p, 'Choisir'));
+      pickPrimary(p, 'jardin');
+      p.click(p.document.getElementById('pick-confirm'));
     } else give(p, 'locked');
     await settle();
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
@@ -1309,17 +1377,17 @@ describe('the page', () => {
     p.fire(AGAIN_MS);
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
-    assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
+    assert.equal(p.document.querySelector('.rights .tier').textContent, 'Lecture seule');
   });
 
   test('the primary is the family vault too: no box to let it go, the reason in its place, and it is kept', async () => {
     const shared = known([vault({ family: true }), garden]);
     const p = open({ project: shared, controls: may(shared), change: { status: 'declined' } });
     await settle();
-    p.click(button(p, 'Changer de vault principal'));
-    assert.equal(p.document.getElementById('keep-old'), null);
+    pickPrimary(p, 'jardin');
+    assert.equal(Boolean(p.document.getElementById('keep-old')), false);
     assert.match(p.text('screen'), /aussi le vault familial/);
-    p.click(button(p, 'Choisir'));
+    p.click(p.document.getElementById('pick-confirm'));
     assert.equal(p.calls().at(-1).arguments.keepOld, true);
   });
 
@@ -1334,54 +1402,58 @@ describe('the page', () => {
   test('the primary is only another name of the family vault: no box to keep it, the reason in its place, and it leaves', async () => {
     const p = open({ project: both, controls: may(both, { primaryBeside: 'never' }), change: { status: 'declined' } });
     await settle();
-    p.click(button(p, 'Changer de vault principal'));
-    assert.equal(p.document.getElementById('keep-old'), null);
+    pickPrimary(p, 'jardin');
+    assert.equal(Boolean(p.document.getElementById('keep-old')), false);
     assert.match(p.text('screen'), /autre nom du vault familial/);
-    p.click(button(p, 'Choisir'));
+    p.click(p.document.getElementById('pick-confirm'));
     assert.equal(p.calls().at(-1).arguments.keepOld, false);
   });
 
   test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
     await settle();
-    p.click(button(p, 'Changer de vault principal'));
+    const get = (id) => p.document.getElementById(id);
+    p.click(get('pick'));
     assert.equal(p.document.querySelectorAll('.files').length, 0);
-    const box = p.document.getElementById('keep-old');
-    assert.equal(box.checked, true);
-    p.click(button(p, 'Choisir'));
+    // Nothing ticked: nothing to confirm, and nothing said of the present one.
+    assert.deepEqual([get('pick-confirm').disabled, Boolean(get('keep-old'))], [true, false]);
+    const before = p.calls().length;
+    pickPrimary(p, 'jardin');
+    assert.deepEqual([get('keep-old').checked, get('pick-confirm').disabled, p.calls().length], [true, false, before]);
+    p.click(get('pick-confirm'));
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'primary', value: 'jardin', keepOld: true, reading: 'lecture-1', language: 'fr' });
     await settle();
     assert.match(p.text('screen'), /Rien n’a changé/);
-    assert.ok(button(p, 'Choisir'), 'a no leaves the page as it was');
-    const again = p.document.getElementById('keep-old');
-    again.checked = false;
-    again.dispatchEvent(new p.window.Event('change'));
+    assert.equal(get('pick-jardin').checked, true, 'a no leaves the page as it was');
+    choose(p, 'keep-old');
     p.facts.change = { status: 'done' };
-    p.click(button(p, 'Choisir'));
+    p.click(get('pick-confirm'));
     assert.equal(p.calls().at(-1).arguments.keepOld, false);
     await settle();
-    assert.ok(!button(p, 'Choisir'));
+    assert.ok(!get('pick-confirm'));
   });
 
   test('the choice is named after its vault, and one prepared for another primary is forgotten', async () => {
     const p = open({ project: both, controls: may(both) });
     await settle();
-    p.click(button(p, 'Changer de vault principal'));
-    assert.deepEqual([...p.document.querySelectorAll('#pick-list option')].map((o) => o.textContent), ['jardin']);
+    pickPrimary(p, 'jardin');
+    assert.deepEqual([...p.document.querySelectorAll('.vaults strong')].map((o) => o.textContent), ['jardin']);
+    assert.match(p.document.querySelector('.picked').textContent, /jardin$/);
     // The list, then what becomes of the present primary: never the other way round.
-    const order = [...p.document.querySelectorAll('#pick-list, #keep-old, #choose')].map((one) => one.id);
-    assert.deepEqual(order, ['pick-list', 'keep-old', 'choose']);
-    assert.ok(!button(p, 'Dernière mise à jour'));
-    const box = p.document.getElementById('keep-old');
-    box.checked = false;
-    box.dispatchEvent(new p.window.Event('change'));
+    const order = [...p.document.querySelectorAll('#pick-jardin, #keep-old, #pick-confirm')].map((one) => one.id);
+    assert.deepEqual(order, ['pick-jardin', 'keep-old', 'pick-confirm']);
+    assert.equal(p.document.querySelectorAll('.files').length, 0);
+    choose(p, 'keep-old');
+    assert.equal(p.document.getElementById('keep-old').checked, false);
     const other = known([vault({ name: 'boreal' }), garden]);
     p.facts.project = other;
     p.facts.controls = may(other);
     p.fire(AGAIN_MS);
     await settle();
-    assert.ok(!button(p, 'Choisir'));
-    p.click(button(p, 'Changer de vault principal'));
+    assert.ok(!p.document.getElementById('pick-confirm'));
+    p.click(p.document.getElementById('pick'));
+    assert.equal(p.document.getElementById('pick-jardin').checked, false);
+    pickPrimary(p, 'jardin');
     assert.equal(p.document.getElementById('keep-old').checked, true);
   });
 
@@ -1389,33 +1461,29 @@ describe('the page', () => {
     const p = open({ project: both, controls: may(both), conventions: { status: 'failed' }, change: { status: 'done' } });
     await settle();
     assert.deepEqual([...p.document.querySelectorAll('nav button')].map((one) => one.textContent), ['Principale', 'Secondaire', 'Family']);
-    const gear = p.document.getElementById('workspace-open');
-    p.click(gear);
-    // The workspace is no memory: its pages take the place of the tabs.
-    const pages = () => [p.document.getElementById('tabs').hidden, p.document.getElementById('pages').hidden];
-    assert.deepEqual([gear.textContent, gear.getAttribute('aria-current'), ...pages()], ['🛠 Workspace', 'true', true, false]);
-    p.click(p.document.getElementById('part-hooks'));
-    assert.equal(p.document.getElementById('part-hooks').getAttribute('aria-current'), 'true');
-    p.click(p.document.getElementById('part-workspace'));
-    const inSight = () => [...p.document.querySelectorAll('.subtabs button')].map((one) => [one.textContent, one.hasAttribute('aria-current')]);
-    assert.deepEqual(inSight(), [['✓ Écriture sur accord', true], ['Hybride', false], ['Désactivé', false]]);
-    assert.ok(!button(p, 'Changer de vault principal'));
+    p.click(p.document.getElementById('workspace-open'));
+    const inSight = () => [...p.document.querySelectorAll('.modes label')].map((one) => `${one.querySelector('input').checked ? '*' : ''}${one.querySelector('strong').textContent}${one.querySelector('.now') ? ' (now)' : ''}`);
+    assert.deepEqual(inSight(), ['*Avec confirmation (now)', 'Hybride', 'Désactivé']);
+    assert.equal(Boolean(p.document.getElementById('enrich-save')), false, 'nothing to apply yet');
+    assert.ok(!p.document.getElementById('pick') && !p.document.getElementById('door-conventions'));
     const before = p.calls().length;
-    p.click(p.document.getElementById('enrich-off'));
-    assert.equal(p.calls().length, before, 'a tab only shows');
-    assert.deepEqual(inSight(), [['✓ Écriture sur accord', false], ['Hybride', false], ['Désactivé', true]]);
-    p.click(button(p, 'Choisir ce mode'));
-    assert.deepEqual(inSight().map(([, is]) => is), [false, false, true], 'the tabs stay while it is sent');
-    const isOff = () => p.document.getElementById('enrich-off').disabled;
-    assert.equal(isOff(), true);
+    choose(p, 'enrichment-off');
+    assert.equal(p.calls().length, before, 'a mode ticked is only shown');
+    assert.deepEqual(inSight(), ['Avec confirmation (now)', 'Hybride', '*Désactivé']);
+    p.click(p.document.getElementById('enrich-cancel'));
+    assert.deepEqual(inSight(), ['*Avec confirmation (now)', 'Hybride', 'Désactivé']);
+    choose(p, 'enrichment-off');
+    p.click(p.document.getElementById('enrich-save'));
+    assert.deepEqual(inSight(), ['Avec confirmation (now)', 'Hybride', '*Désactivé'], 'the choice stays while it is sent');
+    assert.ok([...p.document.querySelectorAll('.modes input')].every((one) => one.disabled));
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'enrichment', value: 'off', reading: 'lecture-1', language: 'fr' });
+    p.facts.controls = may(both, { enrichment: 'off' });
     await settle();
-    assert.equal(p.document.querySelectorAll('.subtabs button').length, 3);
+    assert.deepEqual(inSight(), ['Avec confirmation', 'Hybride', '*Désactivé (now)']);
     p.click(p.document.getElementById('leave'));
-    assert.deepEqual(pages(), [false, true]);
-    p.click(button(p, 'Conventions'));
-    assert.match(p.text('screen'), /tous les workspaces qui l’utilisent/);
-    assert.deepEqual([p.document.querySelectorAll('.subtabs').length, Boolean(button(p, 'Changer de vault principal'))], [0, false]);
+    p.click(p.document.getElementById('door-conventions'));
+    assert.match(p.text('screen'), /tous les workspaces qui utilisent comete/);
+    assert.equal(p.document.querySelectorAll('.modes').length, 0);
   });
 
   test('the vault picked in the list is the one asked for; « Annuler », the arrow and the tab itself lead back', async () => {
@@ -1423,36 +1491,24 @@ describe('the page', () => {
     const p = open({ project: three, controls: may(three), change: { status: 'declined' } });
     await settle();
     const files = () => p.document.querySelectorAll('.files').length;
-    p.click(button(p, 'Changer de vault principal'));
-    const list = p.document.getElementById('pick-list');
-    Object.defineProperty(list, 'value', { value: 'verger' });
-    list.dispatchEvent(new p.window.Event('change'));
-    p.click(p.document.getElementById('choose'));
+    pickPrimary(p, 'verger');
+    p.click(p.document.getElementById('pick-confirm'));
     assert.equal(p.calls().at(-1).arguments.value, 'verger');
     await settle();
-    assert.equal(p.document.querySelector('#pick-list option[selected]').textContent, 'verger', 'a no leaves the page as it was');
-    p.click(p.document.getElementById('cancel'));
-    assert.equal(files(), 1);
-    p.click(button(p, 'Changer de vault principal'));
-    // As on the conventions' page: the arrow stands where « Conventions » was.
-    assert.deepEqual([files(), Boolean(button(p, 'Conventions'))], [0, false]);
-    p.click(p.document.getElementById('back'));
-    assert.equal(files(), 1);
-    p.click(button(p, 'Changer de vault principal'));
-    assert.equal(files(), 0);
-    p.click(p.document.getElementById('tab-main'));
-    assert.equal(files(), 1);
+    assert.deepEqual(['jardin', 'verger'].map((name) => p.document.getElementById(`pick-${name}`).checked), [false, true], 'a no leaves the page as it was');
+    // The cross, the arrow (which stands where « Conventions » was), the name pressed again and the tab.
+    for (const way of ['pick-close', 'back', 'pick', 'tab-main']) {
+      if (files() === 1) p.click(p.document.getElementById('pick'));
+      assert.deepEqual([files(), Boolean(p.document.getElementById('door-conventions'))], [0, false], way);
+      p.click(p.document.getElementById(way));
+      assert.deepEqual([files(), Boolean(p.document.getElementById('door-conventions'))], [1, true], way);
+    }
   });
 
-  test('the last files in the other order', async () => {
+  test('the last files in the order the router gave them', async () => {
     const p = open({ project: both, controls: may(both), recent: files('z.md', 'a.md') });
     await settle();
-    const paths = () => [...p.document.querySelectorAll('.path')].map((one) => one.textContent);
-    const first = paths();
-    p.click(p.document.getElementById('sort'));
-    assert.deepEqual([first, paths()], [['z.md', 'a.md'], ['a.md', 'z.md']]);
-    p.click(p.document.getElementById('sort'));
-    assert.deepEqual(paths(), first);
+    assert.deepEqual([...p.document.querySelectorAll('.path')].map((one) => one.textContent), ['z.md', 'a.md']);
   });
 
   test('an answer that never comes, fails or cannot be read is said to be uncertain, and the state is read again', async () => {
@@ -1475,8 +1531,7 @@ describe('the page', () => {
       await settle();
       assert.equal(['a.md', 'b.md'].filter((name) => p.document.body.textContent.includes(name)).length, most, JSON.stringify(controls));
       assert.equal(p.document.getElementById('tab-family').hidden, isHidden, JSON.stringify(controls));
-      // Sorting a list of several files changes no setting: it is the one button that may be left.
-      assert.deepEqual([...p.document.querySelectorAll('.tile button')].map((b) => b.id), most > 1 ? ['sort'] : []);
+      assert.deepEqual([...p.document.querySelectorAll('.tile button')].map((b) => b.id), []);
     }
   });
 
@@ -1493,7 +1548,7 @@ describe('the page', () => {
     const judged = known([vault({ writeTier: 'locked' }), garden]);
     const p = open({ project: both, controls: may(judged) });
     await settle();
-    assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
+    assert.equal(p.document.querySelector('.rights .tier').textContent, 'Lecture seule');
   });
 
   const cellar = vault({ name: 'cave', role: 'secondary' });
@@ -1615,17 +1670,18 @@ describe('the page', () => {
     await settle();
     await go(p, 'tab-secondary');
     p.click(at(p, 'rights-toggle-cave'));
-    p.click(at(p, 'tier-writable'));
+    choose(p, 'tier-writable');
     await go(p, 'rights-confirm');
     assert.deepEqual(lastChange(p), { action: 'rights', value: 'writable', vault: 'cave', reading: 'lecture-1', language: 'fr' });
     assert.equal(at(p, 'tier-writable'), null, 'folded once done');
     await go(p, 'conventions-jardin');
-    assert.deepEqual(asked, [{ vault: 'jardin' }]);
+    // The primary's, without a name, for the count on its door; then those pressed.
+    assert.deepEqual(asked, [{}, { vault: 'jardin' }]);
     assert.equal(p.document.querySelector('.tile h2').textContent, 'jardin');
-    turn(p, 'source-type');
+    keep(p, 'source-type');
     await settle();
     assert.deepEqual(lastChange(p), { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin', reading: 'lecture-1', language: 'fr' });
-    await go(p, 'back');
+    // Done, its page closes on the others.
     assert.equal(p.document.querySelectorAll('.tile').length, 3);
   });
 
@@ -1728,10 +1784,11 @@ describe('the page', () => {
       await go(p, 'tab-family');
       p.click(button(p, 'Conventions'));
       await settle();
-      const asked = () => p.calls().filter((c) => c.name === 'read_panel_conventions').length;
+      const asked = () => rulesAsked(p);
       const count = asked();
-      assert.equal(count, 1);
-      turn(p, 'source-type');
+      // Once for the count on the primary's door, once for the press.
+      assert.equal(count, 2);
+      keep(p, 'source-type');
       state.project = known([vault({ name: isPrimary ? 'foyer' : 'comete' }), other('cercle')]);
       end({ status: 'done' });
       await settle();
@@ -1752,10 +1809,13 @@ describe('the page', () => {
     p.turn(false);
     await settle();
     assert.equal(at(p, 'tab-family')?.hidden ?? true, true);
+    // The project changed: the count on the door is read again, though the tab asked for is still the family's.
+    assert.equal(rulesAsked(p), 2);
+    assert.match(button(p, 'Conventions').textContent, /\d+ sur \d+/);
     p.click(button(p, 'Conventions'));
     await settle();
     assert.equal(cards(p).length, 4);
-    assert.equal(p.calls().filter((c) => c.name === 'read_panel_conventions').length, 1);
+    assert.equal(rulesAsked(p), 3);
   });
 
   test('a check whose tab was left ends without a word on the change asked since', async () => {
@@ -1872,12 +1932,18 @@ describe('the page', () => {
       await settle();
       await go(p, 'door-conventions');
       guide(p, 'source-type');
-      turn(p, 'source-type');
+      keep(p, 'source-type');
       await settle();
       assert.match(p.text('screen'), ended);
       fail();
       await settle();
       assert.match(p.text('screen'), ended);
+      if (status === 'done') {
+        // Done, its page closed: the help asked there is for nobody.
+        assert.equal(cards(p).length, 0);
+        assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/);
+        continue;
+      }
       assert.match(p.text('screen'), /La page ne s’est pas ouverte\. Copie son adresse dans ton navigateur : https:\/\/example\.invalid\/guides\//);
       assert.doesNotMatch(p.text('screen'), /Détail technique/);
       // Asked again: the former address goes at once. Then the page is closed before the answer.
@@ -1927,24 +1993,14 @@ describe('the page', () => {
     }
   });
 
-  test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {
+  const typed = (p, id, said) => { const field = at(p, id); field.value = said; field.dispatchEvent(new p.window.Event('input')); };
+  const inSettings = (p) => p.document.querySelector('.settings') !== null;
+  const hiddenOf = (p) => ['tabs', 'screen', 'workspace-open'].map((id) => at(p, id).hidden);
+
+  test('the settings: the family tab to hide, and Claude\'s automations to read only', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
-    p.click(at(p, 'workspace-open'));
-    const count = at(p, 'count-secondary');
-    for (const [typed, sent] of [['5', 'secondary:5'], ['1000', 'secondary:100'], ['-4', 'secondary:1']]) {
-      const field = at(p, 'count-secondary');
-      field.value = typed;
-      field.dispatchEvent(new p.window.Event('change'));
-      await settle();
-      assert.deepEqual([lastChange(p).action, lastChange(p).value], ['count', sent]);
-    }
-    assert.equal(count.value, '3');
-    const sentBefore = p.calls().filter((c) => c.name === 'change_panel_setting').length;
-    const field = at(p, 'count-secondary');
-    field.value = 'abc';
-    field.dispatchEvent(new p.window.Event('change'));
-    assert.equal(p.calls().filter((c) => c.name === 'change_panel_setting').length, sentBefore);
+    await go(p, 'workspace-open');
     await go(p, 'part-hooks');
     assert.deepEqual(['hot-cache-load', 'wiki-autocommit'].map((id) => stateOf(p, id)), ['Toujours activé -', 'Désactivé -']);
     assert.match(p.text('screen'), /ne tournent pas dans cette application/);
@@ -1952,7 +2008,7 @@ describe('the page', () => {
     guide(p, 'wiki-autocommit');
     assert.equal(p.sent.filter((m) => m.method === 'ui/open-link').at(-1).params.url, `${HOOK_GUIDES}14-guide-des-hooks.md#wiki-autocommit`);
     await go(p, 'part-workspace');
-    at(p, 'family-hide').dispatchEvent(new p.window.Event('change'));
+    choose(p, 'family-hide');
     await settle();
     assert.deepEqual([lastChange(p).action, lastChange(p).value], ['family-tab', 'hidden']);
     p.facts.controls = may(both, { hidesFamily: true });
@@ -1960,12 +2016,226 @@ describe('the page', () => {
     await settle();
     p.click(at(p, 'leave'));
     assert.deepEqual([...p.document.querySelectorAll('#tabs button')].filter((b) => !b.hidden).map((b) => b.id), ['tab-main', 'tab-secondary']);
-    p.click(at(p, 'workspace-open'));
+  });
+
+  test('the gear opens the settings in place of the tabs; « leave » comes back to the vaults', async () => {
+    const p = open({ project: both, controls: may(both) });
+    await settle();
+    const gear = at(p, 'workspace-open');
+    assert.deepEqual([gear.getAttribute('aria-label'), gear.textContent, gear.querySelectorAll('svg').length, inSettings(p), ...hiddenOf(p)], ['Paramètres', '', 1, false, false, false, false]);
+    for (const from of ['tab-main', 'tab-secondary']) {
+      await go(p, from);
+      await go(p, 'workspace-open');
+      assert.deepEqual([inSettings(p), ...hiddenOf(p)], [true, true, false, false], from);
+      assert.deepEqual([gear.getAttribute('aria-pressed'), gear.getAttribute('aria-label')], ['true', 'Retour aux vaults']);
+      const parts = () => [...p.document.querySelectorAll('.settings .tabs button')].map((one) => `${one.textContent}${one.hasAttribute('aria-current') ? '*' : ''}`);
+      assert.deepEqual(parts(), ['Ce workspace*', 'Automatismes', 'Affichage', 'Administration']);
+      await go(p, 'part-display');
+      assert.deepEqual(parts(), ['Ce workspace', 'Automatismes', 'Affichage*', 'Administration']);
+      assert.equal(p.document.querySelector('.settings .context').textContent.trim(), 'Dans toutes les applications qui utilisent le routeur');
+      await go(p, 'part-admin');
+      assert.equal(p.document.querySelector('.settings .context').textContent.trim(), 'Sur cet ordinateur, pour tous les workspaces');
+      await go(p, 'leave');
+      assert.deepEqual([inSettings(p), ...hiddenOf(p), at(p, 'tab-main').getAttribute('aria-current')], [false, false, false, false, 'true'], from);
+      assert.equal(p.document.querySelector('.tile h2').textContent, 'comete');
+    }
+  });
+
+  test('the brain has the page to itself, in the settings too; folded, the same page is back with what was typed', async () => {
+    const shelf = { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 1, description: 'Ancien texte', tier: null }] };
+    for (const [name, pages, id, draft] of [['main', ['describe'], 'description', 'Un texte en cours'], ['settings', ['workspace-open', 'part-display'], 'count-secondary', 'abc']]) {
+      const p = open({ project: both, controls: may(both, { canDescribe: true, library: shelf }) });
+      await settle();
+      for (const one of pages) await go(p, one);
+      typed(p, id, draft);
+      const before = [inSettings(p), ...hiddenOf(p)];
+      assert.deepEqual(before, name === 'main' ? [false, false, false, false] : [true, true, false, false]);
+      assert.equal(at(p, 'brain-toggle').hidden, false, name);
+      p.click(at(p, 'brain-toggle'));
+      // The gear is there even over the settings; a screen reader is told the library's own words.
+      assert.deepEqual([at(p, 'brain').hidden, ...hiddenOf(p)], [false, true, true, false], name);
+      assert.equal(p.text('said'), p.document.querySelector('#brain .caption p').textContent);
+      assert.ok(p.text('said').length > 5);
+      // A reading meanwhile takes nothing from the page under it.
+      p.facts.recent = files('wiki/b.md');
+      p.fire(AGAIN_MS);
+      await settle();
+      assert.deepEqual([at(p, 'brain').hidden, ...hiddenOf(p), at(p, id).value], [false, true, true, false, draft], name);
+      p.click(at(p, 'brain-toggle'));
+      assert.deepEqual([at(p, 'brain').hidden, inSettings(p), ...hiddenOf(p)], [true, ...before], name);
+      assert.equal(at(p, id).value, draft, name);
+      if (name === 'main') assert.match(p.text('screen'), /wiki\/b\.md/);
+      assert.notEqual(p.text('said'), p.document.querySelector('#brain .caption p')?.textContent);
+    }
+    // What is hidden is so, whatever the style of its own.
+    assert.match(between('style'), /\[hidden\] \{ display: none !important; \}/);
+  });
+
+  test('from the brain, a book leads to its tab and the gear to the settings: it folds, over the settings as well', async () => {
+    for (const isInSettings of [false, true]) {
+      const p = open({ project: both, controls: may(both) });
+      await settle();
+      const unfold = async () => {
+        if (isInSettings) { await go(p, 'workspace-open'); await go(p, 'part-display'); }
+        p.click(at(p, 'brain-toggle'));
+        assert.deepEqual([at(p, 'brain').hidden, at(p, 'screen').hidden], [false, true]);
+      };
+      await unfold();
+      for (const tab of ['secondary', 'main']) {
+        if (at(p, 'brain').hidden) await unfold();
+        p.click(p.document.querySelector(`#brain svg.wide .book[data-tab="${tab}"]`));
+        await settle();
+        assert.deepEqual([at(p, 'brain').hidden, at(p, 'brain-toggle').getAttribute('aria-expanded'), ...hiddenOf(p), inSettings(p)], [true, 'false', false, false, false, false], tab);
+        assert.equal(at(p, `tab-${tab}`).getAttribute('aria-current'), 'true');
+        assert.equal(p.document.querySelector('.tile h2').textContent, tab === 'main' ? 'comete' : 'jardin');
+      }
+      await unfold();
+      await go(p, 'workspace-open');
+      assert.deepEqual([at(p, 'brain').hidden, inSettings(p), ...hiddenOf(p)], [true, true, true, false, false]);
+      // Over the settings, the page that was open there is back.
+      assert.equal(at(p, isInSettings ? 'part-display' : 'part-workspace').getAttribute('aria-current'), 'true');
+      await go(p, 'workspace-open');
+      assert.deepEqual([inSettings(p), at(p, 'tab-main').getAttribute('aria-current'), at(p, 'workspace-open').getAttribute('aria-pressed')], [false, 'true', 'false']);
+    }
+  });
+
+  test('the numbers of files: typed, kept over a drawing with the focus, then saved in one change', async (t) => {
+    const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
+    await settle();
+    await go(p, 'workspace-open');
+    await go(p, 'part-display');
+    const shown = () => ['primary', 'secondary', 'family'].map((place) => at(p, `count-${place}`).value);
+    const isOff = () => at(p, 'counts-save').disabled;
+    assert.deepEqual([shown(), isOff(), Boolean(at(p, 'counts-cancel'))], [['30', '3', '30'], true, false]);
+    const here = focusOf(p, t);
+    const field = at(p, 'count-secondary');
+    field.focus();
+    typed(p, 'count-secondary', '5');
+    assert.ok(at(p, 'count-secondary') !== field, 'drawn anew at each figure');
+    assert.deepEqual([here(), shown(), isOff()], ['count-secondary', ['30', '5', '30'], false]);
+    typed(p, 'count-primary', '12');
+    assert.equal(changesSent(p), 0, 'nothing is sent while it is typed');
+    // A reading, another page, the vaults and back: it is still there.
+    at(p, 'count-secondary').focus();
+    p.facts.controls = may(both, { fixed: ['comete'], counts: { primary: 30, secondary: 3, family: 40 } });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.deepEqual([here(), shown()], ['count-secondary', ['12', '5', '40']]);
+    for (const way of [['part-hooks'], ['leave', 'workspace-open']]) {
+      for (const id of [...way, 'part-display']) await go(p, id);
+      assert.deepEqual(shown(), ['12', '5', '40']);
+    }
+    // One wrong figure stops them all, and nothing is sent.
+    for (const wrong of ['abc', '', '0', '101', '-4', '1.5']) {
+      typed(p, 'count-primary', wrong);
+      assert.deepEqual([shown()[0], isOff(), at(p, 'count-primary').getAttribute('aria-invalid'), at(p, 'count-secondary').getAttribute('aria-invalid')], [wrong, true, 'true', 'false'], wrong);
+      assert.match(p.text('screen'), /Saisis un nombre entier de 1 à 100/);
+      p.click(at(p, 'counts-save'));
+      assert.equal(changesSent(p), 0, wrong);
+    }
+    typed(p, 'count-primary', '12');
+    assert.doesNotMatch(p.text('screen'), /Saisis un nombre entier/);
+    await go(p, 'counts-save');
+    assert.deepEqual(lastChange(p), { action: 'count', value: 'primary:12', more: ['secondary:5'], reading: 'lecture-1', language: 'fr' });
+    assert.deepEqual([shown(), isOff()], [['12', '5', '40'], false], 'a no leaves what was typed');
+    p.facts.change = { status: 'done' };
+    p.facts.controls = may(both, { counts: { primary: 12, secondary: 5, family: 40 } });
+    await go(p, 'counts-save');
+    assert.equal(changesSent(p), 2);
+    assert.match(p.text('screen'), /Affichage enregistré/);
+    assert.deepEqual([shown(), isOff(), Boolean(at(p, 'counts-cancel'))], [['12', '5', '40'], true, false]);
+    // The usual ones are typed for the person, and forgotten as well.
+    await go(p, 'counts-usual');
+    assert.deepEqual([shown(), isOff(), changesSent(p)], [['10', '10', '10'], false, 2]);
+    await go(p, 'counts-cancel');
+    assert.deepEqual([shown(), isOff()], [['12', '5', '40'], true]);
+  });
+
+  const opened = { isAll: false, vaults: [['verger', true], ['normes', true], ['jardin', false], ['cave', false]].map(([name, isOpen]) => ({ name, isOpen, isKnown: true })) };
+
+  test('the administration\'s pages ask for no address nor key, and say where it is done, whatever the server hands over', async () => {
+    const p = open({ project: both, controls: may(both, { hasConsole: true, openVaults: opened }), change: { status: 'done' } });
+    await settle();
+    await go(p, 'workspace-open');
     await go(p, 'part-admin');
-    assert.match(p.text('screen'), /ne demande jamais une adresse ou une clé/);
-    assert.equal(p.document.querySelectorAll('#screen input').length, 0);
-    p.click(at(p, 'part-workspace'));
-    assert.ok(at(p, 'count-secondary'));
+    const routes = [...p.document.querySelectorAll('.route[id]')].map((one) => one.id);
+    assert.deepEqual(routes, ['route-open-vaults', 'route-vault-create', 'route-vault-remote', 'route-vault-remove', 'route-updates']);
+    const before = p.sent.length;
+    for (const [id, where] of [['vault-create', /panneau de Claude.*npm run setup-vault/], ['vault-remote', /panneau de Claude.*remote-vaults.*N’écris jamais la clé/], ['vault-remove', /panneau de Claude/], ['updates', /panneau de Claude.*how-to-update/], ['open-vaults', /panneau de Claude.*Administration/]]) {
+      await go(p, `route-${id}`);
+      assert.match(p.text('screen'), where, id);
+      if (id !== 'open-vaults') assert.match(p.text('screen'), /ne demande jamais une adresse ou une clé/, id);
+      assert.equal(p.document.querySelectorAll('#screen input, #screen textarea, #screen select, #screen form').length, 0, id);
+      assert.deepEqual([...p.document.querySelectorAll('#screen button')].map((one) => one.id).filter((one) => !one.startsWith('part-')), ['leave', 'admin-back', ...(id === 'open-vaults' ? ['open-limits'] : [])], id);
+      assert.equal(at(p, 'part-admin').getAttribute('aria-current'), 'true', id);
+      await go(p, 'admin-back');
+      assert.ok(at(p, `route-${id}`), id);
+    }
+    assert.equal(p.sent.length, before);
+  });
+
+  test('the vaults open everywhere, where an application may turn them: searched, ticked, and saved in one change', async () => {
+    // No application of this page is told them today (controlsSaid): handed over here, so that what draws them is tried.
+    const kept = 'canDescribe: controls.canDescribe === true,';
+    assert.equal(script.split(kept).length, 2);
+    const p = open({ page: script.replace(kept, `hasConsole: true, openVaults: controls.openVaults, ${kept}`), project: both, controls: may(both, { openVaults: opened }), change: { status: 'done' } });
+    await settle();
+    for (const id of ['workspace-open', 'part-admin', 'route-open-vaults']) await go(p, id);
+    const ticks = () => [...p.document.querySelectorAll('.ticks .grid label')].map((one) => `${one.querySelector('input').checked ? '*' : ''}${one.querySelector('.path').textContent}`);
+    assert.deepEqual([ticks(), at(p, 'open-save').disabled], [['cave', 'jardin', '*normes', '*verger'], true]);
+    for (const name of ['jardin', 'verger', 'cave']) choose(p, `open-vault-${name}`);
+    assert.deepEqual([ticks(), changesSent(p)], [['*cave', '*jardin', '*normes', 'verger'], 0]);
+    // The search takes accents and capitals as they come, and keeps what was ticked; what is out of sight is saved all the same.
+    typed(p, 'open-list-find', 'JAR');
+    assert.deepEqual([ticks(), at(p, 'open-list-find').value], [['*jardin'], 'JAR']);
+    typed(p, 'open-list-find', 'rien');
+    assert.match(p.text('screen'), /Aucun vault ne correspond à ce filtre/);
+    typed(p, 'open-list-find', '');
+    choose(p, 'open-list-only');
+    assert.deepEqual(ticks(), ['*cave', '*jardin', '*normes']);
+    typed(p, 'open-list-find', 'JAR');
+    await go(p, 'open-save');
+    assert.equal(changesSent(p), 1);
+    assert.deepEqual(lastChange(p), { action: 'open-vault', value: 'cave', isOn: true, more: ['jardin'], others: ['verger'], reading: 'lecture-1', language: 'fr' });
+    assert.match(p.text('screen'), /Accès enregistrés/);
+  });
+
+  test('the favourites: a star is sent at once and says itself, moves no line, and narrows the list and the library', async () => {
+    const three = known([vault(), garden, { ...garden, name: 'verger' }]);
+    const p = open({ project: three, controls: may(three, { favourites: ['verger'] }), change: { status: 'done' } });
+    await settle();
+    await go(p, 'pick');
+    const rows = () => [...p.document.querySelectorAll('.vaults .vault')].map((one) => `${one.querySelector('strong').textContent}${one.querySelector('.star').getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+    const filter = () => [at(p, 'pick-star').textContent, at(p, 'pick-star').getAttribute('aria-pressed')];
+    assert.deepEqual([rows(), filter()], [['verger*', 'jardin'], ['Favoris1', 'false']]);
+    await go(p, 'pick-star');
+    assert.deepEqual([rows(), filter()], [['verger*'], ['Favoris1', 'true']]);
+    await go(p, 'pick-star');
+    assert.equal(at(p, 'star-jardin').getAttribute('aria-label'), 'Ajouter « jardin » aux favoris');
+    p.facts.controls = may(three, { favourites: ['verger', 'jardin'] });
+    await go(p, 'star-jardin');
+    assert.deepEqual(lastChange(p), { action: 'favourite', value: 'jardin', isOn: true, reading: 'lecture-1', language: 'fr' });
+    assert.deepEqual([rows(), filter(), /C’est changé/.test(p.text('screen'))], [['verger*', 'jardin*'], ['Favoris2', 'false'], false]);
+    p.facts.controls = may(three, { favourites: ['jardin'] });
+    await go(p, 'star-verger');
+    assert.deepEqual([lastChange(p).value, lastChange(p).isOn, rows()], ['verger', false, ['verger', 'jardin*']]);
+    assert.equal(changesSent(p), 2);
+    // The library's own filter: its shelves alone, the table saying all that the project uses; nothing is sent.
+    const now = new Date().toISOString();
+    p.facts.controls = may(three, { favourites: ['jardin', 'moulin'], library: { since: now, books: ['grange', 'moulin'].map((name) => ({ name, usedAt: now, readAt: now, notes: 1, description: null, tier: null })) } });
+    p.fire(AGAIN_MS);
+    await settle();
+    p.click(at(p, 'brain-toggle'));
+    const books = (on) => [...new Set([...p.document.querySelectorAll(`#brain svg.wide .book${on}`)].map((one) => one.getAttribute('data-tip').split('\n')[0]))].sort();
+    const [shelves, table] = [':not([data-tab])', '[data-tab="secondary"]'];
+    assert.deepEqual([books(shelves), books(table), at(p, 'brain-star').getAttribute('aria-pressed'), at(p, 'brain-star').textContent], [['grange', 'moulin'], ['jardin', 'verger'], 'false', 'Favoris 2']);
+    p.click(at(p, 'brain-star'));
+    assert.deepEqual([books(shelves), books(table), at(p, 'brain-star').getAttribute('aria-pressed'), changesSent(p)], [['moulin'], ['jardin', 'verger'], 'true', 2]);
+    // An older server that says nothing of them: no star to press, no filter.
+    const old = open({ project: three, controls: may(three) });
+    await settle();
+    await go(old, 'pick');
+    assert.deepEqual([Boolean(at(old, 'pick-star')), at(old, 'star-jardin').disabled], [false, true]);
   });
 
   test('follows the application\'s look, and refuses any other property', async () => {

@@ -1,4 +1,4 @@
-# Roadmaps à jour (`roadmap-discipline`) — des roadmaps rangées dans le vault et tenues à jour
+# Suivi des feuilles de route (`roadmap-discipline`) — des roadmaps rangées dans le vault et tenues à jour
 
 🇬🇧 [Read this page in English](roadmap-discipline.en.md)
 
@@ -62,7 +62,7 @@ Le router fournit seulement les outils pour lire et modifier la page. Créer la 
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Roadmaps à jour**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **Conventions** du vault, **Suivi des feuilles de route**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `roadmap-discipline` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

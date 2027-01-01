@@ -1,4 +1,4 @@
-# Sources des pages (`source-type`) — dire d'où vient le contenu d'une page
+# Origine du contenu (`source-type`) — dire d'où vient le contenu d'une page
 
 🇬🇧 [Read this page in English](source-type.en.md)
 
@@ -62,7 +62,7 @@ Le reste repose sur Claude, qui suit la consigne, et sur les commandes d'enregis
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Sources des pages**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **Conventions** du vault, **Origine du contenu**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `source-type` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

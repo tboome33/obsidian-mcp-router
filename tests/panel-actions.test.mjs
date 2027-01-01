@@ -360,8 +360,8 @@ describe('another primary', () => {
     assert.equal(p.go(primary('jardin')), 'done');
     assert.ok(p.entry().alsoLocked.includes('atelier'));
     assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'atelier').writeTier, 'locked');
-    // And the rights of the former primary do not come back with it.
-    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'jardin').writeTier, 'writable');
+    // And the new one keeps the right it had here: that of the former primary does not pass to it.
+    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'jardin').writeTier, 'soft');
   });
 
   test('only a secondary the panel shows and the assistant may write in', () => {

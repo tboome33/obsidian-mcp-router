@@ -83,8 +83,8 @@ public; their entries are not reproduced here.
   the new one: let go, it would stay in use by its activation, without the rights the project gave it. Only another
   name of it, it is never kept: it would be linked, closed and out of sight.)
   Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
-  in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace" opens three pages in place of the tabs (this
-  workspace, hooks, administration): the family vault, the number of recent files of each kind of tile (1 to 100, 10 by default), the vaults open to
+  in Claude only, and elsewhere one neutral sentence says so. A gear opens the settings in place of the tabs (this
+  workspace, automations, display, administration): the family vault, the number of recent files of each kind of tile (1 to 100, 10 by default), the vaults open to
   all workspaces (chosen in Claude, explained in the other two), Claude's hooks (switching one keeps the other workspaces' hooks, unknown hook names and notes), and the administration. A change of the project's links and rights is made on the entry that was shown, or
   not at all: `set_secondary_vault_mode`, `set_search_scope_mode`, `lock_vault` and `unlock_vaults` take the condition `ifBindingDigest`
   (the first one also `ifTier`, the right the question stated, the computer-wide lists counted)
@@ -92,8 +92,13 @@ public; their entries are not reproduced here.
   unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
   its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
   Seen in a browser with invented data for ChatGPT and Hermes, and by the plugin's tests only in Claude: not yet in the real applications.
+- **The memory panel, drawn from an approved mockup**, the same in Claude, ChatGPT and Hermes. The primary vault's tile holds its access at the
+  top right, its description with a pencil, and a searchable choice of another primary, where a star marks the favourites. Conventions and
+  automations have one look, and their switches are saved together. A gear replaces the "🛠 Workspace" button and opens the settings in four tabs (this
+  workspace, automations, display, administration), each saying where it holds. In Claude, creating, registering and removing a vault and the
+  updates no longer need the previous panel. A new primary keeps the write right it had in the workspace.
 - **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`, `docs/memory-panel.fr.md`).
-- **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
+- **Help under the pointer in the memory panel**: the write right, the vault's dot, the gear, "Conventions", the brain, ← and "?"
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
@@ -116,8 +121,8 @@ public; their entries are not reproduced here.
 - **The memory panel after a first trial by hand**: the "?" of a convention is ringed, and opens its page on GitHub; the arrow of the rights is
   larger; enrichment uses the words of the write rights; "Change the primary vault" has the same ← as "Conventions"; while a
   question is asked, only the question shows. What a pause does, and who a session's limit concerns, are said in full sentences.
-- **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
-  sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
+- **Each setting of the memory panel in its place**: wiki enrichment is in the settings, as three choices;
+  "Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
 - **The conventions of the primary vault, in the memory panel** of the three applications: a table with "yes" or "no" for each,
   its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every

@@ -35,7 +35,7 @@ export function pageWords(language) {
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
-  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardAfter, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, githubDrawing, switchDrawing, lockDrawing, legendColor, texts: ${texts} });\n`;
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts: ${texts} });\n`;
   const style = source('./page.css');
   if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
   const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
@@ -44,10 +44,9 @@ function build() {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory</title><style>${style}</style></head><body>
-<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
+<header><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
 <section id="brain" hidden></section>
 <nav id="tabs"></nav>
-<div id="pages" class="row" hidden></div>
 <main id="screen" tabindex="-1"></main>
 <p id="said" role="status"></p>
 <div id="tip" aria-hidden="true" hidden></div>

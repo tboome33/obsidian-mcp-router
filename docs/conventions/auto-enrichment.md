@@ -10,12 +10,12 @@ Sans consigne, Claude n'écrit dans le vault (votre dossier de notes Obsidian) q
 
 Ce qu'il fait à ces moments dépend du **mode**, un réglage à quatre valeurs :
 
-- **Écriture sur accord** (`ClaudeAsk`) : Claude propose, vous confirmez toujours. C'est le mode prudent.
+- **Avec confirmation** (`ClaudeAsk`) : Claude propose, vous confirmez toujours. C'est le mode prudent.
 - **Hybride** (`Hybrid`) : Claude enregistre seul les éléments sans enjeu, et demande pour le reste.
-- **Écriture automatique** (`FullAuto`) : Claude enregistre presque tout seul, avec quelques garde-fous.
+- **Écriture automatique** (`FullAuto`) : Claude enregistre presque tout seul, avec quelques garde-fous. Ce mode se règle pour tout l'ordinateur ; le panneau ne le propose pas.
 - **Désactivé** (`off`) : aucune proposition ; seules vos demandes explicites comptent.
 
-Ces noms sont ceux du nouveau panneau. Dans la version 0.141.1, « Écriture sur accord » s'affiche **Demander**, et l'écriture automatique n'apparaît que sous son nom `FullAuto`.
+Ces noms sont ceux du nouveau panneau. Dans la version 0.141.1, « Avec confirmation » s'affiche **Demander**, et l'écriture automatique n'apparaît que sous son nom `FullAuto`.
 
 La convention ne s'applique que si la session est liée à ce vault, et tant que vous n'avez pas dit « pas de notes cette fois ».
 
@@ -26,7 +26,7 @@ Le nouveau panneau montre deux réglages qui emploient presque les mêmes mots. 
 | | Le droit du vault | « Enrichir le wiki » |
 |---|---|---|
 | La question | L'assistant **peut-il** écrire dans ce vault ? | L'assistant **pense-t-il de lui-même** à noter ce qui compte ? |
-| Où le régler | L'icône de droit, sur la tuile du vault | La convention dans **⚙ Conventions**, son mode dans **🛠 Workspace** |
+| Où le régler | L'icône de droit, sur la tuile du vault | La convention dans **Conventions**, son mode dans les **Paramètres** (la roue crantée), onglet **Ce workspace** |
 | Ce qu'il concerne | Tout ce qu'il écrit, même à votre demande | Seulement ce qu'il propose de lui-même |
 
 **Le droit passe toujours avant.** C'est la porte du vault : fermée, rien n'entre. La convention, elle, dit si l'assistant pense à apporter quelque chose.
@@ -69,7 +69,7 @@ Tout le reste repose sur Claude. Le router ne filtre pas ce qui est enregistré,
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Enrichir le wiki**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **Conventions** du vault, **Enrichir le wiki**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `auto-enrichment` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

@@ -17,6 +17,7 @@
  *   node scripts/family-access.mjs forget-link --workspace <dir> [--primary <name>] [--expect-vault <name>]
  *   node scripts/family-access.mjs family   --vault <name> | --none [--workspace <dir>]
  *   node scripts/family-access.mjs open     --vault <name> --on|--off [--workspace <dir>]
+ *   node scripts/family-access.mjs open     --vaults '{"on":[<name>…],"off":[<name>…]}' [--workspace <dir>]
  *   node scripts/family-access.mjs register-family --name <name> --base-url <url> [--tls-insecure]
  *        [--description <text>] [--expect-vault <name>|--expect-none] [--workspace <dir>]   (API key on stdin)
  *
@@ -99,7 +100,7 @@ import {
 // the NEXT token whatever it looks like, so a vault named like an option
 // ("--workspace") is a value, never an option (Codex, 2026-12-20). An unknown
 // token, a repeated option or a missing value is refused.
-const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--expect-seal', '--primary', '--name', '--base-url', '--description']);
+const VALUE_OPTIONS = new Set(['--vault', '--vaults', '--workspace', '--expect-vault', '--expect-seal', '--primary', '--name', '--base-url', '--description']);
 const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure', '--with-option', '--activate']);
 const parsedArgs = new WeakMap();
 function parse(args) {
@@ -136,6 +137,20 @@ function option(args, name) {
 
 function flag(args, name) {
   return parse(args).flags.has(name);
+}
+
+/** The vaults to open and to close at once: names, each on one side only. */
+function openedIn(text) {
+  let given = null;
+  try {
+    given = JSON.parse(text);
+  } catch { /* refused below */ }
+  const { on = [], off = [], ...rest } = given && typeof given === 'object' && !Array.isArray(given) ? given : { on: null };
+  const all = Array.isArray(on) && Array.isArray(off) ? [...on, ...off] : [];
+  if (all.length === 0 || Object.keys(rest).length > 0 || new Set(all).size !== all.length || !all.every((name) => typeof name === 'string' && name !== '')) {
+    throw new Refusal('--vaults must be {"on": [names], "off": [names]}, each name once. Nothing was changed.');
+  }
+  return { on, off };
 }
 
 function onOff(args) {
@@ -487,6 +502,18 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
       }
       const { next } = withRemoteVaultEntry(cfg, parsed.entry);
       return chosenAsFamily(next, parsed.name);
+    };
+  } else if (command === 'open' && option(args, '--vaults') !== null) {
+    // Several at once, by one write or none: { "on": [names], "off": [names] }.
+    const { on, off } = openedIn(option(args, '--vaults'));
+    change = (cfg) => {
+      expectSeal(args, cfg);
+      if (on.length > 0) refuseMalformed(cfg);
+      const closed = off.reduce((next, name) => withOpenVault(next, name, false), cfg);
+      const next = on.reduce((so, name) => withOpenVault(so, knownVault(cfg, name), true), closed);
+      const shut = on.find((name) => !openableNames(cfg).includes(name));
+      if (shut !== undefined) throw new Refusal(`"${shut}" cannot be an open vault: it is turned off in the router, or it is another name of the family vault. Nothing was changed.`);
+      return next;
     };
   } else if (command === 'open') {
     const name = option(args, '--vault');

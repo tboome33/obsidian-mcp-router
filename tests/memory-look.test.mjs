@@ -18,7 +18,7 @@ const nameOf = (node) => node.getAttribute('data-tip').split('\n')[0];
 const number = (node, name) => Number(node.getAttribute(name));
 
 test('the page writes the shared colours, light then dark', () => {
-  for (const name of ['accent', 'tile', 'edge', 'line']) {
+  for (const name of ['accent', 'quiet', 'edge', 'line', 'wash', 'frame', 'dull', 'cta']) {
     const [light, dark] = LOOK_COLORS[name];
     assert.ok(css.includes(`--${name}: light-dark(${light}, ${dark});`), name);
   }

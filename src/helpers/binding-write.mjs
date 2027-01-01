@@ -392,7 +392,9 @@ export function applyBindingWrite(cfg, cwd, options, guards = {}) {
   // Only the caller knows whether the user's own click asked for this write
   // (the vault panel's mark): under a "never" search scope, withBinding holds
   // the membership otherwise.
-  return withBinding(cfg, cwd, plan.entry, { allowGrowUnderNever: options.allowGrowUnderNever === true });
+  // `primaryMode`: the primary's own rights, written with it. Left out, it has those a primary has.
+  const entry = options.primaryMode === undefined ? plan.entry : { ...plan.entry, primaryTier: { vault: plan.entry.vault, mode: options.primaryMode } };
+  return withBinding(cfg, cwd, entry, { allowGrowUnderNever: options.allowGrowUnderNever === true });
 }
 
 /**

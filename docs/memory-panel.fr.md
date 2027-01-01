@@ -8,13 +8,32 @@
 
 | Endroit | Ce que vous y faites |
 |---|---|
-| Onglet **Principale** | Voir le vault principal, son droit d'écriture et ses derniers fichiers. Choisir un autre vault principal ; l'ancien reste comme vault secondaire ou quitte le workspace. S'il est aussi le vault familial, il reste toujours comme vault secondaire, avec les droits annoncés dans la question ; s'il n'est qu'un autre nom du vault familial, il quitte le workspace. |
+| Onglet **Principale** | Voir le vault principal, sa description et ses derniers fichiers. En haut à droite, changer l'accès de l'assistant. La flèche à côté du nom ouvre le choix d'un autre vault principal, avec une recherche ; l'étoile met un vault dans vos favoris, montrés en premier. L'ancien principal reste comme vault secondaire ou quitte le workspace. S'il est aussi le vault familial, il reste toujours comme vault secondaire, avec les droits annoncés ; s'il n'est qu'un autre nom du vault familial, il quitte le workspace. |
 | Onglet **Secondaire** | Voir chaque vault lié, changer son droit, le mettre en pause, l'ouvrir, changer ses conventions. Trois boutons en haut, toujours visibles, ouvrent ses trois pages : « Mes vaults » ; « Ajouter ou retirer », avec deux listes côte à côte, où vous cochez un ou plusieurs vaults puis appuyez sur → pour les ajouter ou sur ← pour les retirer (aucune note n'est effacée ; dans un panneau étroit, les listes sont l'une sous l'autre et les flèches sont ↓ et ↑) ; « Accès et recherche », qui limite le projet à son vault principal et dit jusqu'où l'assistant peut chercher. Cette limite est un réglage enregistré : un assistant déjà ouvert peut ne la suivre qu'après son redémarrage, et il faut que le vault principal soit activé. |
 | Onglet **Family** | Voir le vault familial une fois qu'il est activé dans ce projet, et limiter ses fichiers à un dossier. |
-| Bouton **🛠 Workspace** | Trois pages, à la place des onglets. « Ce workspace » : l'enrichissement du wiki, l'accès au vault familial, le nombre de fichiers récents dans chaque tuile (10 par défaut). « Hooks » : ce que Claude fait seul, une fiche par hook. Si une page d'aide ne s'ouvre pas, le panneau affiche son adresse à copier. « Administration » : créer, inscrire ou retirer un vault, et choisir les **vaults ouverts à tous les workspaces**, que l'assistant atteint même là où ils ne sont pas liés (ce choix se fait dans Claude). Trois exceptions : un workspace limité à son vault principal, un vault en pause dans un workspace, et tout droit plus strict. Cette liste ne compte que si le routeur est réglé sur `"vaultReach": "declared"` ; sans ce réglage, tous les vaults enregistrés sont déjà accessibles, avec les mêmes exceptions, et la page le dit. Le vault familial, lui, reste réservé aux workspaces où il est activé : le choisir le retire de cette liste, sous tous ses noms, et choisir plus tard un autre vault familial ne l'y remet pas. « ← Retour aux vaults » ramène aux onglets. |
-| Bouton **🧠** | La bibliothèque : un dessin de tous vos vaults, expliqué plus bas. |
+| **Paramètres** (la roue crantée, en haut à droite) | Ce qui dépasse un vault, en quatre onglets décrits plus bas. Une ligne, sous les onglets, dit où le réglage s'applique. « ← Retour aux vaults », ou la roue crantée à nouveau, ramène aux vaults. |
+| Le **cerveau**, à côté de la roue crantée | La bibliothèque : un dessin de tous vos vaults, expliqué plus bas. Il prend toute la place ; un nouveau clic le referme et ramène à la page où vous étiez. Il est là dans les paramètres aussi. |
 
-Les pages **Conventions** et **Hooks** se présentent de la même façon. Chaque fonction a sa fiche : son nom, son état, une phrase qui dit ce qu'elle fait, et un interrupteur, à droite quand elle est activée. L'interrupteur est pâle quand la fonction ne se change pas ici : les hooks se règlent seulement dans Claude, et un hook activé pour tout l'ordinateur ne se change pas par workspace. Ce qui est toujours activé porte un cadenas. Rien ne change au premier appui : le panneau vous demande toujours de confirmer, dans la fiche dans Claude, avec la question de l'application dans ChatGPT et Hermes. « En savoir plus » déplie une aide plus longue, avec un exemple et le bouton « Lire le guide complet sur GitHub » si l'application sait ouvrir une page. Une page contient autant de fiches que le panneau peut en montrer. Quand vous dépliez une aide et que la place manque, les fiches du bas ne gardent que leur nom et leur interrupteur ; elles reviennent quand vous la repliez. En bas, une barre toujours visible mène aux autres pages.
+### Les quatre onglets des paramètres
+
+| Onglet | Où cela s'applique | Ce que vous y réglez |
+|---|---|---|
+| **Ce workspace** | Ce workspace seulement | Quand l'assistant prend l'initiative d'enregistrer une information, et l'accès au vault familial. |
+| **Automatismes** | Ce workspace seulement | Ce que Claude fait de lui-même à certains moments (les *hooks*), une fiche par hook. |
+| **Affichage** | Toutes les applications | Le nombre de fichiers récents dans chaque tuile, de 1 à 100 (10 par défaut). |
+| **Administration** | Cet ordinateur | Créer, enregistrer ou retirer un vault, les mises à jour, et l'accès depuis tous les workspaces. |
+
+**« Accès depuis tous les workspaces »** liste les vaults que l'assistant atteint même là où ils ne sont pas liés ; ce choix se fait dans Claude. Trois exceptions : un workspace limité à son vault principal, un vault en pause dans un workspace, et tout droit plus strict. Cette liste ne compte que si le routeur est réglé sur `"vaultReach": "declared"` ; sans ce réglage, tous les vaults enregistrés sont déjà accessibles, avec les mêmes exceptions, et la page le dit. Le vault familial, lui, reste réservé aux workspaces où il est activé : le choisir le retire de cette liste, sous tous ses noms, et choisir plus tard un autre vault familial ne l'y remet pas.
+
+**« Enregistrer un vault distant »** n'accepte qu'une adresse privée, celle de votre réseau ou de votre VPN (par exemple `https://10.0.0.5:27124`) : une adresse publique est refusée. **« Retirer un vault du routeur »** garde les notes ; un vault encore lié à un workspace est refusé, et le panneau dit lequel.
+
+### Les conventions et les automatismes
+
+Ces deux pages se présentent de la même façon. Chaque fonction a sa fiche : son nom, une phrase qui dit ce qu'elle fait, et un interrupteur, à droite quand elle est activée. L'interrupteur est pâle quand la fonction ne se change pas ici : les hooks se règlent seulement dans Claude, et un hook activé pour tout l'ordinateur ne se change pas par workspace. Ce qui est toujours activé porte un cadenas.
+
+Actionner un interrupteur ne change encore rien : une barre apparaît en bas, avec « Annuler » et le bouton d'enregistrement, qui applique tous vos choix ensemble. Dans Claude, ce bouton est votre accord ; dans ChatGPT et Hermes, l'application vous pose encore sa propre question. Les autres réglages groupés marchent de la même façon.
+
+« En savoir plus » déplie une aide plus longue, avec un exemple et le bouton « Lire le guide complet sur GitHub » si l'application sait ouvrir une page ; si la page ne s'ouvre pas, le panneau affiche son adresse à copier. Une page contient autant de fiches que le panneau peut en montrer. En bas, une barre toujours visible mène aux autres pages.
 
 ## La bibliothèque
 
@@ -22,17 +41,18 @@ La **table** porte ce que le projet utilise maintenant. Le livre ouvert, sous le
 
 Les **étagères** portent les autres vaults de l'ordinateur, selon leur dernière lecture ou écriture par le routeur : en bas, moins d'un mois ; au milieu, moins de six mois ; en haut, les archives. Un vault archivé n'est que peu utilisé : ses droits ne changent pas. Un livre posé sur la table n'est plus sur son étagère.
 
-Chaque étagère porte **trois piles**, toujours dans le même ordre : écriture automatique, écriture sur accord, lecture seule. Un vault qu'aucun projet n'utilise est en gris, dans la troisième. Une pile montre quatre livres au plus. S'il y en a davantage, elle en montre trois, puis « + 5 autres » par exemple : passez la souris dessus, et la pile s'agrandit avec tous ses livres ; si elle en a trop pour l'image, elle dit combien il en manque. Un clic la garde ouverte ; un clic ailleurs la referme.
+Chaque étagère porte **trois piles**, toujours dans le même ordre : écriture sans confirmation, écriture avec confirmation, lecture seule. Un vault qu'aucun projet n'utilise est en gris, dans la troisième. Une pile montre quatre livres au plus. S'il y en a davantage, elle en montre trois, puis « + 5 autres » par exemple : passez la souris dessus, et la pile s'agrandit avec tous ses livres ; si elle en a trop pour l'image, elle dit combien il en manque. Un clic la garde ouverte ; un clic ailleurs la referme.
 
-Le **cervelet**, à l'arrière, porte ce que l'assistant fait de lui-même ou sait faire : les hooks, les skills et les plugins. Pour l'instant, le panneau ne règle que les hooks, avec le bouton 🛠 Workspace.
+Le **cervelet**, à l'arrière, porte ce que l'assistant fait de lui-même ou sait faire : les hooks, les skills et les plugins. Pour l'instant, le panneau ne règle que les hooks, dans les paramètres, onglet « Automatismes ».
 
-- La **couleur** dit le droit de l'assistant : violet, écriture automatique ; lilas, écriture sur accord ; bleu, lecture seule. Gris : droit inconnu ou aucun projet. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
+- La **couleur** dit le droit de l'assistant : violet, écriture sans confirmation ; lilas, écriture avec confirmation ; bleu, lecture seule. Gris : droit inconnu ou aucun projet. Sur une étagère, c'est le droit le plus large que le vault a dans un autre projet.
+- L'**étoile** marque vos favoris. Dès que vous en avez un, le bouton « Favoris » n'affiche plus qu'eux ; il n'existe pas dans un panneau étroit.
 - L'**épaisseur** dit le nombre de pages.
 - La **bulle**, à la souris ou au clavier, donne le nom, la description, le droit, le nombre de pages et la dernière lecture. Avec beaucoup de vaults, Claude la raccourcit, puis n'y laisse que le nom, pour que l'image ne soit pas trop lourde.
 
-**La description**, c'est vous qui l'écrivez : bouton « Décrire » sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
+**La description**, c'est vous qui l'écrivez : le crayon, sur la tuile du vault, 200 caractères au plus. Elle vaut pour tous vos projets, et l'assistant peut la lire.
 
-**« ✨ Proposer une description »** demande cette phrase à l'IA. Elle reçoit le nom du vault, le nom de 60 de ses pages au plus et le début de sa page d'accueil, sauf si cette page dépasse 500 000 caractères. Rien n'est envoyé à partir du premier passage de cette page qui parle d'un mot de passe ou d'une clé, et une page dont le nom en parle n'est pas citée ; évitez quand même d'en écrire dans un vault. Rien n'est enregistré sans votre clic sur « Enregistrer ». Dans Claude et Hermes, la phrase arrive dans le champ ; dans ChatGPT, elle arrive dans la discussion et vous la copiez. Chaque proposition compte dans l'utilisation de votre IA (abonnement ou paiement à l'usage). Le bouton n'apparaît pas pour un vault en pause, ou que l'on sait fermé ou vide ; si on ne le sait pas encore, le panneau le dit après votre clic ; dans ChatGPT et Hermes, il demande l'accord `allow-excerpt`. Dans Hermes, il n'apparaît pas pour un agent placé sur une autre machine. Dans Claude, une proposition compte comme une lecture du vault : elle peut le faire changer d'étagère.
+La **baguette magique**, à côté du champ, demande cette phrase à l'IA. Elle reçoit le nom du vault, le nom de 60 de ses pages au plus et le début de sa page d'accueil, sauf si cette page dépasse 500 000 caractères. Rien n'est envoyé à partir du premier passage de cette page qui parle d'un mot de passe ou d'une clé, et une page dont le nom en parle n'est pas citée ; évitez quand même d'en écrire dans un vault. Rien n'est enregistré sans votre clic sur « Enregistrer ». Dans Claude et Hermes, la phrase arrive dans le champ ; dans ChatGPT, elle arrive dans la discussion et vous la copiez. Chaque proposition compte dans l'utilisation de votre IA (abonnement ou paiement à l'usage). Le bouton n'apparaît pas pour un vault en pause, ou que l'on sait fermé ou vide ; si on ne le sait pas encore, le panneau le dit après votre clic ; dans ChatGPT et Hermes, il demande l'accord `allow-excerpt`. Dans Hermes, il n'apparaît pas pour un agent placé sur une autre machine. Dans Claude, une proposition compte comme une lecture du vault : elle peut le faire changer d'étagère.
 
 Le routeur note les lectures depuis la version qui apporte cette bibliothèque : un vault jamais lu n'est rangé aux archives qu'après six mois d'observation. Il ne voit pas ce que vous ouvrez vous-même dans Obsidian. Il garde le nom du vault, la date et le nombre de lectures par jour, jamais vos questions ni les fichiers lus.
 
@@ -49,7 +69,7 @@ Dans un panneau étroit, il ne reste que la table et une petite tablette pour le
 | Couper le vault familial ici | Oui | Oui |
 | Choisir le vault familial (le panneau propose de l'activer ici en même temps), ou l'activer ici | Oui | Non : le panneau dit où le faire |
 | Activer ou couper un hook | Oui | Non : les hooks ne tournent que dans Claude |
-| Créer, enregistrer ou retirer un vault du routeur | Oui, dans les formulaires du panneau précédent | Non : le panneau donne les étapes |
+| Créer, enregistrer ou retirer un vault du routeur | Oui, dans les paramètres, onglet « Administration » | Non : le panneau donne les étapes |
 
 Pas encore disponible, dans aucune des trois : gérer les membres de la famille, lancer une action par une touche, et KivesHub. Le panneau le dit là où c'est utile.
 

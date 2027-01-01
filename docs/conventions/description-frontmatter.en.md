@@ -56,7 +56,7 @@ Outside these two cases, writing the description relies on Claude, which follows
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Page descriptions**.
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Page descriptions**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `description-frontmatter` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

@@ -10,12 +10,12 @@ Without an instruction, Claude only writes in the vault (your folder of Obsidian
 
 What it does at those moments depends on the **mode**, a setting with four values:
 
-- **Write on request** (`ClaudeAsk`): Claude offers, you always confirm. This is the cautious mode.
+- **With confirmation** (`ClaudeAsk`): Claude offers, you always confirm. This is the cautious mode.
 - **Hybrid** (`Hybrid`): Claude records low-stakes items on its own, and asks for the rest.
-- **Automatic write** (`FullAuto`): Claude records almost everything on its own, with a few safeguards.
+- **Automatic write** (`FullAuto`): Claude records almost everything on its own, with a few safeguards. This mode is set for the whole computer; the panel does not offer it.
 - **Off** (`off`): no offers; only your explicit requests count.
 
-These are the names of the new panel. In version 0.141.1, "Write on request" is shown as **Ask**, and automatic write only appears under its name `FullAuto`.
+These are the names of the new panel. In version 0.141.1, "With confirmation" is shown as **Ask**, and automatic write only appears under its name `FullAuto`.
 
 The convention applies only if the session is bound to this vault, and as long as you have not said "no notes this time".
 
@@ -26,7 +26,7 @@ The new panel shows two settings that use almost the same words. They answer two
 | | The vault's right | "Enriching the wiki" |
 |---|---|---|
 | The question | **May** the assistant write in this vault? | Does the assistant **think by itself** of noting what matters? |
-| Where to set it | The right's icon, on the vault's tile | The convention in **⚙ Conventions**, its mode in **🛠 Workspace** |
+| Where to set it | The right's icon, on the vault's tile | The convention in **Conventions**, its mode in the **Settings** (the gear), **This workspace** tab |
 | What it covers | Everything it writes, even at your request | Only what it offers by itself |
 
 **The right always comes first.** It is the vault's door: closed, nothing goes in. The convention says whether the assistant thinks of bringing something.
@@ -69,7 +69,7 @@ Everything else relies on Claude. The router does not filter what is recorded, d
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Enriching the wiki**.
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Enriching the wiki**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `auto-enrichment` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

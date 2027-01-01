@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
-import { ENRICHMENTS, MEMORY_TABS, agreedTo, cardAfter, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
+import { RECOMMENDED_CONVENTION_IDS } from '../src/helpers/conventions-audit.mjs';
+import { CONVENTION_ORDER, ENRICHMENTS, FIRST_CONVENTIONS, MEMORY_TABS, after, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, figuresOf, isAskedApart, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, savedFrom, shownAfter, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -48,12 +49,13 @@ describe('the primary tile', () => {
     assert.equal(screen.kind, 'vault');
     assert.deepEqual([screen.name, screen.state, screen.tone, screen.stateText], ['atelier', 'open', 'ok', 'ouvert']);
     assert.deepEqual(screen.rights.tiers.map((r) => [r.tier, r.isChosen]), [['locked', false], ['soft', true], ['writable', false]]);
-    assert.equal(screen.rights.text, 'Écriture sur accord');
+    assert.equal(screen.rights.text, 'Écriture avec confirmation');
     assert.deepEqual(screen.recent.files, [{ path: 'wiki/a.md', when: '05/12 09:07' }, { path: 'wiki/b.md', when: '02/11/2025 18:30' }]);
     assert.equal(screen.recent.count, '2 fichiers');
-    assert.match(screen.recent.note, /routeur de cet ordinateur/);
+    // Where they come from is told to who asks; only what is missing of them is written under them.
+    assert.deepEqual([screen.recent.note, /routeur de cet ordinateur/.test(screen.recent.tip)], [null, true]);
     const english = show(facts, { t: en }).screen;
-    assert.equal(english.rights.text, 'Write on request');
+    assert.equal(english.rights.text, 'Write with confirmation');
     assert.deepEqual(english.recent.files.map((f) => f.when), ['12-05 09:07', '2025-11-02 18:30']);
   });
 
@@ -191,14 +193,15 @@ describe('without a tile', () => {
 });
 
 describe('the tabs', () => {
-  test('three, the memories; the workspace is a button; a router that does not answer is said in each', () => {
+  test('three, the memories; a gear opens the settings, in their place; a router that does not answer is said in each', () => {
     const facts = { project: { status: 'silent', label: 'p' } };
     const { tabs } = show(facts);
     assert.deepEqual(tabs.map((tab) => [tab.id, tab.isSelected]), [['main', true], ['secondary', false], ['family', false]]);
-    assert.deepEqual(show(facts).workspace, { id: 'workspace', label: '🛠 Workspace', tip: 'Les réglages de ce workspace, comme l’enrichissement du wiki.', isOpen: false });
+    assert.deepEqual(show(facts).gear, { id: 'workspace', icon: 'settings', label: 'Paramètres', tip: 'Paramètres', isOn: false, go: 'workspace' });
+    assert.deepEqual(show(facts, { tab: 'hooks' }).gear, { id: 'workspace', icon: 'settings', label: 'Retour aux vaults', tip: 'Revenir aux onglets Principale, Secondaire et Family', isOn: true, go: 'main' });
     const open = show(facts, { tab: 'workspace' });
-    assert.deepEqual([open.workspace.isOpen, open.tabs.length, open.pages.parts.map((p) => p.isChosen), open.pages.back.do], [true, 0, [true, false, false], { tab: 'main' }]);
-    assert.equal(show(facts).pages, null);
+    assert.deepEqual([open.tabs.length, open.settings.parts.map((p) => p.isChosen), open.settings.back.do], [0, [true, false, false, false], { tab: 'main' }]);
+    assert.equal(show(facts).settings, null);
     assert.equal(show(facts, { tab: 'workspace' }).screen.heading, 'État inconnu');
     for (const tab of MEMORY_TABS) assert.equal(show(facts, { tab }).screen.heading, 'État inconnu');
     assert.equal(show(facts, { tab: 'inconnu' }).tabs[0].isSelected, true);
@@ -231,7 +234,7 @@ describe('what may be changed', () => {
       return rights.tip;
     };
     const pencil = /crayon/;
-    for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture sur accord\. .*après ton accord/], ['writable', /sans te demander/]]) {
+    for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture avec confirmation\. .*après ton accord/], ['writable', /sans te demander/]]) {
       assert.match(tips(tier), right);
       assert.match(tips(tier), pencil);
       assert.doesNotMatch(tips(tier, {}, null), pencil);
@@ -248,11 +251,11 @@ describe('what may be changed', () => {
 
   test('nothing where the application offers nothing: the panel is the one that only shows', () => {
     const { screen } = show({ project });
-    assert.deepEqual([screen.canChange ?? false, screen.rights.canChange, screen.doors, screen.page], [false, false, [], null]);
+    assert.deepEqual([screen.canChange ?? false, screen.rights.canChange, screen.door, screen.pick, screen.page], [false, false, null, null, null]);
     assert.match(screen.soon, /Pas encore disponible ici/);
     for (const status of ['not-allowed', 'unreadable', 'reading']) {
       const { screen: closed } = show({ project, controls: { status } }, { doing: { page: 'primary' } });
-      assert.deepEqual([closed.rights.canChange, closed.doors.length, closed.page], [false, 0, null], status);
+      assert.deepEqual([closed.rights.canChange, closed.door, closed.pick, closed.page], [false, null, null, null], status);
     }
     assert.match(show({ project, controls: { status: 'not-allowed' } }).screen.soon, /allow-actions/);
     show({ project, controls: { status: 'not-allowed' } }, { t: en });
@@ -260,10 +263,13 @@ describe('what may be changed', () => {
     show({ project, controls: { status: 'unreadable' } });
   });
 
-  test('allowed: the rights are buttons, and two doors lead to the rest', () => {
+  test('allowed: the rights are buttons, the name leads to another primary and the foot to the conventions', () => {
     const screen = tile({});
     assert.equal(screen.rights.canChange, true);
-    assert.deepEqual(screen.doors.map((d) => [d.page, d.label]), [['primary', 'Changer de vault principal'], ['conventions', '⚙ Conventions']]);
+    assert.deepEqual([screen.pick.label, screen.pick.do, screen.pick.isOff], ['Changer de vault principal', { show: { page: 'primary', first: [] } }, false]);
+    assert.deepEqual([screen.door.label, screen.door.do, screen.door.count, screen.door.state], ['Conventions', { conventions: null }, null, null]);
+    // While its description is written, another page would lose the text.
+    assert.equal(tile({ page: 'describe' }).pick.isOff, true);
     assert.doesNotMatch(screen.soon ?? '', /changer les droits|changer de vault principal|régler les conventions/);
     tile({}, {}, { t: en });
   });
@@ -284,69 +290,108 @@ describe('what may be changed', () => {
     assert.deepEqual(can, [true, false]);
     assert.match(drawn, /nom à changer dans le routeur/);
     assert.match(first(['li\u200bbre'])[1], /nom à changer dans le routeur/);
-    const { page } = tile({ page: 'primary' });
-    assert.deepEqual([page.choices, page.picked, page.keep.isOn], [[{ name: 'jardin', label: 'jardin' }], 'jardin', true]);
-    // The arrow of the conventions' page leads back from this one too, and stands alone in the foot.
-    assert.deepEqual([page.back, page.cancel], ['Revenir aux dernières mises à jour', 'Annuler']);
-    assert.deepEqual(tile({ page: 'primary' }).doors.filter((d) => !d.isOpen), []);
+    // Nothing is ticked before the person does: no vault is one press away from being the primary.
+    const { page: opened, door, pick: closing } = tile({ page: 'primary' });
+    assert.deepEqual([opened.rows.map((r) => [r.name, r.label, r.isPicked]), opened.picked, opened.confirm.isOff], [[['jardin', 'jardin', false]], null, true]);
+    const { page } = tile({ page: 'primary', pick: 'jardin' });
+    assert.deepEqual([page.rows[0].isPicked, page.picked.name, page.picked.keep.isOn, page.confirm.do, page.confirm.isOff], [true, 'jardin', true, { change: { action: 'primary', value: 'jardin', keepOld: true } }, false]);
+    // Two ways back to the last files, and nothing else to press than the page.
+    assert.deepEqual([page.back.label, page.back.do, page.close.do, closing.do, door], ['Retour', { show: {} }, { show: {} }, { show: {} }, null]);
     const two = known([vault(), garden, { ...garden, name: 'verger' }]);
-    for (const [pick, picked] of [['verger', 'verger'], ['parti', 'jardin'], [undefined, 'jardin']]) {
-      assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked, picked);
+    for (const [pick, picked] of [['verger', 'verger'], ['parti', undefined], [undefined, undefined]]) {
+      assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked?.name, picked);
     }
-    assert.equal(tile({ page: 'primary', keepOld: false }).page.keep.isOn, false);
+    const left = tile({ page: 'primary', pick: 'jardin', keepOld: false }).page;
+    assert.deepEqual([left.picked.keep.isOn, left.confirm.do.change.keepOld], [false, false]);
     // The family's too: its activation would keep it in use, without the rights of this project. It stays beside, and that is said.
     const both = known([vault({ family: true, writeTier: 'locked' }), garden]);
-    const { keep } = show({ project: both, controls }, { doing: { page: 'primary', keepOld: false } }).screen.page;
-    assert.deepEqual([keep.isOn, keep.isFixed, /aussi le vault familial/.test(keep.label), page.keep.isFixed], [true, true, true, false]);
+    const { keep } = show({ project: both, controls }, { doing: { page: 'primary', pick: 'jardin', keepOld: false } }).screen.page.picked;
+    assert.deepEqual([keep.isOn, keep.do, /aussi le vault familial/.test(keep.label), page.picked.keep.do], [true, null, true, { look: { keepOld: false } }]);
     assert.deepEqual([true, false].map((keepOld) => isOffered({ action: 'primary', value: 'jardin', keepOld }, { project: both, controls })), [true, false]);
     // Only another name of it: kept, it would be linked, closed and out of sight. It leaves, and that is said.
-    const never = tile({ page: 'primary', keepOld: true }, { primaryBeside: 'never' }).page;
-    assert.deepEqual([never.picked, never.keep.isOn, never.keep.isFixed, /autre nom du vault familial/.test(never.keep.label)], ['jardin', false, true, true]);
+    const never = tile({ page: 'primary', pick: 'jardin', keepOld: true }, { primaryBeside: 'never' }).page.picked;
+    assert.deepEqual([never.name, never.keep.isOn, never.keep.do, /autre nom du vault familial/.test(never.keep.label)], ['jardin', false, null, true]);
     assert.deepEqual([true, false].map((keepOld) => isOffered({ action: 'primary', value: 'jardin', keepOld }, { project, controls: { ...controls, primaryBeside: 'never' } })), [false, true]);
     for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
       const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
-      assert.deepEqual([none.choices, none.keep], [[], null]);
+      assert.deepEqual([none.rows, none.picked, none.confirm], [[], null, null]);
       assert.match(none.note, said);
       show({ project: facts, controls }, { doing: { page: 'primary' }, t: en });
     }
     const elsewhere = tile({ page: 'primary' }, { links: false });
-    assert.deepEqual([elsewhere.rights.canChange, elsewhere.page.choices], [false, []]);
+    assert.deepEqual([elsewhere.rights.canChange, elsewhere.page.rows], [false, []]);
     assert.match(elsewhere.page.note, /ne se changent pas d’ici/);
-    for (const doing of [{ page: 'primary' }]) { tile(doing, {}, { t: en }); tile(doing, { links: false }, { t: en }); }
+    for (const doing of [{ page: 'primary' }, { page: 'primary', pick: 'jardin', isMissing: true }]) { tile(doing, {}, { t: en }); tile(doing, { links: false }, { t: en }); }
   });
 
   const inWorkspace = (doing, more = {}, here = {}) => tile(doing, more, { tab: 'workspace', ...here });
 
-  test('the enrichment is the workspace\'s: three tabs, the one in force marked; a setting of the computer is said', () => {
+  /** The modes of the enrichment as drawn, what would save another one, and the texts around them. */
+  const enrichmentOf = ({ blocks }) => ({
+    options: blocks.find((b) => b.type === 'modes')?.options, saving: blocks.find((b) => b.type === 'saving') ?? null,
+    fact: blocks.find((b) => b.type === 'fact') ?? null, texts: blocks.filter((b) => b.type === 'text'),
+  });
+
+  test('the enrichment is the workspace\'s: three modes, each explained, the one in force marked', () => {
     for (const mode of ENRICHMENTS) {
-      const { enrichment } = inWorkspace({}, { enrichment: mode });
-      assert.deepEqual(enrichment.options.filter((o) => o.isChosen).map((o) => o.mode), [mode]);
-      assert.deepEqual(enrichment.options.filter((o) => o.isShown).map((o) => o.mode), [mode]);
-      assert.deepEqual([enrichment.choose.isDone, enrichment.inForce], [true, null]);
-      // A tab in sight is not a mode in force: it is explained, and offered.
+      const { options, saving } = enrichmentOf(inWorkspace({}, { enrichment: mode }));
+      assert.deepEqual(options.map((o) => o.id), [...ENRICHMENTS]);
+      assert.deepEqual([options.filter((o) => o.isPicked).map((o) => o.id), options.filter((o) => o.now).map((o) => o.id), saving], [[mode], [mode], null]);
+      assert.equal(new Set(options.map((o) => o.what)).size, 3);
+      // Picked is not in force: it is offered, and applied by a press of its own.
       for (const other of ENRICHMENTS.filter((m) => m !== mode)) {
-        const seen = inWorkspace({ mode: other }, { enrichment: mode }).enrichment;
-        assert.deepEqual([seen.options.find((o) => o.isShown).mode, seen.options.find((o) => o.isChosen).mode, seen.choose.mode, seen.choose.isDone], [other, mode, other, false]);
-        assert.notEqual(seen.text, enrichment.text);
+        const seen = enrichmentOf(inWorkspace({ mode: other }, { enrichment: mode }));
+        assert.deepEqual([seen.options.filter((o) => o.isPicked).map((o) => o.id), seen.options.filter((o) => o.now).map((o) => o.id)], [[other], [mode]]);
+        assert.deepEqual([seen.saving.save.do, seen.saving.save.isOff, seen.saving.cancel.do], [{ change: { action: 'enrichment', value: other } }, false, { look: { mode: null } }]);
       }
       inWorkspace({}, { enrichment: mode }, { t: en });
     }
-    const { enrichment } = inWorkspace({}, { inForce: 'FullAuto' });
-    assert.ok(enrichment.options.every((o) => !o.isChosen));
-    assert.match(enrichment.inForce, /^Écriture automatique est en vigueur.*sans demander/);
-    assert.equal(enrichment.choose.isDone, false);
-    inWorkspace({}, { inForce: 'FullAuto' }, { t: en });
   });
 
-  test('the workspace\'s tab says why nothing can be set there, and keeps its tabs while the settings are read again', () => {
+  test('a press on a mode picks it, a second one applies it, and nothing else asks', () => {
+    const pressed = enrichmentOf(inWorkspace({})).options.find((o) => o.id === 'Hybrid').do;
+    const doing = after({}, pressed);
+    const { saving } = enrichmentOf(inWorkspace(doing));
+    assert.ok(isOffered(saving.save.do.change, { project, controls }));
+    assert.equal(isAskedApart(saving.save.do.change, project, controls), false);
+    // What it will save alone is in sight beside that button, and so is what the vault's right still holds back.
+    const hybrid = enrichmentOf(inWorkspace(doing)).options.find((o) => o.id === 'Hybrid');
+    assert.match(hybrid.what, /^Il enregistre seul .*Il attend ton accord/);
+    assert.equal(enrichmentOf(inWorkspace(after(doing, saving.cancel.do))).saving, null);
+    // One that is no mode is not picked.
+    assert.equal(enrichmentOf(inWorkspace({ mode: 'FullAuto' })).saving, null);
+  });
+
+  test('a mode set for the computer, or for the session, is said, and none of the three is marked', () => {
     for (const t of [fr, en]) {
-      const notes = [null, { status: 'not-allowed' }, { status: 'unreadable' }, { status: 'reading' }, { ...controls, enrichment: null }]
-        .map((of) => show({ project, controls: of }, { tab: 'workspace', t }).screen);
-      assert.equal(new Set(notes.map((s) => s.note)).size, 5);
-      assert.ok(notes.every((s) => s.note && s.enrichment === null));
+      const { options, texts, saving } = enrichmentOf(inWorkspace({}, { inForce: 'FullAuto' }, { t }));
+      assert.ok(options.every((o) => !o.isPicked && o.now === null));
+      assert.deepEqual([texts.find((b) => b.tone === 'warning').text, saving], [t('memory.enrich.other'), null]);
+      assert.ok(!enrichmentOf(inWorkspace({}, {}, { t })).texts.some((b) => b.tone === 'warning'));
     }
-    const again = show({ project, controls: { status: 'reading', enrichment: 'off' } }, { tab: 'workspace' }).screen;
-    assert.deepEqual([again.isBusy, again.enrichment.options.length, again.note], [true, 3, null]);
+    assert.match(fr('memory.enrich.other'), /^Écriture automatique est en vigueur.*sans demander/);
+    // Even the one the workspace's file already names is then a change.
+    assert.deepEqual(enrichmentOf(inWorkspace({ mode: 'ClaudeAsk' }, { inForce: 'FullAuto' })).saving.save.do, { change: { action: 'enrichment', value: 'ClaudeAsk' } });
+  });
+
+  test('beside the modes, the right of the primary that comes before them', () => {
+    for (const t of [fr, en]) {
+      const facts = [...['locked', 'soft', 'writable', null].map((writeTier) => known([vault({ writeTier })])), known([], { primaryAbsence: 'none' }), known([], { primaryAbsence: 'hidden' })]
+        .map((of) => enrichmentOf(show({ project: of, controls }, { tab: 'workspace', t }).screen).fact);
+      assert.ok(facts.slice(0, 4).every((f) => f.title.startsWith('atelier · ')));
+      assert.deepEqual(facts.map((f) => f.text), ['locked', 'soft', 'writable', 'locked', 'none', 'unseen'].map((right) => t(`memory.enrich.right.${right}`)));
+    }
+  });
+
+  test('the workspace\'s page says why nothing can be set there, and keeps its modes while the settings are read again', () => {
+    for (const t of [fr, en]) {
+      const seen = [null, { status: 'not-allowed' }, { status: 'unreadable' }, { status: 'reading' }, { ...controls, enrichment: null }]
+        .map((of) => enrichmentOf(show({ project, controls: of }, { tab: 'workspace', t }).screen));
+      assert.equal(new Set(seen.map((s) => s.texts[0].text)).size, 5);
+      assert.ok(seen.every((s) => s.options === undefined && s.saving === null));
+    }
+    const again = show({ project, controls: { status: 'reading', links: true, enrichment: 'off' } }, { tab: 'workspace' }).screen;
+    assert.deepEqual([again.isBusy, enrichmentOf(again).options.length, enrichmentOf(again).texts.length], [true, 3, 1]);
   });
 
   const lists = { status: 'found', items: [{ id: 'source-type', isOn: true }, { id: 'heading-hierarchy', isOn: false }, { id: 'languages', isOn: false }] };
@@ -361,22 +406,24 @@ describe('what may be changed', () => {
     assert.equal(noteOf(true), noteOf(false));
   });
 
-  test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
+  test('the conventions: in the order of the mockup, each with what it does and what a press on its switch would do', () => {
     const { page, soon } = conventionsOf();
     const cards = cardsOf(page);
     // The one nobody chooses comes first: a word, and no button.
     assert.equal(cards[0].id, PAGE_SUMMARY_ID, 'the id the router states the rule under');
     assert.deepEqual(cards.map((c) => [c.name, c.isOn, c.state, c.turn?.label ?? null, c.turn?.name ?? null]), [
-      ['Résumé en tête de page', true, 'Toujours activé', null, null], ['Langues', false, 'Désactivé', null, null],
-      ['Sources des pages', true, 'Activé', 'Désactiver', 'Désactiver « Sources des pages »'], ['Titres en ordre', false, 'Désactivé', 'Activer', 'Activer « Titres en ordre »'],
+      ['Résumé en tête de page', true, 'Toujours activé', null, null], ['Hiérarchie des titres', false, 'Désactivé', 'Activer', 'Activer « Hiérarchie des titres »'],
+      ['Langues du vault', false, 'Désactivé', null, null], ['Origine du contenu', true, 'Activé', 'Désactiver', 'Désactiver « Origine du contenu »'],
     ]);
     assert.equal(page.count, '2 sur 4 activées');
     // Read on a press alone: the time of that reading is said.
     const at = new Date(2026, 11, 28, 9, 5).toISOString();
-    assert.match(conventionsOf({}, { ...lists, at }).page.count, /^2 sur 4 activées, lues le 28\/12.* 09:05$/);
-    assert.match(conventionsOf({}, { ...lists, at }, en).page.count, /^2 of 4 on, read on 12-28.* 09:05$/);
+    assert.deepEqual([conventionsOf({}, { ...lists, at }).page.count, page.read], ['2 sur 4 activées', null]);
+    assert.match(conventionsOf({}, { ...lists, at }).page.read, /^Lues le 28\/12.* 09:05$/);
+    assert.match(conventionsOf({}, { ...lists, at }, en).page.read, /^Read .*12-28.* 09:05$/);
+    for (const t of [fr, en]) assert.match(conventionsOf({}, { ...lists, at: new Date(2025, 11, 28, 9, 5).toISOString() }, t).page.read, /2025.* 09:05$/);
     assert.deepEqual([page.note, page.open, page.canRetry, soon], [null, null, false, null]);
-    assert.match(`${cards[1].what} ${cards[1].note}`, /langues.*obsidian-router:conventions/);
+    assert.match(`${cards[2].what} ${cards[2].note}`, /langues.*obsidian-router:conventions/);
     assert.equal(cardsOf(conventionsOf({}, lists, en).page).length, 4);
     assert.deepEqual([fr, en].flatMap((t) => ['page-summary', 'languages'].map((id) => guideOf(id, t))), ['guides/page-summary.md', 'guides/languages.md', 'guides/page-summary.en.md', 'guides/languages.en.md']);
     // One of a newer router, named as no page of the guide is: no address that an application would refuse.
@@ -440,11 +487,15 @@ describe('what may be changed', () => {
     for (const t of [fr, en]) {
       const folded = tile({}, {}, { t }).rights;
       assert.deepEqual([folded.icon, folded.isOpen, folded.confirm, folded.canChange], ['✏️', false, null, true]);
+      // The one in force ticked, the button is there and presses nothing.
       const same = tile({ page: 'rights' }, {}, { t }).rights;
-      assert.deepEqual([same.isOpen, same.confirm, same.tiers.filter((r) => r.isPicked).map((r) => r.tier)], [true, null, ['writable']]);
+      assert.deepEqual([same.isOpen, same.confirm.isOff, same.tiers.filter((r) => r.isPicked).map((r) => r.tier)], [true, true, ['writable']]);
       assert.equal(new Set(same.tiers.map((r) => r.what)).size, 3);
       const other = tile({ page: 'rights', tier: 'locked' }, {}, { t }).rights;
-      assert.deepEqual([other.confirm.tier, other.tiers.map((r) => r.isPicked)], ['locked', [true, false, false]]);
+      assert.deepEqual([other.confirm.tier, other.confirm.isOff, other.confirm.label, other.tiers.map((r) => r.isPicked)], ['locked', false, t('memory.rights.apply'), [true, false, false]]);
+      // Nothing asks after it: the button that lets the assistant write alone says so itself.
+      const wide = show({ project: known([vault({ writeTier: 'soft' })]), controls }, { doing: { page: 'rights', tier: 'writable' }, t }).screen.rights;
+      assert.deepEqual([wide.confirm.label, wide.confirm.isOff], [t('memory.rights.allow'), false]);
       assert.equal(tile({ page: 'rights', tier: 'locked' }, { links: false }, { t }).rights.isOpen, false);
     }
   });
@@ -452,10 +503,10 @@ describe('what may be changed', () => {
   test('the conventions are the vault\'s: its page says so, sets nothing of the workspace, and does not change the primary', () => {
     for (const t of [fr, en]) {
       const screen = tile({ page: 'conventions' }, {}, { t });
-      assert.deepEqual([screen.page.kind, screen.page.enrichment, screen.doors.map((d) => d.page)], ['conventions', undefined, ['conventions']]);
+      assert.deepEqual([screen.page.kind, screen.page.enrichment, screen.door], ['conventions', undefined, null]);
       assert.ok(screen.soon);
     }
-    assert.match(tile({ page: 'conventions' }).page.scope, /tous les workspaces/);
+    assert.equal(tile({ page: 'conventions' }).page.scope.join(' '), 'Ces règles s’appliquent à tous les workspaces qui utilisent atelier');
   });
 
   test('only what is on offer is a change', () => {
@@ -483,7 +534,7 @@ describe('what may be changed', () => {
     const unread = { ...controls, primaryBeside: undefined };
     for (const keepOld of [true, false]) assert.equal(isOffered({ action: 'primary', value: 'jardin', keepOld }, { project, controls: unread }), false);
     const { page } = tile({ page: 'primary' }, { primaryBeside: undefined });
-    assert.deepEqual([page.choices, page.keep, /pas encore lus/.test(page.note)], [[], null, true]);
+    assert.deepEqual([page.rows, page.picked, page.confirm, /pas encore lus/.test(page.note)], [[], null, null, true]);
   });
 
   test('a yes is asked for what widens, and says what it gives', () => {
@@ -501,46 +552,24 @@ describe('what may be changed', () => {
       }
       for (const value of ['off', 'ClaudeAsk']) assert.equal(of({ action: 'enrichment', value }, 'writable', t), null);
     }
-    assert.match(of({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /sans te demander.*vault secondaire/);
+    // Changing its place widens nothing: it keeps the right it had, and that one is said.
+    assert.match(of({ action: 'primary', value: 'jardin', keepOld: true }).lines.join(' '), /ton accord avant chaque écriture.*vault secondaire/);
+    const free = questionOf({ action: 'primary', value: 'jardin', keepOld: true }, known([vault(), { ...garden, writeTier: 'writable' }]), fr);
+    assert.match(free.lines.join(' '), /sans te demander.*vault secondaire/);
   });
 
   test('a question on screen: nothing else is offered; once what it is about is gone, so is it', () => {
     const asking = { action: 'rights', value: 'writable' };
     const soft = known([vault({ writeTier: 'soft' }), garden]);
     const of = (doing, more) => show({ project: soft, controls: { ...controls, ...more } }, { doing }).screen;
-    assert.deepEqual([of({ asking }).page.kind, of({ asking }).doors, of({ asking }).rights.canChange], ['question', [], false]);
+    assert.deepEqual([of({ asking }).page.kind, of({ asking }).door, of({ asking }).pick, of({ asking }).rights.canChange], ['question', null, null, false]);
     assert.equal(tile({ asking }).page, null, 'already so');
-  });
-
-  test('the question about the enrichment goes under its tabs, on the one it is about', () => {
-    const asking = { action: 'enrichment', value: 'Hybrid' };
-    for (const doing of [{ asking }, { mode: 'off', asking }]) {
-      const { enrichment } = inWorkspace(doing);
-      assert.deepEqual([enrichment.options.length, enrichment.options.find((o) => o.isShown).mode, enrichment.hint], [3, 'Hybrid', null]);
-      assert.match(enrichment.question.title, /enregistrer seul/);
-    }
-    assert.equal(inWorkspace({ asking }, { enrichment: 'Hybrid' }).enrichment.question, null);
-    assert.equal(tile({ asking }).page, null, 'never in the vault\'s tile');
-  });
-
-  test('the last files by date or by name: another order, the same files', () => {
-    const files = Array.from({ length: 40 }, (_, i) => ({ path: `${String.fromCharCode(122 - (i % 26))}${i}.md`, at: '2026-12-20T10:00:00.000Z' }));
-    const of = (sort, t = fr, list = files) => show({ project, controls, recent: { status: 'found', files: list } }, { sort, t }).screen.recent;
-    const [byDate, byName] = [of('date'), of('name')];
-    assert.deepEqual(byDate.files.map((f) => f.path), files.slice(0, 10).map((f) => f.path));
-    assert.notDeepEqual(byName.files, byDate.files);
-    assert.deepEqual(byName.files.map((f) => f.path), byDate.files.map((f) => f.path).sort());
-    const mixed = ['b.md', 'Étoile.md', 'Zoo.md', 'a.md', 'foin.md', 'eau.md'].map((path) => ({ path, at: '2026-12-20T10:00:00.000Z' }));
-    assert.deepEqual(of('name', fr, mixed).files.map((f) => f.path), ['a.md', 'b.md', 'eau.md', 'Étoile.md', 'foin.md', 'Zoo.md']);
-    assert.deepEqual([byDate.sort.next, byName.sort.next], ['name', 'date']);
-    for (const sort of ['date', 'name']) assert.ok(of(sort, en).sort.label);
-    assert.equal(of('date', fr, files.slice(0, 1)).sort, null);
   });
 
   test('how a change ended is said once, and nothing can be pressed meanwhile', () => {
     for (const t of [fr, en]) {
-      const said = ['done', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure', 'no-bridge', 'slow', 'twice'].map((ended) => tile({ ended }, {}, { t }).notice);
-      assert.equal(new Set(said.map((one) => one.text)).size, 13);
+      const said = ['done', 'undone', 'declined', 'no-answer', 'cannot-ask', 'busy', 'stale', 'refused', 'not-allowed', 'failed', 'unsure', 'no-bridge', 'slow', 'twice'].map((ended) => tile({ ended }, {}, { t }).notice);
+      assert.equal(new Set(said.map((one) => one.text)).size, 14);
       assert.ok(said.every((one) => ['plain', 'warning'].includes(one.tone)));
       assert.match(tile({ ended: 'failed', detail: 'port\nfermé' }, {}, { t }).notice.text, /port fermé/);
       assert.ok(tile({ isSent: true }, {}, { t }).isBusy);
@@ -576,7 +605,7 @@ describe('the other tabs', () => {
     assert.match(textIn(screen), /Vaults distants : 1 ne répond pas/);
     assert.deepEqual(screen.items.map((one) => [one.name, one.tone, one.isPaused, one.files.length]),
       [['jardin', 'ok', false, 3], ['verrou', 'off', false, 0], ['cave', 'off', false, 0], ['pause', 'unknown', true, 0], ['loin', 'bad', false, 0]]);
-    assert.equal(tileOf(screen, 'jardin').rights.text, 'Écriture sur accord');
+    assert.equal(tileOf(screen, 'jardin').rights.text, 'Écriture avec confirmation');
     // Opened only where the router says it can.
     const opens = (name) => tileOf(screen, name).acts.some((a) => a.do.change?.action === 'open');
     assert.deepEqual(['jardin', 'verrou', 'cave'].map(opens), [false, true, false]);
@@ -612,7 +641,7 @@ describe('the other tabs', () => {
       const lift = (writeTier) => isOffered({ action: 'pause', value: 'jardin', isOn: false }, { project: held(writeTier), controls: { ...controls, isFixedUnread: true } });
       assert.deepEqual([lift(null), lift('locked')], [false, true]);
       // The question takes the place of the tile: it says the right itself.
-      for (const [tier, label] of [['locked', 'Lecture seule'], ['soft', 'Écriture sur accord'], ['writable', 'Écriture automatique']]) {
+      for (const [tier, label] of [['locked', 'Lecture seule'], ['soft', 'Écriture avec confirmation'], ['writable', 'Écriture sans confirmation']]) {
         assert.ok(questionOf({ action: 'pause', value: 'jardin', isOn: false }, held(tier), fr).lines.join(' ').includes(`« ${label} »`), tier);
       }
       const seen = JSON.stringify(show({ project: held(null), controls: { ...controls, isFixedUnread: true } }, { tab: family ? 'family' : 'secondary' }).screen);
@@ -749,7 +778,7 @@ describe('the other tabs', () => {
     assert.deepEqual(lost({ action: 'primary', value: 'jardin', keepOld: true }), []);
     assert.equal(isOffered({ action: 'reach', value: 'primary' }, { project: known([vault({ isUnlisted: true }), garden]), controls: may }), false);
     const withHome = (live, exclusive, tab_) => JSON.stringify(show({ project: known([vault({ exclusive }), { ...home, role: 'secondary' }], { isLive: live }), controls: { ...may, family: 'ready' } }, { tab: tab_ }).screen);
-    for (const [exclusive, inForce, saved] of [[true, /ne le consulte pas/, /déjà ouvert peut encore l’atteindre/], [false, /a accès au vault familial/, /si rien d’autre ne l’en empêche/]]) {
+    for (const [exclusive, inForce, saved] of [[true, /ne le consulte pas/, /déjà ouvert peut encore l’atteindre/], [false, /peut accéder au vault familial/, /si rien d’autre ne l’en empêche/]]) {
       assert.match(withHome(true, exclusive, 'workspace'), inForce);
       assert.match(withHome(false, exclusive, 'workspace'), saved);
       assert.doesNotMatch(withHome(false, exclusive, 'workspace'), inForce);
@@ -760,10 +789,10 @@ describe('the other tabs', () => {
 
   test('Workspace: the family vault on, but paused or out of reach, is not said to be read', () => {
     const said = (more, main = {}) => textIn(show({ project: known([vault(main), vault({ name: 'foyer', family: true, ...more })], { isLive: true }), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
-    assert.match(said({ role: 'secondary' }), /a accès au vault familial/);
+    assert.match(said({ role: 'secondary' }), /peut accéder au vault familial/);
     for (const [text, project] of [[/est en pause/, [{ role: 'secondary', paused: true }]], [/limité à son vault principal/, [{ role: 'secondary' }, { exclusive: true }]]]) {
       assert.match(said(...project), text);
-      assert.doesNotMatch(said(...project), /a accès au vault familial/);
+      assert.doesNotMatch(said(...project), /peut accéder au vault familial/);
       assert.match(said(...project), /activé dans ce workspace/);
     }
   });
@@ -772,7 +801,7 @@ describe('the other tabs', () => {
     const said = (more, project = {}, main = [vault()]) => textIn(show({ project: known([...main, vault({ name: 'foyer', role: null, family: true, ...more })], { isLive: true, ...project }), controls: { ...controls, family: 'ready' } }, { tab: 'workspace' }).screen);
     for (const held of [said({ state: 'disabled' }), said({ state: 'incomplete' }), said({}, { lockedTo: 'autre' }), said({}, { lockedHidden: true }), said({ isUnlisted: true })]) assert.match(held, /ne peut pas le consulter pour l’instant/);
     assert.match(said({}, { primaryAbsence: 'hidden' }, []), /il est possible que l’assistant soit limité/);
-    for (const on of [said({}), said({}, { lockedTo: 'foyer' }), said({}, { primaryAbsence: 'none' }, []), said({ state: 'closed' })]) assert.match(on, /a accès au vault familial/);
+    for (const on of [said({}), said({}, { lockedTo: 'foyer' }), said({}, { primaryAbsence: 'none' }, []), said({ state: 'closed' })]) assert.match(on, /peut accéder au vault familial/);
   });
 
   test('Family: the files of a vault that is not asked for any are not said to be on their way', () => {
@@ -1001,10 +1030,9 @@ describe('the other tabs', () => {
     assert.deepEqual([screen.kind, screen.name, screen.page.vault], ['vault', 'jardin', 'jardin']);
     const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
     assert.ok(screen.page.cards.cards[1].turn);
-    // Asked elsewhere than on that page: alone there. On it, in its own card, which its page of cards holds.
-    assert.match(screenOf('secondary', { asking: change }, {}, { conventions }).page.title, /« jardin »/);
+    // A question about one names the vault, and takes the place of the page it is asked on.
     const { page } = screenOf('secondary', { page: 'conventions', vault: 'jardin', asking: change }, {}, { conventions });
-    assert.deepEqual([page.kind, page.cards.cards.map((c) => c.question?.title.includes('« jardin »') ?? null)], ['conventions', [null, true]]);
+    assert.deepEqual([page.kind, page.title.includes('« jardin »')], ['question', true]);
     assert.ok(isOffered(change, { project, controls, conventions }));
     for (const name of ['pause', 'verrou', 'inconnu']) assert.ok(!isOffered({ ...change, vault: name }, { project, controls, conventions }), name);
   });
@@ -1179,13 +1207,13 @@ describe('the other tabs', () => {
   });
 
   test('Workspace: the family vault, how many files, Claude\'s automations', () => {
-    const blocksOf = (more = {}, facts = {}) => all(['workspace', 'hooks'].flatMap((id) => screenOf(id, {}, more, facts).blocks));
-    const checks = (more, facts) => Object.fromEntries([...blocksOf(more, facts).filter((b) => b.type === 'check').map((b) => [b.id, [b.isOn, Boolean(b.do)]]),
+    const blocksOf = (more = {}, facts = {}) => all(['workspace', 'hooks', 'display'].flatMap((id) => screenOf(id, {}, more, facts).blocks));
+    const checks = (more, facts) => Object.fromEntries([...blocksOf(more, facts).filter((b) => ['check', 'switch'].includes(b.type)).map((b) => [b.id, [b.isOn, Boolean(b.do)]]),
       ...screenOf('hooks', {}, more, facts).cards.cards.map((c) => [c.id, [c.isOn, c.state, c.turn !== null]])]);
     const always = { 'hot-cache-load': [true, 'Toujours activé', false] };
     assert.deepEqual(checks(), { 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', false], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
     assert.deepEqual(checks({ family: 'ready', hooks: { ...controls.hooks, canChange: true } }),
-      { 'family-on': [false, true], 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', true], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
+      { 'family-access': [false, true], 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', true], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
     assert.match(JSON.stringify(blocksOf()), /ne tournent pas dans cette application/);
     // On for the whole computer is not « always »: it could be changed, elsewhere.
     assert.deepEqual(screenOf('hooks').cards.cards.filter((c) => c.isAlways).map((c) => c.id), ['hot-cache-load']);
@@ -1193,9 +1221,13 @@ describe('the other tabs', () => {
     assert.ok(blocksOf({ family: 'none' }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
     // Its tab hidden, the press would lead nowhere.
     assert.ok(!blocksOf({ family: 'none', hidesFamily: true }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
-    assert.ok(blocksOf({}, { project: withHome }).some((b) => b.acts?.some((a) => a.id === 'family-off')));
-    assert.deepEqual(blocksOf().filter((b) => b.type === 'number').map((b) => [b.place, b.value]), [['primary', 30], ['secondary', 3], ['family', 30]]);
-    assert.deepEqual(screenOf('workspace', {}, {}, { controls: { status: 'not-allowed' } }).blocks, []);
+    // In use, the same switch takes it away, and its tab can no longer be hidden.
+    const inUse = blocksOf({}, { project: withHome });
+    assert.deepEqual(inUse.find((b) => b.id === 'family-access').do, { change: { action: 'family', value: 'off' } });
+    assert.ok(!inUse.some((b) => b.id === 'family-hide'));
+    assert.deepEqual(blocksOf().find((b) => b.type === 'numbers').rows.map((r) => [r.place, r.value]), [['primary', '30'], ['secondary', '3'], ['family', '30']]);
+    // Nothing to press of it where no setting is allowed.
+    assert.ok(!screenOf('workspace', {}, {}, { controls: { status: 'not-allowed' } }).blocks.some((b) => ['switch', 'check', 'modes', 'acts', 'saving'].includes(b.type)));
     for (const [status, said] of [['not-allowed', /./], ['unreadable', /./], ['reading', /./]]) assert.match(textIn(screenOf('hooks', {}, {}, { controls: { status } })), said);
     for (const [value, said] of [['primary:1', { place: 'primary', count: 1 }], ['family:100', { place: 'family', count: 100 }], ['family:101', null], ['primary:0', null], ['primary:007', null], ['x', null]]) {
       assert.deepEqual(countOf(value), said, value);
@@ -1205,14 +1237,28 @@ describe('the other tabs', () => {
 
   test('Administration: done on the spot where there is a console, else where to do it; never a key asked for', () => {
     const here = tab('admin', {}, { hasConsole: true });
-    assert.equal(here.workspace.isOpen, true);
-    assert.deepEqual([here.tabs.length, here.pages.parts.map((p) => p.isChosen)], [0, [false, false, true]]);
-    assert.deepEqual(acts(here.screen).map((a) => a.do.console ?? a.do.tab), ['open-vaults', 'create', 'register', 'unregister', 'general', 'vaults']);
+    const pagesOf = (screen) => screen.blocks.filter((b) => b.type === 'routes').flatMap((b) => b.rows).map((r) => r.do?.tab ?? null);
+    assert.deepEqual([here.tabs.length, here.settings.parts.map((p) => p.isChosen)], [0, [false, false, false, true]]);
+    const forms = { 'vault-create': 'create', 'vault-remote': 'remote', 'vault-remove': 'remove', updates: 'updates', previous: 'previous' };
+    assert.deepEqual(pagesOf(here.screen), ['open-vaults', 'vault-create', 'vault-remote', 'vault-remove', 'updates', null, 'previous']);
+    // What is still to come is said so, and is no button.
+    assert.deepEqual(here.screen.blocks.flatMap((b) => b.rows ?? []).filter((r) => r.isSoon).map((r) => [r.id, r.do, r.badge]), [['kiveshub', null, 'Bientôt disponible']]);
+    for (const [id, form] of Object.entries(forms)) {
+      const { screen, settings } = tab(id, {}, { hasConsole: true });
+      assert.deepEqual([screen.blocks.filter((b) => b.type === 'form').map((b) => b.id), settings.parts.map((p) => p.isChosen), acts(screen).map((a) => a.do.tab)], [[form], [false, false, false, true], ['admin']], id);
+    }
     for (const given of [controls, null, { status: 'not-allowed' }]) {
-      const there = screenOf('admin', {}, {}, { controls: given });
-      assert.equal(acts(there).length, 0);
-      assert.match(textIn(there), /ne demande jamais une adresse ou une clé/);
-      assert.match(textIn(there), /npm run setup-vault/);
+      // The former panel is Claude's alone.
+      assert.deepEqual(pagesOf(screenOf('admin', {}, {}, { controls: given })), ['open-vaults', 'vault-create', 'vault-remote', 'vault-remove', 'updates', null]);
+      assert.equal(screenOf('previous', {}, {}, { controls: given }).id, 'admin');
+      for (const id of Object.keys(forms).filter((one) => one !== 'previous')) {
+        const there = screenOf(id, {}, {}, { controls: given });
+        assert.ok(!there.blocks.some((b) => b.type === 'form'), id);
+        assert.deepEqual(acts(there).map((a) => a.id), ['admin-back'], id);
+        assert.match(textIn(there), /ne demande jamais une adresse ou une clé/);
+        assert.match(textIn(there), /panneau de Claude/);
+      }
+      assert.match(textIn(screenOf('vault-create', {}, {}, { controls: given })), /npm run setup-vault/);
     }
   });
 
@@ -1220,13 +1266,13 @@ describe('the other tabs', () => {
     const open = { isAll: false, vaults: [{ name: 'verger', isOpen: false, isKnown: true }, { name: 'parti', isOpen: true, isKnown: false }] };
     const given = { hasConsole: true, openVaults: open };
     const screen = screenOf('open-vaults', {}, given);
-    assert.deepEqual(screen.back.do, { tab: 'admin' });
-    const [box] = screen.blocks.filter((b) => b.type === 'box');
-    assert.deepEqual([box.count, box.blocks.map((b) => [b.label, b.isOn, b.do?.change.isOn, Boolean(b.what)])], ['1 sur 2 cochés', [['parti', true, false, true], ['verger', false, true, false]]]);
+    const ticksOf = (one) => one.blocks.find((b) => b.type === 'ticks') ?? null;
+    assert.deepEqual(acts(screen).find((a) => a.id === 'admin-back').do, { tab: 'admin' });
+    assert.deepEqual([screen.blocks.find((b) => b.type === 'heading').badge, ticksOf(screen).rows.map((b) => [b.label, b.isOn, b.do?.isOn, Boolean(b.what)])], ['1 sur 2', [['parti', true, false, true], ['verger', false, true, false]]]);
     assert.doesNotMatch(textIn(screen), /laisse chaque workspace atteindre tous/);
     assert.match(textIn(screenOf('open-vaults', {}, { ...given, openVaults: { ...open, isAll: true } })), /laisse chaque workspace atteindre tous/);
     const unread = screenOf('open-vaults', {}, { hasConsole: true, openVaults: null });
-    assert.deepEqual([unread.blocks.some((b) => b.type === 'box'), /pas encore lus|n’ont pas pu|pas encore/.test(textIn(unread))], [false, true]);
+    assert.deepEqual([ticksOf(unread), /pas encore lus|n’ont pas pu|pas encore/.test(textIn(unread))], [null, true]);
     // Asked before one is opened; nothing to ask to close one, and one that left the router cannot be opened again.
     const can = (change, of = open) => isOffered({ action: 'open-vault', ...change }, { project, controls: { ...controls, openVaults: of } });
     assert.deepEqual([can({ value: 'verger', isOn: true }), can({ value: 'verger', isOn: false }), can({ value: 'parti', isOn: false }), can({ value: 'inconnu', isOn: true }), can({ value: 'verger', isOn: true }, null),
@@ -1234,15 +1280,18 @@ describe('the other tabs', () => {
     assert.ok(screenOf('open-vaults', { asking: { action: 'open-vault', value: 'verger', isOn: true } }, given).question);
     assert.equal(questionOf({ action: 'open-vault', value: 'parti', isOn: false }, project, fr, { controls: { ...controls, openVaults: open } }), null);
     // The page of the vaults the assistant reaches leads there.
-    for (const [has, to] of [[true, 'open-vaults'], [undefined, 'admin']]) assert.equal(acts(screenOf('secondary', { page: 'access' }, { hasConsole: has })).find((a) => a.id === 'see-open-vaults').do.tab, to);
+    for (const has of [true, undefined]) assert.equal(acts(screenOf('secondary', { page: 'access' }, { hasConsole: has })).find((a) => a.id === 'see-open-vaults').do.tab, 'open-vaults');
     // Two names drawn the same way may each be closed: written so that they are told apart.
     const twins = { isAll: false, vaults: ['a\tb', 'a\nb', 'a b', 'a  b', 'a\u200bb', 'a\\u{200b}b', 'caf\u00e9', 'cafe\u0301', '\u212b ', '\u00c5 '].map((name) => ({ name, isOpen: true, isKnown: true })) };
     const drawn = screenOf('open-vaults', {}, { hasConsole: true, openVaults: twins });
     const labels = twins.vaults.map((v) => { const at = (o) => (o && typeof o === 'object' ? (o.id === `open-vault-${v.name}` ? o.label : Object.values(o).map(at).find(Boolean)) : undefined); return at(drawn); });
     assert.deepEqual(labels.sort(), ['a b', 'a \\u{20}b', 'a\\u{200b}b', 'a\\u{9}b', 'a\\u{a}b', 'a\\u{5c}u{200b}b', 'caf\u00e9', 'cafe\\u{301}', '\\u{212b}\\u{20}', '\u00c5\\u{20}'].sort());
     assert.equal(new Set(labels.map((l) => l.normalize('NFKC'))).size, labels.length);
-    assert.equal(screenOf('open-vaults').id, 'admin');
-    assert.match(textIn(screenOf('admin')), /Ce choix se fait dans le panneau de Claude/);
+    // Without a console, the page says what it is for and where it is set, and lets nothing be ticked.
+    const there = screenOf('open-vaults', {}, { openVaults: open });
+    assert.deepEqual([there.id, ticksOf(there), there.blocks.some((b) => b.type === 'saving')], ['open-vaults', null, false]);
+    assert.match(textIn(there), /Ce choix se fait dans le panneau de Claude/);
+    assert.doesNotMatch(textIn(there), /verger|parti/);
   });
 
   test('while the settings are read again, what was there stays and nothing can be pressed', () => {
@@ -1317,11 +1366,11 @@ test('said in another tab than its own, a change names the vault, or the tab, it
   const about = (change) => madeIn(change, 'main', 'atelier').vault;
   for (const action of ['open', 'pause', 'add', 'remove', 'primary', 'family-vault']) assert.equal(about({ action, value: 'jardin' }), 'jardin', action);
   for (const action of ['rights', 'convention', 'describe']) assert.deepEqual([about({ action, value: 'x' }), about({ action, value: 'x', vault: 'jardin' })], ['atelier', 'jardin'], action);
-  for (const action of ['enrichment', 'reach', 'search', 'count', 'family-tab', 'family', 'hook', 'open-vault']) assert.equal(about({ action, value: 'x' }), null, action);
+  for (const action of ['enrichment', 'reach', 'search', 'count', 'family-tab', 'family', 'hook', 'open-vault', 'favourite']) assert.equal(about({ action, value: 'x' }), null, action);
   // And no other one exists: a new one is to be told too.
   const type = fs.readFileSync(new URL('../src/helpers/memory-view.mjs', import.meta.url), 'utf8').match(/@typedef \{(\{ action: 'rights'[^]*?)\} PanelChange/)[1];
   const listed = [...type.matchAll(/action: ([a-z'|-]+)/g)].flatMap((m) => m[1].match(/[a-z-]+/g));
-  assert.deepEqual(listed.sort(), ['add', 'convention', 'count', 'describe', 'enrichment', 'family', 'family-tab', 'family-vault', 'hook', 'open', 'open-vault', 'pause', 'primary', 'reach', 'remove', 'rights', 'search']);
+  assert.deepEqual(listed.sort(), ['add', 'convention', 'count', 'describe', 'enrichment', 'family', 'family-tab', 'family-vault', 'favourite', 'hook', 'open', 'open-vault', 'pause', 'primary', 'reach', 'remove', 'rights', 'search']);
   // The same tab, another vault in it: the family's, the primary's, or the secondary whose page is open.
   const inFamily = madeIn({ action: 'convention', value: 'languages', isOn: true, vault: 'foyer' }, 'family', 'atelier');
   for (const [name, text] of [['foyer', 'C’est changé.'], ['cercle', 'foyer : C’est changé.']]) {
@@ -1331,9 +1380,10 @@ test('said in another tab than its own, a change names the vault, or the tab, it
   }
   assert.equal(show({ project, controls }, { doing: { ended: 'failed', made: { tab: 'main', vault: 'boreal' } } }).screen.notice.text.slice(0, 9), 'boreal : ');
   assert.equal(show({ project, controls }, { tab: 'secondary', doing: { page: 'conventions', vault: 'jardin', ended: 'stale', made: { tab: 'secondary', vault: 'cave' } } }).screen.notice.text.slice(0, 7), 'cave : ');
-  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'main'), 'Workspace : C’est changé.');
-  // The administration is a page of the workspace's button.
-  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'admin'), 'C’est changé.');
+  assert.equal(said({ action: 'reach', value: 'primary' }, 'secondary', 'main'), 'Secondaire : C’est changé.');
+  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'main'), 'Paramètres : Mode d’enrichissement enregistré pour ce workspace.');
+  // The administration is one of the pages behind the gear.
+  assert.equal(said({ action: 'enrichment', value: 'off' }, 'workspace', 'admin'), 'Mode d’enrichissement enregistré pour ce workspace.');
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -1366,7 +1416,7 @@ test('the library: what the project uses on the table, the rest on the shelves b
   assert.match(drawing.primary.tip[2], /300 pages$/);
   assert.equal(drawing.primary.tip[3], 'Lu aujourd’hui');
   const [avant, printemps] = drawing.shelves[1];
-  assert.deepEqual(avant.tip, ['avant', 'Pas encore de description.', 'Dans un autre projet : Écriture automatique · 12 pages', 'Lu il y a 31 jours']);
+  assert.deepEqual(avant.tip, ['avant', 'Pas encore de description.', 'Dans un autre projet : Écriture sans confirmation · 12 pages', 'Lu il y a 31 jours']);
   assert.match(printemps.tip.join(' '), /Aucun projet ne l’utilise · 1 page Lu il y a 6 mois/);
   assert.match(drawing.shelves[0][0].tip.join(' '), /Son nom n’est pas montré/);
   assert.deepEqual(brain.legend.map((l) => l.key), ['writable', 'locked', 'none', 'family']);
@@ -1388,18 +1438,18 @@ test('a vault is described from its own tile, in one line, and the page closes o
   const controls = { status: 'allowed', links: true };
   const can = { ...controls, canDescribe: true, library: { since: null, books: [shelved('atelier', 1, { description: 'Tout sur Comète.' })] } };
   const main = (doing = {}) => show({ project: known([vault(), linked]), controls: can }, { doing }).screen;
-  const [described] = main().blocks;
-  assert.deepEqual([described.text, described.acts[0].label], ['Tout sur Comète.', 'Modifier la description']);
-  const page = main(described.acts[0].do.show);
+  const described = main().blocks.find((b) => b.type === 'described');
+  assert.deepEqual([described.text, described.act.label], ['Tout sur Comète.', 'Modifier la description']);
+  const page = main(described.act.do.show);
   const entry = page.blocks.find((b) => b.type === 'entry');
   assert.deepEqual([entry.value, entry.max, entry.vault], ['Tout sur Comète.', 200, null]);
   assert.equal(main({ page: 'describe', ended: 'done' }).kind, 'vault');
   const list = show({ project: known([vault(), linked]), controls: can }, { tab: 'secondary' }).screen;
-  assert.match(JSON.stringify(list), /"describe-jardin","label":"Décrire"/);
+  assert.match(JSON.stringify(list), /"describe-jardin","label":"Ajouter une description"/);
   const other = show({ project: known([vault(), linked]), controls: can }, { tab: 'secondary', doing: { page: 'describe', vault: 'jardin' } }).screen;
   assert.equal(other.blocks.find((b) => b.type === 'entry').vault, 'jardin');
   // An older router, or an application without the leave: no button, and no page.
-  assert.ok(!show({ project: known([vault(), linked]), controls }, { doing: { page: 'describe' } }).screen.blocks.some((b) => b.type === 'entry' || b.acts?.length));
+  assert.ok(!show({ project: known([vault(), linked]), controls }, { doing: { page: 'describe' } }).screen.blocks.some((b) => ['entry', 'described'].includes(b.type) || b.acts?.length));
 
   const offered = (change, more = {}) => isOffered(change, { project: known([vault(), linked]), controls: { ...can, ...more } });
   assert.ok(offered({ action: 'describe', value: 'Une ligne.' }) && offered({ action: 'describe', value: '', vault: 'jardin' }));
@@ -1412,7 +1462,7 @@ test('a description may be asked of the AI only where the application can, the v
   const book = (more = {}) => ({ since: null, books: [shelved('atelier', 1, more)] });
   const base = { status: 'allowed', links: true, canDescribe: true, library: book(), suggests: 'field', suggestable: ['atelier'] };
   const page = (controls = {}, of = {}, doing = {}) => show({ project: known([vault(of), linked]), controls: { ...base, ...controls } }, { doing: { page: 'describe', ...doing } }).screen;
-  const pressed = (screen) => screen.blocks.flatMap((b) => b.acts ?? []).find((a) => a.id === 'suggest')?.do ?? null;
+  const pressed = (screen) => screen.blocks.find((b) => b.type === 'entry')?.suggest?.do ?? null;
   assert.deepEqual(pressed(page()), { suggest: 'atelier' });
   // What leaves, and that it costs, is said before the press.
   assert.match(JSON.stringify(page().blocks), /nom du vault, le nom de 60 de ses pages au plus[^"]*rien n’est enregistré[^"]*abonnement ou paiement/);
@@ -1423,12 +1473,14 @@ test('a description may be asked of the AI only where the application can, the v
   ]) assert.equal(pressed(page(controls, of)), null, why);
   // How many pages it holds is not known: the button stays, and an empty one is said on the press.
   assert.ok(pressed(page({ library: book({ notes: null }) })));
-  const busy = page({}, {}, { isSuggesting: true });
-  assert.ok(busy.isBusy);
-  assert.match(busy.notice.text, /écrit une proposition/);
   for (const [ended, words] of [['suggested', /proposition/], ['suggested-there', /session/], ['suggest-empty', /résumer/], ['suggest-silent', /ne répond pas/], ['suggest-not-allowed', /plus autorisée/], ['suggest-failed', /n’a pas pu/]]) {
     assert.match(page({}, {}, { ended }).notice.text, words);
   }
+  const busy = page({}, {}, { isSuggesting: true });
+  assert.match(busy.notice.text, /écrit une proposition/);
+  // What it writes takes the place of the text of the field: nothing is typed, nor saved, meanwhile. The same in every tile.
+  const other = show({ project: known([vault(), linked]), controls: { ...base, suggestable: ['jardin'] } }, { tab: 'secondary', doing: { page: 'describe', vault: 'jardin', isSuggesting: true } }).screen;
+  assert.deepEqual([other.isBusy, busy.isBusy], [true, true]);
 });
 
 test('a page of the web that did not open: its address is said, whole, in every screen that says how things went', () => {
@@ -1444,6 +1496,14 @@ test('a page of the web that did not open: its address is said, whole, in every 
   const both = screen({ ended: 'unsure', made: { tab: 'secondary', vault: 'jardin' }, link: { id: 1, url, ended: 'not-opened' } }, 'hooks').notice.text;
   assert.match(both, /jardin.*Vérifie les réglages avant de recommencer\. La page ne s’est pas ouverte\. .*aide\.md#un-hook$/);
   assert.doesNotMatch(both, /Détail technique/);
+});
+
+test('a first primary, not linked yet, will ask before it writes: the question says what is written', () => {
+  const project = known([]);
+  const controls = { status: 'allowed', links: true, candidates: [{ name: 'velo', kind: 'local' }] };
+  const said = JSON.stringify(questionOf({ action: 'primary', value: 'velo', keepOld: false }, project, fr, { controls }));
+  assert.match(said, /Il te demandera ton accord avant chaque écriture/);
+  assert.doesNotMatch(said, /sans te demander à chaque fois/);
 });
 
 describe('the cards, page after page', () => {
@@ -1462,9 +1522,13 @@ describe('the cards, page after page', () => {
     const last = inSight(setOf({ card: first.bar[3].do.step }));
     assert.deepEqual([named(last), bar(last)], [ids.slice(8), '‹ 1 2 3*- ›-']);
     assert.deepEqual(named(inSight(setOf({ card: last.bar[0].do.step }))), ids.slice(4, 8));
-    // Asked about one whose help was open: the question takes its place, on the same page.
-    const asking = inSight(setOf({ card: { id: 'regle-5', isOpen: true }, asking: { action: 'hook', value: 'regle-5', isOn: true } }));
-    assert.deepEqual([named(asking), asking.cards.map((c) => [c.help !== null, c.question !== null])], [ids.slice(4, 8), [[false, false], [false, true], [false, false], [false, false]]]);
+    assert.deepEqual([first.range, last.range], ['Hooks 1 à 4 sur 11', 'Hooks 9 à 11 sur 11']);
+    // A page of one card names one, not « 11 à 11 ».
+    const alone = setOf({ card: { id: 'regle-10', isOpen: false } });
+    assert.equal(cardsInSight(alone, [ids.slice(0, 10), ids.slice(10)]).range, 'Hook 11 sur 11');
+    // Turned while its help is open: the same page, the help where it was, and no question over it.
+    const turned = inSight(setOf({ card: { id: 'regle-5', isOpen: true }, drafts: { hooks: { 'regle-5': true } } }));
+    assert.deepEqual([named(turned), turned.cards.map((c) => [c.help !== null, c.isOn])], [ids.slice(4, 8), [[false, false], [true, true], [false, false], [false, false]]]);
     // One that is gone meanwhile: the first page.
     assert.deepEqual(named(inSight(setOf({ card: { id: 'partie', isOpen: true } }))), ids.slice(0, 4));
     assert.deepEqual(inSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
@@ -1475,12 +1539,17 @@ describe('the cards, page after page', () => {
     assert.deepEqual([true, false].flatMap((isEverywhere) => [true, false].map((isOn) => offered(isEverywhere, isOn))), [false, false, true, true]);
   });
 
-  test('a change keeps its card in sight, its help as it was; another change leaves the cards alone', () => {
-    const open = { id: 'regle-5', isOpen: true };
-    assert.deepEqual(cardAfter({ action: 'hook', value: 'regle-5', isOn: true }, open), open);
-    assert.deepEqual(cardAfter({ action: 'convention', value: 'regle-7', isOn: true }, open), { id: 'regle-7', isOpen: false });
-    assert.deepEqual(cardAfter({ action: 'hook', value: 'regle-7', isOn: true }, null), { id: 'regle-7', isOpen: false });
-    assert.equal(cardAfter({ action: 'pause', value: 'jardin', isOn: true }, open), open);
+  test('a switch turned keeps the card in sight and its help as it was; turned back, nothing waits any more', () => {
+    const doing = { card: { id: 'regle-5', isOpen: true }, ended: 'done', detail: 'ancien' };
+    const press = (now, id) => setOf(now).cards.find((c) => c.id === id).turn.do;
+    const once = after(doing, press(doing, 'regle-7'));
+    assert.deepEqual([once.card, once.drafts, once.ended, once.detail], [doing.card, { hooks: { 'regle-7': true } }, null, null]);
+    const both = after(once, press(once, 'regle-8'));
+    assert.deepEqual([both.drafts, setOf(both).isDirty, setOf(both).save.do], [{ hooks: { 'regle-7': true, 'regle-8': true } }, true, { change: { action: 'hook', value: 'regle-7', isOn: true, more: ['regle-8'] } }]);
+    const back = after(after(both, press(both, 'regle-7')), press(both, 'regle-8'));
+    assert.deepEqual([back.drafts, setOf(back).isDirty, setOf(back).save, setOf(back).cancel], [{}, false, null, null]);
+    // What asks for something else than the page itself changes nothing of it.
+    assert.equal(after(doing, { change: { action: 'pause', value: 'jardin', isOn: true } }), null);
   });
 
   test('many pages: five numbers at most, around the one in sight, and every page is reached', () => {
@@ -1499,10 +1568,10 @@ describe('the cards, page after page', () => {
   });
 
   test('in the room there is: as many a page as fit, the same whatever is unfolded, and the bar says so', () => {
-    const size = (card, isSlim) => (isSlim ? 1 : card.help || card.question ? 8 : 3);
+    const size = (card, isSlim) => (isSlim ? 1 : card.help ? 8 : 3);
     const at = (doing, room) => { const found = cardsThatFit(setOf(doing), room, size); return [named(found), found.slim, found.bar.length - 2]; };
     const open = { card: { id: 'regle-4', isOpen: true } };
-    assert.deepEqual([at({}, 12), at({}, 11), at({}, 18), at({}, 33)], [[ids.slice(0, 4), [], 3], [ids.slice(0, 3), [], 4], [ids.slice(0, 6), [], 2], [ids, [], -2]]);
+    assert.deepEqual([at({}, 12), at({}, 11), at({}, 18), at({}, 33)], [[ids.slice(0, 4), [], 3], [ids.slice(0, 3), [], 4], [ids.slice(0, 6), [], 2], [ids.slice(0, 6), [], 2]], 'never more than six');
     // Unfolded: as few as needed keep their name alone, the lowest first and those above it last; then it is alone.
     assert.deepEqual(at(open, 15), [ids.slice(0, 5), ['regle-0', 'regle-1', 'regle-2'], 3]);
     assert.deepEqual(at(open, 12), [ids.slice(4, 8), ['regle-7', 'regle-6', 'regle-5'], 3]);
@@ -1517,22 +1586,378 @@ describe('the cards, page after page', () => {
     assert.deepEqual(cardsThatFit(bare, 8, size, 9).slim, ['regle-1']);
     // Under a message that leaves too little room even so, they stay as low as they can be.
     assert.deepEqual(cardsThatFit(setOf(), 4, size, 9).slim, ['regle-2', 'regle-1']);
-    // Turned on or off, a card may take another line: its page keeps room for it, and no card moves.
-    const wrapping = (card) => (card.state === 'Activé' ? 4 : 3);
-    const pagesWith = (isOn) => { const set = setOf(); return named(cardsThatFit({ ...set, at: 'regle-4', cards: set.cards.map((card) => (card.id === 'regle-3' && isOn ? { ...card, ...card.other, other: { state: card.state, turn: null } } : card)) }, 12, wrapping)); };
-    assert.deepEqual(pagesWith(true), pagesWith(false));
+    // Turned on, a hook may say what it costs on a line more: its page keeps room for it, and no card moves.
+    const warned = (doing) => memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: null, always: [], chosen: [{ name: 'session-auto-journal', isOn: false, isEverywhere: false }], canChange: true } } }, { t: fr, now: 0, tab: 'hooks', doing }).screen.cards.cards[0];
+    const [off, on] = [warned({}), warned({ drafts: { hooks: { 'session-auto-journal': true } } })];
+    assert.deepEqual([off.note, on.note, off.room], [null, fr('hook.session-auto-journal.warning'), fr('hook.session-auto-journal.warning')]);
+    const wrapping = (card) => (card.note ? 4 : 3);
+    const pagesWith = (note) => { const set = setOf(); return named(cardsThatFit({ ...set, at: 'regle-4', cards: set.cards.map((card) => (card.id === 'regle-3' ? { ...card, note, room: 'a cost' } : card)) }, 12, wrapping)); };
+    assert.deepEqual([pagesWith('a cost'), pagesWith(null)], [ids.slice(3, 6), ids.slice(3, 6)]);
     // Unfolded, the word that folds it may take another line too: it is on the same page as before.
     const inWords = (card, isSlim) => (isSlim ? 2 : card.fold?.label === 'Replier l’aide' ? 4 : 3) + (card.help ? 2 : 0);
     const withHelp = (isOpen) => named(cardsThatFit(setOf({ card: { id: 'regle-3', isOpen } }), 12, inWords));
     assert.deepEqual([withHelp(false), withHelp(true)], [ids.slice(0, 4), ids.slice(0, 4)]);
-    // What is never changed from here keeps no room for a button it has not.
-    assert.deepEqual(setOf().cards.map((card) => card.other !== null), ids.map((_, n) => n > 1));
+    // What is never changed from here has nothing to press.
+    assert.deepEqual(setOf().cards.map((card) => card.turn !== null), ids.map((_, n) => n > 1));
     const shownOnly = memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: null, always: [], chosen: [{ name: 'vault-link-linter', isOn: false, isEverywhere: false }], canChange: false } } }, { t: fr, now: 0, tab: 'hooks', doing: {} }).screen.cards.cards;
-    assert.deepEqual(shownOnly.map((card) => card.other), [null]);
+    assert.deepEqual(shownOnly.map((card) => card.turn), [null]);
     // One higher than the others: its page alone holds fewer.
     const tall = (n) => named(cardsThatFit({ ...setOf(), at: ids[n] }, 12, (card) => (card.id === 'regle-5' ? 6 : 3)));
     assert.deepEqual([tall(0), tall(4), tall(7)], [ids.slice(0, 4), ids.slice(4, 7), ids.slice(7)]);
     assert.deepEqual(at({}, 1), [ids.slice(0, 2), [], 5], 'never fewer than two');
+  });
+});
+
+describe('the settings, behind the gear', () => {
+  const project = known([vault(), vault({ name: 'jardin', role: 'secondary', writeTier: 'soft' })], { isLive: true });
+  const counts = { primary: 30, secondary: 3, family: 10 };
+  const openVaults = { isAll: false, vaults: [{ name: 'verger', isOpen: false, isKnown: true }, { name: 'parti', isOpen: true, isKnown: false }, { name: 'Étang', isOpen: false, isKnown: true }, { name: 'bois', isOpen: true, isKnown: true }] };
+  const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk', primaryBeside: 'soft', counts, hidesFamily: false, hasConsole: true, openVaults, candidates: [], hooks: { always: [], chosen: [], canChange: true } };
+  const seen = (tab, doing = {}, more = {}) => { const facts = { project, controls: { ...controls, ...more } }; memoryView(facts, { t: en, now: NOW, tab, doing }); return show(facts, { tab, doing }); };
+  const blockOf = (tab, type, ...rest) => seen(tab, ...rest).screen.blocks.find((b) => b.type === type) ?? null;
+  const PAGES = { workspace: 'workspace', hooks: 'hooks', display: 'display', admin: 'admin', 'open-vaults': 'admin', 'vault-create': 'admin', 'vault-remote': 'admin', 'vault-remove': 'admin', updates: 'admin', previous: 'admin' };
+
+  test('four parts, the one in sight marked, and one way back to the vaults', () => {
+    for (const [page, part] of Object.entries(PAGES)) {
+      const { settings, tabs, gear, screen } = seen(page);
+      assert.deepEqual([settings.title, settings.parts.map((p) => p.label), tabs], ['Paramètres', ['Ce workspace', 'Automatismes', 'Affichage', 'Administration'], []], page);
+      assert.deepEqual(settings.parts.filter((p) => p.isChosen).map((p) => p.id), [part], page);
+      // The part in sight leads nowhere; from one of its own pages, it leads back to it.
+      assert.deepEqual(settings.parts.map((p) => p.do), ['workspace', 'hooks', 'display', 'admin'].map((id) => (id === page ? null : { tab: id })), page);
+      assert.deepEqual([settings.back.label, settings.back.do], ['Retour aux vaults', { tab: 'main' }], page);
+      assert.deepEqual([gear.id, screen.id], ['workspace', page]);
+    }
+  });
+
+  test('the gear stands beside the tabs, and the settings take the place of both', () => {
+    for (const tab of MEMORY_TABS) {
+      const view = seen(tab);
+      assert.deepEqual([view.settings, view.tabs.length, view.gear.id], [null, 3, 'workspace'], tab);
+    }
+    // One press opens them, whatever could be read of the project.
+    for (const status of ['silent', 'unreadable', 'reading', 'no-access']) assert.equal(show({ project: { status } }, { tab: show({ project: { status } }).gear.id }).settings.parts.length, 4, status);
+  });
+
+  test('each page says what it holds for: this workspace, every application, or this computer', () => {
+    const lineOf = (tab, facts = { project, controls }) => { const { context } = show(facts, { tab }).settings; return [context.before, context.strong, context.after].filter(Boolean).join(' ').replace(' ,', ','); };
+    for (const tab of ['workspace', 'hooks']) assert.equal(lineOf(tab), 'Uniquement dans projet-fictif');
+    assert.equal(lineOf('display'), 'Dans toutes les applications qui utilisent le routeur');
+    for (const tab of ['admin', 'open-vaults', 'vault-create', 'updates']) assert.equal(lineOf(tab), 'Sur cet ordinateur, pour tous les workspaces', tab);
+    assert.equal(lineOf('workspace', { project: { status: 'silent' } }), `Uniquement dans ${fr('memory.projectUnknown')}`);
+    assert.equal(lineOf('workspace', { project: known([vault()], { label: 'un\nprojet' }) }), 'Uniquement dans un projet');
+  });
+
+  describe('how many recent files', () => {
+    const fill = (doing, place, said) => after(doing, { fill: place, said, saved: String(counts[place]), of: 'counts' });
+    const saving = (doing, more) => blockOf('display', 'saving', doing, more);
+
+    test('typed, the numbers wait; one button saves them together, another gives them up', () => {
+      assert.deepEqual([saving({}).save.isOff, saving({}).cancel], [true, null]);
+      const doing = fill(fill({}, 'primary', '12'), 'secondary', '5');
+      assert.deepEqual(blockOf('display', 'numbers', doing).rows.map((r) => [r.place, r.value, r.saved, r.isWrong]), [['primary', '12', '30', false], ['secondary', '5', '3', false], ['family', '10', '10', false]]);
+      const { save, cancel } = saving(doing);
+      assert.deepEqual([save.isOff, save.do], [false, { change: { action: 'count', value: 'primary:12', more: ['secondary:5'] } }]);
+      assert.ok(isOffered(save.do.change, { project, controls }));
+      assert.equal(questionOf(save.do.change, project, fr, { controls }), null);
+      assert.deepEqual(figuresOf(save.do.change), { primary: 12, secondary: 5 });
+      assert.deepEqual(after(doing, cancel.do).drafts, {});
+      // Typed back as it was, nothing waits any more.
+      assert.equal(saving(fill(doing, 'primary', '30')).save.do.change.more, undefined);
+      assert.deepEqual(fill(fill(doing, 'primary', '30'), 'secondary', '3').drafts, {});
+    });
+
+    test('a number that is none keeps all of them from being saved, and it is said', () => {
+      for (const wrong of ['', '0', '101', '007', '1.5', 'dix', '-3']) {
+        const doing = fill(fill({}, 'secondary', '5'), 'primary', wrong);
+        const { screen } = seen('display', doing);
+        assert.deepEqual(screen.blocks.find((b) => b.type === 'numbers').rows.map((r) => r.isWrong), [true, false, false], wrong);
+        assert.equal(screen.blocks.find((b) => b.tone === 'bad').text, 'Saisis un nombre entier de 1 à 100 pour chaque type de vault.');
+        const { save } = screen.blocks.find((b) => b.type === 'saving');
+        assert.deepEqual([save.isOff, save.do], [true, { look: {} }], wrong);
+      }
+      assert.ok(!seen('display').screen.blocks.some((b) => b.tone === 'bad'));
+    });
+
+    test('back to ten everywhere: a draft like any other, and no button once it is so', () => {
+      const { reset } = saving({});
+      assert.deepEqual([reset.label, reset.isOff], ['Rétablir 10 partout', false]);
+      const doing = after({}, reset.do);
+      assert.deepEqual([doing.drafts, saving(doing).save.do.change], [{ counts: { primary: '10', secondary: '10' } }, { action: 'count', value: 'primary:10', more: ['secondary:10'] }]);
+      assert.equal(saving(doing).reset.isOff, true);
+      assert.equal(saving({}, { counts: { primary: 10, secondary: 10, family: 10 } }).reset.isOff, true);
+      // A wrong one waits: ten is offered again.
+      assert.equal(saving(fill(doing, 'family', 'x')).reset.isOff, false);
+    });
+
+    test('several at once: each of another place, each one that changes something', () => {
+      const can = (value, ...more) => isOffered({ action: 'count', value, more }, { project, controls });
+      assert.deepEqual([can('primary:12', 'secondary:5'), can('primary:12', 'secondary:5', 'family:7')], [true, true]);
+      for (const bad of [['primary:12', 'primary:13'], ['primary:12', 'secondary:3'], ['primary:30', 'secondary:5'], ['primary:12', 'secondary:101'], ['primary:12', 'ailleurs:5'], ['primary:12']]) assert.equal(can(...bad), false, bad.join(' '));
+    });
+
+    test('saved, only what was saved stops waiting', () => {
+      const change = { action: 'count', value: 'primary:12', more: ['secondary:5'] };
+      const drafts = { counts: { primary: '12', secondary: '8' }, hooks: { a: true } };
+      // Typed again while the first was on its way: it still waits.
+      assert.deepEqual(savedFrom(drafts, change, 'atelier'), { counts: { secondary: '8' }, hooks: { a: true } });
+      assert.deepEqual(savedFrom({ counts: { primary: '12', secondary: '5' } }, change, 'atelier'), {});
+    });
+  });
+
+  describe('the vaults open to all workspaces', () => {
+    const rowsOf = (doing, more) => blockOf('open-vaults', 'ticks', doing, more).rows;
+    test('whether a vault is ticked is said with its name', () => assert.deepEqual(new Set(rowsOf({}).map((r) => r.said === `${r.label} : ${r.isOn ? 'Activé' : 'Désactivé'}`)), new Set([true])));
+    const press = (doing, name) => after(doing, rowsOf(doing).find((r) => r.id === `open-vault-${name}`).do);
+    const saving = (doing) => blockOf('open-vaults', 'saving', doing);
+
+    test('ticked, they wait; one button saves what is opened and what is closed', () => {
+      assert.deepEqual(rowsOf({}).map((r) => [r.label, r.isOn]), [['bois', true], ['Étang', false], ['parti', true], ['verger', false]]);
+      assert.deepEqual([saving({}).save.isOff, saving({}).cancel], [true, null]);
+      const doing = ['bois', 'parti', 'verger', 'Étang'].reduce(press, {});
+      assert.deepEqual(rowsOf(doing).map((r) => r.isOn), [false, true, false, true]);
+      assert.equal(blockOf('open-vaults', 'heading', doing).badge, '2 sur 4');
+      const { change } = saving(doing).save.do;
+      assert.deepEqual(change, { action: 'open-vault', value: 'bois', isOn: false, more: ['parti'], others: ['Étang', 'verger'] });
+      assert.ok(isOffered(change, { project, controls }));
+      assert.deepEqual(after(doing, saving(doing).cancel.do).drafts, {});
+      assert.deepEqual(press(press({}, 'bois'), 'bois').drafts, {});
+      const { title, lines, yes } = questionOf(change, project, fr, { controls });
+      assert.match(title, /4 changements d’accès/);
+      assert.deepEqual([lines[0].startsWith('À activer : « Étang », « verger »'), lines[1].startsWith('À désactiver : « bois », « parti »'), yes], [true, true, 'Tout enregistrer']);
+      questionOf(change, project, en, { controls });
+      assert.deepEqual(savedFrom({ open: { bois: false, verger: true, ailleurs: true } }, change, 'atelier'), { open: { ailleurs: true } });
+    });
+
+    test('one that may not change refuses the whole of it', () => {
+      const can = (change) => isOffered({ action: 'open-vault', ...change }, { project, controls });
+      assert.ok(can({ value: 'verger', isOn: true, others: ['bois'] }));
+      for (const bad of [{ more: ['bois'] }, { more: ['inconnu'] }, { more: ['verger'] }, { others: ['verger'] }, { others: [] }, { more: ['Étang'], others: ['Étang'] }]) assert.ok(!can({ value: 'verger', isOn: true, ...bad }), JSON.stringify(bad));
+    });
+
+    test('searched or narrowed to those ticked, what is out of sight still waits', () => {
+      const doing = press({}, 'verger');
+      assert.deepEqual(rowsOf({ ...doing, find: 'etang' }).map((r) => r.label), ['Étang']);
+      assert.deepEqual(rowsOf({ ...doing, isOnly: true }).map((r) => r.label), ['bois', 'parti', 'verger']);
+      const none = { ...doing, find: 'rien' };
+      assert.deepEqual([rowsOf(none), blockOf('open-vaults', 'ticks', none).empty], [[], 'Aucun vault ne correspond à ce filtre.']);
+      assert.equal(saving(none).save.do.change.value, 'verger');
+    });
+
+    test('the limits that stay are one press away', () => {
+      const folded = blockOf('open-vaults', 'fold');
+      assert.deepEqual([folded.isOpen, folded.lines.length, blockOf('open-vaults', 'fold', after({}, folded.do)).isOpen], [false, 3, true]);
+    });
+  });
+
+  test('how each of them ended is said in its own words, with the vault where there is one', () => {
+    for (const [action, words] of Object.entries({ count: /^Affichage enregistré/, 'open-vault': /^Accès enregistrés/, enrichment: /^Mode d’enrichissement enregistré/, create: /^« lande » a été créé/, register: /^« lande » est enregistré/, unregister: /^« lande » a été retiré/ })) {
+      const { notice } = seen('admin', { ended: 'done', made: { tab: 'admin', action, vault: ['create', 'register', 'unregister'].includes(action) ? 'lande' : null } }).screen;
+      assert.match(notice.text, words, action);
+      // Only a success has those words.
+      assert.doesNotMatch(seen('admin', { ended: 'failed', made: { tab: 'admin', action, vault: null } }).screen.notice.text, words, action);
+    }
+    // In the bar under the hooks, in the place of what waits; a failure keeps the line of its own.
+    const hooks = { always: [], chosen: [{ name: 'vault-link-linter', isOn: false, isEverywhere: false }], canChange: true };
+    const ended = (how) => seen('hooks', { ended: how, made: { tab: 'hooks', action: 'hook', vault: null } }, { hooks }).screen;
+    assert.deepEqual([ended('done').cards.status, ended('done').notice], ['Automatismes enregistrés', null]);
+    assert.deepEqual([ended('failed').cards.status, ended('failed').notice.tone], [null, 'warning']);
+    const waiting = (drafts) => seen('hooks', { drafts: { hooks: drafts } }, { hooks }).screen.cards.status;
+    assert.deepEqual([waiting({}), waiting({ 'vault-link-linter': true })], [null, '1 modification en attente']);
+  });
+});
+
+describe('what is asked in a step of its own', () => {
+  const foyer = (more = {}) => vault({ name: 'foyer', role: 'secondary', family: true, ...more });
+  const family = (value, project, controls = {}) => isAskedApart({ action: 'family', value }, project, { status: 'allowed', links: true, family: 'ready', familyName: 'foyer', ...controls });
+
+  test('not what its own page says and confirms', () => {
+    const project = known([vault(), vault({ name: 'jardin', role: 'secondary' })]);
+    for (const change of [{ action: 'rights', value: 'writable' }, { action: 'enrichment', value: 'Hybrid' }, { action: 'convention', value: 'source-type', isOn: true }, { action: 'hook', value: 'un-hook', isOn: true },
+      { action: 'open-vault', value: 'verger', isOn: true, more: ['bois'] }, { action: 'primary', value: 'jardin', keepOld: true }]) assert.equal(isAskedApart(change, project), false, change.action);
+    for (const change of [{ action: 'add', value: 'libre' }, { action: 'remove', value: 'jardin' }, { action: 'pause', value: 'jardin', isOn: true }, { action: 'reach', value: 'linked' }, { action: 'search', value: 'auto' }, { action: 'family-vault', value: 'libre' }]) {
+      assert.equal(isAskedApart(change, project), true, change.action);
+    }
+    // The first primary of a project has no page that says what it does.
+    assert.equal(isAskedApart({ action: 'primary', value: 'libre', keepOld: false }, known([], { primaryAbsence: 'none' })), true);
+  });
+
+  test('the family vault’s switch: only where more has to be known than its line says', () => {
+    assert.equal(family('on', known([vault()], { isLive: true })), false);
+    // Limited to its primary, locked elsewhere, or turned off for the whole computer.
+    for (const [why, project, controls] of [['limited', known([vault({ exclusive: true })])], ['locked', known([vault()], { lockedTo: 'jardin' })], ['locked, not said to what', known([vault()], { lockedHidden: true })], ['off everywhere', known([vault()]), { isFamilyOff: true }]]) {
+      assert.equal(family('on', project, controls), true, why);
+      assert.ok(questionOf({ action: 'family', value: 'on' }, project, fr, { controls: { familyName: 'foyer', ...controls } }).lines.length > 1, why);
+    }
+    assert.equal(family('on', known([vault()], { lockedTo: 'foyer' })), false);
+    // Turned off: only where this very session is limited to it, and the others would open.
+    assert.equal(family('off', known([vault(), foyer()], { isLive: true })), false);
+    assert.equal(family('off', known([vault(), foyer()], { isLive: true, lockedTo: 'foyer' })), true);
+    assert.equal(family('off', known([foyer({ role: 'primary', exclusive: true })], { isLive: true })), true);
+    assert.equal(family('off', known([vault(), foyer()], { isLive: true, lockedTo: 'jardin' })), false);
+    assert.equal(family('off', known([vault(), foyer()], { isLive: false, lockedTo: 'foyer' })), false);
+  });
+});
+
+describe('the conventions wait as drafts', () => {
+  const all = (on) => CONVENTION_ORDER.filter((id) => id !== PAGE_SUMMARY_ID).map((id) => ({ id, isOn: on.includes(id) }));
+  const project = known([vault(), vault({ name: 'jardin', role: 'secondary', writeTier: 'soft' })]);
+  const controls = { status: 'allowed', links: true };
+  const facts = (items) => ({ project, controls, conventions: { status: 'found', items } });
+  const pageOf = (items, doing = {}) => { const here = { doing: { page: 'conventions', ...doing } }; show(facts(items), { ...here, t: en }); return show(facts(items), here).screen.page; };
+
+  test('the first ones are those the router recommends, but the one that needs a value', () => {
+    assert.deepEqual([...FIRST_CONVENTIONS].sort(), RECOMMENDED_CONVENTION_IDS.filter((id) => id !== 'languages').sort());
+  });
+
+  test('every convention there is has its place, and one of a newer router comes after them', () => {
+    const files = fs.readdirSync(new URL('../skills/conventions/snippets/', import.meta.url)).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3));
+    assert.ok(files.length > 10);
+    assert.deepEqual([...CONVENTION_ORDER].sort(), [PAGE_SUMMARY_ID, ...files].sort());
+    const t = (key, vars) => (/^convention\.(aaa|zzz)\./.test(key) ? key : fr(key, vars));
+    const { page } = show(facts([{ id: 'zzz', isOn: false }, ...all([]).reverse(), { id: 'aaa', isOn: false }]), { doing: { page: 'conventions' }, t }).screen;
+    assert.deepEqual(page.cards.cards.map((c) => c.id), [...CONVENTION_ORDER, 'aaa', 'zzz']);
+  });
+
+  test('turned, they wait; one button saves both ways at once, another gives them up', () => {
+    const items = all(['source-type', 'log-discipline']);
+    const press = (doing, id) => after(doing, pageOf(items, doing).cards.cards.find((c) => c.id === id).turn.do);
+    const doing = ['source-type', 'claim-citations', 'temporal-validity'].reduce(press, {});
+    assert.deepEqual(doing.drafts, { 'conventions:atelier': { 'source-type': false, 'claim-citations': true, 'temporal-validity': true } });
+    const { cards, count } = pageOf(items, doing);
+    assert.deepEqual([count, cards.isDirty], [`4 sur ${CONVENTION_ORDER.length} activées`, true]);
+    const { change } = cards.save.do;
+    assert.deepEqual(change, { action: 'convention', value: 'claim-citations', isOn: true, more: ['temporal-validity'], others: ['source-type'] });
+    assert.ok(isOffered(change, facts(items)));
+    assert.ok(!isOffered({ ...change, others: ['languages'] }, facts(items)), 'one that changes nothing');
+    assert.ok(!isOffered({ ...change, more: ['languages'] }, facts(items)), 'one that needs a value');
+    const { title, lines, yes } = questionOf(change, project, fr);
+    assert.match(title, /3 changements dans « atelier »/);
+    assert.deepEqual([lines[0], lines[1], yes], ['À activer : « Citer les passages sources », « Période de validité ».', 'À désactiver : « Origine du contenu ».', 'Tout enregistrer']);
+    questionOf(change, project, en);
+    assert.deepEqual([after(doing, cards.cancel.do).drafts, savedFrom(doing.drafts, change, 'atelier')], [{}, {}]);
+    // Another page put on screen: what is not saved stays, and the way back to it says so.
+    assert.deepEqual(shownAfter(doing, { page: 'rights' }), { page: 'rights', drafts: doing.drafts });
+    const { door } = show(facts(items), { doing: { drafts: doing.drafts } }).screen;
+    assert.deepEqual([door.isDraft, door.state, door.count], [true, 'Non enregistrées', count]);
+    // Another vault's are not touched.
+    assert.equal(show(facts(items), { doing: { page: 'conventions', drafts: { 'conventions:jardin': { 'source-type': false } } } }).screen.page.cards.isDirty, false);
+  });
+
+  test('back to the first ones: a draft too, that leaves the languages and the family’s as they are', () => {
+    const first = all([...FIRST_CONVENTIONS, 'languages', 'family-routing']);
+    assert.deepEqual([pageOf(first).cards.reset, pageOf(first).cards.isCustom], [null, false]);
+    const items = all(['languages', 'family-routing', 'claim-citations', 'source-type']);
+    const { reset, isCustom } = pageOf(items).cards;
+    assert.equal(isCustom, true);
+    const doing = after({}, reset.do);
+    assert.deepEqual(Object.entries(doing.drafts['conventions:atelier']).filter(([, isOn]) => !isOn).map(([id]) => id), ['claim-citations']);
+    assert.deepEqual(pageOf(items, doing).cards.cards.filter((c) => c.isOn).map((c) => c.id).sort(), [PAGE_SUMMARY_ID, 'languages', 'family-routing', ...FIRST_CONVENTIONS].sort());
+    assert.equal(show(facts(items)).screen.door.state, 'Personnalisées');
+    assert.equal(show(facts(first)).screen.door.state, null);
+  });
+
+  test('several hooks at once: what each costs is said before the yes', () => {
+    const hooks = { always: [], chosen: ['session-auto-journal', 'vault-link-linter', 'wiki-query-first-nudge'].map((name, n) => ({ name, isOn: n === 1, isEverywhere: false })), canChange: true };
+    const change = { action: 'hook', value: 'session-auto-journal', isOn: true, more: ['wiki-query-first-nudge'], others: ['vault-link-linter'] };
+    assert.ok(isOffered(change, { project, controls: { ...controls, hooks } }));
+    for (const t of [fr, en]) {
+      const { title, lines } = questionOf(change, project, t);
+      assert.match(title, /3/);
+      for (const id of ['session-auto-journal', 'wiki-query-first-nudge']) assert.ok(lines.some((line) => line.includes(t(`hook.${id}.warning`))), id);
+    }
+  });
+});
+
+describe('the favourites', () => {
+  const linked = (name, more = {}) => vault({ name, role: 'secondary', writeTier: 'soft', ...more });
+  const project = known([vault(), linked('cave'), linked('jardin'), linked('verrou', { writeTier: 'locked' })]);
+  const candidates = [{ name: 'bois', kind: 'remote', server: 'exemple.invalid' }, { name: 'abri', kind: 'local' }];
+  const controls = (more = {}) => ({ status: 'allowed', links: true, primaryBeside: 'soft', candidates, favourites: ['jardin', 'bois'], ...more });
+  const pageOf = (doing = {}, more = {}, here = {}) => { const given = { doing: { page: 'primary', ...doing }, ...here }; show({ project, controls: controls(more) }, { ...given, t: en }); return show({ project, controls: controls(more) }, given).screen.page; };
+  const names = (page) => page.rows.map((r) => r.name);
+
+  test('in the picker: a star on each line, and they come first', () => {
+    const page = pageOf();
+    assert.deepEqual(page.rows.map((r) => [r.name, r.star.isOn]), [['bois', true], ['jardin', true], ['abri', false], ['cave', false]]);
+    assert.deepEqual([page.rows[0].star.label, page.rows[0].star.do], ['Retirer « bois » des favoris', { change: { action: 'favourite', value: 'bois', isOn: false } }]);
+    assert.deepEqual([page.rows[2].star.label, page.rows[2].star.do], ['Ajouter « abri » aux favoris', { change: { action: 'favourite', value: 'abri', isOn: true } }]);
+    // A star pressed moves no line under the pointer: the order is that of the opening.
+    const { pick } = show({ project, controls: controls() }).screen;
+    assert.deepEqual(pick.do.show.first, ['jardin', 'bois']);
+    const starred = pageOf({ ...pick.do.show }, { favourites: ['abri'] });
+    assert.deepEqual(starred.rows.map((r) => [r.name, r.star.isOn]), [['bois', false], ['jardin', false], ['abri', true], ['cave', false]]);
+    // An application that keeps none has no star to press, and no filter.
+    const without = pageOf({}, { favourites: undefined });
+    assert.deepEqual([without.star, without.rows.every((r) => r.star.do === null)], [null, true]);
+  });
+
+  test('in the picker: alone when asked, with the search and the places', () => {
+    const { star } = pageOf();
+    assert.deepEqual([star.label, star.isOn], ['Favoris 2', false]);
+    const only = after({ page: 'primary', list: 1, pick: 'cave' }, star.do);
+    assert.deepEqual([only.list, only.pick, names(pageOf(only)), pageOf(only).range], [0, null, ['bois', 'jardin'], '1–2 sur 2 vaults']);
+    assert.deepEqual(pageOf(only).places.map((p) => p.label), ['Tous 2', 'Locaux 1', 'Distants 1']);
+    assert.deepEqual([names(pageOf({ ...only, place: 'remote' })), pageOf({ ...only, place: 'remote' }).range], [['bois'], '1 vault']);
+    assert.deepEqual(names(pageOf({ find: 'EXEMPLE' })), ['bois']);
+    const none = pageOf({ ...only, find: 'cave' });
+    assert.deepEqual([names(none), none.none.text, none.range], [[], 'Aucun vault ne correspond.', 'Aucun résultat']);
+    assert.deepEqual(names(pageOf(after({ page: 'primary', ...only, find: 'cave' }, none.none.all.do))), ['bois', 'jardin', 'abri', 'cave']);
+  });
+
+  test('in the picker: page after page, as many as there is room for', () => {
+    const first = pageOf({}, {}, { picks: 3 });
+    assert.deepEqual([names(first), first.page, first.range, first.before], [['bois', 'jardin', 'abri'], 'Page 1 sur 2', '1–3 sur 4 vaults', null]);
+    const next = pageOf(after({ page: 'primary', pick: 'abri' }, first.after.do), {}, { picks: 3 });
+    assert.deepEqual([names(next), next.range, next.after, next.picked], [['cave'], '4–4 sur 4 vaults', null, null]);
+    // Ticked, and out of sight since: it is not confirmed.
+    assert.equal(pageOf({ pick: 'cave' }, {}, { picks: 3 }).confirm.isOff, true);
+  });
+
+  test('what may be starred: a vault this project knows or could link, and one more press takes it away', () => {
+    const can = (value, isOn, more) => isOffered({ action: 'favourite', value, isOn }, { project, controls: controls(more) });
+    assert.deepEqual([can('abri', true), can('cave', true), can('verrou', true), can('atelier', true), can('jardin', false)], [true, true, true, true, true]);
+    assert.deepEqual([can('jardin', true), can('abri', false), can('abri', 'oui'), can('inconnu', true), can('', true), can(undefined, true), can('abri', true, { favourites: undefined })], [false, false, false, false, false, false, false]);
+    // One that left the router is still taken away.
+    assert.equal(can('parti', false, { favourites: ['parti'] }), true);
+    assert.equal(questionOf({ action: 'favourite', value: 'abri', isOn: true }, project, fr), null);
+  });
+
+  const books = [shelved('un', 3), shelved('deux', 2), shelved('trois', 1), shelved('quatre', 40), { name: null, usedAt: ago(0) }];
+  const brainOf = (favourites, here = {}, more = {}, vaults = [vault(), linked('jardin')]) => {
+    const facts = { project: known(vaults), controls: { status: 'allowed', library: { since: ago(400), books }, favourites, ...more } };
+    memoryView(facts, { t: en, now: NOW, isBrainOpen: true, ...here });
+    return show(facts, { isBrainOpen: true, ...here }).brain;
+  };
+  const shelvesOf = ({ drawing }) => drawing.shelves.map((s) => s.map((b) => `${b.name}${b.isStarred ? '*' : ''}`));
+
+  test('in the library: starred on the table and on the shelves, and first in their pile', () => {
+    const brain = brainOf(['un', 'atelier', 'quatre']);
+    assert.deepEqual(shelvesOf(brain), [['un*', 'null', 'trois', 'deux'], ['quatre*'], []]);
+    assert.deepEqual([brain.drawing.primary.isStarred, brain.drawing.secondaries[0].isStarred], [true, false]);
+    assert.deepEqual([brain.drawing.primary.tip.at(-1), brain.drawing.shelves[0][0].tip.at(-1)], ['Dans tes favoris', 'Dans tes favoris']);
+    assert.deepEqual(shelvesOf(brainOf([])), [['null', 'trois', 'deux', 'un'], ['quatre'], []]);
+  });
+
+  test('in the library: a filter where there is a favourite, and the table keeps what the project uses', () => {
+    assert.equal(brainOf([]).star, null);
+    assert.equal(brainOf(undefined).star, null);
+    assert.equal(brainOf([], { isOnlyStarred: true }).drawing.shelves[0].length, 4, 'the last star taken away, nothing is left out');
+    const all = brainOf(['un', 'atelier']);
+    assert.deepEqual([all.star.label, all.star.isOn], ['Favoris 2', false]);
+    const only = brainOf(['un', 'atelier'], { isOnlyStarred: true });
+    assert.deepEqual([only.star.isOn, only.star.label, shelvesOf(only)], [true, 'Favoris 2', [['un*'], [], []]]);
+    assert.deepEqual([only.drawing.primary.name, only.drawing.secondaries.map((b) => b.name)], ['atelier', ['jardin']]);
+    assert.notEqual(all.star.tip, only.star.tip);
+  });
+
+  test('a vault whose name is not shown is never starred, nor counted', () => {
+    // The family's, put away: a star would tell it is there.
+    const away = brainOf(['foyer'], {}, { family: 'ready', familyName: 'foyer', library: { since: null, books: [...books, shelved('foyer', 1)] } });
+    assert.equal(away.star, null);
+    assert.ok(!away.drawing.shelves.flat().some((b) => b.isStarred));
+    assert.doesNotMatch(JSON.stringify(away), /foyer/);
+    // The one that bears no name either, whatever the list holds.
+    assert.ok(!brainOf([null, 'un']).drawing.shelves.flat().some((b) => b.name === null && b.isStarred));
   });
 });
 
@@ -1541,8 +1966,10 @@ test('every text of the panel is used, and each exists in both languages', () =>
   assert.deepEqual(own('en'), own('fr'));
   const texts = own('fr').filter((k) => k.startsWith('memory.'));
   assert.ok(texts.length > 40);
-  // Drawn by one application alone: Claude, and the page (tests/memory-page.test.mjs).
-  const isElsewhere = (k) => ['memory.workspace.less', 'memory.workspace.more', 'memory.workspace.countSet', 'memory.enrich.notKept', 'memory.conventions.oldRouter', 'memory.family.switchOff', 'memory.open.unlisted', 'memory.ask.held', 'memory.reach.notKept', 'memory.rights.overridden'].includes(k) || k.startsWith('memory.page.');
+  // Drawn by one application alone, Claude or the page (tests/memory-page.test.mjs): its code has to name it, whole or by its beginning.
+  const drawnIn = ['../hooks/vault-panel/', '../src/memory-page/'].flatMap((folder) => fs.readdirSync(new URL(folder, import.meta.url)).filter((name) => /\.(tsx|mjs)$/.test(name)).map((name) => fs.readFileSync(new URL(folder + name, import.meta.url), 'utf8'))).join('\n');
+  const isElsewhere = (k) => ["'", '"'].some((q) => drawnIn.includes(`${q}${k}${q}`)) || drawnIn.includes(`\`${k.replace(/[^.]+$/, '')}\${`);
+  assert.ok(!isElsewhere('memory.nowhere') && !isElsewhere('memory.nowhere.one'));
   assert.deepEqual(texts.filter((k) => !asked.has(k) && !isElsewhere(k)), []);
 });
 

@@ -143,7 +143,7 @@ const severalSpellingsError = () => new Error(
  * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
  */
 function bindingChangeOf(args) {
-  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifNotFamily']
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifNotFamily', 'primaryMode']
     .filter((k) => args[k] !== undefined);
   if (beside.length) {
     throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
@@ -304,6 +304,9 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   }
   if (args.ifNotFamily !== undefined && (args.ifNotFamily !== true || args.ifBindingDigest === undefined)) {
     throw new Error('confirm_workspace_binding: `ifNotFamily` is `true` or absent, and goes with `ifBindingDigest`.');
+  }
+  if (args.primaryMode !== undefined && (!['soft', 'writable'].includes(args.primaryMode) || args.ifBindingDigest === undefined)) {
+    throw new Error('confirm_workspace_binding: `primaryMode` is `soft`, `writable` or absent, and goes with `ifBindingDigest`.');
   }
   if (verbs.length) {
     const others = ['vault', 'also', 'locked', 'clear'].filter((k) => args[k] !== undefined);
@@ -1068,6 +1071,7 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
     // ABSENT keeps whatever the entry already says — including, since this lot,
     // the lock of an entry that names no primary (see `planBindingWrite`).
     locked: args.locked,
+    primaryMode: args.primaryMode,
     confirmedVia: CONFIRMED_VIA,
   }, {
     // THE PRECONDITION IS ASKED BEFORE THE NAMES ARE JUDGED. `assertBindable`

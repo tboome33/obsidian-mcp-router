@@ -67,7 +67,8 @@ test('every convention the router ships says what it is for, in every language o
       // Before it is turned on or off, the memory panel explains it at more length, with an example.
       const more = texts[`convention.${id}.more`];
       assert.ok(more?.length > what.length, `${file}: convention.${id}.more says more than the sentence`);
-      assert.match(texts[`convention.${id}.example`] ?? '', /^Ex[ea]mple ?: ./, `${file}: convention.${id}.example`);
+      // The panel writes the word « example » over it: the sentence does not say it again.
+      assert.match(texts[`convention.${id}.example`] ?? '', /^(?!Ex[ea]mple).{20,}$/, `${file}: convention.${id}.example`);
     }
     // And none describes a convention that is not shipped.
     const described = Object.keys(texts).filter((k) => /^convention\..+\.what$/.test(k)).map((k) => k.slice('convention.'.length, -'.what'.length));

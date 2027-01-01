@@ -15,11 +15,15 @@
 
 /** Light, then dark. `page.css` writes the same ones (tests/memory-look.test.mjs holds them together). */
 export const LOOK_COLORS = Object.freeze({
-  accent: ['#6040b0', '#b39df0'],
-  tile: ['#c4532f', '#d97757'],
-  quiet: ['#6b6b6b', '#a8a8a8'],
+  accent: ['#6241ac', '#cfbbff'],
+  quiet: ['#63616e', '#bdbbc8'],
   edge: ['#777777', '#8a8a8a'],
-  line: ['#e4e4e4', '#3d3d3d'],
+  line: ['#e4e2eb', '#44414d'],
+  // The ground and the frame of what is chosen, the ground of what is set back, the one press a page is for.
+  wash: ['#f3efff', '#3e3256'],
+  frame: ['#c9b9ee', '#776099'],
+  dull: ['#f6f5f8', '#302e36'],
+  cta: ['#6847b7', '#cbb6ff'],
 });
 
 const FONT = 'system-ui, "Segoe UI", sans-serif';
@@ -45,6 +49,11 @@ const INK = '#2f2b3d';
 const WOOD = '#8a6a2a';
 /** The family's mark, on its book. */
 const heartAt = (x, y) => ['path', { transform: `translate(${near(x)} ${near(y)}) scale(.14) translate(-96 -262)`, d: HEART, fill: '#ffffff' }];
+/** A favourite's sign, on any cover: gold, with a white line around its dark edge. */
+const starAt = (x, y, size = 17) => ['g', { transform: `translate(${near(x - size / 2)} ${near(y - size / 2)}) scale(${Math.round((size / 24) * 1000) / 1000})`, 'stroke-linejoin': 'round', 'pointer-events': 'none' },
+  ['path', { d: ICONS.star[0], fill: '#ffffff', stroke: '#ffffff', 'stroke-width': 5 }], ['path', { d: ICONS.star[0], fill: '#ffc456', stroke: '#a66200', 'stroke-width': 2 }]];
+/** What a cover bears beside its name: the room it takes on each side, and how far that moves the name. */
+const besideOf = (book) => { const [left, right] = [book.isFamily ? 26 : 0, book.isStarred ? 22 : 0]; return { taken: left + right, aside: (left - right) / 2 }; };
 const cut = (name, most) => ([...name].length > most ? `${[...name].slice(0, most - 1).join('')}…` : name);
 const near = (n) => Math.round(n * 10) / 10;
 const sum = (list) => list.reduce((all, n) => all + n, 0);
@@ -100,11 +109,13 @@ const onShelf = (book) => 28 + Math.min(pagesOf(book), 1500) / 220;
 /** A book lying down, its name along it. `x`, `y`: its left end and its top. */
 function lyingBook(book, { x, y, width, tall, most }) {
   const color = colorOf(book);
-  const { size, said } = named(book.name ?? '', width - (book.isFamily ? 40 : 14), 11.5, Math.max(11.5, Math.min(most, near(tall * 0.68))));
+  const { taken, aside } = besideOf(book);
+  const { size, said } = named(book.name ?? '', width - 14 - taken, 11.5, Math.max(11.5, Math.min(most, near(tall * 0.68))));
   return bookOf(book, { x: x + width / 2, top: y, foot: y + tall },
     ['rect', { class: 'edge', x: near(x), y: near(y), width: near(width), height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
     ...(book.isFamily ? [heartAt(x + 16, y + tall / 2)] : []),
-    ...(book.name ? [word(x + width / 2 + (book.isFamily ? 8 : 0), y + tall / 2 + size * 0.36, INKS[color], said, size)] : []));
+    ...(book.isStarred ? [starAt(x + width - 14, y + tall / 2, Math.min(17, tall * 0.8))] : []),
+    ...(book.name ? [word(x + width / 2 + aside, y + tall / 2 + size * 0.36, INKS[color], said, size)] : []));
 }
 
 /** The first ones of a pile, the family's among them whatever its place: it is the way to its tab. */
@@ -181,13 +192,15 @@ function openBook(book, x, top, width) {
   const pages = `M${across(8)} ${near(low - 4)}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(48)} ${near(low - 12)} ${across(8)} ${near(low - 4)}Z`
     + `M${across(172)} ${near(low - 4)}V${near(low - 52)}Q${across(132)} ${near(low - 64)} ${across(90)} ${near(low - 48)}V${near(low - 2)}Q${across(132)} ${near(low - 12)} ${across(172)} ${near(low - 4)}Z`;
   const lines = [42, 31, 20].map((up) => `M${across(18)} ${near(low - up)}Q${across(48)} ${near(low - up - 8)} ${across(78)} ${near(low - up + 4)}M${across(162)} ${near(low - up)}Q${across(132)} ${near(low - up - 8)} ${across(102)} ${near(low - up + 4)}`).join('');
-  const { size, said } = named(book.name, width - 24, 12, 16);
+  const { taken, aside } = besideOf({ isStarred: book.isStarred });
+  const { size, said } = named(book.name, width - 24 - taken, 12, 16);
   return bookOf(book, { x: x + width / 2, top: low - 64, foot: top },
     ['path', { class: 'edge', d: `M${x} ${top}V${near(low - 52)}Q${across(45)} ${near(low - 68)} ${across(90)} ${near(low - 52)}Q${across(135)} ${near(low - 68)} ${across(180)} ${near(low - 52)}V${top}Z`, fill: BOOK_COLORS[colorOf(book)] }],
     ['path', { d: `M${across(8)} ${top - 4}V${near(low - 52)}Q${across(48)} ${near(low - 64)} ${across(90)} ${near(low - 48)}Q${across(132)} ${near(low - 64)} ${across(172)} ${near(low - 52)}V${top - 4}Z`, fill: '#d9d2ea' }],
     ['path', { d: pages, fill: '#ffffff', stroke: '#7656c0', 'stroke-width': 1 }],
     ['path', { d: lines, fill: 'none', stroke: '#b9a8e6', 'stroke-width': 1.8 }],
-    word(x + width / 2, (low - 2 + top - 4) / 2 + 5, '#3a2a66', said, size));
+    ...(book.isStarred ? [starAt(x + width - 18, (low - 2 + top - 4) / 2)] : []),
+    word(x + width / 2 + aside, (low - 2 + top - 4) / 2 + 5, '#3a2a66', said, size));
 }
 
 /** What a book or a pile is for this project, just above it: a small label of its own light colour, so that it reads on the brain's folds and on a dark panel; around a pile, a line with an end at each side. */
@@ -214,12 +227,14 @@ function pileOf(books, { x, top, width, room, least = 22, most = 15 }) {
     const tall = lying(book, least) * fit;
     y -= tall + 2 * fit;
     const left = x + (i % 2) * 6;
-    const { size, said } = named(book.name, width - (book.isFamily ? 40 : 16), 12, Math.min(most, near(tall * 0.7)));
-    const middle = left + width / 2 + (book.isFamily ? 8 : 0);
+    const { taken, aside } = besideOf(book);
+    const { size, said } = named(book.name, width - 16 - taken, 12, Math.min(most, near(tall * 0.7)));
+    const middle = left + width / 2 + aside;
     const color = colorOf(book);
     return bookOf(book, { x: left + width / 2, top: y, foot: y + tall },
       ['rect', { class: 'edge', x: near(left), y: near(y), width, height: near(tall), rx: 3, fill: BOOK_COLORS[color] }],
       ...(book.isFamily ? [heartAt(left + 16, y + tall / 2)] : []),
+      ...(book.isStarred ? [starAt(left + width - 14, y + tall / 2, Math.min(17, tall * 0.8))] : []),
       word(middle, y + tall / 2 + size * 0.36, INKS[color], said, size));
   });
 }
@@ -246,7 +261,7 @@ const tableOf = (project, x, top, width, foot, inset = 30) => [
  * its secondaries in a pile and the family's pink book. The other vaults lie
  * on the shelves of a brain, by when they last served, in three piles by right.
  *
- * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean }} Book
+ * @typedef {{ name: string|null, tier: 'writable'|'soft'|'locked'|null, pages: number|null, tip: string[], tab?: string, isFamily?: boolean, isPaused?: boolean, isStarred?: boolean }} Book
  * @param {{ project: string, names: { primary: string, secondaries: string, withFamily: string }, primary: Book|null, secondaries: Book[], family: Book|null, shelves: Book[][], more: string, hooks: string, zoomMost?: number }} library
  *   `hooks`: the words at the back of the brain, one a line, « · » between them;
  *   `shelves`: from the lowest to the archives; `zoomMost`: the most books an enlarged pile shows
@@ -384,26 +399,117 @@ export function pictureOf(drawing) {
   return `<${name}${written}>${inside.map(pictureOf).join('')}</${name}>`;
 }
 
-/** GitHub's mark, on its own dark ground: seen in a light theme as in a dark one. */
-const GITHUB_PATH = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z';
-export const githubDrawing = () => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 22 22', width: 18, height: 18 },
-  ['rect', { width: 22, height: 22, rx: 5, fill: '#1f2328' }],
-  ['path', { transform: 'translate(3 3)', d: GITHUB_PATH, fill: '#ffffff' }]];
-
 /** What turns a function on or off, as it is now; fainter where it cannot be changed from here. Its place says it as its colour does. */
-export const switchDrawing = (isOn, canTurn) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 34 20', width: 34, height: 20 },
+export const switchDrawing = (isOn, canTurn) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 37 22', width: 37, height: 22 },
   ['g', canTurn ? {} : { opacity: 0.45 },
-    ['rect', { width: 34, height: 20, rx: 10, fill: isOn ? '#2da44e' : '#8a8a8a' }],
-    ['circle', { cx: isOn ? 24 : 10, cy: 10, r: 8, fill: '#ffffff' }]]];
+    ['rect', { width: 37, height: 22, rx: 11, fill: isOn ? '#25854b' : '#86858e' }],
+    ['circle', { cx: isOn ? 26 : 11, cy: 11, r: 8, fill: '#ffffff' }]]];
 
-/** What is always on: a lock, in the place of the switch. */
-export const lockDrawing = () => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
-  ['path', { d: 'M6 11H18V20H6ZM8.5 11V8A3.5 3.5 0 0115.5 8V11', fill: 'none', stroke: '#808080', 'stroke-width': 2, 'stroke-linejoin': 'round' }]];
+/** Alone, and under the sign of what is added to it or taken from it. */
+const FOLDER = 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
 
-/** The pencil that lets a right be changed: in lines of one colour, unlike the ✏️ that says « read and write ». */
-export const pencilDrawing = (color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
-  ['path', { d: 'M4 20L5.2 14.8L16 4L20 8L9.2 18.8ZM13.4 6.6L17.4 10.6', fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]];
-
+/**
+ * The signs beside the panel's words: lines of one colour, on a square of 24.
+ * From Lucide (https://lucide.dev), under the ISC licence: see NOTICE.
+ */
+const ICONS = Object.freeze({
+  'chevron-down': ['m6 9 6 6 6-6'], 'chevron-up': ['m18 15-6-6-6 6'], 'chevron-left': ['m15 18-6-6 6-6'], 'chevron-right': ['m9 18 6-6-6-6'],
+  x: ['M18 6 6 18', 'm6 6 12 12'], check: ['M20 6 9 17l-5-5'], 'arrow-left': ['m12 19-7-7 7-7', 'M19 12H5'],
+  swap: ['m16 3 4 4-4 4', 'M20 7H4', 'm8 21-4-4 4-4', 'M4 17h16'],
+  search: ['m21 21-4.34-4.34', 'M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0z'],
+  settings: ['M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915', 'M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0z'],
+  workflow: ['M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M7 11v4a2 2 0 0 0 2 2h4', 'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z'],
+  panels: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 9h18', 'M9 21V9'],
+  server: ['M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z', 'M6 6h.01', 'M6 18h.01'],
+  'app-window': ['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M10 4v4', 'M2 8h20', 'M6 4v4'],
+  folder: [FOLDER], 'folder-plus': ['M12 10v6', 'M9 13h6', FOLDER], 'folder-minus': ['M9 13h6', FOLDER],
+  'folder-open': ['m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'],
+  folders: ['M20 5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2.5a1.5 1.5 0 0 1 1.2.6l.6.8a1.5 1.5 0 0 0 1.2.6z', 'M3 8.268a2 2 0 0 0-1 1.738V19a2 2 0 0 0 2 2h11a2 2 0 0 0 1.732-1'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M16 3.128a4 4 0 0 1 0 7.744', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M13 7a4 4 0 1 1-8 0a4 4 0 0 1 8 0z'],
+  'cloud-cog': ['m10.852 19.772-.383.924', 'm13.148 14.228.383-.923', 'M13.148 19.772a3 3 0 1 0-2.296-5.544l-.383-.923', 'm13.53 20.696-.382-.924a3 3 0 1 1-2.296-5.544', 'm14.772 15.852.923-.383', 'm14.772 18.148.923.383', 'M4.2 15.1a7 7 0 1 1 9.93-9.858A7 7 0 0 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.2', 'm9.228 15.852-.923-.383', 'm9.228 18.148-.923.383'],
+  refresh: ['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5'],
+  'shield-check': ['M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z', 'm9 12 2 2 4-4'],
+  cloud: ['M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z'],
+  monitor: ['M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M8 21h8', 'M12 17v4'],
+  reset: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5'],
+  'external-link': ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
+  lock: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+  layers: ['M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z', 'M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12', 'M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'],
+  eye: ['M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0', 'M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0z'],
+  hand: ['M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2', 'M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2', 'M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8', 'M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'],
+  zap: ['M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z'],
+  star: ['M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'],
+  wand: ['m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72', 'm14 7 3 3', 'M5 6v4', 'M19 14v4', 'M10 2v2', 'M7 8H3', 'M21 16h-4', 'M11 3H9'],
+  pencil: ['M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z', 'm15 5 4 4'],
+  book: ['M12 7v14', 'M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z'],
+  file: ['M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z', 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8'],
+});
+/** The sign of each right. */
+export const RIGHT_ICONS = Object.freeze({ locked: 'eye', soft: 'hand', writable: 'zap' });
+/** One of them, in this colour; `isFull`: filled with it. */
+export const iconDrawing = (name, color, { size = 16, isFull = false, fill = isFull ? color : 'none' } = {}) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: size, height: size },
+  ['g', { fill, stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ...ICONS[name].map((d) => ['path', { d }])]];
+/**
+ * The same colours for a picture or a frame that cannot know whether its ground is light or dark: see-through, so that each
+ * gives the light colour on white and the dark one on the dark ground.
+ */
+export const SEEN_THROUGH = Object.freeze({ wash: '#baa3ff2d', frame: '#a68ce39c', line: '#9a92b444', dull: '#9f95b518', amber: '#ffc43d2b', amberFrame: '#e2a4356b' });
+/** `#rrggbbaa` as a drawing takes it. */
+const paint = (name, color) => (color ? { [name]: color.slice(0, 7), ...(color.length > 7 ? { [`${name}-opacity`]: Math.round((parseInt(color.slice(7), 16) / 255) * 1000) / 1000 } : {}) } : { [name]: 'none' });
+/** How wide each letter is in the buttons' own font (Segoe UI, semibold), in hundredths of its size. */
+const WIDTHS = new Map([[24, ',.:;·'], [26, "'ijlîï’‘"], [27, ' \u00a0'], [28, '|'], [29, 'I`ÎÏ'], [30, '!'], [33, '()[]{}'], [34, 'f'], [36, 't'], [37, 'r'], [40, '-1J'], [41, '/'], [43, '*s'], [44, '"?'],
+  [46, 'z'], [47, 'cç'], [49, 'L'], [50, 'Fx–'], [51, 'vy'], [52, 'EakÉÈÊËàâ'], [53, 'eéèêë'], [54, '7S«»'], [55, 'T'], [58, '4PYhnuùûü'], [59, '#Z'], [60, 'Bbdgopqô'], [61, 'K'], [62, 'CRXÇ'], [64, 'V'], [67, 'AÀÂ'],
+  [70, 'GUÙÛÜ'], [72, '&D'], [74, 'H'], [76, 'OQwÔ'], [77, 'N'], [81, '…'], [84, '%'], [89, 'm'], [92, 'M'], [93, 'œ'], [94, 'Œ'], [95, '@'], [97, 'W'], [100, '—']].flatMap(([wide, letters]) => [...letters].map((l) => [l, wide])));
+const wordsWidth = (words, size) => near(([...words].reduce((sum, l) => sum + (WIDTHS.get(l) ?? 57), 0) * size) / 100);
+/**
+ * A whole button, its words included: an application that has one font of its own draws it as the others do.
+ * `signs`: the drawing before the words, and the one after them, or null.
+ * @returns {{ drawn: any, width: number, high: number }}
+ */
+export const pressDrawing = (words, { signs: [before, after], color, fill, stroke, high = 42, size = 14, pad = 13, gap = 8 }) => {
+  const long = wordsWidth(words, size);
+  const from = 1 + pad + (before ? 17 + gap : 0);
+  const width = Math.ceil(from + long + (after ? gap + 16 : 0) + pad + 1);
+  const sign = (name, x, side) => ['svg', { x: near(x), y: near((high - side) / 2), width: side, height: side, viewBox: '0 0 24 24' }, iconDrawing(name, color)[2]];
+  const drawn = ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${width} ${high}`, width, height: high },
+    ['rect', { x: 0.5, y: 0.5, width: width - 1, height: high - 1, rx: 7.5, ...paint('fill', fill), ...paint('stroke', stroke) }],
+    ...(before ? [sign(before, 1 + pad, 17)] : []),
+    // Its length is given: another font, where this one is missing, keeps inside the frame.
+    ['text', { x: near(from), y: near(high / 2 + size * 0.38), fill: color, 'font-family': '"Segoe UI", system-ui, sans-serif', 'font-size': size, 'font-weight': 600, textLength: long, lengthAdjust: 'spacingAndGlyphs' }, words],
+    ...(after ? [sign(after, from + long + gap, 16)] : [])];
+  return { drawn, width, high };
+};
+/** One end of a frame, `width` by `height`, its two outer corners round: Claude gives its own frames one rounding only. */
+export const frameEnd = (side, { width, height, radius, fill, stroke }) => {
+  const at = (x) => near(side === 'left' ? x : width - x);
+  const top = stroke ? 0.5 : 0;
+  const bottom = height - top;
+  const sweep = side === 'left' ? 1 : 0;
+  const edge = `M${at(width)} ${top}H${at(radius + top)}A${radius} ${radius} 0 0 ${1 - sweep} ${at(top)} ${near(radius + top)}V${near(bottom - radius)}A${radius} ${radius} 0 0 ${1 - sweep} ${at(radius + top)} ${bottom}H${at(width)}`;
+  return ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${width} ${height}`, width, height },
+    ['path', { d: `${edge}Z`, ...paint('fill', fill) }], ...(stroke ? [['path', { d: edge, fill: 'none', ...paint('stroke', stroke) }]] : [])];
+};
+/** One choice of several: a ring, and its dot where it is the one. */
+export const radioDrawing = (isPicked, color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 16 16', width: 16, height: 16 },
+  ['circle', { cx: 8, cy: 8, r: 7.25, fill: 'none', stroke: color, 'stroke-width': isPicked ? 1.5 : 1 }], ...(isPicked ? [['circle', { cx: 8, cy: 8, r: 4, fill: color }]] : [])];
+/** A box to tick, and its sign where it is. */
+export const checkDrawing = (isOn, color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 16 16', width: 16, height: 16 },
+  ['rect', { x: 0.5, y: 0.5, width: 15, height: 15, rx: 3, fill: isOn ? color : 'none', stroke: color }],
+  ...(isOn ? [['path', { d: 'm4 8.3 2.7 2.7L12 5.5', fill: 'none', stroke: '#ffffff', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]] : [])];
+/**
+ * A page's number on a shape of one size: `radius` of half its height makes a circle.
+ * @param {{ size: number, radius: number, fill: string, stroke: string, color: string, word: string }} given
+ */
+export const badgeDrawing = ({ size, radius, fill, stroke, color, word: said }) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${size} ${size}`, width: size, height: size },
+  ['rect', { x: 0.5, y: 0.5, width: size - 1, height: size - 1, rx: radius, ...paint('fill', fill), ...paint('stroke', stroke) }],
+  word(size / 2, size / 2 + 5, color, said, 14, { 'font-weight': 600 })];
+/**
+ * The pencil on its small square: Claude gives a frame so low round ends, whatever it is asked.
+ * @param {Parameters<typeof iconDrawing>[0]} name @param {string} color @param {number} [size] @param {{ fill?: string, stroke?: string }} [look]
+ */
+export const framedDrawing = (name, color, size = 32, { fill = SEEN_THROUGH.dull, stroke = SEEN_THROUGH.line } = {}) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 32 32', width: size, height: size },
+  ['rect', { x: 0.5, y: 0.5, width: 31, height: 31, rx: 7.5, ...paint('fill', fill), ...paint('stroke', stroke) }],
+  ['g', { transform: 'translate(8 8) scale(.6667)' }, ...iconDrawing(name, color).slice(2)]];
 /** Claude takes no longer picture; a page draws elements, and has no such limit. */
 export const PICTURE_MOST = 131072;
 /** What the bubbles say, less and less: all; a short description; none. Then the enlarged piles show fewer books. */

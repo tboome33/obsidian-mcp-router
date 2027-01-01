@@ -14,6 +14,8 @@ export type VaultRow = {
   description: string | null
   /** A remote vault's web UI, from the router's description; null when unknown. */
   uiUrl: string | null
+  /** The machine a remote vault is on, as its address names it: shown in this application alone. */
+  server?: string | null
   /** A local vault's folder, as the router has it; null (or absent, in a
    * snapshot an older panel kept) for a remote one. */
   path?: string | null
@@ -111,6 +113,8 @@ export type AdminForm = {
   family?: boolean
   /** The person accepts the plugin's self-signed certificate at a private address. */
   acceptSelfSigned?: boolean
+  /** The address as typed in the memory pane, which the host, the port and the scheme are taken from. */
+  address?: string
 }
 
 /** The plugin's version against GitHub's, and an update under way. */
@@ -233,6 +237,8 @@ export type MemoryRecent = {
 export type PanelSettings = {
   counts: { primary: number; secondary: number; family: number }
   hidesFamily: boolean
+  /** The vaults the person starred, for every workspace. */
+  favourites?: string[]
   /** Rights no workspace can change, and those of them that a link makes writable at once. */
   fixed: string[]
   writableEverywhere: string[]
@@ -268,14 +274,25 @@ export type MemoryDoing = {
   picks?: { left?: string[]; right?: string[] }
   find?: string
   lack?: 'left' | 'right' | null
-  asking?: { action: string; value: string; more?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
+  /** The list of vaults that can be the primary: what narrows it, its page, the favourites as it was opened, and its help unfolded. */
+  place?: 'local' | 'remote' | null
+  isStarred?: boolean
+  list?: number
+  first?: string[]
+  isMissing?: boolean
+  /** In the administration's pages: what is rarely needed is unfolded, and only the ticked vaults are listed. */
+  isFolded?: boolean
+  isOnly?: boolean
+  /** What was turned on or off and is not saved yet, by page. */
+  drafts?: Record<string, Record<string, boolean | string>>
+  asking?: { action: string; value: string; more?: string[]; others?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; folder?: string; readOnly?: string[]; beside?: string; right?: string } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; folder?: string; readOnly?: string[]; beside?: string; becomes?: string; right?: string } | null
   isSent?: boolean
   /** The AI is writing a description, for the page open. */
   isSuggesting?: boolean
   /** The tab the last change was asked in, and the vault it names. */
-  made?: { tab: string; vault: string | null } | null
+  made?: { tab: string; vault: string | null; action?: string } | null
   /** That tab was left before the change ended. */
   isLeft?: boolean
   /** The primary the last change was made in: « changed » is not said beside another one. */
@@ -373,16 +390,19 @@ declare module 'claude-code' {
       /** null: not read, or not readable from here. */
       panelSettings: PanelSettings | null
       memoryTab: string
+      /** The first file of the memory pane's list on screen. */
       memoryTop: number
       /** The brain, unfolded under the memory pane's title. */
       memoryBrain: boolean
-      /** The first file of the memory pane's list on screen. */
-      /** The order of that list: `date` or `name`. */
-      memorySort: string
+      memoryStars: boolean
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
       /** The description being written; `of`: whose, and what the field was drawn with. */
+      /** Why the memory pane's form cannot be sent, said under it. */
+      memoryProblem: string | null
       memoryDraft: { of: string; said: string } | null
+      /** Does that text differ from the one saved? Written only when the answer changes, so that no key draws the field again. */
+      memoryChanged: { of: string; isChanged: boolean } | null
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }

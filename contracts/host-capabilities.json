@@ -6,54 +6,35 @@
       "claude": "unverified",
       "code": [
         "dismissCreated",
-        "stopCreateWatch"
+        "stopCreateWatch",
+        "drawCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "e8dbaabd02e5d2c1",
+      "fingerprint": "0a166d1fab4ac199",
       "hermes-desktop": "unverified",
       "what": "Stop tracking a pending creation without deleting the vault."
     },
     "panel:apply-update": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::v0.136.0: with only the user install, only the user scope is updated — no failing project call",
-          "result": "The recorded sequence is marketplace update, list, user-scope update, list.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "4c8534e296bc1296",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "updatePlugin"
       ],
       "codex": "unverified",
-      "fingerprint": "4c8534e296bc1296",
+      "fingerprint": "9595a1850f0f5f53",
       "hermes-desktop": "unverified",
       "what": "Request an update for the installed plugin scope and reread the plugin list."
     },
     "panel:auto-update": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-28",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::the footer switch turns the automatic update on: kept in the store, applied at once while a newer version waits",
-          "result": "The store records on and off; enabling starts the marketplace command.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "fa6bf2337e2d995d",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "setAutoUpdate",
         "startAutoUpdate",
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "fa6bf2337e2d995d",
+      "fingerprint": "2cc8da9fe8ea97ad",
       "hermes-desktop": "unverified",
       "what": "Save the automatic-update setting and trigger an update when enabled with a newer version waiting."
     },
@@ -89,7 +70,7 @@
         "checkUpdateOnce"
       ],
       "codex": "unverified",
-      "fingerprint": "d73c1d6d545ed48e",
+      "fingerprint": "e58d0a2e170689de",
       "hermes-desktop": "unverified",
       "what": "Check whether a newer plugin version is available."
     },
@@ -124,56 +105,40 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "code": [
-        "copyVaultPath"
+        "copyVaultPath",
+        "drawCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "7aa4d2b48675d069",
+      "fingerprint": "ff36176b54ccc379",
       "hermes-desktop": "unverified",
       "what": "Copy the vault path to the clipboard."
     },
     "panel:create-vault": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::/vault-setup opens the pane on the console, where a vault is created with its conventions",
-          "result": "The test checks plan before provision and the fixture plan hash in the provisioning arguments.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "816d384b47021fbe",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "createVault",
-        "act"
+        "act",
+        "createFromMemory",
+        "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "816d384b47021fbe",
+      "fingerprint": "5d09affcc6f3fd0d",
       "hermes-desktop": "unverified",
       "what": "Submit a plan followed by provisioning with the approved plan hash."
     },
     "panel:creation-followup": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-28",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::after a creation the console shows the steps left in Obsidian, in no red, and installs the conventions by itself once the vault answers",
-          "result": "No install while unavailable; later one install targets the expected vault and convention.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "56661b5eb4726163",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "resumeCreated",
         "retryCreated",
         "watchCreated",
-        "settleCreated"
+        "settleCreated",
+        "drawCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "56661b5eb4726163",
+      "fingerprint": "353781de910c6010",
       "hermes-desktop": "unverified",
       "what": "Request pending convention installation once a newly created vault responds."
     },
@@ -294,7 +259,7 @@
         "askConventions"
       ],
       "codex": "unverified",
-      "fingerprint": "4ba6a69a99821c4f",
+      "fingerprint": "8570521468f1aaad",
       "hermes-desktop": "unverified",
       "what": "Read one vault's convention audit and display installed selections."
     },
@@ -331,7 +296,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "685f28d8ccc0a126",
+      "fingerprint": "7a5b33fb5d2b1d4d",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -350,7 +315,7 @@
         "readPanelSettings"
       ],
       "codex": "unverified",
-      "fingerprint": "a9362e388bc86f4a",
+      "fingerprint": "cf201aeaf8c29e0e",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -363,7 +328,7 @@
         "sentenceFor"
       ],
       "codex": "unverified",
-      "fingerprint": "3bf8b97c1c34d1f1",
+      "fingerprint": "786a9a4f4921ec2a",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, on a press, have the application's AI propose a vault's description from the names of some of its pages and the beginning of its home page; nothing is saved."
     },
@@ -386,10 +351,11 @@
       "claude": "unverified",
       "code": [
         "openVaultFolder",
-        "launch"
+        "launch",
+        "drawCreated"
       ],
       "codex": "unverified",
-      "fingerprint": "87dedd4245d4b10c",
+      "fingerprint": "95fbc1ac7bb44b6f",
       "hermes-desktop": "unverified",
       "what": "Open the vault folder in the file manager."
     },
@@ -520,7 +486,7 @@
         "ui.close"
       ],
       "codex": "unverified",
-      "fingerprint": "c6014af0d098bf70",
+      "fingerprint": "4e7668943d073fea",
       "hermes-desktop": "unverified",
       "what": "Manage opening and closing the panel across the session lifecycle."
     },
@@ -603,7 +569,7 @@
         "hooksCli"
       ],
       "codex": "unverified",
-      "fingerprint": "3dddd49fbdcdd7ee",
+      "fingerprint": "feea14461a77f0de",
       "hermes-desktop": "unverified",
       "what": "Request hook status when Configuration opens."
     },
@@ -650,29 +616,21 @@
         "familyCli"
       ],
       "codex": "unverified",
-      "fingerprint": "e872aa24d0893373",
+      "fingerprint": "99c0878d7ec3d4b2",
       "hermes-desktop": "unverified",
       "what": "Submit registration and family designation through the family script."
     },
     "panel:register-vault": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::a local vault is registered by its REST address, and the key does not stay in the form",
-          "result": "Registration arguments and the empty key field are checked.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "de73c09d3f9599aa",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "registerVault",
-        "act"
+        "act",
+        "registerFromMemory",
+        "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "de73c09d3f9599aa",
+      "fingerprint": "f81c6961e1456af6",
       "hermes-desktop": "unverified",
       "what": "Submit REST registration for a local vault and clear the entered key."
     },
@@ -792,23 +750,14 @@
     },
     "panel:unregister-vault": {
       "chatgpt-desktop": "unverified",
-      "claude": {
-        "evidence": {
-          "date": "2026-12-25",
-          "kind": "test",
-          "ref": "tests/vault-panel.test.tsx::removing a vault from the router: one menu, one button, a confirming second press",
-          "result": "The first press sends no removal; confirmation sends the vault name.",
-          "surface": "Claude Code 2.1.358, plugin test engine"
-        },
-        "for": "573d57ace6333b7b",
-        "state": "done"
-      },
+      "claude": "unverified",
       "code": [
         "unregisterVault",
-        "act"
+        "act",
+        "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "573d57ace6333b7b",
+      "fingerprint": "7e15ee5caeef68c8",
       "hermes-desktop": "unverified",
       "what": "Request removal of a registered vault after confirmation."
     },
@@ -934,7 +883,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "dbc229589f279a26",
+      "fingerprint": "a7bb862959840ee3",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

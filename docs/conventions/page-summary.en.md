@@ -62,6 +62,6 @@ A simple addition at the end of a page is not checked, unless it creates the pag
 
 There is nothing to install or remove. The rule comes from the router, not from the conventions file of the vault.
 
-**In "Memory"**, the vault's **⚙ Conventions** button, it is the first of the list. It is marked **Always on**, with a lock in place of the switch.
+**In "Memory"**, the vault's **Conventions** button, it is the first of the list. It is marked **Always on**, with a lock in place of the switch.
 
 See also: [the list of conventions](README.en.md).

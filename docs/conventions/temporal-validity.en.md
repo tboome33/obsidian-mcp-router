@@ -1,4 +1,4 @@
-# Validity in time (`temporal-validity`) — saying from when to when a page applies
+# Period of validity (`temporal-validity`) — saying from when to when a page applies
 
 🇫🇷 [Lire cette page en français](temporal-validity.md)
 
@@ -56,7 +56,7 @@ On the other hand, **the router checks nothing at the time the page is written**
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Validity in time**.
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Period of validity**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `temporal-validity` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

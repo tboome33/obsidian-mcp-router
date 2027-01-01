@@ -189,6 +189,15 @@ const answers = (label = 'Atelier Comète') => (body) => {
   return said({ format: 1, recent: { status: 'found', vault: 'atelier', list: 'router-writes', total: 1, files: [{ path: 'wiki/comete.md', at: '2026-12-28T09:00:00.000Z' }] } });
 };
 const text = (app) => app.frame.document.getElementById('screen').textContent;
+/** The project the page in the frame is about: its settings say it, behind the gear; the page is then put back. */
+const projectIn = (app) => {
+  const { document } = app.frame;
+  const press = (id) => document.getElementById(id).dispatchEvent(new document.defaultView.Event('click', { bubbles: true }));
+  press('workspace-open');
+  const name = document.querySelector('.context strong').textContent;
+  press('leave');
+  return name;
+};
 
 describe('the pane in Hermes', () => {
   test('shows the router\'s own page, in the isolated frame, with the project in it', async () => {
@@ -198,7 +207,7 @@ describe('the pane in Hermes', () => {
     const [frame] = flat(tree).filter((one) => one.type === 'frame');
     assert.deepEqual(Object.keys(frame.props).sort(), ['ref', 'src', 'title']);
     assert.equal(decodeURIComponent(frame.props.src.slice(frame.props.src.indexOf(',') + 1)), html);
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
     assert.match(text(app), /atelier/);
     assert.match(text(app), /comete/);
     assert.deepEqual(app.asked.map(([where, { method, body, timeoutMs }]) => [where, method, body.page ? 'page' : body.tool, timeoutMs < ANSWER_MS]), [
@@ -260,7 +269,7 @@ describe('the pane in Hermes', () => {
     assert.ok(!app.frame);
     await app.settled();
     assert.ok(app.frame !== before);
-    assert.match(app.frame.document.toString(), /Jardin Boréal/);
+    assert.equal(projectIn(app), 'Jardin Boréal');
     assert.doesNotMatch(app.frame.document.toString(), /Comète/);
     assert.equal(app.listeners.size, 1);
     assert.equal(app.observers.size, 1);
@@ -340,7 +349,7 @@ describe('the pane in Hermes', () => {
     page = html;
     flat(tree).find((one) => one.type === 'button').props.onClick();
     await app.settled();
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
   });
 
   test('a window minimised while it opens is no failure: the limit counts from when it is seen again', async () => {
@@ -580,7 +589,7 @@ describe('the pane in Hermes', () => {
     isUp = true;
     flat(tree).find((one) => one.type === 'button').props.onClick();
     tree = await app.settled();
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
   });
 
   test('a reading that fails gives the page no word of the backend', async () => {

@@ -172,6 +172,7 @@ export const CHANGE_TOOL = Object.freeze({
       action: { type: 'string', enum: ACTIONS },
       value: { type: 'string', maxLength: 200 },
       more: { type: 'array', items: { type: 'string', maxLength: NAME_MOST }, maxItems: MORE_MOST },
+      others: { type: 'array', items: { type: 'string', maxLength: NAME_MOST }, maxItems: MORE_MOST },
       vault: { type: 'string', maxLength: 200 },
       keepOld: { type: 'boolean' },
       isOn: { type: 'boolean' },

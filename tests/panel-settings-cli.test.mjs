@@ -33,7 +33,7 @@ function run(...args) {
 const HERE = ['--workspace', path.join(os.tmpdir(), 'projet-un')];
 const THERE = ['--workspace', path.join(os.tmpdir(), 'projet-deux')];
 const NO_BOOKS = { since: null, books: [] };
-const DEFAULTS = { library: NO_BOOKS, counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false, fixed: [], writableEverywhere: [] };
+const DEFAULTS = { library: NO_BOOKS, counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false, favourites: [], fixed: [], writableEverywhere: [] };
 
 test('nothing kept yet: the defaults, and nothing is written', () => {
   write({ vaults: VAULTS });
@@ -44,7 +44,7 @@ test('nothing kept yet: the defaults, and nothing is written', () => {
 
 test('each choice is kept for its own workspace, beside the others, and the vaults stay as they were', () => {
   write({ vaults: VAULTS });
-  assert.equal(run('count', '--place', 'secondary', '--most', '7', ...HERE).said.counts.secondary, 7);
+  assert.equal(run('count', '--most', 'secondary:7', ...HERE).said.counts.secondary, 7);
   assert.equal(run('family-tab', '--hidden', ...HERE).said.hidesFamily, true);
   assert.deepEqual(run('status', ...HERE).said, { ...DEFAULTS, counts: { ...DEFAULTS.counts, secondary: 7 }, hidesFamily: true });
   assert.deepEqual(run('status', ...THERE).said, DEFAULTS);
@@ -78,14 +78,12 @@ test('a bad call changes nothing and says why', () => {
   write({ vaults: VAULTS });
   const before = fs.readFileSync(config, 'utf8');
   for (const args of [
-    ['count', '--place', 'ailleurs', '--most', '5', ...HERE], ['count', '--place', 'primary', '--most', '0', ...HERE],
-    ['count', '--place', 'primary', '--most', '101', ...HERE], ['count', '--place', 'primary', '--most', '2.5', ...HERE],
-    ['count', '--place', 'primary', ...HERE], ['family-tab', ...HERE], ['family-tab', '--hidden', '--shown', ...HERE],
+    ...['ailleurs:5', 'primary:0', 'primary:101', 'primary:2.5', 'primary', '', 'secondary:5,primary:0'].map((most) => ['count', '--most', most, ...HERE]), ['count', ...HERE], ['family-tab', ...HERE], ['family-tab', '--hidden', '--shown', ...HERE],
     ['autre', ...HERE], ['status'],
   ]) {
     const { code, said } = run(...args);
     assert.equal(code, 1, args.join(' '));
-    assert.match(said.error, /--place|--most|--hidden|--workspace|the command must/, args.join(' '));
+    assert.match(said.error, /--most|--hidden|--workspace|the command must/, args.join(' '));
   }
   assert.equal(fs.readFileSync(config, 'utf8'), before);
 });
@@ -94,7 +92,7 @@ test('settings of a newer version, or a config that cannot be read: nothing is w
   for (const value of [{ vaults: VAULTS, panelSettings: { version: 99, workspaces: {} } }, `{ "apiKey": "${SECRET}", `]) {
     write(value);
     const before = fs.readFileSync(config, 'utf8');
-    assert.equal(run('count', '--place', 'primary', '--most', '5', ...HERE).code, 1);
+    assert.equal(run('count', '--most', 'primary:5', ...HERE).code, 1);
     assert.equal(fs.readFileSync(config, 'utf8'), before);
   }
 });

@@ -50,7 +50,7 @@ If neither of the two is turned on, the rule rests entirely on Claude, which fol
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Paths kept apart**.
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Paths kept apart**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `path-disambiguation` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

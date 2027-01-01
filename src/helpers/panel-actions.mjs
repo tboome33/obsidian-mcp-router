@@ -5,8 +5,10 @@
  *   rights      the write tier of the primary: locked, soft, writable
  *   enrichment  the enrichment mode the project's folder asks for: off,
  *               ClaudeAsk, Hybrid. Never FullAuto, which no project may set
- *   primary     a secondary the panel shows takes the primary's place; the old
- *               primary stays as a secondary (`keepOld`) or leaves
+ *   primary     a secondary the panel shows, or a vault that could be linked, takes the
+ *               primary's place with the rights it had; the old primary stays as a
+ *               secondary (`keepOld`) or leaves
+ *   favourite   a vault starred, to be listed first where a primary is chosen
  *   pause       a secondary set aside, or taken back
  *   add         a registered vault, or several at once, linked as a secondary, where the person also
  *               allowed this panel to be told their names (`linking`)
@@ -19,7 +21,7 @@
  *   family      the family vault's access CUT here. Never given: that is done
  *               on the computer, where its name may be told
  *   describe    the line that says what a vault of the project holds
- *   convention  one of a vault's conventions, on or off. It is written
+ *   convention  one of a vault's conventions, or several at once, on or off. It is written
  *               in the vault, not in the settings: panel-conventions.mjs makes
  *               it, with the same checks and an authorization of its own
  *
@@ -50,11 +52,11 @@ import { canonicalizeMode } from './auto-enrich-mode.mjs';
 import { BINDING_WRITE_MODE, applyBindingWrite } from './binding-write.mjs';
 import { readDotenvVarSync, upsertDotenvVarSync } from './dotenv-writer.mjs';
 import { familyAccessMalformed, familyNamesFromConfig, readFamilyAccess, withWorkspaceActivation } from './family-access.mjs';
-import { ENRICHMENTS, REACHES, SEARCHES, countOf, isDescription, isOffered, namesIn, questionOf, MORE_MOST } from './memory-view.mjs';
+import { ENRICHMENTS, REACHES, SEARCHES, countOf, figuresOf, isDescription, isOffered, namesIn, questionOf, tierAsPrimary, MORE_MOST } from './memory-view.mjs';
 import { isVaultKnownToObsidian } from './obsidian-launcher.mjs';
 import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, panelExcerptSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
-import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
+import { favouritesOf, readPanelSettings, withFavourite, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, readJson, readKnownSettings } from './workspace-hooks.mjs';
@@ -74,22 +76,25 @@ const isYesNo = (value) => typeof value === 'boolean';
 
 /** The other vaults moved by the same press. */
 const areNames = (value) => Array.isArray(value) && value.length > 0 && value.length <= MORE_MOST && value.every(isName);
-/** Left out: `vault`, for the primary; `more`, for one vault alone. */
-const MAY_LACK = Object.freeze(['vault', 'more']);
+/** The figures of other places, saved by the same press. */
+const areFigures = (value) => areNames(value) && value.every((one) => countOf(one) !== null);
+/** Left out: `vault`, for the primary; `more` and `others`, for one change alone. */
+const MAY_LACK = Object.freeze(['vault', 'more', 'others']);
 
 /** For each action, what its value may be, and what goes with it. */
 const SHAPES = Object.freeze({
   rights: { value: oneOf('locked', 'soft', 'writable'), vault: isName },
   enrichment: { value: oneOf(...ENRICHMENTS) },
   primary: { value: isName, keepOld: isYesNo },
-  convention: { value: isName, isOn: isYesNo, vault: isName },
+  convention: { value: isName, isOn: isYesNo, vault: isName, more: areNames, others: areNames },
+  favourite: { value: isName, isOn: isYesNo },
   pause: { value: isName, isOn: isYesNo },
   add: { value: isName, more: areNames },
   remove: { value: isName, more: areNames },
   reach: { value: oneOf(...REACHES) },
   search: { value: oneOf(...SEARCHES) },
   open: { value: isName },
-  count: { value: (value) => countOf(value) !== null },
+  count: { value: (value) => countOf(value) !== null, more: areFigures },
   'family-tab': { value: oneOf('shown', 'hidden') },
   family: { value: oneOf('off') },
   describe: { value: isDescription, vault: isName },
@@ -177,6 +182,8 @@ function look(cfg, { project: id, application }) {
     suggestable: state.vaults.map((v) => v.name).filter((vault) => panelExcerptSource(cfg, id, { installation: readInstallationId(), vault }).target),
     ...readPanelSettings(cfg, workspace),
   };
+  // One whose name may not be told here is not told by its star either.
+  controls.favourites = favouritesOf(cfg).filter((name) => [...state.vaults, ...(controls.candidates ?? [])].some((v) => v.name === name));
   return {
     id, workspace, project, state, controls, aliases,
     // The conventions' authorizations beside it: they matter to a change of the conventions alone.
@@ -301,18 +308,18 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
     return upsertDotenvVarSync(envFile(workspace), ENRICH_KEY, change.value, { onlyIf: isSame }) ? cfg : null;
   }
   if (change.action === 'count') {
-    const { place, count } = countOf(change.value);
-    return withPanelSettings(cfg, workspace, { counts: { [place]: count } });
+    return withPanelSettings(cfg, workspace, { counts: figuresOf(change) });
   }
   if (change.action === 'family-tab') return withPanelSettings(cfg, workspace, { hidesFamily: change.value === 'hidden' });
+  if (change.action === 'favourite') return withFavourite(cfg, change.value, change.isOn);
   if (change.action === 'family') return familyAccessMalformed(cfg) ? null : withWorkspaceActivation(cfg, workspace, false);
   if (change.action === 'describe') return withDescription(cfg, change.vault ?? state.vaults.find((v) => v.role === 'primary').name, change.value);
   // From the entry as it is, not from what is shown: a vault that may not be named here stays where it was.
   const binding = readBinding(cfg, workspace);
   const shown = state.vaults.find((v) => v.role === 'primary').name;
-  const linked = (primary, also) => applyBindingWrite(cfg, workspace, {
+  const linked = (primary, also, primaryMode) => applyBindingWrite(cfg, workspace, {
     // The person's own press, under the question that names the vault.
-    mode: BINDING_WRITE_MODE.REPLACE, primary, also, confirmedVia: 'panel', allowGrowUnderNever: change.action === 'add',
+    mode: BINDING_WRITE_MODE.REPLACE, primary, also, primaryMode, confirmedVia: 'panel', allowGrowUnderNever: change.action === 'add',
   });
   const without = (names = [], name) => names.filter((n) => n !== name);
   switch (change.action) {
@@ -339,8 +346,10 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
       return namesIn(change).reduce((next, name) => next && withVaultShown(next, id, name, { installation, aliases }), linked(binding.vault, [...binding.also, ...namesIn(change)]));
     }
     default: {
-      const next = linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also]);
-      return change.keepOld ? next : withVaultLeft(next, id, shown);
+      // Not linked yet, it is linked and shown by the same write.
+      const linkedOne = linked(change.value, [...(change.keepOld ? [shown] : []), ...binding.also], tierAsPrimary(state, change.value));
+      const next = state.vaults.some((v) => v.name === change.value) ? linkedOne : withVaultShown(linkedOne, id, change.value, { installation: readInstallationId(), aliases });
+      return change.keepOld || next === null ? next : withVaultLeft(next, id, shown);
     }
   }
 }

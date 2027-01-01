@@ -9,12 +9,13 @@
  *
  * Usage:
  *   node scripts/panel-settings.mjs status --workspace <dir>
- *   node scripts/panel-settings.mjs count  --workspace <dir> --place primary|secondary|family --most <1-100>
+ *   node scripts/panel-settings.mjs count  --workspace <dir> --most primary:<1-100>[,secondary:<1-100>][,family:<1-100>]
  *   node scripts/panel-settings.mjs family-tab --workspace <dir> --hidden|--shown
+ *   node scripts/panel-settings.mjs favourite --workspace <dir> --vault <name> --on|--off
  *   node scripts/panel-settings.mjs describe --workspace <dir> --vault <name> --text <one line, 200 characters at most, empty to remove it>
  *
  * Every command answers:
- *   { counts: { primary, secondary, family }, hidesFamily,
+ *   { counts: { primary, secondary, family }, hidesFamily, favourites: [name…],
  *     fixed: [name…], writableEverywhere: [name…], library: { since, books } }
  * `fixed`: the vaults whose rights are written for every workspace of this
  * computer, so no panel can change them for one; `writableEverywhere`: those of
@@ -30,8 +31,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RECENT_DEFAULTS, isDescription, isRecentCount } from '../src/helpers/memory-view.mjs';
-import { readPanelSettings, withPanelSettings } from '../src/helpers/panel-settings.mjs';
+import { countOf, isDescription } from '../src/helpers/memory-view.mjs';
+import { favouritesOf, readPanelSettings, withFavourite, withPanelSettings } from '../src/helpers/panel-settings.mjs';
 import { descriptionOf, libraryOf, shelvedNames, withDescription } from '../src/helpers/vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from '../src/helpers/vault-slug.mjs';
 import { canonicalWorkspaceKey, parseConfigText, updateConfigBindings } from '../src/helpers/workspace-bindings.mjs';
@@ -45,12 +46,15 @@ const option = (args, name) => {
 };
 
 function status(cfg, workspace, configPath) {
+  const names = shelvedNames(cfg, workspace);
   return {
     ...readPanelSettings(cfg, workspace),
+    // Only those this workspace may be told of.
+    favourites: favouritesOf(cfg).filter((name) => names.includes(name)),
     fixed: [...new Set([...alsoLockedEntries(cfg), ...alsoWritableEntries(cfg)])],
     // In both lists, the strictest holds.
     writableEverywhere: alsoWritableEntries(cfg).filter((name) => !alsoLockedEntries(cfg).includes(name)),
-    library: libraryOf(cfg, { configPath, workspace, names: shelvedNames(cfg, workspace) }),
+    library: libraryOf(cfg, { configPath, workspace, names }),
   };
 }
 
@@ -64,16 +68,24 @@ function changeOf(args) {
   const [command] = args;
   if (command === 'status') return null;
   if (command === 'count') {
-    const place = option(args, '--place');
-    const most = Number(option(args, '--most') ?? NaN);
-    if (!Object.hasOwn(RECENT_DEFAULTS, place ?? '')) throw new Refusal('--place must be primary, secondary or family');
-    if (!isRecentCount(most)) throw new Refusal('--most must be a whole number from 1 to 100');
-    return (cfg, workspace) => settled(withPanelSettings(cfg, workspace, { counts: { [place]: most } }));
+    // All by one write, or none.
+    const asked = (option(args, '--most') ?? '').split(',').map(countOf);
+    if (asked.includes(null) || new Set(asked.map((one) => one.place)).size !== asked.length) throw new Refusal('--most must give primary, secondary or family a whole number from 1 to 100, each once, as in primary:10,family:5');
+    return (cfg, workspace) => settled(withPanelSettings(cfg, workspace, { counts: Object.fromEntries(asked.map(({ place, count }) => [place, count])) }));
   }
   if (command === 'family-tab') {
     const isHidden = args.includes('--hidden');
     if (isHidden === args.includes('--shown')) throw new Refusal('exactly one of --hidden, --shown is required');
     return (cfg, workspace) => settled(withPanelSettings(cfg, workspace, { hidesFamily: isHidden }));
+  }
+  if (command === 'favourite') {
+    const name = option(args, '--vault');
+    const isOn = args.includes('--on');
+    if (isOn === args.includes('--off')) throw new Refusal('exactly one of --on, --off is required');
+    return (cfg, workspace) => {
+      if (!shelvedNames(cfg, workspace).includes(name)) throw new Refusal('no vault of that name is known from this workspace. Nothing was changed.');
+      return settled(withFavourite(cfg, name, isOn));
+    };
   }
   if (command === 'describe') {
     const name = option(args, '--vault');
@@ -88,7 +100,7 @@ function changeOf(args) {
       return next;
     };
   }
-  throw new Refusal('the command must be status, count, family-tab or describe');
+  throw new Refusal('the command must be status, count, family-tab, favourite or describe');
 }
 
 export function run(args, configPath = routerConfigPath()) {

@@ -2,7 +2,7 @@
 
 🇬🇧 [Read this page in English](14-guide-des-hooks.en.md)
 
-> Cette fiche est l'aide de la section **Hooks de ce workspace** du panneau des vaults (« Gestion de la mémoire », bouton **🛠 Workspace**, page **Hooks** ; ou l'onglet **Configuration** du panneau précédent). Elle dit, pour chacun des onze hooks du router, **à quoi il sert**, **quand l'activer** et **ce qu'il fait concrètement** : s'il lit seulement, s'il écrit, s'il peut bloquer une réponse, s'il va sur le réseau. Pour l'historique et le fonctionnement interne détaillé, voir la [fiche 12](12-hooks-et-automatisations.md).
+> Cette fiche est l'aide de la section **Hooks de ce workspace** du panneau des vaults (« Gestion de la mémoire », **Paramètres** (la roue crantée), onglet **Automatismes** ; ou l'onglet **Configuration** du panneau précédent). Elle dit, pour chacun des onze hooks du router, **à quoi il sert**, **quand l'activer** et **ce qu'il fait concrètement** : s'il lit seulement, s'il écrit, s'il peut bloquer une réponse, s'il va sur le réseau. Pour l'historique et le fonctionnement interne détaillé, voir la [fiche 12](12-hooks-et-automatisations.md).
 
 ## Un hook, c'est quoi ?
 
@@ -58,7 +58,7 @@ flowchart LR
 
 ## Activer ou désactiver un hook
 
-1. Ouvrez la « Gestion de la mémoire » (`/vault-memory`), puis le bouton **🛠 Workspace** et la page **Hooks**. Dans le panneau précédent (`/vaults`), c'est l'onglet **Configuration**, section **Hooks de ce workspace**.
+1. Ouvrez la « Gestion de la mémoire » (`/vault-memory`), puis les **Paramètres** (la roue crantée, en haut à droite) et l'onglet **Automatismes**. Dans le panneau précédent (`/vaults`), c'est l'onglet **Configuration**, section **Hooks de ce workspace**.
 2. Chaque hook a sa fiche, autant par page que le panneau peut en montrer ; la barre du bas mène aux autres pages. Les trois hooks toujours actifs sont marqués « Toujours activé », avec un cadenas ; chacun des huit autres a un **interrupteur**, et le panneau demande de confirmer avant tout changement (un hook déjà activé pour tout l'ordinateur est marqué « Activé pour tout l’ordinateur » et son interrupteur est pâle : il ne se règle pas par workspace). « En savoir plus » déplie l'aide d'un hook ; son bouton « Lire le guide complet sur GitHub » ouvre cette page à la bonne section, qui porte le même nom que dans le panneau. Un panneau en anglais ouvre la page en anglais.
 3. Le choix vaut **pour ce projet seulement** (le dossier de la session). Il prend effet au prochain événement ; pour un hook de démarrage, à la prochaine session.
 
