@@ -685,7 +685,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   /** What a button of the shared screens does; the others are Claude's own, and never drawn here. */
   function perform(what) {
     // Nothing takes the place of a change on its way: its page would forget that it was sent.
-    if (what.show) { if (!doing.isSent) show(what.show); }
+    // A card unfolded: the address of a guide that did not open stays, to be copied.
+    if (what.show) { if (!doing.isSent) show(what.show.card ? { ...what.show, link: doing.link } : what.show); }
     else if (what.step) { if (!doing.isSent) show({ ...doing, card: what.step }); }
     else if (what.change) change(what.change);
     else if (what.tab) goTo(what.tab);

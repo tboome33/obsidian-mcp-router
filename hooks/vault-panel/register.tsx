@@ -2546,7 +2546,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
       // `asking`: a card unfolded, pressed before the question of another one was drawn.
       isHeld = Boolean(now?.isSent || now?.isSuggesting || (now?.asking && what.show.card))
 
-      return isHeld ? now : { ...(what.show as MemoryDoing), ...('pick' in what.show ? { link: now?.link } : {}) }
+      // A card is unfolded in the page where a guide did not open: its address stays there to be copied, as from one page of cards to the next.
+      return isHeld ? now : { ...(what.show as MemoryDoing), ...('pick' in what.show || what.show.card ? { link: now?.link } : {}) }
     })
     if (isHeld) {
       return

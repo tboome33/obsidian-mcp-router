@@ -1059,7 +1059,7 @@ test('a message takes the place of the line above the cards: no card moves, and 
   await wide.unmount()
   const names = async (ui: any) => (await texts(ui, 'memory-cards-conventions')).filter(line => /^(Regle \d|Résumé)/.test(line)).map(line => line.replace('Regle ', ''))
   // The lowest pane where four cards fit, with no row to spare.
-  const at = (rows: number) => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+  const at = (rows: number) => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
   let rows = 28
   let ui: any
   for (; ; rows += 0.5) {
@@ -1097,7 +1097,16 @@ test('the help unfolded: its guide at the right beside the button, above both wh
   expect(await said()).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
   const guide = JSON.stringify(await ui.find({ key: 'memory-guide-source-type' }))
   expect(guide).toContain('#1f2328')
+  // Without the application's own frame, which would make it higher than its neighbour: one of the same height and roundness.
+  expect(guide).toContain('"plain":true')
+  expect(JSON.stringify(await ui.find({ key: 'memory-frame-guide-source-type' }))).toMatch(/height=\\"28\\".*rx=\\"7\.5\\" fill=\\"none\\"/)
+  // The application refuses the whole pane where something is placed inside a button; this kit does not.
+  expect(guide).not.toContain('"absolute"')
   await ui.unmount()
+  // As wide as the application gives it.
+  const usual = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55 }, surface: 'desktop' })
+  expect((await texts(usual, 'memory-card-source-type')).slice(-3)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  await usual.unmount()
   const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 50 }, surface: 'desktop' })
   expect((await texts(narrow, 'memory-card-source-type')).slice(-3)).toEqual(['Lire le guide complet sur GitHub', '▴ Replier l’aide', 'Désactiver'])
   await narrow.unmount()
@@ -1109,10 +1118,11 @@ test('the help unfolded: its guide at the right beside the button, above both wh
 
 test('a pane of the usual size is filled: six cards, not one less than it has room for', async ($, on) => {
   // Each says what it does on one line.
-  const library = ['path-disambiguation', 'wiki-query-first', 'description-frontmatter', 'auto-enrichment', 'claim-citations', 'source-type', 'temporal-validity', 'heading-hierarchy']
+  // The first page as it was seen in the application, 55 cells by 45 rows: two of its sentences have 73 and 75 letters, on one line.
+  const library = ['path-disambiguation', 'wiki-query-first', 'description-frontmatter', 'auto-enrichment', 'log-discipline', 'claim-citations', 'source-type', 'temporal-validity', 'heading-hierarchy']
   const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library } })
   await wide.unmount()
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: 45 } }, surface: 'desktop' })
   await showConventions(ui, state)
   expect((await texts(ui, 'memory-cards-conventions')).filter(line => line === '▸ En savoir plus').length).toBe(6)
   await ui.unmount()
@@ -1143,7 +1153,7 @@ test('the longest help, in a pane of the usual size: the other cards stay whole,
   const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library } })
   await wide.unmount()
   const at = async (rows: number) => {
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
     await showConventions(ui, state)
     await ui.press({ key: 'memory-fold-auto-enrichment' })
     // One that has no room keeps its name, and no button.
@@ -1154,7 +1164,7 @@ test('the longest help, in a pane of the usual size: the other cards stay whole,
 
     return [isThere, isWhole]
   }
-  expect(await at(44)).toEqual([true, true])
+  expect(await at(45)).toEqual([true, true])
   expect(await at(34)).toEqual([true, false])
 })
 
@@ -3983,7 +3993,7 @@ test('the vaults open to all, under names that take several lines: the list is k
   const long = Array.from({ length: 8 }, (_, at) => `${'nom de vault '.repeat(14)}${at}`)
   const { state, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON, openVaults: long } })
   await wide.unmount()
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: 45 } }, surface: 'desktop' })
   await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
   await show(ui, state, 'memory-part-access', 'memory-page-access')
   await show(ui, state, 'memory-see-open-vaults', 'memory-page-open-vaults')
@@ -3997,7 +4007,7 @@ test('the pages of the workspace, in a pane of the usual size: whole, with no ba
   const optIn = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter', 'hot-cache-update-prompt', 'doc-propagation-checker', 'vault-doc-startup-check', 'check-router-update'].map(name => ({ name, enabled: false, global: false }))
   const { state, own, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON }, hooks: { alwaysOn: ['hot-cache-load', 'workspace-briefing', 'decisions-recall'], optIn } as Scripts['hooks'] })
   await wide.unmount()
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: 45 } }, surface: 'desktop' })
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')
   for (const [part, last] of [['workspace', 'memory-count-family'], ['admin', 'memory-admin-open-old'], ['hooks', 'memory-card-wiki-query-first-nudge']] as const) {
     await ui.press({ key: `memory-part-${part}` })
@@ -4018,7 +4028,7 @@ test('a page of help that does not open: said where it was asked, with its addre
   const optIn = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter', 'hot-cache-update-prompt', 'doc-propagation-checker', 'vault-doc-startup-check', 'check-router-update'].map(name => ({ name, enabled: false, global: false }))
   const { state, own, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON }, hooks: { alwaysOn: ['hot-cache-load', 'workspace-briefing', 'decisions-recall'], optIn } as Scripts['hooks'], hasNoBrowser: true })
   await wide.unmount()
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: 45 } }, surface: 'desktop' })
   const said = async () => textsOf(await ui.find(NOT_OPENED)).join('')
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')
   await show(ui, state, 'memory-part-hooks', 'memory-cards-hooks')
@@ -4042,6 +4052,10 @@ test('a page of help that does not open: said where it was asked, with its addre
   await guide(ui, 'source-type')
   expect(await until(ui, NOT_OPENED)).toBe(true)
   expect(await said()).toMatch(/^La page ne s’est pas ouverte\. .*\/docs\/conventions\/source-type\S*\.md$/)
+  // Its help folded, or another's unfolded: the address is still there to be copied.
+  await ui.press({ key: 'memory-fold-source-type' })
+  expect(await ui.find({ key: 'memory-help-source-type' })).toBeFalsy()
+  expect(await said()).toMatch(/source-type\S*\.md$/)
   await ui.unmount()
 })
 

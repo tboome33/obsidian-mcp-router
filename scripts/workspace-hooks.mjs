@@ -58,7 +58,7 @@ export function status(workspace, file = workspaceHooksPath(), settings = readKn
 }
 
 /** `settingsNow`: the user's Claude Code settings, read when they are judged on and not before, and once. */
-export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSettings) {
+export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSettings, waitMs = LOCK_WAIT_MS) {
   const [command] = args;
   const workspace = option(args, '--workspace');
   if (!workspace) {
@@ -77,7 +77,7 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSe
     const was = option(args, '--was');
     if (args.includes('--was') && was !== 'on' && was !== 'off') throw new Error('--was needs on or off');
     // Read, judged and written in one go: another session's change is neither missed nor lost.
-    const release = acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs: LOCK_WAIT_MS });
+    const release = acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs });
     if (!release) throw new Error('the hooks are being changed by another session. Nothing was changed; try again.');
     let settings;
     try {

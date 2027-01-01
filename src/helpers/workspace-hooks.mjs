@@ -138,7 +138,8 @@ export function withHooks(state, workspace, change) {
 }
 
 /** What such a file holds; an editor may have put an invisible mark before it, which JSON has not. Throws where it cannot be read. */
-export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+export const readJson = (file) => JSON.parse(readText(file));
+const readText = (file) => fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
 
 export function readState(file = workspaceHooksPath()) {
   try {
@@ -239,7 +240,10 @@ export function globallyWiredHooks(settings) {
 export function readKnownSettings(file = userSettingsPath()) {
   let settings;
   try {
-    settings = readJson(file);
+    const said = readText(file);
+    // Empty, it sets nothing, as one that is not there.
+    if (!said.trim()) return null;
+    settings = JSON.parse(said);
   } catch (err) {
     if (err?.code === 'ENOENT') return null;
     throw new Error(`Claude Code's settings (${file}) could not be read, so which hooks are on for the whole computer is not known. Nothing was changed.`);

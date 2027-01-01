@@ -331,7 +331,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "3c76816259f5ea6d",
+      "fingerprint": "685f28d8ccc0a126",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -363,7 +363,7 @@
         "sentenceFor"
       ],
       "codex": "unverified",
-      "fingerprint": "8331786cdbd6b4a1",
+      "fingerprint": "3bf8b97c1c34d1f1",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, on a press, have the application's AI propose a vault's description from the names of some of its pages and the beginning of its home page; nothing is saved."
     },

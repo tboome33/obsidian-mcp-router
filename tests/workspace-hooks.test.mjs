@@ -136,6 +136,10 @@ test('a file an editor saved with its invisible first mark is read like any othe
     fs.writeFileSync(file, `\uFEFF${fs.readFileSync(file, 'utf8')}`);
     assert.deepEqual([enabledHooks(readState(file), dir), enabledHooks(parseState(readKnownRaw(file)), dir)], [['wiki-autocommit'], ['wiki-autocommit']]);
     const settings = path.join(dir, 'settings.json');
+    // Empty, it sets nothing, as one that is not there.
+    for (const said of ['', '\uFEFF \n']) { fs.writeFileSync(settings, said); assert.equal(readKnownSettings(settings), null); }
+    fs.writeFileSync(settings, '{');
+    assert.throws(() => readKnownSettings(settings), /could not be read/);
     fs.writeFileSync(settings, '\uFEFF{"hooks":{}}');
     assert.deepEqual([readUserSettings(settings), readKnownSettings(settings)], [{ hooks: {} }, { hooks: {} }]);
   } finally {
@@ -176,6 +180,17 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     set('session-auto-journal', '--off', 'on');
     assert.deepEqual(enabledHooks(readState(file), ws), []);
+  });
+
+  test('held by another session for longer than it waits: refused, and nothing is written', () => {
+    const file = path.join(dir, 'held.json');
+    const release = acquireLock(lockPathFor(file, 'workspace-hooks'));
+    try {
+      assert.throws(() => run(['set', '--workspace', dir, '--hook', 'wiki-autocommit', '--on'], file, () => null, 50), /changed by another session/);
+      assert.equal(fs.existsSync(file), false);
+    } finally {
+      release();
+    }
   });
 
   test('two sessions at once: the second waits for the first, and keeps what it wrote', async () => {

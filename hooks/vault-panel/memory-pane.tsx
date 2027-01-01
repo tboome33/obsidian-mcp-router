@@ -50,6 +50,12 @@ const AROUND_TILE = 5.6
 // Seen on a light ground as on a dark one.
 const FAINT = '#8080802e'
 const ON = '#2da44e29'
+// The application's own button, as measured there, in points: its height, and the radius of its corners.
+const BUTTON_HIGH = 28
+const BUTTON_ROUND = 8
+const buttonFrame = (width: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${BUTTON_HIGH}" viewBox="0 0 ${width} ${BUTTON_HIGH}"><rect x="0.5" y="0.5" width="${width - 1}" height="${BUTTON_HIGH - 1}" rx="${BUTTON_ROUND - 0.5}" fill="none" stroke="#808080" stroke-opacity="0.4"/></svg>`
+// Its two sides, GitHub's mark and the blank after it, then its words, a little wider than they were seen.
+const guideWidth = (label: string) => 48 + 7 * [...label].length
 // The ground of a ticked vault, as in `page.css`.
 const PICKED = `${ACCENT}29`
 // The rows a file takes, and those of all that is around the list: the head of the pane and of the tile, then its foot.
@@ -63,11 +69,11 @@ const FEWEST_FILES = 5
 // Around the cards that turn a function on or off: in a vault's tile, then on the hooks' own page. The bar under them never leaves.
 const AROUND_CARDS = { tile: 12.9, page: 10.6 }
 // A card's frame and its name, and one that shows no more than its name, for want of room.
-const CARD_ROWS = 2.1
+const CARD_ROWS = 2.25
 const SLIM_ROWS = 2.25
 const CARD_GAP = 0.4
 // Under this many columns, the way to the guide is above the card's other buttons: beside them it would be cut.
-const GUIDE_BESIDE_FROM = 58
+const GUIDE_BESIDE_FROM = 54
 // The blank it makes, in rows.
 const CARD_BLANK = 0.25
 // What is said above the cards, on one line: as high as the line it takes the place of.
@@ -639,11 +645,26 @@ export function drawMemory(
     <Button key={`memory-${act.id}`} label={act.name} variant="secondary" onPress={() => given.onDo(act.do)}><Text>{act.label}</Text></Button>
   ))
 
-  const guideOf = (guide: NonNullable<Card['turn']>, isBusy: boolean) => (isBusy ? pressNamed(guide, isBusy) : (
-    <Button key={`memory-${guide.id}`} label={guide.name} variant="secondary" onPress={() => given.onDo(guide.do)}>
-      <Box flexDirection="row" gap={0.5} alignItems="center">{Svg && <Svg source={GITHUB} alt="" width={18} height={18} />}<Text>{guide.label}</Text></Box>
-    </Button>
-  ))
+  // The application gives a button that holds a picture the height of a card: this one has its frame drawn behind it, as high
+  // and as round as the button beside it, and no ground. Nothing may be placed inside a button: it is placed on its frame.
+  const guideOf = (guide: NonNullable<Card['turn']>, isBusy: boolean) => {
+    if (isBusy || !Svg) return pressNamed(guide, isBusy)
+    const width = guideWidth(guide.label)
+
+    return (
+      <Box key={`memory-frame-${guide.id}`} flexShrink={0}>
+        <Svg source={buttonFrame(width)} alt="" width={width} height={BUTTON_HIGH} />
+        <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="row" justifyContent="center" alignItems="center">
+          {bare(`memory-${guide.id}`, guide.name, (
+            <Box flexDirection="row" gap={0.5} alignItems="center" paddingX={0.6}>
+              <Svg source={GITHUB} alt="" width={18} height={18} />
+              <Text>{guide.label}</Text>
+            </Box>
+          ), () => given.onDo(guide.do))}
+        </Box>
+      </Box>
+    )
+  }
 
   // An unfolding word, with its arrow: a press with no frame around it.
   const foldOf = (card: Card, isBusy: boolean, isSlim = false) => {
@@ -934,8 +955,8 @@ export function drawMemory(
   const linesOf = (text: string, width = wide) => Math.max(1, Math.ceil(cells(text) / width))
   // The small text holds more of them in the same width.
   const smallLines = (text: string, less = 0) => linesOf(text, Math.max(12, (wide - less) * 1.2))
-  // In a card, as measured in the application: 87 letters in a pane of 66, less what a last word leaves blank.
-  const cardLines = (text: string) => linesOf(text, Math.max(12, wide * 0.96))
+  // In a card, as measured in the application: 87 letters in a pane of 55, less what a last word leaves blank.
+  const cardLines = (text: string) => linesOf(text, Math.max(12, (given.columns - 4.3) * 1.6))
   const rowsOf = (pieces: Piece[]) => pieces.reduce((sum, piece) => sum + piece.rows, 0)
 
   const actButton = (act: Act, isBusy: boolean) => {

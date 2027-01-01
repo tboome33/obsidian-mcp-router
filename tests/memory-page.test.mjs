@@ -1804,6 +1804,8 @@ describe('the page', () => {
     p.fire(AGAIN_MS);
     await settle();
     assert.equal(said(), closed);
+    // Nor does a help folded, or unfolded.
+    for (const _ of [1, 2]) { await go(p, 'fold-wiki-autocommit'); assert.equal(said(), closed); }
     answer = () => ({});
     await ask();
     assert.equal(said(), null);

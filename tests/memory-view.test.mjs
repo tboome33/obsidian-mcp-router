@@ -379,6 +379,10 @@ describe('what may be changed', () => {
     assert.match(`${cards[1].what} ${cards[1].note}`, /langues.*obsidian-router:conventions/);
     assert.equal(cardsOf(conventionsOf({}, lists, en).page).length, 4);
     assert.deepEqual([fr, en].flatMap((t) => ['page-summary', 'languages'].map((id) => guideOf(id, t))), ['guides/page-summary.md', 'guides/languages.md', 'guides/page-summary.en.md', 'guides/languages.en.md']);
+    // One of a newer router, named as no page of the guide is: no address that an application would refuse.
+    const newer = cardsOf(show({ project, controls, conventions: { ...lists, items: [{ id: 'Ordre_v2', isOn: false }], guides: 'guides/' } }, { doing: { page: 'conventions', card: { id: 'Ordre_v2', isOpen: true } }, t: (key, values) => (key.includes('Ordre_v2') ? key : fr(key, values)) }).screen.page).find((c) => c.id === 'Ordre_v2');
+    assert.ok(newer);
+    assert.equal(newer.help?.guide ?? null, null);
   });
 
   test('conventions that cannot be read or changed: said why, and never offered', () => {

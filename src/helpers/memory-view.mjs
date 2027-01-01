@@ -717,7 +717,8 @@ function conventionsPage(project, vault, controls, conventions, question, doing,
     note: id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
     change: change && isOffered(change, { project, controls, conventions }) ? change : null, canTurn: change !== null && isWritable(vault),
     more: conventionText(id, 'more', t), example: conventionText(id, 'example', t),
-    guide: conventions.guides ? `${conventions.guides}${t('memory.conventions.guide', { id })}` : null,
+    // One named as no page of the guide is: no address to send anyone to.
+    guide: conventions.guides && /^[a-z0-9-]+$/.test(id) ? `${conventions.guides}${t('memory.conventions.guide', { id })}` : null,
   });
   const chosen = conventions.items.map(({ id, isOn }) => cardFor({ id, isOn }, { action: 'convention', value: id, isOn: !isOn, ...of }))
     .sort((a, b) => order(nameKey(a.name), nameKey(b.name)) || order(a.id, b.id));
