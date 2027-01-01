@@ -2,9 +2,9 @@
 
 🇬🇧 [Read this page in English](page-summary.en.md)
 
-> Chaque page du wiki commence par un court résumé : ce qu'elle conclut, et ce qu'on y trouve. C'est la seule convention qui ne se choisit pas : elle vaut dans tous les vaults.
+**Fonctionnalité à venir.** La version 0.141.1 du router et les précédentes ne vérifient pas cette règle.
 
-**La version 0.141.1 du router et les précédentes n'ont pas cette règle.** Cette page décrit la version qui suit.
+> Chaque page du wiki commence par un court résumé : ce qu'elle conclut, et ce qu'on y trouve. C'est la seule convention qui ne se choisit pas : elle vaut dans tous les vaults.
 
 ## Ce que fait la convention, et quand elle s'applique
 
@@ -48,7 +48,7 @@ pourquoi, et dans quel cas il faudra changer.
 ## Limites
 
 - Le router voit qu'il y a un texte en haut de la page. Il ne sait pas si ce texte est un bon résumé, ni s'il est encore juste.
-- Une page sans section compte comme son propre résumé, si elle contient au moins une phrase de texte.
+- Une page sans section compte comme son propre résumé, si elle contient assez de texte courant.
 - Vos anciennes pages ne sont pas réécrites en masse. Chacune reçoit son résumé le jour où elle est modifiée.
 
 ## Ce que le router vérifie vraiment

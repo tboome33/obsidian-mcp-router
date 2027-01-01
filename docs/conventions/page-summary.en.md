@@ -2,9 +2,9 @@
 
 🇫🇷 [Lire cette page en français](page-summary.md)
 
-> Every page of the wiki opens with a short summary: what it concludes, and what you will find in it. It is the only convention that is not a choice: it holds in every vault.
+**Coming soon.** Version 0.141.1 of the router and earlier do not check this rule.
 
-**Version 0.141.1 of the router and earlier do not have this rule.** This page describes the version that follows.
+> Every page of the wiki opens with a short summary: what it concludes, and what you will find in it. It is the only convention that is not a choice: it holds in every vault.
 
 ## What the convention does, and when it applies
 
@@ -48,7 +48,7 @@ why, and when that will have to change.
 ## Limits
 
 - The router sees that there is text at the top of the page. It does not know whether that text is a good summary, nor whether it is still right.
-- A page without a section counts as its own summary, if it holds at least one sentence of text.
+- A page without a section counts as its own summary, if it holds enough plain text.
 - Your older pages are not rewritten in bulk. Each one gets its summary the day it is changed.
 
 ## What the router really checks
