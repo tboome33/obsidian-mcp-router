@@ -3766,6 +3766,54 @@ test('a page of help that fails late: how a change ended stays said beside it, a
   await ui.unmount()
 })
 
+test('the guide asked from the page that chooses the family vault: its failure stays while one picks, and goes for good with that page', async ($, on) => {
+  const none = { familyVault: null, familyNames: [] }
+  const { state, own, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, ...none, savedHere: false, activeHere: false, activeWorkspaceCount: 0 }, hasNoBrowser: true })
+  // Opened by itself: no family vault is chosen yet.
+  await show(ui, state, 'memory-tab-family', 'memory-page-family-vault')
+  const failed = () => has(ui, /^La page ne s’est pas ouverte/)
+  const slowly = async (meanwhile: () => Promise<unknown>) => {
+    let release = () => {}
+    own.slowBrowser = new Promise<void>(done => { release = done })
+    await ui.press({ key: 'memory-family-guide' })
+    await meanwhile()
+    expect(await failed()).toBe(false)
+    release()
+    own.slowBrowser = undefined
+    await turns(state)
+  }
+  const elsewhere = async (family: object) => {
+    Object.assign(own.family, family)
+    await clocks.advance!(120_000)
+    await turns(state)
+  }
+  await slowly(() => ui.select({ key: 'memory-family-pick-list', value: 'cercle' }))
+  expect(await failed()).toBe(true)
+  await ui.select({ key: 'memory-family-pick-list', value: 'recettes' })
+  await turns(state)
+  expect(await failed()).toBe(true)
+  // A name picked keeps the page open whatever is chosen elsewhere: the tab again, and it is there by itself.
+  await ui.press({ key: 'memory-tab-family' })
+  await turns(state)
+  expect(await failed()).toBe(false)
+  await slowly(async () => {})
+  expect(await failed()).toBe(true)
+  // Chosen in another window: this page closes, and what it said with it.
+  await elsewhere({ familyVault: 'cercle', familyNames: ['cercle'] })
+  expect(await ui.find({ key: 'memory-page-family-vault' })).toBeFalsy()
+  expect(await failed()).toBe(false)
+  await elsewhere(none)
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-page-family-vault' })).toBe(true)
+  expect(await failed()).toBe(false)
+  // The same while the answer is still awaited.
+  await slowly(() => elsewhere({ familyVault: 'cercle', familyNames: ['cercle'] }))
+  expect(await failed()).toBe(false)
+  await elsewhere(none)
+  expect(await failed()).toBe(false)
+  await ui.unmount()
+})
+
 test('a page longer than a low pane: part of it, and its grey bar', async ($, on) => {
   const { state, ui } = await lots($, on, {}, {}, 24)
   await show(ui, state, 'memory-workspace-open', 'memory-workspace')

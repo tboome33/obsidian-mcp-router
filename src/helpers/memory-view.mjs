@@ -86,7 +86,7 @@
  *   `mode`: the enrichment tab in sight; page `rights`: the rights unfolded above the last files, `tier` the one picked there;
  *   `vault`: whose page it is, when it is not the primary's; `who`: the folder the family's files are narrowed to)
  *
- * @typedef {{ id?: number, url?: string, ended?: 'not-opened'|'unsure'|null }} PageLink `ended`: null while nothing is to be said
+ * @typedef {{ id?: number, place?: string|null, url?: string, ended?: 'not-opened'|'unsure'|null }} PageLink `ended`: null while nothing is to be said; `place`: where it was asked, `view.place`
  *
  * What comes out: words ready to draw, and the few marks a drawing chooses from.
  * @typedef {{ kind: 'message', heading: string, lines: string[], tone: 'plain'|'warning', canRetry: boolean }} MessageScreen
@@ -145,7 +145,7 @@
  *   tabs: { id: string, label: string, isSelected: boolean }[],
  *   pages: { back: Act, parts: BlocksScreen['parts'] } | null,
  *   workspace: { id: 'workspace', label: string, tip: string, isOpen: boolean },
- *   screen: MessageScreen | VaultScreen | WorkspaceScreen | BlocksScreen, retry: string, list: { before: string, after: string }, brain: Brain }} MemoryView
+ *   screen: MessageScreen | VaultScreen | WorkspaceScreen | BlocksScreen, retry: string, list: { before: string, after: string }, brain: Brain, place: string|null }} MemoryView
  *   (every `tip`, and `stateTip`, is the help shown while the pointer rests on that part;
  *   `workspace`: the button at the top right, beside the tabs that are the three memories; `pages`: its own pages, which take the place of the tabs)
  * The library, folded under the title until the person opens it. `drawing`: what memory-look.mjs draws, null while no
@@ -1483,5 +1483,15 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
     retry: t('link.retry'),
     list: { before: t('memory.list.before'), after: t('memory.list.after') },
     brain: brainOf(project, lastKnown(controls), isBrainOpen, isFamilyHidden(project, controls), now, t),
+    place: placeOf(project, selected, screen),
   };
 }
+
+/** Which page is in sight, whatever brought it there: a press, or what was just read. Null where it cannot be told: a question hides its page, a project not read hides all. */
+function placeOf(project, tab, screen) {
+  if (project.status !== 'known' || screen.question || screen.page?.kind === 'question') return null;
+  return JSON.stringify([tab, screen.kind, screen.id ?? screen.name ?? screen.heading ?? null, screen.page?.kind ?? null]);
+}
+
+/** Has the page a link was asked from gone, without a press that would have dropped it? It is then forgotten for good. */
+export const isLinkPast = (link, place) => Boolean(link?.place) && place !== null && link.place !== place;

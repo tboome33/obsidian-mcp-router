@@ -6,7 +6,7 @@ import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { agreedTo, countOf, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
+import { agreedTo, countOf, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -2472,16 +2472,16 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
 
 // A web page asked for in the memory pane. Where it did not open, that pane says it itself, with the address to copy:
 // what the vault pane says of a failure is not seen here.
-async function openFromMemory($: EngineInterface, url: string) {
+async function openFromMemory($: EngineInterface, url: string, place: string | null) {
   const id = (memoryLinks += 1)
   // Kept with the page in sight: left, whatever comes is for nobody.
-  await update($, memoryDoing, now => ({ ...now, link: { ...now?.link, id } }))
+  await update($, memoryDoing, now => ({ ...now, link: { ...now?.link, id, place } }))
   const isOpened = (await isFarFromScreen($)) ? await handedOver($, url) : (await launch($, url)) === null
-  await update($, memoryDoing, now => (now?.link?.id === id ? { ...now, link: isOpened ? null : { id, url, ended: 'not-opened' as const } } : now))
+  await update($, memoryDoing, now => (now?.link?.id === id ? { ...now, link: isOpened ? null : { id, place, url, ended: 'not-opened' as const } } : now))
 }
 
 // What a press of the memory pane asks, as the shared description says it.
-async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shownFor: (change?: PanelChange) => NonNullable<MemoryDoing['shown']>) {
+async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shownFor: (change?: PanelChange) => NonNullable<MemoryDoing['shown']>, place: string | null) {
   if ('change' in what) {
     await pressMemoryChange($, what.change, facts, shownFor(what.change))
   } else if ('tick' in what) {
@@ -2509,7 +2509,8 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     // As a page opened: an opening that ends late says nothing in it.
     memorySayers += 1
     await update($, memoryDraft, () => null)
-    await update($, memoryDoing, () => what.show as MemoryDoing)
+    // Another name picked in a list leaves its page open, and what was asked from it.
+    await update($, memoryDoing, now => ({ ...(what.show as MemoryDoing), ...('pick' in what.show ? { link: now?.link } : {}) }))
     if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null)) {
       await update($, memoryTop, () => 0)
     }
@@ -2551,9 +2552,9 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
       await say({ ended: 'failed', detail: said })
     }
   } else if ('link' in what) {
-    await openFromMemory($, what.link)
+    await openFromMemory($, what.link, place)
   } else if ('guide' in what) {
-    await openFromMemory($, GUIDE_URL)
+    await openFromMemory($, GUIDE_URL, place)
   } else if ('console' in what) {
     // The vault pane holds the forms: opened on the one asked for.
     await (what.console === 'vaults' ? showView($, 'vaults') : showAdminSection($, what.console))
@@ -5486,9 +5487,16 @@ export const register: Register = on => {
       return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
     }
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
+    const seen = (doing: typeof now) => memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing, isBrainOpen, sort })
+    let view = seen(now)
+    if (isLinkPast(now.link, view.place)) {
+      const { link } = now
+      view = seen({ ...now, link: null })
+      $.clock.after(0, () => void update($, memoryDoing, was => (was?.link?.id === link?.id ? { ...was, link: null } : was)).catch(() => undefined))
+    }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen, sort }),
+      view,
       {
         Box: els.Box,
         Text: els.Text,
@@ -5503,7 +5511,7 @@ export const register: Register = on => {
         rows: e.props.scroll?.bodyRows ?? 0,
         marks: MARK,
         words: { set: t('memory.workspace.countSet'), less: label => t('memory.workspace.less', { label }), more: label => t('memory.workspace.more', { label }) },
-        onDo: what => void doInMemory($, what, facts, shownFor).catch(() => undefined),
+        onDo: what => void doInMemory($, what, facts, shownFor, view.place).catch(() => undefined),
         typed: doing?.typed ?? null,
         onFind: find => void (async () => {
           let isTaken = false
@@ -5530,7 +5538,7 @@ export const register: Register = on => {
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: (page, vault) => void showMemoryPage($, page, vault).catch(() => undefined),
         onTier: (tier, vault) => void update($, memoryDoing, now => (now?.isSent ? now : { page: 'rights' as const, vault, tier, shown })),
-        onHelp: id => void openFromMemory($, conventionDocUrl(id)).catch(() => undefined),
+        onHelp: id => void openFromMemory($, conventionDocUrl(id), view.place).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
           const epoch = memoryEpoch

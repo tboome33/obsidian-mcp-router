@@ -16,6 +16,7 @@ public; their entries are not reproduced here.
 - **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
   what it does, its technical name beside it, and a "?" opens its section of the guide on GitHub, in Claude and wherever the
   application opens links. In Hermes the "?" of the conventions also opens now when the panel is in English.
+  Each section of the guide is headed by the name the panel gives the hook, in French and in English.
   When a page does not open, the panel now says so and gives its address to copy; it used to say nothing.
 - **Choosing the family vault offers to turn it on in this workspace**, by one write; the other answer only chooses it. The
   panel reads again shortly after such a change, once the router has taken it in.

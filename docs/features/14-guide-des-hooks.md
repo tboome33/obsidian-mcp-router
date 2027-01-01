@@ -17,39 +17,39 @@ Le router en livre onze, en deux familles :
 
 | Hook | Famille | Quand il se déclenche | Ce qu'il fait, en une ligne | Lit / écrit / bloque / réseau |
 |---|---|---|---|---|
-| [`hot-cache-load`](#hot-cache-load) | toujours actif | démarrage, après un compactage | charge le résumé des sujets récents du vault | lit |
-| [`workspace-briefing`](#workspace-briefing) | toujours actif | démarrage, après un compactage | dit à quels vaults ce projet est lié, et si la recherche sémantique marche | lit |
-| [`decisions-recall`](#decisions-recall) | toujours actif | à chaque message | rappelle les décisions déjà tranchées qui touchent la demande | lit |
-| [`wiki-query-first-nudge`](#wiki-query-first-nudge) | au choix | à chaque message d'au moins 20 caractères | pousse Claude à chercher dans le wiki avant de répondre | lit · ≈ 2 000 tokens par message |
-| [`session-auto-journal`](#session-auto-journal) | au choix | toute la session | écrit un journal de chaque session dans le vault | **écrit** (vault) |
-| [`wiki-autocommit`](#wiki-autocommit) | au choix | après chaque écriture dans le vault | committe le wiki dans git | **écrit** (git) |
-| [`vault-link-linter`](#vault-link-linter) | au choix | fin de chaque réponse | refuse une réponse dont les liens vers le vault ne sont pas cliquables | **bloque** |
-| [`hot-cache-update-prompt`](#hot-cache-update-prompt) | au choix | fin de chaque réponse | refuse de finir tant que le résumé des sujets récents n'est pas à jour | **bloque** |
-| [`doc-propagation-checker`](#doc-propagation-checker) | au choix | après un `git commit` | signale la doc (CHANGELOG, wiki) en retard sur le code | lit |
-| [`vault-doc-startup-check`](#vault-doc-startup-check) | au choix | démarrage | même contrôle, une fois en début de session | lit |
-| [`check-router-update`](#check-router-update) | au choix | démarrage, une fois par 24 h | signale qu'une nouvelle version du router existe | **réseau** (GitHub) |
+| [Reprendre où on en était](#hot-cache-load)<br>`hot-cache-load` | toujours actif | démarrage, après un compactage | charge le résumé des sujets récents du vault | lit |
+| [Dire quels vaults sont liés](#workspace-briefing)<br>`workspace-briefing` | toujours actif | démarrage, après un compactage | dit à quels vaults ce projet est lié, et si la recherche sémantique marche | lit |
+| [Rappeler les décisions déjà prises](#decisions-recall)<br>`decisions-recall` | toujours actif | à chaque message | rappelle les décisions déjà tranchées qui touchent la demande | lit |
+| [Chercher dans tes notes avant de répondre](#wiki-query-first-nudge)<br>`wiki-query-first-nudge` | au choix | à chaque message d'au moins 20 caractères | pousse Claude à chercher dans le wiki avant de répondre | lit · ≈ 2 000 tokens par message |
+| [Tenir un journal des sessions](#session-auto-journal)<br>`session-auto-journal` | au choix | toute la session | écrit un journal de chaque session dans le vault | **écrit** (vault) |
+| [Garder les anciennes versions des notes](#wiki-autocommit)<br>`wiki-autocommit` | au choix | après chaque écriture dans le vault | committe le wiki dans git | **écrit** (git) |
+| [Vérifier les liens vers tes notes](#vault-link-linter)<br>`vault-link-linter` | au choix | fin de chaque réponse | refuse une réponse dont les liens vers le vault ne sont pas cliquables | **bloque** |
+| [Tenir à jour le résumé des derniers sujets](#hot-cache-update-prompt)<br>`hot-cache-update-prompt` | au choix | fin de chaque réponse | refuse de finir tant que le résumé des sujets récents n'est pas à jour | **bloque** |
+| [Signaler une documentation en retard, après un commit](#doc-propagation-checker)<br>`doc-propagation-checker` | au choix | après un `git commit` | signale la doc (CHANGELOG, wiki) en retard sur le code | lit |
+| [Signaler une documentation en retard, au démarrage](#vault-doc-startup-check)<br>`vault-doc-startup-check` | au choix | démarrage | même contrôle, une fois en début de session | lit |
+| [Prévenir quand une nouvelle version existe](#check-router-update)<br>`check-router-update` | au choix | démarrage, une fois par 24 h | signale qu'une nouvelle version du router existe | **réseau** (GitHub) |
 
 ```mermaid
 flowchart LR
   subgraph S[Démarrage de session]
-    A1[hot-cache-load]:::on
-    A2[workspace-briefing]:::on
-    B1[vault-doc-startup-check]:::opt
-    B2[check-router-update]:::opt
+    A1["Reprendre où on en était"]:::on
+    A2["Dire quels vaults sont liés"]:::on
+    B1["Signaler une documentation en retard, au démarrage"]:::opt
+    B2["Prévenir quand une nouvelle version existe"]:::opt
   end
   subgraph M[Chaque message]
-    A3[decisions-recall]:::on
-    B3[wiki-query-first-nudge]:::opt
+    A3["Rappeler les décisions déjà prises"]:::on
+    B3["Chercher dans tes notes avant de répondre"]:::opt
   end
   subgraph O[Après un outil]
-    B4[wiki-autocommit]:::opt
-    B5[doc-propagation-checker]:::opt
+    B4["Garder les anciennes versions des notes"]:::opt
+    B5["Signaler une documentation en retard, après un commit"]:::opt
   end
   subgraph F[Fin de chaque réponse]
-    B6[vault-link-linter]:::opt
-    B7[hot-cache-update-prompt]:::opt
+    B6["Vérifier les liens vers tes notes"]:::opt
+    B7["Tenir à jour le résumé des derniers sujets"]:::opt
   end
-  J[session-auto-journal]:::opt -. toute la session .- S
+  J["Tenir un journal des sessions"]:::opt -. toute la session .- S
   classDef on fill:#d8f3dc,stroke:#2d6a4f;
   classDef opt fill:#f1f3f5,stroke:#868e96,stroke-dasharray: 4 3;
 ```
@@ -59,7 +59,7 @@ flowchart LR
 ## Activer ou désactiver un hook
 
 1. Ouvrez la « Gestion de la mémoire » (`/vault-memory`), puis le bouton **🛠 Workspace** et la page **Hooks**. Dans le panneau précédent (`/vaults`), c'est l'onglet **Configuration**, section **Hooks de ce workspace**.
-2. Les trois hooks toujours actifs sont marqués « toujours actif » ; chacun des huit autres se coche ou se décoche. Le « ? » à côté d'un hook ouvre son explication dans cette page.
+2. Les trois hooks toujours actifs sont marqués « toujours actif » ; chacun des huit autres se coche ou se décoche. Le « ? » à côté d'un hook ouvre cette page à la bonne section, qui porte le même nom que dans le panneau. Un panneau en anglais ouvre la page en anglais.
 3. Le choix vaut **pour ce projet seulement** (le dossier de la session). Il prend effet au prochain événement ; pour un hook de démarrage, à la prochaine session.
 
 Le choix est rangé dans `workspace-hooks.json`, à côté de la configuration du router, jamais dans le projet : un dépôt cloné ne peut donc pas activer chez vous un hook qui committe ou qui bloque.
@@ -76,9 +76,11 @@ Chaque hook a aussi une **variable d'environnement** qui le coupe partout (indiq
 
 ## Les trois hooks toujours actifs
 
-### `hot-cache-load`
+<a id="hot-cache-load"></a>
 
-*Dans le panneau : « Reprendre où on en était ».*
+### Reprendre où on en était
+
+*Nom technique : `hot-cache-load`.*
 
 **À quoi il sert.** Chaque nouvelle session repart de zéro. Ce hook fait retrouver à Claude, sans que vous ayez à le répéter, où en étaient les sujets du moment.
 
@@ -87,9 +89,11 @@ Chaque hook a aussi une **variable d'environnement** qui le coupe partout (indiq
 **Concrètement.** Lit un fichier. Muet sans vault.
 Pour le couper : `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 
-### `workspace-briefing`
+<a id="workspace-briefing"></a>
 
-*Dans le panneau : « Dire quels vaults sont liés ».*
+### Dire quels vaults sont liés
+
+*Nom technique : `workspace-briefing`.*
 
 **À quoi il sert.** Savoir dès la première ligne **dans quel vault ce projet va écrire**, et si la recherche sémantique de ce vault fonctionne vraiment.
 
@@ -98,9 +102,11 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 **Concrètement.** Lit la configuration et le disque des vaults liés (même Obsidian fermé). N'écrit rien.
 Pour le couper : `OBSIDIAN_ROUTER_NO_BINDING_BRIEFING=true` (tout le briefing) ou `OBSIDIAN_ROUTER_NO_SEMANTIC_READINESS=true` (le seul contrôle de la recherche sémantique). Ces variables se posent sur la machine, pas dans le `.env` du projet.
 
-### `decisions-recall`
+<a id="decisions-recall"></a>
 
-*Dans le panneau : « Rappeler les décisions déjà prises ».*
+### Rappeler les décisions déjà prises
+
+*Nom technique : `decisions-recall`.*
 
 **À quoi il sert.** Éviter qu'une nouvelle session re-propose une approche **déjà écartée**. Les décisions écrites dans le wiki ne servent que si quelqu'un les ressort au bon moment.
 
@@ -113,9 +119,11 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 ## Les huit hooks au choix
 
-### `wiki-query-first-nudge`
+<a id="wiki-query-first-nudge"></a>
 
-*Dans le panneau : « Chercher dans tes notes avant de répondre ».*
+### Chercher dans tes notes avant de répondre
+
+*Nom technique : `wiki-query-first-nudge`.*
 
 **À quoi il sert.** Le pire gaspillage d'une base de connaissances : poser une question dont la réponse y est déjà, et recevoir une réponse réinventée à la place.
 
@@ -126,9 +134,11 @@ Pour le couper : `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 **Concrètement.** Lit. N'écrit rien, ne bloque rien.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 
-### `session-auto-journal`
+<a id="session-auto-journal"></a>
 
-*Dans le panneau : « Tenir un journal des sessions ».*
+### Tenir un journal des sessions
+
+*Nom technique : `session-auto-journal`.*
 
 **À quoi il sert.** Garder la mémoire des sessions : trois semaines plus tard, retrouver ce qui a été décidé, et pourquoi.
 
@@ -140,9 +150,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 **Concrètement.** **Écrit** dans le vault.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 
-### `wiki-autocommit`
+<a id="wiki-autocommit"></a>
 
-*Dans le panneau : « Garder les anciennes versions des notes ».*
+### Garder les anciennes versions des notes
+
+*Nom technique : `wiki-autocommit`.*
 
 **À quoi il sert.** Avoir un historique et un retour arrière sur le wiki, sans faire de git à la main.
 
@@ -153,9 +165,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 **Concrètement.** **Écrit** dans l'historique git du vault.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 
-### `vault-link-linter`
+<a id="vault-link-linter"></a>
 
-*Dans le panneau : « Vérifier les liens vers tes notes ».*
+### Vérifier les liens vers tes notes
+
+*Nom technique : `vault-link-linter`.*
 
 **À quoi il sert.** Que les fichiers du vault cités dans une réponse soient des **liens qui s'ouvrent vraiment** dans Obsidian. Un chemin tapé en texte brut devient un lien cassé à l'affichage ([fiche 10](10-liens-et-navigation.md)).
 
@@ -165,9 +179,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 **Concrètement.** **Bloque** la fin d'une réponse fautive (code de sortie 2), le temps de la corriger.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 
-### `hot-cache-update-prompt`
+<a id="hot-cache-update-prompt"></a>
 
-*Dans le panneau : « Tenir à jour le résumé des derniers sujets ».*
+### Tenir à jour le résumé des derniers sujets
+
+*Nom technique : `hot-cache-update-prompt`.*
 
 **À quoi il sert.** Que le résumé des sujets récents (`wiki-meta/hot.md`, chargé par `hot-cache-load`) reste à jour. « Pense à rafraîchir le résumé » est exactement le genre de consigne qu'un modèle oublie.
 
@@ -177,9 +193,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 **Concrètement.** **Bloque** la fin d'une réponse (code de sortie 2) jusqu'au rafraîchissement.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 
-### `doc-propagation-checker`
+<a id="doc-propagation-checker"></a>
 
-*Dans le panneau : « Signaler une documentation en retard, après un commit ».*
+### Signaler une documentation en retard, après un commit
+
+*Nom technique : `doc-propagation-checker`.*
 
 **À quoi il sert.** Que la documentation ne décrive pas un produit qui n'existe plus : on livre une fonctionnalité, on oublie le CHANGELOG ou la page du wiki, et trois versions plus tard tout a dérivé.
 
@@ -189,9 +207,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 **Concrètement.** Lit et signale. Ne bloque jamais.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (coupe aussi le suivant).
 
-### `vault-doc-startup-check`
+<a id="vault-doc-startup-check"></a>
 
-*Dans le panneau : « Signaler une documentation en retard, au démarrage ».*
+### Signaler une documentation en retard, au démarrage
+
+*Nom technique : `vault-doc-startup-check`.*
 
 **À quoi il sert.** Découvrir **en début** de session que la documentation du vault est en retard, et non au moment où on en a besoin.
 
@@ -201,9 +221,11 @@ Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (coupe 
 **Concrètement.** Lit et signale. Ne bloque jamais.
 Pour le couper partout : `OBSIDIAN_ROUTER_NO_DOC_STARTUP_CHECK=true` (ou la variable du précédent, qui coupe les deux).
 
-### `check-router-update`
+<a id="check-router-update"></a>
 
-*Dans le panneau : « Prévenir quand une nouvelle version existe ».*
+### Prévenir quand une nouvelle version existe
+
+*Nom technique : `check-router-update`.*
 
 **À quoi il sert.** Ne pas rester sur une vieille version du router sans le savoir.
 

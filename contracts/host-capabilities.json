@@ -331,7 +331,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "2563f9e5acc22c65",
+      "fingerprint": "12017411ac5e4651",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -363,7 +363,7 @@
         "sentenceFor"
       ],
       "codex": "unverified",
-      "fingerprint": "e48506c0166e1ddf",
+      "fingerprint": "f0c60921e2dd0531",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, on a press, have the application's AI propose a vault's description from the names of some of its pages and the beginning of its home page; nothing is saved."
     },
@@ -786,7 +786,7 @@
         "openFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "d7451729660fc07f",
+      "fingerprint": "967451bb61676877",
       "hermes-desktop": "unverified",
       "what": "Open in the browser a web address the panel offers: convention page, repository, hooks guide, WireGuard installation, guide and prompt."
     },
