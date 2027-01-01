@@ -1620,6 +1620,42 @@ describe('the page', () => {
     }
   });
 
+  test('a page closed by a mere refresh takes its help with it, already said or still awaited, and for good', async () => {
+    const closes = {
+      'vault paused': (p) => { p.facts.project = { ...both, vaults: both.vaults.map((v) => (v.name === 'jardin' ? { ...v, paused: true } : v)) }; },
+      'principal vault only': (p) => { p.facts.project = { ...both, vaults: both.vaults.map((v) => (v.role === 'primary' ? { ...v, exclusive: true } : v)) }; },
+    };
+    for (const [name, close] of Object.entries(closes)) for (const isSaid of [true, false]) {
+      const of = `${name}, ${isSaid ? 'said' : 'awaited'}`;
+      let fail;
+      const p = open({ project: both, controls: may(both), conventions: { status: 'found', vault: 'jardin', guides: 'https://example.invalid/guides/', items: [{ id: 'source-type', isOn: false }] }, capabilities: { serverTools: {}, openLinks: {} }, linking: () => new Promise((resolve) => { fail = () => resolve({ isError: true }); }) });
+      await settle();
+      p.click(at(p, 'tab-secondary'));
+      await go(p, 'conventions-jardin');
+      p.click(p.document.querySelector('#screen .help'));
+      if (isSaid) {
+        fail();
+        await settle();
+        assert.match(p.text('screen'), /ne s’est pas ouverte/, of);
+      }
+      const read = async (change) => {
+        change(p);
+        p.facts.controls = may(p.facts.project);
+        p.fire(AGAIN_MS);
+        await settle();
+      };
+      await read(close);
+      // Counted: a whole page printed by a failed comparison exhausts the memory.
+      assert.equal(p.document.querySelectorAll('#screen .help').length, 0, of);
+      assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/, of);
+      await read(() => { p.facts.project = both; });
+      assert.equal(p.document.querySelectorAll('#screen .help').length, 2, of);
+      if (!isSaid) fail();
+      await settle();
+      assert.doesNotMatch(p.text('screen'), /ne s’est pas ouverte/, of);
+    }
+  });
+
   test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();

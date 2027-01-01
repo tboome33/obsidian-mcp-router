@@ -150,9 +150,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -162,6 +162,8 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   let canRead = false;
   let canOpenLinks = false;
   let links = 0;
+  /** The page in sight, as last drawn. */
+  let place = null;
   /** How this application's AI can be asked for a description: into the field, in the discussion, or not at all. */
   let suggests = null;
   let stopped = false;
@@ -640,8 +642,9 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     links += 1;
     const id = links;
     const isMine = () => !stopped && doing.link?.id === id;
-    const say = (link) => { if (isMine()) show({ ...doing, link }); };
-    doing = { ...doing, link: { ...doing.link, id } };
+    const from = place;
+    const say = (link) => { if (isMine()) show({ ...doing, link: link && { ...link, place: from } }); };
+    doing = { ...doing, link: { ...doing.link, id, place: from } };
     // It may be asking the person first: no answer yet is no refusal, and the one that comes is still heard.
     const late = win.setTimeout(() => say({ id, url, ended: 'unsure' }), ANSWER_MS);
     let link = null;
@@ -1128,7 +1131,13 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   function draw() {
     if (stopped) return;
-    const view = memoryView(shownFacts(), { t, now: now(), tab, doing, isBrainOpen, sort });
+    const seen = () => memoryView(shownFacts(), { t, now: now(), tab, doing, isBrainOpen, sort });
+    let view = seen();
+    if (isLinkPast(doing.link, view.place)) {
+      doing = { ...doing, link: null };
+      view = seen();
+    }
+    place = view.place;
     // The same picture is left alone: the focus and the place in the list stay.
     const shown = JSON.stringify([language, view]);
     if (shown === drawn) return;
