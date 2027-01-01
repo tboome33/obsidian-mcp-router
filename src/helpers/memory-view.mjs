@@ -105,7 +105,7 @@
  *
  * The other screens are made of BLOCKS, a small vocabulary each application draws once. An `Act` is a button and
  * what it does: put something on screen, ask for one change, go to a tab, or have the application read, open or explain something.
- * @typedef {{ show: PanelDoing } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { link: string } | { console: string }} Do
+ * @typedef {{ show: PanelDoing } | { step: { id: string, isOpen: boolean } } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { link: string } | { console: string }} Do
  * @typedef {{ id: string, label: string, look: 'main'|'plain'|'bare', do: Do, isOff: boolean, tip: string|null }} Act
  * @typedef {{ id: string, label: string, what: string|null, isChosen: boolean, do: Do|null }} Option
  * @typedef {'plain'|'quiet'|'warning'|'strong'} Tone
@@ -138,9 +138,9 @@
  * What can be turned on or off, one card each, a few at a time (`cardsInSight`): a vault's conventions and a workspace's hooks look and behave alike.
  * @typedef {Act & { name: string }} NamedAct `name`: what a screen reader says, where several buttons bear the same word
  * @typedef {{ id: string, name: string, what: string, isOn: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null,
- *   help: { lines: string[], guide: Act|null }|null, question: QuestionPage|null }} Card
+ *   help: { lines: string[], guide: NamedAct|null }|null, question: QuestionPage|null }} Card
  *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `help`: null while folded; `question`: asked in the card, in the place of the rest)
- * @typedef {{ id: string, base: PanelDoing, at: string|null, page: string, before: string, after: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight
+ * @typedef {{ id: string, at: string|null, page: string, before: string, after: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight
  * @typedef {{ id: string, label: string, name: string, isChosen: boolean, do: Do|null }} CardStep a button of the bar under the cards; `do`: null for the page in sight, and past the ends
  * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
  * @typedef {{ kind: 'workspace', title: string, scope: string, note: string|null, enrichment: { title: string,
@@ -428,7 +428,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   if (change?.action === 'hook') {
     const one = controls.hooks?.canChange ? controls.hooks.chosen.find((h) => h.name === change.value) : null;
-    return Boolean(one) && typeof change.isOn === 'boolean' && one.isOn !== change.isOn;
+    return Boolean(one) && !one.isEverywhere && typeof change.isOn === 'boolean' && one.isOn !== change.isOn;
   }
   const isCandidate = controls.candidates?.some((v) => v.name === change?.value) === true;
   // The first one of a project known to have none.
@@ -609,22 +609,26 @@ const STEPS_MOST = 5;
 function cardSet(id, items, base, question, doing, t) {
   const asked = question ? doing.asking.value : null;
   return {
-    id, base, at: asked ?? doing.card?.id ?? null, page: t('memory.card.page', { n: '{n}', total: '{total}' }), before: t('memory.card.before'), after: t('memory.card.after'),
+    id, at: asked ?? doing.card?.id ?? null, page: t('memory.card.page', { n: '{n}', total: '{total}' }), before: t('memory.card.before'), after: t('memory.card.after'),
     cards: items.map(({ change, more, example, guide, ...one }) => {
       const isOpen = asked === null && doing.card?.isOpen === true && doing.card.id === one.id;
       return {
         ...one,
         turn: change && { ...act(`turn-${one.id}`, t(one.isOn ? 'memory.card.turnOff' : 'memory.card.turnOn'), { change }), name: t(one.isOn ? 'memory.conventions.turnOff' : 'memory.conventions.turnOn', { name: one.name }) },
         fold: more || guide ? { ...act(`fold-${one.id}`, t(isOpen ? 'memory.card.less' : 'memory.card.more'), { show: { ...base, card: { id: one.id, isOpen: !isOpen } } }), name: `${t(isOpen ? 'memory.card.less' : 'memory.card.more')} : ${one.name}` } : null,
-        help: isOpen ? { lines: [more, example].filter(Boolean), guide: guide && act(`guide-${one.id}`, t('memory.card.guide'), { link: guide }) } : null,
+        help: isOpen ? { lines: [more, example].filter(Boolean), guide: guide && { ...act(`guide-${one.id}`, t('memory.card.guide'), { link: guide }), name: `${t('memory.card.guide')} : ${one.name}` } } : null,
         question: asked === one.id ? question : null,
       };
     }),
   };
 }
 
+/** The card in use once this is asked: the one it is about, so that it stays in sight whatever is said above it. */
+export const cardAfter = (change, card) => (['convention', 'hook'].includes(change.action) ? { id: change.value, isOpen: card?.id === change.value && card?.isOpen === true } : card);
+
 /**
  * The page of cards in sight, `per` of them at most: the one that holds the card in use; and the bar to the others.
+ * `step` changes the card alone: what was said stays, or its room would hold another card and the page would not be the next one.
  * @param {CardSet} set
  * @returns {{ cards: Card[], bar: CardStep[] }}
  */
@@ -632,7 +636,7 @@ export function cardsInSight(set, per = CARDS_A_PAGE) {
   const total = Math.ceil(set.cards.length / per);
   const shown = Math.floor(Math.max(0, set.cards.findIndex((c) => c.id === set.at)) / per);
   const to = (n, id, label, name) => ({ id: `cards-${id}`, label, name, isChosen: id === String(n + 1) && n === shown,
-    do: n < 0 || n >= total || n === shown ? null : { show: { ...set.base, card: { id: set.cards[n * per].id, isOpen: false } } } });
+    do: n < 0 || n >= total || n === shown ? null : { step: { id: set.cards[n * per].id, isOpen: false } } });
   const from = Math.max(0, Math.min(shown - Math.floor(STEPS_MOST / 2), total - STEPS_MOST));
   return {
     cards: set.cards.slice(shown * per, (shown + 1) * per),

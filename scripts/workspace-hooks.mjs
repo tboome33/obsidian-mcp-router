@@ -68,9 +68,10 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
     const raw = readKnownRaw(file);
-    // `--was`: the state the person was asked about. In another one meanwhile, nothing is written.
+    // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
     const was = option(args, '--was');
-    if (was !== null && was !== (status(workspace, file, settings).optIn.some((h) => h.name === hook && (h.enabled || h.global)) ? 'on' : 'off')) {
+    const now = status(workspace, file, settings).optIn.find((h) => h.name === hook);
+    if (was !== null && (now?.global || was !== (now?.enabled ? 'on' : 'off'))) {
       throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
     }
     writeState(withHookKept(raw, workspace, hook, isOn), file);

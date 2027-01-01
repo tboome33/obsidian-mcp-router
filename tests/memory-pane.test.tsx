@@ -384,7 +384,7 @@ const applying = (state: { audit: unknown }) => (tool: string, args: Record<stri
   const held = new Set((state.audit as typeof AUDIT).candidates[0]!.conventions)
   ids.forEach(id => held.add(id))
   remove.forEach(id => held.delete(id))
-  state.audit = { ...AUDIT, candidates: [{ path: 'CLAUDE.md', conventions: [...held] }] }
+  state.audit = { ...(state.audit as typeof AUDIT), candidates: [{ path: 'CLAUDE.md', conventions: [...held] }] }
 
   return { installed: ids, removed: remove, verified: true }
 }
@@ -440,7 +440,7 @@ test('the conventions: each its name, what it does, its state and its button; on
   await ui.press({ key: 'memory-fold-source-type' })
   expect(await helps()).toEqual([true, false])
   expect((await texts(ui, 'memory-help-source-type')).join(' ')).toMatch(/Exemple : /)
-  expect(((await ui.find({ key: 'memory-guide-source-type' })) as any).props.label).toBe('Lire le guide complet sur GitHub')
+  expect(((await ui.find({ key: 'memory-guide-source-type' })) as any).props.label).toBe('Lire le guide complet sur GitHub : Sources des pages')
   await ui.press({ key: 'memory-fold-heading-hierarchy' })
   expect(await helps()).toEqual([false, true])
   await ui.press({ key: 'memory-fold-heading-hierarchy' })
@@ -1031,6 +1031,39 @@ test('more conventions than the pane has room for: fewer a page, the bar to the 
   await ui.unmount()
 })
 
+test('a message takes room from the cards: the one changed stays in sight, and the message stays from a page to the next', async ($, on) => {
+  const many = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`)
+  const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library: many } })
+  state.onWrite = applying(state)
+  await wide.unmount()
+  const names = async (ui: any) => (await texts(ui, 'memory-cards-conventions')).filter(line => /^(Regle \d|Résumé)/.test(line)).map(line => line.replace('Regle ', ''))
+  // The lowest pane where four cards fit: under a message, three.
+  const at = (rows: number) => $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+  let rows = 28
+  let ui: any
+  for (; ; rows += 0.5) {
+    ui = await at(rows)
+    await showConventions(ui, state)
+    if ((await names(ui)).length === 4) break
+    await ui.press({ key: 'memory-back' })
+    await ui.unmount()
+  }
+  await ui.press({ key: 'memory-cards-2' })
+  expect(await names(ui)).toEqual(['03', '04', '05', '06'])
+  await turn(ui, 'regle-06')
+  expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
+  expect(await names(ui)).toEqual(['05', '06', '07'])
+  await ui.press({ key: 'memory-cards-1' })
+  const seen = await names(ui)
+  for (const _ of [2, 3, 4]) {
+    await ui.press({ key: 'memory-cards-after' })
+    seen.push(...(await names(ui)))
+  }
+  expect(seen.slice(1)).toEqual(many.map(id => id.replace('regle-', '')))
+  expect(await has(ui, /C’est changé/)).toBe(true)
+  await ui.unmount()
+})
+
 test('the longest help, in a pane of the usual size: the other cards stay whole, as measured in the application', async ($, on) => {
   // « Langues » says more than the others: where it is chosen.
   const library = ['auto-enrichment', 'log-discipline', 'languages']
@@ -1051,6 +1084,35 @@ test('the longest help, in a pane of the usual size: the other cards stay whole,
   expect(await at(44)).toEqual([true, true])
   expect(await at(34)).toEqual([true, false])
 })
+
+for (const rows of [22, 26])
+  test(`a pane too low for one card (${rows}): part of what it says, a grey bar to the rest, its buttons and the foot always there`, async ($, on) => {
+    const { state, ui: wide } = await opened($, on, { list: SOFT, audit: { ...AUDIT, library: ['auto-enrichment', 'log-discipline'] } })
+    await wide.unmount()
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 50, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+    await showConventions(ui, state)
+    const readAll = async (where: string, needed: string[]) => {
+      const seen = new Set<string>()
+      for (let more = true; more; ) {
+        for (const line of (await texts(ui, where)).filter(one => !/^([▲▼]|Lignes .*)$/.test(one))) seen.add(line)
+        for (const key of needed) expect([key, Boolean(await ui.find({ key }))]).toEqual([key, true])
+        more = (await ui.find({ key: 'memory-list-down' }) as any)?.type === 'Button'
+        if (more) await ui.press({ key: 'memory-list-down' })
+      }
+
+      return [...seen].join(' ')
+    }
+    await reach(ui, 'auto-enrichment')
+    await ui.press({ key: 'memory-fold-auto-enrichment' })
+    const help = await readAll('memory-card-part', ['memory-turn-auto-enrichment', 'memory-fold-auto-enrichment', 'memory-back', 'memory-cards-steps'])
+    expect(help).toMatch(/^L’assistant pense de lui-même.*Il repère ce qui mérite.*En lecture seule, rien n’est écrit\. Exemple : tu dis.*des mois plus tard\.$/)
+    // The question starts at its own first line.
+    await ui.press({ key: 'memory-turn-auto-enrichment' })
+    const asked = await readAll('memory-question', ['memory-yes', 'memory-no', 'memory-back'])
+    expect(asked).toMatch(/^Activer « Enrichir le wiki ».* L’assistant pense de lui-même.*tous les workspaces.*Ton oui vaut pour ce seul changement\.( Annuler Activer)?$/)
+    await ui.press({ key: 'memory-no' })
+    await ui.unmount()
+  })
 
 test('leaving the tab leaves the question: it is not there on the way back', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })

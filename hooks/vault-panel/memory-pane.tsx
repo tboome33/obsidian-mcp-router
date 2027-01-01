@@ -626,6 +626,11 @@ export function drawMemory(
     return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + (card.help ? ACT_ROWS + 0.7 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
   }
 
+  // Its name says what it is about; the eye has the card around it.
+  const pressNamed = (act: NonNullable<Card['turn']>, isBusy: boolean) => (isBusy ? <Text key={`memory-${act.id}`} dimColor>{act.label}</Text> : (
+    <Button key={`memory-${act.id}`} label={act.name} variant="secondary" onPress={() => given.onDo(act.do)}><Text>{act.label}</Text></Button>
+  ))
+
   // An unfolding word, with its arrow: a press with no frame around it.
   const foldOf = (card: Card, isBusy: boolean, isSlim = false) => {
     if (!card.fold) return null
@@ -634,7 +639,26 @@ export function drawMemory(
     return isBusy ? <Box key={`memory-${card.fold.id}`} paddingX={0.65}>{words}</Box> : bare(`memory-${card.fold.id}`, card.fold.name, words, () => given.onDo(card.fold!.do))
   }
 
-  const cardOf = (card: Card, isSlim: boolean, isBusy: boolean) => {
+  // What a card says, sentence by sentence: where even alone it is higher than its room, part of them, and a grey bar.
+  const saidIn = (card: Card) => (card.question ? card.question.lines : [card.what, card.note, ...(card.help?.lines ?? [])]).filter(Boolean) as string[]
+  const sentencesIn = (card: Card) => saidIn(card).flatMap(said => said.split(/(?<=[.!?]) (?=\p{Lu})/u))
+  const smallRows = (said: string[]) => said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0)
+  const partOf = (card: Card, room: number) => {
+    const said = sentencesIn(card)
+    const left = Math.max(SMALL_ROWS, room - (cardRows(card, false) - smallRows(saidIn(card))))
+    const list = listWindow({ total: said.length, rows: left, taken: 0, top: given.top, heights: said.map(line => smallRows([line])), around: 0, fewest: 1 })
+
+    return (
+      <Box key="memory-card-part" flexDirection="row" gap={1}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          {said.slice(list.top, list.top + list.size).map((line, at) => <Text key={`memory-card-part-${list.top + at}`} size="caption">{line}</Text>)}
+        </Box>
+        {barOf(list, said.length, left)}
+      </Box>
+    )
+  }
+
+  const cardOf = (card: Card, isSlim: boolean, isBusy: boolean, part: ReturnType<typeof partOf> | null = null) => {
     const { question, turn, help } = card
     const isUsed = Boolean(question || help)
     const { press } = acting(isBusy)
@@ -644,7 +668,7 @@ export function drawMemory(
         {question ? (
           <Box key="memory-question" flexDirection="column" gap={0.3}>
             <Text key="memory-question-title" weight="semibold">{question.title}</Text>
-            {question.lines.map((line, at) => <Text key={`memory-question-${at}`} size="caption">{line}</Text>)}
+            {part ?? question.lines.map((line, at) => <Text key={`memory-question-${at}`} size="caption">{line}</Text>)}
             <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">
               {press('memory-no', question.no, () => given.onAnswer(false))}
               {press('memory-yes', question.yes, () => given.onAnswer(true), true)}
@@ -661,22 +685,19 @@ export function drawMemory(
                 {isSlim && foldOf(card, isBusy, true)}
               </Box>
             </Box>
-            {!isSlim && card.what && <Text size="caption" dimColor>{card.what}</Text>}
-            {!isSlim && card.note && <Text key={`memory-card-note-${card.id}`} size="caption">{card.note}</Text>}
+            {!isSlim && !part && card.what && <Text size="caption" dimColor>{card.what}</Text>}
+            {!isSlim && !part && card.note && <Text key={`memory-card-note-${card.id}`} size="caption">{card.note}</Text>}
             {help && (
               <Box key={`memory-help-${card.id}`} flexDirection="column" gap={0.3}>
                 {line(`memory-help-line-${card.id}`)}
-                {help.lines.map((said, at) => <Text key={`memory-help-${card.id}-${at}`} size="caption">{said}</Text>)}
-                {help.guide && <Box flexDirection="row">{press(`memory-${help.guide.id}`, help.guide.label, () => given.onDo(help.guide!.do))}</Box>}
+                {part ?? help.lines.map((said, at) => <Text key={`memory-help-${card.id}-${at}`} size="caption">{said}</Text>)}
+                {help.guide && <Box flexDirection="row">{pressNamed(help.guide, isBusy)}</Box>}
               </Box>
             )}
             {!isSlim && (card.fold || turn) && (
               <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={ACT_ROWS}>
                 {foldOf(card, isBusy) ?? <Box />}
-                {turn && (isBusy ? press(`memory-${turn.id}`, turn.label, () => undefined) : (
-                  // Its name says what it is about; the eye has the card around it.
-                  <Button key={`memory-${turn.id}`} label={turn.name} variant="secondary" onPress={() => given.onDo(turn.do)}><Text>{turn.label}</Text></Button>
-                ))}
+                {turn && pressNamed(turn, isBusy)}
               </Box>
             )}
           </Box>
@@ -686,13 +707,16 @@ export function drawMemory(
   }
 
   const seenOf = (set: CardSet, around: number) => {
+    const room = given.rows > 0 ? given.rows - around : Infinity
     // Under a question, only its two answers, and leaving the page: another card pressed would take its place.
     const isAsking = set.cards.some(card => card.question)
-    const { cards, bar, slim } = cardsThatFit(set, given.rows > 0 ? given.rows - around : Infinity, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK)
+    const { cards, bar, slim } = cardsThatFit(set, room, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK)
+
+    const isTooHigh = cards.length === 1 && Boolean(cards[0]!.help || cards[0]!.question) && cardRows(cards[0]!, false) + CARD_BLANK > room
 
     return {
       bar,
-      draw: (isBusy: boolean) => <Box key={`memory-cards-${set.id}`} flexDirection="column" gap={CARD_GAP}>{cards.map(card => cardOf(card, slim.includes(card.id), isBusy || (isAsking && !card.question)))}</Box>,
+      draw: (isBusy: boolean) => <Box key={`memory-cards-${set.id}`} flexDirection="column" gap={CARD_GAP}>{cards.map(card => cardOf(card, slim.includes(card.id), isBusy || (isAsking && !card.question), isTooHigh ? partOf(card, room - CARD_BLANK) : null))}</Box>,
     }
   }
 

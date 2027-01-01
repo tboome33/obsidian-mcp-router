@@ -6,7 +6,7 @@ import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import { drawMemory, isLimitedNow, memoryFacts, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { agreedTo, countOf, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
+import { agreedTo, cardAfter, countOf, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, ticked } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1989,7 +1989,9 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
   // The rights are confirmed where they are unfolded, under the sentence that says what each one gives.
   if (change.action !== 'rights' && questionOf(change, facts.project, t, { controls: facts.controls })) {
-    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null, made: null }))
+    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null, made: null, card: cardAfter(change, now?.card) }))
+    // Read from its first line.
+    await update($, memoryTop, () => 0)
 
     return
   }
@@ -2010,6 +2012,9 @@ async function answerMemoryQuestion($: EngineInterface, answer: boolean | 'other
 
     return isTaken ? { ...was, asking: null, shown: null, ended: answer ? null : 'declined' } : was
   })
+  if (isTaken) {
+    await update($, memoryTop, () => 0)
+  }
   if (answer && isTaken) {
     await sendMemoryChange($, agreedTo(drawn.asking as PanelChange, answer === 'other'), drawn.shown, null)
   }
@@ -2513,9 +2518,13 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
     await update($, memoryDraft, () => null)
     // Another name picked in a list leaves its page open, and what was asked from it.
     await update($, memoryDoing, now => ({ ...(what.show as MemoryDoing), ...('pick' in what.show ? { link: now?.link } : {}) }))
-    if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null)) {
+    if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null) || what.show.card) {
       await update($, memoryTop, () => 0)
     }
+  } else if ('step' in what) {
+    // Another page of cards: a question is left, what was said stays.
+    await update($, memoryDoing, now => (now?.isSent ? now : { ...now, asking: null, shown: null, card: what.step }))
+    await update($, memoryTop, () => 0)
   } else if ('read' in what) {
     await refreshOrRedial($)
   } else if ('suggest' in what) {

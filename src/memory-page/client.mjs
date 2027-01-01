@@ -153,9 +153,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, cardAfter: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardAfter, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -426,7 +426,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
-    doing = { ...doing, made: madeIn(wanted, tab, primaryNameOf(facts.project)), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
+    doing = { ...doing, card: cardAfter(wanted, doing.card), made: madeIn(wanted, tab, primaryNameOf(facts.project)), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
     draw();
     let ended = 'unsure';
     try {
@@ -675,6 +675,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   function perform(what) {
     // Nothing takes the place of a change on its way: its page would forget that it was sent.
     if (what.show) { if (!doing.isSent) show(what.show); }
+    else if (what.step) { if (!doing.isSent) show({ ...doing, card: what.step }); }
     else if (what.change) change(what.change);
     else if (what.tab) goTo(what.tab);
     else if (what.conventions) openConventions(what.conventions);
@@ -905,7 +906,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       ...(isSlim ? [] : [
         make('p', 'quiet', card.what),
         card.note ? make('p', 'note', card.note) : null,
-        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? button(card.help.guide, isBusy) : null) : null,
+        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? named(card.help.guide, '', card.help.guide.label) : null) : null,
         fold || card.turn ? make('div', 'row', fold ?? make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
       ]));
     node.setAttribute('aria-labelledby', name.id);

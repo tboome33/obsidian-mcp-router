@@ -147,7 +147,7 @@ describe('scripts/workspace-hooks.mjs', () => {
     // Asked about in another state than the one it is in: nothing is written, whichever way.
     const set = (hook, to, was) => run(['set', '--workspace', ws, '--hook', hook, to, '--was', was], file, settings);
     const before = fs.readFileSync(file, 'utf8');
-    for (const [hook, to, was] of [['session-auto-journal', '--on', 'off'], ['wiki-autocommit', '--off', 'on'], ['check-router-update', '--on', 'off']]) {
+    for (const [hook, to, was] of [['session-auto-journal', '--on', 'off'], ['wiki-autocommit', '--off', 'on'], ['check-router-update', '--on', 'off'], ['check-router-update', '--off', 'on']]) {
       assert.throws(() => set(hook, to, was), (err) => err.isStale === true && /changed meanwhile/.test(err.message));
     }
     assert.equal(fs.readFileSync(file, 'utf8'), before);

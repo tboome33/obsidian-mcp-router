@@ -42,7 +42,7 @@ const rooms = new WeakMap();
 const ELEMENT = Object.getPrototypeOf(Object.getPrototypeOf(parseHTML(html).document.createElement('article')));
 Object.defineProperties(ELEMENT, {
   offsetHeight: { configurable: true, get() { return this.querySelector('.help') ? 200 : this.querySelector('p') ? 90 : 40; } },
-  clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? rooms.get(this.ownerDocument) ?? 600 : 0; } },
+  clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? [rooms.get(this.ownerDocument) ?? 600].map((room) => (typeof room === 'function' ? room() : room))[0] : 0; } },
 });
 
 /** What a server says that offers no change: it has no such tool. */
@@ -896,6 +896,29 @@ describe('the page', () => {
     low(50);
     p.click(p.document.getElementById('fold-session-auto-journal'));
     assert.deepEqual(shown(), ['whole', 'whole']);
+  });
+
+  test('a message takes room from the cards: the one changed stays in sight, and the next page is the next one', async () => {
+    const ids = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
+    const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
+    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' } });
+    await settle();
+    // Four cards fit; three under a message.
+    rooms.set(p.document, () => (p.document.querySelector('#screen .notice, #screen .warning') ? 370 : 396));
+    await go(p, 'door-conventions');
+    await go(p, 'cards-2');
+    const shown = () => cards(p).map((one) => one.querySelector('h4').textContent.replace('Regle ', ''));
+    assert.deepEqual(shown(), ['03', '04', '05', '06']);
+    p.facts.conventions = many(['regle-06']);
+    turn(p, 'regle-06');
+    await settle();
+    assert.match(p.text('screen'), /C’est changé/);
+    assert.deepEqual(shown(), ['05', '06', '07']);
+    await go(p, 'cards-1');
+    assert.deepEqual([shown(), /C’est changé/.test(p.text('screen'))], [['Résumé en tête de page', '00', '01'], true]);
+    const seen = [...shown()];
+    for (const _ of [2, 3, 4]) { await go(p, 'cards-after'); seen.push(...shown()); }
+    assert.deepEqual(seen.slice(1), ids.map((id) => id.replace('regle-', '')));
   });
 
   test('a change that ended is said although its vault, or the project, is no longer shown; not beside another primary', async () => {

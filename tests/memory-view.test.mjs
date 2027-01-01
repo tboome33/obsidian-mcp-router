@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
-import { ENRICHMENTS, MEMORY_TABS, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
+import { ENRICHMENTS, MEMORY_TABS, agreedTo, cardAfter, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, ticked } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -1443,9 +1443,9 @@ describe('the cards, page after page', () => {
   test('four at most, and a bar that leads to each of the others', () => {
     const first = cardsInSight(setOf());
     assert.deepEqual([named(first), bar(first)], [ids.slice(0, 4), '‹- 1*- 2 3 ›']);
-    const last = cardsInSight(setOf(first.bar[3].do.show));
+    const last = cardsInSight(setOf({ card: first.bar[3].do.step }));
     assert.deepEqual([named(last), bar(last)], [ids.slice(8), '‹ 1 2 3*- ›-']);
-    assert.deepEqual(named(cardsInSight(setOf(last.bar[0].do.show))), ids.slice(4, 8));
+    assert.deepEqual(named(cardsInSight(setOf({ card: last.bar[0].do.step }))), ids.slice(4, 8));
     // Asked about one whose help was open: the question takes its place, on the same page.
     const asking = cardsInSight(setOf({ card: { id: 'regle-5', isOpen: true }, asking: { action: 'hook', value: 'regle-5', isOn: true } }));
     assert.deepEqual([named(asking), asking.cards.map((c) => [c.help !== null, c.question !== null])], [ids.slice(4, 8), [[false, false], [false, true], [false, false], [false, false]]]);
@@ -1454,9 +1454,22 @@ describe('the cards, page after page', () => {
     assert.deepEqual(cardsInSight({ ...setOf(), cards: setOf().cards.slice(0, 4) }).bar, [], 'one page has no bar');
   });
 
+  test('a hook on for the whole computer meanwhile: what was asked about it is offered no more', () => {
+    const offered = (isEverywhere, isOn) => isOffered({ action: 'hook', value: 'un-hook', isOn: !isOn }, { project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { always: [], chosen: [{ name: 'un-hook', isOn, isEverywhere }], canChange: true } } });
+    assert.deepEqual([true, false].flatMap((isEverywhere) => [true, false].map((isOn) => offered(isEverywhere, isOn))), [false, false, true, true]);
+  });
+
+  test('a change keeps its card in sight, its help as it was; another change leaves the cards alone', () => {
+    const open = { id: 'regle-5', isOpen: true };
+    assert.deepEqual(cardAfter({ action: 'hook', value: 'regle-5', isOn: true }, open), open);
+    assert.deepEqual(cardAfter({ action: 'convention', value: 'regle-7', isOn: true }, open), { id: 'regle-7', isOpen: false });
+    assert.deepEqual(cardAfter({ action: 'hook', value: 'regle-7', isOn: true }, null), { id: 'regle-7', isOpen: false });
+    assert.equal(cardAfter({ action: 'pause', value: 'jardin', isOn: true }, open), open);
+  });
+
   test('many pages: five numbers at most, around the one in sight, and every page is reached', () => {
     const many = Array.from({ length: 40 }, (_, i) => `regle-${i}`);
-    const set = { ...setOf(), cards: many.map((id) => ({ id })), base: {} };
+    const set = { ...setOf(), cards: many.map((id) => ({ id })) };
     const at = (n) => bar(cardsInSight({ ...set, at: many[n * 4] })).replaceAll('-', '');
     assert.deepEqual([0, 1, 4, 8, 9].map(at), ['‹ 1* 2 3 4 5 ›', '‹ 1 2* 3 4 5 ›', '‹ 3 4 5* 6 7 ›', '‹ 6 7 8 9* 10 ›', '‹ 6 7 8 9 10* ›']);
     const seen = [];
@@ -1464,7 +1477,7 @@ describe('the cards, page after page', () => {
       seen.push(...named(found));
       const next = found.bar.at(-1).do;
       if (!next) break;
-      found = cardsInSight({ ...set, at: next.show.card.id });
+      found = cardsInSight({ ...set, at: next.step.id });
     }
     assert.deepEqual(seen, many);
   });
