@@ -294,6 +294,11 @@ describe('what may be changed', () => {
       assert.equal(show({ project: two, controls }, { doing: { page: 'primary', pick } }).screen.page.picked, picked);
     }
     assert.equal(tile({ page: 'primary', keepOld: false }).page.keep.isOn, false);
+    // The family's too: its activation would keep it in use, without the rights of this project. It stays beside, and that is said.
+    const both = known([vault({ family: true, writeTier: 'locked' }), garden]);
+    const { keep } = show({ project: both, controls }, { doing: { page: 'primary', keepOld: false } }).screen.page;
+    assert.deepEqual([keep.isOn, keep.isFixed, /aussi le vault familial/.test(keep.label), page.keep.isFixed], [true, true, true, false]);
+    assert.deepEqual([true, false].map((keepOld) => isOffered({ action: 'primary', value: 'jardin', keepOld }, { project: both, controls })), [true, false]);
     for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
       const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
       assert.deepEqual([none.choices, none.keep], [[], null]);

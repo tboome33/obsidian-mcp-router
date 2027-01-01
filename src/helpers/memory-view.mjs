@@ -124,7 +124,7 @@
  * @typedef {{ kind: 'blocks', id: string, heading: string, parts: { id: string, label: string, isChosen: boolean, do: Do|null }[], acts: Act[], back: Act|null, blocks: Block[], items: Block[],
  *   question: QuestionPage|null, notice: { text: string, tone: 'plain'|'warning' }|null, isBusy: boolean }} BlocksScreen
  *   (`parts`: the pages of this tab, in sight on each of them, in the place of its heading; the one shown leads nowhere, or what is ticked there would be lost; `items`: a list as long as the vaults are many; `question`: alone on screen until it is answered)
- * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean }|null, note: string }} PrimaryPage
+ * @typedef {{ kind: 'primary', title: string, back: string, cancel: string, label: string, choices: { name: string, label: string }[], picked: string|null, pick: string, keep: { label: string, isOn: boolean, isFixed: boolean }|null, note: string }} PrimaryPage
  * @typedef {{ kind: 'conventions', vault: string|null, title: string, back: string, scope: string, count: string|null,
  *   note: { text: string, tone: 'plain'|'warning' }|null, open: string|null, canRetry: boolean,
  *   items: { id: string, name: string, what: string, isOn: boolean, always: string|null, choices: { isOn: boolean, label: string }[], press: string|null, help: string, guide: string }[],
@@ -438,7 +438,9 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
-  return change?.action === 'primary' && typeof change.keepOld === 'boolean' && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
+  return change?.action === 'primary' && typeof change.keepOld === 'boolean'
+    // The family's too, its own tab keeps it in use: let go here, it would lose the rights set for this project.
+    && (change.keepOld || !primary.family) && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
 }
 
 /**
@@ -620,7 +622,7 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
       choices: choices.map((name) => ({ name, label: oneLine(name) })),
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
-      keep: choices.length > 0 ? { label: t('memory.primary.keep', { vault: oneLine(primary.name) }), isOn: doing.keepOld !== false } : null,
+      keep: choices.length > 0 ? { label: t(primary.family ? 'memory.primary.keepFamily' : 'memory.primary.keep', { vault: oneLine(primary.name) }), isOn: primary.family === true || doing.keepOld !== false, isFixed: primary.family === true } : null,
       note: controls.links && !isPlainName(primary.name) ? `${oneLine(primary.name)} : ${t('memory.link.oddName')}` : t(!controls.links ? 'memory.links.elsewhere' : isUnread ? 'memory.primary.fixedUnread' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }

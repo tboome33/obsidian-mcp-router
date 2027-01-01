@@ -983,6 +983,19 @@ test('another primary: one write, the old one kept unless it is unticked', async
   await ui.unmount()
 })
 
+test('another primary, the former one the family vault too: no box to let it go, the reason in its place, and it is kept', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: 'atelier', familyNames: ['atelier'] } })
+  await ui.press({ key: 'memory-door-primary' })
+  expect(await until(ui, { type: 'Text', text: /aussi le vault familial/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-keep' })).toBeFalsy()
+  await ui.press({ key: 'memory-choose' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => (c.args.also as string[]).includes('atelier'))).toEqual([true])
+  await ui.unmount()
+})
+
 for (const [what, settings, said] of [['writable everywhere', { fixed: ['atelier'], writableEverywhere: ['atelier'] }, 'writable'], ['read-only everywhere', { fixed: ['atelier'], writableEverywhere: [] }, 'locked']] as const) {
   test(`another primary, the former one become ${what} under the question: asked again, then written with that`, async ($, on) => {
     const { state, ui, own } = await lots($, on)

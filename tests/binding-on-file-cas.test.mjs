@@ -281,8 +281,8 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       if (isDone) await go; else await assert.rejects(go, /no longer holds/);
       assert.equal(file.writes, isDone ? 1 : 0, `removed, ${familyVault}`);
     }
-    // A new primary, the first or another; the one it replaces may be the family's.
-    for (const [familyVault, also, isDone] of [['ref', [], true], ['work', [], false], ['second', [], false], ['notes', ['notes'], true], ['notes', [], true]]) {
+    // A new primary, the first or another; the one it replaces may be the family's, and is then kept beside.
+    for (const [familyVault, also, isDone] of [['ref', [], true], ['work', [], false], ['second', [], false], ['notes', ['notes'], true], ['notes', [], false]]) {
       const { file, seam, read } = disk({ ...BOUND, also: [] });
       const digest = read().digest;
       file.config = { ...file.config, remoteVaults: [twin], familyAccess: { vault: familyVault, allowWorkspaceActivation: true, activeWorkspaces: Object.keys(file.config.workspaceBindings) } };

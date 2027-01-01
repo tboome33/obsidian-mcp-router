@@ -1045,6 +1045,17 @@ describe('the page', () => {
     assert.match(p.document.querySelector('.rights .tier').textContent, /🔒/);
   });
 
+  test('the primary is the family vault too: no box to let it go, the reason in its place, and it is kept', async () => {
+    const shared = known([vault({ family: true }), garden]);
+    const p = open({ project: shared, controls: may(shared), change: { status: 'declined' } });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.getElementById('keep-old'), null);
+    assert.match(p.text('screen'), /aussi le vault familial/);
+    p.click(button(p, 'Choisir'));
+    assert.equal(p.calls().at(-1).arguments.keepOld, true);
+  });
+
   test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
     await settle();

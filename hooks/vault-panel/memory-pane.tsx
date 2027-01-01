@@ -592,7 +592,8 @@ export function drawMemory(
               )}
             </Box>
           )}
-          {page.keep && <Box flexDirection="row">{press('memory-keep', `${isOn ? '☑' : '☐'} ${page.keep.label}`, () => given.onKeepOld(!isOn))}</Box>}
+          {page.keep?.isFixed && <Text size="caption">{page.keep.label}</Text>}
+          {page.keep && !page.keep.isFixed && <Box flexDirection="row">{press('memory-keep', `${isOn ? '☑' : '☐'} ${page.keep.label}`, () => given.onKeepOld(!isOn))}</Box>}
           <Text key="memory-page-note" size="caption" dimColor>
             {page.note}
           </Text>

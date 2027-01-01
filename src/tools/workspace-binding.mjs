@@ -1121,11 +1121,13 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       const { vault: family, invalid } = readFamilyAccess(cfg);
       const names = [family, ...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false, known: registry.familyCandidates ?? [] })];
       const across = also === undefined || also === null ? [] : [...also.filter((name) => !had.includes(name)), ...had.filter((name) => !also.includes(name))];
-      // A new primary is asked about too. The one it replaces was linked, whatever it is: kept beside or let go, it is told by its place.
+      // A new primary is asked about too. The one it replaces is told by its place, and may be kept beside. Let go, the family's
+      // would stay in use by its own activation, without the rights this project gave it.
       const isReplaced = Boolean(primary) && primary !== was?.vault;
       const moved = isReplaced ? [primary, ...across.filter((name) => name !== was?.vault)] : across;
       // Written in a way nobody can read, it does not say which vault is the family's.
-      if (moved.length > 0 && (invalid || moved.some((name) => names.includes(name)))) {
+      const isFamilyLeft = isReplaced && Boolean(was?.vault) && was.vault === family && !(also ?? []).includes(was.vault);
+      if (isFamilyLeft || (moved.length > 0 && (invalid || moved.some((name) => names.includes(name))))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: what this change was asked about a vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');

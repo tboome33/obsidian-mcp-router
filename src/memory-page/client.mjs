@@ -874,7 +874,9 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       const { picked } = page;
       let keep = null;
       let list = null;
-      if (page.keep) {
+      // Nothing to choose: said, without a box.
+      if (page.keep?.isFixed) keep = make('p', 'quiet', page.keep.label);
+      else if (page.keep) {
         const box = make('input');
         box.type = 'checkbox';
         box.id = 'keep-old';

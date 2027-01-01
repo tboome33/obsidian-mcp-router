@@ -313,6 +313,12 @@ describe('another vault linked from the panel', () => {
     assert.equal(r.go({ action: 'primary', value: 'jardin', keepOld: false }), 'done');
     const left = r.read().panelProjects.projects[r.id];
     assert.deepEqual([left.recent, left.grant.vaults.some((v) => v.name === 'atelier')], [[], false]);
+    // The family's too, read-only here: let go, it would stay in use without that right. Kept, it has it still.
+    const s = place({ bound: { primaryTier: { vault: 'atelier', mode: 'locked' } }, edit: (cfg, { key }) => { cfg.familyAccess = { vault: 'atelier', allowWorkspaceActivation: true, activeWorkspaces: [key] }; } });
+    assert.equal(s.go({ action: 'primary', value: 'jardin', keepOld: false }), 'refused');
+    assert.equal(s.entry().vault, 'atelier');
+    assert.equal(s.go({ action: 'primary', value: 'jardin', keepOld: true }), 'done');
+    assert.deepEqual([s.entry().vault, s.entry().also.includes('atelier'), s.entry().alsoLocked.includes('atelier')], ['jardin', true, true]);
   });
 
   test('another vault behind the name since it was shown: nothing is written', () => {

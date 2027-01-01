@@ -71,7 +71,8 @@ public; their entries are not reproduced here.
   the other in a narrow panel) where one or several vaults are ticked, then moved at once by an arrow, after one question that names them; "Access and search", which keeps the
   project to its primary and says how far the assistant may search. (`confirm_workspace_binding` takes `ifAddedReadOnly`, so that
   vaults added together may have different rights, and `ifAddedTier` takes `writable`: a former primary kept beside the new one
-  has the rights its question said, or nothing is changed.)
+  has the rights its question said, or nothing is changed. A former primary that is also the family vault is always kept beside
+  the new one: let go, it would stay in use by its activation, without the rights the project gave it.)
   Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
   in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace" opens three pages in place of the tabs (this
   workspace, hooks, administration): the family vault, the number of recent files of each kind of tile (1 to 100, 10 by default), the vaults open to
