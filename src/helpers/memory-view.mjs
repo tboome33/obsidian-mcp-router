@@ -871,8 +871,8 @@ function changesOf(project, vault, controls, conventions, doing, t, now) {
   const shut = (text) => ({ canChange: false, doors: [], page: null, notice: noticeOf(doing, t), isBusy: false, soon: text });
   // An application that offers no change says which ones are missing.
   if (!controls) return shut(soon(t('memory.action.rights'), ...(vault.role === 'primary' ? [t('memory.action.changePrimary')] : []), t('memory.action.conventions')));
-  // The conventions stay in sight while the settings are read, with nothing to press.
-  if (controls.status === 'reading') return { ...shut(null), page: isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, null, doing, t, now) : null };
+  // The conventions stay in sight while the settings are read, with nothing to press: another card unfolded would forget how the change ended.
+  if (controls.status === 'reading') return { ...shut(null), isBusy: true, page: isConventionsOf(project, doing, vault) ? conventionsPage(project, vault, controls, conventions, null, doing, t, now) : null };
   if (controls.status !== 'allowed') return shut(t(controls.status === 'not-allowed' ? 'memory.change.notAllowedHere' : 'memory.change.unreadable'));
   const page = pageOf(project, vault, controls, conventions, doing, t, now);
   // A question on screen is answered before anything else is offered.

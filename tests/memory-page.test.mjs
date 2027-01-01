@@ -860,6 +860,18 @@ describe('the page', () => {
     return here;
   };
 
+  test('the languages turned off by the keyboard: what unfolds their card has the focus, for they are turned on elsewhere', async (t) => {
+    const p = open({ project: both, controls: may(both), conventions: rules('languages'), change: { status: 'done' } });
+    await settle();
+    await go(p, 'door-conventions');
+    const here = focusOf(p, t);
+    p.document.getElementById('turn-languages').focus();
+    p.facts.conventions = rules();
+    turn(p, 'languages');
+    await settle();
+    assert.deepEqual([stateOf(p, 'languages'), here()], ['Désactivé -', 'fold-languages']);
+  });
+
   test('the arrows by the keyboard: at either end, the number of the page has the focus', async (t) => {
     const items = Array.from({ length: 11 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
     const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
@@ -1144,6 +1156,8 @@ describe('the page', () => {
     assert.equal(cards(p).length, 4);
     assert.ok(isShut(p));
     assert.doesNotMatch(p.text('screen'), /C’est changé/);
+    // Another card unfolded meanwhile would forget that it was done.
+    assert.equal(p.document.getElementById('fold-log-discipline').disabled, true);
     say(rules('source-type'));
     await settle();
     assert.match(p.text('screen'), /C’est changé/);

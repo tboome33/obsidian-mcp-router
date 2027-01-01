@@ -1270,8 +1270,11 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const isThere = Boolean(same) && !same.disabled;
     // The arrow that led to the first page, or to the last one, leads no further, and a page may be no more: the number of the one in sight has it.
     const step = isThere || !/^cards-(before|after|\d+)$/.test(wanted ?? '') ? null : screen.querySelector('.steps [aria-current]');
-    leftOn = isThere || step ? null : wanted;
-    if (heldId !== null) refocus(isThere ? same : step ?? screen);
+    // A card turned off that cannot be turned on from here has lost its button: what unfolds it.
+    const fold = !same && wanted?.startsWith('turn-') ? at(`fold-${wanted.slice('turn-'.length)}`) : null;
+    const near = step ?? (fold?.disabled ? null : fold);
+    leftOn = isThere || near ? null : wanted;
+    if (heldId !== null) refocus(isThere ? same : near ?? screen);
     at('said').textContent = view.screen.kind === 'message' ? view.screen.heading
       : view.screen.kind === 'workspace' ? view.screen.notice?.text ?? view.screen.title
       : view.screen.notice ? view.screen.notice.text
