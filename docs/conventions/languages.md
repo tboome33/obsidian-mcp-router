@@ -66,7 +66,7 @@ Ces signalements sont des **avertissements, jamais des refus** : la page est éc
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Langues** (pour la retirer ; l'installation demande de choisir les langues, voir plus bas).
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Langues** (pour la retirer ; l'installation demande de choisir les langues, voir plus bas).
 
 **Installer dans un vault existant : depuis la conversation.** Cette convention a besoin d'une valeur, et l'onglet **Configuration** du panneau ne la demande pas. Tapez `/obsidian-router:conventions install languages` : Claude vous demande la liste des langues, puis l'installe. Dans l'onglet **Configuration**, tant qu'elle est absente, sa case n'est pas cochable et une ligne vous renvoie vers cette commande.
 

@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](README.md)
 
-> This page lists the router conventions: fourteen that you choose for each vault, and one that always holds. Each has one line and a link to its detailed sheet.
+> This page lists the router conventions: fourteen that you choose for each vault, and one that always holds, from the version that follows 0.141.1. Each has one line and a link to its detailed sheet.
 
 ## What is a convention?
 
@@ -14,7 +14,7 @@ So installing a convention means adding its section to the file. Removing it mea
 
 ## The conventions, one per line
 
-All of them are a choice, except one: "Summary at the top of the page" holds in every vault, with nothing to install.
+All of them are a choice, except one: "Summary at the top of the page" holds in every vault, with nothing to install. Version 0.141.1 and earlier do not have it.
 
 | Convention | What it does, in one line |
 |---|---|
@@ -26,7 +26,7 @@ All of them are a choice, except one: "Summary at the top of the page" holds in 
 | [Headings in order](heading-hierarchy.en.md) (`heading-hierarchy`) | Each page has a single main title, then sections and subsections in order. |
 | [Languages](languages.en.md) (`languages`) | Declares the languages of the vault; the first one is the main language of the pages. |
 | [Short journal](log-discipline.en.md) (`log-discipline`) | The journal stays an index of one line per step; the detail goes into one file per session. |
-| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Always on.** Each page opens with a short summary, for people and for agents alike. |
+| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Always on** (after 0.141.1). Each page opens with a short summary, for people and for agents alike. |
 | [Paths kept apart](path-disambiguation.en.md) (`path-disambiguation`) | Prevents mixing up the project path and the vault path when the two folders have the same name. |
 | [Prompt status](prompt-status.en.md) (`prompt-status`) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
 | [Roadmaps kept up to date](roadmap-discipline.en.md) (`roadmap-discipline`) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |
@@ -50,7 +50,7 @@ All the sheets follow the same plan, so that you find the same information in th
 
 There are two ways to do it, and they give the same result. A third one comes with the new panel.
 
-**From "Memory".** This is the new panel, expected in a version **after 0.141.1**. There, the **⚙ Conventions** button of a vault shows one card per convention, with a switch and a help text. If you do not have it yet, use one of the two ways below.
+**From "Memory".** This is the new panel, not in version 0.141.1 or earlier. There, the **⚙ Conventions** button of a vault shows one card per convention, with a help text, and a switch for those that are a choice. If you do not have it yet, use one of the two ways below.
 
 **From the vault panel.** Open the **Configuration** tab, section **Conventions**. Each convention has a checkbox: tick it to install, untick it to remove. Nothing is written until you have clicked **Save**; **Cancel** discards your changes.
 
