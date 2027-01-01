@@ -64,7 +64,7 @@ flowchart LR
 
 Le choix est rangé dans `workspace-hooks.json`, à côté de la configuration du router, jamais dans le projet : un dépôt cloné ne peut donc pas activer chez vous un hook qui committe ou qui bloque.
 
-**« Activé pour tout l’ordinateur ».** Une ancienne version du router (ou `setup-vault.mjs --install-hooks`) écrivait ces hooks dans `~/.claude/settings.json`, ce qui les fait tourner dans **tous** les projets. Le panneau les marque alors « Activé pour tout l’ordinateur », sans bouton (le panneau précédent : « installé globalement »). Pour revenir au réglage projet par projet :
+**« Activé pour tout l’ordinateur ».** Une ancienne version du router (ou `setup-vault.mjs --install-hooks`) écrivait ces hooks dans `~/.claude/settings.json`, ce qui les fait tourner dans **tous** les projets. Le panneau les marque alors « Activé pour tout l’ordinateur », avec un interrupteur pâle (le panneau précédent : « installé globalement »). Pour revenir au réglage projet par projet :
 
 ```bash
 node scripts/setup-vault.mjs --uninstall-hooks

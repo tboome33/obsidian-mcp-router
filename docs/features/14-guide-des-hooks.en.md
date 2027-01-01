@@ -64,7 +64,7 @@ flowchart LR
 
 The choice is stored in `workspace-hooks.json`, next to the router's configuration, never in the project: a cloned repository therefore cannot enable on your machine a hook that commits or blocks.
 
-**“On for the whole computer”.** An older version of the router (or `setup-vault.mjs --install-hooks`) wrote these hooks into `~/.claude/settings.json`, which makes them run in **all** projects. The panel then marks them “On for the whole computer”, with no button (the previous panel: “installed machine-wide”). To go back to the project-by-project setting:
+**“On for the whole computer”.** An older version of the router (or `setup-vault.mjs --install-hooks`) wrote these hooks into `~/.claude/settings.json`, which makes them run in **all** projects. The panel then marks them “On for the whole computer”, with a faint switch (the previous panel: “installed machine-wide”). To go back to the project-by-project setting:
 
 ```bash
 node scripts/setup-vault.mjs --uninstall-hooks

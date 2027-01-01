@@ -797,6 +797,7 @@ describe('the page', () => {
     // A switch shows the state, its knob at the right when on; fainter where it cannot be changed from here; a lock on what is always on.
     const drawn = (id) => { const svg = p.document.getElementById(`card-${id}`).parentNode.querySelector('.state svg'); return [svg.querySelector('circle')?.getAttribute('cx') ?? 'lock', Boolean(svg.querySelector('[opacity]'))]; };
     assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map(drawn), [['lock', false], ['24', false], ['10', false], ['10', true]]);
+    assert.equal(Boolean(p.document.getElementById('card-page-summary').parentNode.querySelector('.switch')), false, 'a lock has no switch beside it');
     // The same room whether it can be pressed or not.
     assert.ok(p.document.getElementById('card-languages').parentNode.querySelector('.state span.switch svg'));
     // The same word on several buttons: each says to a screen reader what it is about.
