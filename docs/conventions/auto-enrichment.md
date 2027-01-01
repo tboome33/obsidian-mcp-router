@@ -67,7 +67,7 @@ Tout le reste repose sur Claude. Le router ne filtre pas ce qui est enregistré,
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Enrichir le wiki**.
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Enrichir le wiki**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `auto-enrichment` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

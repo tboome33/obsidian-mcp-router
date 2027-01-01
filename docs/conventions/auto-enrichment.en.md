@@ -67,7 +67,7 @@ Everything else relies on Claude. The router does not filter what is recorded, d
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Enriching the wiki** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Enriching the wiki**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `auto-enrichment` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

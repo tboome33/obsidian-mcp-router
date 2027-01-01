@@ -49,7 +49,7 @@ Warning early and plainly therefore relies entirely on Claude, which follows the
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Checking the vault at the start** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Checking the vault at the start**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `default-vault-health-check` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

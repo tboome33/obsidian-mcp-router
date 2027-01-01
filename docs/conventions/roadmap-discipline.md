@@ -62,7 +62,7 @@ Le router fournit seulement les outils pour lire et modifier la page. Créer la 
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Roadmaps à jour**.
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Roadmaps à jour**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `roadmap-discipline` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

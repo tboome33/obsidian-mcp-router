@@ -56,7 +56,7 @@ En revanche, **le router ne contrôle rien au moment où la page est écrite**, 
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Validité dans le temps**.
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Validité dans le temps**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `temporal-validity` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

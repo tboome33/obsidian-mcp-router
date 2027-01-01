@@ -64,7 +64,7 @@ Deux mécanismes touchent au journal, sans contrôler la règle :
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Journal court**.
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Journal court**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `log-discipline` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

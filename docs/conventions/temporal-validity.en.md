@@ -56,7 +56,7 @@ On the other hand, **the router checks nothing at the time the page is written**
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Validity in time** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Validity in time**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `temporal-validity` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

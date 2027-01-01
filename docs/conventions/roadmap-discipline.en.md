@@ -62,7 +62,7 @@ The router only provides the tools to read and change the page. Creating the roa
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Roadmaps kept up to date** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Roadmaps kept up to date**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `roadmap-discipline` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

@@ -58,7 +58,7 @@ This step is a procedure that Claude follows when you run the lint; it is not a 
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Evidence for claims** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Evidence for claims**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `claim-citations` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

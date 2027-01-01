@@ -62,7 +62,7 @@ The rest rests on Claude, which follows the instruction, and on the save command
 
 ## Install or remove
 
-**From "Memory"**: the vault's **⚙ Conventions** button, **Page sources** line.
+**From "Memory"**: the vault's **⚙ Conventions** button, **Page sources**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `source-type` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

@@ -58,8 +58,8 @@ Un simple ajout en fin de page n'est pas contrôlé, sauf s'il crée la page. Qu
 
 ## Installer ou retirer
 
-Il n'y a rien à installer ni à retirer. La règle vient du router, et non du fichier de conventions du vault.
+Il n'y a rien à installer ni à retirer. La règle vient du router, et non du fichier de conventions du vault. Elle existe dans les versions du router publiées **après la 0.141.1** : jusqu'à celle-ci, le router ne l'applique pas.
 
-**Dans « Gestion de la mémoire »**, bouton **⚙ Conventions** du vault, elle est la première ligne du tableau. Elle porte le mot **toujours** à la place de « oui » et « non ».
+**Dans « Gestion de la mémoire »**, bouton **⚙ Conventions** du vault, elle est la première de la liste. Elle porte la mention **Toujours activé**, avec un cadenas à la place de l'interrupteur.
 
 Voir aussi : [la liste des conventions](README.md).

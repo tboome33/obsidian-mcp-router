@@ -58,8 +58,8 @@ A simple addition at the end of a page is not checked, unless it creates the pag
 
 ## Install or remove
 
-There is nothing to install or remove. The rule comes from the router, not from the conventions file of the vault.
+There is nothing to install or remove. The rule comes from the router, not from the conventions file of the vault. It exists in the router versions published **after 0.141.1**: up to that one, the router does not apply it.
 
-**In "Memory"**, the vault's **⚙ Conventions** button, it is the first line of the table. It carries the word **always** in place of "yes" and "no".
+**In "Memory"**, the vault's **⚙ Conventions** button, it is the first of the list. It is marked **Always on**, with a lock in place of the switch.
 
 See also: [the list of conventions](README.en.md).

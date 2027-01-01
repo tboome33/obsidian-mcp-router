@@ -56,7 +56,7 @@ En dehors de ces deux cas, écrire la description repose sur Claude, qui suit la
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, ligne **Description des pages**.
+**Depuis « Gestion de la mémoire »** : bouton **⚙ Conventions** du vault, **Description des pages**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `description-frontmatter` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 
