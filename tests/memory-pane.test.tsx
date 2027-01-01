@@ -3636,6 +3636,19 @@ test('the vaults open to all workspaces: from the page that speaks of them, aske
   await ui.unmount()
 })
 
+test('the vaults open to all workspaces: one that has become another name of the family vault can still be taken out', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyNames: ['famille', 'cercle'], openVaults: ['cercle'] } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-access', 'memory-page-access')
+  await show(ui, state, 'memory-see-open-vaults', 'memory-page-open-vaults')
+  expect(await until(ui, { type: 'Text', text: /^☑ cercle$/ })).toBe(true)
+  await ui.press({ key: 'memory-open-vault-cercle' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(0, 5))).toEqual([['family-access.mjs', 'open', '--vault', 'cercle', '--off']])
+  expect(await has(ui, /^[☑☐] cercle$/)).toBe(false)
+  await ui.unmount()
+})
+
 test('the vaults open to all, under names that take several lines: the list is known to be longer', async ($, on) => {
   const long = Array.from({ length: 8 }, (_, at) => `${'nom de vault '.repeat(14)}${at}`)
   const { state, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON, openVaults: long } })

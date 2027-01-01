@@ -260,12 +260,13 @@ export function stillHolds(cfg, server, seal) {
 /**
  * The other names of the family vault, ONE list for what is offered and for
  * what is written: the config's, its http ports included, and, where vaults
- * may be linked, those the vaults' own files tell. Both, since a port the
- * config still keeps may have changed in the vault.
+ * may be linked, those the vaults' own files tell. Taken together, since a port
+ * the config still keeps may have changed in the vault, and one name may lead
+ * to the next by either.
  */
 const otherFamilyNames = (cfg, isRead) => {
   const { vault: family } = readFamilyAccess(cfg);
-  const names = [...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false }), ...(isRead ? familyAliases(cfg) : [])];
+  const names = [...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead, isKept: true })];
   return [...new Set(names)].filter((name) => name !== family);
 };
 

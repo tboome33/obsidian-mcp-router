@@ -311,6 +311,23 @@ describe('another vault linked from the panel', () => {
     assert.deepEqual(old.said().candidates.map((v) => v.name).filter((name) => ['ailleurs', 'second', 'maison'].includes(name)), ['ailleurs']);
     assert.equal(old.go(add('second')), 'refused');
     assert.equal(old.go(add('ailleurs')), 'done');
+    // From one to the next: another vault of this computer is served at the family's ports, and a third stands at the port the config still holds for that one.
+    const chain = place({
+      right: 'linking',
+      edit(cfg, { dir }) {
+        for (const name of ['maison', 'grange']) {
+          const plugin = path.join(dir, name, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+          fs.mkdirSync(plugin, { recursive: true });
+          fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+        }
+        cfg.portRegistry = { [path.join(dir, 'maison')]: { https: 45100, http: 46100 }, [path.join(dir, 'grange')]: { https: 45111, http: 46111 } };
+        cfg.remoteVaults.push(remote('second', { baseUrl: 'http://localhost:46111' }));
+        cfg.familyAccess.vault = 'maison';
+      },
+    });
+    assert.deepEqual(chain.said().candidates.map((v) => v.name).filter((name) => ['ailleurs', 'grange', 'second', 'maison'].includes(name)), ['ailleurs']);
+    assert.equal(chain.go(add('second')), 'refused');
+    assert.equal(chain.go(add('ailleurs')), 'done');
     // The primary told so too: not kept beside another.
     const q = place({
       right: 'linking',

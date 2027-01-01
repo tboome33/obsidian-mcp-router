@@ -7016,10 +7016,10 @@ export const register: Register = on => {
                     {t('access.openHint')}
                   </Text>
                 </Box>,
-                // Every registered vault but the family one, then any name the
-                // config still lists but no longer registers: shown so that it
-                // can be taken out, marked as not registered.
-                ...[...fam.vaults.filter(n => n !== fam.familyVault && !(fam.familyNames ?? []).includes(n)), ...fam.openVaults.filter(n => !fam.vaults.includes(n))]
+                // Every registered vault but the family one, unless it is on the
+                // list, then any name the config still lists but no longer
+                // registers: shown so that it can be taken out, marked as not registered.
+                ...[...fam.vaults.filter(n => fam.openVaults.includes(n) || (n !== fam.familyVault && !(fam.familyNames ?? []).includes(n))), ...fam.openVaults.filter(n => !fam.vaults.includes(n))]
                   .map(n =>
                     settingRow(
                       `access-open-${n}`,

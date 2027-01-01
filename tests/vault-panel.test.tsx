@@ -7221,6 +7221,15 @@ test('a second name of the family vault gets no open-vault switch, and an unname
   await ui.press({ key: 'admin-sec-access' })
   expect(await eventually(() => ui.find({ type: 'Button', key: 'access-open-notes-on' }))).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'access-open-docs-on' })).toBeFalsy()
+  // Opened before it became one: it can still be taken out, and is then offered no more.
+  fam.openVaults = ['docs']
+  await ui.press({ key: 'nav-config' })
+  await ui.press({ key: 'nav-admin' })
+  await ui.press({ key: 'admin-sec-access' })
+  expect(await eventually(() => ui.find({ type: 'Button', key: 'access-open-docs-off' }))).toBeTruthy()
+  await ui.press({ key: 'access-open-docs-off' })
+  expect(fam.openVaults).toEqual([])
+  expect(await eventually(async () => !(await ui.find({ type: 'Button', key: 'access-open-docs-off' })))).toBeTruthy()
   // A malformed block whose family vault cannot be read: Configuration still says why.
   fam.familyVault = null
   fam.familyNames = []

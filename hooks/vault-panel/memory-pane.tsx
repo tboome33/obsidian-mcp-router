@@ -201,6 +201,7 @@ export function memoryFacts(from: {
   const fam = from.family && !from.family.invalid ? from.family : null
   const familyName = fam?.familyVault ?? null
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
+  const openable = (fam?.openable ?? []).filter(name => !familyNames.includes(name))
   // Another name of the family vault is no secondary to show, nor to unlink here.
   const isOrdinary = (v: { name: string }) => v.name === familyName || !familyNames.includes(v.name)
   const secondaries = (snap.secondaries ?? []).filter(isOrdinary)
@@ -308,8 +309,8 @@ export function memoryFacts(from: {
       isFamilyUnread: !fam,
       openVaults: fam && !fam.invalid ? {
         isAll: fam.isReachOpen === true,
-        // The family vault is never one of them; one that can no longer be opened can only be taken out.
-        vaults: [...(fam.openable ?? []).filter(name => !familyNames.includes(name)).map(name => ({ name, isOpen: fam.openVaults.includes(name), isKnown: true })), ...fam.openVaults.filter(name => !fam.openable?.includes(name) && !familyNames.includes(name)).map(name => ({ name, isOpen: true, isKnown: false }))],
+        // The family vault is never offered. One on the list that can no longer be opened, a name of the family's since too, can still be taken out.
+        vaults: [...openable.map(name => ({ name, isOpen: fam.openVaults.includes(name), isKnown: true })), ...fam.openVaults.filter(name => !openable.includes(name)).map(name => ({ name, isOpen: true, isKnown: false }))],
       } : null,
       ...(!fam && from.familyFailure ? { familyWhy: from.familyFailure } : {}),
       isOpening: from.waiting ?? [],
