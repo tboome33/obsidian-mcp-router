@@ -17,39 +17,39 @@ The router ships eleven of them, in two families:
 
 | Hook | Family | When it fires | What it does, in one line | Reads / writes / blocks / network |
 |---|---|---|---|---|
-| [`hot-cache-load`](#hot-cache-load) | always on | startup, after a compaction | loads the summary of the vault's recent topics | reads |
-| [`workspace-briefing`](#workspace-briefing) | always on | startup, after a compaction | says which vaults this project is bound to, and whether semantic search works | reads |
-| [`decisions-recall`](#decisions-recall) | always on | at each message | recalls the already settled decisions that touch on the request | reads |
-| [`wiki-query-first-nudge`](#wiki-query-first-nudge) | optional | at each message | pushes Claude to search the wiki before answering | reads · ≈ 2,000 tokens per message |
-| [`session-auto-journal`](#session-auto-journal) | optional | the whole session | writes a journal of each session into the vault | **writes** (vault) |
-| [`wiki-autocommit`](#wiki-autocommit) | optional | after each write into the vault | commits the wiki into git | **writes** (git) |
-| [`vault-link-linter`](#vault-link-linter) | optional | end of each response | refuses a response whose links to the vault are not clickable | **blocks** |
-| [`hot-cache-update-prompt`](#hot-cache-update-prompt) | optional | end of each response | refuses to finish until the summary of recent topics is up to date | **blocks** |
-| [`doc-propagation-checker`](#doc-propagation-checker) | optional | after a `git commit` | reports the documentation (CHANGELOG, wiki) that lags behind the code | reads |
-| [`vault-doc-startup-check`](#vault-doc-startup-check) | optional | startup | same check, once at the start of a session | reads |
-| [`check-router-update`](#check-router-update) | optional | startup, once every 24 h | reports that a new version of the router exists | **network** (GitHub) |
+| [Pick up where we left off](#hot-cache-load)<br>`hot-cache-load` | always on | startup, after a compaction | loads the summary of the vault's recent topics | reads |
+| [Say which vaults are linked](#workspace-briefing)<br>`workspace-briefing` | always on | startup, after a compaction | says which vaults this project is bound to, and whether semantic search works | reads |
+| [Recall the decisions already made](#decisions-recall)<br>`decisions-recall` | always on | at each message | recalls the already settled decisions that touch on the request | reads |
+| [Search your notes before answering](#wiki-query-first-nudge)<br>`wiki-query-first-nudge` | optional | at each message | pushes Claude to search the wiki before answering | reads · ≈ 2,000 tokens per message |
+| [Keep a journal of the sessions](#session-auto-journal)<br>`session-auto-journal` | optional | the whole session | writes a journal of each session into the vault | **writes** (vault) |
+| [Keep the earlier versions of the notes](#wiki-autocommit)<br>`wiki-autocommit` | optional | after each write into the vault | commits the wiki into git | **writes** (git) |
+| [Check the links to your notes](#vault-link-linter)<br>`vault-link-linter` | optional | end of each response | refuses a response whose links to the vault are not clickable | **blocks** |
+| [Keep the summary of the latest topics up to date](#hot-cache-update-prompt)<br>`hot-cache-update-prompt` | optional | end of each response | refuses to finish until the summary of recent topics is up to date | **blocks** |
+| [Report late documentation, after a commit](#doc-propagation-checker)<br>`doc-propagation-checker` | optional | after a `git commit` | reports the documentation (CHANGELOG, wiki) that lags behind the code | reads |
+| [Report late documentation, at the start](#vault-doc-startup-check)<br>`vault-doc-startup-check` | optional | startup | same check, once at the start of a session | reads |
+| [Tell you when a new version exists](#check-router-update)<br>`check-router-update` | optional | startup, once every 24 h | reports that a new version of the router exists | **network** (GitHub) |
 
 ```mermaid
 flowchart LR
   subgraph S[Session startup]
-    A1[hot-cache-load]:::on
-    A2[workspace-briefing]:::on
-    B1[vault-doc-startup-check]:::opt
-    B2[check-router-update]:::opt
+    A1["Pick up where we left off"]:::on
+    A2["Say which vaults are linked"]:::on
+    B1["Report late documentation, at the start"]:::opt
+    B2["Tell you when a new version exists"]:::opt
   end
   subgraph M[Each message]
-    A3[decisions-recall]:::on
-    B3[wiki-query-first-nudge]:::opt
+    A3["Recall the decisions already made"]:::on
+    B3["Search your notes before answering"]:::opt
   end
   subgraph O[After a tool]
-    B4[wiki-autocommit]:::opt
-    B5[doc-propagation-checker]:::opt
+    B4["Keep the earlier versions of the notes"]:::opt
+    B5["Report late documentation, after a commit"]:::opt
   end
   subgraph F[End of each response]
-    B6[vault-link-linter]:::opt
-    B7[hot-cache-update-prompt]:::opt
+    B6["Check the links to your notes"]:::opt
+    B7["Keep the summary of the latest topics up to date"]:::opt
   end
-  J[session-auto-journal]:::opt -. the whole session .- S
+  J["Keep a journal of the sessions"]:::opt -. the whole session .- S
   classDef on fill:#d8f3dc,stroke:#2d6a4f;
   classDef opt fill:#f1f3f5,stroke:#868e96,stroke-dasharray: 4 3;
 ```
@@ -76,7 +76,11 @@ Each hook also has an **environment variable** that turns it off everywhere (giv
 
 ## The three always-on hooks
 
-### `hot-cache-load`
+<a id="hot-cache-load"></a>
+
+### Pick up where we left off
+
+*Technical name: `hot-cache-load`.*
 
 **What it is for.** Each new session starts from zero. This hook lets Claude recover, without you having to repeat it, where the current topics stood.
 
@@ -85,7 +89,11 @@ Each hook also has an **environment variable** that turns it off everywhere (giv
 **In practice.** Reads a file. Silent without a vault.
 To turn it off: `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 
-### `workspace-briefing`
+<a id="workspace-briefing"></a>
+
+### Say which vaults are linked
+
+*Technical name: `workspace-briefing`.*
 
 **What it is for.** Knowing from the very first line **which vault this project is going to write into**, and whether that vault's semantic search really works.
 
@@ -94,7 +102,11 @@ To turn it off: `OBSIDIAN_ROUTER_NO_HOT_CACHE_LOAD=true`.
 **In practice.** Reads the configuration and the disk of the bound vaults (even with Obsidian closed). Writes nothing.
 To turn it off: `OBSIDIAN_ROUTER_NO_BINDING_BRIEFING=true` (the whole briefing) or `OBSIDIAN_ROUTER_NO_SEMANTIC_READINESS=true` (only the semantic search check). These variables are set on the machine, not in the project's `.env`.
 
-### `decisions-recall`
+<a id="decisions-recall"></a>
+
+### Recall the decisions already made
+
+*Technical name: `decisions-recall`.*
 
 **What it is for.** Preventing a new session from proposing again an approach **already ruled out**. The decisions written in the wiki are only useful if someone brings them back up at the right moment.
 
@@ -107,7 +119,11 @@ To turn it off: `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 
 ## The eight optional hooks
 
-### `wiki-query-first-nudge`
+<a id="wiki-query-first-nudge"></a>
+
+### Search your notes before answering
+
+*Technical name: `wiki-query-first-nudge`.*
 
 **What it is for.** The worst waste of a knowledge base: asking a question whose answer is already in it, and getting a reinvented answer instead.
 
@@ -118,7 +134,11 @@ To turn it off: `OBSIDIAN_ROUTER_NO_DECISIONS_RECALL=true`.
 **In practice.** Reads. Writes nothing, blocks nothing.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 
-### `session-auto-journal`
+<a id="session-auto-journal"></a>
+
+### Keep a journal of the sessions
+
+*Technical name: `session-auto-journal`.*
 
 **What it is for.** Keeping the memory of sessions: three weeks later, finding again what was decided, and why.
 
@@ -130,7 +150,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_QUERY_FIRST=true`.
 **In practice.** **Writes** into the vault.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 
-### `wiki-autocommit`
+<a id="wiki-autocommit"></a>
+
+### Keep the earlier versions of the notes
+
+*Technical name: `wiki-autocommit`.*
 
 **What it is for.** Having a history and a way to roll back on the wiki, without doing git by hand.
 
@@ -141,7 +165,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_SESSION_JOURNAL=true`.
 **In practice.** **Writes** into the vault's git history.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 
-### `vault-link-linter`
+<a id="vault-link-linter"></a>
+
+### Check the links to your notes
+
+*Technical name: `vault-link-linter`.*
 
 **What it is for.** So that the vault files cited in a response are **links that really open** in Obsidian. A path typed as plain text becomes a broken link when displayed ([sheet 10](10-liens-et-navigation.en.md)).
 
@@ -151,7 +179,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_WIKI_AUTOCOMMIT=true`.
 **In practice.** **Blocks** the end of a faulty response (exit code 2), long enough to correct it.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 
-### `hot-cache-update-prompt`
+<a id="hot-cache-update-prompt"></a>
+
+### Keep the summary of the latest topics up to date
+
+*Technical name: `hot-cache-update-prompt`.*
 
 **What it is for.** So that the summary of recent topics (`wiki-meta/hot.md`, loaded by `hot-cache-load`) stays up to date. “Remember to refresh the summary” is exactly the kind of instruction a model forgets.
 
@@ -161,7 +193,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_LINT_VAULT_LINKS=true`.
 **In practice.** **Blocks** the end of a response (exit code 2) until the refresh.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 
-### `doc-propagation-checker`
+<a id="doc-propagation-checker"></a>
+
+### Report late documentation, after a commit
+
+*Technical name: `doc-propagation-checker`.*
 
 **What it is for.** So that the documentation does not describe a product that no longer exists: you ship a feature, you forget the CHANGELOG or the wiki page, and three versions later everything has drifted.
 
@@ -171,7 +207,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_HOT_CACHE_GUARD=true`.
 **In practice.** Reads and reports. Never blocks.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (also turns off the next one).
 
-### `vault-doc-startup-check`
+<a id="vault-doc-startup-check"></a>
+
+### Report late documentation, at the start
+
+*Technical name: `vault-doc-startup-check`.*
 
 **What it is for.** Discovering **at the start** of a session that the vault's documentation is lagging behind, and not at the moment you need it.
 
@@ -181,7 +221,11 @@ To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_PROPAGATION_CHECK=true` (also
 **In practice.** Reads and reports. Never blocks.
 To turn it off everywhere: `OBSIDIAN_ROUTER_NO_DOC_STARTUP_CHECK=true` (or the variable of the previous one, which turns off both).
 
-### `check-router-update`
+<a id="check-router-update"></a>
+
+### Tell you when a new version exists
+
+*Technical name: `check-router-update`.*
 
 **What it is for.** Not staying on an old version of the router without knowing it.
 
