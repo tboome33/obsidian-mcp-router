@@ -1101,6 +1101,10 @@ test('the help unfolded: its guide at the right beside the button, above both wh
   const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 50 }, surface: 'desktop' })
   expect((await texts(narrow, 'memory-card-source-type')).slice(-3)).toEqual(['Lire le guide complet sur GitHub', '▴ Replier l’aide', 'Désactiver'])
   await narrow.unmount()
+  // Drawn where no picture can be: the button keeps its words.
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await texts(terminal, 'memory-card-source-type')).slice(-3)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  await terminal.unmount()
 })
 
 test('a pane of the usual size is filled: six cards, not one less than it has room for', async ($, on) => {

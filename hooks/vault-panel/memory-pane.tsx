@@ -641,7 +641,7 @@ export function drawMemory(
 
   const guideOf = (guide: NonNullable<Card['turn']>, isBusy: boolean) => (isBusy ? pressNamed(guide, isBusy) : (
     <Button key={`memory-${guide.id}`} label={guide.name} variant="secondary" onPress={() => given.onDo(guide.do)}>
-      <Box flexDirection="row" gap={0.5} alignItems="center"><Svg source={GITHUB} alt="" width={18} height={18} /><Text>{guide.label}</Text></Box>
+      <Box flexDirection="row" gap={0.5} alignItems="center">{Svg && <Svg source={GITHUB} alt="" width={18} height={18} />}<Text>{guide.label}</Text></Box>
     </Button>
   ))
 
