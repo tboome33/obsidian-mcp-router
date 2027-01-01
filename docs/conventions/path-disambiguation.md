@@ -1,4 +1,4 @@
-# path-disambiguation — ne pas confondre le dossier du projet et celui du vault
+# Chemins sans confusion (`path-disambiguation`) — ne pas confondre le dossier du projet et celui du vault
 
 🇬🇧 [Read this page in English](path-disambiguation.en.md)
 
@@ -49,6 +49,8 @@ Le router n'empêche pas Claude d'écrire un mauvais emplacement. Deux automatis
 Si aucun des deux n'est activé, la règle repose entièrement sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Chemins sans confusion**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `path-disambiguation` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

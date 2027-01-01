@@ -1,4 +1,4 @@
-# prompt-status — dire où en est un ordre de travail
+# Suivi des prompts (`prompt-status`) — dire où en est un ordre de travail
 
 🇬🇧 [Read this page in English](prompt-status.en.md)
 
@@ -54,6 +54,8 @@ Ce contrôle vérifie la **valeur**, rien d'autre. Il ne vérifie ni le passage 
 **Rien n'est contrôlé au moment de l'écriture**, et rien n'empêche une session d'exécuter une page qui n'est pas `ready`. Lire le statut avant d'agir, et le mettre à jour, repose sur Claude, qui suit la consigne.
 
 ## Installer ou retirer
+
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Suivi des prompts**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `prompt-status` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

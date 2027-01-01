@@ -1,4 +1,4 @@
-# claim-citations — saying which lines of the source back up a claim
+# Evidence for claims (`claim-citations`) — saying which lines of the source back up a claim
 
 🇫🇷 [Lire cette page en français](claim-citations.md)
 
@@ -57,6 +57,8 @@ A check exists **on request**. The command `/obsidian-router:wiki-lint` (a "lint
 This step is a procedure that Claude follows when you run the lint; it is not a program of the router. It checks the **form** of the marker, not the meaning of the cited passage.
 
 ## Install or remove
+
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Evidence for claims**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `claim-citations` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

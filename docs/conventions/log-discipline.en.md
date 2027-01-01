@@ -1,4 +1,4 @@
-# log-discipline — a short journal, the detail elsewhere
+# Short journal (`log-discipline`) — a short journal, the detail elsewhere
 
 🇫🇷 [Lire cette page en français](log-discipline.md)
 
@@ -63,6 +63,8 @@ Two mechanisms touch the journal, without checking the rule:
 - The `/obsidian-router:wiki-lint` command, run on request, reports dates that are out of order or duplicated in the journal. It does not measure the length of entries.
 
 ## Install or remove
+
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Short journal**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `log-discipline` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

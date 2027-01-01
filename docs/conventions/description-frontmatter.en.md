@@ -1,4 +1,4 @@
-# description-frontmatter — one sentence that says what you learn from the page
+# Page descriptions (`description-frontmatter`) — one sentence that says what you learn from the page
 
 🇫🇷 [Lire cette page en français](description-frontmatter.md)
 
@@ -55,6 +55,8 @@ The reader knows, from the index, what was decided and why.
 Outside these two cases, writing the description relies on Claude, which follows the instruction.
 
 ## Install or remove
+
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Page descriptions**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `description-frontmatter` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

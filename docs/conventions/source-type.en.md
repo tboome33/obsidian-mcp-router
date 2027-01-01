@@ -1,4 +1,4 @@
-# source-type — saying where the content of a page comes from
+# Page sources (`source-type`) — saying where the content of a page comes from
 
 🇫🇷 [Lire cette page en français](source-type.md)
 
@@ -61,6 +61,8 @@ For all other page types, **nothing is checked**. And nowhere does the router ve
 The rest rests on Claude, which follows the instruction, and on the save commands of the router, whose instructions ask to fill in this field.
 
 ## Install or remove
+
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Page sources**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `source-type` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

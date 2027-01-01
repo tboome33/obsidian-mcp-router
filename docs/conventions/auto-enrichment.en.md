@@ -1,4 +1,4 @@
-# auto-enrichment — offering to record what is worth keeping
+# Enriching the wiki (`auto-enrichment`) — offering to record what is worth keeping
 
 🇫🇷 [Lire cette page en français](auto-enrichment.md)
 
@@ -10,12 +10,33 @@ Without an instruction, Claude only writes in the vault (your folder of Obsidian
 
 What it does at those moments depends on the **mode**, a setting with four values:
 
-- `ClaudeAsk`: Claude offers, you always confirm. This is the cautious mode.
-- `Hybrid`: Claude records low-stakes items on its own, and asks for the rest.
-- `FullAuto`: Claude records almost everything on its own, with a few safeguards.
-- `off`: no offers; only your explicit requests count.
+- **Write on request** (`ClaudeAsk`): Claude offers, you always confirm. This is the cautious mode.
+- **Hybrid** (`Hybrid`): Claude records low-stakes items on its own, and asks for the rest.
+- **Automatic write** (`FullAuto`): Claude records almost everything on its own, with a few safeguards.
+- **Off** (`off`): no offers; only your explicit requests count.
+
+These are the names of the new panel. In version 0.141.1, "Write on request" is shown as **Ask**, and automatic write only appears under its name `FullAuto`.
 
 The convention applies only if the session is bound to this vault, and as long as you have not said "no notes this time".
+
+### Not to be confused with the vault's write right
+
+The new panel shows two settings that use almost the same words. They answer two different questions:
+
+| | The vault's right | "Enriching the wiki" |
+|---|---|---|
+| The question | **May** the assistant write in this vault? | Does the assistant **think by itself** of noting what matters? |
+| Where to set it | The right's icon, on the vault's tile | The convention in **⚙ Conventions**, its mode in **🛠 Workspace** |
+| What it covers | Everything it writes, even at your request | Only what it offers by itself |
+
+**The right always comes first.** It is the vault's door: closed, nothing goes in. The convention says whether the assistant thinks of bringing something.
+
+- **Read-only** vault, convention on: nothing is written.
+- **Write on request** right, **automatic write** mode: the assistant thinks of noting by itself, but asks for your yes before writing.
+- **Automatic write** right, **write on request** mode: it could write alone, but first offers what it spotted by itself.
+- **Automatic write** right, convention off: it writes when you ask, and offers nothing.
+
+The panel does not offer the **automatic write** mode: ask for it in the chat, it holds for that session.
 
 ## A concrete example
 
@@ -47,6 +68,8 @@ The router does only one thing: it **remembers the mode** and passes it on to Cl
 Everything else relies on Claude. The router does not filter what is recorded, does not check that Claude asked for your approval, and does not limit the number of notes. The code says so itself: the change of behavior happens in Claude's reasoning, the router only keeps track of the mode and exposes it.
 
 ## Install or remove
+
+**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Enriching the wiki**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `auto-enrichment` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 
