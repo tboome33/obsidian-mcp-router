@@ -62,9 +62,11 @@ const FEWEST_FILES = 5
 // Around the cards that turn a function on or off: in a vault's tile, then on the hooks' own page. The bar under them never leaves.
 const AROUND_CARDS = { tile: 13, page: 10.6 }
 // A card's frame and its name, and one that shows no more than its name, for want of room.
-const CARD_ROWS = 2.5
-const SLIM_ROWS = 2.5
+const CARD_ROWS = 2.25
+const SLIM_ROWS = 2.25
 const CARD_GAP = 0.4
+// The blank it makes, in rows.
+const CARD_BLANK = 0.25
 // The widest a bubble of help gets, in cells, and where one under the title begins.
 const TIP_COLUMNS = 40
 const UNDER_TITLE = 3.2
@@ -593,7 +595,7 @@ export function drawMemory(
     return (
       <Box key="memory-page" flexDirection="column" gap={0.5}>
         {headOfCards(page.title, page.count)}
-        <Text key="memory-page-scope" size="caption">{page.scope}</Text>
+        <Text key="memory-page-scope" size="caption" dimColor>{page.scope}</Text>
         {page.note && (
           <Box key="memory-conventions-note" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
             <Text size="caption" color={page.note.tone === 'warning' ? 'warning' : undefined}>
@@ -621,7 +623,7 @@ export function drawMemory(
     if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + ACT_ROWS + 0.6
     const said = [card.what, card.note, ...(card.help?.lines ?? [])].filter(Boolean) as string[]
 
-    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + (card.help ? ACT_ROWS + 1.2 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
+    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * smallLines(line), 0) + (card.help ? ACT_ROWS + 0.7 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
   }
 
   // An unfolding word, with its arrow: a press with no frame around it.
@@ -681,7 +683,7 @@ export function drawMemory(
   }
 
   const seenOf = (set: CardSet, around: number) => {
-    const { cards, bar, slim } = cardsThatFit(set, given.rows > 0 ? given.rows - around : Infinity, (card, isSlim) => cardRows(card, isSlim) + CARD_GAP)
+    const { cards, bar, slim } = cardsThatFit(set, given.rows > 0 ? given.rows - around : Infinity, (card, isSlim) => cardRows(card, isSlim) + CARD_BLANK)
 
     return {
       bar,

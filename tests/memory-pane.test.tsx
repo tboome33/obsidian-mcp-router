@@ -994,6 +994,26 @@ test('more conventions than the pane has room for: fewer a page, the bar to the 
   await ui.unmount()
 })
 
+test('the longest help, in a pane of the usual size: the other cards stay whole, as measured in the application', async ($, on) => {
+  const library = ['auto-enrichment', 'log-discipline', 'claim-citations']
+  const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library } })
+  await wide.unmount()
+  const at = async (rows: number) => {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+    await showConventions(ui, state)
+    await ui.press({ key: 'memory-fold-auto-enrichment' })
+    // A whole card says in a word what its arrow does.
+    const whole = await Promise.all(library.slice(1).map(async id => (await has(ui, /En savoir plus/)) && Boolean(await ui.find({ key: `memory-turn-${id}` }))))
+    const isThere = Boolean(await ui.find({ key: 'memory-help-auto-enrichment' }))
+    await ui.press({ key: 'memory-back' })
+    await ui.unmount()
+
+    return [isThere, ...whole]
+  }
+  expect(await at(44)).toEqual([true, true, true])
+  expect(await at(34)).toEqual([true, false, false])
+})
+
 test('leaving the tab leaves the question: it is not there on the way back', async ($, on) => {
   const { state, ui } = await opened($, on, { onWrite: () => ({ ok: true }) })
   await ui.press({ key: 'memory-door-primary' })
