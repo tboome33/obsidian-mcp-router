@@ -1027,6 +1027,11 @@ describe('the other tabs', () => {
     assert.match(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: 'foyer' }).lines[5], /« foyer » redeviendra un vault ordinaire/);
     assert.deepEqual(q({ action: 'family-vault', value: 'libre' }, { ...controls, familyName: null }).lines.map((l) => /redonner|ordinaire|repasse/.test(l)), [false, false, false, false, true]);
     assert.match(q({ action: 'family-vault', value: 'libre' }).lines[1], /ne donne accès à personne d’autre/);
+    // It leaves the vaults open to all for good: said where one is, since it may be this one under another name.
+    for (const isOpen of [true, false]) {
+      const given = { ...controls, openVaults: { isAll: false, vaults: [{ name: 'verger', isOpen, isKnown: true }] } };
+      assert.equal(/ne le rouvrira pas/.test(q({ action: 'family-vault', value: 'libre' }, given).lines.join(' ')), isOpen);
+    }
     // The one that was and the one that will be, even where they are drawn the same way.
     for (const words of [fr, en]) {
       const near = questionOf({ action: 'family-vault', value: 'nord ouest' }, kept, words, { controls: { ...controls, familyName: 'nord\touest' } });
@@ -1132,6 +1137,9 @@ describe('the other tabs', () => {
     assert.match(textIn(screenOf('family', { page: 'family-vault' }, { family: 'ready', familyVaults: [{ name: 'foyer', kind: 'local', isSilent: false }, vaults[2]], familyName: 'foyer' })), /Aucun des vaults à choisir ne répond/);
     assert.ok(!acts(change).some((a) => a.id === 'family-use'));
     assert.ok(screenOf('family', { asking: { action: 'family-vault', value: 'libre' } }, { family: 'none', familyVaults: vaults }).question);
+    // One that answers, held back by its name alone: not said to be silent.
+    const oddOnly = textIn(screenOf('family', {}, { family: 'none', familyVaults: [{ name: 'a  b', kind: 'remote', isSilent: false }] }));
+    assert.deepEqual([/Aucun des vaults à choisir ne répond/.test(oddOnly), /nom à changer dans le routeur/.test(oddOnly)], [false, true]);
   });
 
   test('its tab can be hidden while it is not in use, never once it is', () => {

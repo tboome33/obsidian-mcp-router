@@ -532,6 +532,8 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
         // The switch of a family vault that was in use: without one, nobody has turned anything off.
         controls?.familyName && controls.isFamilyOff && t('memory.ask.familyVaultOption'),
         t('memory.ask.familyVaultWhat'), t('memory.ask.familyVaultReach'),
+        // Under any of its names, those this question cannot know included.
+        controls?.openVaults?.vaults.some((v) => v.isOpen) && t('memory.ask.familyVaultClosed'),
         limitLost(project, change.value, t),
         ...(controls?.familyName ? [t('memory.ask.familyVaultReset'), t('memory.ask.familyVaultFormer', { vault: spelled(controls.familyName) })] : []),
         t('memory.ask.familyVaultPanels')]), yes: t('memory.ask.familyVaultYes'), other: t('memory.ask.familyVaultOther') };
@@ -1219,7 +1221,8 @@ function familyChoice(project, facts, here, controls) {
     blocks: [
       text(t('memory.family.noneWhat')),
       box('family-have', t('memory.family.have'), [
-        picked === null ? text(t(some.length > 0 ? 'memory.family.haveNone' : 'memory.family.haveNoOther'), 'quiet')
+        // One held back by its name alone has answered: its line says why.
+        picked === null ? silent.length === some.length && text(t(some.length > 0 ? 'memory.family.haveNone' : 'memory.family.haveNoOther'), 'quiet')
           : { type: 'select', id: 'family-pick', label: t('memory.family.pick'), options: reachable.map((v) => ({ name: v.name, label: `${oneLine(v.name)} · ${kindOf(v)}` })), picked, show: { page: 'family-vault' } },
         silent.length > 0 && text(t('memory.family.silent', { vaults: silent.map((v) => oneLine(v.name)).join(', ') }), 'quiet'),
         ...odd.map((v) => text(`${oneLine(v.name)} : ${t('memory.link.oddName')}`, 'quiet')),
