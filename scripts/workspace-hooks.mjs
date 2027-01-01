@@ -73,6 +73,9 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSe
     if (!hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
+    // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
+    const was = option(args, '--was');
+    if (args.includes('--was') && was !== 'on' && was !== 'off') throw new Error('--was needs on or off');
     // Read, judged and written in one go: another session's change is neither missed nor lost.
     const release = acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs: LOCK_WAIT_MS });
     if (!release) throw new Error('the hooks are being changed by another session. Nothing was changed; try again.');
@@ -80,8 +83,6 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSe
     try {
       settings = settingsNow();
       const raw = readKnownRaw(file);
-      // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
-      const was = option(args, '--was');
       const isEnabled = enabledHooks(parseState(raw), workspace).includes(hook);
       if (was !== null && (globallyWiredHooks(settings).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
         throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });

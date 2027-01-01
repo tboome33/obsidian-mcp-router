@@ -164,6 +164,8 @@ describe('scripts/workspace-hooks.mjs', () => {
 
     assert.throws(() => run(['set', '--workspace', ws, '--hook', 'wiki-autocommit'], file, () => settings), /exactly one of/);
     assert.throws(() => run(['status'], file, () => settings), /--workspace/);
+    for (const was of [[], ['oui']]) assert.throws(() => run(['set', '--workspace', ws, '--hook', 'wiki-autocommit', '--on', '--was', ...was], file, () => settings), /--was needs/);
+    assert.deepEqual(enabledHooks(readState(file), ws), ['session-auto-journal']);
 
     // Asked about in another state than the one it is in: nothing is written, whichever way.
     const set = (hook, to, was) => run(['set', '--workspace', ws, '--hook', hook, to, '--was', was], file, () => settings);

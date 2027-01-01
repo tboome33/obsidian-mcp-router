@@ -57,7 +57,7 @@ import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSour
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
-import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, readJson, userSettingsPath } from './workspace-hooks.mjs';
+import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, readJson, readKnownSettings } from './workspace-hooks.mjs';
 import { bindingEntryDigest, bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding, } from './workspace-bindings.mjs';
 
 /** Where the guide of the hooks is read, the panel's own language and section put after it. */
@@ -210,7 +210,7 @@ function hooksOf(configPath, workspace) {
     // Written by another version: what it turns on is not known.
     if (chosen !== undefined && !isKnownState(chosen)) return null;
     const on = enabledHooks(parseState(chosen), workspace);
-    const everywhere = globallyWiredHooks(read(userSettingsPath()));
+    const everywhere = globallyWiredHooks(readKnownSettings());
     return { guides: HOOK_GUIDES, always: [...ALWAYS_ON_HOOKS], chosen: OPT_IN_HOOKS.map((name) => ({ name, isOn: on.includes(name), isEverywhere: everywhere.includes(name) })) };
   } catch {
     return null;

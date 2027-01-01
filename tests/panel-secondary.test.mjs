@@ -523,6 +523,14 @@ describe('do they answer', () => {
       assert.equal(p.said().hooks, null, said);
     }
     fs.rmSync(file);
+    // Nor do Claude's own settings, in a form that is not theirs: which hooks are on everywhere is not known.
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    for (const [said, isKnown] of [['null', false], ['[]', false], ['\uFEFF{"hooks":{}}', true]]) {
+      fs.writeFileSync(settings, said);
+      assert.equal(p.said().hooks !== null, isKnown, said);
+    }
+    fs.rmSync(settings);
   });
 
   test('restricted to its primary, only that one is contacted', () => {
