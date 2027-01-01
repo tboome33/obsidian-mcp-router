@@ -299,6 +299,10 @@ describe('what may be changed', () => {
     const { keep } = show({ project: both, controls }, { doing: { page: 'primary', keepOld: false } }).screen.page;
     assert.deepEqual([keep.isOn, keep.isFixed, /aussi le vault familial/.test(keep.label), page.keep.isFixed], [true, true, true, false]);
     assert.deepEqual([true, false].map((keepOld) => isOffered({ action: 'primary', value: 'jardin', keepOld }, { project: both, controls })), [true, false]);
+    // Only another name of it: kept, it would be linked, closed and out of sight. It leaves, and that is said.
+    const never = tile({ page: 'primary', keepOld: true }, { primaryBeside: 'never' }).page;
+    assert.deepEqual([never.picked, never.keep.isOn, never.keep.isFixed, /autre nom du vault familial/.test(never.keep.label)], ['jardin', false, true, true]);
+    assert.deepEqual([true, false].map((keepOld) => isOffered({ action: 'primary', value: 'jardin', keepOld }, { project, controls: { ...controls, primaryBeside: 'never' } })), [false, true]);
     for (const [facts, said] of [[known([vault()]), /Aucun autre vault/], [known([vault({ exclusive: true }), garden]), /que son vault principal/]]) {
       const { page: none } = show({ project: facts, controls }, { doing: { page: 'primary' } }).screen;
       assert.deepEqual([none.choices, none.keep], [[], null]);

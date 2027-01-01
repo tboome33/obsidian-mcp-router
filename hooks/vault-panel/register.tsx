@@ -2203,9 +2203,9 @@ function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>
   const readOnly = names.filter(n => shown.readOnly?.includes(n))
   switch (change.action) {
     case 'rights':
-      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value, ifTier: change.value, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
     case 'pause':
-      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn, ...(shown.right ? { ifTier: shown.right } : {}), ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
     case 'add':
       return bind(shown.primary, [...shown.also.filter(n => !names.includes(n)), ...names], snap => ({
         ...snap,
@@ -5422,12 +5422,15 @@ export const register: Register = on => {
     const readOnlyIn = (change?: PanelChange | null) => (change?.action === 'add' ? namesIn(change).filter(name => facts.controls?.candidates?.find(v => v.name === name)?.isReadOnly === true) : [])
     // What the former primary would be allowed as a secondary, for the whole computer. Read-only here, it stays so whatever they say.
     const besideIn = (change?: PanelChange | null) => (change?.action === 'primary' && change.keepOld && snap?.primary && snap.primaryMode !== 'locked' ? facts.controls?.primaryBeside : undefined)
+    // Taken out of its pause, it is used with the right its tile shows: the question says so.
+    const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.controls?.isFixedUnread !== true && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
       || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
       || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
       || askedOn!.beside !== besideIn(doing?.asking as PanelChange | null)
+      || askedOn!.right !== rightIn(doing?.asking as PanelChange | null)
       // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
       || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.status === 'allowed'
         && !doing!.asking!.action.startsWith('convention')
@@ -5456,6 +5459,10 @@ export const register: Register = on => {
       const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
 
       const readOnly = readOnlyIn(change)
+      const right = rightIn(change)
+      if (right) {
+        return { ...shown, right }
+      }
       const beside = besideIn(change)
       if (beside) {
         return { ...shown, beside }

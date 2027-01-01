@@ -46,7 +46,7 @@
  * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known, and `familyWhy`, why, where asking again may help; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
- * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier, openable?: string[],
+ * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier|'never', openable?: string[],
  *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean, isPaused?: boolean }[], isLimitUnseen?: boolean, familyName?: string|null,
@@ -440,7 +440,8 @@ export function isOffered(change, { project, controls, conventions = null }) {
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
   return change?.action === 'primary' && typeof change.keepOld === 'boolean'
     // The family's too, its own tab keeps it in use: let go here, it would lose the rights set for this project.
-    && (change.keepOld || !primary.family) && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
+    // Only another name of the family's: kept, it would be linked, closed, and out of sight.
+    && (change.keepOld ? controls.primaryBeside !== 'never' : !primary.family) && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
 }
 
 /**
@@ -617,12 +618,13 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
     const possible = controls.links ? primaryChoices(project) : [];
     const isUnread = possible.length > 0 && controls.primaryBeside === undefined;
     const choices = isUnread ? [] : possible;
+    const isOther = controls.primaryBeside === 'never';
     return {
       kind: 'primary', title: t('memory.primary.title'), back: t('memory.back'), cancel: t('memory.ask.no'), label: t('memory.primary.label'),
       choices: choices.map((name) => ({ name, label: oneLine(name) })),
       picked: choices.includes(doing.pick) ? doing.pick : choices[0] ?? null,
       pick: t('memory.primary.pick'),
-      keep: choices.length > 0 ? { label: t(primary.family ? 'memory.primary.keepFamily' : 'memory.primary.keep', { vault: oneLine(primary.name) }), isOn: primary.family === true || doing.keepOld !== false, isFixed: primary.family === true } : null,
+      keep: choices.length > 0 ? { label: t(isOther ? 'memory.primary.keepNot' : primary.family ? 'memory.primary.keepFamily' : 'memory.primary.keep', { vault: oneLine(primary.name) }), isOn: !isOther && (primary.family === true || doing.keepOld !== false), isFixed: isOther || primary.family === true } : null,
       note: controls.links && !isPlainName(primary.name) ? `${oneLine(primary.name)} : ${t('memory.link.oddName')}` : t(!controls.links ? 'memory.links.elsewhere' : isUnread ? 'memory.primary.fixedUnread' : primary.exclusive ? 'memory.primary.exclusive' : project.isLimitSaved ? 'memory.primary.limitSaved' : choices.length > 0 ? 'memory.primary.note' : 'memory.primary.none'),
     };
   }

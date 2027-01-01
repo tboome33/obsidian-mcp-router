@@ -84,6 +84,25 @@ test('ifBindingDigest: the entry it was drawn on, or nothing is written, a pause
   await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: false, ifBindingDigest: digest }, s.seam), /binding entry now differs/);
 });
 
+test('ifTier: the right the user was told is the one in force after the call, or nothing is written', async () => {
+  for (const [lists, change, ifTier, isDone] of [
+    [{}, { mode: 'soft' }, 'soft', true], [{ alsoWritable: ['ref'] }, { mode: 'soft' }, 'soft', false], [{ alsoLocked: ['ref'] }, { mode: 'writable' }, 'writable', false],
+    [{ alsoWritable: ['ref'] }, { mode: 'locked', paused: true }, 'locked', true], [{ alsoWritable: ['ref'] }, { mode: 'writable' }, 'writable', true],
+    [{}, { paused: true }, 'locked', true], [{ alsoWritable: ['ref'] }, { paused: true }, 'writable', false],
+  ]) {
+    for (const place of ['file', 'router']) {
+      const config = { ...onDisk({ vault: 'notes', also: ['ref', 'scratch'], alsoLocked: ['ref'] }), ...(place === 'file' ? lists : {}) };
+      const s = seams({ config });
+      const go = setSecondaryVaultMode(registryOf(place === 'router' ? lists : {}), { vault: 'ref', ...change, ifTier }, s.seam);
+      // What only one of the two knows is enough to refuse.
+      if (isDone) await go;
+      else await assert.rejects(go, /NOTHING WAS WRITTEN/);
+      assert.equal(s.written.length, isDone ? 1 : 0, JSON.stringify([place, lists, change]));
+    }
+  }
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', mode: 'soft', ifTier: 'all' }, seams().seam), /`ifTier` must be/);
+});
+
 describe('set_secondary_vault_mode — recording the user\'s answer', () => {
   test('locked: lands in the binding\'s alsoLocked, on disk AND on the live registry, and the gate sees it at once', async () => {
     const { written, seam } = seams();

@@ -1056,6 +1056,16 @@ describe('the page', () => {
     assert.equal(p.calls().at(-1).arguments.keepOld, true);
   });
 
+  test('the primary is only another name of the family vault: no box to keep it, the reason in its place, and it leaves', async () => {
+    const p = open({ project: both, controls: may(both, { primaryBeside: 'never' }), change: { status: 'declined' } });
+    await settle();
+    p.click(button(p, 'Changer de vault principal'));
+    assert.equal(p.document.getElementById('keep-old'), null);
+    assert.match(p.text('screen'), /autre nom du vault familial/);
+    p.click(button(p, 'Choisir'));
+    assert.equal(p.calls().at(-1).arguments.keepOld, false);
+  });
+
   test('the primary: the choice, the old one kept or not, and the page closed once it is done', async () => {
     const p = open({ project: both, controls: may(both), change: { status: 'declined' } });
     await settle();

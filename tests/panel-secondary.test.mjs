@@ -319,6 +319,20 @@ describe('another vault linked from the panel', () => {
     assert.equal(s.entry().vault, 'atelier');
     assert.equal(s.go({ action: 'primary', value: 'jardin', keepOld: true }), 'done');
     assert.deepEqual([s.entry().vault, s.entry().also.includes('atelier'), s.entry().alsoLocked.includes('atelier')], ['jardin', true, true]);
+    // Another name of it, by the http port alone: it leaves, and is not kept.
+    const o = place({ edit: (cfg, { dir }) => {
+      const target = path.join(dir, 'atelier-dossier');
+      cfg.portRegistry = { [target]: { https: 32124, http: 32123 } };
+      cfg.vaultNames = { [target]: 'atelier' };
+      cfg.remoteVaults = [...cfg.remoteVaults.filter((v) => v.name !== 'atelier').map((v) => (v.name === 'foyer' ? { ...v, localPath: path.join(dir, 'foyer-dossier') } : v))];
+    } });
+    assert.equal(o.said().primaryBeside, 'soft');
+    const shut = o.read();
+    o.write({ ...shut, remoteVaults: [...shut.remoteVaults, { name: 'pont', baseUrl: 'http://127.0.0.1:32123', localPath: path.join(o.dir, 'foyer-dossier'), apiKey: 'fictional-key' }] });
+    assert.ok(o.shown('atelier'));
+    assert.equal(o.said().primaryBeside, 'never');
+    assert.equal(o.go({ action: 'primary', value: 'jardin', keepOld: true }), 'refused');
+    assert.equal(o.go({ action: 'primary', value: 'jardin', keepOld: false }), 'done');
   });
 
   test('another vault behind the name since it was shown: nothing is written', () => {

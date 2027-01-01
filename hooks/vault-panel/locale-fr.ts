@@ -643,6 +643,7 @@ export const FR: Record<string, string> = {
   "memory.primary.pick": "Choisir ce vault",
   "memory.primary.keep": "Garder « {vault} » comme vault secondaire",
   "memory.primary.keepFamily": "« {vault} » est aussi le vault familial : il reste lié à ce workspace, comme vault secondaire.",
+  "memory.primary.keepNot": "« {vault} » est un autre nom du vault familial : il quittera ce workspace. Le vault familial reste dans son onglet.",
   "memory.primary.note": "Il manque un vault dans la liste ? Il est sans doute en lecture seule, en pause ou désactivé, ou son nom est à changer. Regarde d’abord dans l’onglet « Secondaire ».",
   "memory.primary.none": "Aucun autre vault ne peut devenir le principal. Un vault en lecture seule, en pause ou désactivé, ou dont le nom est à changer, ne peut pas être choisi : regarde d’abord dans l’onglet « Secondaire ».",
   "memory.primary.fixedUnread": "Les réglages de cet ordinateur ne sont pas encore lus, ou n’ont pas pu l’être : le vault principal ne se change pas pour l’instant. Dans l’onglet « Secondaire », « Mes vaults », puis « Rafraîchir », les demande à nouveau.",

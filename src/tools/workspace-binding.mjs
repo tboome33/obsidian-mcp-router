@@ -1128,7 +1128,9 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
       const moved = isReplaced ? [primary, ...across.filter((name) => name !== was?.vault)] : across;
       // Written in a way nobody can read, it does not say which vault is the family's.
       const isFamilyLeft = isReplaced && Boolean(was?.vault) && was.vault === family && !(also ?? []).includes(was.vault);
-      if (isFamilyLeft || (moved.length > 0 && (invalid || moved.some((name) => names.includes(name))))) {
+      // Kept, another name of it would be linked, closed, and shown nowhere.
+      const isOtherNameKept = isReplaced && Boolean(was?.vault) && was.vault !== family && names.includes(was.vault) && (also ?? []).includes(was.vault);
+      if (isFamilyLeft || isOtherNameKept || (moved.length > 0 && (invalid || moved.some((name) => names.includes(name))))) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: what this change was asked about a vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');

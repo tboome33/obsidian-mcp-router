@@ -996,6 +996,37 @@ test('another primary, the former one the family vault too: no box to let it go,
   await ui.unmount()
 })
 
+test('another primary, the former one only another name of the family vault: no box to keep it, the reason in its place, and it leaves', async ($, on) => {
+  const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyNames: ['famille', 'atelier'] } })
+  await ui.press({ key: 'memory-door-primary' })
+  expect(await until(ui, { type: 'Text', text: /autre nom du vault familial/ })).toBe(true)
+  expect(await ui.find({ key: 'memory-keep' })).toBeFalsy()
+  await ui.press({ key: 'memory-choose' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => (c.args.also as string[]).includes('atelier'))).toEqual([false])
+  await ui.unmount()
+})
+
+test('a pause lifted: the right the tile shows goes with it; become another for the whole computer under the question, it is asked again', async ($, on) => {
+  const { state, ui, own } = await lots($, on, { list: { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, alsoPaused: ['potager'] } } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await ui.press({ key: 'memory-pause-potager' })
+  expect(await until(ui, { key: 'memory-question' })).toBe(true)
+  Object.assign(own.settings, { fixed: ['potager'], writableEverywhere: ['potager'] })
+  await run($)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-question' })).toBeFalsy()
+  expect(writes(state)).toEqual([])
+  await ui.press({ key: 'memory-pause-potager' })
+  expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).map(c => [c.args.paused, c.args.ifTier])).toEqual([[false, 'writable']])
+  await ui.unmount()
+})
+
 for (const [what, settings, said] of [['writable everywhere', { fixed: ['atelier'], writableEverywhere: ['atelier'] }, 'writable'], ['read-only everywhere', { fixed: ['atelier'], writableEverywhere: [] }, 'locked']] as const) {
   test(`another primary, the former one become ${what} under the question: asked again, then written with that`, async ($, on) => {
     const { state, ui, own } = await lots($, on)
@@ -1861,7 +1892,7 @@ test('the secondaries: each its tile, its own rights and buttons; a right is cha
   expect(writes(state)).toEqual([])
   await ui.press({ key: 'memory-rights-confirm' })
   expect(await until(ui, { type: 'Text', text: 'C’est changé.' })).toBe(true)
-  expect(writes(state)).toEqual([{ tool: 'set_secondary_vault_mode', args: { vault: 'potager', mode: 'writable', ifBindingDigest: 'empreinte-1' } }])
+  expect(writes(state)).toEqual([{ tool: 'set_secondary_vault_mode', args: { vault: 'potager', mode: 'writable', ifTier: 'writable', ifBindingDigest: 'empreinte-1' } }])
   await ui.unmount()
 })
 

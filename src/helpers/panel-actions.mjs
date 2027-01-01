@@ -144,6 +144,9 @@ const isListed = (folder) => {
 /** The rights of a linked vault this project says nothing of: in both lists of the computer, the strictest holds. */
 const tierEverywhere = (cfg, name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
 
+/** The same for the primary, once beside another: « never » where it is only another name of the family vault, closed as such. */
+const besideFor = (cfg, name) => (name !== readFamilyAccess(cfg).vault && isFamilyAmong(cfg, [name]) ? 'never' : tierEverywhere(cfg, name));
+
 /** What can be changed now, and the seal of everything that decides it. */
 function look(cfg, { project: id, application }) {
   const { target } = panelActionsSource(cfg, id, application, { installation: readInstallationId() });
@@ -159,7 +162,7 @@ function look(cfg, { project: id, application }) {
     search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
-    primaryBeside: tierEverywhere(cfg, state.vaults.find((v) => v.role === 'primary')?.name),
+    primaryBeside: besideFor(cfg, state.vaults.find((v) => v.role === 'primary')?.name),
     openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.

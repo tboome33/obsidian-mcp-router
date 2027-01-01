@@ -72,12 +72,14 @@ public; their entries are not reproduced here.
   project to its primary and says how far the assistant may search. (`confirm_workspace_binding` takes `ifAddedReadOnly`, so that
   vaults added together may have different rights, and `ifAddedTier` takes `writable`: a former primary kept beside the new one
   has the rights its question said, or nothing is changed. A former primary that is also the family vault is always kept beside
-  the new one: let go, it would stay in use by its activation, without the rights the project gave it.)
+  the new one: let go, it would stay in use by its activation, without the rights the project gave it. Only another
+  name of it, it is never kept: it would be linked, closed and out of sight.)
   Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
   in Claude only, and elsewhere one neutral sentence says so. "🛠 Workspace" opens three pages in place of the tabs (this
   workspace, hooks, administration): the family vault, the number of recent files of each kind of tile (1 to 100, 10 by default), the vaults open to
   all workspaces (chosen in Claude, explained in the other two), Claude's hooks (switching one keeps the other workspaces' hooks, unknown hook names and notes), and the administration. A change of the project's links and rights is made on the entry that was shown, or
   not at all: `set_secondary_vault_mode`, `set_search_scope_mode`, `lock_vault` and `unlock_vaults` take the condition `ifBindingDigest`
+  (the first one also `ifTier`, the right the question stated, the computer-wide lists counted)
   for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there,
   unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
   its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.

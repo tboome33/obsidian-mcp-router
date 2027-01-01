@@ -202,7 +202,7 @@ export function memoryFacts(from: {
   const familyName = fam?.familyVault ?? null
   const familyNames = [familyName, ...(fam?.familyNames ?? [])]
   // Another name of the family vault is no secondary to show, nor to unlink here.
-  const isOrdinary = (v: Secondary) => v.name === familyName || !familyNames.includes(v.name)
+  const isOrdinary = (v: { name: string }) => v.name === familyName || !familyNames.includes(v.name)
   const secondaries = (snap.secondaries ?? []).filter(isOrdinary)
   const pausedOnes = (snap.paused ?? []).filter(isOrdinary)
   const linked: Secondary[] = [...secondaries, ...pausedOnes]
@@ -277,7 +277,7 @@ export function memoryFacts(from: {
       search: snap.searchScope ?? null,
       isFixedUnread: !from.settings,
       fixed: linked.map(v => v.name).filter(name => from.settings?.fixed.includes(name)),
-      ...(from.settings && row ? { primaryBeside: from.settings.writableEverywhere.includes(row.name) ? ('writable' as const) : from.settings.fixed.includes(row.name) ? ('locked' as const) : ('soft' as const) } : {}),
+      ...(from.settings && row ? { primaryBeside: !isOrdinary(row) ? ('never' as const) : from.settings.writableEverywhere.includes(row.name) ? ('writable' as const) : from.settings.fixed.includes(row.name) ? ('locked' as const) : ('soft' as const) } : {}),
       openable: rows.filter(isOpenable).map(v => v.name),
       // One that would be writable at once, for every project, is linked where that is said.
       // That setting not read, no one can be told apart from it: none is offered, but as the primary, which it does not concern.

@@ -276,6 +276,8 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
       return ['notes', 'second'].map((name) => [isVaultReachable(name, now), isVaultReachable(name, now) ? writeTierFor(name, now) : 'closed']);
     };
     const before = reach();
+    // Kept beside, it would be linked, closed and shown nowhere.
+    await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'work', also: ['notes'], ifBindingDigest: digest, ifNotFamily: true }, seam), /no longer holds/);
     assert.deepEqual(before, [[false, 'closed'], [true, null]]);
     await confirmWorkspaceBinding(registry(), { vault: 'work', also: [], ifBindingDigest: digest, ifNotFamily: true }, seam);
     assert.equal(file.writes, 1);

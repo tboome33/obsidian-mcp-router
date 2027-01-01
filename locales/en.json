@@ -640,6 +640,7 @@
   "memory.primary.pick": "Choose this vault",
   "memory.primary.keep": "Keep “{vault}” as a secondary vault",
   "memory.primary.keepFamily": "“{vault}” is also the family vault: it stays linked to this workspace, as a secondary vault.",
+  "memory.primary.keepNot": "“{vault}” is another name of the family vault: it will leave this workspace. The family vault stays in its own tab.",
   "memory.primary.note": "Is a vault missing from the list? It is probably read-only, paused or turned off, or its name has to be changed. Look in the “Secondary” tab first.",
   "memory.primary.none": "No other vault can become the primary one. A vault that is read-only, paused or turned off, or whose name has to be changed, cannot be chosen: look in the “Secondary” tab first.",
   "memory.primary.fixedUnread": "The settings of this computer are not read yet, or could not be: the primary vault cannot be changed for now. In the “Secondary” tab, “My vaults”, then “Refresh”, asks for them again.",

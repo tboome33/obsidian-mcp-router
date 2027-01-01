@@ -933,7 +933,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5cff7a15ad7c3212",
+      "fingerprint": "dbc229589f279a26",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {
@@ -1241,7 +1241,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "b48c1cb9c6058b71",
+      "fingerprint": "ed26de97a343e1ca",
       "hermes-desktop": "unverified"
     },
     "tool:unlock_vaults": {
