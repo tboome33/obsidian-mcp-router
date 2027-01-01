@@ -697,9 +697,11 @@ export function drawMemory(
     )
   }
 
+  // An address to copy takes several lines.
+  const noticeRows = (notice: { text: string } | null) => (notice ? 0.3 + 1.2 * linesOf(notice.text, given.columns) : 0)
   // The rows of what may stand between the tile's head and its list, and under it.
   const besides = (screen: VaultScreen) =>
-    (screen.notes.length + (screen.notice ? 1 : 0) + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)) * 1.5 +
+    noticeRows(screen.notice) + (screen.notes.length + (screen.state !== 'open' ? 1 : 0) + (screen.soon ? 2 : 0)) * 1.5 +
     rowsOf(screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))) +
     (screen.rights.isOpen ? RIGHTS_ROWS : 0) +
     (isNarrow ? 1 : 0) +
@@ -1211,7 +1213,7 @@ export function drawMemory(
     const linking = screen.blocks.find(block => block.type === 'transfer')
     // Too narrow for one line, the pages' buttons take several.
     const lines = Math.ceil((screen.parts.reduce((sum, part) => sum + cells(part.label) + 6, 0) + screen.acts.reduce((sum, act) => sum + cells(act.label) + 5, 0)) / Math.max(1, given.columns))
-    const taken = (screen.notice ? 1.5 : 0) + (screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0)
+    const taken = noticeRows(screen.notice) + (screen.parts.length > 0 ? 0.6 + 2.4 * (lines - 1) : 0)
 
     return (
     <Box key={`memory-page-${screen.id}`} flexDirection="column" gap={0.5}>
@@ -1285,7 +1287,7 @@ export function drawMemory(
     return (
       <Box key="memory-workspace" flexDirection="column" gap={0.5}>
         {noticeOf(screen.notice)}
-        {screen.question ? ask(screen.question) : sheet([first, ...screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))], screen.notice ? 1.5 : 0, AROUND_NAMED)}
+        {screen.question ? ask(screen.question) : sheet([first, ...screen.blocks.flatMap(block => piecesOf(block, screen.isBusy))], noticeRows(screen.notice), AROUND_NAMED)}
       </Box>
     )
   }

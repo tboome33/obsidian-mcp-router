@@ -764,6 +764,8 @@
   "memory.change.slow": "This vault answers too slowly: its rules did not change. A copy of the file may have been added beside it.",
   "memory.change.twice": "Nothing changed: this convention is written several times in the vault. Keep one text in Obsidian, then try again.",
   "memory.change.unsure": "It is not known whether the change was made. Check the settings before trying again.",
+  "memory.change.no-link": "The page did not open. Copy its address into your browser: {url}",
+  "memory.change.link-unsure": "The application did not say whether the page opened. If you do not see it, copy its address into your browser: {url}",
   "memory.change.suggested": "Here is a proposal. Correct it if needed, then press “Save” to keep it.",
   "memory.change.suggested-there": "The request went to the session (discussion). When the answer comes, copy it into the field, then save.",
   "memory.change.suggest-empty": "This vault has no page to sum up yet. Write the description yourself.",

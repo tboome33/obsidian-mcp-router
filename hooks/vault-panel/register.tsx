@@ -807,20 +807,23 @@ async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
 // nothing, so they can copy it. A desktop Link would not do: on a remote
 // surface it opens https only, and the view agent's links are http.
 async function handOver($: EngineInterface, url: string) {
+  const isHanded = await handedOver($, url)
+  await update($, failure, () => (isHanded ? null : t('error.farLink', { url })))
+}
+
+// Did one of the two take it? Said in a toast when so; else the pane that asked says it.
+async function handedOver($: EngineInterface, url: string): Promise<boolean> {
   if (/^https?:\/\//i.test(url) && (await openInBrowse($, url))) {
-    await update($, failure, () => null)
     $.ui.toast(t('toast.openedInBrowse'))
 
-    return
+    return true
   }
   const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
   if (copied.isCopied) {
-    await update($, failure, () => null)
     $.ui.toast(t('toast.linkCopied'))
-
-    return
   }
-  await update($, failure, () => t('error.farLink', { url }))
+
+  return copied.isCopied
 }
 
 // Hands an address to the default browser (Chrome): no shell parses it, so
@@ -1640,6 +1643,8 @@ let memoryEpoch = 0
 let memorySayers = 0
 // The last description asked of the AI: an older answer writes nothing.
 let memorySuggestions = 0
+// Each web page asked for in that pane: only the last one says how it went.
+let memoryLinks = 0
 
 // Closed: the polling ends, a reading of the files on its way writes nothing,
 // and the next opening starts from no files rather than from these. A reading
@@ -2465,6 +2470,24 @@ async function suggestDescription($: EngineInterface, vault: string, saved: stri
   }
 }
 
+// A web page asked for in the memory pane. Where it did not open, that pane says it itself, with the address to copy:
+// what the vault pane says of a failure is not seen here.
+async function openFromMemory($: EngineInterface, url: string) {
+  const epoch = memoryEpoch
+  const mine = (memoryLinks += 1)
+  const from = await read($, memoryTab)
+  const isOpened = (await isFarFromScreen($)) ? await handedOver($, url) : (await launch($, url)) === null
+  if (epoch !== memoryEpoch || mine !== memoryLinks || from !== (await read($, memoryTab))) {
+    return
+  }
+  // Something else under way comes first.
+  await update($, memoryDoing, now =>
+    now?.isSent || now?.isSuggesting ? now
+    : !isOpened ? { ...now, ended: 'no-link', detail: url, lack: null, made: null }
+    : now?.ended === 'no-link' ? { ...now, ended: null, detail: null }
+    : now)
+}
+
 // What a press of the memory pane asks, as the shared description says it.
 async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shownFor: (change?: PanelChange) => NonNullable<MemoryDoing['shown']>) {
   if ('change' in what) {
@@ -2536,9 +2559,9 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
       await say({ ended: 'failed', detail: said })
     }
   } else if ('link' in what) {
-    await openUrl($, what.link)
+    await openFromMemory($, what.link)
   } else if ('guide' in what) {
-    await openUrl($, GUIDE_URL)
+    await openFromMemory($, GUIDE_URL)
   } else if ('console' in what) {
     // The vault pane holds the forms: opened on the one asked for.
     await (what.console === 'vaults' ? showView($, 'vaults') : showAdminSection($, what.console))
@@ -5515,7 +5538,7 @@ export const register: Register = on => {
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
         onPage: (page, vault) => void showMemoryPage($, page, vault).catch(() => undefined),
         onTier: (tier, vault) => void update($, memoryDoing, now => (now?.isSent ? now : { page: 'rights' as const, vault, tier, shown })),
-        onHelp: id => void openUrl($, conventionDocUrl(id)).catch(() => undefined),
+        onHelp: id => void openFromMemory($, conventionDocUrl(id)).catch(() => undefined),
         onOpen: vault => {
           const row = vault === null ? snap?.primary : vaultRow(snap, vault)
           const epoch = memoryEpoch

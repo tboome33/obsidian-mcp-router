@@ -1402,6 +1402,17 @@ test('a description may be asked of the AI only where the application can, the v
   }
 });
 
+test('a page of the web that did not open: its address is said, whole, in every screen that says how things went', () => {
+  const url = 'https://example.invalid/aide.md#un-hook';
+  const screen = (doing, tab) => show({ project: known([vault(), vault({ name: 'jardin', role: 'secondary' })]), controls: { status: 'allowed', links: true } }, { doing, tab }).screen;
+  for (const tab of ['main', 'secondary', 'workspace', 'hooks', 'admin']) {
+    assert.deepEqual(screen({ ended: 'no-link', detail: url, made: null }, tab).notice, { text: `La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : ${url}`, tone: 'warning' }, tab);
+  }
+  assert.match(screen({ ended: 'link-unsure', detail: url }, 'hooks').notice.text, /n’a pas dit si la page s’est ouverte\. .*aide\.md#un-hook$/);
+  // No address to copy: nothing that would send the person looking for one.
+  assert.equal(screen({ ended: 'no-link' }, 'hooks').notice, null);
+});
+
 test('every text of the panel is used, and each exists in both languages', () => {
   const own = (code) => Object.keys(locale(code)).filter((k) => /^(memory\.|command\.memory)/.test(k)).sort();
   assert.deepEqual(own('en'), own('fr'));

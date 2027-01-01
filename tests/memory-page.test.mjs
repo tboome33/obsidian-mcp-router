@@ -46,7 +46,7 @@ const FACTS = {
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, linking = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false } = {}) {
   const { window, document } = parseHTML(html);
   const facts = { project, recent, controls, conventions, change, states, excerpt, memory };
   const sent = [];
@@ -61,7 +61,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
       if (m.id === undefined || !m.method) return;
       const give = async () => {
         if (m.method === 'ui/initialize') return initialize ? initialize() : { protocolVersion: PROTOCOL, hostCapabilities: capabilities, hostContext: context };
-        if (m.method === 'ui/open-link') return {};
+        if (m.method === 'ui/open-link') return typeof linking === 'function' ? linking() : linking;
         if (m.method === 'ui/message') return typeof sending === 'function' ? sending() : sending;
         assert.equal(m.method, 'tools/call');
         const [key, format] = FACTS[m.params.name];
@@ -1532,6 +1532,52 @@ describe('the page', () => {
     await settle();
     await go(none, 'tab-secondary');
     assert.equal(none.document.querySelector('[role=meter]'), null);
+  });
+
+  test('a page of help the application does not open: its address is said, to copy; gone once one opens or the tab is left', async () => {
+    const address = `${HOOK_GUIDES}14-guide-des-hooks.md#wiki-autocommit`;
+    let answer = () => ({ isError: true });
+    const p = open({ project: both, controls: may(both), linking: () => answer(), capabilities: { serverTools: {}, openLinks: {} } });
+    await settle();
+    await go(p, 'workspace-open');
+    await go(p, 'part-hooks');
+    const ask = async () => { p.click([...p.document.querySelectorAll('.named .help')][1]); await settle(); };
+    const said = () => p.document.querySelector('#screen .warning')?.textContent ?? null;
+    const closed = `La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : ${address}`;
+    await ask();
+    assert.equal(said(), closed);
+    // A reading of the settings leaves it there.
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(said(), closed);
+    answer = () => ({});
+    await ask();
+    assert.equal(said(), null);
+    // Refused outright, as isError says it.
+    answer = () => { throw new Error('no'); };
+    await ask();
+    assert.equal(said(), closed);
+    await go(p, 'leave');
+    assert.equal(said(), null);
+    // No answer yet: it may be asking the person, and that is not called a failure.
+    await go(p, 'workspace-open');
+    await go(p, 'part-hooks');
+    answer = () => new Promise(() => {});
+    await ask();
+    p.fire(ANSWER_MS);
+    await settle();
+    assert.equal(said(), `L’application n’a pas dit si la page s’est ouverte. Si tu ne la vois pas, copie son adresse dans ton navigateur : ${address}`);
+    // Late, and the tab was left: nothing is said in the next one.
+    await go(p, 'leave');
+    await go(p, 'workspace-open');
+    await go(p, 'part-hooks');
+    let end;
+    answer = () => new Promise((r) => { end = () => r({ isError: true }); });
+    await ask();
+    await go(p, 'leave');
+    end();
+    await settle();
+    assert.equal(said(), null);
   });
 
   test('Workspace: the number of files, the hidden tab, and Claude\'s automations to read only', async () => {

@@ -1797,6 +1797,8 @@ type Scripts = {
   /** The addresses handed to the system. */
   links: string[]
   urls: string[]
+  /** No program opens an address. */
+  hasNoBrowser?: boolean
   /** The answers wait for the test. */
   until?: Promise<void>
   /** The next reading of the hooks: what they are now, answered once this ends. */
@@ -1826,6 +1828,7 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
     const name = file.split('/').at(-1)!
     held.links.push(...(e.argv as string[]).filter(a => a.startsWith('obsidian://')))
     held.urls.push(...(e.argv as string[]).filter(a => a.startsWith('https://')))
+    if (held.hasNoBrowser && e.argv[0] !== 'node') return answer(null, 1)
     if (e.argv[0] !== 'node' || !['panel-settings.mjs', 'family-access.mjs', 'workspace-hooks.mjs'].includes(name)) return answer(null)
     if (args[0] !== 'status') {
       held.runs.push([name, ...args])
@@ -3677,6 +3680,55 @@ test('the pages of the workspace, in a pane of the usual size: whole, with no ba
   await ui.press({ key: 'memory-hook-check-router-update-help' })
   await turns(state)
   expect(own.urls).toEqual(['https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md#check-router-update'])
+  await ui.unmount()
+})
+
+/** What the pane says of a page that did not open; a Text is found by what it says. */
+const NOT_OPENED = { type: 'Text', text: /^La page ne s’est pas ouverte/ }
+test('a page of help that does not open: said where it was asked, with its address whole; gone once one opens or the tab is left', async ($, on) => {
+  const optIn = ['wiki-query-first-nudge', 'session-auto-journal', 'wiki-autocommit', 'vault-link-linter', 'hot-cache-update-prompt', 'doc-propagation-checker', 'vault-doc-startup-check', 'check-router-update'].map(name => ({ name, enabled: false, global: false }))
+  const { state, own, ui: wide } = await lots($, on, {}, { family: { ...FAMILY_ON }, hooks: { alwaysOn: ['hot-cache-load', 'workspace-briefing', 'decisions-recall'], optIn } as Scripts['hooks'], hasNoBrowser: true })
+  await wide.unmount()
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 44 } }, surface: 'desktop' })
+  const said = async () => textsOf(await ui.find(NOT_OPENED)).join('')
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await show(ui, state, 'memory-part-hooks', 'memory-hook-check-router-update')
+  await ui.press({ key: 'memory-hook-check-router-update-help' })
+  expect(await until(ui, NOT_OPENED)).toBe(true)
+  expect(await said()).toBe('La page ne s’est pas ouverte. Copie son adresse dans ton navigateur : https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md#check-router-update')
+  expect(JSON.stringify(await ui.drawn())).not.toMatch(/memory-(list-bar|scroll|thumb)/)
+  // Another page, and it opens: nothing is left to copy.
+  own.hasNoBrowser = false
+  await ui.press({ key: 'memory-hook-check-router-update-help' })
+  await turns(state)
+  expect(await ui.find(NOT_OPENED)).toBeFalsy()
+  own.hasNoBrowser = true
+  await ui.press({ key: 'memory-hook-check-router-update-help' })
+  expect(await until(ui, NOT_OPENED)).toBe(true)
+  await ui.press({ key: 'memory-leave' })
+  await turns(state)
+  expect(await ui.find(NOT_OPENED)).toBeFalsy()
+  // The help of a convention says it the same way.
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-convention-help-source-type' })
+  expect(await until(ui, NOT_OPENED)).toBe(true)
+  expect(await said()).toMatch(/^La page ne s’est pas ouverte\. .*\/docs\/conventions\/source-type\S*\.md$/)
+  await ui.unmount()
+})
+
+test('a page of help that fails to open once its tab is left says nothing in the next one', async ($, on) => {
+  const { state, own, ui } = await lots($, on, {}, { hasNoBrowser: true })
+  await show(ui, state, 'memory-workspace-open', 'memory-workspace')
+  await show(ui, state, 'memory-part-hooks', 'memory-hook-vault-link-linter')
+  let release = () => {}
+  own.until = new Promise<void>(done => { release = done })
+  await ui.press({ key: 'memory-hook-vault-link-linter-help' })
+  await ui.press({ key: 'memory-leave' })
+  release()
+  own.until = undefined
+  await turns(state)
+  expect(own.urls.length).toBeGreaterThan(0)
+  expect(await ui.find(NOT_OPENED)).toBeFalsy()
   await ui.unmount()
 })
 

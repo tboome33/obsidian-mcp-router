@@ -706,6 +706,8 @@ const ENDS = Object.freeze({
   stale: 'warning', refused: 'warning', 'not-allowed': 'warning', failed: 'warning', unsure: 'warning',
   'no-bridge': 'warning', slow: 'warning', twice: 'warning', opening: 'plain', unread: 'warning',
   // A description asked of the AI: written in the field, or, where only the discussion reaches it, asked there.
+  // A page of the web asked for: its address is the `detail`, for the person to copy.
+  'no-link': 'warning', 'link-unsure': 'warning',
   suggested: 'plain', 'suggested-there': 'plain', 'suggest-empty': 'warning', 'suggest-silent': 'warning', 'suggest-not-allowed': 'warning', 'suggest-failed': 'warning',
 });
 
@@ -742,6 +744,7 @@ function progressOf(doing, t) {
   if (doing.isSent) return { text: t(doing.isAskedElsewhere ? 'memory.change.asked' : 'memory.change.sent'), tone: 'plain' };
   if (doing.lack) return { text: t(`memory.link.lack.${doing.lack}`), tone: 'plain' };
   if (!Object.hasOwn(ENDS, doing.ended ?? '')) return null;
+  if (['no-link', 'link-unsure'].includes(doing.ended)) return doing.detail ? { text: t(`memory.change.${doing.ended}`, { url: oneLine(doing.detail) }), tone: ENDS[doing.ended] } : null;
   const detail = doing.detail ? ` ${t('memory.detail', { detail: oneLine(doing.detail) })}` : '';
   return { text: `${t(`memory.change.${doing.ended}`)}${detail}`, tone: ENDS[doing.ended] };
 }

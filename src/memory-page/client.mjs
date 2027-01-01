@@ -161,6 +161,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
   let greeting = null;
   let canRead = false;
   let canOpenLinks = false;
+  let links = 0;
   /** How this application's AI can be asked for a description: into the field, in the discussion, or not at all. */
   let suggests = null;
   let stopped = false;
@@ -490,10 +491,10 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
       if (vault !== primaryNameOf(facts.project)) {
         // What was being prepared was for the vault that was there. How a change ended is still said, but for one made in it, beside another.
         const isOfAnother = Boolean(doing.of) && vault !== null && doing.of !== vault && (doing.isDone || doing.ended === 'done');
-        doing = isOfAnother ? {} : { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
+        doing = isOfAnother ? {} : { ended: doing.ended, detail: doing.detail, isDone: doing.isDone, made: doing.made, of: doing.of };
       } else {
         // The page of a vault that has left the tab closes, and nothing is read for it. How a change ended is still said.
-        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, controls, doing.vault ?? vault)) doing = { ended: doing.ended, isDone: doing.isDone, made: doing.made, of: doing.of };
+        if (vault !== null && (doing.vault || ['conventions', 'rights'].includes(doing.page)) && !isInTab(project, controls, doing.vault ?? vault)) doing = { ended: doing.ended, detail: doing.detail, isDone: doing.isDone, made: doing.made, of: doing.of };
         // Drawn with the settings read with them: beside the old ones, « changed » would read as false.
         const { page, vault: name } = doing;
         // This reading contacts the vault: one press, one reading. Where the settings could not be read, a new press is needed.
@@ -631,6 +632,24 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
 
   const show = (next) => { doing = next; draw(); };
 
+  /** The application opens it, in the person's browser. Where it did not, the address is said, to be copied. */
+  async function openLink(url) {
+    links += 1;
+    const mine = links;
+    const from = tab;
+    let ended = null;
+    try {
+      if ((await ask('ui/open-link', { url })).isError) ended = 'no-link';
+    } catch (e) {
+      // It may be asking the person first: no answer yet is no refusal.
+      ended = e.isLate ? 'link-unsure' : 'no-link';
+    }
+    // Left since, or something else is under way: that comes first.
+    if (stopped || mine !== links || from !== tab || doing.isSent || doing.isChecking || doing.isSuggesting) return;
+    if (ended) show({ ...doing, ended, detail: url, lack: null, made: null });
+    else if (['no-link', 'link-unsure'].includes(doing.ended)) show({ ...doing, ended: null, detail: null });
+  }
+
   /** What a button of the shared screens does; the others are Claude's own, and never drawn here. */
   function perform(what) {
     // Nothing takes the place of a change on its way: its page would forget that it was sent.
@@ -640,8 +659,7 @@ export function start(win, { memoryView, questionOf, madeIn, tabInSight, memoryO
     else if (what.conventions) openConventions(what.conventions);
     else if (what.suggest) propose(what.suggest);
     else if (what.read) checkStates();
-    // The application opens it, in the person's browser; one that will not leaves things as they are.
-    else if (what.link) ask('ui/open-link', { url: what.link }).catch(() => {});
+    else if (what.link) openLink(what.link);
     else if (what.tick) show({ ...doing, picks: ticked(doing.picks, what.side, what.tick), lack: null, ended: null });
     else if (what.move) {
       const moved = movedBy(what.move, facts, doing);
