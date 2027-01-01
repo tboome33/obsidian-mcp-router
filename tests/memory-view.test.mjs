@@ -1519,7 +1519,7 @@ describe('the cards, page after page', () => {
     assert.deepEqual([withHelp(false), withHelp(true)], [ids.slice(0, 4), ids.slice(0, 4)]);
     // What is never changed from here keeps no room for a button it has not.
     assert.deepEqual(setOf().cards.map((card) => card.other !== null), ids.map((_, n) => n > 1));
-    const shownOnly = memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: null, always: [], chosen: [{ name: 'a', isOn: false, isEverywhere: false }], canChange: false } } }, { t: fr, now: 0, tab: 'hooks', doing: {} }).screen.cards.cards;
+    const shownOnly = memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: null, always: [], chosen: [{ name: 'vault-link-linter', isOn: false, isEverywhere: false }], canChange: false } } }, { t: fr, now: 0, tab: 'hooks', doing: {} }).screen.cards.cards;
     assert.deepEqual(shownOnly.map((card) => card.other), [null]);
     // One higher than the others: its page alone holds fewer.
     const tall = (n) => named(cardsThatFit({ ...setOf(), at: ids[n] }, 12, (card) => (card.id === 'regle-5' ? 6 : 3)));
