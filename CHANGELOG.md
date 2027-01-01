@@ -13,6 +13,8 @@ public; their entries are not reproduced here.
 
 ### Added
 
+- **The foot of a vault's tile no longer repeats its tab** ("Default", "secondary", "Family"). What "Default" meant is
+  now said by the "Primary" tab itself, while the pointer rests on it.
 - **The conventions and the hooks are shown the same way, one card each**, in Claude, ChatGPT and Hermes: the name, the
   state, one sentence, and a switch, faint where nothing can be changed (hooks: changed in Claude only), a lock on what is
   always on. Turning one on is now confirmed as turning one off was, and the question says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.

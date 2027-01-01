@@ -447,6 +447,9 @@ describe('the page', () => {
     await settle();
     const tabs = [...p.document.querySelectorAll('#tabs button')];
     assert.equal(tabs.length, 3);
+    assert.deepEqual(tabs.map((one) => one.getAttribute('data-tip')), ['Le vault que l’assistant utilise quand tu n’en nommes aucun.', null, null]);
+    // No word at the end of the foot that would say the tab again; here no button stands there either.
+    assert.equal(p.document.querySelector('.tile .foot .end').textContent, '');
     p.click(tabs[1]);
     assert.equal(tabs[1].getAttribute('aria-current'), 'true');
     assert.equal(tabs[0].getAttribute('aria-current'), null);

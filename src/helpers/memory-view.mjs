@@ -99,7 +99,7 @@
  *   recent: { title: string, count: string|null, files: { path: string, when: string }[], note: string, sort: { label: string, title: string, next: 'date'|'name' }|null, canRetry: boolean },
  *   doors: { page: 'primary'|'conventions', label: string, tip: string|null, isOpen: boolean }[],
  *   page: PrimaryPage | ConventionsPage | QuestionPage | null, notice: { text: string, tone: 'plain'|'warning' }|null,
- *   isBusy: boolean, badge: string, soon: string|null }} VaultScreen
+ *   isBusy: boolean, soon: string|null }} VaultScreen
  *   (`rights`: the one in force alone; unfolded, `tiers` are the choices and `confirm` sends the one picked, null while it is the one in force;
  *   `vault`: whose right it is, null for the primary; `blocks`: above the files; `acts`: at the tile's foot)
  *
@@ -150,7 +150,7 @@
  *   (`isChosen`: in force; `isShown`: the tab in sight; `question`: put under the tabs, which stay)
  * @typedef {{ kind: 'question', title: string, lines: string[], yes: string, no: string, other?: string }} QuestionPage `other`: a second yes, that does less (`agreedTo`)
  * @typedef {{ title: string, project: { title: string, name: string },
- *   tabs: { id: string, label: string, isSelected: boolean }[],
+ *   tabs: { id: string, label: string, isSelected: boolean, tip: string|null }[],
  *   pages: { back: Act, parts: BlocksScreen['parts'] } | null,
  *   workspace: { id: 'workspace', label: string, tip: string, isOpen: boolean },
  *   screen: MessageScreen | VaultScreen | WorkspaceScreen | BlocksScreen, retry: string, list: { before: string, after: string }, brain: Brain, place: string|null }} MemoryView
@@ -931,7 +931,7 @@ function rightsOf(project, vault, { canChange, isBusy, doing, title }, t) {
 }
 
 /** One vault on the whole screen: the primary, the family's, or a secondary whose conventions are open. */
-function vaultScreen(project, vault, { recent, controls, conventions, checkedAt }, { t, now, doing, sort }, { title = t('memory.rights'), badge, most, who = null, blocks = [], acts = [] }) {
+function vaultScreen(project, vault, { recent, controls, conventions, checkedAt }, { t, now, doing, sort }, { title = t('memory.rights'), most, who = null, blocks = [], acts = [] }) {
   const { canChange, ...changes } = changesOf(project, vault, controls, conventions, doing, t, now);
   const canOpen = vault.state === 'closed' && controls?.status === 'allowed' && controls.openable?.includes(vault.name) && !changes.page;
   // Where the states are read on a press alone: a project may have no other vault, and so no other button for it.
@@ -948,7 +948,6 @@ function vaultScreen(project, vault, { recent, controls, conventions, checkedAt 
     rights: rightsOf(project, vault, { canChange, isBusy: changes.isBusy, doing, title }, t),
     notes: notesOf(project, vault, t),
     recent: recentOf(recent, now, t, { sort, most, who }),
-    badge,
     blocks: changes.page ? [] : [...blocks, ...(isAskedHere && checkedAt && vault.isAsked ? [text(t('memory.checkedAt', { when: when(checkedAt, now, t) }), 'quiet')] : [])],
     acts: changes.page || !controls || controls.status !== 'allowed' ? [] : [
       ...(canOpen ? [act('open', t('memory.open'), { change: { action: 'open', value: vault.name } })] : []),
@@ -1030,7 +1029,7 @@ function mainTab(project, facts, here) {
   const vault = primaryOf(project);
   if (vault) {
     return describePage(project, vault, facts, here)
-      ?? vaultScreen(project, vault, facts, here, { badge: t('primary.badge'), most: mostOf(facts.controls, 'primary'), blocks: [describedBlock(vault, lastKnown(facts.controls), t)].filter(Boolean) });
+      ?? vaultScreen(project, vault, facts, here, { most: mostOf(facts.controls, 'primary'), blocks: [describedBlock(vault, lastKnown(facts.controls), t)].filter(Boolean) });
   }
   // Hidden, or not allowed here: the two are never told apart, nor from none.
   if (project.primaryAbsence !== 'none') return message(t('memory.primaryNotShown'), [t('memory.primaryNotShownWhy')]);
@@ -1133,7 +1132,7 @@ function secondaryTab(project, facts, here) {
   const paged = doing.page === 'conventions' || doing.asking?.action === 'convention' ? vaults.find((v) => v.name === (doing.asking?.vault ?? doing.vault)) : null;
   if (paged && !paged.paused && !isOutOfReach(project, paged)) {
     return vaultScreen(project, paged, { ...facts, recent: facts.others?.[paged.name] }, here, {
-      title: t('memory.secondary.rights'), badge: t('memory.badge.secondary'), most: mostOf(controls, 'secondary'),
+      title: t('memory.secondary.rights'), most: mostOf(controls, 'secondary'),
     });
   }
   if (doing.page === 'link' && controls) return linkPage(project, facts, here, controls);
@@ -1316,7 +1315,7 @@ function familyTab(project, facts, here) {
     const isThere = doing.who && latestOf(recent, most).some((f) => folderOf(f.path) === doing.who);
     const who = isThere ? doing.who : null;
     return vaultScreen(project, vault, { ...facts, recent }, here, {
-      title: t('memory.family.rights'), badge: t('memory.tab.family'), most, who, acts: [resume, change].filter(Boolean),
+      title: t('memory.family.rights'), most, who, acts: [resume, change].filter(Boolean),
       blocks: [controls?.isFixedUnread && isResumeUnsaid(vault) && text(t('memory.secondary.pauseUnread'), 'quiet'), describedBlock(vault, controls, t), foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
     });
   }
@@ -1590,7 +1589,7 @@ export function memoryView({ project, recent = null, others = {}, controls = nul
   return {
     title: t('memory.title'),
     project: { title: t('nav.workspace'), name: label ?? (project.status === 'reading' ? '…' : t('memory.projectUnknown')) },
-    tabs: isWorkspace ? [] : tabs.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected })),
+    tabs: isWorkspace ? [] : tabs.map((id) => ({ id, label: t(`memory.tab.${id}`), isSelected: id === selected, tip: id === 'main' ? t('memory.tip.main') : null })),
     pages: isWorkspace ? workspacePages(selected, t) : null,
     workspace: { id: 'workspace', label: `🛠 ${t('memory.tab.workspace')}`, tip: t('memory.tip.workspace'), isOpen: isWorkspace },
     screen: ended ? { ...screen, lines: [ended.text, ...screen.lines] } : screen,

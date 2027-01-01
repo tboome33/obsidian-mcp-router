@@ -1122,7 +1122,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         make('p', 'quiet', screen.recent.note),
       ]),
       isRules ? make('div', 'foot pages', press('back', `← ${screen.page.back}`, '', () => show({}), screen.isBusy), cards && cards.steps)
-        : make('div', 'foot', door(screen, 'primary', ''), ...screen.acts.map((a) => button(a, screen.isBusy)), make('div', 'end', door(screen, 'conventions', '') ?? arrowBack(screen), make('span', 'badge', screen.badge))),
+        : make('div', 'foot', door(screen, 'primary', ''), ...screen.acts.map((a) => button(a, screen.isBusy)), make('div', 'end', door(screen, 'conventions', '') ?? arrowBack(screen))),
       screen.soon ? make('p', 'quiet', screen.soon) : null);
   }
 
@@ -1233,6 +1233,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       }
       button.textContent = one.label;
       button.hidden = false;
+      explain(button, one.tip);
       if (one.isSelected) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     }
     // The workspace is no memory: its own pages take the place of the tabs.

@@ -328,7 +328,10 @@ test('an icon explains itself: a bubble that moves nothing, lit by its own icon,
     return Object.fromEntries(tips.map(([name, card]) => [name, textsOf(card).join('')]))
   }
   const main = await seen()
-  expect(Object.keys(main).sort()).toEqual(['brain', 'conventions', 'rights', 'sort', 'state', 'workspace'])
+  expect(Object.keys(main).sort()).toEqual(['brain', 'conventions', 'rights', 'sort', 'state', 'tab-main', 'workspace'])
+  expect(main['tab-main']).toBe('Le vault que l’assistant utilise quand tu n’en nommes aucun.')
+  // The foot ends on its button: no word beside it that would say the tab again.
+  expect(textsOf(boxOf(await ui.drawn(), 'memory-foot')).join(' ')).not.toMatch(/par défaut|●/i)
   expect(main.rights).toMatch(/^Lecture seule\. .*Le petit crayon/)
   expect([main.state, main.sort]).toEqual(['Ce vault est ouvert et il répond.', 'Trier par nom'])
   await showConventions(ui, state)

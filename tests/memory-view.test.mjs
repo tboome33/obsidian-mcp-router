@@ -998,7 +998,7 @@ describe('the other tabs', () => {
   test('each vault has its own conventions, and its own question', () => {
     const conventions = { status: 'found', guides: '', items: [{ id: 'source-type', isOn: false }] };
     const screen = screenOf('secondary', { page: 'conventions', vault: 'jardin' }, {}, { conventions });
-    assert.deepEqual([screen.kind, screen.name, screen.page.vault, screen.badge], ['vault', 'jardin', 'jardin', 'secondaire']);
+    assert.deepEqual([screen.kind, screen.name, screen.page.vault], ['vault', 'jardin', 'jardin']);
     const change = { action: 'convention', value: 'source-type', isOn: true, vault: 'jardin' };
     assert.ok(screen.page.cards.cards[1].turn);
     // Asked elsewhere than on that page: alone there. On it, in its own card, which its page of cards holds.
@@ -1135,7 +1135,7 @@ describe('the other tabs', () => {
   test('Family in use: its last files, narrowed to a folder without saying who the members are', () => {
     const facts = { project: withHome, others: { foyer: filed } };
     const screen = screenOf('family', {}, {}, facts);
-    assert.deepEqual([screen.kind, screen.name, screen.badge, screen.recent.files.length], ['vault', 'foyer', 'Family', 4]);
+    assert.deepEqual([screen.kind, screen.name, screen.recent.files.length], ['vault', 'foyer', 4]);
     const chips = screen.blocks.find((b) => b.type === 'chips');
     assert.deepEqual(chips.options.map((o) => o.label), ['Tous', 'Commun', 'Camille', 'Louis', 'Non rangés']);
     const camille = screenOf('family', chips.options[2].do.show, {}, facts);

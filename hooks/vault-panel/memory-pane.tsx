@@ -499,7 +499,7 @@ export function drawMemory(
 
   // Real tabs, as in the vault pane: a frame cut under its sides, on a line that runs across the pane.
   // `isMarked`: the frame of the one in sight is violet too.
-  const tabRow = (key: string, all: { id: string; label: string; isSelected: boolean }[], columns: number, onPress: ((id: string) => void) | null, isMarked = false) => {
+  const tabRow = (key: string, all: { id: string; label: string; isSelected: boolean; tip?: string | null }[], columns: number, onPress: ((id: string) => void) | null, isMarked = false) => {
     const pad = tabPad(all.map(tab => tab.label), columns)
 
     return (
@@ -519,7 +519,7 @@ export function drawMemory(
             )
             const label = onPress ? bare(`${key}-${tab.id}`, tab.label, text, () => onPress(tab.id)) : text
 
-            return pad === null ? (
+            const drawn = pad === null ? (
               label
             ) : (
               <Box key={`${key}-frame-${tab.id}`} height={2} overflow="hidden" flexShrink={0} flexDirection="column">
@@ -528,9 +528,11 @@ export function drawMemory(
                 </Box>
               </Box>
             )
+            return tab.tip ? tipOn(`tab-${tab.id}`, drawn) : drawn
           })}
         </Box>
         {pad === null && line(`${key}s-line`, true)}
+        {all.map(tab => tip(`tab-${tab.id}`, tab.tip, { bottom: 2.2, left: 0 }))}
       </Box>
     )
   }
@@ -898,10 +900,6 @@ export function drawMemory(
                 <Text weight="semibold">←</Text>
               </Button>,
             )}
-            <Box flexDirection="row" gap={1} alignItems="center">
-              <Text size="caption" color="claude">●</Text>
-              <Text size="caption" dimColor>{screen.badge}</Text>
-            </Box>
           </Box>
           {tip('conventions', screen.isBusy ? null : screen.doors.find(d => d.page === 'conventions' && !d.isOpen)?.tip, { bottom: 2, right: 0 })}
           {tip('back', wayBack(screen), { bottom: 2, right: 0 })}
