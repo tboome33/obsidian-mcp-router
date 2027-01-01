@@ -153,9 +153,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, cardAfter: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, cardAfter: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, pencilDrawing: Function, githubDrawing: Function, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardAfter, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, cardAfter, cardsThatFit, libraryDrawing, tableDrawing, pencilDrawing, githubDrawing, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -906,10 +906,11 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       node.setAttribute('aria-label', act.name);
       return node;
     };
-    const arrow = make('span', '', card.help ? '▾' : '▸');
+    const arrow = make('span', '', card.help ? '▴' : '▸');
     arrow.setAttribute('aria-hidden', 'true');
-    const fold = card.fold && (card.hasWords || canOpenLinks) && named(card.fold, 'bare fold', arrow, isSlim ? '' : ` ${card.fold.label}`);
+    const fold = card.fold && named(card.fold, 'bare fold', arrow, isSlim ? '' : ` ${card.fold.label}`);
     if (fold) fold.setAttribute('aria-expanded', String(card.help !== null));
+    const guide = canOpenLinks && card.help?.guide ? named(card.help.guide, 'guide', picture(githubDrawing()), card.help.guide.label) : null;
     const name = make('h4', '', card.name);
     name.id = `card-${card.id}`;
     const node = make('article', card.help ? 'card used' : 'card',
@@ -917,8 +918,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       ...(isSlim ? [] : [
         make('p', 'quiet', card.what),
         card.note ? make('p', 'note', card.note) : null,
-        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line)), card.help.guide && canOpenLinks ? named(card.help.guide, '', card.help.guide.label) : null) : null,
-        fold || card.turn ? make('div', 'row', fold || make('span'), card.turn ? named(card.turn, '', card.turn.label) : null) : null,
+        card.help ? make('div', 'help', ...card.help.lines.map((line) => make('p', '', line))) : null,
+        fold || card.turn ? make('div', 'row', fold || make('span'), guide || card.turn ? make('div', 'act', guide, card.turn ? named(card.turn, '', card.turn.label) : null) : null) : null,
       ]));
     node.setAttribute('aria-labelledby', name.id);
     return node;
@@ -929,6 +930,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const list = scrolled(`cards-${set.id}`, label);
     const steps = group('steps', label);
     const fill = () => {
+      // A help with no words leads only to its page: nothing to unfold where none can be opened.
+      const shown = canOpenLinks ? set : { ...set, cards: set.cards.map((card) => (card.hasWords ? card : { ...card, fold: null })) };
       // Measured empty: in a low panel the list grows with what it holds, which would pass for room.
       list.replaceChildren();
       const room = list.clientHeight;
@@ -944,7 +947,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         return list.firstElementChild.offsetHeight + CARD_GAP;
       };
       // The blank after the last one takes no room.
-      const { cards, bar, slim } = cardsThatFit(set, room + CARD_GAP, sizeOf, pageRoom + CARD_GAP);
+      const { cards, bar, slim } = cardsThatFit(shown, room + CARD_GAP, sizeOf, pageRoom + CARD_GAP);
       list.replaceChildren(...cards.map((card) => cardOf(card, slim.includes(card.id), isBusy)));
       steps.replaceChildren(...bar.map((step) => {
         const node = press(step.id, step.label, '', () => { if (step.do) perform(step.do); }, !step.isChosen && (isBusy || !step.do));

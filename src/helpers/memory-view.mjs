@@ -670,17 +670,21 @@ export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
   }
   const { cards, bar } = cardsInSight(set, pages);
   const used = Math.max(0, cards.findIndex((card) => card.id === set.at));
+  const isUsed = Boolean(cards[used]?.help || cards[used]?.question);
   /** @type {string[]} */
   const slim = [];
   let over = cards.reduce((sum, card) => sum + sizeOf(card, false), 0) - room;
+  // Nothing takes their room: two folded cards are the least, and stay whole.
+  if (!isUsed && room >= pageRoom) return { cards, bar, slim };
   for (const card of [...cards.slice(used + 1).reverse(), ...cards.slice(0, used)]) {
     if (over <= 0) break;
+    // With nothing to unfold, its name alone would leave no way back to its button.
+    if (!card.fold) continue;
     slim.push(card.id);
     over -= sizeOf(card, false) - sizeOf(card, true);
   }
   if (over <= 0) return { cards, bar, slim };
-  // Nothing unfolded: two folded cards are the least, whatever the room.
-  return cards[used]?.help || cards[used]?.question ? { cards: [cards[used]], bar, slim: [] } : { cards, bar, slim: [] };
+  return isUsed ? { cards: [cards[used]], bar, slim: [] } : { cards, bar, slim: [] };
 }
 
 /** The vault's conventions, one card each, or why there is none to show. */
@@ -705,7 +709,8 @@ function conventionsPage(project, vault, controls, conventions, question, doing,
   const cardFor = ({ id, isOn }, change = null) => ({
     id, name: conventionName(id, t), what: conventionText(id, 'what', t) ?? t('memory.conventions.unknown'), isOn,
     state: t(ALWAYS_ON.includes(id) ? 'memory.card.always' : isOn ? 'memory.card.on' : 'memory.card.off'),
-    note: !isOn && id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
+    // On or off: a card that changed its height once pressed could go to another page.
+    note: id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
     change: change && isOffered(change, { project, controls, conventions }) ? change : null,
     more: conventionText(id, 'more', t), example: conventionText(id, 'example', t),
     guide: conventions.guides ? `${conventions.guides}${t('memory.conventions.guide', { id })}` : null,

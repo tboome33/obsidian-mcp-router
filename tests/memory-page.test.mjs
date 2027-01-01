@@ -996,6 +996,16 @@ describe('the page', () => {
     assert.deepEqual(shown(), ['whole', 'whole']);
   });
 
+  test('the help unfolded: « fold » at the left, its guide with GitHub’s mark beside the button at the right', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules(), capabilities: { serverTools: {}, openLinks: {} } });
+    await settle();
+    await go(p, 'door-conventions');
+    await go(p, 'fold-source-type');
+    const foot = p.document.getElementById('guide-source-type').closest('.row');
+    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.textContent), ['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Activer']);
+    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.querySelectorAll('svg').length), [0, 1, 0]);
+  });
+
   test('a convention these texts do not know, where no page can be opened: nothing to unfold', async () => {
     for (const [capabilities, isThere] of [[{ serverTools: {} }, false], [{ serverTools: {}, openLinks: {} }, true]]) {
       const p = open({ project: both, controls: may(both), conventions: { ...rules(), items: [{ id: 'regle-1', isOn: false }] }, capabilities });
@@ -1008,7 +1018,7 @@ describe('the page', () => {
   test('a message takes the place of the line above the cards; longer, the lowest card keeps its name alone, and no page moves', async () => {
     const ids = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
-    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' } });
+    const p = open({ project: both, controls: may(both), conventions: many([]), change: { status: 'done' }, capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     // Four cards fit; under a message, higher than the line it takes the place of, a little less.
     rooms.set(p.document, () => (p.document.querySelector('#screen .said:not([hidden])') ? 370 : p.document.querySelector('#screen [data-about]:not([hidden])') ? 396 : 420));

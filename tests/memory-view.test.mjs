@@ -355,6 +355,12 @@ describe('what may be changed', () => {
   const guideOf = (id, t) => cardsOf(show({ project, controls, conventions: { ...lists, guides: 'guides/' } }, { doing: { page: 'conventions', card: { id, isOpen: true } }, t }).screen.page).find((c) => c.id === id).help.guide.do.link;
   const conventionsOf = (more = {}, conventions = lists, t = fr) => show({ project: known([vault(more), garden]), controls, conventions }, { doing: { page: 'conventions' }, t }).screen;
 
+  test('the languages on or off: as much to say, so that their card stays on its page once pressed', () => {
+    const noteOf = (isOn) => cardsOf(conventionsOf({}, { status: 'found', items: [{ id: 'languages', isOn }] }).page)[1].note;
+    assert.match(noteOf(true), /obsidian-router:conventions/);
+    assert.equal(noteOf(true), noteOf(false));
+  });
+
   test('the conventions: in the order of their names, each with what it does and what a press on its switch would do', () => {
     const { page, soon } = conventionsOf();
     const cards = cardsOf(page);
@@ -1499,6 +1505,10 @@ describe('the cards, page after page', () => {
     // Less room for a while: no page moves, and the lowest gives way.
     const said = cardsThatFit(setOf(), 11, size, 12);
     assert.deepEqual([named(said), said.slim], [ids.slice(0, 4), ['regle-3']]);
+    // Room for one card and a name: nothing took it, so both stay whole; something did, and the one with nothing to unfold stays whole.
+    assert.deepEqual([cardsThatFit(setOf(), 5, size).slim, cardsThatFit(setOf(), 5, size, 6).slim], [[], ['regle-1']]);
+    const bare = { ...setOf(), cards: setOf().cards.map((card) => (card.id === 'regle-2' ? { ...card, fold: null } : card)) };
+    assert.deepEqual(cardsThatFit(bare, 8, size, 9).slim, ['regle-1']);
     // One higher than the others: its page alone holds fewer.
     const tall = (n) => named(cardsThatFit({ ...setOf(), at: ids[n] }, 12, (card) => (card.id === 'regle-5' ? 6 : 3)));
     assert.deepEqual([tall(0), tall(4), tall(7)], [ids.slice(0, 4), ids.slice(4, 7), ids.slice(7)]);

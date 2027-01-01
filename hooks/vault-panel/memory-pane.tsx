@@ -4,7 +4,7 @@ import type {
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS, cardsThatFit, describedAs } from '../../src/helpers/memory-view.mjs'
-import { LOOK_COLORS, legendColor, libraryPicture, pencilDrawing, pictureOf } from '../../src/helpers/memory-look.mjs'
+import { LOOK_COLORS, legendColor, githubDrawing, libraryPicture, pencilDrawing, pictureOf } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
 // decided in src/helpers/memory-view.mjs, its colours and its library in
@@ -41,6 +41,7 @@ const CONVENTION_GUIDES = 'https://github.com/tboome33/obsidian-mcp-router/blob/
 const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 const PENCIL = pictureOf(pencilDrawing(ACCENT))
+const GITHUB = pictureOf(githubDrawing())
 // A line between two rows: thinner than a cell, in a grey of the person's theme.
 const LINE = 0.06
 // What stands above and below the tile, in rows: the tile takes the rest of the pane.
@@ -65,6 +66,8 @@ const AROUND_CARDS = { tile: 12.9, page: 10.6 }
 const CARD_ROWS = 2.1
 const SLIM_ROWS = 2.25
 const CARD_GAP = 0.4
+// Under this many columns, the way to the guide is above the card's other buttons: beside them it would be cut.
+const GUIDE_BESIDE_FROM = 58
 // The blank it makes, in rows.
 const CARD_BLANK = 0.25
 // What is said above the cards, on one line: as high as the line it takes the place of.
@@ -622,12 +625,13 @@ export function drawMemory(
     </Box>
   )
 
+  const isGuideBeside = given.columns >= GUIDE_BESIDE_FROM
   const cardRows = (card: Card, isSlim: boolean) => {
     if (isSlim) return SLIM_ROWS
     if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + ACT_ROWS + 0.6
     const said = [card.what, card.note, ...(card.help?.lines ?? [])].filter(Boolean) as string[]
 
-    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + (card.help ? ACT_ROWS + 0.7 : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
+    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + (card.help ? 0.4 + (isGuideBeside ? 0 : ACT_ROWS + 0.3) : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
   }
 
   // Its name says what it is about; the eye has the card around it.
@@ -635,10 +639,16 @@ export function drawMemory(
     <Button key={`memory-${act.id}`} label={act.name} variant="secondary" onPress={() => given.onDo(act.do)}><Text>{act.label}</Text></Button>
   ))
 
+  const guideOf = (guide: NonNullable<Card['turn']>, isBusy: boolean) => (isBusy ? pressNamed(guide, isBusy) : (
+    <Button key={`memory-${guide.id}`} label={guide.name} variant="secondary" onPress={() => given.onDo(guide.do)}>
+      <Box flexDirection="row" gap={0.5} alignItems="center"><Svg source={GITHUB} alt="" width={18} height={18} /><Text>{guide.label}</Text></Box>
+    </Button>
+  ))
+
   // An unfolding word, with its arrow: a press with no frame around it.
   const foldOf = (card: Card, isBusy: boolean, isSlim = false) => {
     if (!card.fold) return null
-    const words = <Text size="caption" color={ACCENT} dimColor={isBusy}>{`${card.help ? '▾' : '▸'}${isSlim ? '' : ` ${card.fold.label}`}`}</Text>
+    const words = <Text size="caption" color={ACCENT} dimColor={isBusy}>{`${card.help ? '▴' : '▸'}${isSlim ? '' : ` ${card.fold.label}`}`}</Text>
 
     return isBusy ? <Box key={`memory-${card.fold.id}`} paddingX={0.65}>{words}</Box> : bare(`memory-${card.fold.id}`, card.fold.name, words, () => given.onDo(card.fold!.do))
   }
@@ -695,13 +705,16 @@ export function drawMemory(
               <Box key={`memory-help-${card.id}`} flexDirection="column" gap={0.3}>
                 {line(`memory-help-line-${card.id}`)}
                 {part ?? help.lines.map((said, at) => <Text key={`memory-help-${card.id}-${at}`} size="caption">{said}</Text>)}
-                {help.guide && <Box flexDirection="row">{pressNamed(help.guide, isBusy)}</Box>}
+                {help.guide && !isGuideBeside && <Box flexDirection="row">{guideOf(help.guide, isBusy)}</Box>}
               </Box>
             )}
             {!isSlim && (card.fold || turn) && (
               <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={ACT_ROWS}>
                 {foldOf(card, isBusy) ?? <Box />}
-                {turn && pressNamed(turn, isBusy)}
+                <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
+                  {help?.guide && isGuideBeside && guideOf(help.guide, isBusy)}
+                  {turn && pressNamed(turn, isBusy)}
+                </Box>
               </Box>
             )}
           </Box>

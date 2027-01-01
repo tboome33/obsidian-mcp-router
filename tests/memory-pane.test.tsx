@@ -1077,7 +1077,7 @@ test('a message takes the place of the line above the cards: no card moves, and 
   expect(await names(ui)).toEqual(['03', '04', '05', '06'])
   // Each still whole, with its button.
   for (const id of ['03', '04', '05', '06']) expect(Boolean(await ui.find({ key: `memory-turn-regle-${id}` }))).toBe(true)
-  expect(await ui.find({ key: 'memory-page-scope' })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /Les règles d’écriture de ce vault/ })).toBeFalsy()
   await ui.press({ key: 'memory-cards-1' })
   const seen = await names(ui)
   for (const _ of [2, 3]) {
@@ -1087,6 +1087,20 @@ test('a message takes the place of the line above the cards: no card moves, and 
   expect(seen.slice(1)).toEqual(many.map(id => id.replace('regle-', '')))
   expect(await has(ui, /C’est changé/)).toBe(true)
   await ui.unmount()
+})
+
+test('the help unfolded: its guide at the right beside the button, above both where the pane is narrow', async ($, on) => {
+  const { state, ui } = await opened($, on)
+  await showConventions(ui, state)
+  await ui.press({ key: 'memory-fold-source-type' })
+  const said = async () => (await texts(ui, 'memory-card-source-type')).slice(-3)
+  expect(await said()).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  const guide = JSON.stringify(await ui.find({ key: 'memory-guide-source-type' }))
+  expect(guide).toContain('#1f2328')
+  await ui.unmount()
+  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 50 }, surface: 'desktop' })
+  expect((await texts(narrow, 'memory-card-source-type')).slice(-3)).toEqual(['Lire le guide complet sur GitHub', '▴ Replier l’aide', 'Désactiver'])
+  await narrow.unmount()
 })
 
 test('a pane of the usual size is filled: six cards, not one less than it has room for', async ($, on) => {
