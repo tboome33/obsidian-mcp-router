@@ -186,7 +186,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 /* Too low for a list of its own: the whole page scrolls. */
 @media (max-height: 520px) {
-  .files, .names { flex: none; overflow: visible; }
+  .files, .names { flex: none; overflow: visible; scroll-margin-top: 56px; }
   nav { position: sticky; top: 0; background: var(--back); }
   .foot { position: sticky; bottom: 0; background: var(--back); }
 }

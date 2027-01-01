@@ -898,6 +898,49 @@ describe('the page', () => {
     assert.deepEqual([here(), cards(p).length], ['turn-regle-2', 2]);
   });
 
+  test('a panel made lower, a card unfolded: it stays so, and the focus goes to what is left of the card that had it', async (t) => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
+    // 200 for the one unfolded and two names of 40, with their blanks: 304; then it alone.
+    for (const [room, expected] of [[304, 'fold-regle-1'], [250, 'fold-regle-0']]) {
+      const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+      await settle();
+      await go(p, 'door-conventions');
+      await go(p, 'fold-regle-0');
+      const here = focusOf(p, t);
+      p.document.getElementById('turn-regle-1').focus();
+      rooms.set(p.document, room);
+      p.tell('resize');
+      assert.deepEqual([here(), p.document.getElementById('fold-regle-0').getAttribute('aria-expanded')], [expected, 'true']);
+    }
+  });
+
+  test('another page of cards is read from its first one; the same page drawn again stays where it was', async () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
+    const p = open({ project: both, controls: may(both), conventions: { ...rules(), items } });
+    await settle();
+    await go(p, 'door-conventions');
+    const list = () => p.document.querySelector('.files article').closest('.files');
+    list().scrollTop = 70;
+    await go(p, 'fold-regle-1');
+    assert.equal(list().scrollTop, 70);
+    await go(p, 'cards-after');
+    assert.ok(!list().scrollTop);
+    // Too low for a list of its own: the whole page had been scrolled past the first card.
+    const seen = [];
+    const kept = Object.getOwnPropertyDescriptor(ELEMENT, 'getBoundingClientRect');
+    Object.defineProperty(ELEMENT, 'getBoundingClientRect', { configurable: true, writable: true, value() { return { top: -40 }; } });
+    ELEMENT.scrollIntoView = function into() { seen.push(this.querySelector('h4').textContent); };
+    try {
+      await go(p, 'cards-3');
+      const first = list().querySelector('h4').textContent;
+      await go(p, 'fold-regle-8');
+      assert.deepEqual(seen, [first]);
+    } finally {
+      delete ELEMENT.scrollIntoView;
+      if (kept) Object.defineProperty(ELEMENT, 'getBoundingClientRect', kept); else delete ELEMENT.getBoundingClientRect;
+    }
+  });
+
   test('a change by the keyboard: its button has the focus again once it can be pressed, unless the person went elsewhere; the guide waits too', async (t) => {
     for (const isElsewhere of [false, true]) {
       let end;

@@ -625,11 +625,15 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
   // Another height holds other cards.
   win.addEventListener('resize', () => {
     if (!fitCards) return;
-    const held = doc.activeElement?.closest?.('article')?.getAttribute('aria-labelledby');
+    const on = doc.activeElement;
+    const card = on?.closest?.('article')?.getAttribute('aria-labelledby')?.slice('card-'.length);
     drawn = null;
     draw();
-    // The card someone is on by the keyboard is now on another page: that page is shown, and the focus comes back.
-    if (held && !at(held)) perform({ step: { id: held.slice('card-'.length), isOpen: false } });
+    if (!card || at(on.id)) return;
+    // What someone is on by the keyboard has gone. Its card has its name alone: what unfolds it is there still. It gave
+    // its place to the one unfolded, which a new size never folds: that one. It is on another page: that page is shown.
+    const near = at(`fold-${card}`) ?? at('screen').querySelector('.card.used .fold');
+    if (near) refocus(near); else perform({ step: { id: card, isOpen: false } });
   });
 
   /** Ask again, with `shown` on screen meanwhile. */
@@ -1216,7 +1220,11 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     explain(open, view.workspace.tip);
     if (view.workspace.isOpen) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
     const lists = () => [...doc.querySelectorAll('.files, .names')];
-    const tops = new Map(lists().map((list) => [list.id, list.scrollTop]));
+    // Another page of cards is another list: it is read from its first one.
+    const pageOf = (list) => `${list.id} ${list.querySelector('article')?.getAttribute('aria-labelledby') ?? ''}`;
+    const tops = new Map(lists().map((list) => [pageOf(list), list.scrollTop]));
+    const cardsBefore = doc.querySelector('.files article')?.closest('.files');
+    const pageBefore = cardsBefore && pageOf(cardsBefore);
     const screen = at('screen');
     const heldId = screen.contains(doc.activeElement) ? doc.activeElement.id : null;
     const by = { vault: vaultTile, workspace: workspaceBox, blocks: blocksPage, message: words };
@@ -1233,7 +1241,11 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       input.value = said;
       input.setSelectionRange?.(from, to);
     }
-    for (const list of lists()) if (tops.has(list.id)) list.scrollTop = tops.get(list.id);
+    for (const list of lists()) {
+      if (tops.has(pageOf(list))) list.scrollTop = tops.get(pageOf(list));
+      // In a low panel it is the whole page that scrolls.
+      else if (list.id === cardsBefore?.id && pageOf(list) !== pageBefore && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: 'start' });
+    }
     // Someone who was on a part that is redrawn stays there, or on the screen around it.
     // What cannot be pressed for a while loses the focus: it has it back as soon as it can, unless the person went elsewhere.
     const wanted = heldId === screen.id ? leftOn ?? heldId : heldId;
