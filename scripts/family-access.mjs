@@ -269,12 +269,12 @@ function expectSeal(args, cfg) {
 
 // The vaults that can be opened to every workspace: loaded by the router (an
 // entry turned off, or without its address or key, is not), and no name of the family vault, on the same
-// comparison as when a vault is linked.
+// comparison as when a vault is linked: the ports the config keeps count beside those read.
 function openableNames(cfg, how) {
   const off = disabledVaultNames(cfg);
   const remotes = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r && r.name && r.baseUrl && r.apiKey && r.enabled !== false).map((r) => r.name);
   const loaded = new Set([...registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)), ...remotes]);
-  const family = new Set([readFamilyAccess(cfg).vault, ...familyAliases(cfg, how)]);
+  const family = new Set([readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isKept: true, ...how })]);
   return [...bindableVaultNames(cfg)].filter((n) => loaded.has(n) && !off.has(n) && !family.has(n)).sort();
 }
 
@@ -290,7 +290,7 @@ function knownVault(cfg, name) {
 // name can still be chosen: `--none` first.
 function otherThanFamily(cfg, name) {
   const { vault, invalid } = readFamilyAccess(cfg);
-  if (vault !== null && !invalid && name !== vault && familyAliases(cfg).includes(name)) {
+  if (vault !== null && !invalid && name !== vault && familyAliases(cfg, { isKept: true }).includes(name)) {
     throw new Refusal(`"${name}" is another name of the family vault already chosen, "${vault}". Nothing was changed.`);
   }
   return name;

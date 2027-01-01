@@ -390,6 +390,26 @@ describe('one script, one write', () => {
     assert.throws(() => run(['open', '--vault', 'plain', '--on'], file(t, { familyAccess: 'famille' }).at), /malformed/);
   });
 
+  test('another name told only by going from one port to the next: neither opened to all, nor chosen as the family vault', (t) => {
+    const { at } = file(t);
+    const dir = path.dirname(at);
+    // Another vault of this computer serves at the family's address; the config still holds its former port, where a third one stands.
+    const plugin = path.join(dir, 'grange', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+    const cfg = readCfg(at);
+    Object.assign(cfg, { portRegistry: { [path.join(dir, 'grange')]: { https: 45111, http: 46111 } }, vaultNames: { [path.join(dir, 'grange')]: 'grange' }, openVaults: [] });
+    cfg.remoteVaults = [['famille', 46100], ['second', 46111], ['plain', 41300]].map(([name, port]) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k' }));
+    cfg.familyAccess.activeWorkspaces = ['un-autre-projet'];
+    fs.writeFileSync(at, JSON.stringify(cfg));
+    for (const name of ['grange', 'second']) {
+      assert.throws(() => run(['open', '--vault', name, '--on'], at), /cannot be an open vault/, name);
+      assert.throws(() => run(['family', '--vault', name], at), /another name of the family vault/, name);
+    }
+    assert.deepEqual(readCfg(at), cfg);
+    assert.deepEqual(run(['open', '--vault', 'plain', '--on'], at).openVaults, ['plain']);
+  });
+
   test('chosen and activated here: both, for this workspace alone, and the earlier vault was turned on nowhere else', (t) => {
     const { at, here, other } = file(t);
     run(['activate', '--workspace', other, '--on', '--with-option'], at);

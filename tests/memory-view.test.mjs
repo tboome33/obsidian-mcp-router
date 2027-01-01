@@ -1181,7 +1181,7 @@ describe('the other tabs', () => {
     const screen = screenOf('open-vaults', {}, given);
     assert.deepEqual(screen.back.do, { tab: 'admin' });
     const [box] = screen.blocks.filter((b) => b.type === 'box');
-    assert.deepEqual([box.count, box.blocks.map((b) => [b.label, b.isOn, b.do?.change.isOn, Boolean(b.what)])], ['1 sur 2 ouverts', [['parti', true, false, true], ['verger', false, true, false]]]);
+    assert.deepEqual([box.count, box.blocks.map((b) => [b.label, b.isOn, b.do?.change.isOn, Boolean(b.what)])], ['1 sur 2 cochés', [['parti', true, false, true], ['verger', false, true, false]]]);
     assert.doesNotMatch(textIn(screen), /laisse chaque workspace atteindre tous/);
     assert.match(textIn(screenOf('open-vaults', {}, { ...given, openVaults: { ...open, isAll: true } })), /laisse chaque workspace atteindre tous/);
     const unread = screenOf('open-vaults', {}, { hasConsole: true, openVaults: null });
