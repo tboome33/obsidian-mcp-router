@@ -145,7 +145,7 @@ const isListed = (folder) => {
 const tierEverywhere = (cfg, name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
 
 /** The same for the primary, once beside another: « never » where it is only another name of the family vault, closed as such. */
-const besideFor = (cfg, name, aliases) => (name !== readFamilyAccess(cfg).vault && (aliases.includes(name) || isFamilyAmong(cfg, [name])) ? 'never' : tierEverywhere(cfg, name));
+const besideFor = (cfg, name, aliases) => (aliases.includes(name) ? 'never' : tierEverywhere(cfg, name));
 
 /** What can be changed now, and the seal of everything that decides it. */
 function look(cfg, { project: id, application }) {
@@ -154,7 +154,7 @@ function look(cfg, { project: id, application }) {
   const { state, workspace, project, allowedId, linkingId, identities } = target;
   const links = hasOwnEntry(cfg, workspace);
   const everywhere = [...alsoLockedEntries(cfg), ...alsoWritableEntries(cfg)];
-  const aliases = linkingId === null ? [] : familyAliases(cfg);
+  const aliases = otherFamilyNames(cfg, linkingId !== null);
   const controls = {
     status: 'allowed',
     links,
@@ -164,7 +164,7 @@ function look(cfg, { project: id, application }) {
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
     primaryBeside: besideFor(cfg, state.vaults.find((v) => v.role === 'primary')?.name, aliases),
     // Another name of the family vault, told since the project was allowed: a write about its link would be refused.
-    settled: state.vaults.filter((v) => v.role === 'secondary' && !v.family && (aliases.includes(v.name) || isFamilyAmong(cfg, [v.name]))).map((v) => v.name),
+    settled: state.vaults.filter((v) => v.role === 'secondary' && !v.family && aliases.includes(v.name)).map((v) => v.name),
     openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
@@ -258,13 +258,15 @@ export function stillHolds(cfg, server, seal) {
 }
 
 /**
- * Is one of these the family vault as a write judges it: by the http port the
- * config keeps too? A display leaves that number out, since a vault may not
- * serve it; what is linked or unlinked is stopped by it, as from Claude.
+ * The other names of the family vault, ONE list for what is offered and for
+ * what is written: the config's, its http ports included, and, where vaults
+ * may be linked, those the vaults' own files tell. Both, since a port the
+ * config still keeps may have changed in the vault.
  */
-const isFamilyAmong = (cfg, names) => {
-  const known = [readFamilyAccess(cfg).vault, ...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false })];
-  return names.some((name) => known.includes(name));
+const otherFamilyNames = (cfg, isRead) => {
+  const { vault: family } = readFamilyAccess(cfg);
+  const names = [...familyNamesFromConfig(cfg), ...familyAliases(cfg, { isRead: false }), ...(isRead ? familyAliases(cfg) : [])];
+  return [...new Set(names)].filter((name) => name !== family);
 };
 
 /** Why this change is not made, or the state it would be made in. */
@@ -273,7 +275,7 @@ function judge(cfg, server, change, seal) {
   if (!now) return { status };
   if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
   // A new primary too; the one it replaces is told by its place.
-  return ['add', 'remove', 'primary'].includes(change.action) && (isFamilyAmong(cfg, namesIn(change)) || namesIn(change).some((name) => now.aliases.includes(name))) ? { status: 'refused' } : { now };
+  return ['add', 'remove', 'primary'].includes(change.action) && namesIn(change).some((name) => now.aliases.includes(name) || name === readFamilyAccess(cfg).vault) ? { status: 'refused' } : { now };
 }
 
 /**

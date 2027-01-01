@@ -296,6 +296,21 @@ describe('another vault linked from the panel', () => {
     });
     assert.ok(p.said().candidates.some((v) => v.name === 'ailleurs'));
     assert.ok(!p.said().candidates.some((v) => ['maison', 'second'].includes(v.name)));
+    // At the port the config still holds, a write would refuse it: it is not offered either.
+    const old = place({
+      right: 'linking',
+      edit(cfg, { dir }) {
+        const plugin = path.join(dir, 'maison', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+        fs.mkdirSync(plugin, { recursive: true });
+        fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+        cfg.portRegistry = { [path.join(dir, 'maison')]: { https: 45900, http: 46900 } };
+        cfg.remoteVaults.push(remote('second', { baseUrl: 'http://localhost:46900' }));
+        cfg.familyAccess.vault = 'maison';
+      },
+    });
+    assert.deepEqual(old.said().candidates.map((v) => v.name).filter((name) => ['ailleurs', 'second', 'maison'].includes(name)), ['ailleurs']);
+    assert.equal(old.go(add('second')), 'refused');
+    assert.equal(old.go(add('ailleurs')), 'done');
     // The primary told so too: not kept beside another.
     const q = place({
       right: 'linking',

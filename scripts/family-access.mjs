@@ -230,8 +230,9 @@ export function status(cfg, workspace, readFile) {
     // The family vault and every other name of it (same folder or REST
     // address): never offered as an open vault. Only the family vault's own
     // folders are resolved on disk, so a slow mount of another vault cannot
-    // hold the status up; withOpenVault keeps the full check.
-    familyNames: familyNamesInConfig(cfg, bindableVaultNames(cfg)),
+    // hold the status up; withOpenVault keeps the full check. The http port the
+    // config keeps counts too: a write about a link is refused on it.
+    familyNames: [...new Set([...familyNamesInConfig(cfg, bindableVaultNames(cfg)), ...familyAliases(cfg, { isRead: false })])].sort(),
     // Where each vault is, and what this machine's ones listen on.
     ...vaultPlaces(cfg, readFile),
     // What a question about these vaults rests on: given back with the answer (--expect-seal).

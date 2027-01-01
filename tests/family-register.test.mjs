@@ -283,6 +283,9 @@ describe('status never resolves another vault folder on disk', () => {
     }
     assert.deepEqual(out.familyNames, ['fam', 'fam-remote']);
     assert.deepEqual([...new Set(resolved)], [path.resolve(fam)]);
+    // Known by the http port the config keeps alone: a write about its link is refused, so it is told here too.
+    const byPort = { ...cfg, portRegistry: { ...cfg.portRegistry, [fam]: { https: 27124, http: 27999 } }, remoteVaults: [...cfg.remoteVaults, { name: 'by-port', baseUrl: 'http://127.0.0.1:27999', apiKey: 'k' }] };
+    assert.deepEqual(status(byPort, null, () => '{}').familyNames, ['by-port', 'fam', 'fam-remote']);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
