@@ -1032,7 +1032,8 @@ describe('the other tabs', () => {
       // Where every vault is reached without that list, it will be reached again with the next choice: said too.
       for (const isAll of [true, false]) {
         const lines = q({ action: 'family-vault', value: 'libre' }, { ...controls, openVaults: { isAll, vaults: [{ name: 'verger', isOpen, isKnown: true }] } }).lines.join(' ');
-        assert.deepEqual([/ne l’y remettra pas/.test(lines), /redeviendra donc accessible partout/.test(lines)], [isOpen, isAll]);
+        assert.deepEqual([/ne l’y remettra pas/.test(lines), /redeviendra donc accessible depuis chaque workspace, sauf là où il est en pause/.test(lines)], [isOpen, isAll]);
+        assert.doesNotMatch(lines, /partout/);
       }
     }
     // The one that was and the one that will be, even where they are drawn the same way.
