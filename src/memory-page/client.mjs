@@ -102,7 +102,7 @@ export function controlsSaid(controls) {
   // Null is an answer: this application may not be told those names.
   const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote'), isReadOnly: isYesNo });
   if (!said || project?.status !== 'known' || !counts || !fixed || !openable || (candidates === null && controls.candidates !== null)) return null;
-  return { controls: { ...said, counts, fixed, openable, candidates, canDescribe: controls.canDescribe === true, suggestable: names(controls.suggestable) ?? [], library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks) }, project };
+  return { controls: { ...said, counts, fixed, openable, candidates, settled: names(controls.settled) ?? [], canDescribe: controls.canDescribe === true, suggestable: names(controls.suggestable) ?? [], library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks) }, project };
 }
 
 /** What the router knows of the vaults, to draw the library; null when it cannot be read: the table is drawn alone. */

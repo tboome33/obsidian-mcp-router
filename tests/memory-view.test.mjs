@@ -597,6 +597,10 @@ describe('the other tabs', () => {
       const held = (writeTier) => known([vault(), linked('jardin', { paused: true, writeTier, family })]);
       const lift = (writeTier) => isOffered({ action: 'pause', value: 'jardin', isOn: false }, { project: held(writeTier), controls: { ...controls, isFixedUnread: true } });
       assert.deepEqual([lift(null), lift('locked')], [false, true]);
+      // The question takes the place of the tile: it says the right itself.
+      for (const [tier, label] of [['locked', 'Lecture seule'], ['soft', 'Écriture sur accord'], ['writable', 'Écriture automatique']]) {
+        assert.ok(questionOf({ action: 'pause', value: 'jardin', isOn: false }, held(tier), fr).lines.join(' ').includes(`« ${label} »`), tier);
+      }
       const seen = JSON.stringify(show({ project: held(null), controls: { ...controls, isFixedUnread: true } }, { tab: family ? 'family' : 'secondary' }).screen);
       assert.match(seen, /sa pause ne se lève pas/);
       assert.doesNotMatch(seen, /"pause-jardin"/);
@@ -875,6 +879,12 @@ describe('the other tabs', () => {
     // None that could be ticked on either side: no arrow, no word of how to use it. A search that hides them all changes nothing.
     assert.equal(link({ find: 'aucun de ce nom' }).acts.length, 2);
     assert.equal(link({}, { candidates: [] }).acts.length, 2);
+    // One whose link is not changed from here: no box, and it is said; it is no choice for the primary either.
+    const settled = link({}, { settled: ['jardin'] }).right.rows;
+    assert.deepEqual([settled.find((r) => r.name === 'jardin').do, /ne se change pas d’ici/.test(settled.find((r) => r.name === 'jardin').note), settled.filter((r) => /d’ici/.test(r.note)).length], [null, true, 1]);
+    assert.deepEqual([primaryChoices(project).includes('jardin'), primaryChoices(project, { settled: ['jardin'] }).includes('jardin')], [true, false]);
+    assert.deepEqual(['remove', 'pause'].map((action) => isOffered({ action, value: 'jardin', ...(action === 'pause' ? { isOn: true } : {}) }, { project, controls: { ...controls, settled: ['jardin'] } })), [false, true]);
+    assert.equal(isOffered({ action: 'primary', value: 'jardin', keepOld: true }, { project, controls: { ...controls, settled: ['jardin'] } }), false);
     const hidden = show({ project: known([vault()]), controls }, { tab: 'secondary', doing: { page: 'link', find: 'aucun de ce nom' } }).screen.blocks.find((b) => b.type === 'transfer');
     assert.deepEqual([hidden.left.rows.length, hidden.right.rows.length, hidden.acts.length], [0, 0, 2]);
     const bare = show({ project: known([vault()]), controls: { ...controls, candidates: null } }, { tab: 'secondary', doing: { page: 'link' } }).screen.blocks.find((b) => b.type === 'transfer');

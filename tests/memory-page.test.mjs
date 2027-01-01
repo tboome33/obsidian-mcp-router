@@ -1056,6 +1056,14 @@ describe('the page', () => {
     assert.equal(p.calls().at(-1).arguments.keepOld, true);
   });
 
+  test('a linked vault whose link is not changed from here: no box for it, and it is said', async () => {
+    const p = open({ project: both, controls: may(both, { settled: ['jardin'] }) });
+    await settle();
+    p.click(p.document.getElementById('tab-secondary'));
+    p.click([...p.document.querySelectorAll('button')].find((b) => /Ajouter ou retirer/.test(b.textContent)));
+    assert.match(p.text('screen'), /son lien ne se change pas d’ici/);
+  });
+
   test('the primary is only another name of the family vault: no box to keep it, the reason in its place, and it leaves', async () => {
     const p = open({ project: both, controls: may(both, { primaryBeside: 'never' }), change: { status: 'declined' } });
     await settle();

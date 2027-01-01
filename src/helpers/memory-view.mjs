@@ -43,10 +43,11 @@
  * vaults that could be linked (null: it may not be told their names; `isReadOnly`: written so for the whole computer); `counts` and `hidesFamily`, how the
  * panel is shown; `hooks`, Claude's automations here; `family`, what may be said of the family vault when it
  * is not in `vaults`: chosen and not activated (`ready`), not chosen (`none`), or nothing at all (absent);
+ * `settled`, the linked vaults that are neither unlinked nor made the primary from here;
  * `isFixedUnread`, the rights written for the whole computer could not be read; `isFamilyUnread`, which vault is the family's is not known, and `familyWhy`, why, where asking again may help; `isFamilyOff`, activating it is turned off for the whole computer; `familyVaults`, those that could be the family vault.
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
- * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier|'never', openable?: string[],
+ * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier|'never', settled?: string[], openable?: string[],
  *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean }[]|null, counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean, isPaused?: boolean }[], isLimitUnseen?: boolean, familyName?: string|null,
@@ -356,10 +357,10 @@ const isWritable = (vault) => vault.writeTier === 'soft' || vault.writeTier === 
  * for this session alone. Nor one whose name another could be drawn as: the
  * question may say that it is no longer linked.
  */
-export function primaryChoices(project) {
+export function primaryChoices(project, controls) {
   const primary = primaryOf(project);
   if (!primary || primary.exclusive || project.isLimitSaved || !isPlainName(primary.name)) return [];
-  return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused
+  return project.vaults.filter((v) => v.role === 'secondary' && !v.family && !v.paused && !controls?.settled?.includes(v.name)
     && v.writeTier !== 'locked' && v.state !== 'disabled' && v.state !== 'incomplete' && isPlainName(v.name)).map((v) => v.name);
 }
 
@@ -437,14 +438,14 @@ export function isOffered(change, { project, controls, conventions = null }) {
   // Which one is the family's not known, it could be this one.
   // Moved alone or with others, its name has to tell it from any other.
   if (['add', 'remove'].includes(change?.action) && !isPlainName(String(change.value))) return false;
-  if (change?.action === 'remove') return secondary !== null && !controls.isFamilyUnread;
+  if (change?.action === 'remove') return secondary !== null && !controls.isFamilyUnread && !controls.settled?.includes(change.value);
   if (change?.action === 'add') return isCandidate;
   if (change?.action === 'reach') return change.value === 'primary' ? !primary.exclusive && !isOutOfUse(primary) : change.value === 'linked' && Boolean(primary.exclusive || project.isLimitSaved);
   if (change?.action === 'search') return SEARCHES.includes(change.value) && Boolean(controls.search) && change.value !== controls.search;
   return change?.action === 'primary' && typeof change.keepOld === 'boolean'
     // The family's too, its own tab keeps it in use: let go here, it would lose the rights set for this project.
     // Only another name of the family's: kept, it would be linked, closed, and out of sight.
-    && (change.keepOld ? controls.primaryBeside !== 'never' : !primary.family) && controls.primaryBeside !== undefined && primaryChoices(project).includes(change.value);
+    && (change.keepOld ? controls.primaryBeside !== 'never' : !primary.family) && controls.primaryBeside !== undefined && primaryChoices(project, controls).includes(change.value);
 }
 
 /**
@@ -497,7 +498,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       return null;
     case 'pause':
       if (change.isOn) return ask(t('memory.ask.pause', { vault: value }), [t('memory.ask.pauseWhat'), limitLost(project, change.value, t)]);
-      return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat')]);
+      return ask(t('memory.ask.resume', { vault: value }), [primary?.exclusive && t('memory.ask.restricted'), isHeldElsewhere(project, change.value) && t('memory.ask.held'), t('memory.ask.resumeWhat', { mode: t(`mode.${vaultOf(project, change.value)?.writeTier}`) })]);
     case 'add':
       if (change.more) {
         const readOnly = namesIn(change).filter((one) => controls?.candidates?.find((v) => v.name === one)?.isReadOnly);
@@ -618,7 +619,7 @@ function pageOf(project, vault, controls, conventions, doing, t, now) {
   if (question) return question;
   if (doing.page === 'primary' && vault.role === 'primary') {
     const primary = vault;
-    const possible = controls.links ? primaryChoices(project) : [];
+    const possible = controls.links ? primaryChoices(project, controls) : [];
     const isUnread = possible.length > 0 && controls.primaryBeside === undefined;
     const choices = isUnread ? [] : possible;
     const isOther = controls.primaryBeside === 'never';
@@ -1098,7 +1099,7 @@ function linkPage(project, facts, here, controls) {
     const rows = sideOf(id, project, controls, doing);
     return {
       id, title: count === null ? title : `${title} (${count})`, empty,
-      rows: rows.map((v) => ({ name: v.name, label: oneLine(v.name), note: [v.kind && t(`link.${v.kind}Short`), v.paused && t('memory.secondary.paused'), !isPlainName(v.name) && t('memory.link.oddName')].filter(Boolean).join(' · '), isPicked: v.isPicked, do: v.canPick ? { tick: v.name, side: id } : null })),
+      rows: rows.map((v) => ({ name: v.name, label: oneLine(v.name), note: [v.kind && t(`link.${v.kind}Short`), v.paused && t('memory.secondary.paused'), id === 'right' && controls.settled?.includes(v.name) && t('memory.link.settled'), !isPlainName(v.name) && t('memory.link.oddName')].filter(Boolean).join(' · '), isPicked: v.isPicked, do: v.canPick ? { tick: v.name, side: id } : null })),
     };
   };
   const arrow = (from, label, sign, stacked) => ({ ...act(from === 'left' ? 'move-right' : 'move-left', t(label), { move: from }, { look: movedBy(from, { project, controls }, doing) ? 'main' : 'plain' }), sign, stacked });

@@ -163,6 +163,8 @@ function look(cfg, { project: id, application }) {
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
     primaryBeside: besideFor(cfg, state.vaults.find((v) => v.role === 'primary')?.name, aliases),
+    // Another name of the family vault, told since the project was allowed: a write about its link would be refused.
+    settled: state.vaults.filter((v) => v.role === 'secondary' && !v.family && (aliases.includes(v.name) || isFamilyAmong(cfg, [v.name]))).map((v) => v.name),
     openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
