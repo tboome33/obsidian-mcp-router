@@ -5423,7 +5423,7 @@ export const register: Register = on => {
     // What the former primary would be allowed as a secondary, for the whole computer. Read-only here, it stays so whatever they say.
     const besideIn = (change?: PanelChange | null) => (change?.action === 'primary' && change.keepOld && snap?.primary && snap.primaryMode !== 'locked' ? facts.controls?.primaryBeside : undefined)
     // Taken out of its pause, it is used with the right its tile shows: the question says so.
-    const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.controls?.isFixedUnread !== true && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
+    const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
     const isPast = Boolean(askedOn) && (
       (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))

@@ -592,6 +592,15 @@ describe('the other tabs', () => {
     const [read, unread] = [at({}), at({ isFixedUnread: true })];
     assert.deepEqual([read[0].rights.canChange, read[1], unread[0].rights.canChange, unread[1]], [true, true, false, false]);
     assert.match(JSON.stringify(unread[0].lines), /n’ont pas encore pu être lus/);
+    // A pause lifted, its question says the right it is used with again: not known, it is not lifted. Strict here, it is known.
+    for (const family of [false, true]) {
+      const held = (writeTier) => known([vault(), linked('jardin', { paused: true, writeTier, family })]);
+      const lift = (writeTier) => isOffered({ action: 'pause', value: 'jardin', isOn: false }, { project: held(writeTier), controls: { ...controls, isFixedUnread: true } });
+      assert.deepEqual([lift(null), lift('locked')], [false, true]);
+      const seen = JSON.stringify(show({ project: held(null), controls: { ...controls, isFixedUnread: true } }, { tab: family ? 'family' : 'secondary' }).screen);
+      assert.match(seen, /sa pause ne se lève pas/);
+      assert.doesNotMatch(seen, /"pause-jardin"/);
+    }
     // The primary's own right rests on no such setting.
     assert.equal(isOffered({ action: 'rights', value: 'locked' }, { project, controls: { ...controls, isFixedUnread: true } }), true);
   });

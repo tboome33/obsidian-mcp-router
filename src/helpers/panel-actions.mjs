@@ -145,7 +145,7 @@ const isListed = (folder) => {
 const tierEverywhere = (cfg, name) => (alsoLockedEntries(cfg).includes(name) ? 'locked' : alsoWritableEntries(cfg).includes(name) ? 'writable' : 'soft');
 
 /** The same for the primary, once beside another: « never » where it is only another name of the family vault, closed as such. */
-const besideFor = (cfg, name) => (name !== readFamilyAccess(cfg).vault && isFamilyAmong(cfg, [name]) ? 'never' : tierEverywhere(cfg, name));
+const besideFor = (cfg, name, aliases) => (name !== readFamilyAccess(cfg).vault && (aliases.includes(name) || isFamilyAmong(cfg, [name])) ? 'never' : tierEverywhere(cfg, name));
 
 /** What can be changed now, and the seal of everything that decides it. */
 function look(cfg, { project: id, application }) {
@@ -162,7 +162,7 @@ function look(cfg, { project: id, application }) {
     search: links ? readBinding(cfg, workspace).searchScope ?? 'ask' : null,
     // Rights written for every project of this computer: they hold whatever is chosen here.
     fixed: state.vaults.filter((v) => v.role === 'secondary' && everywhere.includes(v.name)).map((v) => v.name),
-    primaryBeside: besideFor(cfg, state.vaults.find((v) => v.role === 'primary')?.name),
+    primaryBeside: besideFor(cfg, state.vaults.find((v) => v.role === 'primary')?.name, aliases),
     openable: askable(target).filter((v) => v.kind === 'local')
       .filter((v) => isListed(placeOf(cfg, v.name).folder)).map((v) => v.name),
     // One that would be writable at once, for every project, is linked on the computer, where that is said.
@@ -271,7 +271,7 @@ function judge(cfg, server, change, seal) {
   if (!now) return { status };
   if (!isOffered(change, { project: now.state, controls: now.controls })) return { status: 'refused' };
   // A new primary too; the one it replaces is told by its place.
-  return ['add', 'remove', 'primary'].includes(change.action) && isFamilyAmong(cfg, namesIn(change)) ? { status: 'refused' } : { now };
+  return ['add', 'remove', 'primary'].includes(change.action) && (isFamilyAmong(cfg, namesIn(change)) || namesIn(change).some((name) => now.aliases.includes(name))) ? { status: 'refused' } : { now };
 }
 
 /**

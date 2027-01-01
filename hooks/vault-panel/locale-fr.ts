@@ -933,6 +933,7 @@ export const FR: Record<string, string> = {
   "memory.secondary.opening": "Ouverture en cours…",
   "memory.secondary.limitSaved": "Lié. Ce projet est réglé pour être limité à son vault principal, mais un assistant déjà ouvert peut encore atteindre ce vault.",
   "memory.secondary.outOfReach": "Lié, mais hors de portée : ce projet est limité à son vault principal.",
+  "memory.secondary.pauseUnread": "Les réglages communs à tous les projets ne sont pas encore lus, ou n’ont pas pu l’être : on ne sait pas avec quel droit ce vault serait repris, et sa pause ne se lève pas pour l’instant. Dans l’onglet « Secondaire », « Mes vaults », puis « Rafraîchir », les demande à nouveau.",
   "memory.secondary.fixedUnread": "Les réglages communs à tous les projets n’ont pas encore pu être lus : le droit de ce vault ne se change pas pour l’instant.",
   "memory.rights.overridden": "Le choix est enregistré pour ce workspace, mais un réglage de l’ordinateur passe avant : l’assistant garde un autre droit dans ce vault.",
   "memory.secondary.fixed": "Un réglage de l’ordinateur, commun à tous les projets, concerne ce vault : son droit ne se change pas ici.",

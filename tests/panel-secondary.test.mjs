@@ -292,6 +292,26 @@ describe('another vault linked from the panel', () => {
     });
     assert.ok(p.said().candidates.some((v) => v.name === 'ailleurs'));
     assert.ok(!p.said().candidates.some((v) => ['maison', 'second'].includes(v.name)));
+    // The primary told so too: not kept beside another.
+    const q = place({
+      right: 'linking',
+      edit(cfg, { dir }) {
+        cfg.portRegistry = { [path.join(dir, 'maison')]: { https: 45900, http: 46900 } };
+        cfg.remoteVaults = cfg.remoteVaults.map((v) => (v.name === 'atelier' ? remote('atelier', { baseUrl: 'http://localhost:46100' }) : v));
+        cfg.familyAccess.vault = 'maison';
+      },
+    });
+    assert.equal(q.said().primaryBeside, 'soft');
+    // Its port changed in its own settings since the project was allowed.
+    const plugin = path.join(q.dir, 'maison', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    const seal = q.seal();
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+    assert.ok(q.shown('atelier'));
+    assert.equal(q.said().primaryBeside, 'never');
+    assert.equal(q.go({ action: 'primary', value: 'jardin', keepOld: true }, seal), 'stale');
+    assert.equal(q.go({ action: 'primary', value: 'jardin', keepOld: true }), 'refused');
+    assert.equal(q.go({ action: 'primary', value: 'jardin', keepOld: false }), 'done');
     assert.equal(p.go(add('second')), 'refused');
   });
 

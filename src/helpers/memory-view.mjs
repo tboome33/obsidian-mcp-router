@@ -333,6 +333,8 @@ const vaultOf = (project, name) => (name ? project.vaults?.find((v) => v.name ==
 /** The secondaries the Secondary tab lists: the family vault has a tab of its own, linked or not. */
 const secondariesOf = (project) => (project.vaults ?? []).filter((v) => v.role === 'secondary' && !v.family);
 const isFamilyPaused = (project, name) => (project.vaults ?? []).some((v) => v.name === name && v.family && v.role === 'secondary' && v.paused);
+/** Paused, and the right it would be used with again is not known: the question could not say it. */
+const isResumeUnsaid = (vault) => vault?.paused === true && !vault.writeTier;
 const familyOf = (project) => (project.vaults ?? []).find((v) => v.family) ?? null;
 /** The one vault the assistant is limited to, by the project's own limit or by another lock. */
 const limitedTo = (project) => (primaryOf(project)?.exclusive ? primaryOf(project).name : project.lockedTo ?? null);
@@ -428,6 +430,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
       // Whether another setting comes before this one is not known.
       && !(controls.isFixedUnread && vault.role === 'secondary');
   }
+  if (change?.action === 'pause' && change.isOn === false && isResumeUnsaid(vaultOf(project, change.value))) return false;
   // The family vault has no line among the secondaries: a pause it kept from there is lifted in its own tab.
   if (change?.action === 'pause' && change.isOn === false && isFamilyPaused(project, change.value)) return true;
   if (change?.action === 'pause') return secondary !== null && typeof change.isOn === 'boolean' && change.isOn !== (secondary.paused === true);
@@ -975,7 +978,7 @@ function secondaryTile(project, vault, facts, here, controls) {
       !vault.paused && vault.state !== 'open' && { text: isOpening ? t('memory.secondary.opening') : stateOf(vault, t), tone: TONES[vault.state] || isOpening ? 'warning' : 'quiet' },
       !isPlainName(name) && { text: `${oneLine(name)} : ${t('memory.link.oddName')}`, tone: 'warning' },
       isFixed && { text: t('memory.secondary.fixed'), tone: 'quiet' },
-      controls?.isFixedUnread && { text: t('memory.secondary.fixedUnread'), tone: 'quiet' },
+      controls?.isFixedUnread && { text: t(isResumeUnsaid(vault) ? 'memory.secondary.pauseUnread' : 'memory.secondary.fixedUnread'), tone: 'quiet' },
     ].filter(Boolean),
     files: vault.paused ? [] : recent.files,
     note: vault.paused || recent.files.length > 0 ? null : recent.note,
@@ -1184,7 +1187,7 @@ function familyTab(project, facts, here) {
     const who = isThere ? doing.who : null;
     return vaultScreen(project, vault, { ...facts, recent }, here, {
       title: t('memory.family.rights'), badge: t('memory.tab.family'), most, who, acts: [resume, change].filter(Boolean),
-      blocks: [describedBlock(vault, controls, t), foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
+      blocks: [controls?.isFixedUnread && isResumeUnsaid(vault) && text(t('memory.secondary.pauseUnread'), 'quiet'), describedBlock(vault, controls, t), foldersBlock(recent, most, who, t), text(t('memory.family.shared'), 'quiet'), text(t('memory.family.membersSoon'), 'quiet')].filter(Boolean),
     });
   }
   if (controls?.isFamilyUnread && controls.familyWhy) return message(t('memory.family.notHere'), [oneLine(controls.familyWhy)], { tone: 'warning', canRetry: true });

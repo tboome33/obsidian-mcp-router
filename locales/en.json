@@ -930,6 +930,7 @@
   "memory.secondary.opening": "Opening…",
   "memory.secondary.limitSaved": "Linked. This project is set to be limited to its primary vault, but an assistant already open may still reach this one.",
   "memory.secondary.outOfReach": "Linked, but out of reach: this project is restricted to its primary vault.",
+  "memory.secondary.pauseUnread": "The settings shared by every project are not read yet, or could not be: the right this vault would be used with again is not known, and its pause cannot be lifted for now. In the “Secondary” tab, “My vaults”, then “Refresh”, asks for them again.",
   "memory.secondary.fixedUnread": "The settings shared by every project could not be read yet: this vault's right cannot be changed for now.",
   "memory.rights.overridden": "The choice is kept for this workspace, but a setting of the computer comes before it: the assistant keeps another right in this vault.",
   "memory.secondary.fixed": "A setting of the computer, shared by every project, covers this vault: its right cannot be changed here.",
