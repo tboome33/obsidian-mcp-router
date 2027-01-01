@@ -1989,9 +1989,17 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
   // The rights are confirmed where they are unfolded, under the sentence that says what each one gives.
   if (change.action !== 'rights' && questionOf(change, facts.project, t, { controls: facts.controls })) {
-    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null, made: null, card: cardAfter(change, now?.card) }))
-    // Read from its first line.
-    await update($, memoryTop, () => 0)
+    // Two presses before the next drawing: the first one asked, and its question stays.
+    let isMine = false
+    await update($, memoryDoing, now => {
+      isMine = !now?.isSent && !now?.asking
+
+      return isMine ? { ...now, asking: change, shown, ended: null, detail: null, made: null, card: cardAfter(change, now?.card) } : now
+    })
+    if (isMine) {
+      // Read from its first line.
+      await update($, memoryTop, () => 0)
+    }
 
     return
   }
@@ -2509,16 +2517,24 @@ async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, show
   } else if ('conventions' in what) {
     await showMemoryPage($, 'conventions', what.conventions)
   } else if ('show' in what) {
-    const was = await read($, memoryDoing)
-    if (was?.isSent || was?.isSuggesting) {
+    let was: MemoryDoing | null = null
+    let isHeld = false
+    // Another name picked in a list leaves its page open, and what was asked from it.
+    await update($, memoryDoing, now => {
+      was = now
+      // `asking`: a card unfolded, pressed before the question of another one was drawn.
+      isHeld = Boolean(now?.isSent || now?.isSuggesting || (now?.asking && what.show.card))
+
+      return isHeld ? now : { ...(what.show as MemoryDoing), ...('pick' in what.show ? { link: now?.link } : {}) }
+    })
+    if (isHeld) {
       return
     }
     // As a page opened: an opening that ends late says nothing in it.
     memorySayers += 1
     await update($, memoryDraft, () => null)
-    // Another name picked in a list leaves its page open, and what was asked from it.
-    await update($, memoryDoing, now => ({ ...(what.show as MemoryDoing), ...('pick' in what.show ? { link: now?.link } : {}) }))
-    if ((was?.page ?? null) !== (what.show.page ?? null) || (was?.who ?? null) !== (what.show.who ?? null) || what.show.card) {
+    const before = was as MemoryDoing | null
+    if ((before?.page ?? null) !== (what.show.page ?? null) || (before?.who ?? null) !== (what.show.who ?? null) || what.show.card) {
       await update($, memoryTop, () => 0)
     }
   } else if ('step' in what) {

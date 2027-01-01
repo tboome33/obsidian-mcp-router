@@ -22,11 +22,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { acquireLock, lockPathFor } from '../src/helpers/file-lock.mjs';
 import {
   ALWAYS_ON_HOOKS,
   OPT_IN_HOOKS,
   enabledHooks,
   globallyWiredHooks,
+  parseState,
   readKnownRaw,
   readKnownState,
   readUserSettings,
@@ -34,6 +36,9 @@ import {
   workspaceHooksPath,
   writeState,
 } from '../src/helpers/workspace-hooks.mjs';
+
+/** The panel gives the whole command ten seconds. */
+const LOCK_WAIT_MS = 5_000;
 
 function option(args, name) {
   const at = args.indexOf(name);
@@ -67,14 +72,21 @@ export function run(args, file = workspaceHooksPath(), settings = readUserSettin
     if (!hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off');
     }
-    const raw = readKnownRaw(file);
-    // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
-    const was = option(args, '--was');
-    const now = status(workspace, file, settings).optIn.find((h) => h.name === hook);
-    if (was !== null && (now?.global || was !== (now?.enabled ? 'on' : 'off'))) {
-      throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
+    // Read, judged and written in one go: another session's change is neither missed nor lost.
+    const release = acquireLock(lockPathFor(file, 'workspace-hooks'), { waitMs: LOCK_WAIT_MS });
+    if (!release) throw new Error('the hooks are being changed by another session. Nothing was changed; try again.');
+    try {
+      const raw = readKnownRaw(file);
+      // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.
+      const was = option(args, '--was');
+      const isEnabled = enabledHooks(parseState(raw), workspace).includes(hook);
+      if (was !== null && (globallyWiredHooks(settings).includes(hook) || was !== (isEnabled ? 'on' : 'off'))) {
+        throw Object.assign(new Error('this hook changed meanwhile. Nothing was changed.'), { isStale: true });
+      }
+      writeState(withHookKept(raw, workspace, hook, isOn), file);
+    } finally {
+      release();
     }
-    writeState(withHookKept(raw, workspace, hook, isOn), file);
 
     return status(workspace, file, settings);
   }

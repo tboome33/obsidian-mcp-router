@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -25,10 +25,14 @@ import {
   enabledHooks,
   globallyWiredHooks,
   parseState,
+  readKnownRaw,
   readState,
   withHook,
+  withHookKept,
   workspaceHooksPath,
+  writeState,
 } from '../src/helpers/workspace-hooks.mjs';
+import { acquireLock, lockPathFor } from '../src/helpers/file-lock.mjs';
 import { run } from '../scripts/workspace-hooks.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
 
@@ -153,6 +157,26 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     set('session-auto-journal', '--off', 'on');
     assert.deepEqual(enabledHooks(readState(file), ws), []);
+  });
+
+  test('two sessions at once: the second waits for the first, and keeps what it wrote', async () => {
+    const home = path.join(dir, 'two');
+    const file = workspaceHooksPath({ OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') });
+    const ws = path.join(home, 'project');
+    run(['set', '--workspace', ws, '--hook', 'wiki-autocommit', '--on'], file, null);
+    const release = acquireLock(lockPathFor(file, 'workspace-hooks'));
+    let isOver = false;
+    const child = spawn(process.execPath, [CLI, 'set', '--workspace', ws, '--hook', 'vault-link-linter', '--on', '--was', 'off'], { env: homeSafeEnv(home, { OBSIDIAN_ROUTER_CONFIG: path.join(home, 'config.json') }) });
+    const ended = new Promise((resolve) => { child.on('close', (code) => { isOver = true; resolve(code); }); });
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 1500); });
+      assert.equal(isOver, false, 'it waits while the file is held');
+      writeState(withHookKept(readKnownRaw(file), ws, 'session-auto-journal', true), file);
+    } finally {
+      release();
+    }
+    assert.equal(await ended, 0);
+    assert.deepEqual(enabledHooks(readState(file), ws).sort(), ['session-auto-journal', 'vault-link-linter', 'wiki-autocommit']);
   });
 
   test('a hook switched in one workspace loses nothing written for the others, nor what this version does not know', () => {

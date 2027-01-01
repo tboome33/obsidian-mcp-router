@@ -105,7 +105,7 @@ export function listWindow(given: { total: number; rows: number; taken: number; 
   const size = fitting(top, 1)
 
   // One line stays from a page to the next.
-  return { top, size, last, room, isWhole: size === total, before: Math.max(0, top - fitting(top, -1) + 1), after: Math.min(last, top + Math.max(1, size - 1)) }
+  return { top, size, last, room, isWhole: size === total, before: Math.max(0, top - Math.max(1, fitting(top, -1) - 1)), after: Math.min(last, top + Math.max(1, size - 1)) }
 }
 
 /** The blanks each side of a tab's label, or null: no room for frames. Tighter only where the pane is too narrow. */

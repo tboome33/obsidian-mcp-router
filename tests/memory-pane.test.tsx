@@ -1031,6 +1031,16 @@ test('more conventions than the pane has room for: fewer a page, the bar to the 
   await ui.unmount()
 })
 
+for (const second of ['memory-turn-heading-hierarchy', 'memory-fold-heading-hierarchy'])
+  test(`two cards pressed before the next drawing (${second}): the question of the first one stays`, async ($, on) => {
+    const { state, ui } = await opened($, on)
+    await showConventions(ui, state)
+    await Promise.all([ui.press({ key: 'memory-turn-source-type' }), ui.press({ key: second })])
+    expect(await until(ui, { key: 'memory-question' })).toBe(true)
+    expect((await texts(ui, 'memory-question')).join(' ')).toMatch(/^Désactiver « Sources des pages »/)
+    await ui.unmount()
+  })
+
 test('a message takes room from the cards: the one changed stays in sight, and the message stays from a page to the next', async ($, on) => {
   const many = Array.from({ length: 11 }, (_, i) => `regle-${String(i).padStart(2, '0')}`)
   const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library: many } })
@@ -1557,6 +1567,8 @@ test('lines of unequal heights: as many as fit from where the list stands, and i
   expect(at(9)).toMatchObject({ top: 3, size: 2, after: 3, before: 2 })
   // A line that fills the whole list does not hold it back.
   expect(listWindow({ total: 3, rows: 2, taken: 0, around: 0, fewest: 1, heights: [2, 2, 2], top: 0 }).after).toBe(1)
+  // One line at a time: the way back moves too.
+  expect([0, 1, 2].map(top => listWindow({ total: 3, rows: 2, taken: 0, around: 0, fewest: 1, heights: [2, 2, 2], top }).before)).toEqual([0, 0, 1])
 })
 
 test('three tabs, the memories; the workspace is a button beside the title, which leads back by a tab', async ($, on) => {
