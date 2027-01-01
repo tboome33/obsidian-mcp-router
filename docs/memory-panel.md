@@ -31,7 +31,7 @@
 
 These two pages look the same. Each function has its card: its name, a sentence that says what it does, and a switch, to the right when it is on. The switch is faint when the function cannot be changed here: the hooks are changed in Claude only, and a hook that is on for the whole computer is not changed per workspace. What is always on has a lock.
 
-Turning a switch changes nothing yet: a bar comes at the bottom, with "Cancel" and the saving button, which applies all your choices together. In Claude, that button is your agreement; in ChatGPT and Hermes, the application still asks its own question. The other grouped settings work the same way.
+Turning a switch changes nothing yet: a bar comes at the bottom, with "Cancel" and the saving button, which applies all your choices together. In Claude, that button is your agreement; in ChatGPT and Hermes, the application still asks its own question. The other grouped settings work the same way, except the number of recent files: it only changes the display, and the button is enough everywhere.
 
 "Learn more" unfolds a longer help, with an example and the "Read the full guide on GitHub" button if the application can open a page; when the page does not open, the panel shows its address to copy. A page holds as many cards as the panel has room for. At the bottom, a bar that is always in sight leads to the other pages.
 

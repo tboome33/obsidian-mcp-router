@@ -10,7 +10,7 @@ import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
 import { RECOMMENDED_CONVENTION_IDS } from '../src/helpers/conventions-audit.mjs';
-import { CONVENTION_ORDER, ENRICHMENTS, FIRST_CONVENTIONS, MEMORY_TABS, after, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, figuresOf, isAskedApart, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, savedFrom, shownAfter, ticked } from '../src/helpers/memory-view.mjs';
+import { CONVENTION_ORDER, ENRICHMENTS, FIRST_CONVENTIONS, MEMORY_TABS, after, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, figuresOf, isAskedApart, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, savedFrom, shownAfter, ticked, unmoved, unsettled } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
@@ -1306,6 +1306,13 @@ describe('the other tabs', () => {
     const screen = screenOf('main', { pick: 'verger' }, { candidates: [{ name: 'libre', kind: 'local' }, { name: 'verger', kind: 'local' }] }, { project: known([], { primaryAbsence: 'none' }) });
     assert.deepEqual(acts(screen)[0].do, { change: { action: 'primary', value: 'verger', keepOld: false } });
     assert.equal(questionOf({ action: 'primary', value: 'verger', keepOld: false }, known([], { primaryAbsence: 'none' }), fr).lines.length, 1);
+    // Read-only everywhere, it cannot be the one the assistant records in.
+    const none = known([], { primaryAbsence: 'none' });
+    const shut = { name: 'coffre', kind: 'local', isReadOnly: true };
+    const of = (candidates) => screenOf('main', {}, { candidates }, { project: none });
+    assert.deepEqual(acts(of([shut, { name: 'verger', kind: 'local' }]))[0].do.change.value, 'verger');
+    assert.match(JSON.stringify(of([shut])), /en lecture seule pour tous les projets/);
+    assert.equal(isOffered({ action: 'primary', value: 'coffre', keepOld: false }, { project: none, controls: { status: 'allowed', candidates: [shut] } }), false);
   });
 
   test('how an opening, or a check, ended', () => {
@@ -1506,6 +1513,21 @@ test('a first primary, not linked yet, will ask before it writes: the question s
   assert.doesNotMatch(said, /sans te demander à chaque fois/);
 });
 
+test('a number changed elsewhere while another is typed over it: the new one is shown, and typed over again it can be saved', () => {
+  const counts = (primary) => ({ status: 'allowed', counts: { primary, secondary: 5, family: 5 }, hidesFamily: false });
+  const at = (primary, doing) => memoryView({ project: known([vault()]), controls: counts(primary) }, { t: fr, now: NOW, tab: 'display', doing }).screen.blocks;
+  const numbers = (blocks) => blocks.find((b) => b.type === 'numbers').rows[0].value;
+  const saving = (blocks) => blocks.find((b) => b.type === 'saving').save;
+  const typed = after({}, { fill: 'primary', said: '10', saved: '5', of: 'counts' });
+  assert.deepEqual([numbers(at(5, typed)), saving(at(5, typed)).isOff], ['10', false]);
+  assert.deepEqual([numbers(at(20, typed)), saving(at(20, typed)).isOff], ['20', true]);
+  const again = after(typed, { fill: 'primary', said: '10', saved: '20', of: 'counts' });
+  assert.deepEqual(saving(at(20, again)).do.change, { action: 'count', value: 'primary:10' });
+  const usual = after({}, at(7, {}).find((b) => b.type === 'saving').reset.do);
+  assert.deepEqual([numbers(at(7, usual)), numbers(at(30, usual))], ['10', '30']);
+  assert.deepEqual(savedFrom(again.drafts, { action: 'count', value: 'primary:10' }, 'atelier'), {});
+});
+
 describe('the cards, page after page', () => {
   const ids = Array.from({ length: 11 }, (_, i) => `regle-${i}`);
   const setOf = (doing = {}) => memoryView({ project: known([vault()]), controls: { status: 'allowed', links: true, hooks: { guides: 'https://example.invalid/', always: ids.slice(0, 2), chosen: ids.slice(2).map((name) => ({ name, isOn: false, isEverywhere: false })), canChange: true } } }, { t: (key, values) => (key.startsWith('hook.') ? key : fr(key, values)), now: 0, tab: 'hooks', doing }).screen.cards;
@@ -1682,7 +1704,7 @@ describe('the settings, behind the gear', () => {
       const { reset } = saving({});
       assert.deepEqual([reset.label, reset.isOff], ['Rétablir 10 partout', false]);
       const doing = after({}, reset.do);
-      assert.deepEqual([doing.drafts, saving(doing).save.do.change], [{ counts: { primary: '10', secondary: '10' } }, { action: 'count', value: 'primary:10', more: ['secondary:10'] }]);
+      assert.deepEqual([doing.drafts, saving(doing).save.do.change], [{ counts: { primary: '10', secondary: '10' }, 'from:counts': { primary: '30', secondary: '3' } }, { action: 'count', value: 'primary:10', more: ['secondary:10'] }]);
       assert.equal(saving(doing).reset.isOff, true);
       assert.equal(saving({}, { counts: { primary: 10, secondary: 10, family: 10 } }).reset.isOff, true);
       // A wrong one waits: ten is offered again.
@@ -1706,6 +1728,18 @@ describe('the settings, behind the gear', () => {
 
   describe('the vaults open to all workspaces', () => {
     const rowsOf = (doing, more) => blockOf('open-vaults', 'ticks', doing, more).rows;
+    test('a vault called as what every object has is not turned by another one', () => {
+      const openVaults = { isAll: false, vaults: [{ name: 'constructor', isOpen: false, isKnown: true }, { name: 'velo', isOpen: true, isKnown: true }] };
+      const { screen } = memoryView({ project: known([vault()]), controls: { status: 'allowed', hasConsole: true, openVaults } }, { t: fr, now: NOW, tab: 'open-vaults', doing: { drafts: { open: { velo: false } } } });
+      assert.deepEqual(screen.blocks.find((b) => b.type === 'saving').save.do.change, { action: 'open-vault', value: 'velo', isOn: false });
+    });
+    test('more than can go at once: said, and no button that does nothing', () => {
+      const names = Array.from({ length: MORE_MOST + 2 }, (_, i) => `v${i}`);
+      const at = (some) => memoryView({ project: known([vault()]), controls: { status: 'allowed', hasConsole: true, openVaults: { isAll: false, vaults: names.map((name) => ({ name, isOpen: false, isKnown: true })) } } },
+        { t: fr, now: NOW, tab: 'open-vaults', doing: { drafts: { open: Object.fromEntries(some.map((name) => [name, true])) } } }).screen.blocks;
+      const told = (blocks) => [blocks.find((b) => b.type === 'saving').save.isOff, JSON.stringify(blocks).includes('201 vaults au plus')];
+      assert.deepEqual([told(at(names)), told(at(names.slice(1)))], [[true, true], [false, false]]);
+    });
     test('whether a vault is ticked is said with its name', () => assert.deepEqual(new Set(rowsOf({}).map((r) => r.said === `${r.label} : ${r.isOn ? 'Activé' : 'Désactivé'}`)), new Set([true])));
     const press = (doing, name) => after(doing, rowsOf(doing).find((r) => r.id === `open-vault-${name}`).do);
     const saving = (doing) => blockOf('open-vaults', 'saving', doing);
@@ -1726,6 +1760,14 @@ describe('the settings, behind the gear', () => {
       assert.deepEqual([lines[0].startsWith('À activer : « Étang », « verger »'), lines[1].startsWith('À désactiver : « bois », « parti »'), yes], [true, true, 'Tout enregistrer']);
       questionOf(change, project, en, { controls });
       assert.deepEqual(savedFrom({ open: { bois: false, verger: true, ailleurs: true } }, change, 'atelier'), { open: { ailleurs: true } });
+      // Read again: what another window did already waits no more, and comes back by no later saving.
+      assert.deepEqual(unsettled({ open: { bois: false, verger: true }, hooks: { a: true } }, 'open', (id) => id === 'verger'), { hooks: { a: true } });
+      assert.deepEqual(unsettled({ open: { bois: false, verger: true } }, 'open', (id) => id === 'bois'), { open: { bois: false, verger: true } });
+      // A number typed over one that changed since waits no more, and does not come back with it.
+      const typed = { counts: { primary: '20', family: '5' }, 'from:counts': { primary: '10', family: '10' } };
+      assert.deepEqual([unmoved(typed, 'counts', { primary: 20, family: 10 }), unmoved(typed, 'counts', { primary: 10, family: 10 })], [{ counts: { family: '5' }, 'from:counts': { family: '10' } }, typed]);
+      // Opened meanwhile by another window, it was not in the change: closed there again, it is not opened by the next saving.
+      assert.deepEqual(savedFrom({ open: { bois: false, verger: true, ailleurs: true, tard: true } }, change, 'atelier', { open: { bois: false, verger: true, ailleurs: true } }), { open: { tard: true } });
     });
 
     test('one that may not change refuses the whole of it', () => {
@@ -1750,8 +1792,8 @@ describe('the settings, behind the gear', () => {
   });
 
   test('how each of them ended is said in its own words, with the vault where there is one', () => {
-    for (const [action, words] of Object.entries({ count: /^Affichage enregistré/, 'open-vault': /^Accès enregistrés/, enrichment: /^Mode d’enrichissement enregistré/, create: /^« lande » a été créé/, register: /^« lande » est enregistré/, unregister: /^« lande » a été retiré/ })) {
-      const { notice } = seen('admin', { ended: 'done', made: { tab: 'admin', action, vault: ['create', 'register', 'unregister'].includes(action) ? 'lande' : null } }).screen;
+    for (const [action, words] of Object.entries({ count: /^Affichage enregistré/, 'open-vault': /^Accès enregistrés/, enrichment: /^Mode d’enrichissement enregistré/, create: /^« lande » a été créé/, register: /^« lande » est enregistré\. Il apparaît/, registerFamily: /^« lande » est enregistré\. C’est maintenant le vault Family/, unregister: /^« lande » a été retiré/ })) {
+      const { notice } = seen('admin', { ended: 'done', made: { tab: 'admin', action, vault: ['create', 'register', 'registerFamily', 'unregister'].includes(action) ? 'lande' : null } }).screen;
       assert.match(notice.text, words, action);
       // Only a success has those words.
       assert.doesNotMatch(seen('admin', { ended: 'failed', made: { tab: 'admin', action, vault: null } }).screen.notice.text, words, action);
@@ -1876,6 +1918,17 @@ describe('the favourites', () => {
   const pageOf = (doing = {}, more = {}, here = {}) => { const given = { doing: { page: 'primary', ...doing }, ...here }; show({ project, controls: controls(more) }, { ...given, t: en }); return show({ project, controls: controls(more) }, given).screen.page; };
   const names = (page) => page.rows.map((r) => r.name);
 
+  test('with no primary, the first one proposed is a favourite', () => {
+    const { page, blocks } = show({ project: known([], { primaryAbsence: 'none' }), controls: controls({ favourites: ['abri'] }) }).screen;
+    const list = (page?.blocks ?? blocks).find((b) => b.id === 'first-primary');
+    assert.deepEqual([list.options.map((o) => o.name), list.picked], [['abri', 'bois'], 'abri']);
+  });
+
+  test('two vaults, one named as the other with « -from »: neither takes the other\'s unsaved conventions away', () => {
+    const turn = (doing, vault, id) => after(doing, { turn: id, of: `conventions:${vault}`, isOn: true, isSaved: false });
+    assert.deepEqual(turn(turn({}, 'jardin-from', 'source-type'), 'jardin', 'heading-hierarchy').drafts, { 'conventions:jardin-from': { 'source-type': true }, 'conventions:jardin': { 'heading-hierarchy': true } });
+  });
+
   test('in the picker: a star on each line, and they come first', () => {
     const page = pageOf();
     assert.deepEqual(page.rows.map((r) => [r.name, r.star.isOn]), [['bois', true], ['jardin', true], ['abri', false], ['cave', false]]);
@@ -1917,6 +1970,7 @@ describe('the favourites', () => {
     const can = (value, isOn, more) => isOffered({ action: 'favourite', value, isOn }, { project, controls: controls(more) });
     assert.deepEqual([can('abri', true), can('cave', true), can('verrou', true), can('atelier', true), can('jardin', false)], [true, true, true, true, true]);
     assert.deepEqual([can('jardin', true), can('abri', false), can('abri', 'oui'), can('inconnu', true), can('', true), can(undefined, true), can('abri', true, { favourites: undefined })], [false, false, false, false, false, false, false]);
+    assert.deepEqual([can('abri', true, { starrable: ['cave'] }), can('cave', true, { starrable: ['cave'] })], [false, true], 'one that is in no file');
     // One that left the router is still taken away.
     assert.equal(can('parti', false, { favourites: ['parti'] }), true);
     assert.equal(questionOf({ action: 'favourite', value: 'abri', isOn: true }, project, fr), null);

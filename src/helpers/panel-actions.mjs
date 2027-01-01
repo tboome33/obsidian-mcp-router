@@ -58,7 +58,7 @@ import { familyAliases } from './panel-family-names.mjs';
 import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSource, panelExcerptSource, placeOf, readInstallationId, shownWorkspace, vaultIdentity, withVaultLeft, withVaultShown } from './panel-projects.mjs';
 import { favouritesOf, readPanelSettings, withFavourite, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
-import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
+import { alsoLockedEntries, alsoWritableEntries, vaultMarks } from './vault-slug.mjs';
 import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, readJson, readKnownSettings } from './workspace-hooks.mjs';
 import { bindingEntryDigest, bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding, } from './workspace-bindings.mjs';
 
@@ -160,6 +160,7 @@ function look(cfg, { project: id, application }) {
   const links = hasOwnEntry(cfg, workspace);
   const everywhere = [...alsoLockedEntries(cfg), ...alsoWritableEntries(cfg)];
   const aliases = otherFamilyNames(cfg, linkingId !== null);
+  const marks = new Map(Object.entries(vaultMarks(cfg)));
   const controls = {
     status: 'allowed',
     links,
@@ -191,6 +192,8 @@ function look(cfg, { project: id, application }) {
       // The project's whole entry: a change to a vault this panel does not show counts too.
       bindingEntryDigest(cfg, workspace),
       workspace, state, controls, allowedId, linkingId, identities, target.isRestricted, (controls.candidates ?? []).map((v) => vaultIdentity(cfg, v.name)),
+      // The exact address the router calls, which an identity kept with an authorization does not tell to the last slash.
+      [...state.vaults, ...(controls.candidates ?? [])].map((v) => marks.get(v.name) ?? null),
       // What each vault is said to hold: a text written elsewhere meanwhile is seen before it is written over.
       state.vaults.map((v) => descriptionOf(cfg, v.name)),
     ])).digest('hex'), ...(Array.isArray(project.conventions) ? project.conventions : []).map((given) => given?.id)].join('.'),
@@ -319,7 +322,7 @@ function changed(cfg, { id, workspace, state, controls, aliases }, change) {
   const shown = state.vaults.find((v) => v.role === 'primary').name;
   const linked = (primary, also, primaryMode) => applyBindingWrite(cfg, workspace, {
     // The person's own press, under the question that names the vault.
-    mode: BINDING_WRITE_MODE.REPLACE, primary, also, primaryMode, confirmedVia: 'panel', allowGrowUnderNever: change.action === 'add',
+    mode: BINDING_WRITE_MODE.REPLACE, primary, also, primaryMode, confirmedVia: 'panel', allowGrowUnderNever: change.action === 'add' || change.action === 'primary',
   });
   const without = (names = [], name) => names.filter((n) => n !== name);
   switch (change.action) {

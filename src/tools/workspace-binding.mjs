@@ -87,7 +87,7 @@ import { familyAliases } from '../helpers/panel-family-names.mjs';
 
 /** A clear refused because it would lift a "never" search scope. */
 export const CLEAR_HOLDS_NEVER_CODE = 'ERR_CLEAR_WOULD_LIFT_NEVER_SCOPE';
-import { alsoLockedEntries, alsoWritableEntries, disabledVaultNames } from '../helpers/vault-slug.mjs';
+import { alsoLockedEntries, alsoWritableEntries, disabledVaultNames, vaultMarks } from '../helpers/vault-slug.mjs';
 import { FROM_VAULT_PANEL_PROP } from './set-search-scope-mode.mjs';
 import { upsertDotenvVar } from '../helpers/dotenv-writer.mjs';
 import {
@@ -102,6 +102,7 @@ import { launchObsidianVault, isVaultKnownToObsidian } from '../helpers/obsidian
 import { pingVault } from '../rest-client.mjs';
 import { pathBasename, _internals as registryInternals } from '../registry.mjs';
 import {
+  alsoWriteTierFor,
   isVaultReachable,
   isPromotionOfLockedSecondaryOnDisk,
   isPromotionOfPausedSecondaryOnDisk,
@@ -143,7 +144,7 @@ const severalSpellingsError = () => new Error(
  * @returns {{ kind: 'add'|'remove'|'primary'|'keep', names: string[], keepOld: boolean }}
  */
 function bindingChangeOf(args) {
-  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifNotFamily', 'primaryMode']
+  const beside = ['vault', 'also', 'locked', 'clear', 'refuse', 'retract', 'accept', 'ifBindingDigest', 'ifNoOtherSpellings', 'ifAddedTier', 'ifAddedReadOnly', 'ifNotFamily', 'ifVaultMarks', 'primaryMode']
     .filter((k) => args[k] !== undefined);
   if (beside.length) {
     throw new Error(`confirm_workspace_binding: \`change\` cannot be combined with ${beside.map((k) => `\`${k}\``).join(', ')}. `
@@ -304,6 +305,9 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
   }
   if (args.ifNotFamily !== undefined && (args.ifNotFamily !== true || args.ifBindingDigest === undefined)) {
     throw new Error('confirm_workspace_binding: `ifNotFamily` is `true` or absent, and goes with `ifBindingDigest`.');
+  }
+  if (args.ifVaultMarks !== undefined && (args.ifBindingDigest === undefined || args.ifVaultMarks === null || typeof args.ifVaultMarks !== 'object' || Array.isArray(args.ifVaultMarks) || Object.values(args.ifVaultMarks).some((mark) => typeof mark !== 'string'))) {
+    throw new Error('confirm_workspace_binding: `ifVaultMarks` is { <vault>: <mark> }, and goes with `ifBindingDigest`.');
   }
   if (args.primaryMode !== undefined && (!['soft', 'writable'].includes(args.primaryMode) || args.ifBindingDigest === undefined)) {
     throw new Error('confirm_workspace_binding: `primaryMode` is `soft`, `writable` or absent, and goes with `ifBindingDigest`.');
@@ -1138,6 +1142,39 @@ export async function confirmWorkspaceBinding(registry, args = {}, seams = {}) {
         adoptRefusalsRead(readRefusals(cfg, cwd));
         throw new Error('confirm_workspace_binding: what this change was asked about a vault no longer holds, so NO BINDING WAS WRITTEN. '
           + 'Read list_vaults again, then ask the user again.');
+      }
+    }
+    // A name may have been given to another vault since it was shown. Asked of the vaults of this change alone, and of a
+    // hidden one answered as of any that moved: where a vault nobody may name is, is not to be found out by asking.
+    const inChange = new Set([primary, ...(also ?? [])]);
+    const marks = new Map(Object.entries(vaultMarks(cfg)));
+    if (Object.entries(args.ifVaultMarks ?? {}).some(([name, mark]) => !inChange.has(name) || hiddenBindingName(cfg, cwd, name) || marks.get(name) !== mark)) {
+      adoptRefusalsRead(readRefusals(cfg, cwd));
+      throw new Error('confirm_workspace_binding: a name of this change now stands for another vault than the one shown, so NO BINDING WAS WRITTEN. '
+        + 'Read list_vaults again, then ask the user again.');
+    }
+    // The rights of a NEW primary, and nothing else: those of the one in place are changed by set_primary_vault_mode, not under a binding that stays the same.
+    if (args.primaryMode !== undefined && (!primary || readBinding(cfg, cwd)?.vault === primary)) {
+      throw new Error('confirm_workspace_binding: `primaryMode` goes with another primary than the one in place. NO BINDING WAS WRITTEN. '
+        + 'The user changes the rights of the primary in place in the vault panel.');
+    }
+    // Made read-only meanwhile, for the whole computer or here, it is no choice for a primary: that would let it be written to.
+    const wasHere = readBinding(cfg, cwd);
+    if (args.primaryMode !== undefined && [...alsoLockedEntries(cfg), ...(registry.alsoLocked ?? []), ...((wasHere?.also ?? []).includes(primary) ? wasHere.alsoLocked ?? [] : [])].includes(primary)) {
+      adoptRefusalsRead(readRefusals(cfg, cwd));
+      throw new Error('confirm_workspace_binding: this vault is read-only now, so it is not made the primary. NO BINDING WAS WRITTEN. '
+        + 'Read list_vaults again, then ask the user again.');
+    }
+    // `writable` keeps a right the vault HAS as a secondary here, as the file says it now: one taken back meanwhile is not given again.
+    if (args.primaryMode === 'writable') {
+      const was = readBinding(cfg, cwd);
+      const tier = (was?.also ?? []).includes(primary)
+        ? alsoWriteTierFor(primary, { alsoLocked: alsoLockedEntries(cfg), alsoWritable: alsoWritableEntries(cfg), workspaceBinding: was })
+        : null;
+      if (tier !== 'writable') {
+        adoptRefusalsRead(readRefusals(cfg, cwd));
+        throw new Error('confirm_workspace_binding: this vault is not read-write here any more, so it is not made a read-write primary. '
+          + 'NO BINDING WAS WRITTEN. Read list_vaults again, then ask the user again.');
       }
     }
     if (args.ifAddedTier !== undefined) {

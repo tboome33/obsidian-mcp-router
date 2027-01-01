@@ -25,6 +25,7 @@ import {
   liveDisabledVaultNames,
   disabledSinceStart,
   DISABLED_SINCE_START,
+  vaultMark,
 } from '../helpers/vault-slug.mjs';
 import { probeConversionToolbox } from '../helpers/conversion-readiness.mjs';
 import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.mjs';
@@ -894,7 +895,11 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // WHICH CODE is answering (helpers/build-identity.mjs). "0.95.0" named 64
     // commits on 2026-09-26; the fingerprint names one tree, and
     // scripts/identify-build.mjs turns it into a commit.
-    routerBuild: full ? safeBuild() : undefined,
+    // `marks`: what each name shown here stands for in THIS router, whose reading of the config may be older than the file.
+    routerBuild: full ? {
+      ...safeBuild(),
+      marks: Object.fromEntries([...reachable, ...unreachableShown].filter((v) => v.source !== 'env' && !hidden(v.name)).reverse().map((v) => [v.name, vaultMark(v)])),
+    } : undefined,
     // Whether this session's plugin hooks RAN (helpers/hooks-heartbeat.mjs).
     // A session without them has no hot.md, no decisions recall, no briefing —
     // and before this field, nothing told it so.
@@ -909,7 +914,7 @@ const SERVER_STARTED_AT = new Date(Date.now() - Math.round(process.uptime() * 10
 function safeBuild() {
   try {
     const b = runningBuild(PLUGIN_ROOT);
-    return { version: b.version, fingerprint: b.fingerprint, gitHead: b.gitHead, hooksManifest: b.hooksManifest, root: b.root, identify: b.identify };
+    return { version: b.version, fingerprint: b.fingerprint, gitHead: b.gitHead, hooksManifest: b.hooksManifest, root: b.root, identify: b.identify, knows: ['primaryMode'] };
   } catch (err) {
     return { unavailable: String(err?.message ?? err).slice(0, 200) };
   }

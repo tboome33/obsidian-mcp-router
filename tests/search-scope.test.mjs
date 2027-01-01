@@ -1404,9 +1404,9 @@ describe('the "never" membership rule lives in withBinding, so every writer is h
     assert.deepEqual(hits.sort(), ['src/helpers/binding-write.mjs', 'src/helpers/panel-actions.mjs', 'src/helpers/workspace-bindings.mjs', 'src/tools/workspace-binding.mjs']);
     const tool = fs.readFileSync(path.join(REPO, 'src/tools/workspace-binding.mjs'), 'utf8');
     assert.match(tool, /allowGrowUnderNever: args\[FROM_VAULT_PANEL_PROP\] === true/);
-    // For the one change whose question names the vault, never for another.
+    // For the two changes whose question names the vault, never for another.
     const panel = fs.readFileSync(path.join(REPO, 'src/helpers/panel-actions.mjs'), 'utf8');
-    assert.deepEqual(panel.match(/allowGrowUnderNever: .*/g), ["allowGrowUnderNever: change.action === 'add',"]);
+    assert.deepEqual(panel.match(/allowGrowUnderNever: .*/g), ["allowGrowUnderNever: change.action === 'add' || change.action === 'primary',"]);
     // The positive control: the scan does see a file that names it.
     assert.ok(fs.readFileSync(path.join(REPO, 'src/helpers/workspace-bindings.mjs'), 'utf8').includes('allowGrowUnderNever'));
   });

@@ -7,6 +7,8 @@
  * register_remote_vault tests do. Nothing here touches a real config file.
  */
 
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
+import { favouritesOf } from '../src/helpers/panel-settings.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -56,6 +58,38 @@ describe('unregister_vault', () => {
     assert.deepEqual(cfg.openVaults, ['notes']);
     assert.deepEqual(cfg.disabledVaults, ['old']);
     assert.deepEqual(cfg.vaultsById, BASE.vaultsById);
+  });
+
+  test('a remote vault goes with its star: one given that name later is not starred for it', async () => {
+    const { written, seam } = seams({ ...BASE, panelSettings: { version: 1, workspaces: {}, favourites: ['Remote-A', 'notes'] } });
+    await unregisterVaultTool(registry, { name: 'remote-a' }, seam);
+    assert.match(JSON.stringify(written), /favourites[^\]]*\[[^A\]]*notes[^A\]]*\]/);
+  });
+
+  test('« Notes » and « notes » are two vaults: the star and the access of the one that stays, stay', async () => {
+    const at = (name, port) => ({ name, baseUrl: `http://10.8.0.1:${port}`, apiKey: 'inventee' });
+    const config = { remoteVaults: [at('Carnet', 27189), at('carnet', 27190)], openVaults: ['Carnet', 'carnet'], panelSettings: { version: 1, workspaces: {}, favourites: ['Carnet', 'carnet'] } };
+    const { written, seam } = seams(config);
+    await unregisterVaultTool(registry, { name: 'Carnet', ifVaultMark: vaultMarks(config).Carnet }, seam);
+    const after = written[0].config;
+    assert.deepEqual([after.remoteVaults.map((v) => v.name), after.openVaults, favouritesOf(after)], [['carnet'], ['carnet'], ['carnet']]);
+  });
+
+  test('two entries of one name: the one shown is taken out, not the first', async () => {
+    const [a, b] = BASE.remoteVaults;
+    const config = { ...BASE, remoteVaults: [{ ...a, baseUrl: 'http://10.8.0.1:27189', enabled: false }, a, b] };
+    const { written, seam } = seams(config);
+    await unregisterVaultTool(registry, { name: 'remote-a', ifVaultMark: vaultMarks(config)['Remote-A'] }, seam);
+    assert.deepEqual(written[0].config.remoteVaults, [config.remoteVaults[0], b]);
+  });
+
+  test('ifVaultMark: another vault registered since under that name is not taken out, local or not', async () => {
+    const { written, seam } = seams(BASE);
+    const marks = vaultMarks(BASE);
+    for (const [name, ifVaultMark] of [['remote-a', marks.notes], ['notes', marks['Remote-A']], ['remote-a', '']]) await assert.rejects(unregisterVaultTool(registry, { name, ifVaultMark }, seam), /another vault than the one shown — nothing was changed/);
+    assert.equal(written.length, 0);
+    await unregisterVaultTool(registry, { name: 'remote-a', ifVaultMark: marks['Remote-A'] }, seam);
+    assert.equal(written.length, 1);
   });
 
   test('the designated family vault is not removed until the designation is cleared', async () => {

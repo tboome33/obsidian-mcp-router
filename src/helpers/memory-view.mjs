@@ -49,7 +49,7 @@
  * @typedef {'ClaudeAsk'|'Hybrid'|'off'} Enrichment
  * @typedef {'primary'|'secondary'|'family'} Place
  * @typedef {{ links?: boolean, enrichment?: Enrichment|null, inForce?: string|null, search?: 'auto'|'ask'|'never'|null, fixed?: string[], primaryBeside?: Tier|'never', settled?: string[], openable?: string[],
- *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean, server?: string|null }[]|null, favourites?: string[], counts?: Record<Place, number>, hidesFamily?: boolean,
+ *   library?: Library|null, canDescribe?: boolean, candidates?: { name: string, kind: 'local'|'remote', isReadOnly?: boolean, server?: string|null }[]|null, favourites?: string[], starrable?: string[], counts?: Record<Place, number>, hidesFamily?: boolean,
  *   hooks?: { always: string[], chosen: { name: string, isOn: boolean, isEverywhere: boolean }[], canChange?: boolean, guides?: string|null }|null,
  *   family?: 'ready'|'none', isFamilyOff?: boolean, isFixedUnread?: boolean, isFamilyUnread?: boolean, familyWhy?: string|null, familyVaults?: { name: string, kind: 'local'|'remote', isSilent: boolean, isPaused?: boolean }[], isLimitUnseen?: boolean, familyName?: string|null,
  *   canOpenAll?: boolean, isOpening?: string[], hasGuides?: boolean, hasConsole?: boolean }} KnownControls
@@ -82,7 +82,7 @@
  *   isSent?: boolean, isAskedElsewhere?: boolean, isDone?: boolean, ended?: string|null, detail?: string|null, isChecking?: boolean, isSuggesting?: boolean, picks?: { left?: string[], right?: string[] }, find?: string, lack?: 'left'|'right'|null, made?: { tab: string, vault: string|null, action?: string }|null, link?: PageLink|null, card?: { id: string, isOpen: boolean }|null,
  *   place?: 'local'|'remote'|null, isStarred?: boolean, list?: number, first?: string[], isMissing?: boolean, isOnly?: boolean, isFolded?: boolean, drafts?: Record<string, Record<string, boolean|string>> }} PanelDoing
  *   (`card`: the one in use among those that can be turned on or off: its page is in sight, and its help unfolded where `isOpen`)
- *   (`drafts`: what was turned on or off and is not saved yet, by page: `hooks`, `open` for the vaults reached from everywhere, or a vault's conventions; in `counts`, the figures as they are typed. It stays when the page is left)
+ *   (`drafts`: what was turned on or off and is not saved yet, by page: `hooks`, `open` for the vaults reached from everywhere, or a vault's conventions; in `counts`, the figures as they are typed. It stays when the page is left; `from:counts`, the figures that were on screen when they were typed)
  *   (`mode`: the enrichment mode picked, not applied yet; `isOnly`: the vaults ticked alone are listed; `isFolded`: the limits are unfolded)
  *   (`place`, `isStarred`, `list`: what the list of vaults that can be the primary shows, and its page; `first`: the favourites as it was opened, so that a star pressed moves no line; `isMissing`: the help about a missing vault is unfolded)
  *   (`link`: the last web page asked for from the page in sight; it goes with that page, and takes nothing from how a change ended)
@@ -113,7 +113,7 @@
  *
  * The other screens are made of BLOCKS, a small vocabulary each application draws once. An `Act` is a button and
  * what it does: put something on screen, ask for one change, go to a tab, or have the application read, open or explain something.
- * @typedef {{ show: PanelDoing } | { look: PanelDoing } | { turn: string, isOn: boolean, isSaved: boolean, of: string } | { draft: Record<string, boolean|string>|null, of: string, isLeft: boolean } | { fill: string, said: string, saved: string, of: string } | { step: { id: string, isOpen: boolean } } | { change: PanelChange } | { tab: string } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { link: string } | { console: string }} Do
+ * @typedef {{ show: PanelDoing } | { look: PanelDoing } | { turn: string, isOn: boolean, isSaved: boolean, of: string } | { draft: Record<string, boolean|string>|null, from?: Record<string, string>, of: string, isLeft: boolean } | { fill: string, said: string, saved: string, of: string } | { step: { id: string, isOpen: boolean } } | { change: PanelChange } | { tab: string, isFamily?: boolean } | { conventions: string } | { read: 'states' } | { suggest: string } | { tick: string, side: 'left'|'right' } | { move: 'left'|'right' } | { open: 'closed' } | { guide: string } | { link: string } | { console: string }} Do
  * @typedef {{ id: string, label: string, look: 'main'|'plain'|'bare', do: Do, isOff: boolean, tip: string|null }} Act
  * @typedef {{ id: string, label: string, what: string|null, isChosen: boolean, do: Do|null }} Option
  * @typedef {'plain'|'quiet'|'warning'|'strong'|'fine'|'bad'} Tone `fine`: smaller than `quiet`, a detail at the foot of a page
@@ -446,7 +446,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   if (change?.action === 'enrichment') return controls.enrichment !== null && ENRICHMENTS.includes(change.value) && change.value !== (controls.inForce ?? controls.enrichment);
   if (change?.action === 'favourite') {
-    return Array.isArray(controls.favourites) && typeof change.isOn === 'boolean' && controls.favourites.includes(change.value) !== change.isOn
+    return Array.isArray(controls.favourites) && controls.starrable?.includes(change.value) !== false && typeof change.isOn === 'boolean' && controls.favourites.includes(change.value) !== change.isOn
       && (!change.isOn || vaultOf(project, change.value) !== null && Boolean(change.value) || controls.candidates?.some((v) => v.name === change.value) === true);
   }
   if (change?.action === 'open') return controls.openable?.includes(change.value) === true;
@@ -471,7 +471,7 @@ export function isOffered(change, { project, controls, conventions = null }) {
   }
   const isCandidate = controls.candidates?.some((v) => v.name === change?.value) === true;
   // The first one of a project known to have none.
-  if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && isCandidate && isPlainName(change.value);
+  if (!primary) return change?.action === 'primary' && project.primaryAbsence === 'none' && controls.candidates?.some((v) => v.name === change.value && !v.isReadOnly) === true && isPlainName(change.value);
   if (!controls.links) return false;
   // Any write about a linked vault puts a saved limit back in force at once: it is removed first.
   if (project.isLimitSaved && (['pause', 'remove', 'add'].includes(change?.action) || (change?.action === 'rights' && change.vault !== undefined && change.vault !== primary.name))) return false;
@@ -675,39 +675,54 @@ const CARDS_MOST = 6;
 /** How many page numbers the bar shows, around the one in sight: more would push it out of a narrow panel. */
 const STEPS_MOST = 5;
 
+/** The drafts with another one of `of`; `from`: what was saved of each when it was typed. */
+function keptIn(drafts, of, draft, from = drafts[`from:${of}`]) {
+  const { [of]: _before, [`from:${of}`]: _from, ...others } = drafts;
+  const bases = Object.fromEntries(Object.entries(from ?? {}).filter(([id]) => Object.hasOwn(draft, id)));
+  return { ...others, ...(Object.keys(draft).length > 0 ? { [of]: draft } : {}), ...(Object.keys(bases).length > 0 ? { [`from:${of}`]: bases } : {}) };
+}
+
 /** What a switch, a saved page or a word searched for changes of what the person is doing, or null where this asks for something else. */
 export function after(doing, what) {
   const now = doing ?? {};
   if ('look' in what) return { ...now, ...what.look, ended: null, detail: null };
-  const kept = (of, draft) => {
-    const { [of]: _before, ...others } = now.drafts ?? {};
-    return Object.keys(draft).length > 0 ? { ...others, [of]: draft } : others;
-  };
+  const kept = (of, draft, from) => keptIn(now.drafts ?? {}, of, draft, from);
   if ('turn' in what) {
     const { [what.turn]: _was, ...draft } = now.drafts?.[what.of] ?? {};
     return { ...now, ended: null, detail: null, drafts: kept(what.of, what.isOn === what.isSaved ? draft : { ...draft, [what.turn]: what.isOn }) };
   }
   if ('draft' in what) {
-    const drafts = kept(what.of, what.draft ?? {});
+    const drafts = kept(what.of, what.draft ?? {}, what.from);
     return what.isLeft ? { drafts } : { ...now, ended: what.draft ? null : 'undone', detail: null, drafts };
   }
   if ('fill' in what) {
     const { [what.fill]: _was, ...draft } = now.drafts?.[what.of] ?? {};
-    return { ...now, ended: null, detail: null, drafts: kept(what.of, what.said === what.saved ? draft : { ...draft, [what.fill]: what.said }) };
+    return { ...now, ended: null, detail: null, drafts: kept(what.of, what.said === what.saved ? draft : { ...draft, [what.fill]: what.said }, { ...now.drafts?.[`from:${what.of}`], [what.fill]: what.saved }) };
   }
   return null;
 }
 /** Another page put on screen: what is not saved stays. */
 export const shownAfter = (doing, show) => ({ ...show, ...(doing?.drafts ? { drafts: doing.drafts } : {}) });
-/** Saved, this is no draft any more; what was turned meanwhile stays one. */
-export function savedFrom(drafts, change, primary) {
+/** Saved, this is no draft any more; what was turned meanwhile stays one. `sent`: the drafts as they were then: what another window had already done is none either, or it would be done again. */
+export function savedFrom(drafts, change, primary, sent = {}) {
   if (![...TURNED, 'count'].includes(change.action) || !drafts) return drafts;
   const of = { hook: 'hooks', 'open-vault': 'open', count: 'counts' }[change.action] ?? draftOf(change.vault ?? primary);
   const left = { ...drafts[of] };
   if (change.action === 'count') for (const [place, count] of Object.entries(figuresOf(change))) if (Number(left[place]) === count) delete left[place];
   if (change.action !== 'count') for (const { id, isOn } of turnedBy(change)) if (left[id] === isOn) delete left[id];
-  const { [of]: _before, ...others } = drafts;
-  return Object.keys(left).length > 0 ? { ...others, [of]: left } : others;
+  for (const [id, was] of Object.entries(sent?.[of] ?? {})) if (left[id] === was) delete left[id];
+  return keptIn(drafts, of, left);
+}
+/** The drafts once `of` is read again: what is already so is a draft no more, or it would be done again after another window undid it. `isOn`: as it is, by id. */
+export function unsettled(drafts, of, isOn) {
+  if (!drafts?.[of]) return drafts;
+  return keptIn(drafts, of, Object.fromEntries(Object.entries(drafts[of]).filter(([id, wanted]) => isOn(id) !== wanted)));
+}
+/** The drafts once the values saved of `of` are read again: one typed over a value changed elsewhere since is no draft any more, even if that value comes back. */
+export function unmoved(drafts, of, saved) {
+  const from = drafts?.[`from:${of}`];
+  if (!from) return drafts;
+  return keptIn(drafts, of, Object.fromEntries(Object.entries(drafts[of] ?? {}).filter(([id]) => from[id] === undefined || from[id] === String(saved?.[id]))));
 }
 /** One change for all that was turned: what goes the same way as the first one, and the other way. */
 function turnedInto(kind, turned) {
@@ -715,6 +730,8 @@ function turnedInto(kind, turned) {
   const ids = (isSame) => rest.filter((one) => (one.isOn === head.isOn) === isSame).map((one) => one.id);
   return head && { ...kind, value: head.id, isOn: head.isOn, ...(ids(true).length > 0 ? { more: ids(true) } : {}), ...(ids(false).length > 0 ? { others: ids(false) } : {}) };
 }
+/** What is drafted of `id`: a vault may be called as what every object has. */
+const turnedIn = (draft, id) => (Object.hasOwn(draft, id) ? draft[id] : undefined);
 /** Whose conventions a draft is about. */
 const draftOf = (vault) => `conventions:${vault}`;
 
@@ -727,7 +744,7 @@ const draftOf = (vault) => `conventions:${vault}`;
 function cardSet(id, items, base, { of, change: kind, canTurn, doing, t }) {
   const draft = doing.drafts?.[of] ?? {};
   const isFree = (one) => !one.isAlways && canTurn(one.id, !one.isSaved);
-  const rows = items.map((one) => ({ ...one, isOn: isFree(one) ? draft[one.id] ?? one.isSaved : one.isSaved }));
+  const rows = items.map((one) => ({ ...one, isOn: isFree(one) ? turnedIn(draft, one.id) ?? one.isSaved : one.isSaved }));
   const turned = rows.filter((one) => one.isOn !== one.isSaved);
   const change = turnedInto(kind, turned);
   const isSettings = id === 'hooks';
@@ -1060,9 +1077,11 @@ function displayPage(project, facts, here) {
   const controls = lastKnown(facts.controls);
   const counts = controls?.counts;
   const draft = doing.drafts?.counts ?? {};
+  const from = doing.drafts?.['from:counts'] ?? {};
   const rows = !counts ? [] : Object.keys(RECENT_DEFAULTS).map((place) => {
     const saved = String(counts[place]);
-    const value = String(draft[place] ?? saved);
+    // Changed elsewhere since it was typed over: the new one is shown, not written over unseen.
+    const value = String(from[place] === undefined || from[place] === saved ? draft[place] ?? saved : saved);
     return { place, icon: PLACE_ICONS[place], label: t(`memory.workspace.count.${place}`), value, saved, isWrong: countOf(`${place}:${value}`) === null };
   });
   const turned = rows.filter((row) => row.value !== row.saved);
@@ -1080,7 +1099,7 @@ function displayPage(project, facts, here) {
       counts && text(t('memory.display.what'), 'quiet'),
       isWrong && text(t('memory.display.wrong'), 'bad'),
       counts && { type: 'saving',
-        reset: act('counts-usual', t('memory.display.usual', { count: RECENT_DEFAULTS.primary }), { draft: Object.fromEntries(rows.map((row) => [row.place, String(RECENT_DEFAULTS[row.place])]).filter(([place, usual]) => usual !== String(counts[place]))), of: 'counts', isLeft: false }, { isOff: isUsual }),
+        reset: act('counts-usual', t('memory.display.usual', { count: RECENT_DEFAULTS.primary }), { draft: Object.fromEntries(rows.map((row) => [row.place, String(RECENT_DEFAULTS[row.place])]).filter(([place, usual]) => usual !== String(counts[place]))), from: Object.fromEntries(rows.map((row) => [row.place, row.saved])), of: 'counts', isLeft: false }, { isOff: isUsual }),
         cancel: turned.length > 0 ? act('counts-cancel', t('memory.ask.no'), { draft: null, of: 'counts', isLeft: false }) : null,
         save: act('counts-save', t('memory.save'), canSave ? { change } : { look: {} }, { look: 'main', isOff: !canSave }) },
     ],
@@ -1097,7 +1116,7 @@ const ENDS = Object.freeze({
 });
 
 /** The changes whose end is said in their own words. */
-const DONE_IN_WORDS = Object.freeze(['enrichment', 'count', 'hook', 'open-vault', 'create', 'register', 'unregister']);
+const DONE_IN_WORDS = Object.freeze(['enrichment', 'count', 'hook', 'open-vault', 'create', 'register', 'registerFamily', 'unregister']);
 
 /** A web page that did not open, or that the application says nothing of: its address is given, to be copied. */
 const LINK_ENDS = Object.freeze({ 'not-opened': 'memory.link.notOpened', unsure: 'memory.link.openUnsure' });
@@ -1317,11 +1336,14 @@ function mainTab(project, facts, here) {
   // Hidden, or not allowed here: the two are never told apart, nor from none.
   if (project.primaryAbsence !== 'none') return message(t('memory.primaryNotShown'), [t('memory.primaryNotShownWhy')]);
   const controls = lastKnown(facts.controls);
-  const all = controls?.candidates ?? [];
+  // One that is read-only everywhere would have to be written in.
+  const all = (controls?.candidates ?? []).filter((v) => !v.isReadOnly);
+  const isLocked = all.length === 0 && (controls?.candidates?.length ?? 0) > 0;
   const isUnread = controls?.isFamilyUnread === true;
-  const names = all.filter((v) => isPlainName(v.name));
+  const isStarred = (v) => Number(controls.favourites?.includes(v.name) === true);
+  const names = all.filter((v) => isPlainName(v.name)).sort((a, b) => isStarred(b) - isStarred(a));
   const odd = all.filter((v) => !isPlainName(v.name)).map((v) => `${oneLine(v.name)} : ${t('memory.link.oddName')}`);
-  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), ...(odd.length > 0 ? odd : [t(isUnread ? 'memory.noPrimaryUnread' : 'memory.noPrimaryNone')])], { canRetry: isUnread });
+  if (names.length === 0) return message(t('memory.noPrimary'), [t('memory.noPrimaryWhat'), ...(odd.length > 0 ? odd : [t(isLocked ? 'memory.noPrimaryReadOnly' : isUnread ? 'memory.noPrimaryUnread' : 'memory.noPrimaryNone')])], { canRetry: isUnread });
   const picked = names.some((v) => v.name === doing.pick) ? doing.pick : names[0].name;
   return blocksScreen('primary', t('memory.noPrimary'), project, facts, here, {
     blocks: [
@@ -1635,7 +1657,7 @@ function familyChoice(project, facts, here, controls) {
         silent.length > 0 && text(t('memory.family.silent', { vaults: silent.map((v) => oneLine(v.name)).join(', ') }), 'quiet'),
         ...odd.map((v) => text(`${oneLine(v.name)} : ${t('memory.link.oddName')}`, 'quiet')),
         { type: 'acts', acts: [
-          act('family-register', t('memory.family.register'), { tab: 'vault-remote' }),
+          act('family-register', t('memory.family.register'), { tab: 'vault-remote', isFamily: true }),
           ...(picked === null || controls.isFamilyAhead ? [] : [act('family-use', t('memory.family.use'), { change: { action: 'family-vault', value: picked } }, { look: 'main' })]),
         ] },
       ]),
@@ -1753,9 +1775,10 @@ function openVaultsPage(project, facts, here) {
   const kind = { action: 'open-vault' };
   const rows = [...open.vaults].sort((a, b) => order(nameKey(a.name), nameKey(b.name))).map((v) => {
     const isFree = isOffered({ ...kind, value: v.name, isOn: !v.isOpen }, { project, controls });
-    return { id: v.name, v, isFree, isSaved: v.isOpen, isOn: isFree ? draft[v.name] ?? v.isOpen : v.isOpen };
+    return { id: v.name, v, isFree, isSaved: v.isOpen, isOn: isFree ? turnedIn(draft, v.name) ?? v.isOpen : v.isOpen };
   });
   const change = turnedInto(kind, rows.filter((row) => row.isOn !== row.isSaved));
+  const isTooMany = Boolean(change) && !isOffered(change, { project, controls });
   const words = searched(String(doing.find ?? '')).split(' ').filter(Boolean);
   const shown = rows.filter((row) => (!doing.isOnly || row.isOn) && words.every((word) => searched(row.id).includes(word)));
   return page(openCount(open, rows.filter((row) => row.isOn).length, t), [
@@ -1766,8 +1789,9 @@ function openVaultsPage(project, facts, here) {
       only: { label: t('memory.openVaults.only'), isOn: doing.isOnly === true, do: { look: { isOnly: doing.isOnly !== true } } },
       rows: shown.map(({ id, v, isFree, isSaved, isOn }) => ({ id: `open-vault-${id}`, label: spelled(id), said: `${spelled(id)} : ${t(isOn ? 'memory.card.on' : 'memory.card.off')}`, what: !v.isKnown ? t('memory.openVaults.gone') : isPlainName(id) ? null : t('memory.link.oddName'), isOn, do: isFree ? { turn: id, isOn: !isOn, isSaved, of: 'open' } : null })),
       empty: shown.length === 0 ? t('memory.openVaults.noMatch') : null },
+    isTooMany && text(t('memory.openVaults.tooMany', { count: MORE_MOST + 1 }), 'bad'),
     text(t('memory.openVaults.applies'), 'fine'),
-    { type: 'saving', reset: null, cancel: change ? act('open-cancel', t('memory.ask.no'), { draft: null, of: 'open', isLeft: false }) : null, save: act('open-save', t('memory.openVaults.save'), change ? { change } : { look: {} }, { look: 'main', isOff: !change }) },
+    { type: 'saving', reset: null, cancel: change ? act('open-cancel', t('memory.ask.no'), { draft: null, of: 'open', isLeft: false }) : null, save: act('open-save', t('memory.openVaults.save'), change && !isTooMany ? { change } : { look: {} }, { look: 'main', isOff: !change || isTooMany }) },
   ]);
 }
 const openCount = (open, on, t) => t('memory.openVaults.count', { on, total: open.vaults.length });

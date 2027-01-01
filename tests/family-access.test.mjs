@@ -516,6 +516,13 @@ describe('scripts/family-access.mjs — backup, errors, stale clicks', () => {
     fs.writeFileSync(configPath, Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]));
     assert.throws(() => runScript(['family', '--vault', 'fam'], configPath), /not valid UTF-8/);
   });
+  test('status marks what each name stands for, and tells no address by it', () => {
+    const at = (baseUrl) => runScript(['status', '--workspace', WS], fresh({ remoteVaults: [{ name: 'loin', baseUrl, apiKey: 'inventee' }] }).configPath).marks;
+    const [one, same, other] = ['https://10.0.0.5:27124', 'https://10.0.0.5:27124', 'https://10.0.0.5:27125'].map(at);
+    assert.equal(one.loin, same.loin);
+    assert.notEqual(one.loin, other.loin);
+    assert.doesNotMatch(JSON.stringify(one), /10\.0\.0\.5/);
+  });
   test('status reports a malformed block', () => {
     const { configPath } = fresh({ familyAccess: { vault: 'fam', allowWorkspaceActivation: 'yes' } });
     const s = runScript(['status', '--workspace', WS], configPath);
@@ -626,6 +633,8 @@ describe('scripts/family-access.mjs', () => {
     assert.ok(fs.existsSync(declared.backup));
     assert.throws(() => runScript(['activate', '--workspace', WS, '--on'], configPath), /turned off/);
     assert.throws(() => runScript(['open', '--vault', 'fam', '--on'], configPath), /cannot be an open vault/);
+    assert.throws(() => runScript(['open', '--vaults', '{"on":["autre"],"on":["fam"]}'], configPath), /each name once/);
+    for (const more of [['--vault', 'fam', '--off'], ['--off'], ['--on'], ['--vault', 'fam']]) assert.throws(() => runScript(['open', ...more, '--vaults', '{"on":["autre"]}'], configPath), /--vaults goes without/);
     assert.throws(() => runScript(['family', '--vault', 'nope'], configPath), /no vault named/);
     runScript(['allow', '--on'], configPath);
     const on = runScript(['activate', '--workspace', WS, '--on'], configPath);

@@ -7,6 +7,7 @@
 // (connection-refused, sub-millisecond, no DNS/timeout wait) so these tests
 // stay fast and hermetic without mocking rest-client.mjs.
 
+import { vaultMark } from '../src/helpers/vault-slug.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -113,6 +114,9 @@ describe('listVaults — reachability (trap 4)', () => {
     const out = await listVaults(registry);
     const byName = Object.fromEntries(out.disabled.map((d) => [d.name, d]));
 
+    // What each name stands for in this router, one not declared here too; of one an environment variable gives, nothing.
+    const { marks } = (await listVaults({ ...registry, vaults: [...registry.vaults, { ...vault('env'), source: 'env' }] }, null, { detail: 'full' })).routerBuild;
+    assert.deepEqual(marks, Object.fromEntries(registry.vaults.map((v) => [v.name, vaultMark(v)])));
     assert.equal(byName.off.awaitingDeclaration, false, 'the operator said no — never a candidate');
     assert.equal(byName.undeclared.awaitingDeclaration, true,
       'registered and healthy, simply not declared by this workspace — the wizard MUST be able to offer it');

@@ -636,6 +636,19 @@ describe('the page', () => {
       }
     });
 
+    test('another description saved while it is written: that one is in the field, and it is said', async () => {
+      let give;
+      const p = await at({ excerpt: () => new Promise((r) => { give = r; }) });
+      await p.press();
+      p.facts.controls = may(project, { canDescribe: true, suggestable: ['comete'], library: { since: null, books: [{ name: 'comete', usedAt: null, readAt: null, notes: 9, description: 'Écrit ailleurs', tier: null }] } });
+      p.fire(AGAIN_MS);
+      await settle();
+      give({ status: 'said', vault: 'comete', text: 'Tout sur la comète.' });
+      await settle();
+      assert.equal(p.get('description').value, 'Écrit ailleurs');
+      assert.match(p.text('screen'), /n’a pas été appliquée/);
+    });
+
     test('while it is written nothing else can be pressed, and a page left since is not written in', async () => {
       let give;
       const p = await at({ excerpt: () => new Promise((r) => { give = r; }) });
@@ -1169,6 +1182,24 @@ describe('the page', () => {
       await next(q, back);
       assert.equal(changed.test(q.text('screen')), isSaid);
     }
+  });
+
+  test('what is turned in the primary is not taken for settled by what another vault already has', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules(), change: { status: 'done' } });
+    await settle();
+    await go(p, 'door-conventions');
+    turn(p, 'source-type');
+    await settle();
+    await go(p, 'tab-secondary');
+    p.facts.conventions = { ...rules('source-type'), vault: 'jardin' };
+    p.click(button(p, 'Conventions'));
+    await settle();
+    await go(p, 'tab-main');
+    p.fire(AGAIN_MS);
+    await settle();
+    p.facts.conventions = rules();
+    await go(p, 'door-conventions');
+    assert.ok(p.document.getElementById('cards-save'), 'still waiting to be saved');
   });
 
   test('a tab left while its change is on its way: said of its vault, whose conventions are not read again', async () => {

@@ -161,9 +161,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, after: Function, shownAfter: Function, savedFrom: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, iconDrawing: Function, switchDrawing: Function, RIGHT_ICONS: Record<string, string>, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, after: Function, shownAfter: Function, savedFrom: Function, unsettled: Function, unmoved: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, iconDrawing: Function, switchDrawing: Function, RIGHT_ICONS: Record<string, string>, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, unsettled, unmoved, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -384,6 +384,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     proposals += 1;
     const mine = proposals;
     const page = doing.vault ?? null;
+    const over = at('description')?.getAttribute('data-saved');
     show({ ...doing, isSuggesting: true, ended: null, detail: null, made: { tab, vault } });
     let ended = 'suggest-failed';
     let sentence = '';
@@ -403,6 +404,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       } else if (excerpt && excerpt.status !== 'found') ended = `suggest-${excerpt.status}`;
     } catch { /* said below */ }
     if (isLeft()) return;
+    // Another text was saved meanwhile: that one stays in the field.
+    if (sentence && at('description')?.getAttribute('data-saved') !== over) [sentence, ended] = ['', 'stale'];
     doing = { ...doing, isSuggesting: false, ended };
     draw();
     const input = at('description');
@@ -441,6 +444,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     // A reading under way would draw over it, and give another name to the state on screen.
     cycle += 1;
     win.clearTimeout(timer);
+    const sent = doing.drafts;
     doing = { ...doing, made: madeIn(wanted, tab, primaryNameOf(facts.project)), isSent: true, isAskedElsewhere: questionOf(wanted, facts.project, t, { controls: facts.controls }) !== null, ended: null };
     draw();
     let ended = 'unsure';
@@ -459,7 +463,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     // The primary it was done in: beside another one, « changed » would be read as its own.
     const primary = primaryNameOf(facts.project);
     const target = wanted.vault ?? (wanted.action === 'open' ? wanted.value : ['rights', 'convention', 'describe'].includes(wanted.action) ? primary : null);
-    doing = { page: isLeft ? null : page, vault: isLeft ? null : vault, place: where, isStarred, list, first, isMissing, drafts: isDone ? savedFrom(drafts, wanted, primary) : drafts, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, card: isLeft ? null : card, ended: isDone ? null : ended, isDone: isDone && !isSilent, made, link: isLeft ? null : link, of: target === primary ? primary : null };
+    doing = { page: isLeft ? null : page, vault: isLeft ? null : vault, place: where, isStarred, list, first, isMissing, drafts: isDone ? savedFrom(drafts, wanted, primary, sent) : drafts, who, tier, mode, pick, keepOld, picks: isDone ? leftTicked(picks, wanted) : picks, find, card: isLeft ? null : card, ended: isDone ? null : ended, isDone: isDone && !isSilent, made, link: isLeft ? null : link, of: target === primary ? primary : null };
     if (isDone && wanted.action === 'open') foundOpen(wanted.value);
     // Nothing of the old state can be pressed while the new one is read.
     const { reading: old, ...known } = facts.controls;
@@ -509,6 +513,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         if (isOver()) return;
         controls = may.controls;
         project = may.project ?? project;
+        if (controls?.counts) doing = { ...doing, drafts: unmoved(doing.drafts, 'counts', controls.counts) };
       }
       const vault = primaryNameOf(project);
       let conventions = null;
@@ -525,6 +530,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         conventions = facts.conventions ?? null;
         if (page === 'conventions' && isRulesWanted) conventions = controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : { status: 'failed' };
         if (isOver()) return;
+        if (conventions?.status === 'found') doing = { ...doing, drafts: unsettled(doing.drafts, `conventions:${conventions.vault}`, (id) => conventions.items.find((one) => one.id === id)?.isOn) };
         // It has just answered: found closed earlier, it no longer is.
         if (isRulesWanted && ['found', 'elsewhere'].includes(conventions?.status)) foundOpen(name ?? vault);
         isRulesWanted = false;

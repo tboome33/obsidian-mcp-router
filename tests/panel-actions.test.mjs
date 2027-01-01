@@ -75,6 +75,16 @@ const rights = (value) => ({ action: 'rights', value });
 const enrich = (value) => ({ action: 'enrichment', value });
 const primary = (value, keepOld = true) => ({ action: 'primary', value, keepOld });
 
+test('a first place given to a vault not linked yet, where the search is kept to the linked ones: written, as an added vault is', () => {
+  for (const change of [{ action: 'primary', value: 'ailleurs', keepOld: true }, { action: 'add', value: 'ailleurs' }]) {
+    const p = place({ bound: binding('atelier', ['jardin'], { searchScope: 'never' }) });
+    p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
+    assert.equal(p.go(change), 'done', change.action);
+    assert.ok([p.entry().vault, ...p.entry().also].includes('ailleurs'));
+    assert.equal(p.entry().searchScope, 'never');
+  }
+});
+
 describe('what may be asked', () => {
   test('a closed list of shapes', () => {
     for (const change of [rights('locked'), enrich('off'), primary('jardin', false)]) assert.deepEqual(checkChange(change), change);
@@ -106,6 +116,11 @@ describe('what may be asked', () => {
     p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
     assert.ok(names().includes('ailleurs') && !names().includes(null) && !names().includes('foyer'));
     const { seal } = p.controls();
+    // A vault that may be linked, on another path of the same server: what was shown has moved.
+    const was = fs.readFileSync(p.configPath);
+    p.edit((entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'ailleurs').baseUrl += '//'; });
+    assert.notEqual(p.controls().seal, seal);
+    fs.writeFileSync(p.configPath, was);
     fs.writeFileSync(path.join(p.dir, 'vault-use.json'), JSON.stringify({ version: 1, since: '2026-01-01T00:00:00.000Z', vaults: {} }));
     assert.equal(p.controls().seal, seal);
   });
@@ -197,6 +212,7 @@ describe('what was shown has moved', () => {
     ['a secondary gone', (entry) => { entry.also = ['verrou', 'pause']; }],
     ['another vault behind the same name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'atelier').baseUrl = 'https://autre.invalid'; }],
     ['another vault behind a secondary\'s name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://autre.invalid'; }],
+    ['another path of the same server, two slashes apart', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl += '//'; }],
   ]) {
     test(`${what}: nothing is written`, () => {
       const p = place();

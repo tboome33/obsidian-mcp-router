@@ -1036,6 +1036,11 @@ const TOOLS = [
           type: 'boolean',
           description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it adds or removes, or a new primary, is now the family vault, or another name of it, or when a former primary that is the family vault is not kept in `also`, or one that is another name of it is. Pass it when the user was asked about ordinary vaults.',
         },
+        ifVaultMarks: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description: 'With `ifBindingDigest` only: for vaults of this change, the mark the vault panel showed each with, by name. The write is refused when one of these names now stands for another vault.',
+        },
         primaryMode: {
           type: 'string',
           enum: ['soft', 'writable'],
@@ -1425,6 +1430,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The registered vault name, as list_vaults shows it (matched case-insensitively).' },
+        ifVaultMark: { type: 'string', description: 'A precondition: the mark the vault panel showed this vault with. Refused when the name now stands for another vault.' },
       },
       required: ['name'],
       additionalProperties: false,

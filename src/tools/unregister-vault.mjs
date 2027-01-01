@@ -25,14 +25,15 @@
  * vault another tenant's allowlist names.
  */
 
-import { registeredVaultPaths, vaultSlug, disabledVaultEntries, openVaultEntries } from '../helpers/vault-slug.mjs';
+import { registeredVaultPaths, markedVaults, vaultSlug, disabledVaultEntries, openVaultEntries } from '../helpers/vault-slug.mjs';
 import { hiddenBindingName, updateConfigBindings, WORKSPACE_BINDINGS_KEY } from '../helpers/workspace-bindings.mjs';
 import { safeForMessage } from '../helpers/sanitize.mjs';
 import { readFamilyAccess } from '../helpers/family-access.mjs';
+import { favouritesOf, withFavourite } from '../helpers/panel-settings.mjs';
 
 /**
  * @param {object} registry the live registry (used for `configPath`)
- * @param {object} args tool input — `{ name }`
+ * @param {object} args tool input — `{ name, ifVaultMark? }`
  * @param {{ readFile?: Function, writeFile?: Function }} [seams] test seams,
  *   threaded straight through to updateConfigBindings — omitted in production.
  */
@@ -54,7 +55,9 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
   let outcome = null;
   updateConfigBindings(configPath, (cfg) => {
     const remoteVaults = Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : [];
-    const remoteIndex = remoteVaults.findIndex((r) => r && same(r.name));
+    // Shown with its mark, it is that one: several entries may bear the name.
+    const shown = args.ifVaultMark === undefined ? null : markedVaults(cfg).find((v) => same(v.name) && v.mark === args.ifVaultMark);
+    const remoteIndex = shown ? shown.remoteIndex : remoteVaults.findIndex((r) => r && same(r.name));
     const localName = registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(same);
     // A family vault that is not activated here answers as an unknown name.
     const matched = remoteIndex >= 0 ? remoteVaults[remoteIndex].name : localName;
@@ -63,6 +66,11 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
         `unregister_vault: "${safeForMessage(name, 60)}" is not a registered vault — nothing was changed. `
         + 'list_vaults lists the registered ones.',
       );
+    }
+
+    if (shown === undefined) {
+      throw new Error(`unregister_vault: "${safeForMessage(name, 60)}" is now another vault than the one shown — nothing was changed. `
+        + 'Read list_vaults again, then ask the user again.');
     }
 
     // THE FAMILY VAULT IS NOT REMOVED WHILE IT IS DESIGNATED (maintainer,
@@ -94,8 +102,13 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
       );
     }
 
-    const next = { ...cfg };
+    // « Notes » and « notes » may be two vaults: what bears the exact name of another one is that one's.
+    const others = new Set(markedVaults(cfg).map((v) => v.name).filter((one) => one !== matched));
+    const own = (one) => same(one) && !others.has(one);
+    let next = { ...cfg };
     if (remoteIndex >= 0) {
+      // Its star goes with it: another vault may be given that name.
+      for (const starred of favouritesOf(cfg).filter(own)) next = withFavourite(next, starred, false) ?? next;
       next.remoteVaults = remoteVaults.filter((_, i) => i !== remoteIndex);
       outcome = { name: remoteVaults[remoteIndex].name, removedFrom: 'remoteVaults' };
     } else {
@@ -111,8 +124,8 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     // that is gone (remote) or skipped (local). Read through the helper's
     // boundary check, and rewritten only when it does name the vault.
     const open = openVaultEntries(cfg);
-    if (open.some(same)) {
-      next.openVaults = open.filter((n) => !same(n));
+    if (open.some(own)) {
+      next.openVaults = open.filter((n) => !own(n));
     }
     return next;
   }, { ...seams, suppliesBinding: false });

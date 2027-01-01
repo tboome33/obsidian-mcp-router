@@ -72,7 +72,8 @@ import { fileURLToPath } from 'node:url';
 
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 import { updateConfigBindings, bindingEntryDigest, canonicalWorkspaceKey, readBinding, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
-import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
+import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, vaultMarks, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
+import { jsonOnce } from '../src/helpers/json-once.mjs';
 import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
 import {
@@ -141,10 +142,7 @@ function flag(args, name) {
 
 /** The vaults to open and to close at once: names, each on one side only. */
 function openedIn(text) {
-  let given = null;
-  try {
-    given = JSON.parse(text);
-  } catch { /* refused below */ }
+  const given = jsonOnce(text);
   const { on = [], off = [], ...rest } = given && typeof given === 'object' && !Array.isArray(given) ? given : { on: null };
   const all = Array.isArray(on) && Array.isArray(off) ? [...on, ...off] : [];
   if (all.length === 0 || Object.keys(rest).length > 0 || new Set(all).size !== all.length || !all.every((name) => typeof name === 'string' && name !== '')) {
@@ -248,6 +246,8 @@ export function status(cfg, workspace, readFile) {
     // hold the status up; withOpenVault keeps the full check. The http port the
     // config keeps counts too: a write about a link is refused on it.
     familyNames: [...new Set([...familyNamesInConfig(cfg, bindableVaultNames(cfg)), ...familyAliases(cfg, { isRead: false })])].sort(),
+    // What each name stands for, as a mark that tells no address: given to another vault, what was ticked of it is forgotten.
+    marks: vaultMarks(cfg),
     // Where each vault is, and what this machine's ones listen on.
     ...vaultPlaces(cfg, readFile),
     // What a question about these vaults rests on: given back with the answer (--expect-seal).
@@ -505,6 +505,7 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     };
   } else if (command === 'open' && option(args, '--vaults') !== null) {
     // Several at once, by one write or none: { "on": [names], "off": [names] }.
+    if (option(args, '--vault') !== null || flag(args, '--on') || flag(args, '--off')) throw new Refusal('--vaults goes without --vault, --on and --off');
     const { on, off } = openedIn(option(args, '--vaults'));
     change = (cfg) => {
       expectSeal(args, cfg);

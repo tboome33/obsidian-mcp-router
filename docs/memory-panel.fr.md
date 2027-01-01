@@ -31,7 +31,7 @@
 
 Ces deux pages se présentent de la même façon. Chaque fonction a sa fiche : son nom, une phrase qui dit ce qu'elle fait, et un interrupteur, à droite quand elle est activée. L'interrupteur est pâle quand la fonction ne se change pas ici : les hooks se règlent seulement dans Claude, et un hook activé pour tout l'ordinateur ne se change pas par workspace. Ce qui est toujours activé porte un cadenas.
 
-Actionner un interrupteur ne change encore rien : une barre apparaît en bas, avec « Annuler » et le bouton d'enregistrement, qui applique tous vos choix ensemble. Dans Claude, ce bouton est votre accord ; dans ChatGPT et Hermes, l'application vous pose encore sa propre question. Les autres réglages groupés marchent de la même façon.
+Actionner un interrupteur ne change encore rien : une barre apparaît en bas, avec « Annuler » et le bouton d'enregistrement, qui applique tous vos choix ensemble. Dans Claude, ce bouton est votre accord ; dans ChatGPT et Hermes, l'application vous pose encore sa propre question. Les autres réglages groupés marchent de la même façon, sauf le nombre de fichiers récents : il ne change que l'affichage, et le bouton suffit partout.
 
 « En savoir plus » déplie une aide plus longue, avec un exemple et le bouton « Lire le guide complet sur GitHub » si l'application sait ouvrir une page ; si la page ne s'ouvre pas, le panneau affiche son adresse à copier. Une page contient autant de fiches que le panneau peut en montrer. En bas, une barre toujours visible mène aux autres pages.
 

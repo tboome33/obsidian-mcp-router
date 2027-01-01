@@ -331,7 +331,7 @@ export function memoryFacts(from: {
       candidates: (fam && (from.settings || !row) ? free : [])
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
         .map(v => ({ name: v.name, kind: fam?.places?.[v.name] === 'thisMachine' ? ('local' as const) : kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true, server: v.server ?? null })),
-      ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily, favourites: (from.settings.favourites ?? []).filter(name => rows.some(v => v.name === name)) } : {}),
+      ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily, ...(from.settings.starrable ? { starrable: from.settings.starrable } : {}), favourites: (from.settings.favourites ?? []).filter(name => rows.some(v => v.name === name)) } : {}),
       // Only what this session's router lists too: a vault it hides is not told by the library.
       canDescribe: Boolean(from.settings?.library),
       // The mod asks the AI itself, and reads the vault as this session may.
@@ -403,15 +403,15 @@ export function drawMemory(
     onTop: (top: number) => void
     onRetry: () => void
     /** What was being written when it was last sent, kept in the field when nothing was saved. */
-    typed: { vault: string; said: string } | null
+    typed: { vault: string; said: string; over: string } | null
     /** Whether what is being written differs from what is saved; `of`: as for `onType`. */
     changed: { of: string; isChanged: boolean } | null
     /** What is searched for among the vaults that can be linked. */
     onFind: (said: string) => void
     /** `of`: whose text it is and what the field was drawn with. */
     onType: (of: string, said: string, isChanged: boolean) => void
-    /** `of` null: `drawn` is itself what was typed. */
-    onTyped: (vault: string, of: string | null, drawn: string, send: (said: string) => void) => void
+    /** `of` null: `drawn` is itself what was typed; `over`: what was saved when it was drawn. */
+    onTyped: (vault: string, over: string, of: string | null, drawn: string, send: (said: string) => void) => void
     /** What a press asks, as the shared description says it. */
     onDo: (what: Do) => void
     /** A page of a vault's tile; `vault`: whose, null for the primary. */
@@ -1256,9 +1256,9 @@ export function drawMemory(
   }
 
   const entry = (block: Extract<Block, { type: 'entry' }>, isBusy: boolean) => {
-    // What was written for another vault, whose place this one took, is not this one's.
-    const drawn = given.typed?.vault === block.of ? given.typed.said : block.value
-    const of = JSON.stringify([block.of, drawn])
+    // What was written for another vault, whose place this one took, is not this one's; nor is it put over a text saved since, unseen.
+    const drawn = given.typed?.vault === block.of && given.typed.over === block.value ? given.typed.said : block.value
+    const of = JSON.stringify([block.of, drawn, block.value])
     const isChanged = given.changed?.of === of ? given.changed.isChanged : describedAs(drawn) !== block.value
     const send = (said: string) => {
       const value = describedAs(said)
@@ -1270,8 +1270,8 @@ export function drawMemory(
       <Box key={`memory-${block.id}`} flexDirection="column" gap={0.45} paddingTop={0.2} paddingBottom={0.9}>
         <Text weight="semibold">{block.label}</Text>
         {isBusy || !Input ? <Text>{drawn}</Text> : (
-          <Box key={`memory-${block.id}-frame`} flexDirection="column" borderStyle="single" borderColor={SEEN_THROUGH.frame} paddingX={0.3} paddingY={0.4}>
-            <Input key={`memory-${block.id}-field`} value={drawn} placeholder={block.hint} rows={3} onInput={(said: string) => given.onType(of, said, describedAs(said) !== block.value)} onSubmit={(said: string) => given.onTyped(block.of, null, said, send)} />
+          <Box key={`memory-${block.id}-frame-${block.value}`} flexDirection="column" borderStyle="single" borderColor={SEEN_THROUGH.frame} paddingX={0.3} paddingY={0.4}>
+            <Input key={`memory-${block.id}-field`} value={drawn} placeholder={block.hint} rows={3} onInput={(said: string) => given.onType(of, said, describedAs(said) !== block.value)} onSubmit={(said: string) => given.onTyped(block.of, block.value, null, said, send)} />
           </Box>
         )}
         {!isBusy && Input && (
@@ -1282,7 +1282,7 @@ export function drawMemory(
               : <Box />}
             <Box flexDirection="row" gap={0.6} alignItems="center">
               {ghost(block.cancel, isBusy)}
-              {mainPress({ id: `${block.id}-save`, label: block.send, isOff: !isChanged }, 'check', isBusy, () => given.onTyped(block.of, of, drawn, send), true)}
+              {mainPress({ id: `${block.id}-save`, label: block.send, isOff: !isChanged }, 'check', isBusy, () => given.onTyped(block.of, block.value, of, drawn, send), true)}
             </Box>
           </Box>
         )}

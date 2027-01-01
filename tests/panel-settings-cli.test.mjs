@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
 import { homeSafeEnv } from './_home-safe-spawn.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'panel-settings.mjs');
@@ -33,7 +34,7 @@ function run(...args) {
 const HERE = ['--workspace', path.join(os.tmpdir(), 'projet-un')];
 const THERE = ['--workspace', path.join(os.tmpdir(), 'projet-deux')];
 const NO_BOOKS = { since: null, books: [] };
-const DEFAULTS = { library: NO_BOOKS, counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false, favourites: [], fixed: [], writableEverywhere: [] };
+const DEFAULTS = { library: NO_BOOKS, counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false, favourites: [], fixed: [], writableEverywhere: [], starrable: [] };
 
 test('nothing kept yet: the defaults, and nothing is written', () => {
   write({ vaults: VAULTS });
@@ -58,6 +59,23 @@ test('the rights written for the whole computer are told, those a link would mak
   assert.deepEqual([[...said.fixed].sort(), said.writableEverywhere], [['potager', 'recettes'], ['potager']]);
 });
 
+test('a star or a description meant for a vault whose name was given to another since is written of neither', () => {
+  write({ portRegistry: {}, vaultNames: {}, remoteVaults: [{ name: 'recettes', baseUrl: 'https://recettes.invalid', apiKey: SECRET }] });
+  const marks = vaultMarks(held());
+  for (const args of [['favourite', '--vault', 'recettes', '--on'], ['describe', '--vault', 'recettes', '--text', 'Un texte']]) {
+    const before = held();
+    const late = run(...args, '--vault-mark', 'autre', ...HERE);
+    assert.deepEqual([late.code, late.said.isStale, held()], [1, true, before]);
+    // A check that lost its value is no check left out.
+    for (const cut of ['--vault-mark', '--was']) assert.deepEqual([run(...args, ...HERE, cut).code, held()], [1, before]);
+    assert.equal(run(...args, '--vault-mark', marks.recettes, ...HERE).code, 0);
+  }
+  const before = held();
+  for (const cut of [['--text', '--was', 'old'], ['--text', '--was', '--on'], ['--text', 'Autre', '--inconnu']]) {
+    assert.deepEqual([run('describe', '--vault', 'recettes', ...cut, ...HERE).code, held()], [1, before]);
+  }
+});
+
 test('a vault is described for every project, and the library says so; one that is not here is refused', () => {
   write({ portRegistry: {}, vaultNames: {}, remoteVaults: [{ name: 'recettes', baseUrl: 'https://recettes.invalid', apiKey: SECRET }] });
   const told = (ran) => ran.said.library.books.map((b) => [b.name, b.description]);
@@ -72,6 +90,21 @@ test('a vault is described for every project, and the library says so; one that 
   assert.deepEqual([late.code, late.said.isStale], [1, true], 'another text was written since');
   assert.equal(fs.readFileSync(config, 'utf8'), kept);
   assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', '', '--was', 'Les plats de la semaine', ...HERE)), [['recettes', null]]);
+});
+
+test('numbers changed elsewhere since they were shown are not written over, not even one of them', () => {
+  write({ vaults: VAULTS });
+  assert.equal(run('count', '--most', 'primary:10,secondary:10', ...HERE).code, 0);
+  assert.equal(run('count', '--most', 'secondary:40', ...HERE).code, 0);
+  const kept = fs.readFileSync(config, 'utf8');
+  const late = run('count', '--most', 'primary:20,secondary:30', '--was', 'primary:10,secondary:10', ...HERE);
+  assert.deepEqual([late.code, late.said.isStale], [1, true]);
+  for (const was of ['dix', 'primary:10', 'primary:10,family:10', 'primary:10,primary:10']) assert.equal(run('count', '--most', 'primary:20,secondary:30', '--was', was, ...HERE).code, 1);
+  assert.equal(run('count', '--most', 'primary:20', '--was', 'primary:10', '--was', 'secondary:3', ...HERE).code, 1);
+  for (const text of ['--text', '--was', '--workspace']) assert.equal(run('describe', '--vault', 'bureau', '--text', text, '--was', '--text', ...HERE).said.error?.includes('twice') ?? false, false);
+  assert.equal(fs.readFileSync(config, 'utf8'), kept);
+  const { counts } = run('count', '--most', 'primary:20,secondary:30', '--was', 'primary:10,secondary:40', ...HERE).said;
+  assert.deepEqual([counts.primary, counts.secondary], [20, 30]);
 });
 
 test('a bad call changes nothing and says why', () => {

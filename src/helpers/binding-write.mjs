@@ -164,6 +164,7 @@ export function readBindingWriteContext(cfg, cwd) {
  * @param {string[]} options.also the secondaries the CALL names
  * @param {boolean} [options.locked] tri-state: absent keeps what the entry holds
  * @param {string} options.confirmedVia how the binding got there, for the human who reads the file
+ * @param {string} [options.primaryMode] the rights asked for the primary: `soft` or `writable`
  * @param {string} [options.confirmedAt] the date to stamp. ABSENT lets
  *   `withBinding` read the clock itself, which is what the MCP tool has always
  *   done and stays right for it: there is no preview to agree with.
@@ -175,7 +176,7 @@ export function readBindingWriteContext(cfg, cwd) {
  * @returns {{ entry: object, also: string[], keptFromEntry: string[],
  *   droppedSecondaries: string[], lockedFrom: string, lockMovesTo: string|null }}
  */
-export function planBindingWrite(ctx, { mode, primary, also = [], locked, confirmedVia, confirmedAt } = {}) {
+export function planBindingWrite(ctx, { mode, primary, also = [], locked, confirmedVia, confirmedAt, primaryMode } = {}) {
   if (mode !== BINDING_WRITE_MODE.REPLACE && mode !== BINDING_WRITE_MODE.REPAIR) {
     throw new TypeError(`planBindingWrite: unknown mode "${String(mode)}" (expected "replace" or "repair").`);
   }
@@ -295,6 +296,8 @@ export function planBindingWrite(ctx, { mode, primary, also = [], locked, confir
       tier: source.alsoLocked?.includes(primary)
         ? 'locked'
         : (source.alsoWritable?.includes(primary) ? 'writable' : 'soft'),
+      // The rights asked for it as the primary, where they are said.
+      ...(primaryMode ? { as: primaryMode } : {}),
     }
     : null;
   // A PRIMARY THE PERSON MADE READ-ONLY STAYS READ-ONLY WHEN IT IS KEPT AS A
@@ -542,7 +545,7 @@ export function describeBindingWriteEffects(
     out.push(
       `${quote(plan.promoted.vault)} was a SECONDARY of this workspace and ${become(plan.promoted.vault)} its `
       + `PRIMARY. It leaves \`also\`, and the ${plan.promoted.tier} tier RECORDED ON THIS BINDING leaves with `
-      + 'it — a tier qualifies a secondary role, and a primary is read-write. Re-declaring it as a secondary '
+      + (plan.promoted.as === 'soft' ? 'it; as the primary, it is asked about before each write. ' : 'it — a tier qualifies a secondary role, and this primary is read-write. ') + 'Re-declaring it as a secondary '
       + 'later brings back no tier of its own unless set_secondary_vault_mode sets one again; a GLOBAL '
       + 'alsoLocked/alsoWritable rule naming it is untouched by any of this and applies again the moment it '
       + 'is a secondary.',

@@ -17,7 +17,7 @@ const LIST = {
   workspaceBinding: { vault: 'atelier', also: ['recettes'], locked: false, confirmedVia: 'tool', primaryMode: 'writable' },
   workspaceBindingOnFile: { digest: 'empreinte-1', vault: 'atelier', also: ['recettes'], aliases: 0 },
   autoEnrichMode: 'ClaudeAsk',
-  routerBuild: { version: '0.141.1' },
+  routerBuild: { version: '0.141.1', knows: ['primaryMode'] },
   vaults: [
     { name: 'atelier', type: 'local', online: true },
     { name: 'recettes', type: 'remote', online: true },
@@ -84,6 +84,8 @@ type State = {
   /** The next write of this state waits for the test. */
   // Reached under the name a person gave it, not as the plugin's own.
   isOther?: boolean
+  /** The form of a distant vault, as last kept. */
+  form?: { name: string; apiKey: string }
   setHeld?: { key: string; until: Promise<void> }
   refuse?: string
   /** The test holds the person's own scripts itself. */
@@ -110,6 +112,8 @@ function world(on: On, given: Partial<State> = {}): State {
       state.setHeld = undefined
       await released
     }
+
+    if (e.key === 'adminForm') state.form = e.value as State['form']
 
     return next(e)
   })
@@ -1495,6 +1499,40 @@ test('a router without read_recent_files gives the short list, said to be one', 
   await ui.unmount()
 })
 
+for (const [which, vaults, disabled] of [
+  ['', [{ name: 'atelier', type: 'local', online: true, path: '/vaults/atelier' }], []],
+  [' not declared here', [], [{ name: 'atelier', type: 'remote', awaitingDeclaration: true }]],
+] as const) test(`a vault${which} made the primary: what its name stood for as it was shown goes with the change`, async ($, on) => {
+  const own = scripts(on)
+  // As the router that showed them has them, whatever the file says by now.
+  own.family = { ...own.family, marks: { atelier: 'autre' } }
+  const state = world(on, { hasScripts: true, list: { ...LIST, vaults: [...vaults], disabled: [...disabled], routerBuild: { ...LIST.routerBuild, marks: { atelier: 'm1', recettes: 'm2' } }, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }, onWrite: () => ({ ok: true }) })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { key: 'memory-first-primary-choose' })).toBe(true)
+  await ui.press({ key: 'memory-first-primary-choose' })
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect((writes(state)[0]!.args as any).ifVaultMarks).toEqual({ atelier: 'm1' })
+  await ui.unmount()
+})
+
+test('a router started before the update: the primary is not changed without the rights the question spoke of', async ($, on) => {
+  scripts(on)
+  const state = world(on, { hasScripts: true, list: { ...LIST, routerBuild: { version: '0.141.1' }, workspaceBinding: null, workspaceBindingOnFile: { digest: 'vide', vault: null, also: [], aliases: 0 }, openVaults: [], defaultVault: null }, onWrite: () => ({ ok: true }) })
+  await start($)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await until(ui, { key: 'memory-first-primary-choose' })).toBe(true)
+  await ui.press({ key: 'memory-first-primary-choose' })
+  await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(await has(ui, /routeur plus ancien/)).toBe(true)
+  expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
 test('no primary: said, and one is chosen here, after a yes, in one write on the entry shown', async ($, on) => {
   scripts(on)
   const state = world(on, {
@@ -2277,7 +2315,10 @@ function scripts(on: On, given: Partial<Scripts> = {}): Scripts {
 
         return asItWas
       }
-      if (args[0] === 'set') held.hooks.optIn = held.hooks.optIn.map(h => (h.name === after(args, '--hook') ? { ...h, enabled: args.includes('--on') } : h))
+      if (args.includes('--hooks')) {
+        const said = JSON.parse(after(args, '--hooks')) as { on: string[]; off: string[] }
+        held.hooks.optIn = held.hooks.optIn.map(h => ({ ...h, enabled: said.on.includes(h.name) || (h.enabled && !said.off.includes(h.name)) }))
+      } else if (args[0] === 'set') held.hooks.optIn = held.hooks.optIn.map(h => (h.name === after(args, '--hook') ? { ...h, enabled: args.includes('--on') } : h))
 
       return answer(held.hooks)
     }
@@ -3124,11 +3165,48 @@ test('the workspace: a number, the hidden tab and a hook, each kept by its own s
   await turn(ui, 'vault-link-linter')
   expect(await switchOf(ui, 'vault-link-linter')).toBe('Activé Désactiver')
   expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([
-    ['panel-settings.mjs', 'count', '--most', 'primary:12'],
+    ['panel-settings.mjs', 'count', '--most', 'primary:12', '--was', 'primary:30'],
     ['panel-settings.mjs', 'family-tab', '--hidden'],
     ['workspace-hooks.mjs', 'set', '--hook', 'vault-link-linter', '--on', '--was', 'off'],
   ])
   expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('several hooks: one write for all, and what could not be written stays to be saved', async ($, on) => {
+  const off = (name: string) => ({ name, enabled: false, global: false })
+  const { state, ui, own } = await lots($, on, {}, { hooks: { alwaysOn: ['wiki-query-first'], optIn: [off('vault-link-linter'), off('wiki-autocommit')] } })
+  await show(ui, state, 'memory-workspace-open', 'memory-settings-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await ask(ui, 'vault-link-linter')
+  await ask(ui, 'wiki-autocommit')
+  own.fails = 'workspace-hooks.mjs'
+  await ui.press({ key: 'memory-cards-save' })
+  expect(await until(ui, { type: 'Text', text: /refus inventé/ })).toBe(true)
+  expect((await ui.find({ key: 'memory-cards-save' }))?.type).toBe('Button')
+  own.fails = undefined
+  await ui.press({ key: 'memory-cards-save' })
+  await turns(state)
+  const said = own.runs.map(r => JSON.parse(r[r.indexOf('--hooks') + 1]!))
+  expect(said.map(one => [[...one.on].sort(), one.off])).toEqual([[['vault-link-linter', 'wiki-autocommit'], []], [['vault-link-linter', 'wiki-autocommit'], []]])
+  expect(await ui.find({ key: 'memory-cards-save' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a hook turned on here, then on and off again for the whole computer by another window: nothing waits to be saved any more', async ($, on) => {
+  const hooks = (global: boolean) => ({ alwaysOn: ['wiki-query-first'], optIn: [{ name: 'vault-link-linter', enabled: false, global }, { name: 'wiki-autocommit', enabled: false, global: false }] })
+  const { state, ui, own } = await lots($, on, {}, { hooks: hooks(false) })
+  await show(ui, state, 'memory-workspace-open', 'memory-settings-workspace')
+  await ui.press({ key: 'memory-part-hooks' })
+  await ask(ui, 'vault-link-linter')
+  await ask(ui, 'wiki-autocommit')
+  own.fails = 'moved'
+  for (const global of [true, false]) {
+    own.hooks = hooks(global) as Scripts['hooks']
+    await ui.press({ key: 'memory-cards-save' })
+    await turns(state)
+  }
+  expect([await switchOf(ui, 'vault-link-linter'), await switchOf(ui, 'wiki-autocommit')]).toEqual(['Désactivé Activer', 'Activé Désactiver'])
   await ui.unmount()
 })
 
@@ -3145,10 +3223,21 @@ test('a hook confirmed once the session is in another workspace: nothing is writ
   await ui.unmount()
 })
 
+test('a star goes with what its vault stood for as it was shown', async ($, on) => {
+  const { state, ui, own } = await lots($, on, { list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { atelier: 'm1', recettes: 'm2' } } } })
+  expect(await until(ui, { key: 'memory-pick' })).toBe(true)
+  await ui.press({ key: 'memory-pick' })
+  expect(await until(ui, { key: 'memory-star-recettes' })).toBe(true)
+  await ui.press({ key: 'memory-star-recettes' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'favourite', '--vault', 'recettes', '--on', '--vault-mark', 'm2']])
+  await ui.unmount()
+})
+
 test('the library is drawn from the script and only of vaults the router lists; a description is kept by the same script', async ($, on) => {
   const book = (name: string) => ({ name, usedAt: null, readAt: null, notes: 10, description: null as string | null, tier: null })
   const library = { since: null, books: [book('atelier'), book('potager'), book('cache-invente')] }
-  const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
+  const { state, ui, own } = await lots($, on, { list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { atelier: 'm1', recettes: 'm2' } } } }, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
   await ui.press({ key: 'memory-brain-toggle' })
   expect(await until(ui, { key: 'memory-brain' })).toBe(true)
   const { source, isInteractive } = (await ui.find({ key: 'memory-brain-picture' })).children[1].children[0].props
@@ -3187,9 +3276,26 @@ test('the library is drawn from the script and only of vaults the router lists; 
   expect(await ui.find({ key: 'memory-description-save' })).toBeFalsy()
   await ui.input({ key: 'memory-description-field', text: ' Les plans  de l’atelier\u200e ', kind: 'submit' })
   await turns(state)
-  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '']])
+  expect(own.runs.map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'describe', '--vault', 'atelier', '--text', 'Les plans de l’atelier', '--was', '', '--vault-mark', 'm1']])
   expect(await ui.find({ key: 'memory-description-field' })).toBeFalsy()
   expect(writes(state)).toEqual([])
+  await ui.unmount()
+})
+
+test('a description saved elsewhere while another was typed: refused, then shown, and not written over unseen', async ($, on) => {
+  const book = { name: 'atelier', usedAt: null, readAt: null, notes: 10, description: 'Ancien', tier: null }
+  const library = { since: null, books: [book] }
+  const { state, ui, own } = await lots($, on, {}, { settings: { counts: { primary: 30, secondary: 3, family: 30 }, hidesFamily: false, fixed: [], writableEverywhere: [], library } as Scripts['settings'] })
+  await ui.press({ key: 'memory-describe' })
+  expect(await until(ui, { key: 'memory-description-field' })).toBe(true)
+  own.runs.length = 0
+  own.fails = 'moved'
+  ;(own.settings as any).library = { since: null, books: [{ ...book, description: 'Écrit ailleurs' }] }
+  await ui.input({ key: 'memory-description-field', text: 'Le mien', kind: 'submit' })
+  await turns(state)
+  expect(own.runs.map(r => r.slice(r.indexOf('--text'), r.indexOf('--workspace')))).toEqual([['--text', 'Le mien', '--was', 'Ancien']])
+  expect(await has(ui, /Ta demande n’a pas été appliquée/)).toBe(true)
+  expect((await ui.find({ key: 'memory-description-field' })).props.value).toBe('Écrit ailleurs')
   await ui.unmount()
 })
 
@@ -3233,6 +3339,20 @@ test('a description asked of the AI comes in the field, and only another press s
   await ui.press({ key: 'memory-suggest' })
   expect(await until(ui, { type: 'Text', text: /n’a pas pu proposer/ })).toBe(true)
   expect(await field()).toBe('À moi')
+  // Corrected by hand, then the very sentence is saved elsewhere: what was typed over the former text cannot be saved unseen.
+  const book = library.books[0]!
+  answer = { isAnswered: true, text: 'Les plans', usage: {} }
+  await ui.press({ key: 'memory-suggest' })
+  expect(await until(ui, { type: 'Text', text: /Voici une proposition/ })).toBe(true)
+  await ui.input({ key: 'memory-description-field', text: 'Les plans à moi', kind: 'change' })
+  book.description = 'Les plans'
+  await clocks.advance(120_000)
+  await turns(state)
+  expect(await ui.find({ key: 'memory-description-save' })).toBeFalsy()
+  expect(await field()).toBe('Les plans')
+  book.description = 'Ancien'
+  await clocks.advance(120_000)
+  await turns(state)
   // Left while it is written: the page opened since is not written in.
   answer = { isAnswered: true, text: 'Trop tard', usage: {} }
   let release = () => {}
@@ -4231,6 +4351,53 @@ test('the vaults open to all workspaces: one that has become another name of the
   await ui.unmount()
 })
 
+test('the vaults open to all workspaces: what was ticked of a vault is forgotten once its name is given to another one', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, marks: { atelier: 'a', recettes: 'r' } } })
+  await adminPage(ui, state, 'open-vaults')
+  await ui.press({ key: 'memory-open-vault-recettes' })
+  // Refused because the settings moved, they are read again: the same vault first, then out of the router, then another one.
+  own.fails = 'moved'
+  for (const [marks, box] of [[{ atelier: 'a', recettes: 'r' }, '☑'], [{ atelier: 'a' }, '☑'], [{ atelier: 'a', recettes: 'autre' }, '☐']] as const) {
+    own.family = { ...own.family, marks }
+    await ui.press({ key: 'memory-open-save' })
+    await turns(state)
+    expect(await openRows(ui)).toContain(`${box} recettes`)
+  }
+  expect((await ui.find({ key: 'memory-open-save' }))?.type === 'Button').toBe(false)
+  await ui.unmount()
+})
+
+test('a name given to another vault: what was ticked of the others still waits to be saved', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, marks: { atelier: 'a', recettes: 'r' } } })
+  await adminPage(ui, state, 'open-vaults')
+  await ui.press({ key: 'memory-open-vault-recettes' })
+  await ui.press({ key: 'memory-open-vault-potager' })
+  own.fails = 'moved'
+  own.family = { ...own.family, marks: { atelier: 'a', recettes: 'autre' } }
+  await ui.press({ key: 'memory-open-save' })
+  await turns(state)
+  // Only what was ticked of the replaced one is dropped.
+  const shown = await openRows(ui)
+  expect([shown.includes('☐ recettes'), shown.includes('☑ potager')]).toEqual([true, true])
+  await ui.unmount()
+})
+
+test('the vaults open to all workspaces: ticked here and opened by another window, then closed there, a vault is not opened by the next saving', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON } })
+  await adminPage(ui, state, 'open-vaults')
+  await ui.press({ key: 'memory-open-vault-recettes' })
+  await ui.press({ key: 'memory-open-vault-potager' })
+  own.fails = 'moved'
+  for (const openVaults of [['recettes'], []]) {
+    own.family = { ...own.family, openVaults }
+    await ui.press({ key: 'memory-open-save' })
+    await turns(state)
+  }
+  const shown = await openRows(ui)
+  expect([shown.includes('☐ recettes'), shown.includes('☑ potager')]).toEqual([true, true])
+  await ui.unmount()
+})
+
 test('the vaults open to all workspaces: a refused saving keeps what was ticked; tried again, it goes whole', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, openVaults: ['potager'] }, fails: 'family-access.mjs' })
   await adminPage(ui, state, 'open-vaults')
@@ -4290,6 +4457,13 @@ const problemOf = async (ui: any) => {
   return textsOf(red(await ui.drawn()))[0] ?? null
 }
 
+const shownOf = async (ui: any, ids: string[]) => {
+  const seen: string[] = []
+  for (const id of ids) if (await ui.find({ key: `memory-create-${id}` })) seen.push(id)
+
+  return seen
+}
+
 test('a vault is created from the administration: a bad or taken name is stopped, and what is rarely needed is folded', async ($, on) => {
   const made: Partial<State> = { onWrite: ((tool: string) => (tool === 'plan_vault' ? { approvedPlanSha256: 'sceau' } : { slug: 'cahier', path: '/vaults/cahier' })) as State['onWrite'] }
   const { state, ui } = await lots($, on, made)
@@ -4316,6 +4490,9 @@ test('a vault is created from the administration: a bad or taken name is stopped
   await ui.press({ key: 'memory-create-mode-research' })
   // Linked to no workspace unless it is asked.
   await ui.press({ key: 'memory-create-bind' })
+  // Asked, it is still said once the rest is folded.
+  await ui.press({ key: 'memory-create-more' })
+  expect(await shownOf(ui, ['path', 'mode-personal', 'languages', 'bind'])).toEqual(['path', 'mode-personal', 'bind'])
   await ui.press({ key: 'memory-create-send' })
   await turns(state)
   const sent = writes(state).filter(c => /_vault$/.test(c.tool))
@@ -4331,15 +4508,26 @@ test('a vault created with its initial conventions, or without them, and linked 
   await adminPage(ui, state, 'vault-create')
   const isTicked = async () => picturesOf(boxOf(await ui.drawn(), 'memory-create-conventions')).some(one => one.props.source.includes('m4 8.3'))
   expect(await isTicked()).toBe(true)
+  await ui.press({ key: 'memory-create-more' })
+  await typeIn(ui, 'create-languages', 'fr, en')
+  await ui.press({ key: 'memory-create-more' })
+  expect(await shownOf(ui, ['path', 'mode-research', 'languages', 'bind'])).toEqual(['languages'])
   await ui.press({ key: 'memory-create-conventions' })
   await turns(state)
   expect(await isTicked()).toBe(false)
   await typeIn(ui, 'create-name', 'cahier')
   await ui.press({ key: 'memory-create-send' })
   await turns(state)
-  // What is left to do speaks of no convention.
+  // None, the one of the languages included: what is left to do speaks of no convention.
+  expect(state.calls.some(c => c.tool === 'install_conventions')).toBe(false)
   expect(await has(ui, /Les conventions s'installent/)).toBe(false)
   expect((writes(state).find(c => c.tool === 'provision_vault')!.args as any).bindToWorkspace).toBe(false)
+  // Another one: linked to nothing either.
+  await ui.press({ key: 'create-another' })
+  await typeIn(ui, 'create-name', 'carnet')
+  await ui.press({ key: 'memory-create-send' })
+  await turns(state)
+  expect(writes(state).filter(c => c.tool === 'provision_vault').map(c => (c.args as any).bindToWorkspace)).toEqual([false, false])
   await ui.unmount()
 })
 
@@ -4363,6 +4551,7 @@ test('a distant vault: its address is read whole, a public one refused, and noth
     ['https://10.0.0.5:27124/#a', /sans identifiants/],
     ['ftp://10.0.0.5', /sans identifiants/],
     ['rien de tel', /sans identifiants/],
+    ['https://192.168.010.5:27124', /sans identifiants/],
   ] as const) {
     await typeIn(ui, 'remote-address', address)
     await ui.press({ key: 'memory-remote-send' })
@@ -4399,6 +4588,10 @@ test('the key of a distant vault: gone once sent, gone once its page is left, an
     expect([(await ui.find({ key: 'memory-remote-key' }))?.props?.value, await shown()]).toEqual(['', false])
   }
   await fill()
+  // Return in a field keeps what is typed; the button alone sends.
+  await ui.input({ key: 'memory-remote-address', text: 'https://10.0.0.5:27124', kind: 'submit' })
+  await turns(state)
+  expect(writes(state)).toEqual([])
   // The certificate of the plugin, accepted by the person only.
   await ui.press({ key: 'memory-remote-more' })
   await ui.press({ key: 'memory-remote-certificate' })
@@ -4413,11 +4606,151 @@ test('the key of a distant vault: gone once sent, gone once its page is left, an
   await ui.unmount()
 })
 
+test('the vault registered from the family page is designated by the same write, and only from there', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: null, familyNames: [], savedHere: false, activeHere: false, activeWorkspaceCount: 0 } })
+  await adminPage(ui, state, 'vault-remote')
+  expect(await ui.find({ key: 'memory-remote-family' })).toBeFalsy()
+  await ui.press({ key: 'memory-leave' })
+  await ui.press({ key: 'memory-tab-family' })
+  expect(await until(ui, { key: 'memory-family-register' })).toBe(true)
+  await show(ui, state, 'memory-family-register', 'memory-settings-vault-remote')
+  // Said without unfolding anything.
+  expect(await ui.find({ key: 'memory-remote-family' })).toBeTruthy()
+  await typeIn(ui, 'remote-name', 'grenier')
+  await typeIn(ui, 'remote-address', 'https://10.0.0.5:27124')
+  await typeIn(ui, 'remote-key', 'cle-inventee')
+  await ui.press({ key: 'memory-remote-send' })
+  await turns(state)
+  expect(writes(state).filter(c => c.tool === 'register_remote_vault')).toEqual([])
+  expect(own.runs.map(r => r.slice(0, 6))).toEqual([['family-access.mjs', 'register-family', '--name', 'grenier', '--base-url', 'https://10.0.0.5:27124']])
+  expect(own.runs[0]).toContain('--expect-none')
+  expect(JSON.stringify(own.runs)).not.toMatch(/cle-inventee/)
+  expect(await has(ui, /^« grenier » est enregistré\. C’est maintenant le vault Family\.$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('a vault of this computer registered by its address: nothing is asked of its certificate, nor of a web interface', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: () => ({ ok: true }) })
+  await adminPage(ui, state, 'vault-remote')
+  await ui.press({ key: 'memory-remote-more' })
+  await typeIn(ui, 'remote-port', 'abc')
+  const asked = async () => [Boolean(await ui.find({ key: 'memory-remote-certificate' })), Boolean(await ui.find({ key: 'memory-remote-port' }))]
+  expect(await asked()).toEqual([true, true])
+  await typeIn(ui, 'remote-address', 'https://127.0.0.1:27124')
+  expect(await asked()).toEqual([false, false])
+  // What was typed in a field that is gone stops nothing.
+  await typeIn(ui, 'remote-name', 'grenier')
+  await typeIn(ui, 'remote-key', 'cle-inventee')
+  await ui.press({ key: 'memory-remote-send' })
+  await turns(state)
+  expect(writes(state).map(c => c.tool)).toEqual(['register_remote_vault'])
+  await ui.unmount()
+})
+
+test('a vault only the environment gives is not offered for removal', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults: [...(MORE as any).vaults, { name: 'volant', type: 'remote', online: true }, { name: 'ancre', type: 'remote', online: true }], routerBuild: { ...LIST.routerBuild, marks: { ancre: 'm1' } } } })
+  await adminPage(ui, state, 'vault-remove')
+  expect([Boolean(await ui.find({ key: 'memory-remove-ancre' })), Boolean(await ui.find({ key: 'memory-remove-volant' }))]).toEqual([true, false])
+  await ui.unmount()
+})
+
+test('two vaults of one name: the one shown is the one the router answers by', async ($, on) => {
+  const twins = [{ name: 'double', type: 'remote', online: true, baseUrl: 'https://10.0.0.5:27124' }, { name: 'double', type: 'remote', online: true, baseUrl: 'https://10.0.0.6:27124' }]
+  const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults: [...(MORE as any).vaults, ...twins], routerBuild: { ...LIST.routerBuild, marks: { double: 'm1' } } } })
+  await adminPage(ui, state, 'vault-remove')
+  expect([await has(ui, /10\.0\.0\.5/), await has(ui, /10\.0\.0\.6/)]).toEqual([true, false])
+  await ui.unmount()
+})
+
+test('a vault this router does not tell of is not taken out', async ($, on) => {
+  const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults: [...(MORE as any).vaults, { name: 'volant', type: 'remote', online: true }], routerBuild: { ...LIST.routerBuild, marks: undefined } }, onWrite: () => ({ ok: true }) })
+  await adminPage(ui, state, 'vault-remove')
+  await ui.press({ key: 'memory-remove-volant' })
+  await ui.press({ key: 'memory-remove-send' })
+  await turns(state)
+  expect(writes(state)).toEqual([])
+  expect(await has(ui, /« volant » n’a pas été retiré\./)).toBe(true)
+  await ui.unmount()
+})
+
+test('a distant vault sent, and its page left at once: sent as it was when the button was pressed, and its key does not come back', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: () => ({ ok: true }) })
+  await adminPage(ui, state, 'vault-remote')
+  const again = async () => {
+    await show(ui, state, 'memory-admin-back', 'memory-settings-admin')
+    await show(ui, state, 'memory-route-vault-remote', 'memory-settings-vault-remote')
+  }
+  const keyNow = async () => (await ui.find({ key: 'memory-remote-key' }))?.props?.value
+  // Typed as the page is left: it does not come back.
+  // Accepted for one address: neither for another one, nor once the page was left.
+  const isAccepted = async () => picturesOf(boxOf(await ui.drawn(), 'memory-remote-certificate')).some(one => one.props.source.includes('m4 8.3'))
+  await ui.press({ key: 'memory-remote-more' })
+  await ui.press({ key: 'memory-remote-certificate' })
+  await ui.press({ key: 'memory-remote-more' })
+  // Folded, what was accepted is still said.
+  expect([await isAccepted(), Boolean(await ui.find({ key: 'memory-remote-port' }))]).toEqual([true, false])
+  await ui.press({ key: 'memory-remote-more' })
+  await typeIn(ui, 'remote-address', 'https://10.0.0.6:27124')
+  expect(await isAccepted()).toBe(false)
+  await ui.press({ key: 'memory-remote-certificate' })
+  await again()
+  await ui.press({ key: 'memory-remote-more' })
+  expect(await isAccepted()).toBe(false)
+  const typing = gate()
+  state.setHeld = { key: 'memoryProblem', until: typing.until }
+  await typeIn(ui, 'remote-key', 'cle-tardive')
+  await again()
+  typing.open()
+  await turns(state)
+  expect(await keyNow()).toBe('')
+  await typeIn(ui, 'remote-name', 'grenier')
+  await typeIn(ui, 'remote-address', 'https://10.0.0.5:27124')
+  await typeIn(ui, 'remote-key', 'cle-un')
+  const sending = gate()
+  state.setHeld = { key: 'failure', until: sending.until }
+  await ui.press({ key: 'memory-remote-send' })
+  await turns(state)
+  await ui.press({ key: 'memory-workspace-open' })
+  await turns(state)
+  sending.open()
+  await turns(state)
+  expect(writes(state).map(c => [c.tool, (c.args as any).name, (c.args as any).apiKey])).toEqual([['register_remote_vault', 'grenier', 'cle-un']])
+  await adminPage(ui, state, 'vault-remote')
+  expect(await keyNow()).toBe('')
+  await ui.unmount()
+})
+
+test('the key of a distant vault does not outlive the pane closed on it', async ($, on) => {
+  on('session.surfaces', () => ({ value: [] }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  scripts(on)
+  const state = world(on, { list: MORE, env: { OBSIDIAN_ROUTER_NO_VAULT_BAND: '1' }, hasScripts: true } as Partial<State>)
+  // An application not told yet: the terminal that attaches then closes the pane.
+  await $.session.start({ cwd: '/projet-fictif', isInteractive: true } as any)
+  await turns(state)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 120 } }, surface: 'desktop' })
+  expect(await until(ui, { key: 'memory-main' })).toBe(true)
+  await turns(state)
+  await adminPage(ui, state, 'vault-remote')
+  await typeIn(ui, 'remote-name', 'grenier')
+  await typeIn(ui, 'remote-key', 'cle-inventee-4812')
+  const keyNow = async () => (await ui.find({ key: 'memory-remote-key' }))?.props?.value
+  expect(await keyNow()).toBe('cle-inventee-4812')
+  // A terminal that attaches closes the pane.
+  await $.session.attach({ surface: 'terminal', clientId: 'terminal:default' })
+  expect(state.closed).toContain('memory-panel')
+  await turns(state)
+  expect([state.form?.name, state.form?.apiKey]).toEqual(['grenier', ''])
+  await ui.unmount()
+})
+
 test('a vault taken out of the router: searched, six on a page, picked, then sent; still linked elsewhere, it says where', async ($, on) => {
   const more = Array.from({ length: 12 }, (_, i) => ({ ...(MORE as any).vaults.find((v: any) => v.name === 'cercle'), name: `boite-${String(i + 1).padStart(2, '0')}` }))
+  const build = { ...LIST.routerBuild, marks: Object.fromEntries([...(MORE as any).vaults, ...more].map((v: any) => [v.name, 'm1'])) }
   const { state, ui } = await lots($, on, {
-    list: { ...(MORE as any), vaults: [...(MORE as any).vaults, ...more] },
-    onWrite: (() => 'vault "boite-07" is still bound to 2 workspace(s) ("projet-a", "projet-b"). Unbind it first.') as unknown as State['onWrite'],
+    list: { ...(MORE as any), routerBuild: build, vaults: [...(MORE as any).vaults, ...more] },
+    onWrite: (() => 'vault "boite-07" is still bound to 2 workspace(s) ("projet (2026) a", "projet-b") — nothing was changed. Remove it (or clear the binding).') as unknown as State['onWrite'],
   })
   await adminPage(ui, state, 'vault-remove')
   const rows = async () => [...new Set([...JSON.stringify(await ui.drawn()).matchAll(/"memory-remove-line-([\w-]+)"/g)].map(m => m[1]))]
@@ -4442,10 +4775,16 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await ui.press({ key: 'memory-remove-boite-07' })
   expect(await has(ui, /^« boite-07 » sera retiré du routeur\./)).toBe(true)
   expect(writes(state)).toEqual([])
+  // Another vault bears that name by now: it is not the one that was picked.
+  build.marks = { ...build.marks, 'boite-07': 'm2' }
+  await clocks.advance(120_000)
+  await turns(state)
+  expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
+  await ui.press({ key: 'memory-remove-boite-07' })
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
-  expect(writes(state)).toEqual([{ tool: 'unregister_vault', args: { name: 'boite-07' } }])
-  expect(await has(ui, /Ce vault est encore lié à projet-a, projet-b\. Retire d’abord ce lien depuis ces workspaces\./)).toBe(true)
+  expect(writes(state)).toEqual([{ tool: 'unregister_vault', args: { name: 'boite-07', ifVaultMark: 'm2' } }])
+  expect(await has(ui, /Ce vault est encore lié à projet \(2026\) a, projet-b\. Retire d’abord ce lien depuis ces workspaces\./)).toBe(true)
   expect(JSON.stringify(await ui.drawn())).not.toMatch(/still bound/)
   // Still there, still picked; taken out for good, it says that its notes stay.
   expect(await rows()).toEqual(['boite-07'])

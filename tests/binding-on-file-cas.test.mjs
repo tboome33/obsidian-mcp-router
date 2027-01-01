@@ -19,6 +19,7 @@ import path from 'node:path';
 
 import { bindingOnFile } from '../src/tools/list-vaults.mjs';
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
 import { familyAccessForRegistry, familyIdentityCandidates } from '../src/helpers/family-access.mjs';
 import { isVaultReachable, writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { canonicalWorkspaceKey, readBinding, WORKSPACE_BINDINGS_KEY } from '../src/helpers/workspace-bindings.mjs';
@@ -235,6 +236,77 @@ describe('workspaceBindingOnFile.digest as ifBindingDigest — a compare-and-set
     assert.equal(late.file.writes, 0);
     const { seam } = disk(BOUND);
     await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', ifAddedTier: 'soft' }, seam), /goes with `ifBindingDigest`/);
+  });
+
+  test('primaryMode: goes with another primary only; the rights of the one in place are not widened by it', async () => {
+    for (const tier of [{ primaryTier: { vault: 'notes', mode: 'locked' } }, {}]) {
+      const { file, seam, read } = disk({ ...BOUND, ...tier });
+      const before = JSON.stringify(file.config);
+      for (const primaryMode of ['writable', 'soft']) {
+        await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'notes', also: ['work'], ifBindingDigest: read().digest, primaryMode }, seam), /another primary[\s\S]*NO BINDING WAS WRITTEN/);
+      }
+      assert.equal(file.writes, 0);
+      assert.equal(JSON.stringify(file.config), before);
+    }
+    const { file, seam, read } = disk(BOUND);
+    await confirmWorkspaceBinding(registry(), { vault: 'ref', also: ['work'], ifBindingDigest: read().digest, primaryMode: 'soft' }, seam);
+    assert.equal(file.writes, 1);
+    // A secondary made the primary: the answer says the rights it was given.
+    for (const [primaryMode, says, never] of [['soft', /asked about before each write/, /this primary is read-write/], ['writable', /this primary is read-write/, /asked about before each write/]]) {
+      const moved = disk({ ...BOUND, alsoWritable: ['work'] });
+      const told = JSON.stringify(await confirmWorkspaceBinding(registry(), { vault: 'work', also: [], ifBindingDigest: moved.read().digest, primaryMode }, moved.seam));
+      assert.match(told, says);
+      assert.doesNotMatch(told, never);
+    }
+  });
+
+  test('ifVaultMarks: a name given to another vault since is not linked, be it at another address, in another folder, or here instead of there', async () => {
+    const { file, seam, read } = disk(BOUND);
+    const at = (baseUrl) => ({ ...file.config, remoteVaults: [{ name: 'loin', baseUrl, apiKey: 'inventee' }] });
+    file.config = at('https://10.0.0.5:27124');
+    const known = { ...registry(), vaults: [...registry().vaults, { name: 'loin', type: 'remote', baseUrl: 'https://10.0.0.5:27124' }] };
+    const shown = vaultMarks(file.config);
+    const ask = (also, ifVaultMarks) => confirmWorkspaceBinding(known, { vault: 'notes', also, ifBindingDigest: read().digest, ifVaultMarks }, seam);
+    const moved = /another vault than the one shown[\s\S]*NO BINDING WAS WRITTEN/;
+    await assert.rejects(ask(['work', 'loin'], { loin: vaultMarks(at('https://10.0.0.5:27125')).loin }), moved);
+    await assert.rejects(ask(['work', 'loin'], { loin: shown.work }), moved);
+    await assert.rejects(ask(['work'], []), /`ifVaultMarks` is/);
+    // Another vault put in the same folder is registered under another identity.
+    const [one, other] = ['1', '2'].map((n) => vaultMarks({ vaultsById: { [`0000000${n}-0000-4000-8000-000000000000`]: { path: '/v/Work', ports: {} } }, vaultNames: { '/v/Work': 'work' } }).work);
+    assert.notEqual(one, other);
+    await assert.rejects(ask(['work', 'loin'], { work: shown.loin }), moved);
+    await assert.rejects(ask(['work', 'loin'], { constructor: shown.loin }), moved);
+    // Of a vault out of this change, nothing is told: right or wrong, its mark gets the same answer.
+    for (const mark of [shown.loin, 'autre']) await assert.rejects(ask(['work'], { loin: mark }), moved);
+    assert.equal(file.writes, 0);
+    await ask(['work', 'loin'], { loin: shown.loin, work: shown.work });
+    assert.equal(file.writes, 1);
+  });
+
+  test('primaryMode: a vault made read-only meanwhile, linked here or not, does not become the primary', async () => {
+    for (const binding of [BOUND, { ...BOUND, also: [] }]) {
+      const { file, seam, read } = disk(binding);
+      const { digest } = read();
+      file.config = { ...file.config, alsoLocked: ['work'] };
+      assert.equal(read().digest, digest);
+      await assert.rejects(confirmWorkspaceBinding(registry(), { vault: 'work', also: [], ifBindingDigest: digest, primaryMode: 'soft' }, seam), /read-only now[\s\S]*NO BINDING WAS WRITTEN/);
+      assert.equal(file.writes, 0);
+    }
+  });
+
+  test('primaryMode writable: a right taken back meanwhile, for the whole computer, is not given again', async () => {
+    const { file, seam, read } = disk(BOUND);
+    const ask = (vault) => confirmWorkspaceBinding(registry(), { vault, also: [], ifBindingDigest: read().digest, primaryMode: 'writable' }, seam);
+    const { digest } = read();
+    file.config = { ...file.config, alsoWritable: ['work'] };
+    assert.equal(read().digest, digest);
+    file.config = { ...file.config, alsoWritable: [] };
+    await assert.rejects(ask('work'), /not read-write here any more[\s\S]*NO BINDING WAS WRITTEN/);
+    await assert.rejects(ask('ref'), /not read-write here any more/);
+    assert.equal(file.writes, 0);
+    file.config = { ...file.config, alsoWritable: ['work'] };
+    await ask('work');
+    assert.equal(file.writes, 1);
   });
 
   test('ifAddedTier: a former primary kept beside the new one is judged as an added vault', async () => {

@@ -28,17 +28,23 @@ export type MemoryForms = {
     /** The vault just made and what is left to do in Obsidian, in the place of the form. */
     made: unknown
   }
-  remote: Filled<AdminForm>
+  remote: Filled<AdminForm> & {
+    /** On this computer: its certificate is taken as it is, and it has no web interface to tell of. */
+    isLocal: boolean
+    /** What registering the family's vault takes the place of. */
+    replaces: string | null
+  }
   remove: {
     /** Only those linked nowhere here: the router refuses the others. */
-    rows: { name: string; where: string; isRemote: boolean }[]
+    /** `id`: its name with its mark (`at`), so that another vault given that name since is not the one picked. */
+    rows: { id: string; name: string; at?: string; where: string; isRemote: boolean }[]
     find: string
     list: number
     pick: string | null
     onFind: (said: string) => void
     onList: (list: number) => void
-    onPick: (name: string | null) => void
-    send: (name: string) => void
+    onPick: (id: string | null) => void
+    send: (name: string, at?: string) => void
   }
   updates: { state: UpdateState | null; isAuto: boolean; check: () => void; run: () => void; setAuto: (isOn: boolean) => void }
   previous: (view: 'vaults' | 'config' | 'admin') => void
@@ -76,7 +82,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 /** About how many rows a form takes, for the page it is in. */
 export const formRows = (id: string, forms: MemoryForms) =>
   id === 'create' ? (forms.create.made ? 20 : forms.create.isOpen ? 21 : 9.5)
-    : id === 'remote' ? (forms.remote.isOpen ? 20.5 : 13.5)
+    : id === 'remote' ? ((forms.remote.isOpen ? 22 : 13.5) + (forms.remote.values.family ? 4 : 0))
       : id === 'remove' ? 9 + 2.6 * Math.min(A_PAGE, forms.remove.rows.length)
         : id === 'updates' ? 8 : 3
 
@@ -112,11 +118,12 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
 
     return (
       <Box key="memory-form-create" flexDirection="column" gap={0.4}>
-        {named('create-name', t('memory.form.name'), typed('create-name', { value: values.name, placeholder: t('memory.form.nameSample'), isWrong: problem !== null, onInput: name => set({ name }), onSubmit: send }))}
+        {named('create-name', t('memory.form.name'), typed('create-name', { value: values.name, placeholder: t('memory.form.nameSample'), isWrong: problem !== null, onInput: name => set({ name }) }))}
         {ticked('create-conventions', t('memory.form.conventions'), hasConventions, t('memory.form.conventionsWhat'), () => setConventions(!hasConventions))}
         <Box flexDirection="row">{folding('create-more', t('memory.form.more'), t(isOpen ? 'memory.form.less' : 'memory.form.more'), isOpen, isBusy ? null : fold) as never}</Box>
-        {isOpen && named('create-path', t('memory.form.folder'), typed('create-path', { value: values.path, placeholder: folder, onInput: path => set({ path }), onSubmit: send }))}
-        {isOpen && named('create-kind', t('memory.form.kind'), (
+        {/* What was filled in, here or in the former panel, goes with the press: it is never folded away. */}
+        {(isOpen || values.path !== '') && named('create-path', t('memory.form.folder'), typed('create-path', { value: values.path, placeholder: folder, onInput: path => set({ path }) }))}
+        {(isOpen || values.mode !== 'personal') && named('create-kind', t('memory.form.kind'), (
           <Box flexDirection="row" flexWrap="wrap" columnGap={1.2}>
             {(['personal', 'research', 'business', 'code'] as const).map(mode => {
               const words = <Box flexDirection="row" gap={0.6} alignItems="center" paddingY={0.3}>{dotOf(values.mode === mode) as never}<Text size="caption">{t(`memory.form.kind.${mode}`)}</Text></Box>
@@ -125,8 +132,8 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
             })}
           </Box>
         ))}
-        {isOpen && named('create-languages', t('memory.form.languages'), typed('create-languages', { value: values.languages, placeholder: 'fr, en', onInput: languages => set({ languages }), onSubmit: send }))}
-        {isOpen && ticked('create-bind', t('memory.form.bind'), values.bind, null, () => set({ bind: !values.bind }))}
+        {(isOpen || values.languages !== '') && named('create-languages', t('memory.form.languages'), typed('create-languages', { value: values.languages, placeholder: 'fr, en', onInput: languages => set({ languages }) }))}
+        {(isOpen || values.bind) && ticked('create-bind', t('memory.form.bind'), values.bind, null, () => set({ bind: !values.bind }))}
         {wrong(problem)}
         {ending(!isBusy && flat('create-cancel', t('memory.ask.no'), cancel), mainPress({ id: 'create-send', label: t('memory.form.create'), isOff: values.name.trim() === '' }, null, isBusy, send))}
       </Box>
@@ -134,17 +141,19 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
   }
 
   if (id === 'remote') {
-    const { values, isOpen, problem, set, fold, send, cancel } = forms.remote
+    const { values, isOpen, problem, set, fold, send, cancel, isLocal, replaces } = forms.remote
+    const isAccepted = values.acceptedFor != null && values.acceptedFor === (values.address ?? '')
     const isReady = [values.name, values.address ?? '', values.apiKey].every(said => said.trim() !== '')
 
     return (
       <Box key="memory-form-remote" flexDirection="column" gap={0.4}>
-        {named('remote-name', t('memory.form.name'), typed('remote-name', { value: values.name, placeholder: t('memory.form.nameSample'), onInput: name => set({ name }), onSubmit: send }))}
-        {named('remote-address', t('memory.form.address'), typed('remote-address', { value: values.address ?? '', placeholder: 'https://10.0.0.5:27124', onInput: address => set({ address }), onSubmit: send }))}
-        {named('remote-key', t('memory.form.key'), typed('remote-key', { value: values.apiKey, onInput: apiKey => set({ apiKey }), onSubmit: send }), t('memory.form.keyWhat'))}
+        {named('remote-name', t('memory.form.name'), typed('remote-name', { value: values.name, placeholder: t('memory.form.nameSample'), onInput: name => set({ name }) }))}
+        {named('remote-address', t('memory.form.address'), typed('remote-address', { value: values.address ?? '', placeholder: 'https://10.0.0.5:27124', onInput: address => set({ address }) }))}
+        {named('remote-key', t('memory.form.key'), typed('remote-key', { value: values.apiKey, onInput: apiKey => set({ apiKey }) }), t('memory.form.keyWhat'))}
         <Box flexDirection="row">{folding('remote-more', t('memory.form.more'), t(isOpen ? 'memory.form.less' : 'memory.form.more'), isOpen, isBusy ? null : fold) as never}</Box>
-        {isOpen && ticked('remote-certificate', t('memory.form.selfSigned'), values.acceptSelfSigned === true, t('memory.form.selfSignedWhat'), () => set({ acceptSelfSigned: values.acceptSelfSigned !== true }))}
-        {isOpen && named('remote-port', t('memory.form.uiPort'), typed('remote-port', { value: values.uiPort, placeholder: '3001', width: 12, onInput: uiPort => set({ uiPort }), onSubmit: send }))}
+        {(isOpen || values.family === true) && ticked('remote-family', t('memory.form.family'), values.family === true, values.family === true ? replaces : null, () => set({ family: values.family !== true }))}
+        {!isLocal && (isOpen || isAccepted) && ticked('remote-certificate', t('memory.form.selfSigned'), isAccepted, t('memory.form.selfSignedWhat'), () => set({ acceptedFor: isAccepted ? null : (values.address ?? '') }))}
+        {!isLocal && (isOpen || values.uiPort !== '') && named('remote-port', t('memory.form.uiPort'), typed('remote-port', { value: values.uiPort, placeholder: '3001', width: 12, onInput: uiPort => set({ uiPort }) }))}
         {wrong(problem)}
         {ending(!isBusy && flat('remote-cancel', t('memory.ask.no'), cancel), mainPress({ id: 'remote-send', label: t('memory.form.register'), isOff: !isReady }, null, isBusy, send))}
       </Box>
@@ -158,7 +167,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
     const last = Math.max(0, Math.ceil(kept.length / A_PAGE) - 1)
     const list = Math.min(Math.max(0, forms.remove.list), last)
     const from = list * A_PAGE
-    const picked = kept.find(row => row.name === pick) ?? null
+    const picked = kept.find(row => row.id === pick) ?? null
     const turn = (key: string, sign: 'chevron-left' | 'chevron-right', to: number) => {
       const isOff = to < 0 || to > last || isBusy
       const arrow = tools.signIn(34, sign, isOff ? '#80808059' : GREY) ?? <Text dimColor={isOff}>{sign === 'chevron-left' ? '‹' : '›'}</Text>
@@ -182,7 +191,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
               </Box>
             )
 
-            return <Box key={`memory-remove-line-${row.name}`} flexDirection="column">{(isBusy || isPicked ? said : bare(`memory-remove-${row.name}`, `${row.name}, ${row.where}`, said, () => onPick(row.name))) as never}{line(`memory-remove-rule-${row.name}`) as never}</Box>
+            return <Box key={`memory-remove-line-${row.name}`} flexDirection="column">{(isBusy || isPicked ? said : bare(`memory-remove-${row.name}`, `${row.name}, ${row.where}`, said, () => onPick(row.id))) as never}{line(`memory-remove-rule-${row.name}`) as never}</Box>
           })}
         </Box>
         {kept.length > A_PAGE && (
@@ -195,7 +204,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
           {rows.length === 0 ? t('memory.form.noneToRemove') : kept.length === 0 ? t('memory.form.noMatch') : picked ? t('memory.form.removes', { vault: picked.name }) : t('memory.form.pick')}
         </Text>
         <Text key="memory-remove-linked" size="caption" dimColor>{t('memory.form.linkedOut')}</Text>
-        {rows.length > 0 && ending(picked && !isBusy && flat('remove-cancel', t('memory.ask.no'), () => onPick(null)), tools.dangerPress({ id: 'remove-send', label: t('memory.form.remove'), isOff: !picked || isBusy }, () => picked && send(picked.name)))}
+        {rows.length > 0 && ending(picked && !isBusy && flat('remove-cancel', t('memory.ask.no'), () => onPick(null)), tools.dangerPress({ id: 'remove-send', label: t('memory.form.remove'), isOff: !picked || isBusy }, () => picked && send(picked.name, picked.at)))}
       </Box>
     )
   }

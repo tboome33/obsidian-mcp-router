@@ -66,6 +66,8 @@ export type FamilyAccess = {
   vaults: string[]
   /** Those of them that can be opened to every workspace. */
   openable?: string[]
+  /** What each name stands for: it changes when the name is given to another vault. */
+  marks?: Record<string, string>
   /** What a question about these vaults rests on, given back to the script with the answer. */
   seal?: string
   /** The digest of this workspace's links when this was read. */
@@ -115,6 +117,8 @@ export type AdminForm = {
   acceptSelfSigned?: boolean
   /** The address as typed in the memory pane, which the host, the port and the scheme are taken from. */
   address?: string
+  /** The address typed there whose certificate is accepted unverified: that one alone. */
+  acceptedFor?: string | null
 }
 
 /** The plugin's version against GitHub's, and an update under way. */
@@ -218,6 +222,10 @@ export type Snapshot = {
   defaultRoot?: string | null
   /** The version the router of this session reports (list_vaults.routerBuild). */
   routerVersion?: string | null
+  /** What this session's router does that an earlier one of the same version does not. */
+  routerKnows?: string[]
+  /** What each vault's name stands for in this session's router: sent with a change, which is refused where the config says otherwise by then. */
+  marks?: Record<string, string>
   /** When each vault was last written through the router, and its last files. */
   activity?: Record<string, VaultActivity>
   /** The secondaries in the binding's own order, paused ones included. */
@@ -239,6 +247,8 @@ export type PanelSettings = {
   hidesFamily: boolean
   /** The vaults the person starred, for every workspace. */
   favourites?: string[]
+  /** The vaults that can be starred (absent: any). */
+  starrable?: string[]
   /** Rights no workspace can change, and those of them that a link makes writable at once. */
   fixed: string[]
   writableEverywhere: string[]
@@ -266,8 +276,8 @@ export type MemoryDoing = {
   keepOld?: boolean
   /** The card in use among those that turn a function on or off: its page is in sight, and its help unfolded where `isOpen`. */
   card?: { id: string; isOpen: boolean } | null
-  /** The description last sent, as it was typed, or the one the AI proposed; and the vault it is about. */
-  typed?: { vault: string; said: string } | null
+  /** The description last sent, as it was typed, or the one the AI proposed; the vault it is about, and what was saved of it then (`over`): saved anew elsewhere, that one is shown. */
+  typed?: { vault: string; said: string; over: string } | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
   /** The page that links vaults: those ticked on each side, what is searched for, and an arrow pressed with nothing ticked on its side. */
@@ -287,7 +297,7 @@ export type MemoryDoing = {
   drafts?: Record<string, Record<string, boolean | string>>
   asking?: { action: string; value: string; more?: string[]; others?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; folder?: string; readOnly?: string[]; beside?: string; becomes?: string; right?: string } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; folder?: string; readOnly?: string[]; beside?: string; becomes?: string; right?: string; saved?: { counts: Record<string, number> | null; description: string }; marks?: Record<string, string>; drafts?: MemoryDoing['drafts'] } | null
   isSent?: boolean
   /** The AI is writing a description, for the page open. */
   isSuggesting?: boolean

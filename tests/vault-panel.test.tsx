@@ -3481,13 +3481,20 @@ test('a remote vault needs no WireGuard but HTTPS; its certificate is verified u
   await ui.input({ key: 'admin-port', text: '27187', kind: 'change' })
   await ui.input({ key: 'admin-apiKey', text: 'KEY-IB2', kind: 'change' })
   await ui.press({ key: 'admin-self-signed-box' })
+  // Accepted for that address alone.
+  await ui.input({ key: 'admin-host', text: '10.8.0.9', kind: 'change' })
+  expect(String((await ui.find({ key: 'admin-self-signed-box' }))?.props?.label)).toMatch(/^☐/)
+  await ui.press({ key: 'admin-self-signed-box' })
+  await ui.input({ key: 'admin-port', text: '27188', kind: 'change' })
+  expect(String((await ui.find({ key: 'admin-self-signed-box' }))?.props?.label)).toMatch(/^☐/)
+  await ui.press({ key: 'admin-self-signed-box' })
   await ui.press({ key: 'admin-register-submit' })
   expect(calls.filter(c => c.tool === 'register_remote_vault').at(-1)?.args?.tlsInsecure).toBe(true)
   await ui.unmount()
 })
 
 test('removing a vault from the router: one menu, one button, a confirming second press', async ($, on) => {
-  const calls = wire(on, { list: LIST })
+  const calls = wire(on, { list: { ...LIST, routerBuild: { marks: { extra: 'm9' } } } })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await openAdmin(ui, 'unregister')
@@ -3504,7 +3511,7 @@ test('removing a vault from the router: one menu, one button, a confirming secon
   expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeFalsy()
   await ui.press({ key: 'admin-remove-button' })
   await ui.press({ key: 'admin-remove-confirm' })
-  expect(calls.find(c => c.tool === 'unregister_vault')?.args).toEqual({ name: 'extra' })
+  expect(calls.find(c => c.tool === 'unregister_vault')?.args).toEqual({ name: 'extra', ifVaultMark: 'm9' })
   await ui.unmount()
 })
 

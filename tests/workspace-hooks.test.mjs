@@ -180,6 +180,22 @@ describe('scripts/workspace-hooks.mjs', () => {
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     set('session-auto-journal', '--off', 'on');
     assert.deepEqual(enabledHooks(readState(file), ws), []);
+
+    // Several in one saving: one that moved meanwhile, and none is written.
+    const several = (said) => run(['set', '--workspace', ws, '--hooks', JSON.stringify(said)], file, () => settings);
+    several({ on: ['wiki-autocommit', 'vault-link-linter'] });
+    assert.deepEqual(enabledHooks(readState(file), ws).sort(), ['vault-link-linter', 'wiki-autocommit']);
+    const both = fs.readFileSync(file, 'utf8');
+    for (const moved of [{ on: ['session-auto-journal', 'wiki-autocommit'] }, { on: ['session-auto-journal', 'check-router-update'] }, { on: [], off: ['wiki-autocommit', 'session-auto-journal'] }]) {
+      assert.throws(() => several(moved), (err) => err.isStale === true, JSON.stringify(moved));
+    }
+    for (const bad of [{}, [], { on: ['session-auto-journal'], off: 'wiki-autocommit' }, { on: ['session-auto-journal'], off: null }, { on: ['session-auto-journal'], of: [] }, { on: ['inconnu'] }, { on: ['session-auto-journal'], off: ['session-auto-journal'] }]) assert.throws(() => several(bad), /--hooks must be/);
+    assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"]}', '--hooks', '{}'], file, () => settings), /given twice/);
+    for (const more of [['--on'], ['--oops'], ['reste']]) assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"]}', ...more], file, () => settings), /--hooks alone/);
+    assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"],"on":["vault-link-linter"]}'], file, () => settings), /each once/);
+    assert.equal(fs.readFileSync(file, 'utf8'), both);
+    several({ on: ['session-auto-journal'], off: ['wiki-autocommit', 'vault-link-linter'] });
+    assert.deepEqual(enabledHooks(readState(file), ws), ['session-auto-journal']);
   });
 
   test('held by another session for longer than it waits: refused, and nothing is written', () => {
