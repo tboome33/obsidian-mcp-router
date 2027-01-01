@@ -137,9 +137,12 @@ export function withHooks(state, workspace, change) {
   return { version: FILE_VERSION, workspaces };
 }
 
+/** What such a file holds; an editor may have put an invisible mark before it, which JSON has not. Throws where it cannot be read. */
+export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+
 export function readState(file = workspaceHooksPath()) {
   try {
-    return parseState(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return parseState(readJson(file));
   } catch {
     return parseState(null);
   }
@@ -156,7 +159,7 @@ export const readKnownState = (file = workspaceHooksPath()) => parseState(readKn
 export function readKnownRaw(file = workspaceHooksPath()) {
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw = readJson(file);
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw new Error(`${file} cannot be read: ${err.message}`);
@@ -236,7 +239,7 @@ export function globallyWiredHooks(settings) {
 export function readKnownSettings(file = userSettingsPath()) {
   let settings;
   try {
-    settings = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    settings = readJson(file);
   } catch (err) {
     if (err?.code === 'ENOENT') return null;
     throw new Error(`Claude Code's settings (${file}) could not be read, so which hooks are on for the whole computer is not known. Nothing was changed.`);
@@ -249,7 +252,7 @@ export function readKnownSettings(file = userSettingsPath()) {
 
 export function readUserSettings(file = userSettingsPath()) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    return readJson(file);
   } catch {
     return null;
   }

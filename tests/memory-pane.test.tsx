@@ -3606,6 +3606,30 @@ test('the family’s vault, in use and not listed by the router yet: its convent
   await ui.unmount()
 })
 
+test('the vault becomes the family’s under a question about one of its conventions: nothing is written, and it says so', async ($, on) => {
+  const { state, ui, own } = await lots($, on)
+  await showConventions(ui, state)
+  // Seen by this pane before the yes, or not.
+  for (const isSeen of [false, true]) {
+    own.family = { ...FAMILY_ON }
+    const other = await $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+    await other.press({ key: 'refresh' })
+    await turns(state)
+    await ask(ui, 'heading-hierarchy')
+    expect(await until(ui, { key: 'memory-yes' })).toBe(true)
+    own.family = { ...FAMILY_ON, familyVault: 'atelier', familyNames: ['atelier'] }
+    if (isSeen) {
+      await other.press({ key: 'refresh' })
+      await turns(state)
+      expect(await ui.find({ key: 'memory-yes' })).toBeFalsy()
+    } else await ui.press({ key: 'memory-yes' })
+    expect(await until(ui, { type: 'Text', text: /Ta demande n’a pas été appliquée/ })).toBe(true)
+    expect(writes(state)).toEqual([])
+    await other.unmount()
+  }
+  await ui.unmount()
+})
+
 test('another vault is named the family’s while a convention of the former one is changed: linked as it is, it is not written, nor read again', async ($, on) => {
   const linked = { ...MORE, workspaceBinding: { ...MORE.workspaceBinding, also: [...MORE.workspaceBinding.also, 'famille'] } }
   const { state, ui, own } = await lots($, on, { list: linked as unknown as State['list'] }, { family: { ...FAMILY_ON } })

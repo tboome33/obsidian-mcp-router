@@ -57,7 +57,7 @@ import { UNKNOWN_PROJECT, askable, isProjectId, linkableVaults, panelActionsSour
 import { readPanelSettings, withPanelSettings } from './panel-settings.mjs';
 import { descriptionOf, libraryOf, withDescription } from './vault-library.mjs';
 import { alsoLockedEntries, alsoWritableEntries } from './vault-slug.mjs';
-import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, userSettingsPath } from './workspace-hooks.mjs';
+import { ALWAYS_ON_HOOKS, OPT_IN_HOOKS, enabledHooks, globallyWiredHooks, isKnownState, parseState, readJson, userSettingsPath } from './workspace-hooks.mjs';
 import { bindingEntryDigest, bindingEntryAliases, bindingIncoherences, canonicalWorkspaceKey, parseConfigText, rawBindingEntry, readBinding, updateConfigBindings, withBinding, } from './workspace-bindings.mjs';
 
 /** Where the guide of the hooks is read, the panel's own language and section put after it. */
@@ -199,7 +199,7 @@ function hooksOf(configPath, workspace) {
   // A file that is not there turns nothing on; one that cannot be read says nothing at all.
   const read = (file) => {
     try {
-      return JSON.parse(fs.readFileSync(file, 'utf8'));
+      return readJson(file);
     } catch (err) {
       if (err?.code === 'ENOENT') return undefined;
       throw err;

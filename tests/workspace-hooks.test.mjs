@@ -26,7 +26,9 @@ import {
   globallyWiredHooks,
   parseState,
   readKnownRaw,
+  readKnownSettings,
   readState,
+  readUserSettings,
   withHook,
   withHookKept,
   workspaceHooksPath,
@@ -124,6 +126,21 @@ describe('global settings', () => {
     assert.deepEqual(globallyWiredHooks(settings), ['vault-link-linter']);
     assert.deepEqual(globallyWiredHooks(null), []);
   });
+});
+
+test('a file an editor saved with its invisible first mark is read like any other, by every reader', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-hooks-bom-'));
+  try {
+    const file = path.join(dir, 'state.json');
+    writeState(withHook(parseState(null), dir, 'wiki-autocommit', true), file);
+    fs.writeFileSync(file, `\uFEFF${fs.readFileSync(file, 'utf8')}`);
+    assert.deepEqual([enabledHooks(readState(file), dir), enabledHooks(parseState(readKnownRaw(file)), dir)], [['wiki-autocommit'], ['wiki-autocommit']]);
+    const settings = path.join(dir, 'settings.json');
+    fs.writeFileSync(settings, '\uFEFF{"hooks":{}}');
+    assert.deepEqual([readUserSettings(settings), readKnownSettings(settings)], [{ hooks: {} }, { hooks: {} }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe('scripts/workspace-hooks.mjs', () => {

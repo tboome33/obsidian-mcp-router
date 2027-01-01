@@ -2082,6 +2082,8 @@ const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?
 let askedAgainFor: string | null = null
 let behindFor: string | null = null
 const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
+// This vault has become the family's, or is no longer: what was asked about it spoke of the other. Not known, then or now: no.
+const hasChangedFamily = (then: string | undefined, now: string, vault: string) => Boolean(then) && now !== '' && (familyOfSeen(then!) === vault) !== (familyOfSeen(now) === vault)
 
 // Opens one closed vault of this machine, by the id under which Obsidian lists
 // that very folder. Its list is read again: it may have forgotten the folder,
@@ -2326,6 +2328,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   const wasFamily = familyOfSeen(shown.family) === target || isFamilyName(await read($, familyAccess), target)
   // And the right the question spoke of is the one in force, whatever the panel has read since.
   const isAsDrawn = change.action !== 'convention' || ((await isConventionAsDrawn($, change, target, other !== null, wasFamily))
+    && !hasChangedFamily(shown.family, familySeen(await read($, familyAccess)), target)
     && (await tierNow($, target, other !== null, wasFamily).catch(() => undefined)) === (shown.tier ?? null))
   hasMoved = !isAsDrawn
   const outcome = !isAsDrawn ? 'failed' : await act($, {
@@ -5517,6 +5520,7 @@ export const register: Register = on => {
       || (snap !== null && askedOn!.primary !== shown.primary)
       || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
       || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
+      || (doing?.asking?.action === 'convention' && hasChangedFamily(askedOn!.family, shown.family, (doing.asking as { vault?: string }).vault ?? shown.primary))
       || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
       || askedOn!.beside !== besideIn(doing?.asking as PanelChange | null)
       || askedOn!.right !== rightIn(doing?.asking as PanelChange | null)
