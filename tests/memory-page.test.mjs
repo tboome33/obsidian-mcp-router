@@ -768,8 +768,8 @@ describe('the page', () => {
 
   const rules = (...on) => ({ status: 'found', vault: 'comete', guides: 'https://example.invalid/guides/', items: ['source-type', 'languages', 'log-discipline'].map((id) => ({ id, isOn: on.includes(id) })) });
   const cards = (p) => [...p.document.querySelectorAll('#screen .card')];
-  /** What a card says of its state, and of what its button would do. */
-  const stateOf = (p, id) => `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.chip').textContent} ${p.document.getElementById(`turn-${id}`)?.textContent ?? '-'}`;
+  /** What a card says of its state, and of what its switch would do: the first word it says to a screen reader. */
+  const stateOf = (p, id) => `${p.document.getElementById(`card-${id}`).parentNode.querySelector('.now').textContent} ${p.document.getElementById(`turn-${id}`)?.getAttribute('aria-label').split(' ')[0] ?? '-'}`;
   const turn = (p, id) => p.click(p.document.getElementById(`turn-${id}`));
   const isShut = (p) => cards(p).every((one) => [...one.querySelectorAll('[id^=turn-]')].every((turning) => turning.disabled));
   /** Its page of the guide, under the help its card unfolds. */
@@ -790,6 +790,9 @@ describe('the page', () => {
     for (const one of cards(p)) assert.ok(one.querySelector('p').textContent.length > 10);
     // Turning the languages on asks which ones, which this page cannot.
     assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map((id) => stateOf(p, id)), ['Toujours activé -', 'Activé Désactiver', 'Désactivé Activer', 'Désactivé -']);
+    // A switch shows the state, its knob at the right when on; fainter where it cannot be changed from here; a lock on what is always on.
+    const drawn = (id) => { const svg = p.document.getElementById(`card-${id}`).parentNode.querySelector('.state svg'); return [svg.querySelector('circle')?.getAttribute('cx') ?? 'lock', Boolean(svg.querySelector('[opacity]'))]; };
+    assert.deepEqual(['page-summary', 'log-discipline', 'source-type', 'languages'].map(drawn), [['lock', false], ['24', false], ['10', false], ['10', true]]);
     // The same word on several buttons: each says to a screen reader what it is about.
     assert.deepEqual(['turn-source-type', 'fold-source-type'].map((id) => p.document.getElementById(id).getAttribute('aria-label')), ['Activer « Sources des pages »', 'En savoir plus : Sources des pages']);
     // Folded at first, one help at a time.
@@ -920,7 +923,7 @@ describe('the page', () => {
   test('a panel made lower, a card unfolded: it stays so, and the focus goes to what is left of the card that had it', async (t) => {
     const items = Array.from({ length: 10 }, (_, i) => ({ id: `regle-${i}`, isOn: false }));
     // Three a page: 90 above, 200 for the one unfolded, and a name of 40, with their blanks: 354. Two a page: it alone.
-    for (const [room, expected] of [[354, 'fold-regle-1'], [230, 'fold-regle-0']]) {
+    for (const [room, expected] of [[354, 'turn-regle-1'], [230, 'fold-regle-0']]) {
       const p = open({ project: both, controls: may(both), conventions: { ...rules(), items }, capabilities: { serverTools: {}, openLinks: {} } });
       await settle();
       await go(p, 'door-conventions');
@@ -1008,14 +1011,14 @@ describe('the page', () => {
     assert.deepEqual(shown(), ['whole', 'whole']);
   });
 
-  test('the help unfolded: « fold » at the left, its guide with GitHub’s mark beside the button at the right', async () => {
+  test('the help unfolded: « fold » at the left, its guide with GitHub’s mark at the right', async () => {
     const p = open({ project: both, controls: may(both), conventions: rules(), capabilities: { serverTools: {}, openLinks: {} } });
     await settle();
     await go(p, 'door-conventions');
     await go(p, 'fold-source-type');
     const foot = p.document.getElementById('guide-source-type').closest('.row');
-    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.textContent), ['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Activer']);
-    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.querySelectorAll('svg').length), [0, 1, 0]);
+    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.textContent), ['▴ Replier l’aide', 'Lire le guide complet sur GitHub']);
+    assert.deepEqual([...foot.querySelectorAll('button')].map((one) => one.querySelectorAll('svg').length), [0, 1]);
   });
 
   test('a convention these texts do not know, where no page can be opened: nothing to unfold', async () => {

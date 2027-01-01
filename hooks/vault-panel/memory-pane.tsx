@@ -4,7 +4,7 @@ import type {
   Rights, VaultScreen, WorkspaceScreen,
 } from '../../src/helpers/memory-view.mjs'
 import { ENRICHMENTS, cardsThatFit, describedAs } from '../../src/helpers/memory-view.mjs'
-import { LOOK_COLORS, legendColor, githubDrawing, libraryPicture, pencilDrawing, pictureOf } from '../../src/helpers/memory-look.mjs'
+import { LOOK_COLORS, legendColor, githubDrawing, libraryPicture, lockDrawing, pencilDrawing, pictureOf, switchDrawing } from '../../src/helpers/memory-look.mjs'
 
 // The new "Gestion de la mémoire" pane as Claude draws it. What it shows is
 // decided in src/helpers/memory-view.mjs, its colours and its library in
@@ -42,6 +42,7 @@ const BLOCK_GAP = 0.5
 const ACCENT = LOOK_COLORS.accent[0]
 const PENCIL = pictureOf(pencilDrawing(ACCENT))
 const GITHUB = pictureOf(githubDrawing())
+const LOCK = pictureOf(lockDrawing())
 // A line between two rows: thinner than a cell, in a grey of the person's theme.
 const LINE = 0.06
 // What stands above and below the tile, in rows: the tile takes the rest of the pane.
@@ -49,7 +50,6 @@ const AROUND_TILE = 5.6
 
 // Seen on a light ground as on a dark one.
 const FAINT = '#8080802e'
-const ON = '#2da44e29'
 // The application's own button, as measured there, in points: its height, and the radius of its corners.
 const BUTTON_HIGH = 28
 const BUTTON_ROUND = 8
@@ -71,6 +71,8 @@ const AROUND_CARDS = { tile: 12.9, page: 10.6 }
 // A card's frame and its name, and one that shows no more than its name, for want of room.
 const CARD_ROWS = 2.25
 const SLIM_ROWS = 2.25
+// The line that unfolds its help, alone.
+const FOLD_ROWS = 1
 const CARD_GAP = 0.4
 // Under this many columns, the way to the guide is above the card's other buttons: beside them it would be cut.
 const GUIDE_BESIDE_FROM = 54
@@ -632,12 +634,14 @@ export function drawMemory(
   )
 
   const isGuideBeside = given.columns >= GUIDE_BESIDE_FROM
+  // A long name beside a long state takes a second line: letters, the two sides of the card, and the switch, in cells.
+  const headWraps = (card: Card, more = 0) => (cells(card.name) * 0.67 + cells(card.state) * 0.63 + 8.5 + more > given.columns - 4.3 ? 1 : 0)
   const cardRows = (card: Card, isSlim: boolean) => {
-    if (isSlim) return SLIM_ROWS
+    if (isSlim) return SLIM_ROWS + headWraps(card, 3)
     if (card.question) return CARD_ROWS + card.question.lines.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + ACT_ROWS + 0.6
     const said = [card.what, card.note, ...(card.help?.lines ?? [])].filter(Boolean) as string[]
 
-    return CARD_ROWS + said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + (card.help ? 0.4 + (isGuideBeside ? 0 : ACT_ROWS + 0.3) : 0) + (card.turn || card.fold ? ACT_ROWS + 0.3 : 0)
+    return CARD_ROWS + headWraps(card) + said.reduce((sum, line) => sum + SMALL_ROWS * cardLines(line), 0) + (card.help ? 0.4 + (isGuideBeside ? 0 : ACT_ROWS + 0.3) : 0) + (card.fold ? (card.help?.guide && isGuideBeside ? ACT_ROWS : FOLD_ROWS) + 0.3 : 0)
   }
 
   // Its name says what it is about; the eye has the card around it.
@@ -664,6 +668,19 @@ export function drawMemory(
         </Box>
       </Box>
     )
+  }
+
+  // Its state in a word, and what changes it: a switch, fainter where nothing can be changed from here; a lock on what is always on.
+  const stateOf = (card: Card, isBusy: boolean) => {
+    const shown = (canTurn: boolean) => Svg && <Svg key={`memory-switch-${card.id}`} source={pictureOf(switchDrawing(card.isOn, canTurn))} alt="" width={34} height={20} />
+
+    return [
+      <Box key={`memory-state-${card.id}`} flexDirection="row" gap={0.5} alignItems="center">
+        {card.isAlways && Svg && <Svg source={LOCK} alt="" width={14} height={14} />}
+        <Text size="caption" dimColor>{card.state}</Text>
+      </Box>,
+      card.isAlways ? null : !card.turn || isBusy ? shown(false) : Svg ? bare(`memory-${card.turn.id}`, card.turn.name, shown(true), () => given.onDo(card.turn!.do)) : pressNamed(card.turn, false),
+    ]
   }
 
   // An unfolding word, with its arrow: a press with no frame around it.
@@ -694,7 +711,7 @@ export function drawMemory(
   }
 
   const cardOf = (card: Card, isSlim: boolean, isBusy: boolean, part: ReturnType<typeof partOf> | null = null) => {
-    const { question, turn, help } = card
+    const { question, help } = card
     const isUsed = Boolean(question || help)
     const { press } = acting(isBusy)
 
@@ -714,9 +731,7 @@ export function drawMemory(
             <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center">
               <Box flexShrink={1}><Text weight="semibold">{card.name}</Text></Box>
               <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
-                <Box key={`memory-state-${card.id}`} paddingX={0.65} backgroundColor={card.isOn ? ON : FAINT}>
-                  <Text size="caption" weight={card.isOn ? 'semibold' : undefined} color={card.isOn ? 'success' : undefined} dimColor={!card.isOn}>{card.state}</Text>
-                </Box>
+                {stateOf(card, isBusy)}
                 {isSlim && foldOf(card, isBusy, true)}
               </Box>
             </Box>
@@ -729,13 +744,10 @@ export function drawMemory(
                 {help.guide && !isGuideBeside && <Box flexDirection="row">{guideOf(help.guide, isBusy)}</Box>}
               </Box>
             )}
-            {!isSlim && (card.fold || turn) && (
-              <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={ACT_ROWS}>
-                {foldOf(card, isBusy) ?? <Box />}
-                <Box flexDirection="row" gap={1} alignItems="center" flexShrink={0}>
-                  {help?.guide && isGuideBeside && guideOf(help.guide, isBusy)}
-                  {turn && pressNamed(turn, isBusy)}
-                </Box>
+            {!isSlim && card.fold && (
+              <Box flexDirection="row" gap={1} justifyContent="space-between" alignItems="center" minHeight={FOLD_ROWS}>
+                {foldOf(card, isBusy)}
+                {help?.guide && isGuideBeside && guideOf(help.guide, isBusy)}
               </Box>
             )}
           </Box>

@@ -1187,6 +1187,8 @@ describe('the other tabs', () => {
     assert.deepEqual(checks({ family: 'ready', hooks: { ...controls.hooks, canChange: true } }),
       { 'family-on': [false, true], 'family-hide': [false, true], ...always, 'wiki-autocommit': [false, 'Désactivé', true], 'vault-link-linter': [true, fr('memory.card.everywhere'), false] });
     assert.match(JSON.stringify(blocksOf()), /ne tournent pas dans cette application/);
+    // On for the whole computer is not « always »: it could be changed, elsewhere.
+    assert.deepEqual(screenOf('hooks').cards.cards.filter((c) => c.isAlways).map((c) => c.id), ['hot-cache-load']);
     assert.match(screenOf('hooks').count, /2 sur 3 activés/);
     assert.ok(blocksOf({ family: 'none' }).some((b) => b.acts?.some((a) => a.id === 'family-choose')));
     // Its tab hidden, the press would lead nowhere.

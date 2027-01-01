@@ -137,10 +137,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card h4 { margin: 0; font-size: 14px; font-weight: 600; }
 .card p { font-size: 13px; }
 .state { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.state .chip { border-radius: 999px; padding: 1px 9px; background: var(--soft); color: var(--quiet); }
-.state .on { background: color-mix(in srgb, #2da44e 16%, transparent); color: light-dark(#1a7f37, #57c47a); font-weight: 600; }
-/* As high as the button beside it: a card that loses that one keeps its height, and its page. */
-.card button.fold { padding: 6px 0; color: var(--accent); }
+.state .now { color: var(--quiet); }
+.state svg { display: block; flex: none; }
+.card button.switch { border-radius: 999px; padding: 1px; }
+.card button.fold { padding: 3px 0; color: var(--accent); }
 .card button.guide { display: inline-flex; align-items: center; gap: 7px; border-color: #80808066; background: var(--back); }
 .state button.fold { padding: 0 6px; }
 .card .help { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; border-top: 1px solid var(--line); padding-top: 6px; }

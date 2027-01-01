@@ -388,8 +388,8 @@ const applying = (state: { audit: unknown }) => (tool: string, args: Record<stri
 
   return { installed: ids, removed: remove, verified: true }
 }
-/** A card's state, and what its button would do. */
-const switchOf = async (ui: any, id: string) => [...(await texts(ui, `memory-state-${id}`)), (await ui.find({ key: `memory-turn-${id}` })) ? (await texts(ui, `memory-turn-${id}`)).join('') : '-'].join(' ')
+/** A card's state, and what its switch would do: the first word it says to a screen reader. */
+const switchOf = async (ui: any, id: string) => [...(await texts(ui, `memory-state-${id}`)), ((await ui.find({ key: `memory-turn-${id}` })) as any)?.props.label.split(' ')[0] ?? '-'].join(' ')
 /** The bar under the cards leads to the page that holds this one. */
 const reach = async (ui: any, id: string) => {
   while (!(await ui.find({ key: `memory-card-${id}` }))) await ui.press({ key: 'memory-cards-after' })
@@ -415,16 +415,24 @@ const showConventions = async (ui: any, state: State) => {
   await turns(state)
 }
 
-test('the conventions: each its name, what it does, its state and its button; one is turned on after a yes', async ($, on) => {
-  const { state, ui } = await opened($, on, {}, 37)
+test('the conventions: each its name, what it does, its state and its switch; one is turned on after a yes', async ($, on) => {
+  const { state, ui } = await opened($, on, {}, 34)
   state.onWrite = applying(state)
   await showConventions(ui, state)
   // The one nobody chooses: a word, and nothing to press.
   expect(await switchOf(ui, 'page-summary')).toBe('Toujours activé -')
-  expect(await texts(ui, 'memory-card-source-type')).toEqual(['Sources des pages', 'Activé', expect.stringMatching(/d’où vient son contenu/), '▸ En savoir plus', 'Désactiver'])
+  expect(await texts(ui, 'memory-card-source-type')).toEqual(['Sources des pages', 'Activé', expect.stringMatching(/d’où vient son contenu/), '▸ En savoir plus'])
   expect(await switchOf(ui, 'source-type')).toBe('Activé Désactiver')
-  expect(await texts(ui, 'memory-card-heading-hierarchy')).toEqual(['Titres en ordre', 'Désactivé', expect.stringMatching(/pour un plan clair/), '▸ En savoir plus', 'Activer'])
+  expect(await texts(ui, 'memory-card-heading-hierarchy')).toEqual(['Titres en ordre', 'Désactivé', expect.stringMatching(/pour un plan clair/), '▸ En savoir plus'])
   expect(await switchOf(ui, 'heading-hierarchy')).toBe('Désactivé Activer')
+  // A switch shows the state, its knob at the right when on; fainter where it cannot be changed from here; a lock on what is always on.
+  const drawn = async (id: string) => JSON.stringify(await ui.find({ key: `memory-card-in-${id}` }))
+  expect(await drawn('source-type')).toMatch(/cx=\\"24\\"/)
+  expect(await drawn('heading-hierarchy')).toMatch(/cx=\\"10\\"/)
+  for (const id of ['source-type', 'heading-hierarchy']) expect(await drawn(id)).not.toContain('opacity')
+  expect(await drawn('languages')).toContain('opacity')
+  expect(await drawn('page-summary')).not.toContain('cx=')
+  expect(await drawn('page-summary')).toContain('M6 11H18V20H6Z')
   // The languages are not turned on from here, and it says where.
   expect((await texts(ui, 'memory-card-languages')).join(' ')).toMatch(/obsidian-router:conventions/)
   expect(await switchOf(ui, 'languages')).toBe('Désactivé -')
@@ -1089,12 +1097,12 @@ test('a message takes the place of the line above the cards: no card moves, and 
   await ui.unmount()
 })
 
-test('the help unfolded: its guide at the right beside the button, above both where the pane is narrow', async ($, on) => {
+test('the help unfolded: its guide at the right, above where the pane is narrow', async ($, on) => {
   const { state, ui } = await opened($, on)
   await showConventions(ui, state)
   await ui.press({ key: 'memory-fold-source-type' })
-  const said = async () => (await texts(ui, 'memory-card-source-type')).slice(-3)
-  expect(await said()).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  const said = async () => (await texts(ui, 'memory-card-source-type')).slice(-2)
+  expect(await said()).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub'])
   const guide = JSON.stringify(await ui.find({ key: 'memory-guide-source-type' }))
   expect(guide).toContain('#1f2328')
   // Without the application's own frame, which would make it higher than its neighbour: one of the same height and roundness.
@@ -1105,14 +1113,15 @@ test('the help unfolded: its guide at the right beside the button, above both wh
   await ui.unmount()
   // As wide as the application gives it.
   const usual = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55 }, surface: 'desktop' })
-  expect((await texts(usual, 'memory-card-source-type')).slice(-3)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  expect((await texts(usual, 'memory-card-source-type')).slice(-2)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub'])
   await usual.unmount()
   const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 50 }, surface: 'desktop' })
-  expect((await texts(narrow, 'memory-card-source-type')).slice(-3)).toEqual(['Lire le guide complet sur GitHub', '▴ Replier l’aide', 'Désactiver'])
+  expect((await texts(narrow, 'memory-card-source-type')).slice(-2)).toEqual(['Lire le guide complet sur GitHub', '▴ Replier l’aide'])
   await narrow.unmount()
-  // Drawn where no picture can be: the button keeps its words.
+  // Where no picture can be drawn, the application writes the button's label in its place.
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await texts(terminal, 'memory-card-source-type')).slice(-3)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub', 'Désactiver'])
+  expect(((await terminal.find({ key: 'memory-turn-source-type' })) as any).props.label).toBe('Désactiver « Sources des pages »')
+  expect((await texts(terminal, 'memory-card-source-type')).slice(-2)).toEqual(['▴ Replier l’aide', 'Lire le guide complet sur GitHub'])
   await terminal.unmount()
 })
 
@@ -1126,6 +1135,27 @@ test('a pane of the usual size is filled: six cards, not one less than it has ro
   await showConventions(ui, state)
   expect((await texts(ui, 'memory-cards-conventions')).filter(line => line === '▸ En savoir plus').length).toBe(6)
   await ui.unmount()
+})
+
+test('a name too long to stand beside its state takes a second line: fewer cards a page', async ($, on) => {
+  const many = (name: string) => Array.from({ length: 9 }, (_, i) => `${name}-${i}`)
+  const { state, ui: wide } = await opened($, on, { audit: { ...AUDIT, library: many('regle') } })
+  await wide.unmount()
+  const inSight = async (name: string, rows: number) => {
+    state.audit = { ...AUDIT, library: many(name) }
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
+    await showConventions(ui, state)
+    const shown = (await texts(ui, 'memory-cards-conventions')).filter(line => line === 'Désactivé').length
+    await ui.press({ key: 'memory-back' })
+    await ui.unmount()
+
+    return shown
+  }
+  // One line more on each of three cards: a height where it costs one of them is found within a card's own.
+  const lost = []
+  for (const rows of [38, 40, 42, 44]) lost.push((await inSight('regle', rows)) - (await inSight('une-regle-dont-le-nom-est-vraiment-tres-long-a-lire-sur-une-ligne', rows)))
+  expect(Math.min(...lost)).toBe(0)
+  expect(Math.max(...lost)).toBe(1)
 })
 
 test('a convention changed from the other panel under its question: the question is gone for good, and the cards can be pressed', async ($, on) => {
@@ -1156,8 +1186,9 @@ test('the longest help, in a pane of the usual size: the other cards stay whole,
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 55, scroll: { offset: 0, bodyRows: rows } }, surface: 'desktop' })
     await showConventions(ui, state)
     await ui.press({ key: 'memory-fold-auto-enrichment' })
-    // One that has no room keeps its name, and no button.
-    const isWhole = Boolean(await ui.find({ key: 'memory-turn-log-discipline' }))
+    // One that has no room keeps its name and its switch, and no sentence.
+    expect(Boolean(await ui.find({ key: 'memory-turn-log-discipline' }))).toBe(true)
+    const isWhole = (await texts(ui, 'memory-card-log-discipline')).includes('▸ En savoir plus')
     const isThere = Boolean(await ui.find({ key: 'memory-help-auto-enrichment' }))
     await ui.press({ key: 'memory-back' })
     await ui.unmount()

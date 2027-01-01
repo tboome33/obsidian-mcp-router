@@ -137,9 +137,9 @@
  *   (`open`: the button that opens the closed vault)
  * What can be turned on or off, one card each, a few at a time (`cardsInSight`): a vault's conventions and a workspace's hooks look and behave alike.
  * @typedef {Act & { name: string }} NamedAct `name`: what a screen reader says, where several buttons bear the same word
- * @typedef {{ id: string, name: string, what: string, isOn: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null, hasWords: boolean, other: { state: string, turn: NamedAct }|null,
+ * @typedef {{ id: string, name: string, what: string, isOn: boolean, isAlways: boolean, state: string, note: string|null, turn: NamedAct|null, fold: NamedAct|null, hasWords: boolean, other: { state: string, turn: NamedAct }|null,
  *   help: { lines: string[], guide: NamedAct|null }|null, question: QuestionPage|null }} Card
- *   (`turn`: turns it on or off, null where it cannot be from here; `fold`: unfolds its help, or folds it; `hasWords`: that help is more than the button of the guide; `other`: what it shows in the other state, null for one never changed from here; `help`: null while folded; `question`: asked in the card, in the place of the rest)
+ *   (`isAlways`: never changed, so no switch; `turn`: what its switch does, null where it cannot be changed from here; `fold`: unfolds its help, or folds it; `hasWords`: that help is more than the button of the guide; `other`: what it shows in the other state, null for one never changed from here; `help`: null while folded; `question`: asked in the card, in the place of the rest)
  * @typedef {{ id: string, at: string|null, page: string, before: string, after: string, more: string, cards: Card[] }} CardSet `at`: the card in use, whose page is in sight; `more`: the word that unfolds a card
  * @typedef {{ id: string, label: string, name: string, isChosen: boolean, do: Do|null }} CardStep a button of the bar under the cards; `do`: null for the page in sight, and past the ends
  * What belongs to the workspace, behind its own button; the conventions belong to the vault, in its tile.
@@ -712,7 +712,7 @@ function conventionsPage(project, vault, controls, conventions, question, doing,
   }
   const cardFor = ({ id, isOn }, change = null) => ({
     id, name: conventionName(id, t), what: conventionText(id, 'what', t) ?? t('memory.conventions.unknown'), isOn,
-    state: t(ALWAYS_ON.includes(id) ? 'memory.card.always' : isOn ? 'memory.card.on' : 'memory.card.off'),
+    isAlways: ALWAYS_ON.includes(id), state: t(ALWAYS_ON.includes(id) ? 'memory.card.always' : isOn ? 'memory.card.on' : 'memory.card.off'),
     // On or off: a card that changed its height once pressed could go to another page.
     note: id === NEEDS_A_VALUE ? t('memory.conventions.needsValue') : null,
     change: change && isOffered(change, { project, controls, conventions }) ? change : null, canTurn: change !== null && isWritable(vault),
@@ -1412,7 +1412,7 @@ function hooksPage(project, facts, here) {
   const hooks = controls?.status === 'allowed' ? controls.hooks : undefined;
   const isOn = (h) => h.isOn || h.isEverywhere;
   const card = (id, state, holds, change = null) => ({
-    id, name: t(`hook.${id}.name`), what: t(`hook.${id}`), isOn: holds, state: t(`memory.card.${state}`), note: null,
+    id, name: t(`hook.${id}.name`), what: t(`hook.${id}`), isOn: holds, isAlways: state === 'always', state: t(`memory.card.${state}`), note: null,
     change: change && isOffered(change, { project, controls }) ? change : null, canTurn: change !== null && hooks.canChange === true,
     more: t(`hook.${id}.more`), example: t(`hook.${id}.example`),
     // One section each in the guide, under its technical name.

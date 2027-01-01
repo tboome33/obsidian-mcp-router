@@ -390,6 +390,16 @@ export const githubDrawing = () => ['svg', { xmlns: 'http://www.w3.org/2000/svg'
   ['rect', { width: 22, height: 22, rx: 5, fill: '#1f2328' }],
   ['path', { transform: 'translate(3 3)', d: GITHUB_PATH, fill: '#ffffff' }]];
 
+/** What turns a function on or off, as it is now; fainter where it cannot be changed from here. Its place says it as its colour does. */
+export const switchDrawing = (isOn, canTurn) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 34 20', width: 34, height: 20 },
+  ['g', canTurn ? {} : { opacity: 0.45 },
+    ['rect', { width: 34, height: 20, rx: 10, fill: isOn ? '#2da44e' : '#8a8a8a' }],
+    ['circle', { cx: isOn ? 24 : 10, cy: 10, r: 8, fill: '#ffffff' }]]];
+
+/** What is always on: a lock, in the place of the switch. */
+export const lockDrawing = () => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
+  ['path', { d: 'M6 11H18V20H6ZM8.5 11V8A3.5 3.5 0 0115.5 8V11', fill: 'none', stroke: '#808080', 'stroke-width': 2, 'stroke-linejoin': 'round' }]];
+
 /** The pencil that lets a right be changed: in lines of one colour, unlike the ✏️ that says « read and write ». */
 export const pencilDrawing = (color) => ['svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 24 24', width: 16, height: 16 },
   ['path', { d: 'M4 20L5.2 14.8L16 4L20 8L9.2 18.8ZM13.4 6.6L17.4 10.6', fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]];

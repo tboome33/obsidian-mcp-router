@@ -14,8 +14,8 @@ public; their entries are not reproduced here.
 ### Added
 
 - **The conventions and the hooks are shown the same way, one card each**, in Claude, ChatGPT and Hermes: the name, the
-  state, one sentence, and, where it can be changed, a single button, "Turn on" or "Turn off" (hooks: in Claude only). Turning one on is now confirmed as turning one off
-  was, and the question says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
+  state, one sentence, and a switch, faint where nothing can be changed (hooks: changed in Claude only), a lock on what is
+  always on. Turning one on is now confirmed as turning one off was, and the question says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
   As many cards a page as the panel has room for, with a bar to the other pages that is always in sight.
 - **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
   what it does, and a button opens its section of the guide on GitHub, in Claude and wherever the application opens
