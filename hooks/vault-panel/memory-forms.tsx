@@ -233,7 +233,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
           <Box flexShrink={1}><Text size="caption" dimColor>{t('memory.form.auto')}</Text></Box>
           {bare('memory-update-auto', t('memory.form.auto'), auto, () => setAuto(!isAuto)) as never}
         </Box>
-        <Text key="memory-update-said" size="caption" dimColor>{state?.log ?? (!state?.latest ? t('memory.form.noAnswer') : state.isAvailable ? '' : t('memory.form.upToDate'))}</Text>
+        <Text key="memory-update-said" size="caption" dimColor>{state?.log ?? (!state?.latest ? t('memory.form.noAnswer') : !state.installed ? t('memory.form.noInstalled') : state.isAvailable ? '' : t('memory.form.upToDate'))}</Text>
         {ending(plainPress('update-check', t('memory.form.check'), 'refresh', isHeld ? null : check), state?.isAvailable && mainPress({ id: 'update-run', label: t('memory.form.update'), isOff: false }, null, isHeld, run))}
       </Box>
     )

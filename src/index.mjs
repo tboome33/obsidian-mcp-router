@@ -1430,7 +1430,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The registered vault name, as list_vaults shows it (matched case-insensitively).' },
-        ifVaultMark: { type: 'string', description: 'A precondition: the mark the vault panel showed this vault with. Refused when the name now stands for another vault.' },
+        ifVaultMark: { type: 'string', description: 'A precondition: the mark the vault panel showed this vault with; `name` is then taken to the letter. Refused when the name now stands for another vault.' },
       },
       required: ['name'],
       additionalProperties: false,

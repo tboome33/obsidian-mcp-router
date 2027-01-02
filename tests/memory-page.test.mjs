@@ -1462,6 +1462,17 @@ describe('the page', () => {
     assert.equal(get('turn-source-type').getAttribute('aria-checked'), 'false');
   });
 
+  test('a switch turned here, done then undone elsewhere, is no longer waiting to be saved', async () => {
+    const p = open({ project: both, controls: may(both), conventions: rules() });
+    await settle();
+    const get = (id) => p.document.getElementById(id);
+    const reopen = async (found) => { p.facts.conventions = found; p.click(get('back')); p.click(get('door-conventions')); await settle(); return get('turn-source-type').getAttribute('aria-checked'); };
+    p.click(get('door-conventions'));
+    await settle();
+    p.click(get('turn-source-type'));
+    assert.deepEqual([await reopen(rules('source-type')), await reopen(rules())], ['true', 'false']);
+  });
+
   test('a vault named as a part of the list of primaries is another part than it', async () => {
     const names = ['find', 'close', 'confirm', 'star', 'before'];
     const odd = known([vault(), ...names.map((name) => vault({ name, role: 'secondary' }))]);

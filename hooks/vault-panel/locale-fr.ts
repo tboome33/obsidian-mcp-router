@@ -1204,6 +1204,7 @@ export const FR: Record<string, string> = {
   "memory.form.latest": "Version disponible",
   "memory.form.unknown": "inconnue",
   "memory.form.upToDate": "Le routeur est à jour.",
+  "memory.form.noInstalled": "La version installée n’a pas pu être lue sur ce PC : impossible de dire si une mise à jour existe.",
   "memory.form.noAnswer": "La dernière version n’a pas pu être lue sur GitHub.",
   "memory.form.check": "Vérifier",
   "memory.form.update": "Mettre à jour",

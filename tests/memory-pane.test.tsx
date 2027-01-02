@@ -4373,13 +4373,73 @@ test('a name given to another vault: the next primary picked, if it is not that 
   await ui.press({ key: 'memory-pick-vault-recettes' })
   const isPicked = async () => Boolean(await ui.find({ key: 'memory-picked' }))
   expect(await until(ui, { key: 'memory-picked' })).toBe(true)
-  own.fails = 'moved'
+  const other = await consoleBeside($)
   for (const [marks, is] of [[{ atelier: 'a', recettes: 'r', potager: 'autre' }, true], [{ atelier: 'a', recettes: 'autre', potager: 'autre' }, false]] as const) {
     own.family = { ...own.family, marks }
-    await ui.press({ key: 'memory-star-recettes' })
+    await other.press({ key: 'refresh' })
     await turns(state)
     expect(await isPicked()).toBe(is)
   }
+  await other.unmount()
+  await ui.unmount()
+})
+
+const consoleBeside = ($: any) => $.ui.mount({ ...PANE, requestId: 'vault-panel', props: { ...PANE.props, bodyColumns: 140 }, surface: 'desktop' })
+const marking = (marks: Record<string, string>) => ({ list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks } } })
+
+test('conventions turned for a vault, whose name is given to another one before they are saved: nothing is written, and their page closes', async ($, on) => {
+  const marks = { atelier: 'a', recettes: 'r' }
+  const { state, ui, own } = await lots($, on, marking(marks), { family: { ...FAMILY_ON, marks } })
+  await ui.press({ key: 'memory-door-conventions' })
+  expect(await until(ui, { key: 'memory-turn-source-type' })).toBe(true)
+  await ui.press({ key: 'memory-turn-source-type' })
+  const before = writes(state).length
+  own.family = { ...own.family, marks: { ...marks, atelier: 'autre' } }
+  await ui.press({ key: 'memory-cards-save' })
+  await turns(state)
+  if (await ui.find({ key: 'memory-yes' })) await ui.press({ key: 'memory-yes' })
+  await turns(state)
+  expect(writes(state).length).toBe(before)
+  expect(await ui.find({ key: 'memory-turn-source-type' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the primary’s name given to another vault: the count of its conventions is read again', async ($, on) => {
+  const marks = { atelier: 'a', recettes: 'r' }
+  const { state, ui, own } = await lots($, on, marking(marks), { family: { ...FAMILY_ON, marks } })
+  const reads = () => state.calls.filter(c => c.tool === 'audit_vault_conventions').length
+  await turns(state)
+  const other = await consoleBeside($)
+  const refresh = async () => {
+    await other.press({ key: 'refresh' })
+    await turns(state)
+  }
+  await refresh()
+  const before = reads()
+  await refresh()
+  expect(reads()).toBe(before)
+  own.family = { ...own.family, marks: { ...marks, atelier: 'autre' } }
+  await refresh()
+  await refresh()
+  expect(reads()).toBe(before + 1)
+  await other.unmount()
+  await ui.unmount()
+})
+
+test('a question about the search is not one about a vault named as its answer', async ($, on) => {
+  const marks = { atelier: 'a', recettes: 'r', auto: 'x' }
+  const { state, ui, own } = await lots($, on, { list: { ...marking(marks).list, workspaceBinding: { ...MORE.workspaceBinding, searchScope: 'never' } } as any }, { family: { ...FAMILY_ON, marks } })
+  await show(ui, state, 'memory-tab-secondary', 'memory-page-secondary')
+  await show(ui, state, 'memory-part-access', 'memory-page-access')
+  await ui.press({ key: 'memory-search-auto' })
+  const isAsked = async () => Boolean(await ui.find({ key: 'memory-yes' }))
+  expect(await isAsked()).toBe(true)
+  const other = await consoleBeside($)
+  own.family = { ...own.family, marks: { ...marks, auto: 'autre' } }
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(await isAsked()).toBe(true)
+  await other.unmount()
   await ui.unmount()
 })
 
@@ -4869,6 +4929,15 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
   expect(await has(ui, /^« boite-07 » a été retiré du routeur\. Ses notes sont conservées\.$/)).toBe(true)
+  await ui.unmount()
+})
+
+test('the updates: an installed version that cannot be read is not said to be up to date', async ($, on) => {
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ version: '999.0.0' }) } }))
+  const { state, ui } = await lots($, on, { installed: null as unknown as string })
+  await turns(state)
+  await adminPage(ui, state, 'updates')
+  expect([await has(ui, /à jour\./), await has(ui, /La version installée n’a pas pu être lue/)]).toEqual([false, true])
   await ui.unmount()
 })
 

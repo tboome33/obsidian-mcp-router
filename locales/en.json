@@ -1201,6 +1201,7 @@
   "memory.form.latest": "Available version",
   "memory.form.unknown": "unknown",
   "memory.form.upToDate": "The router is up to date.",
+  "memory.form.noInstalled": "The installed version could not be read on this computer: no way to tell whether there is an update.",
   "memory.form.noAnswer": "The latest version could not be read on GitHub.",
   "memory.form.check": "Check",
   "memory.form.update": "Update",

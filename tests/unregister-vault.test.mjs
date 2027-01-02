@@ -119,17 +119,25 @@ describe('unregister_vault', () => {
     const [a, b] = BASE.remoteVaults;
     const config = { ...BASE, remoteVaults: [{ ...a, baseUrl: 'http://10.8.0.1:27189', enabled: false }, a, b] };
     const { written, seam } = seams(config);
-    await unregisterVaultTool(registry, { name: 'remote-a', ifVaultMark: vaultMarks(config)['Remote-A'] }, seam);
+    await unregisterVaultTool(registry, { name: 'Remote-A', ifVaultMark: vaultMarks(config)['Remote-A'] }, seam);
     assert.deepEqual(written[0].config.remoteVaults, [config.remoteVaults[0], b]);
   });
 
   test('ifVaultMark: another vault registered since under that name is not taken out, local or not', async () => {
     const { written, seam } = seams(BASE);
     const marks = vaultMarks(BASE);
-    for (const [name, ifVaultMark] of [['remote-a', marks.notes], ['notes', marks['Remote-A']], ['remote-a', '']]) await assert.rejects(unregisterVaultTool(registry, { name, ifVaultMark }, seam), /another vault than the one shown — nothing was changed/);
+    for (const [name, ifVaultMark] of [['Remote-A', marks.notes], ['notes', marks['Remote-A']], ['Remote-A', ''], ['remote-a', marks['Remote-A']]]) await assert.rejects(unregisterVaultTool(registry, { name, ifVaultMark }, seam), /another vault than the one shown — nothing was changed/);
     assert.equal(written.length, 0);
-    await unregisterVaultTool(registry, { name: 'remote-a', ifVaultMark: marks['Remote-A'] }, seam);
+    await unregisterVaultTool(registry, { name: 'Remote-A', ifVaultMark: marks['Remote-A'] }, seam);
     assert.equal(written.length, 1);
+  });
+
+  test('ifVaultMark: shown, then taken out elsewhere, it does not stand for another one of the same address and nearly the same name', async () => {
+    const [a] = BASE.remoteVaults;
+    const mark = vaultMarks({ remoteVaults: [a, { ...a, name: 'remote-a' }] })['Remote-A'];
+    const { written, seam } = seams({ ...BASE, remoteVaults: [{ ...a, name: 'remote-a' }] });
+    await assert.rejects(unregisterVaultTool(registry, { name: 'Remote-A', ifVaultMark: mark }, seam), /another vault than the one shown/);
+    assert.equal(written.length, 0);
   });
 
   test('the designated family vault is not removed until the designation is cleared', async () => {

@@ -144,7 +144,7 @@ export function conventionsSaid(conventions, vault) {
   if (conventions?.status !== 'found') return take(conventions, { status: one('not-allowed', 'silent', 'elsewhere', 'failed') });
   const items = takeAll(conventions.items, { id: isName, isOn: isYesNo });
   const found = take(conventions, { status: one('found'), vault: one(vault), guides: isName });
-  return found && items ? { status: 'found', guides: found.guides, items } : null;
+  return found && items ? { status: 'found', vault, guides: found.guides, items } : null;
 }
 
 /** What `read_panel_excerpt` says of this vault: the text to hand to the AI, or, where the application asked it already, its sentence; null when it cannot be its answer. */

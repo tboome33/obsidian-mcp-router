@@ -58,9 +58,10 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     // A name written to the letter is that vault's: « Notes » is not « notes » where both are registered.
     const all = markedVaults(cfg);
     const bears = all.some((v) => v.name === name) ? (one) => one === name : same;
-    // Shown with its mark, it is that one, and the one its name still stands for: several entries may bear it.
+    // Shown with its mark, it is that one, its name to the letter (another one may have the same address), and the one its name still
+    // stands for: several entries may bear it.
     const shown = args.ifVaultMark === undefined ? null
-      : all.filter((v, i) => all.findIndex((one) => one.name === v.name) === i).find((v) => bears(v.name) && v.mark === args.ifVaultMark);
+      : all.filter((v, i) => all.findIndex((one) => one.name === v.name) === i).find((v) => v.name === name && v.mark === args.ifVaultMark);
     const remoteIndex = shown ? shown.remoteIndex : remoteVaults.findIndex((r) => r && bears(r.name));
     const localName = shown ? shown.name : registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(bears);
     // A family vault that is not activated here answers as an unknown name.

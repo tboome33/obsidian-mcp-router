@@ -7,7 +7,7 @@ import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import type { MemoryForms } from './memory-forms'
 import { drawMemory, isLimitedNow, memoryFacts, picksFor, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { FIRST_CONVENTIONS, after, agreedTo, figuresOf, isAskedApart, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, replacedIn, savedFrom, shownAfter, tierAsPrimary, ticked, turnedBy, unmoved, unsettled, withoutVaults } from '../../src/helpers/memory-view.mjs'
+import { FIRST_CONVENTIONS, after, agreedTo, figuresOf, isAskedApart, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, replacedIn, savedFrom, shownAfter, tierAsPrimary, ticked, turnedBy, unmoved, unsettled, vaultsIn, withoutVaults } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1728,14 +1728,19 @@ async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<Fa
   const replaced: string[] = replacedIn(stoodFor, Object.entries(marks ?? {}))
   if (replaced.length === 0) return
   const primary = (await read($, snapshot))?.primary?.name ?? null
+  if (primary !== null && replaced.includes(primary)) {
+    // The count at its tile's foot was the other one's.
+    countedFor = null
+    await dropConventions($, null)
+  }
   await update($, confirmRemove, now => (now !== null && replaced.includes(now) ? null : now))
   await update($, removePick, now => (now !== null && replaced.includes(JSON.parse(now)[0]) ? null : now))
   await update($, memoryDoing, now => {
     // A change on its way was sent as it was shown: how it ends is still said, and its page stays until then.
     if (!now || now.isSent) return now && { ...now, ...withoutVaults(now, replaced, primary), page: now.page, vault: now.vault, tier: now.tier }
     const { asking, shown } = now
-    // One of the two vaults a question is about, or the one it replaces.
-    const isAbout = asking && [...namesIn(asking), asking.vault, shown?.primary ?? primary].some(name => name && replaced.includes(name))
+    // One of the vaults a question is about, or the primary it was asked beside.
+    const isAbout = asking && [...vaultsIn(asking as PanelChange, primary), shown?.primary ?? primary].some(name => name && replaced.includes(name))
     return { ...withoutVaults(now, replaced, primary), ...(isAbout ? { asking: null, shown: null, tier: null, ended: 'stale' } : {}) }
   })
 }
@@ -2477,8 +2482,11 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, asked: 
   const isAsDrawn = change.action !== 'convention' || ((await isConventionAsDrawn($, change, target, other !== null, wasFamily))
     && !hasChangedFamily(shown.family, familySeen(await read($, familyAccess)), target)
     && (await tierNow($, target, other !== null, wasFamily).catch(() => undefined)) === (shown.tier ?? null))
-  hasMoved = !isAsDrawn
-  const outcome = !isAsDrawn ? 'failed' : await act($, {
+  // And the name still stands for the vault it was drawn on, as just read again.
+  const isReplaced = Object.entries(shown.marks ?? {}).some(([name, mark]) => (stoodFor.get(name) ?? mark) !== mark)
+  const isSame = isAsDrawn && !(change.action === 'convention' && isReplaced)
+  hasMoved = !isSame
+  const outcome = !isSame ? 'failed' : await act($, {
     doing: t('memory.change.sent'),
     done: null,
     ...what,
@@ -2537,7 +2545,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, asked: 
     why = (await read($, readFailures))?.family ?? null
   }
   let isCut = false
-  if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
+  if (change.action === 'convention' && isSame && outcome !== 'busy') {
     isCut = (await isUsedStill($, target, other !== null, wasFamily)) !== true
     if (epoch !== memoryEpoch) {
       return
@@ -2555,7 +2563,7 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, asked: 
   await update($, memoryDoing, now => ({
     ...stay(now),
     tier: null,
-    ...(outcome === 'done' && ['primary', 'rights', 'convention'].includes(change.action) ? { page: null, vault: null, card: null, link: null } : { page: now?.page }),
+    ...(outcome === 'done' && ['primary', 'rights', 'convention'].includes(change.action) || (change.action === 'convention' && isReplaced) ? { page: null, vault: null, card: null, link: null } : { page: now?.page }),
     // Kept for another try where it did not pass; what another window did meanwhile is no longer a draft by itself.
     drafts: outcome === 'done' ? savedFrom(now?.drafts, change, shown.primary, shown.drafts) : now?.drafts,
     of: !other && (change.action === 'rights' || change.action === 'convention') ? shown.primary : null,
@@ -5887,7 +5895,7 @@ export const register: Register = on => {
     const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
     // What the vaults it would link, star or describe stand for: another one registered since under the same name is not the one shown.
     const marksIn = (change?: PanelChange) => {
-      const names = change?.action === 'add' ? namesIn(change) : change?.action === 'primary' || change?.action === 'favourite' ? [change.value] : change?.action === 'describe' ? [change.vault ?? shown.primary] : []
+      const names = change?.action === 'add' ? namesIn(change) : change?.action === 'primary' || change?.action === 'favourite' ? [change.value] : change?.action === 'describe' || change?.action === 'convention' ? [change.vault ?? shown.primary] : []
       const at = Object.entries(snap?.marks ?? {}).filter(([name]) => names.includes(name))
 
       return at.length > 0 ? { marks: Object.fromEntries(at) } : {}

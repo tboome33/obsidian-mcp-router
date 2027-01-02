@@ -406,6 +406,9 @@ export const NAME_MOST = 200;
 export const MORE_MOST = 200;
 /** The vaults a change is about, where it may be about several. */
 export const namesIn = (change) => [change.value, ...(change.more ?? [])];
+const ON_VAULTS = ['add', 'remove', 'primary', 'pause', 'open', 'favourite', 'family-vault', 'open-vault'];
+/** The vaults a change names; `primary`: whose it is where it names none. A mode or a convention may be written as a vault is. */
+export const vaultsIn = (change, primary) => (ON_VAULTS.includes(change.action) ? [...namesIn(change), ...(change.others ?? [])] : [change.vault ?? primary]).filter(Boolean);
 /** What can be turned on or off, several at once: what each becomes. */
 export const turnedBy = (change) => [...namesIn(change).map((id) => ({ id, isOn: change.isOn })), ...(change.others ?? []).map((id) => ({ id, isOn: !change.isOn }))];
 const TURNED = ['convention', 'hook', 'open-vault'];
