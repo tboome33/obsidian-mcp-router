@@ -136,7 +136,8 @@ describe('unregister_vault', () => {
     const [a] = BASE.remoteVaults;
     const mark = vaultMarks({ remoteVaults: [a, { ...a, name: 'remote-a' }] })['Remote-A'];
     const { written, seam } = seams({ ...BASE, remoteVaults: [{ ...a, name: 'remote-a' }] });
-    await assert.rejects(unregisterVaultTool(registry, { name: 'Remote-A', ifVaultMark: mark }, seam), /another vault than the one shown/);
+    // Nor for one whose name only has no space around it.
+    for (const name of ['Remote-A', ' remote-a ']) await assert.rejects(unregisterVaultTool(registry, { name, ifVaultMark: mark }, seam), /(another vault than the one shown|is not a registered vault) — nothing was changed/);
     assert.equal(written.length, 0);
   });
 

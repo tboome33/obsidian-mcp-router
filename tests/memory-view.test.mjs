@@ -1411,6 +1411,11 @@ test('a vault read last evening was read yesterday, whatever the hour', () => {
   assert.deepEqual([said(evening), said(morning)], ['Lu aujourd’hui', 'Lu il y a 1 jour']);
 });
 
+test('the library: a primary that is the family’s vault has its colour explained too', () => {
+  const keys = (more) => libraryIn([vault(more)], [shelved('atelier', 0)]).legend.map((l) => l.key);
+  assert.deepEqual([keys({}).includes('family'), keys({ family: true })], [false, ['family']]);
+});
+
 test('the library: what the project uses on the table, the rest on the shelves by its last use', () => {
   const linked = (name, more) => vault({ name, role: 'secondary', ...more });
   const brain = libraryIn([vault(), linked('un', { writeTier: 'locked' }), linked('foyer', { family: true })],

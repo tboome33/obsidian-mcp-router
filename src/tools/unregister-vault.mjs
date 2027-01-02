@@ -38,8 +38,10 @@ import { favouritesOf, withFavourite } from '../helpers/panel-settings.mjs';
  *   threaded straight through to updateConfigBindings — omitted in production.
  */
 export async function unregisterVaultTool(registry, args = {}, seams = {}) {
-  const name = typeof args.name === 'string' ? args.name.trim() : '';
-  if (!name) {
+  const given = typeof args.name === 'string' ? args.name : '';
+  // Shown with its mark, the name is the one of the list, to the letter.
+  const name = args.ifVaultMark === undefined ? given.trim() : given;
+  if (!name.trim()) {
     throw new Error('unregister_vault requires `name` — the registered vault to take out of the router config.');
   }
   const configPath = registry && registry.configPath;

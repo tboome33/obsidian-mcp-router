@@ -1734,7 +1734,7 @@ async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<Fa
     await dropConventions($, null)
   }
   await update($, confirmRemove, now => (now !== null && replaced.includes(now) ? null : now))
-  await update($, removePick, now => (now !== null && replaced.includes(JSON.parse(now)[0]) ? null : now))
+  await update($, removePick, now => (now !== null && replaced.includes(now) ? null : now))
   await update($, memoryDoing, now => {
     // A change on its way was sent as it was shown: how it ends is still said, and its page stays until then.
     if (!now || now.isSent) return now && { ...now, ...withoutVaults(now, replaced, primary), page: now.page, vault: now.vault, tier: now.tier }

@@ -1192,7 +1192,7 @@
   "memory.form.findVaultSample": "Name of the vault or of the server",
   "memory.form.pick": "Select the vault to remove.",
   "memory.form.noMatch": "No vault matches your search.",
-  "memory.form.noneToRemove": "No vault can be removed: all are still linked here.",
+  "memory.form.noneToRemove": "No vault to remove: the panel offers those registered in the router’s file and not linked here.",
   "memory.form.removes": "“{vault}” will be removed from the router. If it is still linked to another workspace, nothing will change and the panel will tell you which one.",
   "memory.form.linkedOut": "The vaults linked to this workspace are not in this list: remove their link first, in the “Secondary” tab.",
   "memory.form.range": "{from}–{to} of {total}",

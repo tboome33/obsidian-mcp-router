@@ -1473,6 +1473,28 @@ describe('the page', () => {
     assert.deepEqual([await reopen(rules('source-type')), await reopen(rules())], ['true', 'false']);
   });
 
+  test('a switch turned for a secondary vault, done elsewhere and seen by the count of its tile once it is the primary, waits no more', async () => {
+    const of = (found) => ({ arguments: { vault: name = 'comete' } }) => ({ ...found, vault: name });
+    const p = open({ project: both, controls: may(both), conventions: of(rules()) });
+    await settle();
+    const get = (id) => p.document.getElementById(id);
+    p.click(get('tab-secondary'));
+    await settle();
+    p.click(get('conventions-jardin'));
+    await settle();
+    p.click(get('turn-source-type'));
+    assert.equal(get('turn-source-type').getAttribute('aria-checked'), 'true');
+    const after = known([{ ...garden, role: 'primary' }]);
+    Object.assign(p.facts, { project: after, controls: may(after), conventions: () => ({ ...rules('source-type'), vault: 'jardin' }) });
+    p.click(get('tab-main'));
+    p.fire(AGAIN_MS);
+    await settle();
+    p.facts.conventions = { ...rules(), vault: 'jardin' };
+    p.click(get('door-conventions'));
+    await settle();
+    assert.equal(get('turn-source-type').getAttribute('aria-checked'), 'false');
+  });
+
   test('a vault named as a part of the list of primaries is another part than it', async () => {
     const names = ['find', 'close', 'confirm', 'star', 'before'];
     const odd = known([vault(), ...names.map((name) => vault({ name, role: 'secondary' }))]);

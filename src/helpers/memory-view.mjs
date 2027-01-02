@@ -1903,7 +1903,7 @@ function brainOf(project, controls, { isOpen, isOnlyStarred }, isFamilyHidden, n
   const shown = drawing ? [drawing.primary, ...drawing.secondaries, ...drawing.shelves.flat()].filter((b) => b && !b.isFamily) : [];
   const legend = [...TIERS.map((r) => r.tier).reverse().filter((tier) => shown.some((b) => b.tier === tier)),
     ...(shown.some((b) => b.tier === null) ? ['none'] : []),
-    ...(drawing?.family || shelves[0].some((b) => b.isFamily) ? ['family'] : [])];
+    ...(drawing?.family || drawing?.primary?.isFamily || shelves[0].some((b) => b.isFamily) ? ['family'] : [])];
   return {
     isOpen, label: t(isOpen ? 'memory.brain.hide' : 'memory.brain.show'), alt: t('memory.brain.alt'),
     caption: plural('memory.library.uses', vaults.length, t),

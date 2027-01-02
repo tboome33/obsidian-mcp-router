@@ -416,6 +416,11 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     }
   }
 
+  /** What was turned and is so by now waits no more, whichever reading says it. */
+  function settle(found) {
+    if (found?.status === 'found') doing = { ...doing, drafts: unsettled(doing.drafts, `conventions:${found.vault}`, (id) => found.items.find((one) => one.id === id)?.isOn) };
+  }
+
   /** What each vault's name stood for when it was last read. */
   const stood = new Map();
 
@@ -549,7 +554,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         conventions = facts.conventions ?? null;
         if (page === 'conventions' && isRulesWanted) conventions = controls?.status === 'allowed' ? await readConventions(name ?? vault, name) : { status: 'failed' };
         if (isOver()) return;
-        if (conventions?.status === 'found') doing = { ...doing, drafts: unsettled(doing.drafts, `conventions:${conventions.vault}`, (id) => conventions.items.find((one) => one.id === id)?.isOn) };
+        settle(conventions);
         // It has just answered: found closed earlier, it no longer is.
         if (isRulesWanted && ['found', 'elsewhere'].includes(conventions?.status)) foundOpen(name ?? vault);
         isRulesWanted = false;
@@ -571,6 +576,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         const found = await readConventions(vault, null);
         if (isOver()) return;
         rules = { of: vault, found: found.status === 'found' ? found : null };
+        settle(found);
         if (found.status === 'found') foundOpen(vault);
         draw();
       }

@@ -4426,6 +4426,26 @@ test('the primary’s name given to another vault: the count of its conventions 
   await ui.unmount()
 })
 
+test('a vault picked for removal in the former console, its name or another one given to another vault: what waits in the panel is forgotten all the same', async ($, on) => {
+  const marks = { atelier: 'a', recettes: 'r', cercle: 'c' }
+  const { state, ui, own } = await lots($, on, marking(marks), { family: { ...FAMILY_ON, marks } })
+  const other = await consoleBeside($)
+  await other.press({ key: 'nav-admin' })
+  await other.press({ key: 'admin-sec-unregister' })
+  await turns(state)
+  await other.select({ key: 'admin-remove-select', value: 'cercle' })
+  await ui.press({ key: 'memory-pick' })
+  await ui.press({ key: 'memory-pick-vault-recettes' })
+  expect(await until(ui, { key: 'memory-picked' })).toBe(true)
+  own.family = { ...own.family, marks: { ...marks, recettes: 'autre' } }
+  await other.press({ key: 'nav-vaults' })
+  await other.press({ key: 'refresh' })
+  await turns(state)
+  expect(Boolean(await ui.find({ key: 'memory-picked' }))).toBe(false)
+  await other.unmount()
+  await ui.unmount()
+})
+
 test('a question about the search is not one about a vault named as its answer', async ($, on) => {
   const marks = { atelier: 'a', recettes: 'r', auto: 'x' }
   const { state, ui, own } = await lots($, on, { list: { ...marking(marks).list, workspaceBinding: { ...MORE.workspaceBinding, searchScope: 'never' } } as any }, { family: { ...FAMILY_ON, marks } })

@@ -1195,7 +1195,7 @@ export const FR: Record<string, string> = {
   "memory.form.findVaultSample": "Nom du vault ou du serveur",
   "memory.form.pick": "Sélectionne le vault à retirer.",
   "memory.form.noMatch": "Aucun vault ne correspond à ta recherche.",
-  "memory.form.noneToRemove": "Aucun vault ne peut être retiré : tous sont encore liés ici.",
+  "memory.form.noneToRemove": "Aucun vault à retirer : le panneau propose ceux qui sont inscrits dans le fichier du routeur et qui ne sont pas liés ici.",
   "memory.form.removes": "« {vault} » sera retiré du routeur. S’il est encore lié à un autre workspace, rien ne changera et le panneau te dira lequel.",
   "memory.form.linkedOut": "Les vaults liés à ce workspace ne sont pas dans cette liste : retire d’abord leur lien dans l’onglet « Secondaire ».",
   "memory.form.range": "{from}–{to} sur {total}",

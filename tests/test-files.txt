@@ -295,3 +295,4 @@ tests/memory-page.test.mjs
 tests/hermes-panel.test.mjs
 tests/vault-use.test.mjs
 tests/panel-excerpt.test.mjs
+tests/vault-marks.test.mjs
