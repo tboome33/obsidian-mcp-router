@@ -11,6 +11,18 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+### Fixed
+
+- **The memory panel in a narrow window, as in Hermes Desktop.** The right stands under the vault's name on the whole width,
+  and its menu no longer touches its button. The way to the conventions takes two lines. Three page numbers are shown
+  instead of five, and the gear stays on the first line. Where the page is taller than the window, its bar is thin.
+- **No scroll bar beside the conventions of a page when they all fit in it**, and two bubbles of help say what their button does today.
+- **What the panel says while it waits for your answer is no longer hidden by the menu of the rights**: it is written in
+  that menu, in Claude, ChatGPT and Hermes.
+- **The panel opens in ChatGPT after an update of the router**, with no need to start ChatGPT again: it keeps the address
+  of the former page, which the router refused.
+- **Hermes' list of plugins no longer says that the panel only reads.**
+
 ## [0.142.0] — 2027-01-02 — the memory panel, the same in Claude, ChatGPT and Hermes
 
 **In short.** A new panel, "Memory management", shows a project's vaults and changes their settings: the primary vault, the

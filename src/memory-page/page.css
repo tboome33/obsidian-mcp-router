@@ -18,6 +18,8 @@
   --line: light-dark(#e4e2eb, #44414d);
 }
 * { box-sizing: border-box; }
+/* Where the page itself has to scroll: the bar of the lists. */
+html { scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
 [hidden] { display: none !important; }
 /* The tile takes the height the rest leaves, and in it the list alone scrolls. */
 body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; padding: 16px; background: var(--color-background-primary, light-dark(#ffffff, #1c1c1c)); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
@@ -217,7 +219,7 @@ button.chip.chosen { border-color: var(--accent); color: var(--accent); font-wei
 .files { flex: 1 1 0; min-height: 150px; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
 .files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 7px 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .files li:first-child { border-top: 0; }
-.head h2 span, .path, p { min-width: 0; overflow-wrap: anywhere; }
+.head h2 span, .path, p, .named, .card h4 { min-width: 0; overflow-wrap: anywhere; }
 .when { flex: none; color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; font-size: 13px; }
 .end { display: flex; align-items: center; gap: 12px; margin-left: auto; color: var(--quiet); }
@@ -248,6 +250,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .choices label.chosen { background: var(--wash); }
 
 .choices label > span { display: flex; flex-direction: column; }
+.choices .said { margin: 6px 4px 3px; }
 .choices .act { gap: 6px; margin-top: 6px; border-top: 1px solid var(--line); padding: 9px 4px 3px; }
 .whole { flex: 1 0 auto; }
 /* What can be turned on or off: one line each, in the room the tabs and the foot leave; `fitCards` puts there as many as it holds. */
@@ -408,7 +411,8 @@ rect[fill="#86858e"] { fill: light-dark(#86858e, #78757e); }
   .grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 432px) {
-  .settings .tabs .icon { display: none; }
+  .settings :is(.tabs, h2.title) .icon { display: none; }
+  .settings .top { gap: 5px; }
   .settings .tabs button { font-size: 12px; }
 }
 @media (pointer: coarse) {
@@ -419,9 +423,8 @@ rect[fill="#86858e"] { fill: light-dark(#86858e, #78757e); }
 @media (max-width: 470px) {
   nav { gap: 0 3px; }
   nav button { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
+  .parts { flex: 1 1 100%; }
   .parts button { padding: 6px 8px; font-size: 13px; }
-  .steps { gap: 2px; }
-
   .transfer { flex-direction: column; }
   .side { flex: 0 1 auto; min-height: 120px; }
   .arrows { flex-direction: row; }
@@ -432,20 +435,54 @@ rect[fill="#86858e"] { fill: light-dark(#86858e, #78757e); }
 /* No room side by side: the vault, then its right. */
 @media (max-width: 535px) {
   .tile { padding: 16px 13px 10px; }
-  .tile:not(.small) .head { grid-template-columns: minmax(0, 1fr); gap: 9px; padding-bottom: 8px; }
+  .tile .head { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .tile:not(.small) .head { padding-bottom: 16px; }
   .tile:not(.small) .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
   .tile:not(.small) .who .role { margin: 0; padding: 0; }
-  .tile:not(.small) .rights { align-items: stretch; gap: 7px; padding-top: 0; }
+  .tile:is(.small, :not(.small)) .rights { flex-flow: column; align-items: stretch; justify-content: flex-start; gap: 7px; padding-top: 0; }
   .rights > p { text-align: left; }
-  .tile:not(.small) .head button.tier { width: 100%; }
-  .tile:not(.small) .head button.tier .icon:last-child { margin-left: auto; }
+  .tile .head button.tier { justify-content: flex-start; width: 100%; }
+  .tile .head button.tier .icon:last-child { margin-left: auto; }
   .tile:not(.small) .when { display: none; }
-  .tile:not(.small) > .head .choices { width: 100%; }
-  .vault label { flex-wrap: wrap; gap: 2px 9px; }
-  .vault .named { flex: 1 1 60%; }
-  .vault .right { min-width: 0; margin-left: 25px; }
-
+  .tile:not(.small) > .head .choices { top: calc(100% - 8px); width: 100%; }
+  .vault { padding: 0 3px; }
+  .vault label { gap: 9px; }
+  .vault .right { min-width: 0; }
+  .tile .segments { flex: 1 1 100%; }
+  .tile .segments button { flex: auto; gap: 3px; padding: 6px 4px; font-size: 12px; }
+  .segments button span { font-size: 11px; }
+  /* The name of the door, and under it where the vault stands. */
+  .tile button.door { grid-template-columns: 18px 1fr 16px; gap: 4px 9px; padding: 10px 11px; }
+  button.door > :is(.pill, .end) { grid-column: 2; justify-self: start; margin: 0; }
+  button.door .end { font-size: 12px; }
+  button.door > .icon:last-child { grid-column: 3; grid-row: 1 / span 2; }
+  button.door:has(.pill) > .icon:last-child { grid-row: 1 / span 3; }
+  button.door .end:empty { display: none; }
+  button.door:not(:has(.pill)):has(.end:empty) > .icon:last-child { grid-row: 1; }
+  /* The lock leaves the name its line, and comes under the words. */
+  .card:has(> p):has(.always) > .row { display: contents; }
+  .card:has(> p) .state:has(.always) { order: 1; margin-top: 3px; }
+  .card:has(> p):has(.always) > button.fold { order: 2; }
+  .card:has(> p):has(.always) > .help { order: 3; }
+  .card .help { padding-inline: 10px; }
 }
+@media (max-width: 452px) {
+  .foot.pages > .row:last-child { gap: 7px; }
+  .steps { gap: 3px; }
+  :is(.tile, .sheet) .foot.pages button.back { gap: 4px; padding: 6px 8px; }
+}
+@media (max-width: 412px) {
+  #heading { flex-wrap: nowrap; gap: 6px; }
+  #title { min-width: 0; font-size: 17px; }
+  .tile:not(.small) .head button.tier { gap: 6px; padding: 8px; font-size: 13px; }
+  .foot.pages > .row:has(> .confirm) > button { width: 100%; }
+  .parts { gap: 1px; }
+  .parts button { padding: 6px 2px; font-size: 12px; }
+  :is(.tile, .sheet) .steps button { min-width: 30px; min-height: 30px; }
+  :is(.tile, .sheet) .steps button.turn { min-width: 24px; padding: 5px 2px; }
+}
+/* Narrow and rather low: the list gives way before the page has to scroll. */
+@media (max-width: 535px) and (min-height: 521px) and (max-height: 760px) { .files:not([id^=cards-]) { min-height: 74px; } }
 /* The shelves could not be read: the table alone. */
 @media (max-width: 470px) {
   #brain svg.wide { display: none; }
@@ -455,6 +492,11 @@ rect[fill="#86858e"] { fill: light-dark(#86858e, #78757e); }
 }
 @media (max-width: 340px) {
   body { padding: 16px 10px; }
+  #title { font-size: 16px; }
+  .vault label { flex-wrap: wrap; gap: 2px 9px; }
+  .vault .named { flex: 1 1 60%; }
+  .vault .right { margin-left: 25px; }
+  #brain-toggle { gap: 3px; padding: 2px 6px; }
   nav { gap: 0 2px; }
   nav button { padding: 6px 4px; font-size: 12px; }
   .files li { flex-wrap: wrap; gap: 0; }

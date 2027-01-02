@@ -52,7 +52,7 @@ function build() {
 <div id="tip" aria-hidden="true" hidden></div>
 <script>${script}</script></body></html>
 `;
-  // Named after its content: an application that kept an older page asks for the new one.
+  // Named after its content, so that an application asks again for a page that changed. One may keep the former name: panel-server.mjs answers it.
   const uri = `ui://obsidian-mcp-router/memory-${createHash('sha256').update(html).digest('hex').slice(0, 16)}.html`;
   return Object.freeze({ html, uri });
 }

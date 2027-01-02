@@ -39,9 +39,12 @@ const structured = (state) => ({ content: [{ type: 'text', text: JSON.stringify(
 
 /** What the cards and the place they have measure, which this small document cannot say: 90 folded, 200 unfolded, 40 for a name alone. */
 const rooms = new WeakMap();
+/** What a folded card takes once the blanks of its page are given up, where a test says so. */
+const squeezed = new WeakMap();
 const ELEMENT = Object.getPrototypeOf(Object.getPrototypeOf(parseHTML(html).document.createElement('article')));
 Object.defineProperties(ELEMENT, {
-  offsetHeight: { configurable: true, get() { return this.querySelector('.help') ? 200 : this.querySelector('p') ? 90 : 40; } },
+  offsetHeight: { configurable: true, get() { return this.querySelector('.help') ? 200 : this.querySelector('p') ? (this.closest('[id^=cards-]')?.style.getPropertyValue('--give') === '0' && squeezed.get(this.ownerDocument)) || 90 : 40; } },
+  scrollHeight: { configurable: true, get() { return [...this.children].reduce((sum, one) => sum + one.offsetHeight, 0); } },
   clientHeight: { configurable: true, get() { return this.id.startsWith('cards-') ? [rooms.get(this.ownerDocument) ?? 600].map((room) => (typeof room === 'function' ? room(this) : room))[0] : 0; } },
 });
 
@@ -54,7 +57,7 @@ const FACTS = {
 };
 
 /** A page in an application. `project`, `recent`, `controls` and `change` answer its calls; a function may answer late, fail, or give a raw result. */
-function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, linking = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false, page = script } = {}) {
+function open({ project = known([vault()]), recent = files('wiki/a.md'), controls = noControls, conventions, change, states, excerpt, sending = {}, linking = {}, memory = { status: 'not-allowed' }, context = { locale: 'fr-FR' }, capabilities = { serverTools: {} }, initialize, hidden = false, page = script, wide } = {}) {
   const { window, document } = parseHTML(html);
   const facts = { project, recent, controls, conventions, change, states, excerpt, memory };
   const sent = [];
@@ -82,7 +85,7 @@ function open({ project = known([vault()]), recent = files('wiki/a.md'), control
   };
   Object.assign(document, { hidden });
   const win = {
-    document, parent, navigator: { language: 'en-US' }, Event: window.Event,
+    document, parent, navigator: { language: 'en-US' }, Event: window.Event, innerWidth: wide,
     addEventListener: (name, fn) => { if (name === 'resize' || name === 'blur') { told.set(name, [...(told.get(name) ?? []), fn]); return; } assert.equal(name, 'message'); listener = fn; },
     setTimeout: (fn, ms) => { serial += 1; timers.set(serial, { fn, ms }); return serial; },
     clearTimeout: (id) => { timers.delete(id); },
@@ -886,6 +889,37 @@ describe('the page', () => {
     assert.ok(p.document.getElementById('door-conventions'));
   });
 
+  test('a narrow panel: three numbers beside the way back, and every page is reached', async () => {
+    const ids = Array.from({ length: 23 }, (_, i) => `regle-${i}`);
+    const numbers = async (wide, fewerBlanks) => {
+      const p = open({ project: both, controls: may(both), conventions: { ...rules(), items: ids.map((id) => ({ id, isOn: false })) }, wide });
+      sized(p, 363);
+      if (fewerBlanks) squeezed.set(p.document, fewerBlanks);
+      await settle();
+      await go(p, 'door-conventions');
+      const shown = () => [...p.document.querySelectorAll('.foot.pages .steps button')].slice(1, -1).map((one) => one.textContent).join(' ');
+      const first = shown();
+      let presses = 0;
+      for (; !p.document.getElementById('cards-after').disabled; presses += 1) await go(p, 'cards-after');
+      return [first, shown(), presses];
+    };
+    assert.deepEqual([await numbers(412), await numbers(413)], [['1 2 3', '4 5 6', 5], ['1 2 3 4 5', '2 3 4 5 6', 5]]);
+    // A bar beside the cards only where they have too little room.
+    const hasBar = async (room) => {
+      const p = open({ project: both, controls: may(both), conventions: rules(), wide: 412 });
+      sized(p, room);
+      await settle();
+      await go(p, 'door-conventions');
+      return p.document.querySelector('[id^=cards-]:not(button)').style.overflow !== 'hidden';
+    };
+    assert.deepEqual([await hasBar(363), await hasBar(120)], [false, true]);
+    // Fewer blanks save a page: taken, though as many numbers are shown.
+    assert.deepEqual(await numbers(412, 71), ['1 2 3', '3 4 5', 4]);
+    assert.match(html, /@media \(max-width: 412px\)/, 'the same width as the look');
+    // A long name is cut into lines: no bar, sideways, would lead to its end.
+    assert.match(html, /, \.named, \.card h4 \{ min-width: 0; overflow-wrap: anywhere; \}/);
+  });
+
   test('more cards than a page holds: the bar under them leads to the others, and never leaves', async () => {
     const ids = Array.from({ length: 14 }, (_, i) => `regle-${String(i).padStart(2, '0')}`);
     const many = (on) => ({ ...rules(), items: ids.map((id) => ({ id, isOn: on.includes(id) })) });
@@ -1363,6 +1397,8 @@ describe('the page', () => {
     // Until it ends: nothing to press, no reading, and one change only.
     assert.ok([...p.document.querySelectorAll('.tile button')].every((one) => one.disabled));
     assert.match(p.text('screen'), /Changement en cours/);
+    // The rights unfolded cover what the tile says: it is said among them, once.
+    assert.deepEqual([...p.document.querySelectorAll('.tile .said')].map((one) => one.parentNode.className), ['choices']);
     p.click(p.document.getElementById('rights-confirm'));
     assert.ok(![...p.timers.values()].some((one) => one.ms === AGAIN_MS));
     p.turn(true); p.turn(false);
@@ -2437,7 +2473,13 @@ describe('the panel server', () => {
     assert.equal(page.text, html);
     assert.equal(page.mimeType, PAGE_TYPE);
     assert.deepEqual(page._meta, { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
-    await assert.rejects(client.readResource({ uri: 'ui://obsidian-mcp-router/other.html' }), /no such resource/);
+    // The address an application kept from another version: the page of today, under the address it asked.
+    const former = 'ui://obsidian-mcp-router/memory-0123456789abcdef.html';
+    assert.deepEqual((await client.readResource({ uri: former })).contents, [{ ...page, uri: former }]);
+    for (const other of ['other.html', 'memory-0123.html', 'memory-0123456789ABCDEF.html', 'memory-0123456789abcdef.html/..', 'x/memory-0123456789abcdef.html']) {
+      await assert.rejects(client.readResource({ uri: `ui://obsidian-mcp-router/${other}` }), /no such resource/, other);
+    }
+    await assert.rejects(client.readResource({ uri: `https://example.com/?${former}` }), /no such resource/);
     const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
     assert.deepEqual(answer, { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] });
     assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);
