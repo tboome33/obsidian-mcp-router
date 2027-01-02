@@ -82,7 +82,7 @@ test('a star or a description meant for a vault whose name was given to another 
     assert.equal(run(...args, '--vault-mark', marks.recettes, ...HERE).code, 0);
   }
   const before = held();
-  for (const cut of [['--text', '--was', 'old'], ['--text', '--was', '--on'], ['--text', 'Autre', '--inconnu']]) {
+  for (const cut of [['--text', '--was', 'old'], ['--text', '--was=old'], ['--was', '--text=Autre'], ['--text', '--was', '--on'], ['--text', 'Autre', '--inconnu']]) {
     assert.deepEqual([run('describe', '--vault', 'recettes', ...cut, ...HERE).code, held()], [1, before]);
   }
 });

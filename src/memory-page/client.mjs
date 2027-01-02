@@ -113,7 +113,7 @@ export function controlsSaid(controls) {
   // Null is an answer: this application may not be told those names.
   const candidates = controls?.candidates === null ? null : takeAll(controls?.candidates, { name: isName, kind: one('local', 'remote'), isReadOnly: isYesNo });
   if (!said || project?.status !== 'known' || !counts || !fixed || !openable || (candidates === null && controls.candidates !== null)) return null;
-  return { controls: { ...said, counts, fixed, openable, candidates, settled: names(controls.settled) ?? [], canDescribe: controls.canDescribe === true, suggestable: names(controls.suggestable) ?? [], library: librarySaid(controls.library), hooks: hooksSaid(controls.hooks), ...(names(controls.favourites) ? { favourites: names(controls.favourites) } : {}) }, project };
+  return { controls: { ...said, counts, fixed, openable, candidates, settled: names(controls.settled) ?? [], canDescribe: controls.canDescribe === true, suggestable: names(controls.suggestable) ?? [], library: librarySaid(controls.library), marks: takeAll(controls.marks ?? [], { name: isName, mark: isName }) ?? [], hooks: hooksSaid(controls.hooks), ...(names(controls.favourites) ? { favourites: names(controls.favourites) } : {}) }, project };
 }
 
 /** What the router knows of the vaults, to draw the library; null when it cannot be read: the table is drawn alone. */
@@ -161,9 +161,9 @@ const LOOK = /^--(?:color|font|border)-[a-z0-9-]+$/;
 
 /**
  * @param {Window} win the page's window; its parent is the application
- * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, after: Function, shownAfter: Function, savedFrom: Function, unsettled: Function, unmoved: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, iconDrawing: Function, switchDrawing: Function, RIGHT_ICONS: Record<string, string>, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
+ * @param {{ memoryView: Function, isLinkPast: Function, questionOf: Function, madeIn: Function, tabInSight: Function, memoryOf: Function, movedBy: Function, ticked: Function, leftTicked: Function, after: Function, shownAfter: Function, savedFrom: Function, replacedIn: Function, withoutVaults: Function, unsettled: Function, unmoved: Function, cardsThatFit: Function, libraryDrawing: Function, tableDrawing: Function, iconDrawing: Function, switchDrawing: Function, RIGHT_ICONS: Record<string, string>, legendColor: Function, texts: Record<string, Record<string, string>>, now?: () => number }} given
  */
-export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, unsettled, unmoved, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts, now = Date.now }) {
+export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, replacedIn, withoutVaults, unsettled, unmoved, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts, now = Date.now }) {
   const doc = win.document;
   const root = doc.documentElement;
   const at = (id) => doc.getElementById(id);
@@ -416,6 +416,24 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     }
   }
 
+  /** What each vault's name stood for when it was last read. */
+  const stood = new Map();
+
+  /** A name now given to another vault: what was ticked, typed, checked or read under it was about the other one. */
+  function forgetReplaced(controls, primary) {
+    const replaced = replacedIn(stood, (controls?.marks ?? []).map((one) => [one.name, one.mark]));
+    if (replaced.length === 0) return;
+    const wasOn = doing.page;
+    doing = { ...withoutVaults(doing, replaced, primary), isChecking: false };
+    if (wasOn && !doing.page) doing = { ...doing, isSuggesting: false, ended: null, detail: null };
+    checks += 1;
+    checked = null;
+    if (replaced.includes(rules.of)) rules = { of: null, found: null };
+    // The files on screen were the other one's.
+    const others = Object.fromEntries(Object.entries(facts.others ?? {}).filter(([name]) => !replaced.includes(name)));
+    facts = { ...facts, recent: replaced.includes(primary) ? null : facts.recent, others };
+  }
+
   /** Known by what it just did, and no longer by the check: the time of that one is not its own. */
   function foundOpen(name) {
     const of = signature(facts.project);
@@ -516,6 +534,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
         if (controls?.counts) doing = { ...doing, drafts: unmoved(doing.drafts, 'counts', controls.counts) };
       }
       const vault = primaryNameOf(project);
+      forgetReplaced(controls, vault);
       let conventions = null;
       if (vault !== primaryNameOf(facts.project)) {
         // What was being prepared was for the vault that was there. How a change ended is still said, but for one made in it, beside another.
@@ -1216,7 +1235,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       node.setAttribute('aria-pressed', String(one.isChosen));
       return node;
     }));
-    const dots = page.rows.map((row) => mark('radio', `pick-${row.name}`, row.isPicked, row.do, isBusy));
+    const dots = page.rows.map((row) => mark('radio', `pick-vault-${row.name}`, row.isPicked, row.do, isBusy));
     oneOf('pick-list', dots);
     const rows = page.rows.map((row, i) => {
       const starring = press(`star-${row.name}`, '', 'bare star', () => { if (row.star.do) perform(row.star.do); }, isBusy || !row.star.do);

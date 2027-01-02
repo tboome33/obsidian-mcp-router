@@ -193,7 +193,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
               </Box>
             )
 
-            return <Box key={`memory-remove-line-${row.name}`} flexDirection="column">{(isBusy || isPicked ? said : bare(`memory-remove-${row.name}`, `${row.name}, ${row.where}`, said, () => onPick(row.id))) as never}{line(`memory-remove-rule-${row.name}`) as never}</Box>
+            return <Box key={`memory-remove-line-${row.name}`} flexDirection="column">{(isBusy || isPicked ? said : bare(`memory-remove-vault-${row.name}`, `${row.name}, ${row.where}`, said, () => onPick(row.id))) as never}{line(`memory-remove-rule-${row.name}`) as never}</Box>
           })}
         </Box>
         {kept.length > A_PAGE && (

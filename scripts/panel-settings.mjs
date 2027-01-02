@@ -43,13 +43,14 @@ export class Refusal extends Error {}
 // The token after an option that takes a value is its value, but for the name of another option: the value is then what was lost.
 // A description or a vault that is such a name is given in one piece: `--text=--off`.
 const FLAGS = ['--hidden', '--shown', '--on', '--off'];
+const IN_ONE = /^(--vault|--text|--was)=(.*)$/s;
 const VALUED = ['--workspace', '--vault', '--vault-mark', '--most', '--was', '--text'];
 
 /** The options as they were given, each once. */
 function given(args) {
   const found = new Map();
   for (let i = 1; i < args.length; i += 1) {
-    const [, whole, inOne] = /^(--vault|--text|--was)=(.*)$/s.exec(args[i]) ?? [];
+    const [, whole, inOne] = IN_ONE.exec(args[i]) ?? [];
     const name = whole ?? args[i];
     // What no option takes is what is left of a cut command.
     if (!VALUED.includes(name) && !FLAGS.includes(name)) throw new Refusal('unknown option. Nothing was changed.');
@@ -58,8 +59,8 @@ function given(args) {
       found.set(name, inOne);
       continue;
     }
-    // One that lost its value would be a check silently not made.
-    if (VALUED.includes(name) && (i + 1 >= args.length || VALUED.includes(args[i + 1]) || FLAGS.includes(args[i + 1]))) throw new Refusal(`${name} needs a value. Nothing was changed.`);
+    // One that lost its value would be a check silently not made. The next option may be given in one piece with its own.
+    if (VALUED.includes(name) && (i + 1 >= args.length || [...VALUED, ...FLAGS].includes(args[i + 1]) || IN_ONE.test(args[i + 1]))) throw new Refusal(`${name} needs a value. Nothing was changed.`);
     found.set(name, VALUED.includes(name) ? args[i += 1] : true);
   }
   return found;

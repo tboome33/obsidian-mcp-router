@@ -7,7 +7,7 @@ import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
 import type { MemoryForms } from './memory-forms'
 import { drawMemory, isLimitedNow, memoryFacts, picksFor, tierInForce } from './memory-pane'
 import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
-import { FIRST_CONVENTIONS, after, agreedTo, figuresOf, isAskedApart, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, savedFrom, shownAfter, tierAsPrimary, ticked, turnedBy, unmoved, unsettled } from '../../src/helpers/memory-view.mjs'
+import { FIRST_CONVENTIONS, after, agreedTo, figuresOf, isAskedApart, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, replacedIn, savedFrom, shownAfter, tierAsPrimary, ticked, turnedBy, unmoved, unsettled, withoutVaults } from '../../src/helpers/memory-view.mjs'
 import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
@@ -1714,15 +1714,8 @@ function adoptMemory($: EngineInterface) {
 }
 
 // A new session: nothing of the last one stays.
-// What each vault's name stood for when it was last read. One taken out is kept: its name may be given
-// to another one.
+// What each vault's name stood for when it was last read.
 const stoodFor = new Map<string, string>()
-
-// What waits to be saved about those vaults is dropped; the rest, hooks or figures, is none of theirs.
-const withoutVaults = (drafts: NonNullable<MemoryDoing['drafts']>, names: string[]) =>
-  Object.fromEntries(Object.entries(drafts)
-    .filter(([of]) => !names.some(name => of === `conventions:${name}`))
-    .map(([of, draft]) => [of, of === 'open' ? Object.fromEntries(Object.entries(draft).filter(([name]) => !names.includes(name))) : draft]))
 
 // What the panel can take out. One without a mark is given by the environment; a router that gives no marks at all is an
 // older one, and says so once asked.
@@ -1732,16 +1725,19 @@ const removableOf = (snap: Snapshot | null | undefined) => (snap?.available ?? [
 // to every workspace already waits to be opened no more.
 async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<FamilyAccess, 'marks' | 'openVaults'>) {
   await settle($, 'open', id => openVaults.includes(id))
-  const replaced: string[] = []
-  for (const [name, mark] of Object.entries(marks ?? {})) {
-    if ((stoodFor.get(name) ?? mark) !== mark) replaced.push(name)
-    stoodFor.set(name, mark)
-  }
+  const replaced: string[] = replacedIn(stoodFor, Object.entries(marks ?? {}))
   if (replaced.length === 0) return
-  await update($, confirmRemove, () => null)
-  await update($, removePick, () => null)
-  // A change on its way was sent as it was shown: how it ends is still said.
-  await update($, memoryDoing, now => now && { ...now, pick: null, picks: {}, drafts: withoutVaults(now.drafts ?? {}, replaced), typed: null, ...(now.isSent ? {} : { asking: null, shown: null, tier: null, ended: 'stale' }) })
+  const primary = (await read($, snapshot))?.primary?.name ?? null
+  await update($, confirmRemove, now => (now !== null && replaced.includes(now) ? null : now))
+  await update($, removePick, now => (now !== null && replaced.includes(JSON.parse(now)[0]) ? null : now))
+  await update($, memoryDoing, now => {
+    // A change on its way was sent as it was shown: how it ends is still said, and its page stays until then.
+    if (!now || now.isSent) return now && { ...now, ...withoutVaults(now, replaced, primary), page: now.page, vault: now.vault, tier: now.tier }
+    const { asking, shown } = now
+    // One of the two vaults a question is about, or the one it replaces.
+    const isAbout = asking && [...namesIn(asking), asking.vault, shown?.primary ?? primary].some(name => name && replaced.includes(name))
+    return { ...withoutVaults(now, replaced, primary), ...(isAbout ? { asking: null, shown: null, tier: null, ended: 'stale' } : {}) }
+  })
 }
 
 // What was ticked and is so by now is ticked no more.

@@ -239,6 +239,16 @@ function libraryHere(cfg, configPath, { workspace, project, state, controls, ali
 }
 
 /**
+ * What tells one vault from another that is given its name: a hash, with this
+ * computer's own id, so that no address can be found again from it.
+ */
+function marksHere(cfg, { state, controls }) {
+  const marks = new Map(Object.entries(vaultMarks(cfg)));
+  return [...state.vaults, ...(controls.candidates ?? [])].filter((v) => marks.has(v.name))
+    .map((v) => ({ name: v.name, mark: createHash('sha256').update(JSON.stringify([readInstallationId(), marks.get(v.name)])).digest('hex') }));
+}
+
+/**
  * What the person may change here, with the project it was judged on: a page
  * draws both from this one answer.
  *
@@ -251,7 +261,7 @@ export function readControls({ readFile = (p) => fs.readFileSync(p, 'utf8'), ...
   try {
     const cfg = parseConfigText(readFile(server.configPath));
     const now = look(cfg, server);
-    if (now) return say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), library: libraryHere(cfg, server.configPath, now), project: now.state }, now.seal);
+    if (now) return say({ ...now.controls, hooks: hooksOf(server.configPath, now.workspace), library: libraryHere(cfg, server.configPath, now), marks: marksHere(cfg, now), project: now.state }, now.seal);
     // How the panel is shown needs no leave to change anything.
     const workspace = shownWorkspace(cfg, server.project, { installation: readInstallationId() });
     return say({ status: 'not-allowed', ...(workspace !== null ? readPanelSettings(cfg, workspace) : {}) });

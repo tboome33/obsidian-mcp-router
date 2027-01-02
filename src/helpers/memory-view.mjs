@@ -724,6 +724,29 @@ export function unmoved(drafts, of, saved) {
   if (!from) return drafts;
   return keptIn(drafts, of, Object.fromEntries(Object.entries(drafts[of] ?? {}).filter(([id]) => from[id] === undefined || from[id] === String(saved?.[id]))));
 }
+/** Which names now stand for another vault than the last time they were read. `stood`, kept by the panel: one taken out stays in it, its name may be given to another one. */
+export function replacedIn(stood, marks) {
+  const replaced = marks.filter(([name, mark]) => (stood.get(name) ?? mark) !== mark).map(([name]) => name);
+  for (const [name, mark] of marks) stood.set(name, mark);
+  return replaced;
+}
+/** What was ticked or typed about those vaults is dropped, and the page open on one closes: it was about the vault that bore the name. The rest stays. */
+export function withoutVaults(doing, names, primary) {
+  if (!doing || names.length === 0) return doing;
+  const isOn = names.includes(doing.vault ?? (OF_THE_PRIMARY_PAGES.includes(doing.page) ? primary : null));
+  const drafts = Object.entries(doing.drafts ?? {}).filter(([of]) => !names.some((name) => [`conventions:${name}`, `from:conventions:${name}`].includes(of)))
+    .map(([of, draft]) => [of, ['open', 'from:open'].includes(of) ? Object.fromEntries(Object.entries(draft).filter(([name]) => !names.includes(name))) : draft]);
+  return {
+    ...doing,
+    pick: names.includes(doing.pick) ? null : doing.pick,
+    picks: Object.fromEntries(Object.entries(doing.picks ?? {}).map(([side, ticks]) => [side, ticks.filter((name) => !names.includes(name))])),
+    drafts: Object.fromEntries(drafts),
+    typed: names.includes(doing.typed?.vault) ? null : doing.typed,
+    ...(isOn ? { page: null, vault: null, tier: null } : {}),
+  };
+}
+/** The pages that are the primary's where they name no vault. */
+const OF_THE_PRIMARY_PAGES = ['conventions', 'rights', 'describe'];
 /** One change for all that was turned: what goes the same way as the first one, and the other way. */
 function turnedInto(kind, turned) {
   const [head, ...rest] = turned;

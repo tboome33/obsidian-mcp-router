@@ -98,12 +98,15 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
       );
     }
 
+    // « Notes » and « notes » may be two vaults: what bears the exact name of another one is that one's.
+    const others = new Set(all.map((v) => v.name).filter((one) => one !== matched));
+    const own = (one) => same(one) && !others.has(one);
     // Read inside the lock: a binding another session wrote a moment ago counts.
     const bindings = cfg[WORKSPACE_BINDINGS_KEY] && typeof cfg[WORKSPACE_BINDINGS_KEY] === 'object'
       ? cfg[WORKSPACE_BINDINGS_KEY]
       : {};
     const boundIn = Object.entries(bindings)
-      .filter(([, b]) => b && typeof b === 'object' && (same(b.vault) || (Array.isArray(b.also) && b.also.some(same))))
+      .filter(([, b]) => b && typeof b === 'object' && (own(b.vault) || (Array.isArray(b.also) && b.also.some(own))))
       .map(([workspace]) => workspace);
     if (boundIn.length > 0) {
       const shown = boundIn.slice(0, 3).map((w) => `"${safeForMessage(w, 80)}"`).join(', ');
@@ -114,9 +117,6 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
       );
     }
 
-    // « Notes » and « notes » may be two vaults: what bears the exact name of another one is that one's.
-    const others = new Set(all.map((v) => v.name).filter((one) => one !== matched));
-    const own = (one) => same(one) && !others.has(one);
     let next = { ...cfg };
     if (remoteIndex >= 0) {
       // Its star goes with it: another vault may be given that name.

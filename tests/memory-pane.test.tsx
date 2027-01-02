@@ -1290,7 +1290,7 @@ test('leaving the tab leaves the choice of a primary: it is not there on the way
   await ui.press({ key: 'memory-pick' })
   // Nothing to confirm before one is picked.
   expect(await confirm()).toBe(false)
-  await ui.press({ key: 'memory-pick-recettes' })
+  await ui.press({ key: 'memory-pick-vault-recettes' })
   expect(await confirm()).toBe(true)
   await ui.press({ key: 'memory-tab-family' })
   await ui.press({ key: 'memory-tab-main' })
@@ -1308,7 +1308,7 @@ test('another primary: one write, the old one kept unless it is unticked', async
     await ui.press({ key: 'memory-pick' })
     expect(await until(ui, { key: 'memory-pick-rows' })).toBe(true)
     expect([Boolean(await ui.find({ key: 'memory-back' })), Boolean(await ui.find({ key: 'memory-door-conventions' }))]).toEqual([true, false])
-    await ui.press({ key: 'memory-pick-recettes' })
+    await ui.press({ key: 'memory-pick-vault-recettes' })
     expect(await until(ui, { key: 'memory-picked' })).toBe(true)
     if (!keep) await ui.press({ key: 'memory-keep' })
     // What the press does is said where it is confirmed.
@@ -1330,7 +1330,7 @@ test('another primary: one write, the old one kept unless it is unticked', async
 test('another primary, the former one the family vault too: no box to let it go, the reason in its place, and it is kept', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyVault: 'atelier', familyNames: ['atelier'] } })
   await ui.press({ key: 'memory-pick' })
-  await ui.press({ key: 'memory-pick-recettes' })
+  await ui.press({ key: 'memory-pick-vault-recettes' })
   expect(await until(ui, { type: 'Text', text: /aussi le vault familial/ })).toBe(true)
   // Said, and not a box to press.
   expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.key === 'memory-keep')).toBe(false)
@@ -1344,7 +1344,7 @@ test('another primary, the former one the family vault too: no box to let it go,
 test('another primary, the former one only another name of the family vault: no box to keep it, the reason in its place, and it leaves', async ($, on) => {
   const { state, ui } = await lots($, on, {}, { family: { ...FAMILY_ON, familyNames: ['famille', 'atelier'] } })
   await ui.press({ key: 'memory-pick' })
-  await ui.press({ key: 'memory-pick-recettes' })
+  await ui.press({ key: 'memory-pick-vault-recettes' })
   expect(await until(ui, { type: 'Text', text: /autre nom du vault familial/ })).toBe(true)
   // Said, and not a box to press.
   expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.key === 'memory-keep')).toBe(false)
@@ -1377,7 +1377,7 @@ for (const [what, settings, said] of [['writable everywhere', { fixed: ['atelier
   test(`another primary, the former one become ${what} under the choice: said at once, then written with that`, async ($, on) => {
     const { state, ui, own } = await lots($, on)
     await ui.press({ key: 'memory-pick' })
-    await ui.press({ key: 'memory-pick-recettes' })
+    await ui.press({ key: 'memory-pick-vault-recettes' })
     expect(await until(ui, { key: 'memory-picked' })).toBe(true)
     expect(await has(ui, /devra demander ton accord/)).toBe(true)
     expect(await has(ui, /réglage commun à tout l’ordinateur/)).toBe(false)
@@ -4367,6 +4367,22 @@ test('the vaults open to all workspaces: what was ticked of a vault is forgotten
   await ui.unmount()
 })
 
+test('a name given to another vault: the next primary picked, if it is not that one, stays picked', async ($, on) => {
+  const { state, ui, own } = await lots($, on, { list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { atelier: 'a', recettes: 'r', potager: 'p' } } } }, { family: { ...FAMILY_ON, marks: { atelier: 'a', recettes: 'r', potager: 'p' } } })
+  await ui.press({ key: 'memory-pick' })
+  await ui.press({ key: 'memory-pick-vault-recettes' })
+  const isPicked = async () => Boolean(await ui.find({ key: 'memory-picked' }))
+  expect(await until(ui, { key: 'memory-picked' })).toBe(true)
+  own.fails = 'moved'
+  for (const [marks, is] of [[{ atelier: 'a', recettes: 'r', potager: 'autre' }, true], [{ atelier: 'a', recettes: 'autre', potager: 'autre' }, false]] as const) {
+    own.family = { ...own.family, marks }
+    await ui.press({ key: 'memory-star-recettes' })
+    await turns(state)
+    expect(await isPicked()).toBe(is)
+  }
+  await ui.unmount()
+})
+
 test('a name given to another vault: what was ticked of the others still waits to be saved', async ($, on) => {
   const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, marks: { atelier: 'a', recettes: 'r' } } })
   await adminPage(ui, state, 'open-vaults')
@@ -4519,7 +4535,7 @@ test('no convention, chosen in the former console before any name, is still none
 test('a vault that shares its name with another is not taken out, and the page says why', async ($, on) => {
   const { state, ui } = await lots($, on, { onWrite: (() => 'unregister_vault: several registered vaults are named "cercle", and turning that name off would turn them all off — nothing was changed.') as unknown as State['onWrite'], list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { cercle: 'm1' } } } })
   await adminPage(ui, state, 'vault-remove')
-  await ui.press({ key: 'memory-remove-cercle' })
+  await ui.press({ key: 'memory-remove-vault-cercle' })
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
   expect(await has(ui, /Plusieurs vaults portent ce nom/)).toBe(true)
@@ -4706,7 +4722,7 @@ test('a vault of this computer registered by its address: nothing is asked of it
 test('a vault only the environment gives is not offered for removal', async ($, on) => {
   const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults: [...(MORE as any).vaults, { name: 'volant', type: 'remote', online: true }, { name: 'ancre', type: 'remote', online: true }], routerBuild: { ...LIST.routerBuild, marks: { ancre: 'm1' } } } })
   await adminPage(ui, state, 'vault-remove')
-  expect([Boolean(await ui.find({ key: 'memory-remove-ancre' })), Boolean(await ui.find({ key: 'memory-remove-volant' }))]).toEqual([true, false])
+  expect([Boolean(await ui.find({ key: 'memory-remove-vault-ancre' })), Boolean(await ui.find({ key: 'memory-remove-vault-volant' }))]).toEqual([true, false])
   await ui.unmount()
 })
 
@@ -4721,7 +4737,7 @@ test('two vaults of one name: the one shown is the one the router answers by', a
 test('a vault this router does not tell of is not taken out', async ($, on) => {
   const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults: [...(MORE as any).vaults, { name: 'volant', type: 'remote', online: true }], routerBuild: { ...LIST.routerBuild, marks: undefined } }, onWrite: () => ({ ok: true }) })
   await adminPage(ui, state, 'vault-remove')
-  await ui.press({ key: 'memory-remove-volant' })
+  await ui.press({ key: 'memory-remove-vault-volant' })
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
   expect(writes(state)).toEqual([])
@@ -4822,7 +4838,7 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   all.push(...(await rows()))
   expect([all.includes('atelier'), all.includes('recettes'), all.includes('boite-12')]).toEqual([false, false, true])
   // The one picked on a page is picked no more on another.
-  await ui.press({ key: `memory-remove-${all.at(-1)}` })
+  await ui.press({ key: `memory-remove-vault-${all.at(-1)}` })
   expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(true)
   await ui.press({ key: 'memory-remove-before' })
   expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
@@ -4833,7 +4849,7 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await typeIn(ui, 'remove-find', 'introuvable')
   expect([await rows(), await has(ui, /^Aucun vault ne correspond à ta recherche\.$/)]).toEqual([[], true])
   await typeIn(ui, 'remove-find', 'boite-07')
-  await ui.press({ key: 'memory-remove-boite-07' })
+  await ui.press({ key: 'memory-remove-vault-boite-07' })
   expect(await has(ui, /^« boite-07 » sera retiré du routeur\./)).toBe(true)
   expect(writes(state)).toEqual([])
   // Another vault bears that name by now: it is not the one that was picked.
@@ -4841,7 +4857,7 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await clocks.advance(120_000)
   await turns(state)
   expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
-  await ui.press({ key: 'memory-remove-boite-07' })
+  await ui.press({ key: 'memory-remove-vault-boite-07' })
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
   expect(writes(state)).toEqual([{ tool: 'unregister_vault', args: { name: 'boite-07', ifVaultMark: 'm2' } }])

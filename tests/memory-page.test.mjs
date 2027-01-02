@@ -1388,8 +1388,8 @@ describe('the page', () => {
 
   /** The list of the vaults that can be the primary, opened from its name, one of them ticked. */
   const pickPrimary = (p, name) => {
-    if (!p.document.getElementById(`pick-${name}`)) p.click(p.document.getElementById('pick'));
-    choose(p, `pick-${name}`);
+    if (!p.document.getElementById(`pick-vault-${name}`)) p.click(p.document.getElementById('pick'));
+    choose(p, `pick-vault-${name}`);
   };
 
   for (const [what, moreOfPrimary] of [['the rights', {}], ['the primary', { name: 'jardin' }]]) test(`${what}: done, but the settings cannot be read again: « changed » waits until they can`, async () => {
@@ -1409,6 +1409,68 @@ describe('the page', () => {
     await settle();
     assert.match(p.text('screen'), /C’est changé/);
     assert.equal(p.document.querySelector('.rights .tier').textContent, 'Lecture seule');
+  });
+
+  const marked = (...marks) => marks.map(([name, mark]) => ({ name, mark }));
+
+  test('a name given to another vault: what was picked, ticked or opened under it is forgotten, and the rest stays', async () => {
+    const many = known([vault(), garden, vault({ name: 'verger', role: 'secondary' })]);
+    const free = [{ name: 'libre', kind: 'local', isReadOnly: false }, { name: 'normes', kind: 'local', isReadOnly: false }];
+    const at = (marks) => may(many, { candidates: free, marks: marked(...marks) });
+    const first = [['comete', 'c'], ['jardin', 'j'], ['verger', 'v'], ['libre', 'l'], ['normes', 'n']];
+    const given = (name) => first.map(([one, mark]) => [one, one === name ? 'autre' : mark]);
+    const p = open({ project: many, controls: at(first), conventions: { status: 'unavailable' } });
+    await settle();
+    const get = (id) => p.document.getElementById(id);
+    const again = async (marks) => { p.facts.controls = at(marks); p.fire(AGAIN_MS); await settle(); };
+    // Picked as the next primary, and not linked yet: another vault's replacement changes nothing of it, its own does.
+    pickPrimary(p, 'libre');
+    await again(given('jardin'));
+    assert.deepEqual([get('pick-vault-libre').checked, get('pick-confirm').disabled], [true, false]);
+    // Taken out meanwhile: its name may come back as another vault's.
+    await again(given('jardin').filter(([name]) => name !== 'libre'));
+    await again(given('jardin').map(([name, mark]) => [name, name === 'libre' ? 'autre' : mark]));
+    assert.deepEqual([get('pick-vault-libre').checked, get('pick-confirm').disabled], [false, true]);
+    // Ticked in the two lists: the one replaced alone is ticked no more.
+    p.click(get('pick-close'));
+    p.click(get('tab-secondary'));
+    await settle();
+    p.click(get('part-link'));
+    for (const id of ['tick-left-libre', 'tick-left-normes', 'tick-right-verger']) { get(id).checked = true; choose(p, id); }
+    await again(first.map(([name]) => [name, name === 'normes' ? 'encore' : 'même']));
+    assert.deepEqual(['tick-left-libre', 'tick-left-normes', 'tick-right-verger'].map((id) => get(id).checked), [false, false, false]);
+    for (const id of ['tick-left-libre', 'tick-left-normes', 'tick-right-verger']) { get(id).checked = true; choose(p, id); }
+    await again(first.map(([name]) => [name, name === 'normes' ? 'dernier' : 'même']));
+    assert.deepEqual(['tick-left-libre', 'tick-left-normes', 'tick-right-verger'].map((id) => get(id).checked), [true, false, true]);
+  });
+
+  test('a name given to another vault while its conventions are turned: their page closes, and nothing of them is left to save', async () => {
+    const shown = rules();
+    const p = open({ project: both, controls: may(both, { marks: marked(['comete', 'c'], ['jardin', 'j']) }), conventions: shown });
+    await settle();
+    const get = (id) => p.document.getElementById(id);
+    p.click(get('door-conventions'));
+    await settle();
+    p.click(get('turn-source-type'));
+    assert.equal(get('turn-source-type').getAttribute('aria-checked'), 'true');
+    p.facts.controls = may(both, { marks: marked(['comete', 'autre'], ['jardin', 'j']) });
+    p.fire(AGAIN_MS);
+    await settle();
+    assert.equal(get('turn-source-type'), null);
+    p.click(get('door-conventions'));
+    await settle();
+    assert.equal(get('turn-source-type').getAttribute('aria-checked'), 'false');
+  });
+
+  test('a vault named as a part of the list of primaries is another part than it', async () => {
+    const names = ['find', 'close', 'confirm', 'star', 'before'];
+    const odd = known([vault(), ...names.map((name) => vault({ name, role: 'secondary' }))]);
+    const p = open({ project: odd, controls: may(odd) });
+    await settle();
+    p.click(p.document.getElementById('pick'));
+    const ids = [...p.document.querySelectorAll('#screen [id]')].map((one) => one.id);
+    assert.ok(names.every((name) => ids.includes(`pick-vault-${name}`)));
+    assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
   });
 
   test('the primary is the family vault too: no box to let it go, the reason in its place, and it is kept', async () => {
@@ -1455,7 +1517,7 @@ describe('the page', () => {
     assert.deepEqual(p.calls().at(-1).arguments, { action: 'primary', value: 'jardin', keepOld: true, reading: 'lecture-1', language: 'fr' });
     await settle();
     assert.match(p.text('screen'), /Rien n’a changé/);
-    assert.equal(get('pick-jardin').checked, true, 'a no leaves the page as it was');
+    assert.equal(get('pick-vault-jardin').checked, true, 'a no leaves the page as it was');
     choose(p, 'keep-old');
     p.facts.change = { status: 'done' };
     p.click(get('pick-confirm'));
@@ -1471,8 +1533,8 @@ describe('the page', () => {
     assert.deepEqual([...p.document.querySelectorAll('.vaults strong')].map((o) => o.textContent), ['jardin']);
     assert.match(p.document.querySelector('.picked').textContent, /jardin$/);
     // The list, then what becomes of the present primary: never the other way round.
-    const order = [...p.document.querySelectorAll('#pick-jardin, #keep-old, #pick-confirm')].map((one) => one.id);
-    assert.deepEqual(order, ['pick-jardin', 'keep-old', 'pick-confirm']);
+    const order = [...p.document.querySelectorAll('#pick-vault-jardin, #keep-old, #pick-confirm')].map((one) => one.id);
+    assert.deepEqual(order, ['pick-vault-jardin', 'keep-old', 'pick-confirm']);
     assert.equal(p.document.querySelectorAll('.files').length, 0);
     choose(p, 'keep-old');
     assert.equal(p.document.getElementById('keep-old').checked, false);
@@ -1483,7 +1545,7 @@ describe('the page', () => {
     await settle();
     assert.ok(!p.document.getElementById('pick-confirm'));
     p.click(p.document.getElementById('pick'));
-    assert.equal(p.document.getElementById('pick-jardin').checked, false);
+    assert.equal(p.document.getElementById('pick-vault-jardin').checked, false);
     pickPrimary(p, 'jardin');
     assert.equal(p.document.getElementById('keep-old').checked, true);
   });
@@ -1526,7 +1588,7 @@ describe('the page', () => {
     p.click(p.document.getElementById('pick-confirm'));
     assert.equal(p.calls().at(-1).arguments.value, 'verger');
     await settle();
-    assert.deepEqual(['jardin', 'verger'].map((name) => p.document.getElementById(`pick-${name}`).checked), [false, true], 'a no leaves the page as it was');
+    assert.deepEqual(['jardin', 'verger'].map((name) => p.document.getElementById(`pick-vault-${name}`).checked), [false, true], 'a no leaves the page as it was');
     // The cross, the arrow (which stands where « Conventions » was), the name pressed again and the tab.
     for (const way of ['pick-close', 'back', 'pick', 'tab-main']) {
       if (files() === 1) p.click(p.document.getElementById('pick'));

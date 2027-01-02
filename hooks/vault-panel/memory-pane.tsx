@@ -750,7 +750,7 @@ export function drawMemory(
                 <Box flexDirection="row" backgroundColor={row.isPicked ? PICKED : undefined}>
                 <Box width={0.27} flexShrink={0} backgroundColor={row.isPicked ? ACCENT : undefined} />
                 <Box flexDirection="row" gap={0} alignItems="center" flexGrow={1} flexShrink={1} paddingRight={0.45}>
-                  <Box flexGrow={1} flexShrink={1}>{isBusy || !row.do ? words : bare(`memory-pick-${row.name}`, `${row.label}, ${row.where}, ${row.right}`, words, () => given.onDo(row.do!))}</Box>
+                  <Box flexGrow={1} flexShrink={1}>{isBusy || !row.do ? words : bare(`memory-pick-vault-${row.name}`, `${row.label}, ${row.where}, ${row.right}`, words, () => given.onDo(row.do!))}</Box>
                   <Box flexDirection="row" gap={0.6} alignItems="center" flexShrink={0} width={isNarrow ? undefined : GRANT_COLUMNS}>{tierIcon(row.tier, ACCENT)}<Text size="caption" dimColor>{row.right}</Text></Box>
                   <Box flexShrink={0}>{isBusy || !row.star.do ? star : bare(`memory-star-${row.name}`, row.star.label, star, () => given.onDo(row.star.do!))}</Box>
                 </Box>

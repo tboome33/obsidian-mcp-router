@@ -174,6 +174,16 @@ describe('unregister_vault', () => {
     assert.deepEqual(written[0].config.disabledVaults, ['notes']);
   });
 
+  test('bound to « Notes », a workspace does not hold back « notes », another registered vault; written in other letters than any, it does', async () => {
+    const two = { ...BASE, remoteVaults: [...BASE.remoteVaults, { name: 'Notes', baseUrl: 'http://10.8.0.1:27182', apiKey: 'KEY-N' }] };
+    const free = seams({ ...two, workspaceBindings: { 'i:\\projets\\x': { vault: 'Notes', also: [] } } });
+    await unregisterVaultTool(registry, { name: 'notes' }, free.seam);
+    assert.deepEqual(free.written[0].config.disabledVaults, ['old', 'notes']);
+    const held = seams({ ...two, workspaceBindings: { 'i:\\projets\\x': { vault: 'other', also: ['NOTES'] } } });
+    await assert.rejects(unregisterVaultTool(registry, { name: 'notes' }, held.seam), /still bound to 1 workspace/);
+    assert.equal(held.written.length, 0);
+  });
+
   test('refused, with nothing written, while a workspace binding names it — primary or secondary', async () => {
     for (const binding of [{ vault: 'remote-b', also: [] }, { vault: 'other', also: ['REMOTE-B'] }]) {
       const { written, seam } = seams({ ...BASE, workspaceBindings: { 'i:\\projets\\x': binding } });

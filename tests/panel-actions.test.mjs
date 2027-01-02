@@ -5,6 +5,8 @@
  */
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -233,9 +235,28 @@ describe('what was shown has moved', () => {
     const p = place({ extra: { remoteVaults: [remote('atelier'), remote('jardin'), remote('jardin', { at: 'ancien', enabled: false }), remote('verrou'), remote('pause'), remote('foyer')] } });
     const { seal, said } = p.controls();
     p.edit((entry, cfg) => { for (const r of cfg.remoteVaults.filter((v) => v.name === 'jardin')) r.enabled = !r.enabled; });
-    assert.deepEqual(p.controls().said, said, 'nothing the person sees tells the two apart');
+    const { marks: _was, ...seen } = said.controls;
+    const { marks: _now, ...after } = p.controls().said.controls;
+    assert.deepEqual(after, seen, 'nothing the person sees tells the two apart');
     assert.equal(p.go(primary('jardin'), seal), 'stale');
     assert.equal(p.entry().vault, 'atelier');
+  });
+
+  test('each vault told has a mark: another one once its name is given to another vault, and nothing of its address', () => {
+    const p = place();
+    const marks = () => new Map(p.controls().said.controls.marks.map((one) => [one.name, one.mark]));
+    const [before, again] = [marks(), marks()];
+    assert.deepEqual(before, again);
+    assert.deepEqual([...before.keys()].sort(), p.controls().said.controls.project.vaults.map((v) => v.name).sort());
+    for (const [name, mark] of before) {
+      assert.match(mark, /^[0-9a-f]{64}$/);
+      // The mark the router keeps is made of the address alone: neither it nor its bare hash, which a guess could find again, is handed over.
+      const kept = vaultMarks(p.read())[name];
+      for (const guess of [kept, JSON.stringify(kept)]) assert.ok(![guess, createHash('sha256').update(guess).digest('hex')].includes(mark));
+    }
+    p.edit((entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://neuf.invalid'; });
+    const after = marks();
+    assert.deepEqual([...before].filter(([name, mark]) => after.get(name) !== mark).map(([name]) => name), ['jardin']);
   });
 
   test('the enrichment of the folder counts too', () => {
