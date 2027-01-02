@@ -64,7 +64,7 @@ import { FAMILY_REFUSAL_CODE, familyActiveFor, familyActiveInConfig, familyNameB
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
-import { bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
+import { alsoLockedEntries, bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
 import { envKeyOrigin, ENV_ORIGINS, dotenvRefusalHint, workspaceBindingProposal, workspaceLockProposed, isGatedDeployment } from './workspace-dotenv.mjs';
 import { acquireLock, lockPathFor } from './file-lock.mjs';
 import { worktreeMainCheckout } from './worktree-origin.mjs';
@@ -1635,6 +1635,19 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   const isHidden = (n) => hiddenBindingName(cfg, cwd, n);
   if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary) || disabledVaultNames(cfg).has(primary))) {
     throw refuse('This vault cannot be the primary: it is not registered, or it is disabled.');
+  }
+  if (primary !== null) {
+    const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
+    // One folder written in two ways: which entry counts is not this act's to say, and the router
+    // refuses the rest of the panel's change after it (workspace-binding.mjs, severalSpellingsError).
+    if (entries.length > 1) {
+      throw refuse('The router config holds this project more than once, under several spellings of its folder: keep a single entry in that file, then choose again.');
+    }
+    // Linked here, and read-only for the whole computer: the first place would make it writable
+    // (the rule of every binding writer: vault-reach.mjs, isPromotionOfLockedSecondaryOnDisk).
+    if (alsoLockedEntries(cfg).includes(primary) && entries.some((raw) => rawSecondaryTiers(raw)?.also.includes(primary))) {
+      throw refuse('This vault is linked here as read-only, by a setting of the whole computer: choose another primary.');
+    }
   }
   const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
   for (const [key, raw] of entriesFor(cfg, cwd)) {

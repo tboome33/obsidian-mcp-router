@@ -3249,10 +3249,13 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
 // `isQuiet`: the router is told to open nothing even for a primary alone
 // (the reader keeps local vaults out of Obsidian).
 async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
+  let isInPlace = false
   return act($, {
     isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
-    done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    // Read once the change is made. In place of the old protected link, how many secondaries there are now is not
+    // known here.
+    get done() { return also.length > 0 && !isInPlace ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }) },
     shows: snap => boundView(snap, name, also),
     tool: 'confirm_workspace_binding',
     args: async fresh => {
@@ -3264,6 +3267,7 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
         // secondaries kept from before were not chosen here (see bindDraft).
         await forgetHiddenLink($, name)
         lastOnFile = null
+        isInPlace = true
 
         return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, open: false, [FROM_VAULT_PANEL]: true }
       }
@@ -8899,7 +8903,14 @@ export const register: Register = on => {
             <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
               {!draftPrimary
                 ? t('setup.needPrimary')
-                : draftAlso.length === 0
+                : snap.hiddenLink === 'primary'
+                  ? // The router tells neither the links nor the limit of such an entry: said with an "if".
+                    [
+                      t('setup.summaryInPlace', { primary: draftPrimary }),
+                      ...(draftAlso.length > 0 ? [tn('setup.chosenInPlace', draftAlso.length)] : []),
+                      t('setup.inPlaceKept'),
+                    ].join(' ')
+                  : draftAlso.length === 0
                   ? t('setup.summaryNone', { primary: draftPrimary })
                   : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
             </Text>
