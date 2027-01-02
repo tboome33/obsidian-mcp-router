@@ -1,14 +1,14 @@
 /**
- * The conventions of a project's primary vault, read and changed from the
+ * The conventions of one vault of a project, its primary or another, read and changed from the
  * memory panel of another application (ChatGPT, Hermes).
  *
  * They are the VAULT's, not the project's: they hold for every workspace and
  * every member that uses it. So they need an authorization of their own, one
  * vault at a time (panel-projects.mjs, `conventions`). It covers reading which
  * ones are on; changing one needs `actions` for that application as well, and
- * a primary the assistant may write in.
+ * a vault the assistant may write in.
  *
- * A change is one convention turned on or off, never a file or a text chosen by
+ * A change is one convention, or several at once, turned on or off, never a file or a text chosen by
  * a page. It is judged twice, before the question and before writing, each time
  * on the vault as it is then; and what allows it is read again right before
  * every request that writes. The writing itself, its backup and its check are
@@ -23,7 +23,7 @@ import { BACKUP_INFIX, installConventionsTool } from '../tools/install-conventio
 import { readFailureCategory, readVaultConventionsOverRest } from '../tools/vault-conventions.mjs';
 import { detectConventions } from './claude-md-conventions.mjs';
 import { loadConventionCatalogue } from './convention-catalogue.mjs';
-import { isOffered, questionOf } from './memory-view.mjs';
+import { isOffered, questionOf, turnedBy } from './memory-view.mjs';
 import { stillHolds } from './panel-actions.mjs';
 import { panelConventionsSource, readAllowed, readInstallationId } from './panel-projects.mjs';
 import { endpointOf } from './vault-connection.mjs';
@@ -71,14 +71,14 @@ async function inForce(vault, deadlineAt) {
 const NOT_READ = { elsewhere: 'elsewhere', unknown: 'not-allowed', unavailable: 'not-allowed', unusable: 'silent', unreachable: 'silent' };
 
 /**
- * Which conventions are on in the project's primary vault.
+ * Which conventions are on in a vault of the project; its primary when none is named.
  *
  * @param {{ project: string, configPath: string }} server
  * @returns {Promise<{ format: number, conventions: { status: 'found', vault: string, guides: string, items: { id: string, isOn: boolean }[] }
  *   | { status: 'not-allowed'|'silent'|'elsewhere'|'failed' } }>}
  */
-export async function readPanelConventions({ findLocal, ...server }) {
-  const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, here), async (cfg, target) => {
+export async function readPanelConventions({ findLocal, vault = null, ...server }) {
+  const said = await readAllowed(server, (cfg, here) => panelConventionsSource(cfg, server.project, { ...here, vault }), async (cfg, target) => {
     const deadlineAt = Date.now() + LOOK_MS;
     const { endpoint, status } = await endpointOf(cfg, target, { timeoutMs: LOOK_MS, findLocal });
     if (!endpoint) return { status };
@@ -97,10 +97,12 @@ export async function readPanelConventions({ findLocal, ...server }) {
 async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), ...server }, change, seal, deadlineAt) {
   const look = () => {
     const cfg = parseConfigText(readFile(server.configPath));
+    const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId(), vault: change.vault ?? null });
+    if (!target) return { status: 'not-allowed' };
     const seen = stillHolds(cfg, server, seal);
     if (!seen.now) return seen;
-    const { target } = panelConventionsSource(cfg, server.project, { installation: readInstallationId() });
-    return target ? { cfg, now: seen.now, target } : { status: 'not-allowed' };
+    // Withdrawn and given again: the person was asked under another authorization.
+    return seal.split('.').slice(1).includes(target.readId) ? { cfg, now: seen.now, target } : { status: 'stale' };
   };
   const seen = look();
   if (!seen.target) return seen;
@@ -110,10 +112,11 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
   const vault = until(deadlineAt, target.vault, endpoint);
   const { items, twice } = await inForce(vault, deadlineAt);
   if (!items) return { status: 'failed' };
-  // Somebody else did it meanwhile: what the person saw is no longer so.
-  if (items.some((c) => c.id === change.value && c.isOn === change.isOn)) return { status: 'stale' };
+  const turned = turnedBy(change);
+  // Somebody else did one of them meanwhile: what the person saw is no longer so.
+  if (items.some((c) => turned.some((one) => one.id === c.id && one.isOn === c.isOn))) return { status: 'stale' };
   if (!isOffered(change, { project: now.state, controls: now.controls, conventions: { status: 'found', items } })) return { status: 'refused' };
-  if (!change.isOn && twice.includes(change.value)) return { status: 'twice' };
+  if (turned.some((one) => !one.isOn && twice.includes(one.id))) return { status: 'twice' };
   /** Why it may not be written any more, or null. */
   const lost = () => {
     try {
@@ -129,6 +132,12 @@ async function judge({ findLocal, readFile = (p) => fs.readFileSync(p, 'utf8'), 
 
 /** The end of a step: its own, or that of the application's whole request where it is told (`deadlineAt`). */
 const endOf = (server, ms) => Math.min(Date.now() + ms, server.deadlineAt ?? Infinity);
+
+/** What the router's own tool is asked for: all of it in one write of the file. */
+function idsOf(change) {
+  const some = (isOn) => turnedBy(change).filter((one) => one.isOn === isOn).map((one) => one.id);
+  return { ids: some(true), ...(some(false).length > 0 ? { remove: some(false) } : {}) };
+}
 
 /** As `prepareChange` (panel-actions.mjs), for a convention. */
 export async function prepareConvention(server, change, seal, t) {
@@ -161,7 +170,7 @@ export async function applyConvention(server, change, seal) {
       if (held) throw new Error('not written');
       isSent ||= !isCopy;
     };
-    const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, change.isOn ? { ids: [change.value] } : { ids: [], remove: [change.value] });
+    const { written, verified } = await installConventionsTool({ resolveVault: () => vault }, idsOf(change));
     // Somebody else did it since the look above: not this change.
     if (!written) return { status: 'stale' };
     return { status: verified ? 'done' : 'unsure' };

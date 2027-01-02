@@ -74,6 +74,7 @@ import {
   isGatedDeployment,
 } from './helpers/workspace-dotenv.mjs';
 import { safeForMessage } from './helpers/sanitize.mjs';
+import { SHOWN_KEY, localDescription } from './helpers/vault-library.mjs';
 import {
   readBinding,
   classifyBindingHint,
@@ -143,6 +144,8 @@ export function remoteVaultDescriptor(r) {
     type: 'remote',
     ...remoteEndpoint(r),
     description: r.description,
+    // What the panel's person wrote of it, beside the text it was registered with.
+    ...(typeof r[SHOWN_KEY] === 'string' && r[SHOWN_KEY] !== '' ? { shownDescription: r[SHOWN_KEY] } : {}),
     timeoutMs: r.timeoutMs ?? 10000,
     // OPTIONAL, and it only ever buys back a click-to-open link. A vault with
     // no local disk has no data.json to read the plaintext port from, so
@@ -173,6 +176,8 @@ export function remoteVaultDescriptor(r) {
     //   - family-access (the family vault's identity): YES — it COMPARES the
     //     folder (as written and as resolved through links) to tell a second
     //     name of the family vault; it reads nothing inside it.
+    //   - panel-family-names (the vaults a panel offers to link): YES — the
+    //     same comparison, to leave the family vault's other names out.
     //   - click-to-open's data.json read: NO — a container's plugin config
     //     holds the port INSIDE the container, not the one this machine
     //     reaches; `insecurePort` stays the declared answer.
@@ -423,6 +428,7 @@ export async function loadRegistry({ configPath } = {}) {
       // only reaches for this when that read fails, so a stale registry value
       // can never override a live one. v0.79.0, lot 2.
       insecurePort: restState.effectivePorts.http,
+      description: localDescription(config, vaultPath) ?? undefined,
       // WHETHER that port is being served, as a THIRD value: true / false /
       // null. `enableInsecureServer: false` with a port still recorded is the
       // normal shape of a vault whose plaintext server was turned off, so a

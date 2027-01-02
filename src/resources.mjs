@@ -148,7 +148,7 @@ export function buildVaultCatalog(vaults = []) {
         name: safeForMessage(v.name, 120),
         type: safeForMessage(v.type, 40),
         baseUrl: safeForMessage(v.baseUrl, 200),
-        ...(v.description ? { description: safeForMessage(v.description, 500) } : {}),
+        ...(v.shownDescription ?? v.description ? { description: safeForMessage(v.shownDescription ?? v.description, 500) } : {}),
       })),
     },
     null,

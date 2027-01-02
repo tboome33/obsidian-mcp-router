@@ -1,4 +1,4 @@
-# Evidence for claims (`claim-citations`) — saying which lines of the source back up a claim
+# Citing the source passages (`claim-citations`) — saying which lines of the source back up a claim
 
 🇫🇷 [Lire cette page en français](claim-citations.md)
 
@@ -58,7 +58,7 @@ This step is a procedure that Claude follows when you run the lint; it is not a 
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Evidence for claims**.
+**From "Memory"** (the new panel, since version 0.142.0): the vault's **Conventions** button, **Citing the source passages**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `claim-citations` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

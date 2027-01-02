@@ -2,7 +2,7 @@
 
 🇬🇧 [Read this page in English](page-summary.en.md)
 
-**Fonctionnalité à venir.** La version 0.141.1 du router et les précédentes ne vérifient pas cette règle.
+**Depuis la version 0.142.0.** Les versions précédentes du router ne vérifient pas cette règle.
 
 > Chaque page du wiki commence par un court résumé : ce qu'elle conclut, et ce qu'on y trouve. C'est la seule convention qui ne se choisit pas : elle vaut dans tous les vaults.
 
@@ -62,6 +62,6 @@ Un simple ajout en fin de page n'est pas contrôlé, sauf s'il crée la page. Qu
 
 Il n'y a rien à installer ni à retirer. La règle vient du router, et non du fichier de conventions du vault.
 
-**Dans « Gestion de la mémoire »**, bouton **⚙ Conventions** du vault, elle est la première de la liste. Elle porte la mention **Toujours activé**, avec un cadenas à la place de l'interrupteur.
+**Dans « Gestion de la mémoire »**, bouton **Conventions** du vault, elle est la première de la liste. Elle porte la mention **Toujours activé**, avec un cadenas à la place de l'interrupteur.
 
 Voir aussi : [la liste des conventions](README.md).

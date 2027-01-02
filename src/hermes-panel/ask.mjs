@@ -14,14 +14,16 @@
  *   { "page": true }                          -> { "page": "<!doctype html>..." }
  *   { "tool": "...", "arguments": { ... } }   -> { "result": <the tool's result> }
  *   { "controls": true }                      -> { "said": { ... }, "seal": "..." }
- *   { "conventions": true }                   -> { "said": { ... } }
+ *   { "conventions": true, "vault": absent | "..." } -> { "said": { ... } }
+ *   { "states": true }                        -> { "said": { ... } }
+ *   { "excerpt": true, "vault": absent | "...", "language": "fr"|"en" } -> { "said": { ... } }
  *   { "change": { ... }, "seal": "...", "language": "fr"|"en", "confirmed": false|true }
  *                                              -> { "said": { ... }, "question": absent | { ... } }
  * and of the recent files, only what this computer's router wrote. Each may say
  * `until`: the time (ms) after which nobody waits for the answer.
  *
- * The last three are what may be changed here (../helpers/panel-actions.mjs,
- * ../helpers/panel-conventions.mjs).
+ * The last five are what may be changed or checked here (../helpers/panel-actions.mjs,
+ * ../helpers/panel-conventions.mjs, ../helpers/panel-states.mjs, ../helpers/panel-excerpt.mjs).
  * They are asked by the plugin's backend alone, never by the page: it keeps the
  * seal, and says `confirmed` only for the question it was given and that the
  * person answered in Hermes' own window. The panel server is not involved, so
@@ -33,10 +35,11 @@ import { readFileSync } from 'node:fs';
 import { parsePanelLaunch } from '../helpers/panel-launch.mjs';
 import { routerConfigPath } from '../helpers/workspace-hooks.mjs';
 
-/** The readings the page draws. The two other tools of that server are the assistant's. */
-const READINGS = new Set(['read_panel_state', 'read_recent_files']);
+/** The readings the page draws. The other tool of that server is the assistant's. */
+const READINGS = new Set(['read_panel_state', 'read_recent_files', 'read_server_memory']);
 
-const MAX_QUESTION = 10_000;
+/** Room for the most vaults one change moves, with long names whose every letter is written as a code. */
+const MAX_QUESTION = 1_000_000;
 
 async function answerChange({ change, seal, language, confirmed }, server) {
   const { CHANGE_FORMAT, checkChange, stepsOf } = await import('../helpers/panel-actions.mjs');
@@ -57,7 +60,15 @@ async function answer(question, launch) {
   const given = { project: launch.project, configPath: launch.configPath ?? routerConfigPath(), application: 'hermes', deadlineAt };
   // Loaded here: a missing dependency then ends as any other failure.
   if (question?.controls === true) return (await import('../helpers/panel-actions.mjs')).readControls(given);
-  if (question?.conventions === true) return { said: await (await import('../helpers/panel-conventions.mjs')).readPanelConventions(given) };
+  if (question?.conventions === true) {
+    const vault = typeof question.vault === 'string' && question.vault !== '' ? question.vault : null;
+    return { said: await (await import('../helpers/panel-conventions.mjs')).readPanelConventions({ ...given, vault }) };
+  }
+  if (question?.excerpt === true) {
+    const vault = typeof question.vault === 'string' && question.vault !== '' ? question.vault : null;
+    return { said: await (await import('../helpers/panel-excerpt.mjs')).readPanelExcerpt({ ...given, vault, language: question.language }) };
+  }
+  if (question?.states === true) return { said: await (await import('../helpers/panel-states.mjs')).readPanelStates(given) };
   if (question?.change !== undefined) return answerChange(question, given);
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');

@@ -14,6 +14,8 @@ export type VaultRow = {
   description: string | null
   /** A remote vault's web UI, from the router's description; null when unknown. */
   uiUrl: string | null
+  /** The machine a remote vault is on, as its address names it: shown in this application alone. */
+  server?: string | null
   /** A local vault's folder, as the router has it; null (or absent, in a
    * snapshot an older panel kept) for a remote one. */
   path?: string | null
@@ -24,6 +26,10 @@ export type VaultRow = {
   /** Obsidian's own id for that folder, from the same list: what the 💎 opens
    * it by, so two vaults whose folders share a name stay apart. */
   obsidianId?: string | null
+  /** That very folder is in the list, its casing included. */
+  isListedExactly?: boolean
+  /** The router gave no folder: this one was found by the vault's name, which does not prove it is the same vault. */
+  isPathGuessed?: boolean
 }
 
 export type Secondary = VaultRow & { mode: SecondaryMode }
@@ -54,8 +60,23 @@ export type FamilyAccess = {
   activeHere: boolean
   /** Vaults reachable from every workspace (`openVaults`). */
   openVaults: string[]
+  /** The router lets every workspace reach every registered vault. */
+  isReachOpen?: boolean
   /** Every vault the config registers, by router name. */
   vaults: string[]
+  /** Those of them that can be opened to every workspace. */
+  openable?: string[]
+  /** What each name stands for: it changes when the name is given to another vault. */
+  marks?: Record<string, string>
+  /** What a question about these vaults rests on, given back to the script with the answer. */
+  seal?: string
+  /** The digest of this workspace's links when this was read. */
+  binding?: string | null
+  /** The vaults paused in this workspace, and whether it is saved as limited to its primary. */
+  pausedHere?: string[]
+  isLimitedHere?: boolean
+  /** The primary saved here, null where it is not to be named. */
+  primaryHere?: string | null
   familyNames?: string[]
   /** How many workspaces saved an activation of the family vault. */
   activeWorkspaceCount?: number
@@ -94,6 +115,10 @@ export type AdminForm = {
   family?: boolean
   /** The person accepts the plugin's self-signed certificate at a private address. */
   acceptSelfSigned?: boolean
+  /** The address as typed in the memory pane, which the host, the port and the scheme are taken from. */
+  address?: string
+  /** The address typed there whose certificate is accepted unverified: that one alone. */
+  acceptedFor?: string | null
 }
 
 /** The plugin's version against GitHub's, and an update under way. */
@@ -118,6 +143,8 @@ export type CreateForm = {
   languages: string
   /** Bind this project to the new vault. */
   bind: boolean
+  /** Something was filled in or chosen: no page puts its own first values over it. */
+  isBegun?: boolean
 }
 
 /** A vault the console just created, from its creation until the person moves on.
@@ -150,6 +177,10 @@ export type VaultActivity = { lastWriteAt?: string; recent?: { path: string; at:
 
 export type Snapshot = {
   primary: VaultRow | null
+  /** The vaults this router has in service from here, whatever a row was completed with since. */
+  listed?: string[]
+  /** The vaults this router says are disabled: their rows carry no state of their own. */
+  turnedOff?: { name: string; type: string | null }[]
   /** The primary's own write tier, when the router keeps one (v0.117.0+). */
   primaryMode?: SecondaryMode
   /** May an agent search vaults outside the binding? (router v0.124.0+, set_search_scope_mode) */
@@ -160,8 +191,12 @@ export type Snapshot = {
   autoEnrichMode?: string | null
   /** The digest of the binding entry this very reading came with. */
   entryDigest?: string | null
+  /** The router still applies older links than the file holds. */
+  isBindingBehind?: boolean
   /** A session lock from lock_vault: runtime only, never written to the binding. */
   lockedTo: string | null
+  /** Did the router say whether this session has a lock? An older one does not. */
+  isLockSaid?: boolean
   /** That lock is on a vault this workspace may not be told the name of. */
   isLockedHidden?: boolean
   /** The binding holds a link to the family vault, not activated here: what it is there (never its name). */
@@ -189,6 +224,10 @@ export type Snapshot = {
   defaultRoot?: string | null
   /** The version the router of this session reports (list_vaults.routerBuild). */
   routerVersion?: string | null
+  /** What this session's router does that an earlier one of the same version does not. */
+  routerKnows?: string[]
+  /** What each vault's name stands for in this session's router: sent with a change, which is refused where the config says otherwise by then. */
+  marks?: Record<string, string>
   /** When each vault was last written through the router, and its last files. */
   activity?: Record<string, VaultActivity>
   /** The secondaries in the binding's own order, paused ones included. */
@@ -204,24 +243,76 @@ export type MemoryRecent = {
   refusedRule: string | null
 }
 
+/** How the memory panel is shown in this workspace, and the rights written for the whole computer (scripts/panel-settings.mjs). */
+export type PanelSettings = {
+  counts: { primary: number; secondary: number; family: number }
+  hidesFamily: boolean
+  /** The vaults the person starred, for every workspace. */
+  favourites?: string[]
+  /** The vaults that can be starred (absent: any). */
+  starrable?: string[]
+  /** Rights no workspace can change, and those of them that a link makes writable at once. */
+  fixed: string[]
+  writableEverywhere: string[]
+  /** What the memory panel's library is drawn from (src/helpers/vault-library.mjs). */
+  library?: {
+    since: string | null
+    books: { name: string | null; usedAt: string | null; readAt?: string | null; notes?: number | null; description?: string | null; tier?: 'locked' | 'soft' | 'writable' | null }[]
+  } | null
+}
+
+/** A vault's conventions as the router's audit gives them. */
+export type VaultConventions = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null; /** When the vault answered. */ readAt?: number }
+
 /** The memory pane's page, the change waiting for a yes there, and how the last one ended. */
 export type MemoryDoing = {
-  page?: 'primary' | 'conventions' | 'rights' | null
+  page?: 'primary' | 'conventions' | 'rights' | 'link' | 'access' | 'describe' | 'family-vault' | null
+  /** Whose page or rights, when it is not the primary's. */
+  vault?: string | null
+  /** The folder the family vault's files are narrowed to. */
+  who?: string | null
   /** The right ticked in the unfolded list, not confirmed yet. */
   tier?: 'locked' | 'soft' | 'writable' | null
   /** The vault picked in the list, not chosen yet. */
   pick?: string | null
   keepOld?: boolean
+  /** The card in use among those that turn a function on or off: its page is in sight, and its help unfolded where `isOpen`. */
+  card?: { id: string; isOpen: boolean } | null
+  /** The description last sent, as it was typed, or the one the AI proposed; the vault it is about, and what was saved of it then (`over`): saved anew elsewhere, that one is shown. */
+  typed?: { vault: string; said: string; over: string } | null
   /** The enrichment tab in sight. */
   mode?: 'ClaudeAsk' | 'Hybrid' | 'off' | null
-  asking?: { action: 'rights' | 'enrichment' | 'primary' | 'convention'; value: string; keepOld?: boolean; isOn?: boolean } | null
+  /** The page that links vaults: those ticked on each side, what is searched for, and an arrow pressed with nothing ticked on its side. */
+  picks?: { left?: string[]; right?: string[] }
+  find?: string
+  lack?: 'left' | 'right' | null
+  /** The list of vaults that can be the primary: what narrows it, its page, the favourites as it was opened, and its help unfolded. */
+  place?: 'local' | 'remote' | null
+  isStarred?: boolean
+  list?: number
+  first?: string[]
+  isMissing?: boolean
+  /** In the administration's pages: what is rarely needed is unfolded, and only the ticked vaults are listed. */
+  isFolded?: boolean
+  isOnly?: boolean
+  /** What was turned on or off and is not saved yet, by page. */
+  drafts?: Record<string, Record<string, boolean | string>>
+  asking?: { action: string; value: string; more?: string[]; others?: string[]; keepOld?: boolean; isOn?: boolean; vault?: string } | null
   /** What the change was drawn on: nothing is written if it has moved since. */
-  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null } | null
+  shown?: { digest: string; primary: string; also: string[]; mode: string; tier: string | null; family?: string; folder?: string; readOnly?: string[]; beside?: string; becomes?: string; right?: string; saved?: { counts: Record<string, number> | null; description: string }; marks?: Record<string, string>; drafts?: MemoryDoing['drafts'] } | null
   isSent?: boolean
-  /** The vault the last change was made in: « changed » is not said beside another one. */
+  /** The AI is writing a description, for the page open. */
+  isSuggesting?: boolean
+  /** The tab the last change was asked in, and the vault it names. */
+  made?: { tab: string; vault: string | null; action?: string } | null
+  /** That tab was left before the change ended. */
+  isLeft?: boolean
+  /** The primary the last change was made in: « changed » is not said beside another one. */
   of?: string | null
   ended?: string | null
   detail?: string | null
+  /** The last web page asked for from the page in sight: it goes with that page. `ended` once there is something to say of it. */
+  link?: { id?: number; place?: string | null; url?: string; ended?: 'not-opened' | 'unsure' | null } | null
 }
 
 /** The closed local vaults Obsidian was asked to open. */
@@ -267,7 +358,8 @@ declare module 'claude-code' {
       openers: { obsidian: boolean; browser: boolean; claude: boolean }
       adminForm: AdminForm
       /** The vault whose removal waits for its confirming press. */
-      confirmRemove: string | null
+      /** The name asked about and its mark, as JSON. */
+      confirmRemoval: string | null
       /** The vault chosen in the removal menu; null: the first one. */
       removePick: string | null
       update: UpdateState | null
@@ -304,15 +396,26 @@ declare module 'claude-code' {
       readFailures: { hooks: string | null; conventions: string | null; family?: string | null }
       /** The memory pane: the primary's recent files, and the tab in sight. */
       memoryRecent: MemoryRecent | null
+      /** The last files of the other vaults in sight, each as last read. */
+      memoryOthers: Record<string, MemoryRecent>
+      /** The conventions of the vault whose page is open, when it is not the primary; `failure`: why they could not be read. */
+      memoryConventions: { vault: string; found: VaultConventions | null; failure: string | null } | null
+      /** null: not read, or not readable from here. */
+      panelSettings: PanelSettings | null
       memoryTab: string
+      /** The first file of the memory pane's list on screen. */
       memoryTop: number
       /** The brain, unfolded under the memory pane's title. */
       memoryBrain: boolean
-      /** The first file of the memory pane's list on screen. */
-      /** The order of that list: `date` or `name`. */
-      memorySort: string
+      memoryStars: boolean
       /** What the person is doing in the memory pane; null: nothing. */
       memoryDoing: MemoryDoing | null
+      /** The description being written; `of`: whose, and what the field was drawn with. */
+      /** Why the memory pane's form cannot be sent, said under it. */
+      memoryProblem: string | null
+      memoryDraft: { of: string; said: string } | null
+      /** Does that text differ from the one saved? Written only when the answer changes, so that no key draws the field again. */
+      memoryChanged: { of: string; isChanged: boolean } | null
       /** The footer's automatic update switch, as stored across sessions. */
       autoUpdate: boolean
     }

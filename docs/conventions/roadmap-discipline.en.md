@@ -1,4 +1,4 @@
-# Roadmaps kept up to date (`roadmap-discipline`) — roadmaps filed in the vault and kept up to date
+# Following the roadmaps (`roadmap-discipline`) — roadmaps filed in the vault and kept up to date
 
 🇫🇷 [Lire cette page en français](roadmap-discipline.md)
 
@@ -62,7 +62,7 @@ The router only provides the tools to read and change the page. Creating the roa
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Roadmaps kept up to date**.
+**From "Memory"** (the new panel, since version 0.142.0): the vault's **Conventions** button, **Following the roadmaps**.
 
 **From the vault panel**: **Configuration** tab, **Conventions** section. Tick `roadmap-discipline` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

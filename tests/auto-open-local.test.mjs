@@ -602,9 +602,10 @@ test('vault dies during a write after healthy preflight: no relaunch or replay',
   assert.deepEqual(f.sent, ['GET /', 'GET /vault/new.md', 'PUT /vault/new.md']); assert.equal(f.launches(), 0);
 });
 
-function temp(t) {
+/** `before` runs first: a router still running writes in the folder, and a removal that fails skips the cleanups after it. */
+function temp(t, before = async () => {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'open-local-coordination-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(async () => { await before(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
   return dir;
 }
 
@@ -699,7 +700,8 @@ test('real MCP tools/call with no network: ' + mode, async t => {
   const maintenance = mode.startsWith('repair-');
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
-  const home = temp(t), vault = path.join(home, 'notes'), plugin = path.join(vault, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+  const client = new Client({ name: 'fixture', version: '1' });
+  const home = temp(t, () => client.close()), vault = path.join(home, 'notes'), plugin = path.join(vault, '.obsidian', 'plugins', 'obsidian-local-rest-api');
   const config = path.join(home, 'config.json'), log = path.join(home, 'events');
   fs.mkdirSync(plugin, { recursive: true });
   fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ apiKey: 'fixture', port: 27124, insecurePort: 27123, enableInsecureServer: true }));
@@ -730,11 +732,9 @@ test('real MCP tools/call with no network: ' + mode, async t => {
     });
     await startServer({configPath, watch:false, preflight});
   `;
-  const client = new Client({ name: 'fixture', version: '1' });
   const transport = new StdioClientTransport({ command: process.execPath, args: ['--input-type=module', '-e', source, config, log, id, mode],
     env: { ...fixtureHomeVars(home), OBSIDIAN_ROUTER_NO_AUTO_CONFORMANCE: maintenance ? '0' : '1',
       OBSIDIAN_ROUTER_NO_OKF_PROJECTIONS:'1' }, stderr: 'pipe' });
-  t.after(() => client.close());
   await client.connect(transport);
   if (maintenance) {
     // All transport is intercepted, all non-marker file routes are unserved.

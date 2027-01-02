@@ -1,4 +1,4 @@
-# Preuves des affirmations (`claim-citations`) — dire quelles lignes de la source justifient une affirmation
+# Citer les passages sources (`claim-citations`) — dire quelles lignes de la source justifient une affirmation
 
 🇬🇧 [Read this page in English](claim-citations.en.md)
 
@@ -58,7 +58,7 @@ Cette étape est une procédure que Claude suit quand vous lancez le lint ; ce n
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **⚙ Conventions** du vault, **Preuves des affirmations**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, depuis la version 0.142.0) : bouton **Conventions** du vault, **Citer les passages sources**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `claim-citations` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

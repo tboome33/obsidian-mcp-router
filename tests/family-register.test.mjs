@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { run, readListen, vaultPlaces, Refusal } from '../scripts/family-access.mjs';
+import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
 import { hostPlace, transportProblem, remoteVaultEntryFromArgs } from '../src/helpers/remote-vault-entry.mjs';
 
 // A made-up key, built in parts so that no secret scanner reads it as one.
@@ -282,6 +283,9 @@ describe('status never resolves another vault folder on disk', () => {
     }
     assert.deepEqual(out.familyNames, ['fam', 'fam-remote']);
     assert.deepEqual([...new Set(resolved)], [path.resolve(fam)]);
+    // Known by the http port the config keeps alone: a write about its link is refused, so it is told here too.
+    const byPort = { ...cfg, portRegistry: { ...cfg.portRegistry, [fam]: { https: 27124, http: 27999 } }, remoteVaults: [...cfg.remoteVaults, { name: 'by-port', baseUrl: 'http://127.0.0.1:27999', apiKey: 'k' }] };
+    assert.deepEqual(status(byPort, null, () => '{}').familyNames, ['by-port', 'fam', 'fam-remote']);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -360,5 +364,139 @@ describe('status never resolves another vault folder on disk', () => {
     const { value, resolved } = await counted(() => familyNamesInConfig(cfg, ['fam']));
     assert.deepEqual(value, ['fam']);
     assert.deepEqual(resolved, []);
+  });
+});
+
+describe('one script, one write', () => {
+  const file = (t, more = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-open-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const at = path.join(dir, 'config.json');
+    const remote = (name, port, extra) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', ...extra });
+    fs.writeFileSync(at, JSON.stringify({
+      openVaults: ['off'], portRegistry: { [path.join(dir, 'work')]: { https: 41124, http: 41123 } }, vaultNames: { [path.join(dir, 'work')]: 'work' },
+      remoteVaults: [remote('famille', 41123), remote('off', 41200, { enabled: false }), remote('plain', 41300)],
+      familyAccess: { vault: 'famille', allowWorkspaceActivation: false, activeWorkspaces: [], sessionJournal: false }, ...more,
+    }));
+    return { at, here: path.join(dir, 'ici'), other: path.join(dir, 'autre') };
+  };
+
+  test('opened to all: not one turned off, nor another name of the family vault told by the port kept for it; taken out in any case', (t) => {
+    const { at, here } = file(t);
+    assert.deepEqual(run(['status', '--workspace', here], at).openable, ['plain']);
+    for (const name of ['work', 'off']) assert.throws(() => run(['open', '--vault', name, '--on'], at), /cannot be an open vault/, name);
+    assert.deepEqual(run(['open', '--vault', 'plain', '--on'], at).openVaults, ['off', 'plain']);
+    assert.deepEqual(run(['open', '--vault', 'off', '--off'], at).openVaults, ['plain']);
+    assert.throws(() => run(['open', '--vault', 'plain', '--on'], file(t, { familyAccess: 'famille' }).at), /malformed/);
+  });
+
+  test('another name told only by going from one port to the next: neither opened to all, nor chosen as the family vault', (t) => {
+    const { at } = file(t);
+    const dir = path.dirname(at);
+    // Another vault of this computer serves at the family's address; the config still holds its former port, where a third one stands.
+    const plugin = path.join(dir, 'grange', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+    const cfg = readCfg(at);
+    Object.assign(cfg, { portRegistry: { [path.join(dir, 'grange')]: { https: 45111, http: 46111 } }, vaultNames: { [path.join(dir, 'grange')]: 'grange' }, openVaults: [] });
+    cfg.remoteVaults = [['famille', 46100], ['second', 46111], ['plain', 41300]].map(([name, port]) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k' }));
+    cfg.familyAccess.activeWorkspaces = ['un-autre-projet'];
+    fs.writeFileSync(at, JSON.stringify(cfg));
+    for (const name of ['grange', 'second']) {
+      assert.throws(() => run(['open', '--vault', name, '--on'], at), /cannot be an open vault/, name);
+      assert.throws(() => run(['family', '--vault', name], at), /another name of the family vault/, name);
+    }
+    assert.deepEqual(readCfg(at), cfg);
+    assert.deepEqual(run(['open', '--vault', 'plain', '--on'], at).openVaults, ['plain']);
+  });
+
+  test('a vault open to all that is another name of the one chosen as the family vault: taken off the list, and not open again with the next one', (t) => {
+    for (const isRegistered of [false, true]) {
+      const { at } = file(t, { familyAccess: undefined });
+      const dir = path.dirname(at);
+      const plugin = path.join(dir, 'grange', '.obsidian', 'plugins', 'obsidian-local-rest-api');
+      fs.mkdirSync(plugin, { recursive: true });
+      fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 45100, insecurePort: 46100, enableInsecureServer: true, apiKey: 'fictional' }));
+      const cfg = readCfg(at);
+      Object.assign(cfg, { portRegistry: { [path.join(dir, 'grange')]: { https: 45111, http: 46111 } }, vaultNames: { [path.join(dir, 'grange')]: 'grange' } });
+      // By the port read in the vault, and by the one the config keeps.
+      cfg.remoteVaults = [['miroir', 46100], ['ancien', 46111], ['plain', 41300], ['autre', 41400]].map(([name, port]) => ({ name, baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k' }));
+      cfg.openVaults = ['miroir', 'plain', 'ancien'];
+      fs.writeFileSync(at, JSON.stringify(cfg));
+      if (isRegistered) run(['register-family', '--name', 'nouveau', '--base-url', 'https://127.0.0.1:45100'], at, { stdin: () => 'fictional' });
+      else run(['family', '--vault', 'grange'], at);
+      assert.deepEqual(readCfg(at).openVaults, ['plain'], String(isRegistered));
+      assert.deepEqual(run(['family', '--vault', 'autre'], at).openVaults, ['plain']);
+    }
+  });
+
+  test('chosen and activated here: both, for this workspace alone, and the earlier vault was turned on nowhere else', (t) => {
+    const { at, here, other } = file(t);
+    run(['activate', '--workspace', other, '--on', '--with-option'], at);
+    const said = run(['family', '--vault', 'plain', '--activate', '--workspace', here, '--expect-vault', 'famille'], at);
+    assert.deepEqual([said.familyVault, said.activeHere, said.activeWorkspaceCount], ['plain', true, 1]);
+    assert.equal(run(['status', '--workspace', other], at).activeHere, false);
+    // Without the word, chosen only.
+    assert.equal(run(['family', '--vault', 'famille', '--workspace', here], at).activeHere, false);
+    const before = fs.readFileSync(at, 'utf8');
+    assert.throws(() => run(['family', '--none', '--activate', '--workspace', here], at), /goes with --vault/);
+    assert.throws(() => run(['family', '--vault', 'plain', '--activate'], at), /--workspace <dir> is required/);
+    assert.throws(() => run(['family', '--vault', 'plain', '--activate', '--workspace', here, '--expect-none'], at), /changed since/);
+    assert.equal(fs.readFileSync(at, 'utf8'), before);
+  });
+
+  test('a yes given about a vault, a link or a setting that moved since writes nothing', (t) => {
+    const moves = {
+      'nothing moved': [() => {}, true],
+      'the name now leads to another vault': [(cfg) => { cfg.remoteVaults[2].baseUrl = 'http://127.0.0.1:41301'; }, false],
+      'the workspace is linked otherwise': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'work' } }; }, false],
+      'the switch was turned': [(cfg) => { cfg.familyAccess.allowWorkspaceActivation = true; }, false],
+      'the family vault itself is another one': [(cfg) => { cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999'; }, false],
+      'a vault known by a word of the settings moved': [(cfg) => { cfg.vaultsById = { apiKey: { path: path.resolve('/v/b') } }; }, false, { vaultsById: { apiKey: { path: path.resolve('/v/a') } } }],
+      'the name is now that of the other entry': [(cfg) => { cfg.remoteVaults[2].enabled = false; cfg.remoteVaults[3].enabled = true; }, false],
+      'its settings were emptied': [(cfg) => { cfg.familyAccess = null; }, false],
+      'another project was linked': [(cfg, here) => { cfg.workspaceBindings = { [canonicalWorkspaceKey(`${here}-autre`)]: { vault: 'work' } }; }, true],
+      'the settings of the family were not there, and are empty now': [(cfg) => { cfg.familyAccess = null; }, false, { familyAccess: undefined }],
+    };
+    const twice = (at) => { const cfg = readCfg(at); cfg.remoteVaults.push({ name: 'plain', baseUrl: 'http://127.0.0.1:41302', apiKey: 'k', enabled: false }); fs.writeFileSync(at, JSON.stringify(cfg)); };
+    for (const [name, [move, isDone, more]] of Object.entries(moves)) {
+      for (const args of [['family', '--vault', 'plain', '--activate'], ['open', '--vault', 'plain', '--on']]) {
+        const { at, here } = file(t, more);
+        twice(at);
+        const { seal } = run(['status', '--workspace', here], at);
+        const cfg = readCfg(at);
+        move(cfg, here);
+        fs.writeFileSync(at, JSON.stringify(cfg));
+        const answer = () => run([...args, '--workspace', here, '--expect-seal', seal], at);
+        if (isDone) { answer(); continue; }
+        assert.throws(answer, /changed since this was shown/, `${name}: ${args[0]}`);
+        assert.deepEqual(readCfg(at), cfg);
+      }
+    }
+    const { at, here, other } = file(t);
+    const linkedAs = readCfg(at);
+    linkedAs.workspaceBindings = { [canonicalWorkspaceKey(here)]: { vault: 'famille', also: ['plain', 'work'], alsoPaused: ['plain'], locked: true } };
+    const told = (cfg, where) => { fs.writeFileSync(at, JSON.stringify(cfg)); const s = run(['status', '--workspace', where], at); return [s.pausedHere, s.isLimitedHere, s.primaryHere]; };
+    const was = readCfg(at);
+    assert.deepEqual([told(linkedAs, here), told(linkedAs, other), told(was, here)], [[['plain'], true, null], [[], false, null], [[], false, null]]);
+    // The primary is told, but where it is the family vault not active here.
+    const named = structuredClone(linkedAs);
+    Object.assign(Object.values(named.workspaceBindings)[0], { vault: 'work', also: ['famille', 'plain'] });
+    assert.deepEqual([told(named, here), told(was, here)], [[['plain'], true, 'work'], [[], false, null]]);
+    // The same links in another workspace are another question.
+    assert.equal(typeof run(['status', '--workspace', here], at).binding, 'string');
+    assert.notEqual(run(['status', '--workspace', other], at).seal, run(['status', '--workspace', here], at).seal);
+    run(['activate', '--workspace', here, '--on', '--with-option'], at);
+    const { seal } = run(['status', '--workspace', here], at);
+    const cfg = readCfg(at);
+    cfg.remoteVaults[0].baseUrl = 'http://127.0.0.1:41999';
+    fs.writeFileSync(at, JSON.stringify(cfg));
+    for (const way of [['--on', '--with-option'], ['--off']]) assert.throws(() => run(['activate', '--workspace', here, ...way, '--expect-seal', seal], at), /changed since this was shown/);
+  });
+
+  test('an entry the router skips, without its address or its key, is not one to open', (t) => {
+    const { at, here } = file(t, { remoteVaults: [{ name: 'sans-cle', baseUrl: 'http://127.0.0.1:41400' }, { name: 'sans-adresse', apiKey: 'k' }, { name: 'plain', baseUrl: 'http://127.0.0.1:41300', apiKey: 'k' }] });
+    assert.deepEqual(run(['status', '--workspace', here], at).openable.filter((n) => n !== 'work'), ['plain']);
+    assert.throws(() => run(['open', '--vault', 'sans-cle', '--on'], at), /cannot be an open vault/);
   });
 });

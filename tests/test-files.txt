@@ -1,3 +1,4 @@
+tests/page-summary.test.mjs
 tests/panel-scenarios.test.mjs
 tests/lot-remainder.test.mjs
 tests/registry.test.mjs
@@ -33,6 +34,7 @@ tests/doc-propagation-checker.test.mjs
 tests/install-hooks.test.mjs
 tests/check-router-update-tips.test.mjs
 tests/wiki-query-first-nudge.test.mjs
+tests/network-folder-wait.test.mjs
 tests/hot-cache-load.test.mjs
 tests/migrate-wiki-meta.test.mjs
 tests/session-auto-journal.test.mjs
@@ -219,6 +221,7 @@ tests/no-implicit-default-vault-e2e.test.mjs
 tests/no-implicit-default-hooks.test.mjs
 tests/vault-activity.test.mjs
 tests/binding-on-file-cas.test.mjs
+tests/vault-library.test.mjs
 tests/vault-identity-probe.test.mjs
 tests/rest-client-redirect.test.mjs
 tests/rest-client-strict-read.test.mjs
@@ -257,6 +260,7 @@ tests/plugin-installer.test.mjs
 tests/plugin-inventory.test.mjs
 tests/install-conventions.test.mjs
 tests/conventions-docs.test.mjs
+tests/hooks-docs.test.mjs
 tests/attach-readiness.test.mjs
 tests/e2e-attach-blank-remote-vault.test.mjs
 tests/run-tests.test.mjs
@@ -280,6 +284,8 @@ tests/host-capabilities.test.mjs
 tests/panel-actions.test.mjs
 tests/panel-conventions.test.mjs
 tests/panel-project-launch.test.mjs
+tests/panel-secondary.test.mjs
+tests/panel-settings-cli.test.mjs
 tests/project-resume.test.mjs
 tests/recent-files.test.mjs
 tests/docs-languages.test.mjs
@@ -287,3 +293,6 @@ tests/memory-view.test.mjs
 tests/memory-look.test.mjs
 tests/memory-page.test.mjs
 tests/hermes-panel.test.mjs
+tests/vault-use.test.mjs
+tests/panel-excerpt.test.mjs
+tests/vault-marks.test.mjs

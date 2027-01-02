@@ -71,8 +71,10 @@ import {
   registryFactsFor,
   bindingRepairFor,
   BINDING_REPAIR_REQUIRED_CODE,
+  assertBindingAsRead,
 } from '../helpers/workspace-bindings.mjs';
 import { isGatedDeployment, gatedDeploymentRefusal } from '../helpers/workspace-dotenv.mjs';
+import { alsoLockedEntries, alsoWritableEntries } from '../helpers/vault-slug.mjs';
 import { _internals as registryInternals } from '../registry.mjs';
 import { _internals as bindingInternals } from './workspace-binding.mjs';
 
@@ -122,6 +124,15 @@ export const TOOL_DEFINITION = {
         type: 'boolean',
         description: 'true pauses this secondary for this workspace (unreachable, tier kept); false resumes it. '
           + 'Give `mode`, `paused`, or both.',
+      },
+      ifBindingDigest: {
+        type: 'string',
+        description: 'Precondition: list_vaults → workspaceBindingOnFile.digest. The change is recorded only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing is written.',
+      },
+      ifTier: {
+        type: 'string',
+        enum: [...SECONDARY_MODES],
+        description: 'Precondition: the write tier that must be in force for this vault once the call is done, the lists kept for the whole computer (alsoLocked, alsoWritable) counted. Otherwise the call is refused and nothing is written. Pass the tier the user was told.',
       },
     },
     required: ['vault'],
@@ -192,6 +203,10 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
     );
   }
 
+  if (args.ifTier !== undefined && !SECONDARY_MODES.includes(args.ifTier)) {
+    throw new Error(`set_secondary_vault_mode: \`ifTier\` must be one of ${SECONDARY_MODES.map((m) => `"${m}"`).join(', ')}.`);
+  }
+
   // EVERY ACCEPTANCE OR REFUSAL IS DECIDED INSIDE THE CONFIG LOCK, against the
   // file as it is — never against `registry.workspaceBinding`, which is what
   // this process loaded (or last wrote) and which another session may have
@@ -211,6 +226,7 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
   // decide if this session's ROUTING may move — see the block below.
   let wrote = false;
   const next = updateConfigBindings(configPath, (cfg) => {
+    assertBindingAsRead(cfg, cwd, args.ifBindingDigest, 'set_secondary_vault_mode');
     const existing = readBinding(cfg, cwd);
     if (!existing) {
       throw new Error(
@@ -239,6 +255,15 @@ export async function setSecondaryVaultMode(registry, args = {}, seams = {}) {
     previousMode = recordedMode(existing, vault);
     previousPaused = Array.isArray(existing.alsoPaused) && existing.alsoPaused.includes(vault);
     finalMode = modeGiven ? mode : previousMode;
+    if (args.ifTier !== undefined) {
+      // On file, and as this router enforces them: without a watch on the file, its own copy may be older.
+      const both = [[alsoLockedEntries(cfg), alsoWritableEntries(cfg)], [registry.alsoLocked, registry.alsoWritable]];
+      const inForce = both.map(([locked, writable]) => (finalMode === 'locked' || locked?.includes(vault) ? 'locked' : finalMode === 'writable' || writable?.includes(vault) ? 'writable' : 'soft'));
+      if (inForce.some((tier) => tier !== args.ifTier)) {
+        throw new Error(`set_secondary_vault_mode: the rights kept for the whole computer for "${shown}" now differ from those this change was made for, `
+          + 'so NOTHING WAS WRITTEN. Read list_vaults again, then ask the user again; if the config file already says so, reload the router first.');
+      }
+    }
     const finalPaused = pausedArg === undefined ? previousPaused : pausedArg;
     const changes = previousMode !== finalMode || previousPaused !== finalPaused;
     // AN ENTRY THE ROUTER HAD TO REPAIR TO READ IS NOT REWRITTEN BY A TIER

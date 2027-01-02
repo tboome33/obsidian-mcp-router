@@ -82,6 +82,11 @@ export function userSettingsPath(home = os.homedir()) {
 
 export const workspaceKey = (workspace) => normalizePathForCompare(path.resolve(String(workspace)));
 
+/** Is this file's content in the form this version writes? */
+export const isKnownState = (raw) => isPlain(raw) && raw.version === FILE_VERSION && isPlain(raw.workspaces)
+  && Object.values(raw.workspaces).every((entry) => isPlain(entry) && Array.isArray(entry.hooks) && entry.hooks.every((h) => typeof h === 'string'));
+const isPlain = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /** An empty state, or the file's, keeping only what this version understands. */
 export function parseState(raw) {
   const empty = { version: FILE_VERSION, workspaces: {} };
@@ -132,12 +137,66 @@ export function withHooks(state, workspace, change) {
   return { version: FILE_VERSION, workspaces };
 }
 
+/** What such a file holds; an editor may have put an invisible mark before it, which JSON has not. Throws where it cannot be read. */
+export const readJson = (file) => JSON.parse(readText(file));
+const readText = (file) => fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+
 export function readState(file = workspaceHooksPath()) {
   try {
-    return parseState(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return parseState(readJson(file));
   } catch {
     return parseState(null);
   }
+}
+
+/**
+ * The state for a person to look at or to change: no file is an empty one, but a
+ * file that cannot be read, or is not in this version's form, is an error.
+ * Taken for empty, it would show every hook off, and the next change would erase it.
+ */
+export const readKnownState = (file = workspaceHooksPath()) => parseState(readKnownRaw(file));
+
+/** The same, as it is written in the file; null where there is none. */
+export function readKnownRaw(file = workspaceHooksPath()) {
+  let raw;
+  try {
+    raw = readJson(file);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new Error(`${file} cannot be read: ${err.message}`);
+  }
+  if (!isKnownState(raw)) throw new Error(`${file} is not in the form this version writes: nothing was changed`);
+  return raw;
+}
+
+/**
+ * What `file` holds, with `name` switched for `workspace` and the rest kept:
+ * the other workspaces, and what this version does not know (a hook of a later
+ * one, a note added by hand), stay as they were written. Another spelling of
+ * `workspace` that holds such a thing stays too, without its known hooks: those
+ * are in one entry only.
+ */
+export function withHookKept(raw, workspace, name, isOn) {
+  const known = withHook(parseState(raw), workspace, name, isOn);
+  const key = workspaceKey(workspace);
+  const workspaces = {};
+  for (const [k, entry] of Object.entries(raw?.workspaces ?? {})) {
+    if (workspaceKey(k) !== key) {
+      workspaces[k] = entry;
+      continue;
+    }
+    const hooks = entry.hooks.filter((h) => !OPT_IN_HOOKS.includes(h));
+    const hasMore = hooks.length > 0 || Object.keys(entry).some((field) => field !== 'path' && field !== 'hooks');
+    if (hasMore) workspaces[k] = { ...entry, hooks };
+  }
+  const on = known.workspaces[key];
+  if (on) {
+    // In the entry that is there, or in one of its own.
+    const at = Object.keys(workspaces).find((k) => workspaceKey(k) === key) ?? key;
+    const kept = workspaces[at];
+    workspaces[at] = { ...on, ...kept, hooks: [...on.hooks, ...(kept?.hooks ?? [])] };
+  }
+  return { ...raw, version: FILE_VERSION, workspaces };
 }
 
 /** Written whole through a temporary file: a reader never sees half a file. */
@@ -174,9 +233,30 @@ export function globallyWiredHooks(settings) {
   return OPT_IN_HOOKS.filter((h) => found.has(h));
 }
 
+/**
+ * The same, to judge a change on: `null` where there is no such file. One that cannot be read throws: taken for empty, a
+ * hook on for the whole computer would be said off, and turned on here as well.
+ */
+export function readKnownSettings(file = userSettingsPath()) {
+  let settings;
+  try {
+    const said = readText(file);
+    // Empty, it sets nothing, as one that is not there.
+    if (!said.trim()) return null;
+    settings = JSON.parse(said);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw new Error(`Claude Code's settings (${file}) could not be read, so which hooks are on for the whole computer is not known. Nothing was changed.`);
+  }
+  if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error(`Claude Code's settings (${file}) are not the expected object, so which hooks are on for the whole computer is not known. Nothing was changed.`);
+  }
+  return settings;
+}
+
 export function readUserSettings(file = userSettingsPath()) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    return readJson(file);
   } catch {
     return null;
   }

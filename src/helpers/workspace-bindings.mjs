@@ -64,7 +64,7 @@ import { FAMILY_REFUSAL_CODE, familyActiveFor, familyActiveInConfig, familyNameB
 import { writeFileAtomicSync } from './write-file-atomic.mjs';
 import { createHash } from 'node:crypto';
 import { safeForMessage, identifierForCall } from './sanitize.mjs';
-import { bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
+import { alsoLockedEntries, bindableVaultNames, disabledVaultNames } from './vault-slug.mjs';
 import { envKeyOrigin, ENV_ORIGINS, dotenvRefusalHint, workspaceBindingProposal, workspaceLockProposed, isGatedDeployment } from './workspace-dotenv.mjs';
 import { acquireLock, lockPathFor } from './file-lock.mjs';
 import { worktreeMainCheckout } from './worktree-origin.mjs';
@@ -438,6 +438,30 @@ export function bindingEntryDigest(config, cwd, seams = {}) {
   return bindingSnapshot(config, cwd, seams).digest;
 }
 
+/** The refusal of a write made for an entry that is no longer the one on file. */
+export const BINDING_MOVED_CODE = 'EBINDINGMOVED';
+
+/**
+ * The precondition `ifBindingDigest` of the tools that change one setting of
+ * the entry. To be asked INSIDE the config's lock, of the file as it is there.
+ * Not given: no condition. The vault panel reads these words to say that the
+ * settings moved.
+ */
+export function assertBindingAsRead(cfg, cwd, digest, tool) {
+  if (digest === undefined) return;
+  const isSame = bindingEntryDigest(cfg, cwd) === digest;
+  // The digest is of the entry in use alone, and a write drops the others: one added since was seen by nobody.
+  if (isSame && bindingEntryAliases(cfg, cwd).length === 0) return;
+  const err = new Error(isSame
+    ? `${tool}: your config now holds this workspace under several spellings of its folder, and this change would drop the others. `
+      + 'NOTHING WAS RECORDED. Read list_vaults again, then ask the user which entry is theirs.'
+    : `${tool}: this workspace's binding entry now differs from the one this change was made for `
+    + '(another session changed it). NOTHING WAS RECORDED. Read list_vaults again, then ask the user again.',
+  );
+  err.code = BINDING_MOVED_CODE;
+  throw err;
+}
+
 /**
  * This workspace's binding entry AS THE FILE HOLDS IT — before
  * `normalizeBinding` repairs anything — or null when the file has none.
@@ -585,6 +609,18 @@ export function bindingOnFileOf(config, cwd, seams = {}) {
     // from here gives the worktree its own entry.
     inheritedFrom: typeof binding?.inheritedFrom === 'string' ? binding.inheritedFrom : null,
   };
+}
+
+/** Do these two readings of a binding give the same vaults, with the same rights, pauses, limit and search scope? */
+export function isSameReach(one, other) {
+  const said = (b) => {
+    if (!b?.vault) return null;
+    const also = [...(b.also ?? [])].sort();
+    const among = (names) => also.filter((n) => (names ?? []).includes(n));
+    const mode = b.primaryTier?.vault === b.vault ? b.primaryTier.mode : 'writable';
+    return [b.vault, also, among(b.alsoLocked), among(b.alsoWritable), among(b.alsoPaused), mode, b.searchScope ?? 'ask', b.locked === true];
+  };
+  return JSON.stringify(said(one)) === JSON.stringify(said(other));
 }
 
 export function bindingEntryAliases(config, cwd) {
@@ -1443,8 +1479,9 @@ export const NEVER_MEMBERSHIP_CODE = 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL';
  * one function every binding writer goes through (confirm_workspace_binding,
  * lock_vault --persist, the setup CLI's link and attach that provision_vault
  * drives, the load-time migration, the tier setters), so a writer added
- * tomorrow is held without knowing about it. Only confirm_workspace_binding
- * passes `allowGrowUnderNever`, and only on the vault panel's mark.
+ * tomorrow is held without knowing about it. Two pass `allowGrowUnderNever`:
+ * confirm_workspace_binding, on the vault panel's mark, and panel-actions.mjs,
+ * for a link the person said yes to under a question that names the vault.
  *
  * Read from what is stored: the entry's own scope (an unreadable value reads
  * "never"), else the inherited one (a worktree whose main checkout says
@@ -1599,6 +1636,19 @@ export function withoutHiddenLink(cfg, cwd, primary = null) {
   if (primary !== null && (isHidden(primary) || !bindableVaultNames(cfg).has(primary) || disabledVaultNames(cfg).has(primary))) {
     throw refuse('This vault cannot be the primary: it is not registered, or it is disabled.');
   }
+  if (primary !== null) {
+    const entries = entriesFor(cfg, cwd).map(([, raw]) => raw);
+    // One folder written in two ways: which entry counts is not this act's to say, and the router
+    // refuses the rest of the panel's change after it (workspace-binding.mjs, severalSpellingsError).
+    if (entries.length > 1) {
+      throw refuse('The router config holds this project more than once, under several spellings of its folder: keep a single entry in that file, then choose again.');
+    }
+    // Linked here, and read-only for the whole computer: the first place would make it writable
+    // (the rule of every binding writer: vault-reach.mjs, isPromotionOfLockedSecondaryOnDisk).
+    if (alsoLockedEntries(cfg).includes(primary) && entries.some((raw) => rawSecondaryTiers(raw)?.also.includes(primary))) {
+      throw refuse('This vault is linked here as read-only, by a setting of the whole computer: choose another primary.');
+    }
+  }
   const all = { ...cfg[WORKSPACE_BINDINGS_KEY] };
   for (const [key, raw] of entriesFor(cfg, cwd)) {
     const entry = { ...raw };
@@ -1711,9 +1761,13 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // list through as it carries any field it does not write. Only the
   // secondaries that stay are kept: a vault that leaves `also` leaves its
   // pause, and does not come back paused the day it is bound again.
+  // Nor does a name the stored list kept without its vault being bound (a hand
+  // edit): it paused nothing, and does not start to for a vault bound now.
   if (Object.prototype.hasOwnProperty.call(entry, 'alsoPaused')) {
+    const isNamed = Object.prototype.hasOwnProperty.call(normalized, 'alsoPaused');
+    const was = rawSecondaryTiers(storedRaw)?.also ?? [];
     const kept = Array.isArray(entry.alsoPaused)
-      ? [...new Set(entry.alsoPaused.filter((n) => typeof n === 'string' && normalized.also.includes(n)))]
+      ? [...new Set(entry.alsoPaused.filter((n) => typeof n === 'string' && normalized.also.includes(n) && (isNamed || was.includes(n))))]
       : [];
     if (kept.length) entry.alsoPaused = kept;
     else delete entry.alsoPaused;
@@ -1723,9 +1777,12 @@ export function withBinding(config, cwd, binding, { allowGrowUnderNever = false 
   // writer that does not name it carries the stored one through — and it is
   // kept only while it still qualifies THIS primary (a re-binding leaves it
   // naming the old one). "writable" is the absence of a restriction and is
-  // never written down.
+  // never written down. Nor does one the stored entry kept for a vault that
+  // was not its primary (a hand edit) start to apply to a primary chosen now.
   if (Object.prototype.hasOwnProperty.call(entry, 'primaryTier')) {
-    const kept = normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier;
+    const isNamed = Object.prototype.hasOwnProperty.call(normalized, 'primaryTier');
+    const wasPrimary = storedRaw?.vault === normalized.vault;
+    const kept = isNamed || wasPrimary ? normalizePrimaryTier(entry.primaryTier, normalized.vault).primaryTier : undefined;
     if (kept && kept.mode !== 'writable') entry.primaryTier = kept;
     else delete entry.primaryTier;
   }

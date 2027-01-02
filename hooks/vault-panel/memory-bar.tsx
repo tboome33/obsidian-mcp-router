@@ -51,7 +51,7 @@ const MemoryBar: ClientModule<Given, Held> = (given, surface) => {
   return (
     <Box flexDirection="column" alignItems="center" width={2} height={rows}>
       <Box height={(rows * top) / total} flexShrink={0} />
-      <Box height={(rows * size) / total} width={1} flexShrink={0} backgroundColor={held ? '#707070' : '#a0a0a0'} />
+      <Box height={(rows * size) / total} width={1} flexShrink={0} backgroundColor={held ? '#a68ce3' : '#a68ce39c'} />
     </Box>
   )
 }

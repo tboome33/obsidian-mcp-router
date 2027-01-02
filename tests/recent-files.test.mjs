@@ -263,8 +263,11 @@ test('note dates: 20,000 notes are read whole, and the answer keeps to the limit
   assert.deepEqual([got.total, got.files.length, got.files[0].path], [20000, 100, 'wiki/some/folder/of/the/vault/note-19999.md']);
 });
 
-test('the arguments: one vault, one list, a whole number from 1 to 100, and nothing else', () => {
-  const ok = { vault: 'work', list: 'note-dates', limit: 100 };
+test('the arguments: one vault, one list, a whole number from 1 to 100, or to 1000 for the dates, and nothing else', () => {
+  const ok = { vault: 'work', list: 'router-writes', limit: 100 };
+  const dates = { vault: 'work', list: 'note-dates', limit: 1000 };
+  assert.deepEqual(checkRecentArguments(dates), dates);
+  assert.ok(checkRecentArguments({ ...dates, limit: 1001 }).error);
   assert.deepEqual(checkRecentArguments(ok), ok);
   assert.deepEqual(checkRecentArguments({ ...ok, limit: 1 }).limit, 1);
   for (const bad of [undefined, null, [], {}, { ...ok, vault: '' }, { ...ok, vault: ['work'] }, { ...ok, list: 'both' }, { ...ok, limit: 0 }, { ...ok, limit: 101 }, { ...ok, limit: 1.5 }, { ...ok, limit: '5' }, { ...ok, project: 'x' }]) {
@@ -405,7 +408,7 @@ test('the panel reads one allowed vault on request, and nothing is asked before'
   for (const name of ['garden', FAMILY, 'no-such-vault']) {
     for (const list of ['note-dates', 'router-writes']) assert.deepEqual(await server.recent(name, list), { status: 'unavailable' }, name);
   }
-  for (const args of [{}, { vault: 'work', list: 'note-dates', limit: 101 }, { vault: 'work', list: 'note-dates', limit: 5, project: p.id }]) {
+  for (const args of [{}, { vault: 'work', list: 'router-writes', limit: 101 }, { vault: 'work', list: 'note-dates', limit: 1001 }, { vault: 'work', list: 'note-dates', limit: 5, project: p.id }]) {
     assert.equal((await server.call('read_recent_files', args)).isError, true);
   }
   assert.equal(p.asked.length, 1);

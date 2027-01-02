@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](README.md)
 
-> This page lists the router conventions: fourteen that you choose for each vault, and one, coming soon, that will always hold. Each has one line and a link to its detailed sheet.
+> This page lists the router conventions: fourteen that you choose for each vault, and one that always holds. Each has one line and a link to its detailed sheet.
 
 ## What is a convention?
 
@@ -14,24 +14,24 @@ So installing a convention means adding its section to the file. Removing it mea
 
 ## The conventions, one per line
 
-All of them are a choice, except one, coming soon: "Summary at the top of the page" will hold in every vault, with nothing to install. Version 0.141.1 and earlier do not have it.
+All of them are a choice, except one: "Summary at the top of the page" holds in every vault, with nothing to install, since version 0.142.0.
 
 | Convention | What it does, in one line |
 |---|---|
 | [Enriching the wiki](auto-enrichment.en.md) (`auto-enrichment`) | Claude offers to record in the wiki what is worth keeping from a conversation, according to the chosen mode. |
-| [Evidence for claims](claim-citations.en.md) (`claim-citations`) | A claim taken from a long source gives the lines of the source that back it up. |
-| [Checking the vault at the start](default-vault-health-check.en.md) (`default-vault-health-check`) | At the start of a session, Claude checks that the vault responds; if not, it says so, with a link to open it. |
+| [Citing the source passages](claim-citations.en.md) (`claim-citations`) | A claim taken from a long source gives the lines of the source that back it up. |
+| [Checking the vault at startup](default-vault-health-check.en.md) (`default-vault-health-check`) | At the start of a session, Claude checks that the vault responds; if not, it says so, with a link to open it. |
 | [Page descriptions](description-frontmatter.en.md) (`description-frontmatter`) | Each page carries a "description" sentence that says what you learn from it. |
-| [Family filing](family-routing.en.md) (`family-routing`) | For a vault shared by a family: each note goes into the folder of the person it concerns, and nothing sensitive is written without a yes. |
-| [Headings in order](heading-hierarchy.en.md) (`heading-hierarchy`) | Each page has a single main title, then sections and subsections in order. |
-| [Languages](languages.en.md) (`languages`) | Declares the languages of the vault; the first one is the main language of the pages. |
+| [Family notes](family-routing.en.md) (`family-routing`) | For a vault shared by a family: each note goes into the folder of the person it concerns, and nothing sensitive is written without a yes. |
+| [Heading hierarchy](heading-hierarchy.en.md) (`heading-hierarchy`) | Each page has a single main title, then sections and subsections in order. |
+| [Languages of the vault](languages.en.md) (`languages`) | Declares the languages of the vault; the first one is the main language of the pages. |
 | [Short journal](log-discipline.en.md) (`log-discipline`) | The journal stays an index of one line per step; the detail goes into one file per session. |
-| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Coming soon, always on.** Each page opens with a short summary, for people and for agents alike. |
+| [Summary at the top of the page](page-summary.en.md) (`page-summary`) | **Always on.** Each page opens with a short summary, for people and for agents alike. |
 | [Paths kept apart](path-disambiguation.en.md) (`path-disambiguation`) | Prevents mixing up the project path and the vault path when the two folders have the same name. |
-| [Prompt status](prompt-status.en.md) (`prompt-status`) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
-| [Roadmaps kept up to date](roadmap-discipline.en.md) (`roadmap-discipline`) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |
-| [Page sources](source-type.en.md) (`source-type`) | Each page says where its content comes from: quoted from a source, inferred from it, or written by Claude. |
-| [Validity in time](temporal-validity.en.md) (`temporal-validity`) | A page can say from when to when it applies (a rate, a rule, a contract). |
+| [Status of the prompts](prompt-status.en.md) (`prompt-status`) | A page of type "prompt" (a work order) carries a status that says where its execution stands. |
+| [Following the roadmaps](roadmap-discipline.en.md) (`roadmap-discipline`) | The roadmaps of the vault have a fixed shape, and their checkboxes are ticked as soon as the work is delivered. |
+| [Origin of the content](source-type.en.md) (`source-type`) | Each page says where its content comes from: quoted from a source, inferred from it, or written by Claude. |
+| [Period of validity](temporal-validity.en.md) (`temporal-validity`) | A page can say from when to when it applies (a rate, a rule, a contract). |
 | [Searching before answering](wiki-query-first.en.md) (`wiki-query-first`) | Claude searches the wiki before answering a substantial question. |
 
 ## How each sheet is built
@@ -48,9 +48,9 @@ All the sheets follow the same plan, so that you find the same information in th
 
 ## Install or remove a convention
 
-There are two ways to do it, and they give the same result. A third one comes with the new panel.
+There are three ways to do it, and they give the same result.
 
-**From "Memory".** This is the new panel, not in version 0.141.1 or earlier. There, the **⚙ Conventions** button of a vault shows one card per convention, with a help text, and a switch for those that are a choice. If you do not have it yet, use one of the two ways below.
+**From "Memory".** This is the new panel, since version 0.142.0. There, the **Conventions** button of a vault shows one card per convention, with a help text, and a switch for those that are a choice. If you do not have it yet, use one of the two ways below.
 
 **From the vault panel.** Open the **Configuration** tab, section **Conventions**. Each convention has a checkbox: tick it to install, untick it to remove. Nothing is written until you have clicked **Save**; **Cancel** discards your changes.
 

@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](page-summary.md)
 
-**Coming soon.** Version 0.141.1 of the router and earlier do not check this rule.
+**Since version 0.142.0.** Earlier versions of the router do not check this rule.
 
 > Every page of the wiki opens with a short summary: what it concludes, and what you will find in it. It is the only convention that is not a choice: it holds in every vault.
 
@@ -62,6 +62,6 @@ A simple addition at the end of a page is not checked, unless it creates the pag
 
 There is nothing to install or remove. The rule comes from the router, not from the conventions file of the vault.
 
-**In "Memory"**, the vault's **⚙ Conventions** button, it is the first of the list. It is marked **Always on**, with a lock in place of the switch.
+**In "Memory"**, the vault's **Conventions** button, it is the first of the list. It is marked **Always on**, with a lock in place of the switch.
 
 See also: [the list of conventions](README.en.md).

@@ -13,10 +13,11 @@
  *   node scripts/family-access.mjs status   --workspace <dir>
  *   node scripts/family-access.mjs allow    --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
  *   node scripts/family-access.mjs journal  --on|--off [--expect-vault <name>|--expect-none] [--workspace <dir>]
- *   node scripts/family-access.mjs activate --workspace <dir> --on|--off [--expect-vault <name>]
+ *   node scripts/family-access.mjs activate --workspace <dir> --on|--off [--with-option] [--expect-vault <name>]
  *   node scripts/family-access.mjs forget-link --workspace <dir> [--primary <name>] [--expect-vault <name>]
  *   node scripts/family-access.mjs family   --vault <name> | --none [--workspace <dir>]
  *   node scripts/family-access.mjs open     --vault <name> --on|--off [--workspace <dir>]
+ *   node scripts/family-access.mjs open     --vaults '{"on":[<name>…],"off":[<name>…]}' [--workspace <dir>]
  *   node scripts/family-access.mjs register-family --name <name> --base-url <url> [--tls-insecure]
  *        [--description <text>] [--expect-vault <name>|--expect-none] [--workspace <dir>]   (API key on stdin)
  *
@@ -27,6 +28,9 @@
  * change is refused if the config names another one by the time it is made
  * (another window may have changed it), so a click never acts on a vault it
  * did not show.
+ *
+ * `activate --on --with-option` also turns the general option on, by the same
+ * write, where no other workspace had activated the family vault.
  *
  * `family` (declaring which vault is the family vault, or none) keeps a copy
  * of the config as it was, `config.json.bak-family-<timestamp>-<random>`: it is
@@ -67,8 +71,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
-import { updateConfigBindings, canonicalWorkspaceKey, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
-import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
+import { updateConfigBindings, bindingEntryDigest, canonicalWorkspaceKey, readBinding, hiddenLinkRole, withoutHiddenLink } from '../src/helpers/workspace-bindings.mjs';
+import { bindableVaultNames, openVaultEntries, registeredVaultPaths, vaultSlug, vaultMarks, disabledVaultNames } from '../src/helpers/vault-slug.mjs';
+import { jsonOnce } from '../src/helpers/json-once.mjs';
+import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { isWindowsPath } from '../src/helpers/vault-path-identity.mjs';
 import {
   remoteVaultEntryFromArgs,
@@ -85,6 +91,7 @@ import {
   FAMILY_REFUSAL_CODE,
   withActivationAllowed,
   withWorkspaceActivation,
+  withWorkspaceActivationAndOption,
   withFamilyJournal,
   withFamilyVault,
   withOpenVault,
@@ -94,8 +101,8 @@ import {
 // the NEXT token whatever it looks like, so a vault named like an option
 // ("--workspace") is a value, never an option (Codex, 2026-12-20). An unknown
 // token, a repeated option or a missing value is refused.
-const VALUE_OPTIONS = new Set(['--vault', '--workspace', '--expect-vault', '--primary', '--name', '--base-url', '--description']);
-const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure']);
+const VALUE_OPTIONS = new Set(['--vault', '--vaults', '--workspace', '--expect-vault', '--expect-seal', '--primary', '--name', '--base-url', '--description']);
+const FLAG_OPTIONS = new Set(['--on', '--off', '--none', '--expect-none', '--tls-insecure', '--with-option', '--activate']);
 const parsedArgs = new WeakMap();
 function parse(args) {
   if (parsedArgs.has(args)) return parsedArgs.get(args);
@@ -131,6 +138,17 @@ function option(args, name) {
 
 function flag(args, name) {
   return parse(args).flags.has(name);
+}
+
+/** The vaults to open and to close at once: names, each on one side only. */
+function openedIn(text) {
+  const given = jsonOnce(text);
+  const { on = [], off = [], ...rest } = given && typeof given === 'object' && !Array.isArray(given) ? given : { on: null };
+  const all = Array.isArray(on) && Array.isArray(off) ? [...on, ...off] : [];
+  if (all.length === 0 || Object.keys(rest).length > 0 || new Set(all).size !== all.length || !all.every((name) => typeof name === 'string' && name !== '')) {
+    throw new Refusal('--vaults must be {"on": [names], "off": [names]}, each name once. Nothing was changed.');
+  }
+  return { on, off };
 }
 
 function onOff(args) {
@@ -201,6 +219,7 @@ export function vaultPlaces(cfg, readFile) {
 export function status(cfg, workspace, readFile) {
   const access = readFamilyAccess(cfg);
   const key = workspace ? canonicalWorkspaceKey(workspace) : null;
+  const links = workspace ? readBinding(cfg, workspace) : null;
   return {
     familyVault: access.vault,
     // The block is there but not in the shape this script writes: shown, never
@@ -216,23 +235,90 @@ export function status(cfg, workspace, readFile) {
     // The role it still holds in this folder's binding while it is not active.
     hiddenLink: workspace ? hiddenLinkRole(cfg, workspace) : null,
     openVaults: openVaultEntries(cfg),
+    // Unless the reach is limited to what a workspace declares, that list changes nothing.
+    isReachOpen: cfg?.vaultReach !== 'declared',
     vaults: [...bindableVaultNames(cfg)].sort(),
+    // Those `open --on` accepts, but for what only their own folders and files tell.
+    openable: access.invalid ? [] : openableNames(cfg, { isRead: false }),
     // The family vault and every other name of it (same folder or REST
     // address): never offered as an open vault. Only the family vault's own
     // folders are resolved on disk, so a slow mount of another vault cannot
-    // hold the status up; withOpenVault keeps the full check.
-    familyNames: familyNamesInConfig(cfg, bindableVaultNames(cfg)),
+    // hold the status up; withOpenVault keeps the full check. The http port the
+    // config keeps counts too: a write about a link is refused on it.
+    familyNames: [...new Set([...familyNamesInConfig(cfg, bindableVaultNames(cfg)), ...familyAliases(cfg, { isRead: false })])].sort(),
+    // What each name stands for, as a mark that tells no address: given to another vault, what was ticked of it is forgotten.
+    marks: vaultMarks(cfg),
     // Where each vault is, and what this machine's ones listen on.
     ...vaultPlaces(cfg, readFile),
+    // What a question about these vaults rests on: given back with the answer (--expect-seal).
+    seal: sealOf(cfg, workspace),
+    // This folder's links as they are now: the panel read them elsewhere, perhaps before.
+    binding: workspace ? bindingEntryDigest(cfg, workspace) : null,
+    // What of these links would keep a vault activated here out of reach, under
+    // the same seal: the router says none of it where they may not be named.
+    pausedHere: links?.alsoPaused ?? [],
+    isLimitedHere: links?.locked === true,
+    // The vault that limit leaves, but where the router may not name it.
+    primaryHere: links && hiddenLinkRole(cfg, workspace) !== 'primary' ? links.vault ?? null : null,
     // A running session keeps the reach it loaded until its config reloads.
     appliesAfterReload: true,
   };
+}
+
+// The workspace, and the whole config but for what other projects are linked to. Anything of it moved, and a yes given
+// before may be about something else: asking again costs less than a list of
+// what matters, which would forget one.
+function sealOf(cfg, workspace) {
+  const { workspaceBindings: _bindings, panelProjects: _projects, ...rest } = cfg;
+  const text = JSON.stringify([rest, ...(workspace ? [canonicalWorkspaceKey(workspace), bindingEntryDigest(cfg, workspace)] : [])]);
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+// The same, on the file as it is under the lock.
+function expectSeal(args, cfg) {
+  const seal = option(args, '--expect-seal');
+  if (seal !== null && seal !== sealOf(cfg, option(args, '--workspace'))) {
+    throw new Refusal('the settings changed since this was shown. Nothing was changed; look again and retry.');
+  }
+}
+
+// The vaults that can be opened to every workspace: loaded by the router (an
+// entry turned off, or without its address or key, is not), and no name of the family vault, on the same
+// comparison as when a vault is linked: the ports the config keeps count beside those read.
+function openableNames(cfg, how) {
+  const off = disabledVaultNames(cfg);
+  const remotes = (Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r && r.name && r.baseUrl && r.apiKey && r.enabled !== false).map((r) => r.name);
+  const loaded = new Set([...registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)), ...remotes]);
+  const family = new Set([readFamilyAccess(cfg).vault, ...familyAliases(cfg, { isKept: true, ...how })]);
+  return [...bindableVaultNames(cfg)].filter((n) => loaded.has(n) && !off.has(n) && !family.has(n)).sort();
 }
 
 function knownVault(cfg, name) {
   if (typeof name !== 'string' || name === '') throw new Refusal('--vault <name> is required');
   if (!bindableVaultNames(cfg).has(name)) throw new Refusal(`no vault named "${name}" is registered`);
   return name;
+}
+
+// The family vault under another of its names is no change of vault, yet it
+// would clear the activations and the journal: refused, on the full check (the
+// folders as they resolve, the addresses the vaults' own files give). Another
+// name can still be chosen: `--none` first.
+function otherThanFamily(cfg, name) {
+  const { vault, invalid } = readFamilyAccess(cfg);
+  if (vault !== null && !invalid && name !== vault && familyAliases(cfg, { isKept: true }).includes(name)) {
+    throw new Refusal(`"${name}" is another name of the family vault already chosen, "${vault}". Nothing was changed.`);
+  }
+  return name;
+}
+
+// Chosen as the family vault, it takes every other name of it off the vaults
+// open to all, those only the vaults' own files or a kept port tell included:
+// left there, one would be open again once another family vault is chosen.
+function chosenAsFamily(cfg, name) {
+  const next = withFamilyVault(cfg, otherThanFamily(cfg, name));
+  // Nothing on that list: no vault's files are read for it.
+  if (openVaultEntries(next).length === 0) return next;
+  return familyAliases(next, { isKept: true }).reduce((out, other) => withOpenVault(out, other, false), next);
 }
 
 // An error the script can say as it is. Anything else is reported by its code
@@ -330,6 +416,7 @@ function expectFamily(args, cfg) {
 export function run(args, configPath = routerConfigPath(), { stdin = () => '', readVaultFile } = {}) {
   const [command] = parse(args).positional;
   const workspace = option(args, '--workspace');
+  if (command !== 'open' && option(args, '--vaults') !== null) throw new Refusal('--vaults goes with open');
 
   if (command === 'status') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');
@@ -357,7 +444,12 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
   } else if (command === 'activate') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');
     const isOn = onOff(args);
-    change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withWorkspaceActivation(cfg, workspace, isOn); };
+    const withOption = flag(args, '--with-option');
+    if (withOption && !isOn) throw new Refusal('--with-option goes with --on');
+    change = (cfg) => {
+      expectFamily(args, cfg); expectSeal(args, cfg); refuseMalformed(cfg);
+      return withOption ? withWorkspaceActivationAndOption(cfg, workspace) : withWorkspaceActivation(cfg, workspace, isOn);
+    };
   } else if (command === 'forget-link') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');
     change = (cfg) => { expectFamily(args, cfg); refuseMalformed(cfg); return withoutHiddenLink(cfg, workspace, option(args, '--primary')); };
@@ -365,7 +457,16 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     const none = flag(args, '--none');
     const name = option(args, '--vault');
     if (none === (name !== null)) throw new Refusal('exactly one of --vault <name>, --none is required');
-    change = (cfg) => { expectFamily(args, cfg); return withFamilyVault(cfg, none ? null : knownVault(cfg, name)); };
+    // Declared and activated here by one write, or neither.
+    const isHere = flag(args, '--activate');
+    if (isHere && none) throw new Refusal('--activate goes with --vault <name>');
+    if (isHere && !workspace) throw new Refusal('--workspace <dir> is required');
+    change = (cfg) => {
+      expectFamily(args, cfg);
+      expectSeal(args, cfg);
+      const next = none ? withFamilyVault(cfg, null) : chosenAsFamily(cfg, knownVault(cfg, name));
+      return isHere ? withWorkspaceActivationAndOption(next, workspace) : next;
+    };
   } else if (command === 'register-family') {
     // Everything that needs no config is checked before the lock is taken.
     const key = String(stdin()).replace(/\r?\n$/, '');
@@ -401,14 +502,35 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
         throw new Refusal('that name is listed in disabledVaults: the vault would never load. Nothing was changed.');
       }
       const { next } = withRemoteVaultEntry(cfg, parsed.entry);
-      return withFamilyVault(next, parsed.name);
+      return chosenAsFamily(next, parsed.name);
+    };
+  } else if (command === 'open' && option(args, '--vaults') !== null) {
+    // Several at once, by one write or none: { "on": [names], "off": [names] }.
+    const { values, flags } = parse(args);
+    if (flags.size > 0 || [...values.keys()].some((name) => !['--vaults', '--workspace', '--expect-seal'].includes(name))) throw new Refusal('--vaults goes without --vault, --on, --off and the options of other commands');
+    const { on, off } = openedIn(option(args, '--vaults'));
+    change = (cfg) => {
+      expectSeal(args, cfg);
+      if (on.length > 0) refuseMalformed(cfg);
+      const closed = off.reduce((next, name) => withOpenVault(next, name, false), cfg);
+      const next = on.reduce((so, name) => withOpenVault(so, knownVault(cfg, name), true), closed);
+      const shut = on.find((name) => !openableNames(cfg).includes(name));
+      if (shut !== undefined) throw new Refusal(`"${shut}" cannot be an open vault: it is turned off in the router, or it is another name of the family vault. Nothing was changed.`);
+      return next;
     };
   } else if (command === 'open') {
     const name = option(args, '--vault');
     const isOn = onOff(args);
     if (!isOn && (typeof name !== 'string' || name === '')) throw new Refusal('--vault <name> is required');
     // Taking a vault out needs no registration check: a stale name must be removable.
-    change = (cfg) => withOpenVault(cfg, isOn ? knownVault(cfg, name) : name, isOn);
+    change = (cfg) => {
+      expectSeal(args, cfg);
+      if (!isOn) return withOpenVault(cfg, name, false);
+      refuseMalformed(cfg);
+      const next = withOpenVault(cfg, knownVault(cfg, name), true);
+      if (!openableNames(cfg).includes(name)) throw new Refusal(`"${name}" cannot be an open vault: it is turned off in the router, or it is another name of the family vault. Nothing was changed.`);
+      return next;
+    };
   } else {
     throw new Refusal(`unknown command: ${command ?? '(none)'}`);
   }

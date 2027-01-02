@@ -4,11 +4,14 @@
 // folder; hidden from list_vaults; shared for the write precondition; skipped
 // by the hooks; changed only by scripts/family-access.mjs.
 
+import { familyAliases } from '../src/helpers/panel-family-names.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 import {
   readFamilyAccess,
@@ -27,8 +30,7 @@ import {
   withFamilyJournal,
   familyJournalOff,
   withFamilyVault,
-  withOpenVault,
-} from '../src/helpers/family-access.mjs';
+  withOpenVault, familyNamesInConfig, familyNamesFromConfig, sharesFamilyKeysInConfig, localFamilyCandidate } from '../src/helpers/family-access.mjs';
 import { isVaultReachable } from '../src/helpers/vault-reach.mjs';
 import { sharingRequirement, SHARING_REASONS } from '../src/helpers/vault-sharing.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
@@ -425,6 +427,38 @@ describe('scripts/family-access.mjs — backup, errors, stale clicks', () => {
     return { home, configPath, text };
   };
   const backups = (home) => fs.readdirSync(home).filter((f) => f.includes('.bak-family-'));
+  test('the family vault under another of its names is refused, and its activations stay', (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fam-alias-'));
+    const dir = (name) => { const d = path.join(home, name); fs.mkdirSync(d); return d; };
+    const [fam, other] = [dir('fam'), dir('other')];
+    const link = path.join(home, 'link');
+    try { fs.symlinkSync(fam, link, 'junction'); } catch (err) { t.skip(`cannot create a junction here (${err.code})`); return; }
+    // The address its own file gives, which the config does not hold.
+    const plugin = path.join(fam, '.obsidian', 'plugins', 'obsidian-local-rest-api');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'data.json'), JSON.stringify({ port: 27881, insecurePort: 27882, enableInsecureServer: true, apiKey: 'k' }));
+    const configPath = path.join(home, 'config.json');
+    const text = `${JSON.stringify({
+      portRegistry: { [fam]: 27995, [link]: 27996, [other]: 27997 }, vaultNames: { [fam]: 'fam', [link]: 'linked', [other]: 'other' },
+      remoteVaults: [{ name: 'by-address', baseUrl: 'https://127.0.0.1:27881', apiKey: 'k' }],
+      familyAccess: { vault: 'fam', allowWorkspaceActivation: true, activeWorkspaces: [KEY], sessionJournal: true },
+    }, null, 2)}\n`;
+    fs.writeFileSync(configPath, text);
+    // In a process of its own, as it runs: this one has loaded the server, which reads no vault's folder.
+    const choose = (name) => JSON.parse(spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/family-access.mjs', import.meta.url)), 'family', '--vault', name], {
+      encoding: 'utf8', env: { ...process.env, OBSIDIAN_ROUTER_CONFIG: configPath, HOME: home, USERPROFILE: home, OBSIDIAN_ROUTER_SERVER_PROCESS: '' },
+    }).stdout);
+    for (const name of ['linked', 'by-address']) {
+      assert.match(choose(name).error, /another name of the family vault/, name);
+      assert.equal(fs.readFileSync(configPath, 'utf8'), text, name);
+    }
+    // Positive control: another vault is chosen, and that clears them.
+    assert.equal(choose('other').error, undefined);
+    const now = JSON.parse(fs.readFileSync(configPath, 'utf8')).familyAccess;
+    assert.deepEqual([now.vault, now.activeWorkspaces ?? []], ['other', []]);
+    // The link only, never what it points to.
+    try { fs.unlinkSync(link); } catch { fs.rmdirSync(link); }
+  });
   test('the backup holds the exact prior bytes, is private, and is made only when something changes', () => {
     const { home, configPath, text } = fresh({});
     const out = runScript(['family', '--vault', 'fam'], configPath);
@@ -481,6 +515,13 @@ describe('scripts/family-access.mjs — backup, errors, stale clicks', () => {
     assert.ok(fs.readFileSync(out.backup).equals(raw));
     fs.writeFileSync(configPath, Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]));
     assert.throws(() => runScript(['family', '--vault', 'fam'], configPath), /not valid UTF-8/);
+  });
+  test('status marks what each name stands for, and tells no address by it', () => {
+    const at = (baseUrl) => runScript(['status', '--workspace', WS], fresh({ remoteVaults: [{ name: 'loin', baseUrl, apiKey: 'inventee' }] }).configPath).marks;
+    const [one, same, other] = ['https://10.0.0.5:27124', 'https://10.0.0.5:27124', 'https://10.0.0.5:27125'].map(at);
+    assert.equal(one.loin, same.loin);
+    assert.notEqual(one.loin, other.loin);
+    assert.doesNotMatch(JSON.stringify(one), /10\.0\.0\.5/);
   });
   test('status reports a malformed block', () => {
     const { configPath } = fresh({ familyAccess: { vault: 'fam', allowWorkspaceActivation: 'yes' } });
@@ -592,6 +633,16 @@ describe('scripts/family-access.mjs', () => {
     assert.ok(fs.existsSync(declared.backup));
     assert.throws(() => runScript(['activate', '--workspace', WS, '--on'], configPath), /turned off/);
     assert.throws(() => runScript(['open', '--vault', 'fam', '--on'], configPath), /cannot be an open vault/);
+    assert.throws(() => runScript(['open', '--vaults', '{"on":["autre"],"on":["fam"]}'], configPath), /each name once/);
+    // Shown before another window changed them: the list is not written over.
+    const stale = runScript(['status', '--workspace', WS], configPath).seal;
+    runScript(['allow', '--on'], configPath);
+    const unchanged = fs.readFileSync(configPath, 'utf8');
+    assert.throws(() => runScript(['open', '--workspace', WS, '--expect-seal', stale, '--vaults', '{"off":["notes"]}'], configPath), /changed since this was shown/);
+    assert.equal(fs.readFileSync(configPath, 'utf8'), unchanged);
+    runScript(['allow', '--off'], configPath);
+    assert.throws(() => runScript(['allow', '--on', '--vaults', '{"off":["notes"]}'], configPath), /--vaults goes with open/);
+    for (const more of [['--vault', 'fam', '--off'], ['--off'], ['--on'], ['--none'], ['--vault', 'fam']]) assert.throws(() => runScript(['open', ...more, '--vaults', '{"on":["autre"]}'], configPath), /--vaults goes without/);
     assert.throws(() => runScript(['family', '--vault', 'nope'], configPath), /no vault named/);
     runScript(['allow', '--on'], configPath);
     const on = runScript(['activate', '--workspace', WS, '--on'], configPath);
@@ -599,6 +650,15 @@ describe('scripts/family-access.mjs', () => {
     const off = runScript(['allow', '--off', '--workspace', WS], configPath);
     assert.equal(off.activeHere, false);
     assert.equal(off.savedHere, true);
+    // The option with it, by one write; never where that gives it back to another workspace.
+    assert.throws(() => runScript(['activate', '--workspace', WS, '--off', '--with-option'], configPath), /goes with --on/);
+    const both = runScript(['activate', '--workspace', WS, '--on', '--with-option', '--expect-vault', 'fam'], configPath);
+    assert.deepEqual([both.allowWorkspaceActivation, both.activeHere], [true, true]);
+    runScript(['activate', '--workspace', path.join(home, 'autre'), '--on'], configPath);
+    runScript(['allow', '--off'], configPath);
+    const before = fs.readFileSync(configPath, 'utf8');
+    assert.throws(() => runScript(['activate', '--workspace', WS, '--on', '--with-option'], configPath), /give it back to them/);
+    assert.equal(fs.readFileSync(configPath, 'utf8'), before);
   });
 });
 
@@ -981,5 +1041,80 @@ describe('a registry still holding the name of the inactive family vault', () =>
     assert.throws(() => r.resolveVault('work'), (err) => /locked/.test(err.message) && !err.message.includes(NAME));
     const answer = await listVaults(held({ vaults: [], lockedVault: NAME, defaultVault: NAME, skipped: [] }));
     assert.deepEqual([answer.lockedTo, answer.lockedHidden, answer.defaultVault], [null, true, null]);
+  });
+});
+
+describe('the other names of the family vault, however long the chain', () => {
+  const folder = path.resolve('/v/shared');
+  const at = (name, port, localPath) => ({ name, baseUrl: `https://vault.test:${port}`, apiKey: 'k', ...(localPath ? { localPath } : {}) });
+  const chain = [at('family', 1), at('bridge1', 1, folder), at('bridge2', 2, folder), at('target', 2), at('other', 3)];
+
+  test('each name found brings the next one, in any order; another vault is left out', () => {
+    for (const remoteVaults of [chain, [...chain].reverse()]) {
+      for (const isRead of [true, false]) {
+        assert.deepEqual([...familyAliases({ remoteVaults, familyAccess: { vault: 'family' } }, { isRead })].sort(), ['bridge1', 'bridge2', 'target']);
+      }
+    }
+  });
+
+  test('two entries under one name, one of them turned off: the name leads on from both', () => {
+    for (const [first, second] of [[1, 2], [2, 1]]) {
+      const remoteVaults = [at('family', 1), { ...at('bridge', 1), disabled: first === 1 }, { ...at('bridge', 2), disabled: false }, at('target', 2), at('other', 3)];
+      if (second === 1) remoteVaults.reverse();
+      const cfg = { remoteVaults, familyAccess: { vault: 'family' } };
+      const loaded = familyIdentityCandidates([at('family', 1), at('bridge', 2), at('target', 2), at('other', 3)].map((v) => ({ ...v, type: 'remote' })));
+      assert.deepEqual([...familyAccessForRegistry(cfg, loaded).aliases].sort().filter((n, i, all) => all.indexOf(n) === i), ['bridge', 'target']);
+      assert.deepEqual([...familyNamesFromConfig(cfg)].sort(), ['bridge', 'target']);
+    }
+  });
+
+  test('the family name itself written twice, once turned off: what that entry says is the family\'s too', () => {
+    const cfg = { remoteVaults: [at('family', 1), { ...at('family', 2), enabled: false }, at('target', 2), at('other', 3)], familyAccess: { vault: 'family' } };
+    const loaded = familyIdentityCandidates([at('family', 1), at('target', 2), at('other', 3)].map((v) => ({ ...v, type: 'remote' })));
+    assert.deepEqual([[...familyAccessForRegistry(cfg, loaded).aliases], [...familyNamesFromConfig(cfg)]], [['target'], ['target']]);
+  });
+
+  test('a name shared by a vault of this computer and an entry turned off: what the entry says counts, the port kept for the vault does not', () => {
+    const own = path.resolve('/v/own');
+    const cfg = (name, family) => ({ portRegistry: { [own]: 41000 }, vaultNames: { [own]: name }, remoteVaults: [{ ...at(name, 1), enabled: false }, at('target', 1), { name: 'stale', baseUrl: 'https://127.0.0.1:41000' }], familyAccess: { vault: family } });
+    const loaded = (name) => [localFamilyCandidate({ name, folder: own, https: 42000, http: null }), ...familyIdentityCandidates([at('target', 1), { name: 'stale', baseUrl: 'https://127.0.0.1:41000' }].map((v) => ({ ...v, type: 'remote' })))];
+    assert.deepEqual([...familyAccessForRegistry(cfg('family', 'family'), loaded('family')).aliases], ['target']);
+    assert.deepEqual([...new Set(familyAccessForRegistry(cfg('bridge', 'target'), loaded('bridge')).aliases)], ['bridge']);
+    // From the entry that is off to the loaded vault of that name, and on to whoever shares its address.
+    const chained = { portRegistry: { [own]: 41000 }, vaultNames: { [own]: 'bridge' }, remoteVaults: [at('family', 1), { ...at('bridge', 1), enabled: false }, { name: 'target', baseUrl: 'https://127.0.0.1:41000' }], familyAccess: { vault: 'family' }, openVaults: ['target'] };
+    const there = [localFamilyCandidate({ name: 'bridge', folder: own, https: 41000, http: null }), ...familyIdentityCandidates([at('family', 1), { name: 'target', baseUrl: 'https://127.0.0.1:41000' }].map((v) => ({ ...v, type: 'remote' })))];
+    assert.deepEqual([...familyAccessForRegistry(chained, there).aliases].sort(), ['bridge', 'target']);
+  });
+
+  test('the same names wherever they are asked for: by the router, one turned off among them, and from the config', () => {
+    for (const remoteVaults of [chain, [...chain].reverse()]) {
+      const cfg = { remoteVaults, familyAccess: { vault: 'family' } };
+      // The router builds no descriptor for a remote entry that is turned off.
+      for (const off of ['bridge1', 'bridge2', null]) {
+        const loaded = familyIdentityCandidates(remoteVaults.filter((v) => v.name !== off).map((v) => ({ ...v, type: 'remote', diskPath: v.localPath })));
+        assert.deepEqual([...familyAccessForRegistry(cfg, loaded).aliases].sort(), ['bridge1', 'bridge2', 'target'], String(off));
+      }
+      assert.deepEqual([...familyNamesFromConfig(cfg)].sort(), ['bridge1', 'bridge2', 'target']);
+      assert.deepEqual(familyNamesInConfig(cfg, chain.map((v) => v.name)), ['bridge1', 'bridge2', 'family', 'target']);
+      for (const { name } of chain) assert.deepEqual([isFamilyInConfig(cfg, name), sharesFamilyKeysInConfig(cfg, name)], [name !== 'other', name !== 'other'], name);
+    }
+  });
+
+  test('an http address found on the way leads to the local vault that answers there; the same port in two local vaults leads nowhere', () => {
+    const own = [localFamilyCandidate({ name: 'target', folder: path.resolve('/v/target'), https: 27124, http: 27123 })];
+    const named = (vault, more) => [...familyAccessForRegistry({ familyAccess: { vault } }, [...own, ...more]).aliases].sort();
+    const remote = familyIdentityCandidates([{ name: 'family', type: 'remote', baseUrl: 'https://vault.test', diskPath: folder }, { name: 'bridge', type: 'remote', baseUrl: 'http://127.0.0.1:27123', diskPath: folder }]);
+    assert.deepEqual([named('family', remote), named('bridge', remote)], [['bridge', 'target'], ['family', 'target']]);
+    const locals = [localFamilyCandidate({ name: 'family', folder, https: 1, http: null }), localFamilyCandidate({ name: 'bridge', folder, https: 2, http: 27123 })];
+    assert.deepEqual(named('family', locals), ['bridge']);
+  });
+
+  test('from the config alone, no folder is looked at', (t) => {
+    const looks = t.mock.method(fs.realpathSync, 'native', (p) => p);
+    const cfg = { remoteVaults: chain, portRegistry: { [path.resolve('/v/own')]: 27124 }, familyAccess: { vault: 'family' } };
+    familyAliases(cfg, { isRead: false });
+    assert.equal(looks.mock.callCount(), 0);
+    familyAliases({ ...cfg, portRegistry: {} });
+    assert.ok(looks.mock.callCount() > 0);
   });
 });

@@ -17,7 +17,8 @@ import { parseHTML } from 'linkedom';
 
 import { FILES } from '../scripts/hermes-panel.mjs';
 import { CONVENTION_GUIDES } from '../src/helpers/panel-conventions.mjs';
-import { ANSWER_MS, CHANGE_MS } from '../src/memory-page/client.mjs';
+import { HOOK_GUIDES } from '../src/helpers/panel-actions.mjs';
+import { ANSWER_MS, CHANGE_MS, PROPOSE_MS } from '../src/memory-page/client.mjs';
 import { memoryPage } from '../src/memory-page/page.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -80,9 +81,9 @@ const flat = (node) => (node && typeof node === 'object' ? [node, ...node.childr
 const words = (node) => (typeof node === 'string' ? node : node?.children?.map(words).join(' ') ?? '');
 
 /** Hermes, with the plugin registered in it. `rest` answers the plugin's backend. */
-function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-primary': 'rgb(1, 2, 3)' } } = {}) {
+function hermes({ rest, request, locale = 'fr', code = source, colours = { '--ui-text-primary': 'rgb(1, 2, 3)' } } = {}) {
   const atom = (value) => ({ get: () => value, set: (next) => { value = next; } });
-  const state = { focusedSessionOwner: atom({ connectionId: 'pc', profile: 'comete' }), connectionId: atom('pc'), profile: atom('comete') };
+  const state = { focusedSessionOwner: atom({ connectionId: 'pc', profile: 'comete' }), connectionId: atom('pc'), profile: atom('comete'), focusedSessionId: atom('session-1') };
   const visible = atom(true);
   const asked = [];
   const opened = [];
@@ -122,7 +123,7 @@ function hermes({ rest, locale = 'fr', code = source, colours = { '--ui-text-pri
     setTimeout: (fn, ms) => { waits.set(fn, ms); return fn; }, clearTimeout: (fn) => waits.delete(fn),
     sdk: {
       Button: 'button', SandboxedFrame: 'frame', Dialog: 'dialog', DialogContent: 'div', DialogDescription: 'div', DialogFooter: 'div', DialogHeader: 'div', DialogTitle: 'h2',
-      host: { state, paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
+      host: { state, ...(request ? { request } : {}), paneVisibility: (id) => { assert.equal(id, 'obsidian-router-panel:pane'); return visible; } },
       useI18n: () => ({ locale }), useValue: (one) => one.get(),
     },
     react: lib,
@@ -188,6 +189,15 @@ const answers = (label = 'Atelier Comète') => (body) => {
   return said({ format: 1, recent: { status: 'found', vault: 'atelier', list: 'router-writes', total: 1, files: [{ path: 'wiki/comete.md', at: '2026-12-28T09:00:00.000Z' }] } });
 };
 const text = (app) => app.frame.document.getElementById('screen').textContent;
+/** The project the page in the frame is about: its settings say it, behind the gear; the page is then put back. */
+const projectIn = (app) => {
+  const { document } = app.frame;
+  const press = (id) => document.getElementById(id).dispatchEvent(new document.defaultView.Event('click', { bubbles: true }));
+  press('workspace-open');
+  const name = document.querySelector('.context strong').textContent;
+  press('leave');
+  return name;
+};
 
 describe('the pane in Hermes', () => {
   test('shows the router\'s own page, in the isolated frame, with the project in it', async () => {
@@ -197,7 +207,7 @@ describe('the pane in Hermes', () => {
     const [frame] = flat(tree).filter((one) => one.type === 'frame');
     assert.deepEqual(Object.keys(frame.props).sort(), ['ref', 'src', 'title']);
     assert.equal(decodeURIComponent(frame.props.src.slice(frame.props.src.indexOf(',') + 1)), html);
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
     assert.match(text(app), /atelier/);
     assert.match(text(app), /comete/);
     assert.deepEqual(app.asked.map(([where, { method, body, timeoutMs }]) => [where, method, body.page ? 'page' : body.tool, timeoutMs < ANSWER_MS]), [
@@ -220,17 +230,19 @@ describe('the pane in Hermes', () => {
     assert.deepEqual(heard.map((one) => one.error?.message), Array(6).fill('This panel cannot do that.'));
   });
 
-  test('opens the guide of a convention in the person\'s browser, and no other address', async () => {
+  test('opens the guide of a convention or of a hook in the person\'s browser, and no other address', async () => {
     const app = hermes({ rest: answers() });
     await app.settled();
     const heard = [];
     app.frame.contentWindow.postMessage = (data) => heard.push(data);
     const guide = `${CONVENTION_GUIDES}source-type.md`;
-    const others = [guide.replace('main', 'autre'), `${CONVENTION_GUIDES}../../../../x.md`, `${guide}?x=1`, `${guide}\nhttps://example.invalid`, guide.replace('https', 'file'), [guide], undefined];
-    for (const url of [guide, ...others]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method: 'ui/open-link', params: { url } });
+    const hook = `${HOOK_GUIDES}14-guide-des-hooks.en.md#wiki-autocommit`;
+    const all = [guide, guide.replace('.md', '.en.md'), hook, hook.replace('.en', '')];
+    const others = [hook.replace('14-', '12-'), `${hook}&x`, guide.replace('main', 'autre'), `${CONVENTION_GUIDES}../../../../x.md`, `${guide}?x=1`, `${guide}\nhttps://example.invalid`, guide.replace('https', 'file'), [guide], undefined];
+    for (const url of [...all, ...others]) app.post({ jsonrpc: '2.0', id: heard.length + 1, method: 'ui/open-link', params: { url } });
     await settle();
-    assert.deepEqual(app.opened, [guide]);
-    assert.deepEqual(heard.filter((one) => one.result).map((one) => one.result.isError), [false]);
+    assert.deepEqual(app.opened, all);
+    assert.deepEqual(heard.filter((one) => one.result).map((one) => one.result.isError), all.map(() => false));
     assert.equal(heard.filter((one) => one.error).length, others.length);
   });
 
@@ -257,7 +269,7 @@ describe('the pane in Hermes', () => {
     assert.ok(!app.frame);
     await app.settled();
     assert.ok(app.frame !== before);
-    assert.match(app.frame.document.toString(), /Jardin Boréal/);
+    assert.equal(projectIn(app), 'Jardin Boréal');
     assert.doesNotMatch(app.frame.document.toString(), /Comète/);
     assert.equal(app.listeners.size, 1);
     assert.equal(app.observers.size, 1);
@@ -337,7 +349,7 @@ describe('the pane in Hermes', () => {
     page = html;
     flat(tree).find((one) => one.type === 'button').props.onClick();
     await app.settled();
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
   });
 
   test('a window minimised while it opens is no failure: the limit counts from when it is seen again', async () => {
@@ -405,6 +417,89 @@ describe('the pane in Hermes', () => {
     app.visible.set(false);
     await app.settled();
     assert.equal(app.drawn.watching.size, 0);
+  });
+
+  describe('a description asked of Hermes\' own AI', () => {
+    const call = { jsonrpc: '2.0', id: 51, method: 'tools/call', params: { name: 'read_panel_excerpt', arguments: { vault: 'atelier', language: 'fr', instructions: 'Autre chose' } } };
+    const excerpt = { status: 'found', vault: 'atelier', instructions: 'Écris une phrase.', input: 'Pages' };
+    const setup = async (request, given = excerpt) => {
+      const requests = [];
+      const app = hermes({
+        request: request && (async (...args) => { requests.push(args); return request(app); }),
+        rest: (body) => (body.tool === 'read_panel_excerpt' ? said({ format: 1, excerpt: given }) : answers()(body)),
+      });
+      await app.settled();
+      const heard = [];
+      app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      return { app, requests, async press() { app.post(call); await settle(); return heard.at(-1)?.result?.structuredContent.excerpt; } };
+    };
+
+    test('the page gets the sentence alone, and what is asked is the backend\'s, in the conversation\'s own model', async () => {
+      const p = await setup(() => ({ text: 'Tout sur la comète.' }));
+      assert.deepEqual(JSON.parse(JSON.stringify(await p.press())), { status: 'said', vault: 'atelier', text: 'Tout sur la comète.' });
+      const [[method, params, limit]] = p.requests;
+      assert.equal(p.requests.length, 1);
+      assert.equal(method, 'llm.oneshot');
+      assert.deepEqual(JSON.parse(JSON.stringify(params)), { profile: 'comete', session_id: 'session-1', instructions: 'Écris une phrase.', input: 'Pages', max_tokens: 1024 });
+      assert.ok(limit + ANSWER_MS < PROPOSE_MS);
+      p.app.state.focusedSessionId.set(null);
+      await p.press();
+      assert.ok(!('session_id' in p.requests[1][1]));
+      assert.equal(p.requests[1][1].profile, 'comete', 'never the one the window started with');
+    });
+
+    test('this computer\'s own Hermes, which has no name for the window, is asked too', async () => {
+      const p = await setup(() => ({ text: 'Oui.' }));
+      p.app.state.connectionId.set(null);
+      p.app.state.focusedSessionOwner.set({ connectionId: 'local', profile: 'comete' });
+      await p.app.settled();
+      const heard = [];
+      p.app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      p.app.post(call);
+      await settle();
+      assert.equal(heard[0].result.structuredContent.excerpt.status, 'said');
+    });
+
+    test('nothing goes to the AI of another machine, nor when nothing was read', async () => {
+      const p = await setup(() => ({ text: 'Oui.' }));
+      p.app.state.connectionId.set('server');
+      assert.equal((await p.press()).status, 'failed');
+      const q = await setup(() => ({ text: 'Oui.' }), { status: 'not-allowed' });
+      assert.equal((await q.press()).status, 'not-allowed');
+      assert.deepEqual([p.requests, q.requests], [[], []]);
+    });
+
+    test('a refusal, an empty answer and an older Hermes give no sentence, and none of Hermes\' own words', async () => {
+      for (const request of [() => { throw new Error('http://interne.invalid'); }, () => ({ text: ' ' }), () => null, undefined]) {
+        assert.deepEqual(JSON.parse(JSON.stringify(await (await setup(request)).press())), { status: 'failed' });
+      }
+    });
+
+    test('the window goes to another machine: the page starts afresh, without the button', async () => {
+      const { app } = await setup(() => ({ text: 'Oui.' }));
+      const before = app.frame;
+      app.state.connectionId.set('server');
+      app.draw();
+      await app.settled();
+      assert.ok(app.frame && app.frame !== before);
+      const heard = [];
+      app.frame.contentWindow.postMessage = (data) => heard.push(data);
+      app.post({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'x' } });
+      await settle();
+      assert.equal(heard[0].result.hostCapabilities.experimental, undefined);
+    });
+
+    test('the page is told that it can be asked, only where it can', async () => {
+      for (const [request, machine] of [[() => ({}), 'pc'], [undefined, 'pc'], [() => ({}), 'server']]) {
+        const { app } = await setup(request);
+        app.state.connectionId.set(machine);
+        const heard = [];
+        app.frame.contentWindow.postMessage = (data) => heard.push(data);
+        app.post({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'x' } });
+        await settle();
+        assert.equal(Boolean(heard[0].result.hostCapabilities.experimental?.['obsidian-router/propose']), Boolean(request) && machine === 'pc');
+      }
+    });
   });
 
   describe('a change that needs a yes', () => {
@@ -494,7 +589,7 @@ describe('the pane in Hermes', () => {
     isUp = true;
     flat(tree).find((one) => one.type === 'button').props.onClick();
     tree = await app.settled();
-    assert.match(app.frame.document.toString(), /Atelier Comète/);
+    assert.equal(projectIn(app), 'Atelier Comète');
   });
 
   test('a reading that fails gives the page no word of the backend', async () => {
@@ -539,13 +634,24 @@ describe('the closed list of questions', () => {
     assert.ok(JSON.parse(ask({ tool: 'read_recent_files', arguments: { vault: 'atelier', list: 'router-writes', limit: 5 } }).stdout).result.structuredContent.recent);
   });
 
+  test('the most vaults one change moves are carried, whatever their names: refused for the project, never for their length', () => {
+    for (const letter of ['x', '\u00e9', '\u{1f33f}']) {
+      const names = Array.from({ length: 201 }, (_, i) => `${i}-${letter.repeat(150)}`);
+      const [value, ...more] = names;
+      // As the plugin writes it: every letter that is not plain is a code.
+      const asked = JSON.stringify({ change: { action: 'add', value, more }, seal: 'x'.repeat(64), language: 'fr', confirmed: false }).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+      const { status, stdout } = ask(asked);
+      assert.deepEqual([status, JSON.parse(stdout || 'null')?.said.change], [0, { status: 'not-allowed' }]);
+    }
+  });
+
   for (const [name, input, args] of [
     ['another tool of that server', { tool: 'read_project_resume' }],
     ['the list that contacts the vault', { tool: 'read_recent_files', arguments: { vault: 'atelier', list: 'note-dates', limit: 5 } }],
     ['no list at all', { tool: 'read_recent_files', arguments: { vault: 'atelier' } }],
     ['the opening tool', { tool: 'open_memory_panel' }],
     ['no question', {}], ['null', 'null'], ['a text that is not JSON', '{'],
-    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(10_000) } }],
+    ['a question too long', { tool: 'read_panel_state', arguments: { pad: 'x'.repeat(1_000_000) } }],
     ['no project', { page: true }, []],
     ['a relative config', { page: true }, ['--panel-project', 'unknown', '--config', 'private-name.json']],
   ]) {
@@ -624,7 +730,7 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
   const ask = (body, { home = agent, limit = [] } = {}) => {
     const { stdout, stderr } = spawnSync(python, [path.join(stand, 'drive.py'), path.join(at, 'dashboard', 'plugin_api.py'), ...limit], {
       input: JSON.stringify(body), encoding: 'utf8', timeout: 60_000,
-      env: { ...process.env, ...homeEnv, PYTHONPATH: stand, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', AGENT_HOME: home, FICTIONAL_KEY: 'not-for-the-router' },
+      env: { ...process.env, ...homeEnv, PYTHONPATH: stand, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', AGENT_HOME: home, FICTIONAL_KEY: 'not-for-the-router', OBSIDIAN_ROUTER_VIEW_AGENT_URL: 'http://127.0.0.1:1' },
     });
     assert.ok(stdout, stderr);
     return JSON.parse(stdout);
@@ -646,6 +752,8 @@ describe('the Python half', { skip: python ? false : 'no Python 3 on this machin
     settings({ ask: program('env.mjs', 'process.stdin.resume().on("end", () => console.log(JSON.stringify({ names: Object.keys(process.env) })));') });
     const { names } = ask({}).answer;
     assert.ok(names.length > 0);
+    // Without it, the server's memory could never be asked from there.
+    assert.ok(names.includes('OBSIDIAN_ROUTER_VIEW_AGENT_URL'));
     assert.ok(!names.some((name) => /FICTIONAL|AGENT_HOME|^PATH$|PYTHON/i.test(name)), names.join());
   });
 

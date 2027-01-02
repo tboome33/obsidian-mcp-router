@@ -97,6 +97,8 @@ ISO calendar dates as strings, at the top level, either one usable alone. They s
 
 Write what the page **concludes**, not what it is about, in one plain sentence with no markdown and no `[[wikilinks]]` (it is a YAML scalar rendered inline): *"Décision : BM25 plutôt qu'un scorer à embeddings pour le filtre de pertinence"* — not *"Note sur le choix du scorer"*.
 
+**Every page you create opens with a short summary** (the `page-summary` rule, `everyPage` in the result of `get_vault_rules`; it holds in every vault and cannot be switched off): two to four plain sentences right under the title, before the first section, saying what the page concludes and what the reader will find in it. It is not the `description`, which is one sentence in the frontmatter. When you change an older page that has none, add it; never rewrite pages in bulk for it.
+
 Choose `source_type` based on what you're filing:
 
 - `extracted` — a direct citation, a verbatim user statement, or a piece of literal source material the user is preserving.

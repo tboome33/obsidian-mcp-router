@@ -17,7 +17,7 @@ export const PAGE_TYPE = 'text/html;profile=mcp-app';
 export const PAGE_LANGUAGES = Object.freeze(['fr', 'en']);
 
 /** Of the panel's texts, those the shared logic and this page can ask for. */
-const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|convention\.|config\.enrich\.(?:title|label\.)|config\.conventions\.reading$|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
+const isPageText = (key) => /^(?:memory\.|mode\.|primary\.|add\.(?:search|filter|noMatch)$|link\.(?:local|remote)Short$|convention\.|config\.enrich\.(?:title|label\.)|config\.conventions\.reading$|hook\.|hidden\.locked$|nav\.workspace$|link\.retry$)/.test(key);
 
 const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const hashOf = (text) => createHash('sha256').update(text).digest('base64');
@@ -35,7 +35,7 @@ export function pageWords(language) {
 
 function build() {
   const texts = JSON.stringify(Object.fromEntries(PAGE_LANGUAGES.map((l) => [l, textsOf(l)]))).replace(/</g, '\\u003c');
-  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, questionOf, brainDrawing, legendColor, texts: ${texts} });\n`;
+  const script = `'use strict';\n${plain('../helpers/memory-view.mjs')}\n${plain('../helpers/memory-look.mjs')}\n${plain('./client.mjs')}\nstart(window, { memoryView, isLinkPast, questionOf, madeIn, tabInSight, memoryOf, describedAs, proposedIn, movedBy, ticked, leftTicked, after, shownAfter, savedFrom, replacedIn, withoutVaults, unsettled, unmoved, cardsThatFit, libraryDrawing, tableDrawing, iconDrawing, switchDrawing, RIGHT_ICONS, legendColor, texts: ${texts} });\n`;
   const style = source('./page.css');
   if (/<\/script|<!--/i.test(script) || /<\/style/i.test(style)) throw new Error('memory page: a source would end its own element.');
   const policy = `default-src 'none'; script-src 'sha256-${hashOf(script)}'; style-src 'sha256-${hashOf(style)}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
@@ -44,7 +44,7 @@ function build() {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory</title><style>${style}</style></head><body>
-<header><p><span id="project-title"></span> <strong id="project-name"></strong></p><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
+<header><div id="heading"><h1 id="title"></h1><button id="brain-toggle" type="button" hidden></button><button id="workspace-open" type="button"></button></div></header>
 <section id="brain" hidden></section>
 <nav id="tabs"></nav>
 <main id="screen" tabindex="-1"></main>

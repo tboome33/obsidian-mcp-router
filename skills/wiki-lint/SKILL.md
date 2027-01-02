@@ -92,6 +92,8 @@ Every wiki page should have `type:` set. Sources should have `url:` (or `path:`)
 
 **`description:` is checked here too (v0.59.2+)** — every page under `wiki/` must carry a one-sentence `description` (the `description-frontmatter` rule, among the vault's rules served by `get_vault_rules({ vault })`; the field is required even where that convention is not enabled). It matters more than the other gaps because it is *published*: the OKF directory indexes render `* [Title](file.md) - description`, so a page without one appears in the vault's own navigation as a bare filename. Report each offender with its path so it can be fixed at the source — and do NOT offer to auto-fill it from the body, even in `--fix` mode. The at-rest projections deliberately refuse to synthesize descriptions; a lint that quietly does it instead would reintroduce exactly the machine-written sentences that refusal exists to keep out of the vault. `refresh_okf_projections` reports the same set in `missingDescription`, so the two agree.
 
+**The summary at the top of the page** (the `page-summary` rule, `everyPage` in the result of `get_vault_rules`): list the pages under `wiki/` that open on a section, a list or a table instead of a few plain sentences. Navigation files are exempt. Report it as a suggestion with the number of pages concerned, and do NOT offer to write the summaries in bulk, even in `--fix` mode: a page gets its summary when it is next changed.
+
 #### Check E: empty sections
 Pages with section headings followed by no body until the next heading. Surface them — they're usually placeholders that were forgotten.
 

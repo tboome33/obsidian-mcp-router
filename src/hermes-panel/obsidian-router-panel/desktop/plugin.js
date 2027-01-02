@@ -12,6 +12,11 @@
  * yes there is sent back. The page is told how it ended, never the question: a
  * page that could answer would make the question worthless.
  *
+ * To have a vault's description proposed, the backend prepares the request and
+ * this file hands it to Hermes' own AI, outside of any conversation. The page
+ * gets the sentence, and has no say in what is asked: it cannot use that AI for
+ * anything else.
+ *
  * Hermes loads this file as it is: no JSX, and no import but these two.
  */
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SandboxedFrame, host, useI18n, useValue } from '@hermes/plugin-sdk'
@@ -19,17 +24,26 @@ import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from
 
 const ID = 'obsidian-router-panel'
 const TITLE = 'Gestion de la mémoire (Memory)'
-const ASKED = ['read_panel_state', 'read_recent_files', 'read_panel_controls', 'read_panel_conventions', 'change_panel_setting']
+const ASKED = ['read_panel_state', 'read_recent_files', 'read_server_memory', 'read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'read_panel_excerpt', 'change_panel_setting']
 const REFUSED = 'This panel cannot do that.'
 
-/** The only pages the panel may have opened in the person's browser: the guide of each convention. */
-const GUIDE = /^https:\/\/github\.com\/tboome33\/obsidian-mcp-router\/blob\/main\/docs\/conventions\/[a-z0-9-]+\.md$/
+/** The only pages the panel may have opened in the person's browser: the guide of each convention, and that of the hooks. */
+const GUIDE = /^https:\/\/github\.com\/tboome33\/obsidian-mcp-router\/blob\/main\/docs\/(conventions\/[a-z0-9-]+(\.en)?\.md|features\/14-guide-des-hooks(\.en)?\.md#[a-z-]+)$/
 
 /** Under the page's own 15 seconds. */
 const ANSWER_MS = 14000
 
 /** Without a yes within this delay, nothing changes. With the two answers around it, under the 75 seconds the page waits. */
 const QUESTION_MS = 45000
+
+/** For Hermes' AI to write one sentence. With the reading before it, under the 60 seconds the page waits. */
+const SENTENCE_MS = 40000
+
+/** Is the agent in front on the window's own machine? A request goes there, and another one's conversation is not known to it. This computer's own may have no name. */
+const isHere = (owner) => Boolean(owner?.profile) && owner.connectionId === (host.state.connectionId?.get() || 'local')
+
+/** An older Hermes has no way to ask its AI, nor has any for an agent on another machine: the page is told, and shows no button. */
+const canPropose = () => typeof host.request === 'function' && isHere(host.state.focusedSessionOwner.get())
 
 /** From the first request to the page's first word: Hermes may answer nothing, and a page may not start. */
 const OPENING_MS = 15000
@@ -62,6 +76,23 @@ const COLOURS = {
 }
 
 const ended = (status) => ({ structuredContent: { format: 1, change: { status } } })
+
+const proposed = (excerpt) => ({ structuredContent: { format: 1, excerpt } })
+
+/** One sentence from Hermes' AI: the model of the conversation in front, or that agent's own setting where there is none. */
+async function sentenceFor({ vault, instructions, input }) {
+  const owner = host.state.focusedSessionOwner.get()
+  if (!isHere(owner)) return { status: 'failed' }
+  const session = host.state.focusedSessionId?.get()
+  try {
+    // The agent is always named: without it, Hermes takes the one its window started with.
+    const said = await host.request('llm.oneshot', { profile: owner.profile, ...(session ? { session_id: session } : {}), instructions, input, max_tokens: 1024 }, SENTENCE_MS)
+    return typeof said?.text === 'string' && said.text.trim() !== '' ? { status: 'said', vault, text: said.text.slice(0, 2000) } : { status: 'failed' }
+  } catch {
+    // Hermes' own words may hold an address or a model's: none of them goes on.
+    return { status: 'failed' }
+  }
+}
 
 /** The question as the backend gives it, in Hermes' window. Cancel has the focus: a stray Enter changes nothing. */
 function Question({ question, onAnswer }) {
@@ -129,7 +160,7 @@ function Page({ html, locale, agent, rest, openLink, onStart }) {
     const answer = async ({ method, params }) => {
       if (method === 'ui/initialize') {
         onStart()
-        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() }
+        return { protocolVersion: params?.protocolVersion, hostInfo: { name: 'hermes-desktop', version: '1' }, hostCapabilities: { serverTools: {}, openLinks: {}, ...(canPropose() ? { experimental: { 'obsidian-router/propose': {} } } : {}) }, hostContext: context() }
       }
       if (method === 'ui/open-link') {
         if (typeof params?.url !== 'string' || !GUIDE.test(params.url)) throw new Error(REFUSED)
@@ -151,6 +182,12 @@ function Page({ html, locale, agent, rest, openLink, onStart }) {
         return done.result
       }
       if (!said?.result) throw new Error('')
+      if (params.name === 'read_panel_excerpt') {
+        const excerpt = said.result.structuredContent?.excerpt
+        if (excerpt?.status !== 'found') return said.result
+        // What was read is of the agent it was asked of, and goes to no other.
+        return proposed(isMine() && canPropose() ? await sentenceFor(excerpt) : { status: 'failed' })
+      }
       return said.result
     }
 
@@ -238,6 +275,8 @@ function Pane({ visible, ...given }) {
 
 function Shown({ rest, openLink }) {
   useValue(host.state.focusedSessionOwner)
+  // An older Hermes does not tell it: the same one all along, so this hook is always there or never.
+  if (host.state.connectionId) useValue(host.state.connectionId)
   const { locale } = useI18n()
   const box = useRef(null)
   const [isDrawn, setIsDrawn] = useState(false)
@@ -254,7 +293,8 @@ function Shown({ rest, openLink }) {
     h('style', null, UNDER_THE_BAND),
     !isDrawn ? null : agent === null
       ? h('p', { role: 'status', style: { padding: '16px' } }, wordsOf(locale).whose)
-      : h(Panel, { key: agent, agent, rest, openLink }))
+      // What the page was told at its start would no longer hold: it starts afresh.
+      : h(Panel, { key: `${agent} ${canPropose()}`, agent, rest, openLink }))
 }
 
 export default {

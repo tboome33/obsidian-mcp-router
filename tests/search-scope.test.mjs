@@ -22,7 +22,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalWorkspaceKey, normalizeBinding, withBinding, readBinding } from '../src/helpers/workspace-bindings.mjs';
+import { bindingEntryDigest, canonicalWorkspaceKey, normalizeBinding, withBinding, readBinding } from '../src/helpers/workspace-bindings.mjs';
 import { setSearchScopeMode } from '../src/tools/set-search-scope-mode.mjs';
 import {
   resolveSearchScope, scopeReport, fanOut, plainSearchFailureOf, entriesForValidityMerge, defaultFailureOf,
@@ -839,6 +839,15 @@ describe('set_search_scope_mode — the tool', () => {
     assert.equal(reg.workspaceBinding.searchScope, undefined);
   });
 
+  test('ifBindingDigest: the entry it was drawn on, or nothing is written', async () => {
+    const { dir, configPath, reg } = setup({ vault: 'p', also: [] });
+    const digest = bindingEntryDigest(JSON.parse(fs.readFileSync(configPath, 'utf8')), dir);
+    await assert.rejects(() => setSearchScopeMode(reg, { mode: 'never', ifBindingDigest: 'another' }, { cwd: dir }), /binding entry now differs/);
+    assert.equal('searchScope' in onFile(configPath, dir), false);
+    await setSearchScopeMode(reg, { mode: 'never', ifBindingDigest: digest }, { cwd: dir });
+    assert.equal(onFile(configPath, dir).searchScope, 'never');
+  });
+
   test('refuses an unbound workspace, an unknown mode — and writes nothing', async () => {
     const unbound = setup(null);
     await assert.rejects(() => setSearchScopeMode(unbound.reg, { mode: 'auto' }, { cwd: unbound.dir }), /no binding/);
@@ -1380,7 +1389,7 @@ describe('the "never" membership rule lives in withBinding, so every writer is h
     assert.throws(() => withBinding(damaged, cwd, { vault: 'b', also: [] }), (e) => e.code === 'ERR_NEVER_SCOPE_MEMBERSHIP_NEEDS_PANEL');
   });
 
-  test('the waiver is passed by exactly one writer path: confirm_workspace_binding, through applyBindingWrite', () => {
+  test('the waiver is passed by the person\'s two panels alone: the vault panel\'s mark, and a link answered yes in the project panel', () => {
     const roots = ['src', 'scripts', 'bin', 'hooks'].map((d) => path.join(REPO, d));
     const hits = [];
     const walk = (dir) => {
@@ -1392,9 +1401,12 @@ describe('the "never" membership rule lives in withBinding, so every writer is h
       }
     };
     roots.filter((r) => fs.existsSync(r)).forEach(walk);
-    assert.deepEqual(hits.sort(), ['src/helpers/binding-write.mjs', 'src/helpers/workspace-bindings.mjs', 'src/tools/workspace-binding.mjs']);
+    assert.deepEqual(hits.sort(), ['src/helpers/binding-write.mjs', 'src/helpers/panel-actions.mjs', 'src/helpers/workspace-bindings.mjs', 'src/tools/workspace-binding.mjs']);
     const tool = fs.readFileSync(path.join(REPO, 'src/tools/workspace-binding.mjs'), 'utf8');
     assert.match(tool, /allowGrowUnderNever: args\[FROM_VAULT_PANEL_PROP\] === true/);
+    // For the two changes whose question names the vault, never for another.
+    const panel = fs.readFileSync(path.join(REPO, 'src/helpers/panel-actions.mjs'), 'utf8');
+    assert.deepEqual(panel.match(/allowGrowUnderNever: .*/g), ["allowGrowUnderNever: change.action === 'add' || change.action === 'primary',"]);
     // The positive control: the scan does see a file that names it.
     assert.ok(fs.readFileSync(path.join(REPO, 'src/helpers/workspace-bindings.mjs'), 'utf8').includes('allowGrowUnderNever'));
   });

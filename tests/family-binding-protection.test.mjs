@@ -192,6 +192,26 @@ describe('a git worktree that inherits a binding holding it', () => {
   });
 });
 
+test('a secondary read-only for the whole computer does not become the primary in its place', () => {
+  const held = { vault: FAMILY, also: ['garden', 'work'], locked: true };
+  const remoteVaults = ['work', 'garden', FAMILY].map((name) => ({ name, baseUrl: `https://${name}.test:1`, apiKey: 'fictional' }));
+  const cfg = config(held, { alsoLocked: ['garden'], remoteVaults });
+  const before = JSON.stringify(cfg);
+  assert.throws(() => withoutHiddenLink(cfg, CWD, 'garden'), /linked here as read-only, by a setting of the whole computer.*Nothing was changed/);
+  assert.equal(JSON.stringify(cfg), before);
+  // Another one takes the place; and that list alone, without a link here, is the ordinary choice of a primary.
+  assert.equal(withoutHiddenLink(cfg, CWD, 'work').workspaceBindings[KEY].vault, 'work');
+  assert.deepEqual(withoutHiddenLink(cfg, CWD, 'work').workspaceBindings[KEY].also, ['garden']);
+  const unlinked = config({ vault: FAMILY, also: ['work'] }, { alsoLocked: ['garden'], remoteVaults });
+  assert.equal(withoutHiddenLink(unlinked, CWD, 'garden').workspaceBindings[KEY].vault, 'garden');
+  // Several spellings of the workspace, whatever each holds: nothing is chosen between them.
+  for (const other of [{ vault: 'garden' }, { vault: 'work', also: ['work'] }, { vault: FAMILY }]) {
+    const twice = config(other, { remoteVaults });
+    twice.workspaceBindings[`${KEY}/.`] = { vault: FAMILY };
+    assert.throws(() => withoutHiddenLink(twice, CWD, 'work'), /more than once.*Nothing was changed/, JSON.stringify(other));
+  }
+});
+
 test('forgetting the link: every spelling of the workspace, and a damaged entry too', () => {
   const cfg = config({ ...HOLDS, also: [FAMILY, 'garden', null], alsoWritable: FAMILY });
   cfg.workspaceBindings[`${KEY}/.`] = HOLDS;

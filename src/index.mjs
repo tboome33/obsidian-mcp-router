@@ -203,6 +203,8 @@ import { sanitizeResponse, safeForMessage, NO_TRUNCATION, wireTextOf } from './h
 // ways. See helpers/write-targets.mjs.
 import { writeTargets, isRecoveryCall } from './helpers/write-targets.mjs';
 import { activityPaths, recordActivity, vaultSource } from './helpers/vault-activity.mjs';
+import { readNoteDates } from './helpers/recent-files.mjs';
+import { createUseRecorder, readsOneVault } from './helpers/vault-use.mjs';
 import {
   alsoWriteTierFor, writeTierFor, assertVaultWritable, isVaultReachable, isPausedSecondary, vaultsContainingPath, CONFIRM_SECONDARY_WRITE_PROP,
   unreachableReason,
@@ -719,6 +721,10 @@ const TOOLS = [
           description:
             'If true, record the lock on this workspace\'s binding in the user\'s router config (what survives a restart) and write OBSIDIAN_ROUTER_LOCKED=<vault> into <cwd>/.env as a portable hint. Default: false (volatile, this session only).',
         },
+        ifBindingDigest: {
+          type: 'string',
+          description: 'With persist: true only. Precondition: list_vaults → workspaceBindingOnFile.digest. The lock is made only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing changes.',
+        },
       },
       required: ['vault'],
       additionalProperties: false,
@@ -735,6 +741,10 @@ const TOOLS = [
           type: 'boolean',
           description:
             'If true, lift the lock on this workspace\'s binding in the router config AND remove the OBSIDIAN_ROUTER_LOCKED line from <cwd>/.env. Default: false (in-memory only).',
+        },
+        ifBindingDigest: {
+          type: 'string',
+          description: 'With persist: true only. Precondition: list_vaults → workspaceBindingOnFile.digest. The lock is lifted only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing changes.',
         },
       },
       additionalProperties: false,
@@ -1011,6 +1021,30 @@ const TOOLS = [
         ifNoOtherSpellings: {
           type: 'boolean',
           description: 'With `ifBindingDigest` only: also refuse the write when the config file holds this workspace under ANOTHER spelling (a hand edit) — the digest does not cover those, and a write collapses them all into one. Pass true when the digest is one you kept from an earlier read (the workspaceBindingOnFile of list_vaults or of a previous call); omit it for a repair spelled by a diagnostic.',
+        },
+        ifAddedTier: {
+          type: 'string',
+          enum: ['soft', 'locked', 'writable'],
+          description: 'With `ifBindingDigest` only: also refuse the write when a secondary it ADDS would not have these rights, as the lists kept for the whole computer say (`locked`: read-only everywhere; `soft`: writes on request; `writable`: writes without asking). A former primary kept beside the new one is added too. Pass it when the user was told which rights the vault would have.',
+        },
+        ifAddedReadOnly: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'With `ifAddedTier: "soft"` only: among the secondaries the write ADDS, those that must be read-only everywhere (`locked`) instead.',
+        },
+        ifNotFamily: {
+          type: 'boolean',
+          description: 'With `ifBindingDigest` only: `true` also refuses the write when a secondary it adds or removes, or a new primary, is now the family vault, or another name of it, or when a former primary that is the family vault is not kept in `also`, or one that is another name of it is. Pass it when the user was asked about ordinary vaults.',
+        },
+        ifVaultMarks: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description: 'With `ifBindingDigest` only: for vaults of this change, the mark the vault panel showed each with, by name. The write is refused when one of these names now stands for another vault.',
+        },
+        primaryMode: {
+          type: 'string',
+          enum: ['soft', 'writable'],
+          description: 'With `ifBindingDigest` only: the rights the primary has in this workspace, written with it: `soft` asks before each write, `writable` does not and is accepted only for a vault that is already a read-write secondary here. Omitted, a new primary is writable.',
         },
         refuse: {
           type: 'string',
@@ -1396,6 +1430,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The registered vault name, as list_vaults shows it (matched case-insensitively).' },
+        ifVaultMark: { type: 'string', description: 'A precondition: the mark the vault panel showed this vault with; `name` is then taken to the letter. Refused when the name now stands for another vault.' },
       },
       required: ['name'],
       additionalProperties: false,
@@ -2280,6 +2315,9 @@ function referenceVaultNameIn(reg, cfg) {
 // and checks decision pages as they are written. One per server process: the
 // "once per vault" memory is the session's. See tools/vault-conventions.mjs.
 const conventionsBriefing = createConventionsBriefing();
+const useRecorder = createUseRecorder({
+  countNotes: async (vault) => (await readNoteDates(vault, 0)).total ?? null,
+});
 
 const projectionsScheduler = createProjectionsScheduler({
   refresh: maintainVault,
@@ -3827,6 +3865,11 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
       if (toolActuallyWrote(name, args)) {
         try { writtenVault = reg.resolveVault(args.vault); } catch { /* the handler says why */ }
       }
+      // The vault this call consults, taken at the same moment for the same reason.
+      let readVault = null;
+      if (!readonly && readsOneVault(name, args)) {
+        try { readVault = reg.resolveVault(args.vault); } catch { /* the handler says why */ }
+      }
       const result = await handler(reg, args, handlerContext);
 
       // `list_vaults` IS the session health check, and it is the one tool that
@@ -3962,6 +4005,12 @@ export async function startServer({ configPath, watch = true, preflight = makeLo
           void recordActivity(reg.configPath, writtenVault.name, paths, undefined, { source: vaultSource(writtenVault) }).catch(() => {});
         }
       }
+
+      // Vault use — when each vault was last consulted through the router, in a
+      // sidecar of its own (src/helpers/vault-use.mjs), for the memory panel's
+      // library. Never what was read. Once a week at most, the vault is then
+      // asked how many notes it holds.
+      if (readVault && result?.isError !== true) useRecorder.noteRead(reg.configPath, readVault);
 
       // FIRST CONTACT — verify and repair this vault's derived artefacts, once
       // per session. AFTER the handler and NOT awaited for every tool but

@@ -2812,7 +2812,7 @@ test('the band shows the primary, each secondary with its write badge, and keeps
     if (surface === 'desktop') {
       const alts = nodes.filter(n => n.type === 'Svg').map(n => n.props?.alt)
       expect(alts).toContain('Lecture seule')
-      expect(alts).toContain('Écriture sur accord')
+      expect(alts).toContain('Écriture avec confirmation')
     }
     // The primary after its ▶ key, on a green ground while it answers (no orange dot any more).
     const mainNodes = nodesOf(slots[0] as never)
@@ -3481,13 +3481,37 @@ test('a remote vault needs no WireGuard but HTTPS; its certificate is verified u
   await ui.input({ key: 'admin-port', text: '27187', kind: 'change' })
   await ui.input({ key: 'admin-apiKey', text: 'KEY-IB2', kind: 'change' })
   await ui.press({ key: 'admin-self-signed-box' })
+  // Accepted for that address alone.
+  await ui.input({ key: 'admin-host', text: '10.8.0.9', kind: 'change' })
+  expect(String((await ui.find({ key: 'admin-self-signed-box' }))?.props?.label)).toMatch(/^☐/)
+  await ui.press({ key: 'admin-self-signed-box' })
+  await ui.input({ key: 'admin-port', text: '27188', kind: 'change' })
+  expect(String((await ui.find({ key: 'admin-self-signed-box' }))?.props?.label)).toMatch(/^☐/)
+  await ui.press({ key: 'admin-self-signed-box' })
   await ui.press({ key: 'admin-register-submit' })
   expect(calls.filter(c => c.tool === 'register_remote_vault').at(-1)?.args?.tlsInsecure).toBe(true)
   await ui.unmount()
 })
 
+test('a removal asked about a vault whose name is given to another one: the question goes, and nothing is taken out', async ($, on) => {
+  const build = { marks: { extra: 'm9' } }
+  const calls = wire(on, { list: { ...LIST, routerBuild: build } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await openAdmin(ui, 'unregister')
+  await ui.press({ key: 'admin-remove-button' })
+  expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeTruthy()
+  build.marks = { extra: 'autre' }
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'refresh' })
+  await openAdmin(ui, 'unregister')
+  expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeFalsy()
+  expect(calls.filter(c => c.tool === 'unregister_vault')).toEqual([])
+  await ui.unmount()
+})
+
 test('removing a vault from the router: one menu, one button, a confirming second press', async ($, on) => {
-  const calls = wire(on, { list: LIST })
+  const calls = wire(on, { list: { ...LIST, routerBuild: { marks: { extra: 'm9' } } } })
   await begin($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await openAdmin(ui, 'unregister')
@@ -3504,7 +3528,7 @@ test('removing a vault from the router: one menu, one button, a confirming secon
   expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeFalsy()
   await ui.press({ key: 'admin-remove-button' })
   await ui.press({ key: 'admin-remove-confirm' })
-  expect(calls.find(c => c.tool === 'unregister_vault')?.args).toEqual({ name: 'extra' })
+  expect(calls.find(c => c.tool === 'unregister_vault')?.args).toEqual({ name: 'extra', ifVaultMark: 'm9' })
   await ui.unmount()
 })
 
@@ -4302,7 +4326,7 @@ test('the conventions of a new vault are listed one per line: a box, the name, w
   }
   await ui.press({ key: 'convention-source-type' })
   expect((await ui.find({ type: 'Button', key: 'convention-source-type' }))?.props?.label).toBe('☑ source-type')
-  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^La page précise ce qui est cité, déduit ou rédigé/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -4571,7 +4595,7 @@ test('a paused secondary keeps its place on the band: ▶ on green while it runs
   // blank Button laid over the mark. Every mark says what it shows; the name
   // opens nothing; no "↗" any more.
   const box = nodesOf(nodes.find(n => keyOf(n) === 'band-row-extra') as never)
-  expect(box.filter(n => n.type === 'Svg').map(n => n.props?.alt)).toEqual(['Écriture sur accord', 'Navigateur', 'Claude'])
+  expect(box.filter(n => n.type === 'Svg').map(n => n.props?.alt)).toEqual(['Écriture avec confirmation', 'Navigateur', 'Claude'])
   const order = ['band-pause-extra', 'band-name-extra', 'band-tier-extra', 'band-bar-extra', 'band-web-extra', 'band-ui-extra'].map(key => box.findIndex(n => keyOf(n) === key))
   expect(order.every(i => i > -1)).toBe(true)
   expect(order).toEqual([...order].sort((a, b) => a - b))
@@ -7007,9 +7031,32 @@ test('where the old link is the primary, the vault chosen in the form takes its 
   expect(await ui.find({ type: 'Text', text: /Choisis un autre vault principal/ })).toBeTruthy()
   // Nothing to remove on its own: a project keeps a primary.
   expect(await ui.find({ type: 'Button', key: 'hidden-remove' })).toBeFalsy()
-  await bindPrimary(ui, 'notes')
+  // What stays and what goes is said before the press, never « sans secondaire ».
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  const said = String((await ui.find({ type: 'Text', text: /à la place du vault protégé/ }))?.text)
+  expect(said).toMatch(/^Principal : notes, .*déjà liés à ce projet le restent.*elle sera levée/)
+  expect(await ui.find({ type: 'Text', text: /sans secondaire/ })).toBeFalsy()
+  expect(fam.runs.some(argv => argv[2] === 'forget-link')).toBe(false)
+  expect(said).not.toMatch(/secondaire/)
+  await ui.press({ key: 'setup-bind' })
   expect(fam.runs.at(-1)?.slice(2)).toEqual(['forget-link', '--primary', 'notes', '--expect-vault', 'family', '--workspace', '/work/project'])
   expect(bindings(calls)).toEqual([{ change: { keep: true }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  await ui.unmount()
+})
+
+test('in place of the old primary, the secondaries are told as chosen, never as the ones now linked', async ($, on) => {
+  const state: { list: unknown; toasts: string[] } = { toasts: [], list: { ...LIST, workspaceBinding: null, workspaceBindingOnFile: HIDDEN_ENTRY } }
+  const calls = wire(on, state)
+  familyScript(on, family({ hiddenLink: 'primary', onForget: () => { state.list = { ...LIST, workspaceBinding: null, workspaceBindingOnFile: { digest: 'e'.repeat(64), vault: 'notes', also: [], aliases: 0 } } } }))
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.select({ key: 'setup-primary-select', value: 'v:notes' })
+  await ui.press({ key: 'stage-left-docs' })
+  await ui.press({ key: 'add-move-right' })
+  expect(String((await ui.find({ type: 'Text', text: /à la place du vault protégé/ }))?.text)).toMatch(/1 secondaire sélectionné\./)
+  await ui.press({ key: 'setup-bind' })
+  expect(bindings(calls)).toEqual([{ change: { add: ['docs'] }, expectPrimary: 'notes', open: false, fromVaultPanel: true }])
+  expect(state.toasts).toEqual(['notes principal'])
   await ui.unmount()
 })
 
@@ -7221,6 +7268,15 @@ test('a second name of the family vault gets no open-vault switch, and an unname
   await ui.press({ key: 'admin-sec-access' })
   expect(await eventually(() => ui.find({ type: 'Button', key: 'access-open-notes-on' }))).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'access-open-docs-on' })).toBeFalsy()
+  // Opened before it became one: it can still be taken out, and is then offered no more.
+  fam.openVaults = ['docs']
+  await ui.press({ key: 'nav-config' })
+  await ui.press({ key: 'nav-admin' })
+  await ui.press({ key: 'admin-sec-access' })
+  expect(await eventually(() => ui.find({ type: 'Button', key: 'access-open-docs-off' }))).toBeTruthy()
+  await ui.press({ key: 'access-open-docs-off' })
+  expect(fam.openVaults).toEqual([])
+  expect(await eventually(async () => !(await ui.find({ type: 'Button', key: 'access-open-docs-off' })))).toBeTruthy()
   // A malformed block whose family vault cannot be read: Configuration still says why.
   fam.familyVault = null
   fam.familyNames = []
@@ -7422,7 +7478,7 @@ test('a refused family registration writes nothing, and the key is not given bac
   const keyField = nodesOf(await ui.drawn()).find(n => n.type === 'Input' && keyOf(n) === 'admin-apiKey')
   expect(keyField?.props?.value).toBe('')
   expect(JSON.stringify(await ui.drawn()).includes('KEY-NO')).toBe(false)
-  expect(toasts).toContain('La clé a été effacée du formulaire : recollez-la pour réessayer.')
+  expect(toasts).toContain('La clé a été effacée du formulaire : recolle-la pour réessayer.')
   await ui.unmount()
 })
 
@@ -7661,7 +7717,7 @@ test('each convention of the primary vault is a line: its box, its name, what it
     expect(textOf(row.find(n => keyOf(n) === `conv-what-${id}`) as Drawn).length).toBeGreaterThan(20)
     expect(row.find(n => keyOf(n) === `conv-doc-${id}`)?.props?.label).toBe('Documentation')
   }
-  expect(await ui.find({ type: 'Text', text: /^Chaque page de fond dit d'où vient son contenu/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^La page précise ce qui est cité, déduit ou rédigé/ })).toBeTruthy()
   // The section keeps its title and its count of what the FILE holds.
   expect(await ui.find({ type: 'Text', text: /^2 sur 5 dans main$/ })).toBeTruthy()
   // Nothing pending: no summary, no Enregistrer, no Annuler.

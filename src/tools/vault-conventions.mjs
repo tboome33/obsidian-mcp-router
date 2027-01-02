@@ -28,6 +28,8 @@ import { loadConventionCatalogue } from '../helpers/convention-catalogue.mjs';
 import { contentSha256 } from '../helpers/content-hash.mjs';
 import { isBackupName } from '../helpers/root-docs-filter.mjs';
 import { checkWrittenPage } from '../helpers/write-time-page-checks.mjs';
+import { EVERY_PAGE_CONTRACT, needsSummary } from '../helpers/page-summary.mjs';
+import { appendPostImage } from '../helpers/write-post-image.mjs';
 import { CANONICAL_CONVENTIONS_PATH, SOURCE_PRECEDENCE } from '../helpers/conventions-discovery.mjs';
 import { isAuthoritativeRead, listingAnswer, namesDirectoryOnce, observeOverRest } from '../helpers/conventions-observe.mjs';
 import {
@@ -442,7 +444,8 @@ export const UNESTABLISHED_REASONS = Object.freeze(['timeout', 'unreachable', 'e
 /**
  * What the brief says when the vault's rules could not be established: the
  * reason as one word of `UNESTABLISHED_REASONS`, the call to make, the
- * decision-page contract — and NOTHING ELSE. No language, no list of
+ * two contracts that hold in every vault (every page's summary, the decision
+ * pages) — and NOTHING ELSE. No language, no list of
  * conventions, no recommendation: each would be a statement about rules
  * nobody managed to establish.
  */
@@ -452,6 +455,7 @@ export function unestablishedBrief(vaultName, reason) {
     vault: vaultName,
     unavailable: `the vault's rules could not be established (${word}) — call ${rulesCall(vaultName)} before writing substantive pages`,
     unavailableReason: word,
+    everyPage: EVERY_PAGE_CONTRACT,
     decisionPages: DECISION_CONTRACT,
   };
 }
@@ -520,6 +524,7 @@ export function buildConventionsBrief(config, { reason } = {}) {
     conventionsFiles: files,
     installed,
     missingRecommended: RECOMMENDED_CONVENTION_IDS.filter((id) => !installed.includes(id)),
+    everyPage: EVERY_PAGE_CONTRACT,
     decisionPages: DECISION_CONTRACT,
   };
   // The one convention a writer cannot follow without its VALUE: which
@@ -580,6 +585,12 @@ export const CONVENTIONS_BRIEF_TOOLS = new Set([
 
 const MAX_PAGES_CHECKED = 10;
 
+/** The page these appends may have created, to be read back: none when it had to be there before the first. */
+function appended(page, steps) {
+  const mayCreate = needsSummary(page) && steps.every((s) => typeof s?.content === 'string') && steps[0].requireExisting !== true && steps[0].ifMatch === undefined;
+  return mayCreate ? [{ path: page, content: null, onlyIfWhole: steps.map((s) => s.content).reduce(appendPostImage) }] : [];
+}
+
 /** The vault-relative `.md` paths a successful call wrote, and any content it already carries. */
 function pagesTouched(name, args) {
   const pages = [];
@@ -589,17 +600,22 @@ function pagesTouched(name, args) {
     // frontmatter) can change a page an earlier `write` step created, so the
     // step's own content is not what the page now says.
     // A page whose LAST step is a delete no longer exists: nothing to check.
-    const lastOp = new Map();
+    const stepsOf = new Map();
     for (const step of Array.isArray(args?.steps) ? args.steps : []) {
-      if (isMd(step?.path)) lastOp.set(step.path, step.op);
+      if (isMd(step?.path)) stepsOf.set(step.path, [...(stepsOf.get(step.path) ?? []), step]);
     }
-    for (const [p, op] of lastOp) {
-      if (op !== 'delete') pages.push({ path: p, content: null });
+    for (const [p, steps] of stepsOf) {
+      if (steps.at(-1).op === 'delete') continue;
+      // Appends alone: as one append, below.
+      if (steps.every((step) => step.op === 'append')) pages.push(...appended(p, steps));
+      else pages.push({ path: p, content: null });
     }
   } else if (name === 'append_to_file') {
     // Not checked: an append adds to the END of a page and cannot remove a
-    // frontmatter field or a section — and checking it meant downloading the
-    // whole page (a large journal.md) on every append.
+    // frontmatter field or a section. Unless it CREATED the page, which only the
+    // page itself can tell: it then holds what was added and nothing else. The
+    // navigation files (a large journal.md) are not downloaded for it.
+    pages.push(...appended(args?.path, [args]));
   } else if (isMd(args?.path)) {
     pages.push({ path: args.path, content: name === 'write_file' && typeof args.content === 'string' ? args.content : null });
   }
@@ -743,6 +759,7 @@ export function createConventionsBriefing(deps = {}) {
           if (Date.now() - started >= deadlineMs) { skipped.push(page.path); continue; }
           try { content = asText(await withDeadline(read(vault, page.path, { deadlineAt }), remaining(), `reading ${page.path}`)); } catch { skipped.push(page.path); continue; }
         }
+        if (page.onlyIfWhole !== undefined && content.trim() !== page.onlyIfWhole.trim()) continue;
         const r = checkWrittenPage({ path: page.path, content, vaultHasSourceType, vaultLanguages });
         if (r.checked && r.findings.length > 0) checks.push({ path: page.path, type: r.type, findings: r.findings });
       }

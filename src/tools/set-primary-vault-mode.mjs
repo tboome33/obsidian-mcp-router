@@ -46,7 +46,7 @@ import {
   canonicalWorkspaceKey,
   updateConfigBindings,
   rawBindingEntry,
-  bindingEntryDigest,
+  assertBindingAsRead,
   bindingIncoherences,
   hiddenBindingName,
   registryIncoherences,
@@ -149,12 +149,7 @@ export async function setPrimaryVaultMode(registry, args = {}, seams = {}) {
   // session may have overtaken (the rule `set_secondary_vault_mode` learnt in
   // its first review).
   const next = updateConfigBindings(configPath, (cfg) => {
-    if (args.ifBindingDigest !== undefined && bindingEntryDigest(cfg, cwd) !== args.ifBindingDigest) {
-      throw new Error(
-        'set_primary_vault_mode: this workspace\'s binding entry now differs from the one this change was made for '
-        + '(another session changed it). NOTHING WAS RECORDED. Read list_vaults again, then ask the user again.',
-      );
-    }
+    assertBindingAsRead(cfg, cwd, args.ifBindingDigest, 'set_primary_vault_mode');
     const existing = readBinding(cfg, cwd);
     if (!existing) {
       throw new Error(

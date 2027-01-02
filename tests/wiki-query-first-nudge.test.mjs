@@ -33,6 +33,10 @@ before(() => {
   fs.mkdirSync(path.join(vaultCwd, 'wiki-meta'), { recursive: true });
   fs.writeFileSync(path.join(vaultCwd, 'wiki-meta', 'catalog.md'), '# Catalog\n');
   nonVaultCwd = fs.mkdtempSync(path.join(workDir, 'plain-'));
+  // This computer's own config stays out of it: its vaults may be on a drive that is away, where the hook would wait.
+  const home = fs.mkdtempSync(path.join(workDir, 'home-'));
+  Object.assign(process.env, { HOME: home, USERPROFILE: home, HOMEDRIVE: path.parse(home).root.slice(0, 2), HOMEPATH: home.slice(2) });
+  process.env.OBSIDIAN_ROUTER_CONFIG = path.join(home, 'no-config.json');
 });
 
 after(() => {

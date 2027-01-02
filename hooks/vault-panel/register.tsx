@@ -1,12 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, MemoryRecent, Opening, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
+import type { AdminForm, CreatedVault, CreateForm, FamilyAccess, MemoryDoing, MemoryRecent, Opening, PanelSettings, SearchScope, Secondary, SecondaryMode, Snapshot, VaultActivity, VaultConventions, VaultRow, WireguardState, WorkspaceHooks } from '../../types'
 import { FR } from './locale-fr'
 import { localPreferenceHost, readLocalOpenStatus } from './local-open-status'
-import { drawMemory, memoryFacts } from './memory-pane'
-import { isOffered, memoryView, questionOf } from '../../src/helpers/memory-view.mjs'
-import type { PanelChange } from '../../src/helpers/memory-view.mjs'
+import type { MemoryForms } from './memory-forms'
+import { drawMemory, isLimitedNow, memoryFacts, picksFor, tierInForce } from './memory-pane'
+import { HOME_PAGES, NOTES_LOOKED_AT, describeRequest, isTelling } from '../../src/helpers/describe-request.mjs'
+import { FIRST_CONVENTIONS, after, agreedTo, figuresOf, isAskedApart, isLinkPast, isOffered, leftTicked, madeIn, memoryView, movedBy, namesIn, proposedIn, questionOf, replacedIn, savedFrom, shownAfter, tierAsPrimary, ticked, turnedBy, unmoved, unsettled, vaultsIn, withoutVaults } from '../../src/helpers/memory-view.mjs'
+import type { Do, PanelChange } from '../../src/helpers/memory-view.mjs'
 
 const PANE = 'vault-panel'
 const REFRESH_MS = 120_000
@@ -142,7 +144,8 @@ const openers = atom({ plugin: 'obsidian-router', key: 'openers' } as const, { o
 const localAutoOpen = atom({ plugin: 'obsidian-router', key: 'localAutoOpen' } as const, null)
 const EMPTY_FORM: AdminForm = { kind: 'local', name: '', host: '127.0.0.1', port: '', uiPort: '', apiKey: '', scheme: 'https' }
 const adminForm = atom({ plugin: 'obsidian-router', key: 'adminForm' } as const, EMPTY_FORM)
-const confirmRemove = atom({ plugin: 'obsidian-router', key: 'confirmRemove' } as const, null)
+// Not `confirmRemove`: a session updated while it asked still holds there the bare name the former version kept.
+const confirmRemove = atom({ plugin: 'obsidian-router', key: 'confirmRemoval' } as const, null)
 const removePick = atom({ plugin: 'obsidian-router', key: 'removePick' } as const, null)
 const updateState = atom({ plugin: 'obsidian-router', key: 'update' } as const, null)
 // Whether the pane applies a newer version on its own when a session starts:
@@ -441,12 +444,12 @@ function isLoopbackUrl(url: string | undefined) {
 // `hidden`: the entry holds a link to the family vault, not activated here. The
 // router then gives neither its content nor a digest: a click names the ONE
 // change it makes (`change`), and the router keeps that link as it is.
-type OnFile = { digest: string | null; vault: string | null; also: string[]; aliases?: number; hidden?: boolean }
+type OnFile = { digest: string | null; vault: string | null; also: string[]; aliases?: number; hidden?: boolean; isInForce?: boolean }
 
 type ListVaults = {
   workspaceBinding: Binding | null
   vaults: { name: string; type?: string; online?: boolean; description?: string; baseUrl?: string; path?: string | null }[]
-  disabled: { name: string; type?: string; awaitingDeclaration?: boolean }[]
+  disabled: { name: string; type?: string; reason?: string; awaitingDeclaration?: boolean }[]
   configPath?: string
   /** A session lock set by lock_vault: runtime only, not in the binding. */
   lockedTo?: string | null
@@ -455,7 +458,7 @@ type ListVaults = {
   /** The wiki's auto-enrichment mode in force for this session. */
   autoEnrichMode?: string
   /** The router's own version, as it reports it. */
-  routerBuild?: { version?: string } | null
+  routerBuild?: { version?: string; knows?: unknown; marks?: unknown } | null
   /** The binding entry as the config file holds it, read once (router v0.101.0+). */
   workspaceBindingOnFile?: OnFile | null
   /** When each vault was last written through the router, and its last files (router v0.115.0+). */
@@ -806,20 +809,23 @@ async function openInBrowse($: EngineInterface, url: string): Promise<boolean> {
 // nothing, so they can copy it. A desktop Link would not do: on a remote
 // surface it opens https only, and the view agent's links are http.
 async function handOver($: EngineInterface, url: string) {
+  const isHanded = await handedOver($, url)
+  await update($, failure, () => (isHanded ? null : t('error.farLink', { url })))
+}
+
+// Did one of the two take it? Said in a toast when so; else the pane that asked says it.
+async function handedOver($: EngineInterface, url: string): Promise<boolean> {
   if (/^https?:\/\//i.test(url) && (await openInBrowse($, url))) {
-    await update($, failure, () => null)
     $.ui.toast(t('toast.openedInBrowse'))
 
-    return
+    return true
   }
   const copied = await $.ui.copy({ text: url }).catch(() => ({ isCopied: false as const }))
   if (copied.isCopied) {
-    await update($, failure, () => null)
     $.ui.toast(t('toast.linkCopied'))
-
-    return
   }
-  await update($, failure, () => t('error.farLink', { url }))
+
+  return copied.isCopied
 }
 
 // Hands an address to the default browser (Chrome): no shell parses it, so
@@ -1055,8 +1061,24 @@ function withoutBackups(activity: Record<string, VaultActivity>): Record<string,
   )
 }
 
+// The machine an address names, without the rest of it.
+const serverOf = (address: string | null | undefined): string | null => {
+  try {
+    return new URL(address ?? '').hostname || null
+  } catch {
+    return null
+  }
+}
+
+// The mark of a name: its own, whatever it is called (« constructor » is one).
+const markFor = (marks: Record<string, string> | undefined, name: string) => (marks && Object.hasOwn(marks, name) ? marks[name] : undefined)
+
+const marksOf = (marks: unknown): Record<string, string> =>
+  marks && typeof marks === 'object' ? Object.fromEntries(Object.entries(marks).filter((one): one is [string, string] => typeof one[1] === 'string')) : {}
+
 function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
-  const byName = new Map(data.vaults.map(v => [v.name, v]))
+  // Two of one name: the router answers by the first, and its mark is that one's.
+  const byName = new Map([...data.vaults].reverse().map(v => [v.name, v]))
   const row = (name: string): VaultRow => {
     const v = byName.get(name)
     const isLoopback = v?.type === 'remote' && isLoopbackUrl(v.baseUrl)
@@ -1066,6 +1088,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
       type: isLoopback ? 'local' : (v?.type ?? null),
       description: v?.description ?? null,
       uiUrl: v?.type === 'remote' && !isLoopback ? uiUrlOf(v.baseUrl, v.description) : null,
+      server: v?.type === 'remote' && !isLoopback ? serverOf(v.baseUrl) : null,
       path: v?.type === 'remote' ? null : (v?.path ?? null),
     }
   }
@@ -1081,9 +1104,10 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     return d ? { name, online: null, type: d.type ?? null, description: null, uiUrl: null } : null
   }
   const available = [
-    ...data.vaults.filter(v => !bound.has(v.name)).map(v => row(v.name)),
+    ...[...new Set(data.vaults.map(v => v.name))].filter(name => !bound.has(name)).map(row),
     ...data.disabled
-      .filter(d => d.awaitingDeclaration && !bound.has(d.name))
+      // One row for a name: the vault the router answers by, as its mark.
+      .filter((d, i, all) => d.awaitingDeclaration && !bound.has(d.name) && !data.vaults.some(v => v.name === d.name) && all.findIndex(one => one.awaitingDeclaration && one.name === d.name) === i)
       .map(d => ({ name: d.name, online: null, type: d.type ?? null, description: null, uiUrl: null })),
   ].sort((x, y) => x.name.localeCompare(y.name, 'fr', { sensitivity: 'base' }))
 
@@ -1097,12 +1121,14 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     ...(b && SEARCH_SCOPES.includes(b.searchScope as SearchScope) ? { searchScope: b.searchScope as SearchScope } : {}),
     isLocked: b?.locked ?? false,
     lockedTo: data.lockedTo ?? null,
+    isLockSaid: data.lockedTo !== undefined,
     isLockedHidden: data.lockedHidden === true,
     // The router shows no primary when it is the hidden one.
     hiddenLink: data.workspaceBindingOnFile?.hidden === true ? (b ? 'secondary' : 'primary') : null,
     isBindingUnread: data.workspaceBindingOnFile === null,
     autoEnrichMode: data.autoEnrichMode ?? null,
     entryDigest: data.workspaceBindingOnFile?.digest ?? null,
+    ...(data.workspaceBindingOnFile?.isInForce === false ? { isBindingBehind: true } : {}),
     // An inherited binding was imported in the main checkout: the Confirm key here would only copy it.
     isImported: b?.confirmedVia === 'migration' && !b?.inheritedFrom,
     // One line on screen whatever the folder is called: control and line-separator characters become spaces.
@@ -1111,11 +1137,19 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
       : null,
     secondaries: (b?.also ?? []).filter(name => !pausedNames.has(name)).map(name => ({ ...row(name), mode: modeOf(name) })),
     available,
+    // In service from here: one that waits to be declared, or activated, is not yet.
+    listed: [...new Set(data.vaults.map(v => v.name))],
+    // An old entry turned off may bear the name of one in service, which holds; one turned on again since is only not loaded yet.
+    turnedOff: data.disabled
+      .filter(d => d.reason?.startsWith('disabled') && !/no longer disables|is unverified/.test(d.reason) && !byName.has(d.name))
+      .map(d => ({ name: d.name, type: d.type ?? null })),
     paused: [...pausedNames].map(name => ({
       ...(byName.has(name) ? row(name) : (disabledRow(name) ?? row(name))),
       mode: modeOf(name),
     })),
     routerVersion: data.routerBuild?.version ?? null,
+    routerKnows: Array.isArray(data.routerBuild?.knows) ? data.routerBuild.knows.filter((one: unknown): one is string => typeof one === 'string') : [],
+    ...(data.routerBuild?.marks ? { marks: marksOf(data.routerBuild.marks) } : {}),
     order: (b?.also ?? []).filter(name => name !== b?.vault),
     // Unbound: what a call may NAME without a binding. No default among them:
     // since router v0.126.0 an unbound session has none.
@@ -1247,6 +1281,38 @@ async function obsidianRegistries($: EngineInterface) {
 
 // A folder path as Obsidian's list and the router's config may both spell it.
 const samePath = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
+// That very folder: casing kept, but for a drive's letter. Off Windows, a "\" is a character of the name.
+const folderPath = (p: string) =>
+  /^(?:[a-z]:[\\/]|\\\\)/i.test(p)
+    ? p.replace(/[\\/]+/g, '/').replace(/\/$/, '').replace(/^[a-z]:/, drive => drive.toUpperCase())
+    : p.replace(/\/+/g, '/').replace(/\/$/, '')
+
+// Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
+// vaults whose folders share a name cannot be mistaken for each other.
+// `exact` is that very folder; `folded`, one that may differ from it by its
+// casing alone, null where two do: on a disk that tells them apart, another vault.
+async function obsidianFolders($: EngineInterface): Promise<{ exact: Map<string, string>; folded: Map<string, string | null> } | null> {
+  for (const registry of await obsidianRegistries($)) {
+    try {
+      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
+      const exact = new Map<string, string>()
+      const folded = new Map<string, string | null>()
+      for (const [id, entry] of Object.entries(parsed.vaults ?? {})) {
+        if (typeof entry?.path === 'string') {
+          exact.set(folderPath(entry.path), id)
+          folded.set(samePath(entry.path), folded.has(samePath(entry.path)) ? null : id)
+        }
+      }
+
+      return { exact, folded }
+    } catch {
+      // Not here: the next place, if any. Unreadable everywhere is not
+      // evidence that a vault is unknown — the 💎 stays, opening by name.
+    }
+  }
+
+  return null
+}
 
 // Marks every local row with its folder and whether Obsidian lists it: the 💎
 // link (obsidian://open?vault=…) only opens a vault Obsidian already knows,
@@ -1263,49 +1329,38 @@ async function markObsidianKnown($: EngineInterface, snap: Snapshot, configPath:
   if (configPath && rows.some(r => !r.path)) {
     try {
       const config = JSON.parse(await $.fs.read(configPath)) as RouterConfig
-      const byName = new Map<string, string>()
+      // Null: two of them go by that name, and which one is meant is not known.
+      const byName = new Map<string, string | null>()
       for (const entry of Object.values(config.vaultsById ?? {})) {
         const name = entry.path
           ? (config.vaultNames?.[entry.path] ?? entry.path.split(/[\\/]/).filter(Boolean).pop())
           : undefined
         if (name && entry.path) {
-          byName.set(name.toLowerCase(), entry.path)
+          byName.set(name.toLowerCase(), byName.has(name.toLowerCase()) ? null : entry.path)
         }
       }
       for (const r of rows) {
-        r.path = r.path ?? byName.get(r.name.toLowerCase()) ?? null
+        if (!r.path) {
+          r.path = byName.get(r.name.toLowerCase()) ?? null
+          r.isPathGuessed = r.path !== null
+        }
       }
     } catch {
       // No config to read: those rows keep no folder, and no 💎.
     }
   }
-  // Folder → Obsidian's own id for it: the 💎 opens a vault by that id, so two
-  // vaults whose folders share a name cannot be mistaken for each other.
-  let known: Map<string, string> | null = null
-  for (const registry of await obsidianRegistries($)) {
-    try {
-      const parsed = JSON.parse(await $.fs.read(registry)) as { vaults?: Record<string, { path?: string }> }
-      known = new Map(
-        Object.entries(parsed.vaults ?? {})
-          .filter((pair): pair is [string, { path: string }] => typeof pair[1]?.path === 'string')
-          .map(([id, v]) => [samePath(v.path), id]),
-      )
-      break
-    } catch {
-      // Not here: the next place, if any. Unreadable everywhere is not
-      // evidence that a vault is unknown — the 💎 stays, opening by name.
-    }
-  }
+  const known = await obsidianFolders($)
   for (const r of rows) {
-    const id = r.path && known ? known.get(samePath(r.path)) : undefined
-    r.isKnownToObsidian = r.path && known ? id !== undefined : null
-    r.obsidianId = id ?? null
+    const exact = r.path && known ? known.exact.get(folderPath(r.path)) : undefined
+    r.isKnownToObsidian = r.path && known ? known.folded.has(samePath(r.path)) : null
+    r.obsidianId = exact ?? (r.path && known ? known.folded.get(samePath(r.path)) : null) ?? null
+    r.isListedExactly = exact !== undefined && !r.isPathGuessed
   }
 }
 
 // The router's refusal of a stale precondition speaks of a repair diagnostic;
 // for a click, what happened is simpler.
-const STALE = /binding entry now differs/
+const STALE = /binding entry now differs|for an added vault now differ/
 // And its refusal when a hand edit stored this workspace twice (ifNoOtherSpellings).
 const SPELLINGS = /several spellings/
 // And its refusal of a `change` made for another primary (expectPrimary).
@@ -1468,8 +1523,31 @@ let redialNote: string | null = null
 function refresh($: EngineInterface): Promise<boolean> {
   const work = readRouter($)
   latestRead = work
+  void rereadSettings($).catch(() => undefined)
 
   return work
+}
+
+// What a pane draws from the person's own scripts is as fresh as the vaults:
+// what another window changed must not stay on screen. All that the memory pane
+// shows while it is open, a failed reading included; once it is closed, the
+// rights kept for the whole computer, which the vault pane still draws from.
+async function rereadSettings($: EngineInterface) {
+  if (isMemoryOpen && hasMemorySettings) {
+    const inUse = async () => {
+      const fam = await read($, familyAccess)
+
+      return fam?.activeHere ? fam.familyVault : null
+    }
+    const before = await inUse()
+    await Promise.all([readPanelSettings($), readFamily($), readHooks($)])
+    // Its files are asked for only while it is in use: known only now.
+    if ((await inUse()) !== before) {
+      await readMemoryOthers($)
+    }
+  } else if ((await read($, panelSettings)) !== null) {
+    await readPanelSettings($)
+  }
 }
 
 async function readRouter($: EngineInterface): Promise<boolean> {
@@ -1513,6 +1591,12 @@ async function readRouter($: EngineInterface): Promise<boolean> {
       redialNote = null
       await update($, error, () => null)
       scheduleMemoryRecent($, next.primary?.name ?? null)
+      // It reads its file again by itself: looked at again then, once for these links.
+      const behind = next.isBindingBehind ? (next.entryDigest ?? 'hidden') : null
+      if (behind !== null && behindFor !== behind) {
+        readSoon($)
+      }
+      behindFor = behind
     }
 
     return true
@@ -1547,41 +1631,77 @@ function background($: EngineInterface) {
 }
 
 // ---- The memory pane ----------------------------------------------------------
-// The new "Gestion de la mémoire", beside this pane and READ-ONLY for now. Its
-// drawing is in memory-pane.tsx, what it shows in src/helpers/memory-view.mjs.
-// It shares this module's one reading of the router, and adds one: the
-// primary's last files.
+// The new "Gestion de la mémoire", beside this pane. Its drawing is in
+// memory-pane.tsx, what it shows in src/helpers/memory-view.mjs. It shares this
+// module's one reading of the router, and the vault pane's own actions; it adds
+// the last files of the vaults in sight and how the panel is shown here.
 const MEMORY_PANE = 'memory-panel'
 // Every file the router kept, not only those shown: the backups among them are left out.
 const MEMORY_RECENT_ASKED = 100
 const memoryRecent = atom({ plugin: 'obsidian-router', key: 'memoryRecent' } as const, null)
+const memoryOthers = atom({ plugin: 'obsidian-router', key: 'memoryOthers' } as const, {})
+const memoryConventions = atom({ plugin: 'obsidian-router', key: 'memoryConventions' } as const, null)
+const panelSettings = atom({ plugin: 'obsidian-router', key: 'panelSettings' } as const, null)
 const memoryTab = atom({ plugin: 'obsidian-router', key: 'memoryTab' } as const, 'main')
 const memoryBrain = atom({ plugin: 'obsidian-router', key: 'memoryBrain' } as const, false)
+const memoryStars = atom({ plugin: 'obsidian-router', key: 'memoryStars' } as const, false)
 const memoryTop = atom({ plugin: 'obsidian-router', key: 'memoryTop' } as const, 0)
-const memorySort = atom({ plugin: 'obsidian-router', key: 'memorySort' } as const, 'date')
 const memoryDoing = atom({ plugin: 'obsidian-router', key: 'memoryDoing' } as const, null)
+// The text being written: never read while drawing, which would draw the field again at each key.
+const memoryDraft = atom({ plugin: 'obsidian-router', key: 'memoryDraft' } as const, null)
+const memoryProblem = atom({ plugin: 'obsidian-router', key: 'memoryProblem' } as const, null)
+const memoryChanged = atom({ plugin: 'obsidian-router', key: 'memoryChanged' } as const, null)
 let isMemoryOpen = false
 let memoryTicker: Timer | null = null
 // Each read of the last files: a later one supersedes it.
 let memoryReads = 0
+// The same for the other vaults' files, for their conventions, and for how the panel is shown.
+let memoryOtherReads = 0
+let memoryConventionReads = 0
+let panelSettingReads = 0
+// The person's own scripts were asked once since the pane opened.
+let hasMemorySettings = false
 // Each close of the pane: what was opening or drawing it before does not start its polling again.
 let memoryEpoch = 0
+// Each press whose end is said in the memory pane: a later one takes the place of what an earlier one still had to say.
+let memorySayers = 0
+// The last description asked of the AI: an older answer writes nothing.
+let memorySuggestions = 0
+// Each web page asked for in that pane, numbered: only the last one says how it went.
+let memoryLinks = 0
 
 // Closed: the polling ends, a reading of the files on its way writes nothing,
 // and the next opening starts from no files rather than from these. A reading
 // of the vaults goes on: the vault pane shares it.
+// How many times the page that holds it was left: a key given back late belongs to none of the next ones.
+let keyPages = 0
+const dropKey = ($: EngineInterface) => {
+  keyPages += 1
+
+  // The certificate was accepted for the address of that page alone.
+  return update($, adminForm, now => (now.apiKey || now.acceptedFor ? { ...now, apiKey: '', acceptedFor: null } : now))
+}
+
 async function stopMemory($: EngineInterface) {
   isMemoryOpen = false
   memoryTicker?.cancel()
   memoryTicker = null
   memoryReads += 1
+  memoryOtherReads += 1
+  memoryConventionReads += 1
   memoryEpoch += 1
+  hasMemorySettings = false
   const mine = memoryReads
+  const others = memoryOtherReads
   // A question left on screen is not answered by a later opening.
   await update($, memoryDoing, () => null)
+  // Nor does a key typed and not sent outlive the pane.
+  await dropKey($)
   await update($, memoryTop, () => 0)
   // Opened again meanwhile: the files are its new reading's.
   await update($, memoryRecent, now => (mine === memoryReads ? null : now))
+  await update($, memoryOthers, now => (others === memoryOtherReads ? {} : now))
+  await update($, memoryConventions, now => (others === memoryOtherReads ? null : now))
 }
 
 function adoptMemory($: EngineInterface) {
@@ -1595,8 +1715,50 @@ function adoptMemory($: EngineInterface) {
 }
 
 // A new session: nothing of the last one stays.
+// What each vault's name stood for when it was last read.
+const stoodFor = new Map<string, string>()
+
+// What the panel can take out. One without a mark is given by the environment; a router that gives no marks at all is an
+// older one, and says so once asked.
+const removableOf = (snap: Snapshot | null | undefined) => (snap?.available ?? []).filter(v => !snap?.marks || markFor(snap.marks, v.name))
+
+// A name now given to another vault: what was ticked, typed or asked under it was about the other one. And what is open
+// to every workspace already waits to be opened no more.
+async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<FamilyAccess, 'marks' | 'openVaults'>) {
+  await settle($, 'open', id => openVaults.includes(id))
+  const replaced: string[] = replacedIn(stoodFor, Object.entries(marks ?? {}))
+  if (replaced.length === 0) return
+  const primary = (await read($, snapshot))?.primary?.name ?? null
+  if (primary !== null && replaced.includes(primary)) {
+    // The count at its tile's foot was the other one's.
+    countedFor = null
+    await dropConventions($, null)
+  }
+  await update($, confirmRemove, now => (now !== null && replaced.includes(JSON.parse(now)[0]) ? null : now))
+  await update($, removePick, now => (now !== null && replaced.includes(now) ? null : now))
+  await update($, memoryDoing, now => {
+    // A change on its way was sent as it was shown: how it ends is still said, and its page stays until then.
+    if (!now || now.isSent) return now && { ...now, ...withoutVaults(now, replaced, primary), page: now.page, vault: now.vault, tier: now.tier }
+    const { asking, shown } = now
+    // One of the vaults a question is about, or the primary it was asked beside.
+    const isAbout = asking && [...vaultsIn(asking as PanelChange, primary), shown?.primary ?? primary].some(name => name && replaced.includes(name))
+    return { ...withoutVaults(now, replaced, primary), ...(isAbout ? { asking: null, shown: null, tier: null, ended: 'stale' } : {}) }
+  })
+}
+
+// What was ticked and is so by now is ticked no more.
+async function settle($: EngineInterface, of: string, isOn: (id: string) => boolean | undefined) {
+  await update($, memoryDoing, now => (now?.drafts?.[of] ? { ...now, drafts: unsettled(now.drafts, of, isOn) } : now))
+}
+
+async function settleConventions($: EngineInterface, found: VaultConventions | null) {
+  if (found) await settle($, `conventions:${found.vault}`, id => found.items.find(one => one.id === id)?.installed)
+}
+
 async function forgetMemory($: EngineInterface) {
   await stopMemory($)
+  panelSettingReads += 1
+  await update($, panelSettings, () => null)
   await update($, memoryTab, () => 'main')
 }
 
@@ -1623,43 +1785,160 @@ async function openMemory($: EngineInterface): Promise<number | null> {
 // timer of its own: whoever waits for the vaults never waits for these files,
 // and the work outlives the event that asked for the vaults.
 function scheduleMemoryRecent($: EngineInterface, primary: string | null) {
-  if (!isMemoryOpen || !primary) {
+  if (!isMemoryOpen) {
+    return
+  }
+  const epoch = memoryEpoch
+  // Closed since, even if opened again: that opening plans its own.
+  $.clock.after(0, () => {
+    if (epoch === memoryEpoch) {
+      void readMemoryOthers($).catch(() => undefined)
+    }
+  })
+  if (!hasMemorySettings) {
+    hasMemorySettings = true
+    $.clock.after(0, () => {
+      if (epoch === memoryEpoch) {
+        void readMemorySettings($).catch(() => undefined)
+      }
+    })
+  }
+  $.clock.after(0, () => void serveConventionsAsked($).catch(() => undefined))
+  if (!primary) {
     return
   }
   memoryReads += 1
   const mine = memoryReads
   $.clock.after(0, () => void readMemoryRecent($, primary, mine).catch(() => undefined))
-  $.clock.after(0, () => void readMissingConventions($, primary).catch(() => undefined))
 }
 
-// The conventions' page is in sight on a vault whose conventions are not known:
-// it was opened meanwhile, or took the primary's place.
-async function readMissingConventions($: EngineInterface, primary: string) {
-  const row = (await read($, snapshot))?.primary
-  const isWanted = isMemoryOpen && (await read($, memoryDoing))?.page === 'conventions'
-  if (isWanted && row?.name === primary && row.online === false) {
-    // Closed under the open page: its file may change before it is back.
-    await dropConventions($, t('memory.conventions.closed'))
+// The press that asked for the conventions (their page's, or « try again »): the
+// primary it was made under, and whether its one reading is still owed, the vault
+// being closed then. Reading them contacts the vault: no refresh asks for more
+// than what a press is owed. `wasFamily`: that vault was the family's then.
+let conventionsAsked: { primary: string | null; isOwed: boolean; wasFamily: boolean } | null = null
 
-    return
+const isFamilyName = (fam: FamilyAccess | null, name: string | null) => name !== null && (fam?.familyVault === name || fam?.familyNames?.includes(name) === true)
+
+// Is the vault of the page (null: the primary it was opened under) in use here still? Null: not known yet.
+// `wasFamily`: it was the family's at the press. Another window may name another one since: its link alone says nothing then.
+async function isConventionsPageUsed($: EngineInterface, snap: Snapshot, vault: string | null, primary: string | null, wasFamily: boolean): Promise<boolean | null> {
+  const name = vault ?? snap.primary?.name ?? null
+  if (vault === null ? name !== primary : isLimitedNow(snap) || (snap.paused ?? []).some(v => v.name === vault)) {
+    return false
   }
-  if (isWanted && row?.name === primary && (await read($, primaryConventions))?.vault !== primary) {
-    await readConventions($)
+  const isLinked = vault === null || (snap.secondaries ?? []).some(v => v.name === vault)
+  // The family's, whatever its role here, is in use only while activated.
+  const fam = await read($, familyAccess)
+  if (!fam && server !== SERVERS[0]) {
+    // Another router than the plugin's: the family's state is never known there, and that router alone decides.
+    return isLinked
   }
+
+  return fam && (wasFamily || isFamilyName(fam, name) ? fam.activeHere === true && fam.familyVault === name : isLinked)
 }
 
-async function showMemoryPage($: EngineInterface, page: 'primary' | 'conventions' | 'rights' | null) {
-  await update($, memoryDoing, () => ({ page }))
-  // Its own list: from its first line.
-  await update($, memoryTop, () => 0)
-  if (page !== 'conventions') {
-    return
-  }
+// A press asks for the conventions of the page: one reading, made now or once the vault is back.
+async function askConventions($: EngineInterface, vault: string | null) {
+  const snap = await read($, snapshot)
+  const primary = snap?.primary?.name ?? null
+  conventionsAsked = { primary, isOwed: true, wasFamily: isFamilyName(await read($, familyAccess), vault ?? primary) }
   // Those of the last opening may be long out of date: no line of them is shown.
-  const isClosed = (await read($, snapshot))?.primary?.online === false
-  await dropConventions($, isClosed ? t('memory.conventions.closed') : null)
-  if (!isClosed) {
-    await readConventions($)
+  const why = (vault === null ? snap?.primary : vaultRow(snap, vault))?.online === false ? t('memory.conventions.closed') : null
+  await (vault === null ? dropConventions($, why) : dropOtherConventions($, vault, why))
+  await serveConventionsAsked($)
+}
+
+async function serveConventionsAsked($: EngineInterface) {
+  const ask = conventionsAsked
+  const pageNow = async () => {
+    const snap = await read($, snapshot)
+    const doing = await read($, memoryDoing)
+    if (!isMemoryOpen || !snap || !ask || ask !== conventionsAsked || doing?.page !== 'conventions' || doing.isSent) {
+      return null
+    }
+    const vault = doing.vault ?? null
+    const row = vault === null ? snap.primary : vaultRow(snap, vault)
+
+    return { vault, isDue: ask.isOwed && row?.online !== false, isUsed: await isConventionsPageUsed($, snap, vault, ask.primary, ask.wasFamily) }
+  }
+  let page = await pageNow()
+  if (ask && page?.isDue && page.isUsed !== false) {
+    // Another window may have turned the family's off since: asked again right before, as for a change.
+    await readFamily($)
+    // Emptied first, unless another refresh has served it meanwhile: nothing is waited for between the last look and the reading.
+    if (ask === conventionsAsked && ask.isOwed) {
+      await (page.vault === null ? dropConventions($, null) : dropOtherConventions($, page.vault, null))
+    }
+    page = await pageNow()
+  }
+  if (!ask || !page) {
+    return
+  }
+  const { vault, isDue, isUsed } = page
+  // Nobody asked for another primary's, nor for those of a vault that is not used here (any more), open or not:
+  // the page closes with what it was about, and what was owed with it.
+  if (isUsed === false) {
+    ask.isOwed = false
+    await update($, memoryDoing, was => (was?.page === 'conventions' && (was.vault ?? null) === vault && !was.isSent ? { ended: was.ended, of: was.of, detail: was.detail, made: was.made, drafts: was.drafts } : was))
+
+    return
+  }
+  if (ask !== conventionsAsked || !ask.isOwed || !isDue) {
+    return
+  }
+  if (isUsed === null) {
+    // Which vault is the family's cannot be told: nothing is read, and the page says why rather than « closed ».
+    const why = (await read($, readFailures)).family
+    await (vault === null ? dropConventions($, why) : dropOtherConventions($, vault, why))
+
+    return
+  }
+  ask.isOwed = false
+  await (vault === null ? readConventions($, ask.primary) : readOtherConventions($, vault))
+}
+
+// A vault of this workspace as last read, under any of its roles.
+const vaultRow = (snap: Snapshot | null, name: string): VaultRow | null =>
+  snap ? ([...(snap.primary ? [snap.primary] : []), ...(snap.secondaries ?? []), ...(snap.paused ?? []), ...(snap.available ?? [])].find(v => v.name === name) ?? null) : null
+
+async function dropOtherConventions($: EngineInterface, vault: string, failure: string | null) {
+  memoryConventionReads += 1
+  await update($, memoryConventions, () => ({ vault, found: null, failure }))
+}
+
+// The conventions of a vault that is not the primary, for the page open on it. Gives what IT read, null where it failed or was overtaken.
+async function readOtherConventions($: EngineInterface, vault: string): Promise<VaultConventions | null> {
+  memoryConventionReads += 1
+  const mine = memoryConventionReads
+  const keep = async (found: VaultConventions | null, failure: string | null) => {
+    if (mine === memoryConventionReads) await settleConventions($, found)
+    await update($, memoryConventions, now => (mine === memoryConventionReads ? { vault, found, failure } : now))
+  }
+  try {
+    const found = await auditConventions($, vault)
+    await keep(found, null)
+
+    return mine === memoryConventionReads ? found : null
+  } catch (err) {
+    await keep(null, t('config.conventions.readFailed', { error: message(err) }))
+
+    return null
+  }
+}
+
+// `vault`: whose page, null for the primary.
+async function showMemoryPage($: EngineInterface, page: 'conventions' | 'rights' | null, vault: string | null = null) {
+  conventionsAsked = null
+  // A page opened since: an opening that ends late says nothing in it.
+  memorySayers += 1
+  await update($, memoryDoing, now => shownAfter(now, { page, vault }) as MemoryDoing)
+  // Its own list: from its first line. The rights of one vault among several unfold where it stands.
+  if (vault === null || page === 'conventions') {
+    await update($, memoryTop, () => 0)
+  }
+  if (page === 'conventions') {
+    await askConventions($, vault)
   }
 }
 
@@ -1668,30 +1947,151 @@ async function readMemoryRecent($: EngineInterface, primary: string, mine: numbe
   if (!isMemoryOpen || mine !== memoryReads) {
     return
   }
+  const found = await lastFilesOf($, primary)
+  await update($, memoryRecent, now => (mine === memoryReads ? found : now))
+  await countConventions($, primary, mine)
+}
+
+// The primary whose conventions were read for the count at its tile's foot. Once each: their page reads them again, and so does a change.
+let countedFor: string | null = null
+
+async function countConventions($: EngineInterface, primary: string, mine: number) {
+  const epoch = memoryEpoch
+  const snap = await read($, snapshot)
+  const isOver = () => !isMemoryOpen || mine !== memoryReads || epoch !== memoryEpoch
+  if (isOver() || countedFor === primary || conventionsAsked?.isOwed || snap?.primary?.name !== primary || snap.primary.online === false
+    || (await isConventionsPageUsed($, snap, null, primary, false)) !== true || (await read($, primaryConventions))?.vault === primary || isOver()) {
+    return
+  }
+  countedFor = primary
+  await readConventions($, primary)
+}
+
+// The vaults of the tab in sight, one after the other: nobody waits for what they do not look at.
+async function readMemoryOthers($: EngineInterface) {
+  if (!isMemoryOpen) {
+    return
+  }
+  memoryOtherReads += 1
+  const mine = memoryOtherReads
+  const epoch = memoryEpoch
+  const tab = await read($, memoryTab)
+  const snap = await read($, snapshot)
+  const fam = await read($, familyAccess)
+  const family = fam?.familyVault
+  // Not in use here, nothing of it is asked for.
+  const isFamilyHere = Boolean(family && snap && family !== snap.primary?.name && ((fam?.activeHere && vaultRow(snap, family)) || snap.secondaries.some(v => v.name === family)))
+  const names = !snap ? [] : tab === 'secondary' ? snap.secondaries.map(v => v.name) : tab === 'family' && family && isFamilyHere ? [family] : []
+  for (const name of names) {
+    if (!isMemoryOpen || mine !== memoryOtherReads || epoch !== memoryEpoch) {
+      return
+    }
+    const found = await lastFilesOf($, name)
+    await update($, memoryOthers, now => (mine === memoryOtherReads && epoch === memoryEpoch ? { ...now, [name]: found } : now))
+  }
+}
+
+async function lastFilesOf($: EngineInterface, vault: string): Promise<MemoryRecent> {
   let recent: MemoryRecent['recent'] = null
   let refusedRule: string | null = null
   try {
-    const args = { vault: primary, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
+    const args = { vault, list: 'router-writes', limit: MEMORY_RECENT_ASKED }
     const said = JSON.parse(await withTimeout($, call($, 'read_recent_files', args))) as {
       format?: number
       recent?: NonNullable<MemoryRecent['recent']> & { vault?: string }
     }
     // An answer about another vault is no answer: its files are not this one's.
-    if (said.format === 1 && typeof said.recent?.status === 'string' && said.recent.vault === primary) {
+    if (said.format === 1 && typeof said.recent?.status === 'string' && said.recent.vault === vault) {
       recent = said.recent
     }
   } catch (err) {
     // An older router, or a refusal: the pane shows the short list and says which.
     refusedRule = err instanceof Refused ? err.rule : null
   }
-  await update($, memoryRecent, now => (mine === memoryReads ? { vault: primary, recent, refusedRule } : now))
+
+  return { vault, recent, refusedRule }
 }
 
-async function showMemoryTab($: EngineInterface, id: string) {
-  // The tab in sight, pressed again, closes the page open in it; leaving a question is not answering it.
-  await update($, memoryDoing, now => (now?.isSent ? now : null))
+// How the panel is shown here, and the rights written for the whole computer: in the config the plugin's own router reads, and only there.
+// Null: what the change starts from has moved meanwhile, nothing was written.
+async function panelSettingsCli($: EngineInterface, args: string[]): Promise<PanelSettings | null> {
+  if (server !== SERVERS[0]) {
+    throw new Error(t('access.notBundled'))
+  }
+  const root = pluginRoot($)
+  if (!root) {
+    throw new Error(t('hooks.noRoot'))
+  }
+  const cwd = await $.session.cwd()
+  const ran = await $.process.run(['node', `${root}/scripts/panel-settings.mjs`, ...args, '--workspace', cwd], { timeoutMs: 10_000 })
+  const said = JSON.parse(ran.stdout.trim() || '{}') as Partial<PanelSettings> & { error?: string; isStale?: boolean }
+  if (said.isStale) {
+    return null
+  }
+  if (ran.exitCode !== 0 || said.error || !said.counts || !Array.isArray(said.fixed) || !Array.isArray(said.writableEverywhere)) {
+    throw new Error(said.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode })))
+  }
+
+  return { counts: said.counts, hidesFamily: said.hidesFamily === true, favourites: said.favourites ?? [], ...(Array.isArray(said.starrable) ? { starrable: said.starrable } : {}), fixed: said.fixed, writableEverywhere: said.writableEverywhere, library: said.library ?? null }
+}
+
+async function readPanelSettings($: EngineInterface) {
+  panelSettingReads += 1
+  const mine = panelSettingReads
+  // Not readable from here: the panel is shown as it is by default, and offers no such setting.
+  const found = await panelSettingsCli($, ['status']).catch(() => null)
+  if (found && mine === panelSettingReads) await update($, memoryDoing, now => (now?.drafts?.counts ? { ...now, drafts: unmoved(now.drafts, 'counts', found.counts) } : now))
+  await update($, panelSettings, now => (mine === panelSettingReads ? found : now))
+}
+
+async function readMemorySettings($: EngineInterface) {
+  // Planned while the panel was open, and closed since.
+  if (!isMemoryOpen) {
+    return
+  }
+  await Promise.all([readPanelSettings($), readFamily($), readHooks($)])
+  // Which vault is the family's is known only now.
+  await readMemoryOthers($)
+}
+
+async function showMemoryTab($: EngineInterface, id: string, isFamily = false) {
+  // The tab in sight, pressed again, closes the page open in it, but for one a change is on its way from; leaving a question is not answering it.
+  // A change on its way is still said; the page it was asked in is left.
+  const isOther = (await read($, memoryTab)) !== id
+  await update($, memoryDoing, now => (!now?.isSent ? (now?.drafts ? { drafts: now.drafts } : null) : isOther ? { isSent: true, made: now.made, isLeft: true, drafts: now.drafts } : now))
   await update($, memoryTop, () => 0)
   await update($, memoryTab, () => id)
+  // The brain has the pane to itself: a page that is asked for takes its place.
+  await update($, memoryBrain, () => false)
+  await update($, memoryProblem, () => null)
+  // A key typed but not sent does not outlive its page.
+  if (id !== 'vault-remote') {
+    await dropKey($)
+  }
+  // Come from the family's page, the vault to register is the family's: said by a box ticked in the form.
+  if (isOther && id === 'vault-remote') {
+    await update($, adminForm, now => ({ ...now, family: isFamily }))
+  }
+  if (isOther && id === 'vault-create' && !(await read($, createForm)).isBegun) {
+    // What the page says: a vault to be chosen, linked to nothing yet, with the conventions the router recommends.
+    await update($, createForm, now => (now.isBegun ? now : { ...now, bind: false, languages: '', conventions: [] }))
+    const known = await conventionIds($)
+    // What was filled in meanwhile stays.
+    await update($, createForm, now => (now.isBegun ? now : { ...now, conventions: FIRST_CONVENTIONS.filter(one => known.includes(one)) }))
+  }
+  // Filled in the former console, it keeps what was chosen there: languages whose convention was unticked are none.
+  if (isOther && id === 'vault-create') {
+    await update($, createForm, now => (now.conventions.includes('languages') ? now : { ...now, languages: '' }))
+  }
+  if (id === 'updates' && !(await read($, updateState))?.latest) {
+    void checkUpdate($).catch(() => undefined)
+  }
+  // What the tab just left was still asking for, one vault after the other, is asked no more.
+  memoryOtherReads += 1
+  // What another window may have changed since is asked again where it is shown.
+  if (id !== 'main') {
+    void readMemorySettings($).catch(() => undefined)
+  }
 }
 
 type MemoryFacts = ReturnType<typeof memoryFacts>
@@ -1704,41 +2104,340 @@ async function pressMemoryChange($: EngineInterface, change: PanelChange, facts:
   if (!facts.controls || !isOffered(change, { project: facts.project, controls: facts.controls, conventions: facts.conventions })) {
     return
   }
+  memorySayers += 1
   const keep = { page: change.action === 'primary' ? ('primary' as const) : null }
-  // The rights are confirmed where they are unfolded, under the sentence that says what each one gives.
-  if (change.action !== 'rights' && questionOf(change, facts.project, t)) {
-    await update($, memoryDoing, now => ({ ...now, asking: change, shown, ended: null, detail: null }))
+  // Where the page says what the change does and has its own button to confirm it, no other question follows.
+  if (isAskedApart(change, facts.project, facts.controls) && questionOf(change, facts.project, t, { controls: facts.controls })) {
+    // Two presses before the next drawing: the first one asked, and its question stays.
+    let isMine = false
+    await update($, memoryDoing, now => {
+      isMine = !now?.isSent && !now?.asking
+
+      return isMine ? { ...now, asking: change, shown, ended: null, detail: null, made: null } : now
+    })
+    if (isMine) {
+      // Read from its first line.
+      await update($, memoryTop, () => 0)
+    }
 
     return
   }
   await sendMemoryChange($, change, shown, keep.page)
 }
 
-async function answerMemoryQuestion($: EngineInterface, isYes: boolean) {
-  const now = await read($, memoryDoing)
-  if (!now?.asking || !now.shown) {
+// The question the press was made under: another one may have taken its place since.
+const sameQuestion = (a: MemoryDoing | null, b: MemoryDoing | null) => JSON.stringify([a?.asking, a?.shown]) === JSON.stringify([b?.asking, b?.shown])
+
+async function answerMemoryQuestion($: EngineInterface, answer: boolean | 'other', drawn: MemoryDoing | null) {
+  if (!drawn?.asking || !drawn.shown) {
     return
   }
   // Taken off before anything is sent: a second press finds no question.
-  await update($, memoryDoing, was => ({ ...was, asking: null, shown: null, ended: isYes ? null : 'declined' }))
-  if (isYes) {
-    await sendMemoryChange($, now.asking as PanelChange, now.shown, null)
+  let isTaken = false
+  await update($, memoryDoing, was => {
+    isTaken = sameQuestion(was, drawn)
+
+    return isTaken ? { ...was, asking: null, shown: null, ended: answer ? null : 'declined' } : was
+  })
+  if (isTaken) {
+    await update($, memoryTop, () => 0)
   }
+  if (answer && isTaken) {
+    await sendMemoryChange($, agreedTo(drawn.asking as PanelChange, answer === 'other'), drawn.shown, null)
+  }
+}
+
+// Before each reading a change makes: the vault it is for is in use here still, the family's state asked again. Null: not known.
+async function isUsedStill($: EngineInterface, vault: string, isOther: boolean, wasFamily: boolean): Promise<boolean | null> {
+  await readFamily($)
+  const snap = await read($, snapshot)
+
+  return snap && isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)
+}
+
+// The right the router writes with in this vault, asked now and for this alone; null: not said; undefined: no longer in
+// use here. Nothing holds back the family's vault where it is not linked.
+async function tierNow($: EngineInterface, vault: string, isOther: boolean, wasFamily: boolean) {
+  const snap = toSnapshot(JSON.parse(await withTimeout($, call($, 'list_vaults', { detail: 'full' }))) as ListVaults, 0)
+  // By the same rule as the page's, on this answer: the one on screen may be older.
+  if ((await isConventionsPageUsed($, snap, isOther ? vault : null, isOther ? null : vault, wasFamily)) !== true) {
+    return undefined
+  }
+  if (!isOther) {
+    return snap.primaryMode ?? null
+  }
+  const one = (snap.secondaries ?? []).find(v => v.name === vault)
+
+  return one ? tierInForce(await panelSettingsCli($, ['status']).catch(() => null), one) : 'writable'
 }
 
 // The convention still stands as it was drawn, in the file the installer writes
 // in: the rules may have moved to another one since, minutes ago.
-async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string) {
+async function isConventionAsDrawn($: EngineInterface, change: PanelChange, vault: string, isOther: boolean, wasFamily: boolean) {
+  if ((await isUsedStill($, vault, isOther, wasFamily)) !== true) {
+    return false
+  }
   // Its own answer, never what an earlier reading left: overtaken, it proves nothing.
-  const now = await readConventions($)
-  const drawn = now?.vault === vault && !now.doubt ? now.items.find(c => c.id === change.value) : null
+  const now = isOther ? await readOtherConventions($, vault) : await readConventions($, vault)
+  const items = now?.vault === vault && !now.doubt ? now.items : []
+  const isSame = turnedBy(change as Parameters<typeof turnedBy>[0]).every(one => items.some(c => c.id === one.id && c.installed !== one.isOn))
 
-  // And that vault is still the one on screen, now that the answer is here.
-  return Boolean(drawn && drawn.installed !== change.isOn) && (await read($, snapshot))?.primary?.name === vault
+  // And that vault is still the one on screen, now that the answer is here, and still in use: by the same rule, asked again.
+  const isUsed = (await isUsedStill($, vault, isOther, wasFamily)) === true
+
+  return isSame && isUsed
 }
 
-async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, page: MemoryDoing['page']) {
+// What a question about the family vault, or one opened to all, rests on, and which vault was the family's.
+const familySeen = (fam: FamilyAccess | null) => (fam ? JSON.stringify([fam.familyVault, fam.allowWorkspaceActivation, fam.seal ?? '']) : '')
+// The script read this workspace's links as they are, the router as they were: what is drawn is the older of the two.
+const isFamilyAhead = (fam: FamilyAccess | null, snap: Snapshot | null) => snap?.isBindingBehind === true
+  // No digest is given of links that may not all be named: their primary and the limit they save are what the question shows of them.
+  || Boolean(fam && snap?.hiddenLink === 'secondary' && ((fam.isLimitedHere !== undefined && fam.isLimitedHere !== snap.isLocked)
+    || (fam.primaryHere !== undefined && fam.primaryHere !== (snap.primary?.name ?? null))))
+  // A primary that may be named, where none could: it is another.
+  || Boolean(fam?.primaryHere && snap?.hiddenLink === 'primary')
+  || Boolean(fam?.binding && snap?.entryDigest && fam.binding !== snap.entryDigest)
+// The links the router was last asked again for: once for each, whatever it answers.
+let askedAgainFor: string | null = null
+let behindFor: string | null = null
+const familyOfSeen = (seen: string) => (seen ? ((JSON.parse(seen) as [string | null])[0] ?? '') : '')
+// This vault has become the family's, or is no longer: what was asked about it spoke of the other. Not known, then or now: no.
+const hasChangedFamily = (then: string | undefined, now: string, vault: string) => Boolean(then) && now !== '' && (familyOfSeen(then!) === vault) !== (familyOfSeen(now) === vault)
+
+// Opens one closed vault of this machine, by the id under which Obsidian lists
+// that very folder. Its list is read again: it may have forgotten the folder,
+// or know it by another id, since the button was drawn. False: not listed.
+async function openListed($: EngineInterface, row: VaultRow): Promise<boolean> {
+  const id = row.type !== 'remote' && row.path && !row.isPathGuessed ? (await obsidianFolders($))?.exact.get(folderPath(row.path)) : undefined
+  if (!id) {
+    return false
+  }
+  await openInObsidian($, { ...row, obsidianId: id })
+
+  return true
+}
+
+// What the person's own scripts and this session do, without the router: how it ended, and why where it failed.
+async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonNullable<MemoryDoing['shown']>): Promise<{ ended: string; detail?: string | null; of?: string } | null> {
+  // The vault pane's actions say a failure in its own line: read there, right after.
+  const told = async (done: string) => {
+    const why = await read($, failure)
+
+    return why === null ? { ended: done } : { ended: 'failed', detail: why }
+  }
+  if (change.action === 'open') {
+    const row = vaultRow(await read($, snapshot), change.value)
+    await update($, failure, () => null)
+    if (!row || !(await openListed($, row))) {
+      return { ended: 'stale' }
+    }
+
+    return { ...(await told('opening')), of: change.value }
+  }
+  if (change.action === 'hook') {
+    await update($, failure, () => null)
+    // All of them by one write, or none; what was not written stays to be saved.
+    if (!(await setHooks($, turnedBy(change), true, shown.folder))) {
+      return { ended: 'stale' }
+    }
+    const end = await told('done')
+    if (end.ended === 'done') {
+      await update($, memoryDoing, now => ({ ...now, drafts: savedFrom(now?.drafts, change, shown.primary, shown.drafts) }))
+    }
+
+    return end
+  }
+  if (change.action === 'count' || change.action === 'family-tab' || change.action === 'favourite' || change.action === 'describe') {
+    const asked = change.action === 'count' ? Object.entries(figuresOf(change)).map(([place, count]) => `${place}:${count}`).join(',') : null
+    const counted = shown.saved?.counts
+    const before = asked && counted ? Object.keys(figuresOf(change)).map(place => `${place}:${counted[place]}`).join(',') : null
+    const described = change.action === 'describe' ? (change.vault ?? shown.primary) : null
+    const was = shown.saved?.description ?? ''
+    const markOf = (name: string) => (markFor(shown.marks, name) ? ['--vault-mark', markFor(shown.marks, name)!] : [])
+    // Words that begin as an option does are given in one piece with theirs.
+    const saying = (name: string, said: string) => (said.startsWith('--') ? [`${name}=${said}`] : [name, said])
+    const args = asked ? ['count', '--most', asked, ...(before ? ['--was', before] : [])] : described ? ['describe', ...saying('--vault', described), ...saying('--text', change.value), ...saying('--was', was), ...markOf(described)] : change.action === 'favourite' ? ['favourite', ...saying('--vault', change.value), change.isOn ? '--on' : '--off', ...markOf(change.value)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
+    panelSettingReads += 1
+    const mine = panelSettingReads
+    try {
+      const found = await panelSettingsCli($, args)
+      if (!found) {
+        await readPanelSettings($)
+
+        return { ended: 'stale' }
+      }
+      await update($, panelSettings, now => (mine === panelSettingReads ? found : now))
+      if (asked) {
+        await update($, memoryDoing, now => ({ ...now, drafts: savedFrom(now?.drafts, change, shown.primary, shown.drafts) }))
+      }
+
+      return { ended: 'done' }
+    } catch (err) {
+      return { ended: 'failed', detail: message(err) }
+    }
+  }
+  if (change.action === 'open-vault') {
+    const fam = await read($, familyAccess)
+    if (!fam || fam.invalid || familySeen(fam) !== shown.family) {
+      return { ended: 'stale' }
+    }
+    await update($, failure, () => null)
+    // The script judges the name again, under the config's lock: registered, and no name of the family vault.
+    // All of them by one write, or none.
+    const turned = turnedBy(change)
+    const names = (isOn: boolean) => turned.filter(one => one.isOn === isOn).map(one => one.id)
+    const which = turned.length > 1 ? ['--vaults', JSON.stringify({ on: names(true), off: names(false) })] : ['--vault', change.value, change.isOn ? '--on' : '--off']
+    const outcome = await setFamily($, fam, ['open', ...which, ...sealed(fam)], () => t('memory.change.done'))
+    if (outcome === 'done') {
+      await update($, memoryDoing, now => ({ ...now, drafts: savedFrom(now?.drafts, change, shown.primary, shown.drafts) }))
+    }
+    background($)
+    readSoon($)
+
+    return familyEnded($, outcome)
+  }
+  if (change.action === 'family' || change.action === 'family-vault') {
+    const fam = await read($, familyAccess)
+    // The yes was given about that family vault, under that general switch.
+    if (!fam || familySeen(fam) !== shown.family) {
+      return { ended: 'stale' }
+    }
+    const outcome = await changeFamily($, fam, change)
+    background($)
+    readSoon($)
+
+    return typeof outcome === 'object' ? outcome : familyEnded($, outcome)
+  }
+
+  return null
+}
+
+// How the script's write ended. Moved since the question, under the config's lock too: asked again, not a failure.
+async function familyEnded($: EngineInterface, outcome: FamilyOutcome): Promise<{ ended: string; detail?: string | null }> {
+  if (outcome === 'done') {
+    return { ended: 'done' }
+  }
+  const detail = await read($, failure)
+  if (outcome === 'refused' && /changed since this was shown/.test(detail ?? '')) {
+    await update($, failure, () => null)
+
+    return { ended: 'stale' }
+  }
+
+  return { ended: outcome === 'unknown' ? 'unsure' : 'failed', detail }
+}
+
+async function changeFamily($: EngineInterface, fam: FamilyAccess, change: PanelChange): Promise<FamilyOutcome | { ended: string; detail: string }> {
+  await update($, failure, () => null)
+  if (change.action === 'family-vault') {
+    return setFamily($, fam, ['family', '--vault', change.value, ...(change.isActive ? ['--activate'] : []), ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
+  }
+  if (change.value === 'off') {
+    return setFamily($, fam, ['activate', '--off', ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
+  }
+  // The general switch gives the vault back to every workspace that had asked for it: not a thing to do here without saying so.
+  if (!fam.allowWorkspaceActivation && (fam.activeWorkspaceCount ?? 0) > (fam.savedHere ? 1 : 0)) {
+    return { ended: 'failed', detail: t('memory.family.switchOff') }
+  }
+
+  // Both by one write, or neither; the script looks at the other workspaces again, under the config's lock.
+  return setFamily($, fam, ['activate', '--on', ...(fam.allowWorkspaceActivation ? [] : ['--with-option']), ...expecting(fam), ...sealed(fam)], () => t('memory.change.done'))
+}
+
+// One secondary's row changed, wherever it is drawn.
+const withTier = (snap: Snapshot, name: string, mode: SecondaryMode): Snapshot => {
+  const set = (rows: Secondary[]) => rows.map(v => (v.name === name ? { ...v, mode } : v))
+
+  return { ...snap, secondaries: set(snap.secondaries), paused: set(snap.paused ?? []) }
+}
+
+// A secondary set aside, or back in use, with its rights.
+const withPause = (snap: Snapshot, name: string, isPaused: boolean): Snapshot => {
+  const rows = [...snap.secondaries, ...(snap.paused ?? [])]
+  const one = rows.find(v => v.name === name)
+  if (!one) {
+    return snap
+  }
+  const without = (some: Secondary[]) => some.filter(v => v.name !== name)
+
+  return {
+    ...snap,
+    secondaries: isPaused ? without(snap.secondaries) : [...without(snap.secondaries), one],
+    paused: isPaused ? [...without(snap.paused ?? []), one] : without(snap.paused ?? []),
+  }
+}
+
+// What the router is asked for a change of the vaults linked here. `once` refuses to build the write again on an entry nobody saw.
+function linkWrite(change: PanelChange, shown: NonNullable<MemoryDoing['shown']>, once: (args: Record<string, unknown>) => (fresh: boolean) => Record<string, unknown>) {
+  const bind = (vault: string, also: string[], shows?: (snap: Snapshot) => Snapshot, more: Record<string, unknown> = {}) => ({
+    tool: 'confirm_workspace_binding',
+    args: once({ vault, also, ifBindingDigest: shown.digest, ifNoOtherSpellings: true, ...(shown.marks ? { ifVaultMarks: shown.marks } : {}), ...more, open: false, [FROM_VAULT_PANEL]: true }),
+    shows,
+  })
+  // Asked about as ordinary vaults: one that became the family's meanwhile is neither linked nor unlinked.
+  const NOT_FAMILY = { ifNotFamily: true }
+  const names = change.action === 'add' || change.action === 'remove' ? namesIn(change) : []
+  const readOnly = names.filter(n => shown.readOnly?.includes(n))
+  switch (change.action) {
+    case 'rights':
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.vault, mode: change.value, ifTier: change.value, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withTier(snap, change.vault ?? '', change.value) }
+    case 'pause':
+      return { tool: 'set_secondary_vault_mode', args: once({ vault: change.value, paused: change.isOn, ...(shown.right ? { ifTier: shown.right } : {}), ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => withPause(snap, change.value, change.isOn) }
+    case 'add':
+      return bind(shown.primary, [...shown.also.filter(n => !names.includes(n)), ...names], snap => ({
+        ...snap,
+        available: snap.available.filter(v => !names.includes(v.name)),
+        secondaries: [...snap.secondaries, ...snap.available.filter(v => names.includes(v.name)).map(v => ({ ...v, mode: readOnly.includes(v.name) ? ('locked' as const) : ('soft' as const) }))],
+        // The rights the question spoke of, or nothing is linked.
+      }), { ...NOT_FAMILY, ...(readOnly.length === names.length ? { ifAddedTier: 'locked' } : { ifAddedTier: 'soft', ...(readOnly.length > 0 ? { ifAddedReadOnly: readOnly } : {}) }) })
+    case 'remove':
+      return bind(shown.primary, shown.also.filter(n => !names.includes(n)), snap => ({
+        ...snap, secondaries: snap.secondaries.filter(v => !names.includes(v.name)), paused: (snap.paused ?? []).filter(v => !names.includes(v.name)),
+      }), NOT_FAMILY)
+    case 'reach':
+      return change.value === 'primary'
+        ? { tool: 'lock_vault', args: once({ vault: shown.primary, persist: true, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => ({ ...snap, isLocked: true, lockedTo: shown.primary }) }
+        : { tool: 'unlock_vaults', args: once({ persist: true, ifBindingDigest: shown.digest }), shows: (snap: Snapshot) => ({ ...snap, isLocked: false, lockedTo: null }) }
+    case 'search':
+      return { tool: 'set_search_scope_mode', args: once({ mode: change.value, ifBindingDigest: shown.digest, [FROM_VAULT_PANEL]: true }), shows: (snap: Snapshot) => ({ ...snap, searchScope: change.value }) }
+    default:
+      // The former primary is an added secondary: with the rights the question spoke of, or nothing is changed.
+      return bind(change.value, [...('keepOld' in change && change.keepOld && shown.primary ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value), undefined, { ...NOT_FAMILY, primaryMode: shown.becomes ?? 'soft', ...(shown.beside ? { ifAddedTier: shown.beside } : {}) })
+  }
+}
+
+async function sendMemoryChange($: EngineInterface, change: PanelChange, asked: NonNullable<MemoryDoing['shown']>, page: MemoryDoing['page']) {
+  // What was not saved yet as it was sent: done, none of it stays but what is turned meanwhile.
+  const shown = { ...asked, drafts: (await read($, memoryDoing))?.drafts }
   const epoch = memoryEpoch
+  const other = 'vault' in change && change.vault ? change.vault : null
+  // The page it was pressed on stays, but for a list that has just been used.
+  const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find, place: now?.place, isStarred: now?.isStarred, list: now?.list, isOnly: now?.isOnly, first: now?.first, isMissing: now?.isMissing, drafts: now?.drafts, card: now?.isLeft ? null : now?.card, link: now?.isLeft ? null : now?.link })
+  const made = madeIn(change, await read($, memoryTab), shown.primary)
+  // An older router gives no marks: what it shows may be another vault than the one the settings now name.
+  if (['favourite', 'describe'].includes(change.action) && !(await read($, snapshot))?.marks) {
+    await update($, memoryDoing, now => ({ ...stay(now), ended: 'failed', detail: t('memory.change.olderRouter') }))
+
+    return
+  }
+  if (['open', 'hook', 'count', 'family-tab', 'favourite', 'describe', 'family', 'family-vault', 'open-vault'].includes(change.action)) {
+    await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
+    const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
+    if (epoch === memoryEpoch) {
+      await update($, memoryDoing, now => ({ ...stay(now), ...(['family-vault', 'describe'].includes(change.action) && ended?.ended === 'done' ? { page: null, pick: null, link: null } : {}), ...ended,
+        // The star itself says it.
+        ...(change.action === 'favourite' && ended?.ended === 'done' ? { ended: null } : {}) }))
+    }
+
+    return
+  }
+  // The app keeps the router it started before an update: an older one would link the vault and say nothing of the rights it left out.
+  if (change.action === 'primary' && !(await read($, snapshot))?.routerKnows?.includes('primaryMode')) {
+    await update($, memoryDoing, now => ({ ...stay(now), ended: 'failed', detail: t('memory.change.oldRouter') }))
+
+    return
+  }
   let hasMoved = false
   let why: string | null = null
   // An end the other applications have words for: said as they say it.
@@ -1753,8 +2452,11 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
     return args
   }
   const entry = { ifBindingDigest: shown.digest }
+  const turned = change.action === 'convention' ? turnedBy(change) : []
+  const turnedOn = turned.filter(one => one.isOn).map(one => one.id)
+  const turnedOff = turned.filter(one => !one.isOn).map(one => one.id)
   const what =
-    change.action === 'rights'
+    change.action === 'rights' && !other
       ? {
           tool: 'set_primary_vault_mode',
           args: once({ vault: shown.primary, mode: change.value, ...entry }),
@@ -1770,28 +2472,28 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
           ? {
               tool: 'install_conventions',
               args: once({
-                vault: shown.primary,
-                ids: change.isOn ? [change.value] : [],
-                ...(change.isOn ? {} : { remove: [change.value] }),
+                vault: other ?? shown.primary,
+                ids: turnedOn,
+                ...(turnedOff.length > 0 ? { remove: turnedOff } : {}),
                 // Written on request only: the tile has just asked, and the person pressed yes.
                 ...(shown.tier === 'soft' ? { confirmSecondaryWrite: true } : {}),
               }),
             }
-          : {
-            tool: 'confirm_workspace_binding',
-            args: once({
-              vault: change.value,
-              also: [...(change.keepOld ? [shown.primary] : []), ...shown.also].filter(n => n !== change.value),
-              ...entry,
-              ifNoOtherSpellings: true,
-              open: false,
-              [FROM_VAULT_PANEL]: true,
-            }),
-          }
-  await update($, memoryDoing, now => ({ page: now?.page ?? page, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, isSent: true }))
-  const isAsDrawn = change.action !== 'convention' || (await isConventionAsDrawn($, change, shown.primary))
-  hasMoved = !isAsDrawn
-  const outcome = !isAsDrawn ? 'failed' : await act($, {
+          : linkWrite(change, shown, once)
+  await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
+  // Every other write carries its own condition, which the router checks under the lock it writes with.
+  // The family's as drawn, or as known now: held to the end of the change.
+  const target = other ?? shown.primary
+  const wasFamily = familyOfSeen(shown.family) === target || isFamilyName(await read($, familyAccess), target)
+  // And the right the question spoke of is the one in force, whatever the panel has read since.
+  const isAsDrawn = change.action !== 'convention' || ((await isConventionAsDrawn($, change, target, other !== null, wasFamily))
+    && !hasChangedFamily(shown.family, familySeen(await read($, familyAccess)), target)
+    && (await tierNow($, target, other !== null, wasFamily).catch(() => undefined)) === (shown.tier ?? null))
+  // And the name still stands for the vault it was drawn on, as just read again.
+  const isReplaced = Object.entries(shown.marks ?? {}).some(([name, mark]) => (stoodFor.get(name) ?? mark) !== mark)
+  const isSame = isAsDrawn && !(change.action === 'convention' && isReplaced)
+  hasMoved = !isSame
+  const outcome = !isSame ? 'failed' : await act($, {
     doing: t('memory.change.sent'),
     done: null,
     ...what,
@@ -1801,12 +2503,28 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
         why = t('memory.enrich.notKept')
       }
       if (change.action === 'convention') {
-        confirmConventions(text, change.isOn ? [change.value] : [], change.isOn ? [] : [change.value])
+        confirmConventions(text, turnedOn, turnedOff)
         // Somebody else did it since it was drawn: not this change.
         if ((JSON.parse(text) as { written?: boolean }).written === false) {
           hasMoved = true
           throw new Error(t('memory.change.stale'))
         }
+      }
+      const said = JSON.parse(text) as { pausedInForceHere?: unknown; persisted?: unknown; overriddenBy?: unknown }
+      if (change.action === 'rights' && said.overriddenBy) {
+        why = t('memory.rights.overridden')
+        // Set since they were read: no right is shown from them until they are read again, below.
+        panelSettingReads += 1
+        void update($, panelSettings, () => null)
+      }
+      if (change.action === 'pause' && typeof said.pausedInForceHere === 'boolean' && said.pausedInForceHere !== change.isOn) {
+        why = t('action.pauseNotHere', { name: change.value })
+      }
+      if (change.action === 'reach' && change.value === 'primary' && said.persisted === false) {
+        why = t('memory.reach.notKept')
+      }
+      if (change.action === 'reach' && change.value === 'linked' && said.persisted === false) {
+        why = t('memory.reach.comesBack')
       }
     },
     isCurrent: () => epoch === memoryEpoch,
@@ -1822,23 +2540,360 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, shown: 
   if (epoch !== memoryEpoch) {
     return
   }
-  if (change.action === 'convention' && isAsDrawn && outcome !== 'busy') {
+  if (change.action === 'rights' && other && outcome !== 'busy') {
+    await readPanelSettings($)
+    if (epoch !== memoryEpoch) {
+      return
+    }
+  }
+  // Which vault is the family's is not known: that is why, and not a rule that moved.
+  if (!isAsDrawn && server === SERVERS[0] && (await read($, familyAccess)) === null) {
+    hasMoved = false
+    why = (await read($, readFailures))?.family ?? null
+  }
+  let isCut = false
+  if (change.action === 'convention' && isSame && outcome !== 'busy') {
+    isCut = (await isUsedStill($, target, other !== null, wasFamily)) !== true
+    if (epoch !== memoryEpoch) {
+      return
+    }
+    const cutWhy = isCut ? (await read($, readFailures)).family : null
     // What the file holds now, whatever became of the change: read again before anything else can be pressed.
-    await readConventions($)
+    // Not in use any more, or not known to be, or its page left since: how the change ended is said, and nothing is read.
+    const isLeft = (await read($, memoryDoing))?.isLeft === true
+    await (isCut || isLeft ? (other ? dropOtherConventions($, other, cutWhy) : dropConventions($, cutWhy)) : other ? readOtherConventions($, other) : readConventions($, target))
     if (epoch !== memoryEpoch) {
       return
     }
   }
   const ended = outcome === 'failed' && hasMoved ? 'stale' : outcome === 'failed' && known ? known : outcome === 'done' && why ? 'failed' : outcome
   await update($, memoryDoing, now => ({
-    page: outcome === 'done' && (change.action === 'primary' || change.action === 'rights') ? null : now?.page,
-    mode: now?.mode,
-    pick: now?.pick,
-    keepOld: now?.keepOld,
-    of: change.action === 'rights' || change.action === 'convention' ? shown.primary : null,
+    ...stay(now),
+    tier: null,
+    ...(outcome === 'done' && ['primary', 'rights', 'convention'].includes(change.action) || (change.action === 'convention' && isReplaced) ? { page: null, vault: null, card: null, link: null } : { page: now?.page }),
+    // Kept for another try where it did not pass; what another window did meanwhile is no longer a draft by itself.
+    drafts: outcome === 'done' ? savedFrom(now?.drafts, change, shown.primary, shown.drafts) : now?.drafts,
+    of: !other && (change.action === 'rights' || change.action === 'convention') ? shown.primary : null,
+    // Refused, the ticks stay for another try.
+    picks: ended === 'done' ? leftTicked(now?.picks, change) : now?.picks,
     ended,
     detail: ended === 'failed' ? why : null,
   }))
+  if (isCut) {
+    // The page of a vault that is not used here any more closes. Not known: its reading is owed again.
+    const doing = await read($, memoryDoing)
+    if (conventionsAsked && doing?.page === 'conventions' && (doing.vault ?? null) === other) {
+      conventionsAsked.isOwed = true
+      conventionsAsked.wasFamily ||= wasFamily
+    }
+    await serveConventionsAsked($)
+  }
+}
+
+// How long the AI has for one sentence.
+const SENTENCE_MS = 40_000
+
+// The AI's sentence about this vault, from the names of its latest pages and its home page.
+async function sentenceFor($: EngineInterface, vault: string, over: string): Promise<{ ended: string; typed?: NonNullable<MemoryDoing['typed']>; detail?: string }> {
+  let request: ReturnType<typeof describeRequest>
+  // One limit for all the readings: the person waits for the AI after them.
+  let isLate = false
+  const late = $.clock.sleep(READ_TIMEOUT_MS).then(() => {
+    isLate = true
+    throw new Error(t('error.timeout'))
+  })
+  late.catch(() => undefined)
+  const inTime = (work: Promise<string>) => Promise.race([work, late])
+  try {
+    const ask = (limit: number) => inTime(call($, 'read_recent_files', { vault, list: 'note-dates', limit }))
+    // A router started before this version gives a hundred at most.
+    const text = await ask(NOTES_LOOKED_AT).catch((err: unknown) => {
+      if (!/limit must be/.test(message(err))) throw err
+
+      return ask(100)
+    })
+    const said = JSON.parse(text) as { recent?: { status?: string; vault?: string; files?: { path: string }[] } }
+    if (said.recent?.vault !== vault || said.recent.status !== 'found') {
+      return { ended: said.recent?.status === 'unreachable' ? 'suggest-silent' : 'suggest-failed' }
+    }
+    const paths = (said.recent.files ?? []).map(f => f.path)
+    let home: string | null = null
+    for (const path of HOME_PAGES) {
+      // Most vaults have one of them only. Without any, the names still say something.
+      if (isLate) break
+      const page = await inTime(call($, 'get_file', { vault, path })).then(text => (JSON.parse(text) as { content?: unknown }).content, (err: unknown) => {
+        if (err instanceof Refused) throw err
+
+        return null
+      })
+      if (typeof page === 'string' && isTelling(page)) {
+        home = page
+        break
+      }
+    }
+    request = describeRequest({ vault, paths, home, language: await read($, language) })
+  } catch (err) {
+    return err instanceof Refused ? { ended: 'suggest-failed', detail: err.message } : { ended: 'suggest-silent' }
+  }
+  if (!request) {
+    return { ended: 'suggest-empty' }
+  }
+  const answer = await $.model.complete({ model: 'haiku', system: request.instructions, prompt: request.input, maxTokens: 300, timeoutMs: SENTENCE_MS })
+  const sentence = answer.isAnswered ? proposedIn(answer.text) : ''
+
+  return sentence ? { ended: 'suggested', typed: { vault, said: sentence, over } } : { ended: 'suggest-failed' }
+}
+
+// Only when the person presses the button. It fills the field: saving it is another press.
+async function suggestDescription($: EngineInterface, vault: string, saved: string) {
+  const was = await read($, memoryDoing)
+  if (was?.isSent || was?.isSuggesting || was?.page !== 'describe') {
+    return
+  }
+  const epoch = memoryEpoch
+  memorySuggestions += 1
+  const mine = memorySuggestions
+  // An opening that ends late says nothing over this.
+  memorySayers += 1
+  const tab = await read($, memoryTab)
+  // What is typed and not saved stays if the AI proposes nothing.
+  const draft = await read($, memoryDraft)
+  const typed = draft?.of === JSON.stringify([vault, was.typed?.vault === vault && was.typed.over === saved ? was.typed.said : saved, saved]) ? { vault, said: draft.said, over: saved } : was.typed
+  await update($, memoryDraft, () => null)
+  await update($, memoryChanged, () => null)
+  await update($, memoryDoing, now => ({ ...now, typed, isSuggesting: true, ended: null, detail: null, made: { tab, vault } }))
+  let said: Awaited<ReturnType<typeof sentenceFor>> = await sentenceFor($, vault, saved).catch(() => ({ ended: 'suggest-failed' }))
+  // Another text was saved meanwhile: that one is in the field, not the sentence.
+  const savedNow = (await read($, panelSettings))?.library?.books.find(b => b.name === vault)?.description ?? saved
+  if (said.ended === 'suggested' && savedNow !== saved) {
+    said = { ended: 'stale' }
+  }
+  // The primary's page names no vault: another one may have taken its place.
+  const isStillIt = (was.vault ?? null) !== null || (await read($, snapshot))?.primary?.name === vault
+  if (epoch === memoryEpoch && mine === memorySuggestions) {
+    // Left since, that page has nothing under way any more, and nothing is said in another.
+    await update($, memoryDoing, now => (now?.isSuggesting ? (isStillIt ? { ...now, ...said, isSuggesting: false } : null) : now))
+  }
+}
+
+// A web page asked for in the memory pane. Where it did not open, that pane says it itself, with the address to copy:
+// what the vault pane says of a failure is not seen here.
+async function openFromMemory($: EngineInterface, url: string, place: string | null) {
+  const id = (memoryLinks += 1)
+  // Kept with the page in sight: left, whatever comes is for nobody.
+  await update($, memoryDoing, now => ({ ...now, link: { id, place } }))
+  const isOpened = (await isFarFromScreen($)) ? await handedOver($, url) : (await launch($, url)) === null
+  await update($, memoryDoing, now => (now?.link?.id === id ? { ...now, link: isOpened ? null : { id, place, url, ended: 'not-opened' as const } } : now))
+}
+
+// What the memory pane's own forms do: through the functions of the vault pane, which say a failure in its line.
+async function runFromMemory($: EngineInterface, action: 'create' | 'register' | 'registerFamily' | 'unregister', vault: string, run: () => Promise<boolean>) {
+  const epoch = memoryEpoch
+  const tab = await read($, memoryTab)
+  let isMine = false
+  await update($, memoryDoing, now => {
+    isMine = !now?.isSent
+
+    return isMine ? { ...now, isSent: true, ended: null, detail: null, made: { tab, vault, action } } : now
+  })
+  if (!isMine) {
+    return
+  }
+  memorySayers += 1
+  await update($, failure, () => null)
+  const isDone = await run().catch(async err => {
+    await update($, failure, () => message(err))
+
+    return false
+  })
+  const why = await read($, failure)
+  // Each name is in quotes, and may hold a parenthesis.
+  const [, linked = null, others = ''] = /still bound to \d+ workspace\(s\) \((".+")(, …)?\)/.exec(why ?? '') ?? []
+  const links = linked && `${linked}${others}`
+  const said = links ? t('memory.form.stillLinked', { workspaces: links.replaceAll('"', '') }) : /several registered vaults are named/.test(why ?? '') ? t('memory.form.twins') : why
+  if (epoch === memoryEpoch) {
+    await update($, memoryDoing, now => ({
+      // Done, the page starts again; left meanwhile, it says so where the person is.
+      ...(now?.drafts ? { drafts: now.drafts } : {}), ...(isDone ? {} : { find: now?.find, list: now?.list, pick: now?.pick, isFolded: now?.isFolded }), made: now?.made,
+      ended: isDone ? 'done' : why === null ? 'stale' : 'failed',
+      ...(why !== null ? { detail: said } : {}),
+    }))
+  }
+}
+
+const TYPED_NAME = /^[^\\/:*?"<>|\p{Cc}]{1,80}$/u
+// The name typed for a vault, or why it cannot be one.
+async function nameProblem($: EngineInterface, said: string) {
+  const name = said.trim()
+  if (!TYPED_NAME.test(name) || /^\.+$/.test(name) || name.endsWith('.')) {
+    return t('memory.form.badName')
+  }
+  const snap = await read($, snapshot)
+  const taken = [snap?.primary, ...(snap?.secondaries ?? []), ...(snap?.paused ?? []), ...(snap?.available ?? []), ...(snap?.turnedOff ?? [])]
+
+  return taken.some(v => v?.name.toLowerCase() === name.toLowerCase()) ? t('memory.form.takenName') : null
+}
+
+async function createFromMemory($: EngineInterface) {
+  const form = await read($, createForm)
+  const problem = (await nameProblem($, form.name)) ?? (form.languages.trim() && !languagesOf(form.languages) ? t('create.invalidLanguages') : null)
+  await update($, memoryProblem, () => problem)
+  if (problem) {
+    return
+  }
+  const ready = { ...form, conventions: form.conventions.filter(id => id !== 'languages' || form.languages.trim()) }
+  await runFromMemory($, 'create', form.name.trim(), async () => {
+    await createVault($, (await read($, snapshot))?.defaultRoot, ready)
+
+    return (await read($, createdVault)) !== null
+  })
+}
+
+// An IPv4 address that the parser of URLs turned into another one.
+const isOtherIpv4 = (written: string, kept: string) => /^\d+(\.\d+){3}$/.test(kept) && written !== kept
+
+// The address as one line: the form keeps its parts, and its own checks judge them (`formProblem`).
+function addressParts(said: string): Pick<AdminForm, 'host' | 'port' | 'scheme' | 'kind'> | null {
+  const text = said.trim()
+  try {
+    const url = new URL(text.includes('://') ? text : `https://${text}`)
+    const scheme = url.protocol.slice(0, -1)
+    if ((scheme !== 'https' && scheme !== 'http') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      return null
+    }
+    // 010 is read as 8: an address is used as it is written, or not at all.
+    // Nor is a port begun and not written « the usual one »: what the parser would mend is refused.
+    const [, written] = /^(?:https?:\/\/)?(\[[\da-f:.]+\]|[^\s:/?#@\\[\]]+)(?::\d+)?\/?$/i.exec(text) ?? []
+    if (!written || isOtherIpv4(written, url.hostname)) {
+      return null
+    }
+
+    return { host: url.hostname, port: url.port || (scheme === 'https' ? '443' : '80'), scheme, kind: isLoopbackHost(url.hostname) ? 'local' : 'remote' }
+  } catch {
+    return null
+  }
+}
+
+// `fam`: the family's settings the form was drawn on.
+async function registerFromMemory($: EngineInterface, fam: FamilyAccess | null) {
+  const page = keyPages
+  const typed = await read($, adminForm)
+  const parts = addressParts(typed.address ?? '')
+  // What the other console's form holds of it was accepted for another address.
+  const form = { ...typed, ...parts, ...(parts?.kind === 'local' ? { uiPort: '' } : {}), acceptSelfSigned: typed.acceptedFor != null && typed.acceptedFor === typed.address }
+  const problem = (await nameProblem($, form.name)) ?? (parts ? formProblem(form) : t('memory.form.badAddress'))
+  // Left while it was looked at: nothing is sent, and the key does not come back.
+  if (page !== keyPages) {
+    return
+  }
+  await update($, memoryProblem, () => problem)
+  if (problem) {
+    return
+  }
+  await runFromMemory($, form.family ? 'registerFamily' : 'register', form.name.trim(), async () => (await registerVault($, fam, { form, isStill: () => page === keyPages })) === 'done')
+}
+
+// What a press of the memory pane asks, as the shared description says it.
+async function doInMemory($: EngineInterface, what: Do, facts: MemoryFacts, shownFor: (change?: PanelChange) => NonNullable<MemoryDoing['shown']>, place: string | null) {
+  if ('change' in what) {
+    await pressMemoryChange($, what.change, facts, shownFor(what.change))
+  } else if ('tick' in what) {
+    // On what is ticked now, not when it was drawn: two quick presses both count.
+    await update($, memoryDoing, now => (now?.isSent || now?.asking ? now : { ...now, picks: ticked(now?.picks, what.side, what.tick), lack: null, ended: null }))
+  } else if ('move' in what) {
+    const now = await read($, memoryDoing)
+    if (now?.isSent || now?.asking) {
+      return
+    }
+    const change = facts.controls ? movedBy(what.move, { project: facts.project, controls: facts.controls }, now ?? {}) : null
+    await update($, memoryDoing, was => ({ ...was, lack: change ? null : what.move, ended: null }))
+    if (change) {
+      await pressMemoryChange($, change, facts, shownFor(change))
+    }
+  } else if ('tab' in what) {
+    await showMemoryTab($, what.tab, what.isFamily)
+  } else if ('conventions' in what) {
+    await showMemoryPage($, 'conventions', what.conventions)
+  } else if ('show' in what) {
+    let was: MemoryDoing | null = null
+    let isHeld = false
+    // Another name picked in a list leaves its page open, and what was asked from it.
+    await update($, memoryDoing, now => {
+      was = now
+      // `asking`: a card unfolded, pressed before the question of another one was drawn.
+      isHeld = Boolean(now?.isSent || now?.isSuggesting || (now?.asking && what.show.card))
+
+      // A card is unfolded in the page where a guide did not open: its address stays there to be copied, as from one page of cards to the next.
+      return isHeld ? now : { ...(shownAfter(now, what.show) as MemoryDoing), ...('pick' in what.show || what.show.card ? { link: now?.link } : {}) }
+    })
+    if (isHeld) {
+      return
+    }
+    // As a page opened: an opening that ends late says nothing in it.
+    memorySayers += 1
+    await update($, memoryDraft, () => null)
+    await update($, memoryChanged, () => null)
+    const before = was as MemoryDoing | null
+    if ((before?.page ?? null) !== (what.show.page ?? null) || (before?.who ?? null) !== (what.show.who ?? null) || what.show.card) {
+      await update($, memoryTop, () => 0)
+    }
+  } else if ('step' in what) {
+    // Another page of cards: a question is left, what was said stays.
+    await update($, memoryDoing, now => (now?.isSent ? now : { ...now, asking: null, shown: null, card: what.step }))
+    await update($, memoryTop, () => 0)
+  } else if ('look' in what || 'turn' in what || 'draft' in what || 'fill' in what) {
+    // On what it is now, not when it was drawn: two quick presses both count.
+    await update($, memoryDoing, now => (now?.isSent ? now : (after(now, what) as MemoryDoing)))
+    if ('draft' in what && what.isLeft) {
+      conventionsAsked = null
+      await update($, memoryTop, () => 0)
+    }
+  } else if ('read' in what) {
+    await refreshOrRedial($)
+  } else if ('suggest' in what) {
+    await suggestDescription($, what.suggest, facts.controls?.library?.books.find(b => b.name === what.suggest)?.description ?? '')
+  } else if ('open' in what) {
+    const epoch = memoryEpoch
+    const mine = (memorySayers += 1)
+    const say = async (ended: { ended: string; detail?: string }) => {
+      if (epoch === memoryEpoch && mine === memorySayers) {
+        await update($, memoryDoing, now => ({ ...now, ...ended, made: { tab: 'secondary', vault: null } }))
+      }
+    }
+    const snap = await read($, snapshot)
+    // One by one, each as if its own button were pressed: the router's way of opening them all goes by the folder's name.
+    const left: string[] = []
+    let why: string | null = null
+    // Those the button counts: the family vault, linked or not, has a tab of its own. Which one it is, is asked again.
+    await readFamily($)
+    const fam = await read($, familyAccess)
+    if (!fam || fam.invalid) {
+      await say({ ended: 'stale' })
+
+      return
+    }
+    const isFamily = (name: string) => name === fam.familyVault || fam.familyNames?.includes(name) === true
+    const counted = facts.project.status === 'known' ? facts.project.vaults.filter(v => v.role === 'secondary' && !v.family && !isFamily(v.name) && !v.paused && v.state === 'closed').map(v => v.name) : []
+    for (const row of (snap?.secondaries ?? []).filter(v => counted.includes(v.name) && facts.controls?.openable?.includes(v.name))) {
+      await update($, failure, () => null)
+      if (!(await openListed($, row))) {
+        left.push(row.name)
+      }
+      why = (await read($, failure)) ?? why
+    }
+    if (why !== null || left.length > 0) {
+      const said = [why, left.length > 0 ? t('memory.open.unlisted', { names: left.join(', ') }) : null].filter(Boolean).join(' ')
+      await say({ ended: 'failed', detail: said })
+    }
+  } else if ('link' in what) {
+    await openFromMemory($, what.link, place)
+  } else if ('guide' in what) {
+    await openFromMemory($, GUIDE_URL, place)
+  } else if ('console' in what) {
+    // The vault pane holds the forms: opened on the one asked for.
+    await (what.console === 'vaults' ? showView($, 'vaults') : showAdminSection($, what.console))
+    await openPane($)
+  }
 }
 
 // The desktop app's own server for a session's connectors, and its tool that
@@ -2215,10 +3270,13 @@ function boundView(snap: Snapshot, name: string, also: string[]): Snapshot {
 // `isQuiet`: the router is told to open nothing even for a primary alone
 // (the reader keeps local vaults out of Obsidian).
 async function choosePrimary($: EngineInterface, name: string, also: string[] = [], isCurrent?: () => boolean, isQuiet = false) {
+  let isInPlace = false
   return act($, {
     isCurrent,
     doing: t('action.choosePrimary.doing', { name }),
-    done: also.length > 0 ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }),
+    // Read once the change is made. In place of the old protected link, how many secondaries there are now is not
+    // known here.
+    get done() { return also.length > 0 && !isInPlace ? tn('action.bindSetup.done', also.length, { name }) : t('action.choosePrimary.done', { name }) },
     shows: snap => boundView(snap, name, also),
     tool: 'confirm_workspace_binding',
     args: async fresh => {
@@ -2230,6 +3288,7 @@ async function choosePrimary($: EngineInterface, name: string, also: string[] = 
         // secondaries kept from before were not chosen here (see bindDraft).
         await forgetHiddenLink($, name)
         lastOnFile = null
+        isInPlace = true
 
         return { change: also.length > 0 ? { add: also } : { keep: true }, expectPrimary: name, open: false, [FROM_VAULT_PANEL]: true }
       }
@@ -2321,9 +3380,9 @@ const WG_INSTALL_URL = 'https://www.wireguard.com/install/'
 const DOCS = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/deploy/remote-vault'
 const GUIDE_URL = `${DOCS}/README.md`
 // The hooks' help: what each one is for, the three always on, the eight to switch on.
-const HOOKS_HELP_URL = 'https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/14-guide-des-hooks.md'
-// A convention's own page: what it does, an example, its limits (docs/conventions/<id>.md).
-const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${id}.md`
+const hooksHelpUrl = () => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/features/${t('memory.conventions.guide', { id: '14-guide-des-hooks' })}`
+// A convention's own page, in the panel's language: what it does, an example, its limits (docs/conventions/<id>.md, <id>.en.md).
+const conventionDocUrl = (id: string) => `https://github.com/tboome33/obsidian-mcp-router/blob/main/docs/conventions/${t('memory.conventions.guide', { id })}`
 const PROMPT_URL = `${DOCS}/PROMPT.md`
 
 async function detectWireguard($: EngineInterface): Promise<WireguardState> {
@@ -2513,7 +3572,7 @@ function formProblem(form: AdminForm) {
   // parser would turn the text into must still be on the right side.
   const url = formUrl(form)
   const kept = url ? new URL(url).hostname : null
-  if (!url || !kept || (form.kind === 'local' ? !isLoopbackHost(kept) : !isPrivateIpv4(kept))) {
+  if (!url || !kept || isOtherIpv4(host, kept) || (form.kind === 'local' ? !isLoopbackHost(kept) : !isPrivateIpv4(kept))) {
     return t('register.invalidHost')
   }
   if (form.kind === 'remote' && form.scheme !== 'https') {
@@ -2548,56 +3607,77 @@ function readSoon($: EngineInterface) {
 // choices live in the user's own workspace-hooks.json, beside the router's
 // config; scripts/workspace-hooks.mjs reads and writes it (a hooks module has
 // no Node of its own), for the session's folder.
-async function hooksCli($: EngineInterface, args: string[]): Promise<WorkspaceHooks> {
+// `folder`: the one the hooks were shown for; the session has gone to another, and nothing is written there.
+async function hooksCli($: EngineInterface, args: string[], folder?: string): Promise<WorkspaceHooks> {
   const root = pluginRoot($)
   if (!root) {
     throw new Error(t('hooks.noRoot'))
   }
   const cwd = await $.session.cwd()
+  if (folder !== undefined && folder !== cwd) {
+    throw Object.assign(new Error('another workspace'), { isStale: true })
+  }
   const ran = await $.process.run(['node', `${root}/scripts/workspace-hooks.mjs`, ...args, '--workspace', cwd], {
     timeoutMs: 10_000,
   })
-  const answer = JSON.parse(ran.stdout.trim() || '{}') as Partial<WorkspaceHooks> & { error?: string }
+  const answer = JSON.parse(ran.stdout.trim() || '{}') as Partial<WorkspaceHooks> & { error?: string; isStale?: boolean }
   if (ran.exitCode !== 0 || answer.error || !Array.isArray(answer.optIn) || !Array.isArray(answer.alwaysOn)) {
-    throw new Error(answer.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode })))
+    throw Object.assign(new Error(answer.error ?? (ran.stderr.trim() || t('error.launcherExit', { program: 'node', code: ran.exitCode }))), { isStale: answer.isStale === true })
   }
 
   return { workspace: answer.workspace ?? cwd, alwaysOn: answer.alwaysOn, optIn: answer.optIn }
 }
 
-// A read in flight: the console, opened again meanwhile, does not start another.
-let isReadingHooks = false
+// The newest reading holds; a change puts every reading begun before it out of date.
+let hookReads = 0
 
 async function readHooks($: EngineInterface) {
-  if (isReadingHooks) {
-    return
-  }
-  isReadingHooks = true
+  hookReads += 1
+  const mine = hookReads
   try {
     const found = await hooksCli($, ['status'])
-    await update($, workspaceHooks, () => found)
-    await update($, readFailures, now => ({ ...now, hooks: null }))
+    if (mine === hookReads) await settle($, 'hooks', id => found.optIn.some(hook => hook.name === id && (hook.enabled || hook.global)))
+    await update($, workspaceHooks, now => (mine === hookReads ? found : now))
+    await update($, readFailures, now => (mine === hookReads ? { ...now, hooks: null } : now))
   } catch (err) {
-    await update($, readFailures, now => ({ ...now, hooks: t('hooks.readFailed', { error: message(err) }) }))
-  } finally {
-    isReadingHooks = false
+    await update($, readFailures, now => (mine === hookReads ? { ...now, hooks: t('hooks.readFailed', { error: message(err) }) } : now))
   }
 }
 
-// Shown switched at once; the answer (or a re-read, on a failure) is what stays.
+// Shown switched at once, but after a question; the answer (or a re-read, on a failure) is what stays.
+// `isAsked`: after a question, which spoke of the other state; no longer in it, nothing is written, and the answer is false.
 async function setHook($: EngineInterface, name: string, isOn: boolean) {
+  return setHooks($, [{ id: name, isOn }])
+}
+
+async function setHooks($: EngineInterface, turned: { id: string; isOn: boolean }[], isAsked = false, folder?: string) {
+  const name = turned.map(one => one.id).join(', ')
+  const isOn = turned[0]!.isOn
+  const names = (on: boolean) => turned.filter(one => one.isOn === on).map(one => one.id)
+  hookReads += 1
   await update($, workspaceHooks, now =>
-    now ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
+    now && !isAsked ? { ...now, optIn: now.optIn.map(hook => (hook.name === name ? { ...hook, enabled: isOn } : hook)) } : now,
   )
   try {
-    const found = await hooksCli($, ['set', '--hook', name, isOn ? '--on' : '--off'])
+    const which = turned.length > 1 ? ['--hooks', JSON.stringify({ on: names(true), off: names(false) })] : ['--hook', name, isOn ? '--on' : '--off', ...(isAsked ? ['--was', isOn ? 'off' : 'on'] : [])]
+    const found = await hooksCli($, ['set', ...which], folder)
+    hookReads += 1
     await update($, workspaceHooks, () => found)
+    await update($, readFailures, now => ({ ...now, hooks: null }))
     await update($, failure, () => null)
-    $.ui.toast(t(isOn ? 'hooks.toastOn' : 'hooks.toastOff', { name }))
+    // Several at once: the page says that it is done.
+    if (turned.length === 1) {
+      $.ui.toast(t(isOn ? 'hooks.toastOn' : 'hooks.toastOff', { name }))
+    }
   } catch (err) {
-    await update($, failure, () => t('hooks.writeFailed', { name, error: message(err) }))
+    const isStale = (err as { isStale?: boolean }).isStale === true
+    await update($, failure, () => (isStale ? null : t('hooks.writeFailed', { name, error: message(err) })))
     await readHooks($)
+
+    return !isStale
   }
+
+  return true
 }
 
 // ---- The family vault and the open vaults --------------------------------
@@ -2649,6 +3729,14 @@ async function familyCli($: EngineInterface, args: string[], session: number, fo
     savedHere: answer.savedHere === true,
     activeHere: answer.activeHere === true,
     openVaults: answer.openVaults,
+    marks: marksOf(answer.marks),
+    openable: Array.isArray(answer.openable) ? answer.openable.filter((n): n is string => typeof n === 'string') : [],
+    isReachOpen: answer.isReachOpen === true,
+    ...(typeof answer.seal === 'string' ? { seal: answer.seal } : {}),
+    ...(typeof answer.binding === 'string' ? { binding: answer.binding } : {}),
+    ...(Array.isArray(answer.pausedHere) ? { pausedHere: answer.pausedHere.filter((n): n is string => typeof n === 'string') } : {}),
+    isLimitedHere: answer.isLimitedHere === true,
+    ...(typeof answer.primaryHere === 'string' || answer.primaryHere === null ? { primaryHere: answer.primaryHere } : {}),
     vaults: answer.vaults,
     familyNames: Array.isArray(answer.familyNames) ? answer.familyNames.filter((n): n is string => typeof n === 'string') : [],
     activeWorkspaceCount: typeof answer.activeWorkspaceCount === 'number' ? answer.activeWorkspaceCount : 0,
@@ -2704,8 +3792,13 @@ async function readFamilyNow($: EngineInterface) {
   try {
     const { cwd, ...found } = await familyCli($, ['status'], session)
     if (generation !== session) return
+    await forgetReplaced($, found)
     await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
     await update($, readFailures, now => ({ ...now, family: null }))
+    if (isFamilyAhead(await read($, familyAccess), await read($, snapshot)) && askedAgainFor !== (found.binding ?? null)) {
+      askedAgainFor = found.binding ?? null
+      $.clock.after(0, () => background($))
+    }
   } catch (err) {
     if (generation !== session) return
     await update($, familyAccess, () => null)
@@ -2734,6 +3827,7 @@ function setFamily($: EngineInterface, shown: FamilyAccess, args: string[], done
     try {
       const { cwd, ...found } = await familyCli($, args, session, forCwd, stdin)
       if (generation !== session) return
+      await forgetReplaced($, found)
       await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
       await update($, readFailures, now => ({ ...now, family: null }))
       await update($, failure, () => null)
@@ -2766,6 +3860,7 @@ async function forgetHiddenLink($: EngineInterface, primary: string | null) {
       )
       error = null
       if (generation === session) {
+        await forgetReplaced($, found)
         await update($, familyAccess, () => ({ ...found, readFor: cwd, session }))
       }
     } catch (err) {
@@ -2801,6 +3896,8 @@ async function removeHiddenLink($: EngineInterface) {
 }
 
 // The family vault the click was drawn for, for `--expect-vault`.
+// What the question rested on: the script compares it under the config's lock.
+const sealed = (fam: FamilyAccess) => (fam.seal ? ['--expect-seal', fam.seal] : [])
 const expecting = (fam: FamilyAccess) => (fam.familyVault ? ['--expect-vault', fam.familyVault] : ['--expect-none'])
 
 // The primary vault's conventions: every one of the router's library, installed
@@ -2835,19 +3932,59 @@ async function dropConventions($: EngineInterface, why: string | null) {
   await update($, readFailures, now => ({ ...now, conventions: why }))
 }
 
-function readConventions($: EngineInterface) {
-  const reading = readConventionsOnce($)
+// `expected`: the primary they were asked for; another one by now, nobody asked for its own.
+function readConventions($: EngineInterface, expected?: string | null) {
+  const reading = readConventionsOnce($, expected)
   latestConventionsRead = reading
 
   return reading
 }
 
+async function auditConventions($: EngineInterface, vault: string): Promise<VaultConventions> {
+  const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
+    library?: unknown
+    conventionsFile?: string | null
+    candidates?: { path?: string; conventions?: string[] }[]
+    languages?: string[] | null
+    complete?: boolean
+    canonicalFile?: string | null
+  }
+  let state: VaultConventions
+  if (Array.isArray(audit.library)) {
+    const inForce = new Set((audit.candidates ?? []).find(c => c.path === audit.conventionsFile)?.conventions ?? [])
+    state = {
+      vault,
+      items: audit.library.filter((id): id is string => typeof id === 'string').map(id => ({ id, installed: inForce.has(id) })),
+      languages: audit.languages ?? null,
+      // What is in force cannot be told from this list: the memory pane then shows none.
+      doubt: audit.canonicalFile || (audit.candidates ?? []).length > 1 ? 'elsewhere' : audit.complete === false ? 'failed' : audit.canonicalFile === undefined ? 'unknown' : null,
+    }
+  } else {
+    const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
+      detection?: { id?: string; installed?: boolean }[]
+      catalogue?: { id?: string; retired?: boolean }[]
+      vaultLanguages?: { languages?: string[] | null } | null
+    }
+    const retired = new Set((answer.catalogue ?? []).filter(c => c.retired).map(c => c.id))
+    state = {
+      vault,
+      items: (answer.detection ?? [])
+        .filter((d): d is { id: string; installed?: boolean } => typeof d.id === 'string' && !retired.has(d.id))
+        .map(d => ({ id: d.id, installed: d.installed === true })),
+      languages: answer.vaultLanguages?.languages ?? null,
+      doubt: 'unknown',
+    }
+  }
+
+  return { ...state, readAt: await $.clock.now() }
+}
+
 // Gives what IT read: null where it failed, or where a newer reading has taken its place.
-async function readConventionsOnce($: EngineInterface): Promise<ConventionsState | null> {
+async function readConventionsOnce($: EngineInterface, expected?: string | null): Promise<ConventionsState | null> {
   conventionsReads += 1
   const mine = conventionsReads
   const vault = (await read($, snapshot))?.primary?.name
-  if (mine !== conventionsReads) {
+  if (mine !== conventionsReads || (expected !== undefined && (vault ?? null) !== expected)) {
     return null
   }
   if (!vault) {
@@ -2856,43 +3993,11 @@ async function readConventionsOnce($: EngineInterface): Promise<ConventionsState
     return null
   }
   try {
-    const audit = JSON.parse(await withTimeout($, call($, 'audit_vault_conventions', { vault }))) as {
-      library?: unknown
-      conventionsFile?: string | null
-      candidates?: { path?: string; conventions?: string[] }[]
-      languages?: string[] | null
-      complete?: boolean
-      canonicalFile?: string | null
-    }
-    let state: { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
-    if (Array.isArray(audit.library)) {
-      const inForce = new Set((audit.candidates ?? []).find(c => c.path === audit.conventionsFile)?.conventions ?? [])
-      state = {
-        vault,
-        items: audit.library.filter((id): id is string => typeof id === 'string').map(id => ({ id, installed: inForce.has(id) })),
-        languages: audit.languages ?? null,
-        // What is in force cannot be told from this list: the memory pane then shows none.
-        doubt: audit.canonicalFile || (audit.candidates ?? []).length > 1 ? 'elsewhere' : audit.complete === false ? 'failed' : audit.canonicalFile === undefined ? 'unknown' : null,
-      }
-    } else {
-      const answer = JSON.parse(await withTimeout($, call($, 'install_conventions', { vault, ids: [], dryRun: true }))) as {
-        detection?: { id?: string; installed?: boolean }[]
-        catalogue?: { id?: string; retired?: boolean }[]
-        vaultLanguages?: { languages?: string[] | null } | null
-      }
-      const retired = new Set((answer.catalogue ?? []).filter(c => c.retired).map(c => c.id))
-      state = {
-        vault,
-        items: (answer.detection ?? [])
-          .filter((d): d is { id: string; installed?: boolean } => typeof d.id === 'string' && !retired.has(d.id))
-          .map(d => ({ id: d.id, installed: d.installed === true })),
-        languages: answer.vaultLanguages?.languages ?? null,
-        doubt: 'unknown',
-      }
-    }
+    const state = await auditConventions($, vault)
     if (mine !== conventionsReads) {
       return null
     }
+    await settleConventions($, state)
     await update($, primaryConventions, now => (mine === conventionsReads ? state : now))
     await update($, readFailures, now => (mine === conventionsReads ? { ...now, conventions: null } : now))
     // The draft keeps only what the file just read does NOT hold yet. A box
@@ -2937,7 +4042,7 @@ async function readConventionsOnce($: EngineInterface): Promise<ConventionsState
   }
 }
 
-type ConventionsState = { vault: string; items: { id: string; installed: boolean }[]; languages: string[] | null; doubt?: 'elsewhere' | 'failed' | 'unknown' | null }
+type ConventionsState = VaultConventions
 type ConventionsDraft = { vault: string; want: Record<string, boolean> }
 
 // "languages" carries the vault's own value: it is installed with
@@ -3093,12 +4198,15 @@ let submission = 0
 
 // `shown`: the family state the form was drawn from (its replacement
 // warning). A family registration acts on that state or not at all.
-async function registerVault($: EngineInterface, shown: FamilyAccess | null) {
+// `sent`: the form as it was when the person pressed, and whether it is still
+// the one in sight: another opened since is neither sent, emptied nor filled.
+async function registerVault($: EngineInterface, shown: FamilyAccess | null, sent?: { form: AdminForm; isStill: () => boolean }) {
+  const isStill = sent?.isStill ?? (() => true)
   // Another action under way: nothing is consumed, the form stays as typed.
   if (await read($, busy)) {
     return
   }
-  const form = await read($, adminForm)
+  const form = sent?.form ?? (await read($, adminForm))
   const problem = formProblem(form)
   if (problem) {
     await update($, failure, () => problem)
@@ -3123,14 +4231,12 @@ async function registerVault($: EngineInterface, shown: FamilyAccess | null) {
     description,
   }
   if (form.family === true) {
-    await registerFamilyVault($, form, args, shown)
-
-    return
+    return registerFamilyVault($, form, args, shown, sent?.isStill)
   }
   // The key leaves the form (and the session's state) BEFORE the call: it is
   // held only in `args`, for as long as the call takes.
   const mine = ++submission
-  await update($, adminForm, now => ({ ...now, apiKey: '' }))
+  await update($, adminForm, now => (isStill() ? { ...now, apiKey: '' } : now))
   const outcome = await act($, {
     doing: t('action.register.doing', { name }),
     done: t('action.register.done', { name }),
@@ -3139,9 +4245,9 @@ async function registerVault($: EngineInterface, shown: FamilyAccess | null) {
   })
   if (outcome === 'busy') {
     // Another action took the pane in between: give the key back, unsent.
-    await update($, adminForm, now => (now.apiKey ? now : { ...now, apiKey: args.apiKey }))
+    await update($, adminForm, now => (now.apiKey || !isStill() ? now : { ...now, apiKey: args.apiKey }))
 
-    return
+    return outcome
   }
   if (outcome === 'done' && mine === submission) {
     // Cleared for the next vault — unless something was typed meanwhile.
@@ -3149,12 +4255,14 @@ async function registerVault($: EngineInterface, shown: FamilyAccess | null) {
       // The whole form as it was sent (its key aside, already cleared):
       // any field changed meanwhile — a new key, the kind, the scheme — is a
       // new entry, kept.
-      JSON.stringify({ ...now, apiKey: '' }) === JSON.stringify({ ...form, apiKey: '' }) && now.apiKey === ''
+      isStill() && now.apiKey === '' && (sent ? now.name === form.name && now.address === form.address : JSON.stringify({ ...now, apiKey: '' }) === JSON.stringify({ ...form, apiKey: '' }))
         ? { ...EMPTY_FORM, kind: now.kind, host: now.host, scheme: now.scheme }
         : now,
     )
     readSoon($)
   }
+
+  return outcome
 }
 
 // "Ceci est un vault familial": the vault registered AND designated in one
@@ -3170,9 +4278,10 @@ async function registerFamilyVault(
   form: AdminForm,
   args: { name: string; baseUrl: string; apiKey: string; tlsInsecure: boolean; description: string },
   shown: FamilyAccess | null,
+  isStill?: () => boolean,
 ) {
   const mine = ++submission
-  await update($, adminForm, now => ({ ...now, apiKey: '' }))
+  await update($, adminForm, now => (isStill?.() === false ? now : { ...now, apiKey: '' }))
   // The family state the form SHOWED, captured when it was drawn: never one
   // read now, which the person has not seen. The script then refuses the
   // change if the config names another family vault (`--expect-vault`), and
@@ -3207,11 +4316,11 @@ async function registerFamilyVault(
     // the toast says where the key went.
     $.ui.toast(t('register.keyAgain'))
 
-    return
+    return outcome
   }
   if (mine === submission) {
     await update($, adminForm, now =>
-      JSON.stringify({ ...now, apiKey: '' }) === JSON.stringify({ ...form, apiKey: '' }) && now.apiKey === ''
+      now.apiKey === '' && (isStill ? isStill() && now.name === form.name && now.address === form.address : JSON.stringify({ ...now, apiKey: '' }) === JSON.stringify({ ...form, apiKey: '' }))
         ? { ...EMPTY_FORM, kind: now.kind, host: now.host, scheme: now.scheme }
         : now,
     )
@@ -3219,18 +4328,42 @@ async function registerFamilyVault(
   // Back to the family section, the new vault chosen there.
   await update($, adminSection, () => 'family')
   readSoon($)
+
+  return outcome
 }
 
-async function unregisterVault($: EngineInterface, name: string) {
+// `at`: the mark it was shown with: another one registered since under that name is not taken out. Without one, the vault
+// shown is not one of the config file (an environment variable gives it), or this router does not tell: nothing is taken out.
+// A removal is asked about a vault, not about whatever its name stands for once the person answers.
+async function askRemoval($: EngineInterface, name: string, marks: Record<string, string> | undefined) {
+  await update($, confirmRemove, () => JSON.stringify([name, markFor(marks, name) ?? null]))
+}
+
+function removalAsked(asked: string | null, marks: Record<string, string> | undefined): [string | null, string | undefined] {
+  const [name, at] = asked === null ? [null, null] : (JSON.parse(asked) as [string, string | null])
+
+  return name !== null && (markFor(marks, name) ?? null) === at ? [name, at ?? undefined] : [null, undefined]
+}
+
+const isFarWith = (family: FamilyAccess | null | undefined) => (v: VaultRow) => v.type === 'remote' && family?.places?.[v.name] !== 'thisMachine'
+
+async function unregisterVault($: EngineInterface, name: string, at?: string) {
   await update($, confirmRemove, () => null)
-  await act($, {
+  if (!at) {
+    await update($, failure, () => t('unregister.notInFile', { name }))
+
+    return
+  }
+  const outcome = await act($, {
     doing: t('action.unregister.doing', { name }),
     done: t('action.unregister.done', { name }),
     tool: 'unregister_vault',
-    args: () => ({ name }),
+    args: () => ({ name, ifVaultMark: at }),
     shows: snap => ({ ...snap, available: snap.available.filter(r => r.name !== name) }),
   })
   readSoon($)
+
+  return outcome
 }
 
 // ---- Pausing a secondary ------------------------------------------------------
@@ -3900,7 +5033,8 @@ async function openVaultFolder($: EngineInterface, path: string) {
 // creation with that seal (provision_vault), then its first opening, which is
 // the person's (see above), then the conventions chosen (install_conventions),
 // by themselves once the vault answers.
-async function createVault($: EngineInterface, defaultRoot: string | null | undefined) {
+// `sent`: the form of the memory pane as it was when the person pressed.
+async function createVault($: EngineInterface, defaultRoot: string | null | undefined, sent?: CreateForm) {
   if (await read($, busy)) {
     return
   }
@@ -3908,7 +5042,7 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
   if (await read($, createdVault)) {
     return
   }
-  const form = await read($, createForm)
+  const form = sent ?? (await read($, createForm))
   const name = form.name.trim()
   if (!name) {
     await update($, createProblem, () => ({ field: 'name' as const, text: t('create.invalidName') }))
@@ -3977,7 +5111,10 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
   if (outcome !== 'done') {
     return
   }
-  await update($, createForm, now => ({ ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode }))
+  // Another one filled in meanwhile stays.
+  await update($, createForm, now => (sent && (now.name !== sent.name || now.path !== sent.path) ? now : { ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode, isBegun: true,
+    // The next one is linked to nothing either, unless that is ticked again.
+    ...(sent ? { bind: false } : {}) }))
   await update($, createdVault, () => ({
     vault: made.slug,
     name,
@@ -3994,6 +5131,81 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
   if (settled === 'waiting' || settled === 'busy') {
     watchCreated($)
   }
+}
+
+// The vault just created, in the place of its form, in this pane as in the memory's.
+function drawCreated($: EngineInterface, { Box, Text, Button }: { Box: any; Text: any; Button: any }, made: CreatedVault) {
+  const isOver = made.phase === 'timedOut' || made.phase === 'failed'
+  const hasConventions = made.ids.length > 0
+
+  return (
+    <Box key="admin-created" flexDirection="column" gap={1}>
+      <Box key="created-head" flexDirection="row" gap={1} alignItems="center">
+        <Text color="success">✓</Text>
+        <Text key="created-title">{t(made.phase === 'ready' ? 'create.ready' : 'create.created', { name: made.name })}</Text>
+      </Box>
+      {made.phase === 'ready' ? (
+        <Text key="created-ready-note" size="caption" dimColor>
+          {t(hasConventions ? 'create.readyConventions' : 'create.readyPlain')}
+        </Text>
+      ) : (
+        <Box key="created-steps" flexDirection="column" gap={1}>
+          <Text key="created-next">{t('create.next')}</Text>
+          <Box key="created-step-1" flexDirection="column">
+            <Text key="created-step-1-text">{`1. ${t('create.step.open')}`}</Text>
+            {made.path ? (
+              <Box key="created-path" flexDirection="column" paddingLeft={3}>
+                <Text key="created-path-text">{made.path}</Text>
+                <Box key="created-path-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+                  <Button key="created-copy-path" label={t('create.copyPath')} onPress={() => void copyVaultPath($, made.path ?? '')} />
+                  <Button key="created-open-folder" label={t('create.openFolder')} onPress={() => void openVaultFolder($, made.path ?? '')} />
+                </Box>
+              </Box>
+            ) : null}
+          </Box>
+          <Text key="created-step-2">{`2. ${t('create.step.trust')}`}</Text>
+          <Text key="created-step-3">{`3. ${t(hasConventions ? 'create.step.conventions' : 'create.step.ready')}`}</Text>
+          <Text key="created-status" size="caption" color={isOver ? 'warning' : undefined} dimColor={!isOver}>
+            {t(`create.status.${made.phase}`, { name: made.name, minutes: Math.round(CREATE_WAIT_MS / 60_000) })}
+          </Text>
+        </Box>
+      )}
+      <Box key="created-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+        {made.phase !== 'ready' && made.phase !== 'installing' && (
+          <Button
+            key="create-conventions-retry"
+            label={t(isOver && hasConventions ? 'create.conventionsRetry' : 'create.checkNow')}
+            variant={isOver ? 'primary' : 'secondary'}
+            onPress={() => void retryCreated($)}
+          />
+        )}
+        <Button
+          key="create-another"
+          label={t('create.another')}
+          variant={made.phase === 'ready' ? 'primary' : undefined}
+          plain={made.phase === 'ready' ? undefined : true}
+          dimColor={made.phase !== 'ready'}
+          onPress={() => void dismissCreated($)}
+        />
+      </Box>
+      {isOver && made.detail ? (
+        <Box key="created-details" flexDirection="column">
+          <Button
+            key="created-details-toggle"
+            label={`${made.showDetail ? '▾' : '▸'} ${t('create.details')}`}
+            plain
+            dimColor
+            onPress={() => void update($, createdVault, v => (v ? { ...v, showDetail: !v.showDetail } : v))}
+          />
+          {made.showDetail ? (
+            <Text key="created-details-text" size="caption" dimColor>
+              {made.detail}
+            </Text>
+          ) : null}
+        </Box>
+      ) : null}
+    </Box>
+  )
 }
 
 // The pane is gone: its polling stops, and the band's toggle offers it again.
@@ -4628,11 +5840,20 @@ export const register: Register = on => {
     const tab = await read($, memoryTab)
     const doing = await read($, memoryDoing)
     const isBrainOpen = await read($, memoryBrain)
+    const isOnlyStarred = await read($, memoryStars)
     const top = await read($, memoryTop)
-    const sort = await read($, memorySort)
     const family = await read($, familyAccess)
-    const conventions = await read($, primaryConventions)
-    const conventionsFailure = (await read($, readFailures)).conventions
+    const others = await read($, memoryOthers)
+    const settings = await read($, panelSettings)
+    // Not readable (any more): said, and no box is drawn as it was. Not read yet: nothing.
+    const hooks = (await read($, readFailures)).hooks ? null : ((await read($, workspaceHooks)) ?? undefined)
+    const { waiting } = await read($, opening)
+    const asked = doing?.vault ?? null
+    const ofPrimary = await read($, primaryConventions)
+    const ofAnother = await read($, memoryConventions)
+    const conventions = asked ? (ofAnother?.vault === asked ? ofAnother.found : null) : ofPrimary
+    const failures = await read($, readFailures)
+    const conventionsFailure = asked ? (ofAnother?.vault === asked ? ofAnother.failure : null) : failures.conventions
     const isBusyNow = (await read($, busy)) !== null
     // The entry of the very reading drawn here (`readRouter` keeps both together).
     const onFile = lastOnFile
@@ -4660,11 +5881,19 @@ export const register: Register = on => {
       conventions: isCurrent ? conventions : null,
       conventionsFailure: isCurrent ? conventionsFailure : null,
       oldRouter: t('memory.conventions.oldRouter'),
-      family: family?.familyVault ?? null,
+      others: isCurrent ? others : {},
+      family: isCurrent ? family : null,
+      isFamilyAhead: isFamilyAhead(family, snap),
+      // Another router than the plugin's never says it: that is no failure to try again.
+      familyFailure: isCurrent && server === SERVERS[0] ? failures.family : null,
+      settings: isCurrent ? settings : null,
+      hooks: isCurrent ? hooks : null,
+      waiting,
+      asked,
       // A write may already be in the entry and not on screen: the rights shown would be the old ones, and whether to ask would be
       // judged on them. Nothing is offered until the next reading.
       isEntryKnown: typeof onFile?.digest === 'string' && !onFile.hidden && (onFile.aliases ?? 0) === 0 && onFile.vault !== null
-        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest,
+        && onFile.vault === snap?.primary?.name && onFile.digest === snap.entryDigest && !snap.isBindingBehind,
     })
     const shown = {
       digest: onFile?.digest ?? '',
@@ -4673,12 +5902,66 @@ export const register: Register = on => {
       also: onFile?.also ?? [],
       mode: snap?.autoEnrichMode ?? 'ClaudeAsk',
       tier: snap?.primaryMode ?? null,
+      family: familySeen(isCurrent ? family : null),
+      ...(hooks ? { folder: hooks.workspace } : {}),
     }
     // A question is about what it was asked on: that gone, it is not turned into a question about something else.
     const askedOn = doing?.asking || doing?.tier ? doing.shown : null
+    // Those of the vaults to add that would be read-only: said in the question, and sent with the answer.
+    const readOnlyIn = (change?: PanelChange | null) => (change?.action === 'add' ? namesIn(change).filter(name => facts.controls?.candidates?.find(v => v.name === name)?.isReadOnly === true) : [])
+    // What the former primary would be allowed as a secondary, for the whole computer. Read-only here, it stays so whatever they say.
+    const becomesIn = (change?: PanelChange | null) => (change?.action === 'primary' && facts.project.status === 'known' ? tierAsPrimary(facts.project, change.value) : undefined)
+    const besideIn = (change?: PanelChange | null) => (change?.action === 'primary' && change.keepOld && snap?.primary && snap.primaryMode !== 'locked' ? facts.controls?.primaryBeside : undefined)
+    // Taken out of its pause, it is used with the right its tile shows: the question says so.
+    const rightIn = (change?: PanelChange | null) => (change?.action === 'pause' && !change.isOn && facts.project.status === 'known' ? (facts.project.vaults.find(v => v.name === change.value)?.writeTier ?? undefined) : undefined)
+    // What the vaults it would link, star or describe stand for: another one registered since under the same name is not the one shown.
+    const marksIn = (change?: PanelChange) => {
+      const names = change?.action === 'add' ? namesIn(change) : change?.action === 'primary' || change?.action === 'favourite' ? [change.value] : change?.action === 'describe' || change?.action === 'convention' ? [change.vault ?? shown.primary] : []
+      // A router started before the update gives no marks. Conventions are written by that router, in the vault it read them from: the panel's own mark holds.
+      const isOwn = !snap?.marks && change?.action === 'convention'
+      const at = names.map(name => [name, isOwn ? stoodFor.get(name) : markFor(snap?.marks, name)] as const).filter(([, mark]) => mark !== undefined)
+
+      return at.length > 0 ? { marks: Object.fromEntries(at) as Record<string, string> } : {}
+    }
+    const shownFor = (change?: PanelChange) => ({ ...rightsFor(change), ...marksIn(change) })
+    const rightsFor = (change?: PanelChange) => {
+      const vault = change && 'vault' in change && change.vault ? change.vault : null
+      const row = vault && facts.project.status === 'known' ? facts.project.vaults.find(v => v.name === vault) : null
+
+      const readOnly = readOnlyIn(change)
+      // What was on screen when it was pressed, not what a reading brings meanwhile.
+      if (change?.action === 'count' || change?.action === 'describe') {
+        return { ...shown, saved: { counts: facts.controls?.counts ?? null, description: facts.controls?.library?.books.find(b => b.name === (vault ?? shown.primary))?.description ?? '' } }
+      }
+      const right = rightIn(change)
+      if (right) {
+        return { ...shown, right }
+      }
+      const beside = besideIn(change)
+      const becomes = becomesIn(change)
+      if (beside || becomes) {
+        return { ...shown, ...(beside ? { beside } : {}), ...(becomes ? { becomes } : {}) }
+      }
+
+      return row ? { ...shown, tier: row.writeTier } : readOnly.length > 0 ? { ...shown, readOnly } : shown
+    }
     const isPast = Boolean(askedOn) && (
-      (snap !== null && askedOn!.primary !== shown.primary)
-      || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode)))
+      (doing?.asking?.action === 'hook' && Boolean(hooks) && askedOn!.folder !== shown.folder)
+      || (snap !== null && askedOn!.primary !== shown.primary)
+      || (shown.digest !== '' && (askedOn!.digest !== shown.digest || askedOn!.mode !== shown.mode))
+      || ((doing?.asking?.action.startsWith('family') === true || doing?.asking?.action === 'open-vault') && shown.family !== '' && askedOn!.family !== shown.family)
+      || (doing?.asking?.action === 'convention' && hasChangedFamily(askedOn!.family, shown.family, (doing.asking as { vault?: string }).vault ?? shown.primary))
+      || JSON.stringify(askedOn!.readOnly ?? []) !== JSON.stringify(readOnlyIn(doing?.asking as PanelChange | null))
+      || askedOn!.beside !== besideIn(doing?.asking as PanelChange | null)
+      || askedOn!.becomes !== becomesIn(doing?.asking as PanelChange | null)
+      || askedOn!.right !== rightIn(doing?.asking as PanelChange | null)
+      // The right it is written with, and that the question may have said: another one now, here or for the whole computer.
+      || (snap !== null && doing?.asking?.action === 'convention' && askedOn!.tier !== shownFor(doing.asking as PanelChange).tier)
+      // No longer offered, or what says so can no longer be read: kept, it would hold every other press back without being seen.
+      || (Boolean(doing?.asking) && isCurrent && snap !== null && facts.controls?.status === 'allowed'
+        // A convention: judged on what its vault was last found to hold, not while it is read again.
+        && (!doing!.asking!.action.startsWith('convention') || facts.conventions?.status === 'found')
+        && !isOffered(doing!.asking as PanelChange, { project: facts.project, controls: facts.controls, conventions: facts.conventions })))
     const asking = isPast ? null : (doing?.asking as PanelChange | null)
     if (isPast) {
       // For good: what it was asked on may come back, the question does not.
@@ -4688,16 +5971,95 @@ export const register: Register = on => {
           (was?.asking || was?.tier) && was.shown?.digest === digest && was.shown.mode === mode ? { ...was, asking: null, tier: null, shown: null, ended: 'stale' } : was,
         ).catch(() => undefined))
     }
-    const isOfAnother = doing?.ended === 'done' && Boolean(doing.of) && doing.of !== snap?.primary?.name
+    // Beside no primary, or none known, it is read as no other vault's.
+    const isOfAnother = (doing?.ended === 'done' && Boolean(doing.of) && Boolean(snap?.primary) && doing.of !== snap?.primary?.name)
+      // Said to be opening, and it answers now.
+      || (doing?.ended === 'opening' && Boolean(doing.of) && vaultRow(snap, doing.of ?? '')?.online === true)
     if (isOfAnother) {
       // For good: that vault may come back, « changed » does not.
-      const { of } = doing!
-      $.clock.after(0, () => void update($, memoryDoing, was => (was?.ended === 'done' && was.of === of ? { ...was, ended: null, of: null } : was)).catch(() => undefined))
+      const { of, ended } = doing!
+      $.clock.after(0, () => void update($, memoryDoing, was => (was && was.ended === ended && was.of === of ? { ...was, ended: null, of: null } : was)).catch(() => undefined))
     }
+    // What was read before a change is judged on is that vault's: its rights go with it.
     const now = { ...doing, asking, ...(isOfAnother ? { ended: null } : {}), ...(isPast ? { tier: null, ended: 'stale' } : {}), isSent: doing?.isSent === true || isBusyNow }
+    const picks = picksFor({ rows: e.props.scroll?.bodyRows ?? 0 })
+    const seen = (doing: typeof now) => memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing, isBrainOpen, isOnlyStarred, picks })
+    let view = seen(now)
+    if (isLinkPast(now.link, view.place)) {
+      const { link } = now
+      view = seen({ ...now, link: null })
+      $.clock.after(0, () => void update($, memoryDoing, was => (was?.link?.id === link?.id ? { ...was, link: null } : was)).catch(() => undefined))
+    }
+
+    const fillCreate = (patch: Partial<CreateForm>) => void (async () => {
+      await update($, memoryProblem, () => null)
+      // Languages given are kept by the convention that says them.
+      await update($, createForm, now => ({ ...now, ...patch, isBegun: true,
+        ...(patch.languages === undefined ? {} : { conventions: [...(patch.conventions ?? now.conventions).filter(one => one !== 'languages'), ...(patch.languages.trim() ? ['languages'] : [])] }) }))
+    })().catch(() => undefined)
+    const look = (patch: Partial<MemoryDoing>) => void update($, memoryDoing, now => (now?.isSent ? now : (after(now, { look: patch } as Parameters<typeof after>[1]) as MemoryDoing))).catch(() => undefined)
+    const typedCreate = await read($, createForm)
+    const typedRemote = await read($, adminForm)
+    const chosenHere = typedCreate.conventions.filter(id => id !== 'languages')
+    const shipped = tab === 'vault-create' ? await conventionIds($) : []
+    const initial: string[] = FIRST_CONVENTIONS.filter(id => shipped.includes(id))
+    const madeVault = await read($, createdVault)
+    const problem = await read($, memoryProblem)
+    const fold = () => look({ isFolded: doing?.isFolded !== true })
+    const toAdmin = () => void showMemoryTab($, 'admin').catch(() => undefined)
+    const forms: MemoryForms = {
+      t,
+      create: {
+        values: typedCreate, isOpen: doing?.isFolded === true, problem, set: fillCreate, fold,
+        folder: snap?.defaultRoot ? `${snap.defaultRoot}${snap.defaultRoot.includes('\\') ? '\\' : '/'}${typedCreate.name.trim() || '…'}` : '',
+        hasConventions: chosenHere.length > 0,
+        chosen: chosenHere.length === initial.length && chosenHere.every(id => initial.includes(id)) ? null : chosenHere.length,
+        setConventions: isOn => void (async () => {
+          const known = isOn ? await conventionIds($) : []
+          // None means none: the languages are kept by a convention too.
+          fillCreate({ conventions: [...typedCreate.conventions.filter(id => isOn && id === 'languages'), ...FIRST_CONVENTIONS.filter(id => known.includes(id))], ...(isOn ? {} : { languages: '' }) })
+        })().catch(() => undefined),
+        made: madeVault && drawCreated($, { Box: els.Box, Text: els.Text, Button: els.Button }, madeVault),
+        send: () => void createFromMemory($).catch(() => undefined),
+        cancel: () => void update($, createForm, () => EMPTY_CREATE).then(toAdmin, () => undefined),
+      },
+      remote: {
+        values: typedRemote, isOpen: doing?.isFolded === true, problem, fold,
+        set: patch => void (async () => {
+          const page = keyPages
+          await update($, memoryProblem, () => null)
+          // Its page left meanwhile: a key typed there does not come back.
+          await update($, adminForm, now => (page === keyPages ? { ...now, ...(patch.address !== undefined && patch.address !== now.address ? { acceptedFor: null } : {}), ...patch } : now))
+        })().catch(() => undefined),
+        isLocal: isLoopbackHost(addressParts(typedRemote.address ?? '')?.host ?? ''),
+        replaces: isCurrent && family?.familyVault ? t('register.familyReplaces', { vault: family.familyVault, count: family.activeWorkspaceCount ?? 0 }) : null,
+        send: () => void registerFromMemory($, isCurrent ? family : null).catch(() => undefined),
+        cancel: () => void update($, adminForm, () => EMPTY_FORM).then(toAdmin, () => undefined),
+      },
+      remove: {
+        // Another address of this computer (127.0.0.2) is this computer too, as in the pickers.
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server) && isFarWith(family)(v), where: isFarWith(family)(v) ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: isFarWith(family)(v) })),
+        find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
+        onFind: find => look({ find, list: 0, pick: null }),
+        // The one picked is no more in sight.
+        onList: list => look({ list, pick: null }),
+        onPick: pick => look({ pick }),
+        send: (name, at) => void runFromMemory($, 'unregister', name, async () => (await unregisterVault($, name, at)) === 'done').catch(() => undefined),
+      },
+      updates: {
+        state: await read($, updateState), isAuto: await read($, autoUpdate),
+        check: () => void checkUpdate($).catch(() => undefined),
+        run: () => void updatePlugin($).catch(() => undefined),
+        setAuto: isOn => void setAutoUpdate($, isOn).catch(() => undefined),
+      },
+      previous: view => void (async () => {
+        await (view === 'admin' ? showAdminSection($, 'general') : showView($, view))
+        await openPane($)
+      })().catch(() => undefined),
+    }
 
     return drawMemory(
-      memoryView(facts, { t, now: snap?.fetchedAt ?? 0, tab, doing: now, isBrainOpen, sort }),
+      view,
       {
         Box: els.Box,
         Text: els.Text,
@@ -4705,28 +6067,55 @@ export const register: Register = on => {
         Svg: 'Svg' in els ? els.Svg : null,
         Select: 'Select' in els ? els.Select : null,
         Client: 'Client' in els ? els.Client : null,
+        Input: 'Input' in els ? els.Input : null,
       },
       {
         columns: e.props.bodyColumns ?? 60,
         rows: e.props.scroll?.bodyRows ?? 0,
         marks: MARK,
-        oldPanel: t('memory.oldPanel'),
+        onDo: what => void doInMemory($, what, facts, shownFor, view.place).catch(() => undefined),
+        typed: doing?.typed ?? null,
+        changed: await read($, memoryChanged),
+        onFind: find => void (async () => {
+          let isTaken = false
+          await update($, memoryDoing, now => {
+            isTaken = !now?.isSent && !now?.asking && (now?.page === 'link' || now?.page === 'primary' || tab === 'open-vaults')
+
+            return isTaken ? { ...now, find, lack: null, ...(now?.page === 'primary' ? { list: 0, pick: null } : {}) } : now
+          })
+          if (isTaken) {
+            await update($, memoryTop, () => 0)
+          }
+        })().catch(() => undefined),
+        onType: (of, said, isChanged) => void (async () => {
+          await update($, memoryDraft, () => ({ of, said }))
+          await update($, memoryChanged, now => (now?.of === of && now.isChanged === isChanged ? now : { of, isChanged }))
+        })().catch(() => undefined),
+        onTyped: (vault, over, of, drawn, send) => void (async () => {
+          const draft = await read($, memoryDraft)
+          const said = of !== null && draft?.of === of ? draft.said : drawn
+          await update($, memoryDoing, now => (now && !now.isSent ? { ...now, typed: { vault, said, over } } : now))
+          send(said)
+        })().catch(() => undefined),
         onTab: id => void showMemoryTab($, id),
         top,
         onTop: first => void update($, memoryTop, () => first),
         onBrain: () => void update($, memoryBrain, isOpen => !isOpen),
+        onStars: (isOn: boolean) => void update($, memoryStars, () => isOn),
         onRetry: () => void refreshOrRedial($).catch(() => undefined),
-        onPage: page => void showMemoryPage($, page).catch(() => undefined),
-        onTier: tier => void update($, memoryDoing, now => (now?.isSent ? now : { page: 'rights' as const, tier, shown })),
-        onHelp: id => void openUrl($, conventionDocUrl(id)).catch(() => undefined),
-        onOpen: () => void (snap?.primary && openVault($, snap.primary).catch(() => undefined)),
-        onReadConventions: () => void readConventions($).catch(() => undefined),
-        onKeepOld: keepOld => void update($, memoryDoing, now => ({ ...now, keepOld })),
-        onPick: pick => void update($, memoryDoing, now => ({ ...now, pick, ended: null })),
-        onMode: mode => void update($, memoryDoing, now => (now?.isSent ? now : { mode })),
-        onSort: order => void update($, memorySort, () => order).then(() => update($, memoryTop, () => 0)),
-        onChange: change => void pressMemoryChange($, change, facts, shown).catch(() => undefined),
-        onAnswer: isYes => void answerMemoryQuestion($, isYes).catch(() => undefined),
+        onPage: (page, vault) => void showMemoryPage($, page, vault).catch(() => undefined),
+        onTier: (tier, vault) => void update($, memoryDoing, now => (now?.isSent ? now : (shownAfter(now, { page: 'rights', vault, tier, shown } as Parameters<typeof shownAfter>[1]) as MemoryDoing))),
+        onOpen: vault => {
+          const row = vault === null ? snap?.primary : vaultRow(snap, vault)
+          const epoch = memoryEpoch
+          const mine = (memorySayers += 1)
+          const isLast = () => epoch === memoryEpoch && mine === memorySayers
+          void (row && openListed($, row).then(isListed => (isListed || !isLast() ? undefined : update($, memoryDoing, now => ({ ...now, ended: 'stale', made: { tab, vault: row.name } })))).catch(() => undefined))
+        },
+        onReadConventions: () => void askConventions($, asked ?? null).catch(() => undefined),
+        forms,
+        onChange: change => void pressMemoryChange($, change, facts, shownFor(change)).catch(() => undefined),
+        onAnswer: answer => void answerMemoryQuestion($, answer, doing).catch(() => undefined),
       },
     )
   })
@@ -4846,11 +6235,14 @@ export const register: Register = on => {
     const isNavOpen = await read($, navOpen)
     const open = await read($, openers)
     const form = await read($, adminForm)
-    const removing = await read($, confirmRemove)
+    // The vault asked about, while its name still stands for it.
+    const [removing, removingAt] = removalAsked(await read($, confirmRemove), snap?.marks)
     const picked = await read($, removePick)
     const wg = await read($, wireguard)
     const hooks = await read($, workspaceHooks)
     const fam = await read($, familyAccess)
+    // The memory pane's, or read after a right was changed here: the rights kept for the whole computer.
+    const settings = await read($, panelSettings)
     const readFailed = await read($, readFailures)
     const languages = isAdminShown ? await availableLanguages($) : []
     const upd = await read($, updateState)
@@ -4865,6 +6257,7 @@ export const register: Register = on => {
     const ownLanguage = languagesOf(languageCode) ? languageCode : ''
     const choosing = (now: CreateForm, ids: string[]): CreateForm => ({
       ...now,
+      isBegun: true,
       conventions: ids,
       languages: ids.includes('languages') && !now.languages.trim() ? ownLanguage : now.languages,
     })
@@ -4889,79 +6282,7 @@ export const register: Register = on => {
     // look. The router's words for a failure stay folded, and are offered only
     // once the wait is over. "Créer le vault" is not drawn here: the form
     // comes back on "Créer un autre vault".
-    const createdView = (made: CreatedVault) => {
-      const isOver = made.phase === 'timedOut' || made.phase === 'failed'
-      const hasConventions = made.ids.length > 0
-
-      return (
-        <Box key="admin-created" flexDirection="column" gap={1}>
-          <Box key="created-head" flexDirection="row" gap={1} alignItems="center">
-            <Text color="success">✓</Text>
-            <Text key="created-title">{t(made.phase === 'ready' ? 'create.ready' : 'create.created', { name: made.name })}</Text>
-          </Box>
-          {made.phase === 'ready' ? (
-            <Text key="created-ready-note" size="caption" dimColor>
-              {t(hasConventions ? 'create.readyConventions' : 'create.readyPlain')}
-            </Text>
-          ) : (
-            <Box key="created-steps" flexDirection="column" gap={1}>
-              <Text key="created-next">{t('create.next')}</Text>
-              <Box key="created-step-1" flexDirection="column">
-                <Text key="created-step-1-text">{`1. ${t('create.step.open')}`}</Text>
-                {made.path ? (
-                  <Box key="created-path" flexDirection="column" paddingLeft={3}>
-                    <Text key="created-path-text">{made.path}</Text>
-                    <Box key="created-path-actions" flexDirection="row" flexWrap="wrap" gap={1}>
-                      <Button key="created-copy-path" label={t('create.copyPath')} onPress={() => void copyVaultPath($, made.path ?? '')} />
-                      <Button key="created-open-folder" label={t('create.openFolder')} onPress={() => void openVaultFolder($, made.path ?? '')} />
-                    </Box>
-                  </Box>
-                ) : null}
-              </Box>
-              <Text key="created-step-2">{`2. ${t('create.step.trust')}`}</Text>
-              <Text key="created-step-3">{`3. ${t(hasConventions ? 'create.step.conventions' : 'create.step.ready')}`}</Text>
-              <Text key="created-status" size="caption" color={isOver ? 'warning' : undefined} dimColor={!isOver}>
-                {t(`create.status.${made.phase}`, { name: made.name, minutes: Math.round(CREATE_WAIT_MS / 60_000) })}
-              </Text>
-            </Box>
-          )}
-          <Box key="created-actions" flexDirection="row" flexWrap="wrap" gap={1}>
-            {made.phase !== 'ready' && made.phase !== 'installing' && (
-              <Button
-                key="create-conventions-retry"
-                label={t(isOver && hasConventions ? 'create.conventionsRetry' : 'create.checkNow')}
-                variant={isOver ? 'primary' : 'secondary'}
-                onPress={() => void retryCreated($)}
-              />
-            )}
-            <Button
-              key="create-another"
-              label={t('create.another')}
-              variant={made.phase === 'ready' ? 'primary' : undefined}
-              plain={made.phase === 'ready' ? undefined : true}
-              dimColor={made.phase !== 'ready'}
-              onPress={() => void dismissCreated($)}
-            />
-          </Box>
-          {isOver && made.detail ? (
-            <Box key="created-details" flexDirection="column">
-              <Button
-                key="created-details-toggle"
-                label={`${made.showDetail ? '▾' : '▸'} ${t('create.details')}`}
-                plain
-                dimColor
-                onPress={() => void update($, createdVault, v => (v ? { ...v, showDetail: !v.showDetail } : v))}
-              />
-              {made.showDetail ? (
-                <Text key="created-details-text" size="caption" dimColor>
-                  {made.detail}
-                </Text>
-              ) : null}
-            </Box>
-          ) : null}
-        </Box>
-      )
-    }
+    const createdView = (made: CreatedVault) => drawCreated($, { Box, Text, Button }, made)
     const conventions = isAdminShown ? await conventionIds($) : []
     // A glyph per state, the colour on top: a closed local vault is no fault
     // (opening it is one click), an unreachable remote one is. A surface that
@@ -5507,7 +6828,9 @@ export const register: Register = on => {
             placeholder={placeholder}
             value={String(form[key])}
             submitLabel={t('register.enter')}
-            onInput={(value: string) => void update($, adminForm, now => ({ ...now, [key]: value }))}
+            onInput={(value: string) => void update($, adminForm, now => ({ ...now, [key]: value,
+              // The certificate was accepted for the address that was there.
+              ...((key === 'host' || key === 'port') && value !== now[key] ? { acceptSelfSigned: false } : {}) }))}
             onSubmit={() => void registerVault($, fam)}
           />
         </Box>
@@ -5536,7 +6859,7 @@ export const register: Register = on => {
             : wg.state === 'absent'
               ? t('wg.absent')
               : t('wg.unknown')
-    const removable = snap ? snap.available : []
+    const removable = removableOf(snap)
     // The console's sections: an accordion, one under the other, the whole
     // width. Each has a header (a chevron, its title) that unfolds it and
     // folds the others; the open one's title lit, its body indented two
@@ -5885,7 +7208,7 @@ export const register: Register = on => {
             </Text>
           )}
         </Box>
-        <Button key="hooks-help" label={t('hooks.help')} plain onPress={() => void openUrl($, HOOKS_HELP_URL)} />
+        <Button key="hooks-help" label={t('hooks.help')} plain onPress={() => void openUrl($, hooksHelpUrl())} />
       </Box>
       {hooks &&
         settingRows('admin-hooks-rows', [
@@ -6211,10 +7534,10 @@ export const register: Register = on => {
                     {t('access.openHint')}
                   </Text>
                 </Box>,
-                // Every registered vault but the family one, then any name the
-                // config still lists but no longer registers: shown so that it
-                // can be taken out, marked as not registered.
-                ...[...fam.vaults.filter(n => n !== fam.familyVault && !(fam.familyNames ?? []).includes(n)), ...fam.openVaults.filter(n => !fam.vaults.includes(n))]
+                // Every registered vault but the family one, unless it is on the
+                // list, then any name the config still lists but no longer
+                // registers: shown so that it can be taken out, marked as not registered.
+                ...[...fam.vaults.filter(n => fam.openVaults.includes(n) || (n !== fam.familyVault && !(fam.familyNames ?? []).includes(n))), ...fam.openVaults.filter(n => !fam.vaults.includes(n))]
                   .map(n =>
                     settingRow(
                       `access-open-${n}`,
@@ -6262,7 +7585,7 @@ export const register: Register = on => {
                       value={creating.name}
                       submitLabel={t('register.enter')}
                       onInput={(value: string) => {
-                        void update($, createForm, now => ({ ...now, name: value }))
+                        void update($, createForm, now => ({ ...now, isBegun: true, name: value }))
                         void unsetProblem('name')
                       }}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
@@ -6282,7 +7605,7 @@ export const register: Register = on => {
                           : ''
                       }
                       submitLabel={t('register.enter')}
-                      onInput={(value: string) => void update($, createForm, now => ({ ...now, path: value }))}
+                      onInput={(value: string) => void update($, createForm, now => ({ ...now, isBegun: true, path: value }))}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
                     />
                   </Box>
@@ -6293,7 +7616,7 @@ export const register: Register = on => {
                     'create-mode',
                     (['personal', 'research', 'business', 'code'] as const).map(mode => ({ value: mode, label: t(`create.mode.${mode}`) })),
                     creating.mode,
-                    mode => void update($, createForm, now => ({ ...now, mode })),
+                    mode => void update($, createForm, now => ({ ...now, isBegun: true, mode })),
                   )}
                   <Box key="create-conventions-head" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                     <Text size="caption" dimColor>
@@ -6317,7 +7640,7 @@ export const register: Register = on => {
                       label={t('create.conventionsNone')}
                       plain
                       dimColor
-                      onPress={() => void update($, createForm, now => ({ ...now, conventions: [] }))}
+                      onPress={() => void update($, createForm, now => ({ ...now, isBegun: true, conventions: [] }))}
                     />
                   </Box>
                   {/* One convention per line: its box, its name, then what it is
@@ -6341,7 +7664,7 @@ export const register: Register = on => {
                         value={creating.languages}
                         submitLabel={t('register.enter')}
                         onInput={(value: string) => {
-                          void update($, createForm, now => ({ ...now, languages: value }))
+                          void update($, createForm, now => ({ ...now, isBegun: true, languages: value }))
                           void unsetProblem('languages')
                         }}
                         onSubmit={() => void createVault($, snap?.defaultRoot)}
@@ -6353,7 +7676,7 @@ export const register: Register = on => {
                     key="create-bind"
                     label={`${creating.bind ? '☑' : '☐'} ${t('create.bind')}`}
                     plain
-                    onPress={() => void update($, createForm, now => ({ ...now, bind: !now.bind }))}
+                    onPress={() => void update($, createForm, now => ({ ...now, isBegun: true, bind: !now.bind }))}
                   />
                   <Box key="create-actions" flexDirection="row" flexWrap="wrap" gap={1}>
                     <Button key="create-submit" label={t('create.submit')} variant="primary" onPress={() => void createVault($, snap?.defaultRoot)} />
@@ -6405,6 +7728,8 @@ export const register: Register = on => {
                         ...now,
                         kind,
                         host: kind === 'local' ? '127.0.0.1' : '10.8.0.1',
+                        // Accepted for the address that was there.
+                        acceptSelfSigned: false,
                         // At an address, HTTPS only (plain HTTP is for this machine).
                         scheme: 'https' as const,
                       })),
@@ -6507,7 +7832,7 @@ export const register: Register = on => {
                   {removing ? (
                     <Box key="admin-remove-ask" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                       <Text color="warning">{t('unregister.ask', { name: removing })}</Text>
-                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing)} />
+                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing, removingAt)} />
                       <Button key="admin-remove-cancel" label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (
@@ -6525,9 +7850,7 @@ export const register: Register = on => {
                         key="admin-remove-button"
                         label={t('unregister.button')}
                         onPress={() =>
-                          void update($, confirmRemove, () =>
-                            picked && removable.some(v => v.name === picked) ? picked : removable[0]!.name,
-                          )
+                          void askRemoval($, picked && removable.some(v => v.name === picked) ? picked : removable[0]!.name, snap?.marks)
                         }
                       />
                     </Box>
@@ -6545,11 +7868,11 @@ export const register: Register = on => {
                   </Box>
                   {removing === v.name ? (
                     <Box key={`rm-confirm-${v.name}`} flexDirection="row" gap={1}>
-                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name)} />
+                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name, removingAt)} />
                       <Button key={`unregister-cancel-${v.name}`} label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (
-                    <Button key={`unregister-${v.name}`} label={t('unregister.button')} plain dimColor onPress={() => void update($, confirmRemove, () => v.name)} />
+                    <Button key={`unregister-${v.name}`} label={t('unregister.button')} plain dimColor onPress={() => void askRemoval($, v.name, snap?.marks)} />
                   )}
                 </Box>
               ))}
@@ -6876,11 +8199,14 @@ export const register: Register = on => {
           done: t('action.mode.done', { name: s.name, mode: modeLabel(chosen.mode).toLowerCase() }),
           tool: 'set_secondary_vault_mode',
           args: () => ({ vault: s.name, mode: chosen.mode }),
-          shows: snap => ({
-            ...snap,
-            secondaries: snap.secondaries.map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
-            paused: (snap.paused ?? []).map(r => (r.name === s.name ? { ...r, mode: chosen.mode } : r)),
-          }),
+          answer: text => {
+            // A right of the whole computer comes first: said, and shown once read.
+            if ((JSON.parse(text) as { overriddenBy?: unknown }).overriddenBy) {
+              void readPanelSettings($)
+              throw new Error(t('memory.rights.overridden'))
+            }
+          },
+          shows: snap => withTier(snap, s.name, chosen.mode),
         })
       }
     }
@@ -6990,7 +8316,9 @@ export const register: Register = on => {
     // locked, else writing without asking.
     const rightsOf = (row: VaultRow, secondary: Secondary | null) =>
       secondary
-        ? tierRadios(row, secondary.mode, m => setMode(secondary, m))
+        ? settings?.fixed.includes(secondary.name)
+          ? tierRadios(row, tierInForce(settings, secondary) ?? secondary.mode, null)
+          : tierRadios(row, secondary.mode, m => setMode(secondary, m))
         : tierRadios(row, snap.primaryMode ?? (snap.isLocked ? 'locked' : 'writable'), snap.primaryMode ? m => setPrimaryMode(row, m) : null)
     // The head's right part: the rights, where the head holds them (a pane at
     // least a tile wide), then what acts on the tile as a whole — a
@@ -7618,7 +8946,14 @@ export const register: Register = on => {
             <Text size="caption" dimColor={Boolean(draftPrimary)} color={draftPrimary ? undefined : 'warning'}>
               {!draftPrimary
                 ? t('setup.needPrimary')
-                : draftAlso.length === 0
+                : snap.hiddenLink === 'primary'
+                  ? // The router tells neither the links nor the limit of such an entry: said with an "if".
+                    [
+                      t('setup.summaryInPlace', { primary: draftPrimary }),
+                      ...(draftAlso.length > 0 ? [tn('setup.chosenInPlace', draftAlso.length)] : []),
+                      t('setup.inPlaceKept'),
+                    ].join(' ')
+                  : draftAlso.length === 0
                   ? t('setup.summaryNone', { primary: draftPrimary })
                   : tn('setup.summary', draftAlso.length, { primary: draftPrimary })}
             </Text>

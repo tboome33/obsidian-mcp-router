@@ -6,6 +6,7 @@
  * module (`hooks/vault-panel/locale-fr.ts`) must be what fr.json says.
  */
 
+import { PAGE_SUMMARY_ID } from '../src/helpers/page-summary.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,6 +56,8 @@ test('every convention the router ships says what it is for, in every language o
   const snippets = path.join(root, 'skills', 'conventions', 'snippets');
   const ids = fs.readdirSync(snippets).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
   assert.ok(ids.length > 0, 'the snippets were found');
+  // In force everywhere, so in no file of the library; the panel explains it like the others.
+  ids.push(PAGE_SUMMARY_ID);
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     const texts = read(file);
     for (const id of ids) {
@@ -64,7 +67,8 @@ test('every convention the router ships says what it is for, in every language o
       // Before it is turned on or off, the memory panel explains it at more length, with an example.
       const more = texts[`convention.${id}.more`];
       assert.ok(more?.length > what.length, `${file}: convention.${id}.more says more than the sentence`);
-      assert.match(texts[`convention.${id}.example`] ?? '', /^Ex[ea]mple ?: ./, `${file}: convention.${id}.example`);
+      // The panel writes the word « example » over it: the sentence does not say it again.
+      assert.match(texts[`convention.${id}.example`] ?? '', /^(?!Ex[ea]mple).{20,}$/, `${file}: convention.${id}.example`);
     }
     // And none describes a convention that is not shipped.
     const described = Object.keys(texts).filter((k) => /^convention\..+\.what$/.test(k)).map((k) => k.slice('convention.'.length, -'.what'.length));

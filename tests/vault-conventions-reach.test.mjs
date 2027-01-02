@@ -339,7 +339,7 @@ describe('a decision page is checked as it is written', () => {
   test('a complete page yields nothing', () => {
     const r = checkWrittenPage({
       path: 'wiki/d.md',
-      content: page('type: decision\nstatus: proposed\nscope: here\ndescription: One line.\nsource_type: inferred', FULL_BODY),
+      content: page('type: decision\nstatus: proposed\nscope: here\ndescription: One line.\nsource_type: inferred', `This page says which base the application keeps, and why.\n\n${FULL_BODY}`),
       vaultHasSourceType: true,
     });
     assert.deepEqual(r.findings, []);
@@ -508,7 +508,8 @@ describe('the first write into a vault carries its conventions', () => {
     assert.match(first.vaultConventions.read, /get_vault_rules\(\{ vault: "Acme-OS" \}\) before writing substantive pages/);
     assertNoRawConventionsPointer(first.vaultConventions);
     assert.deepEqual(first.vaultConventions.decisionPages.status, ['proposed', 'accepted', 'superseded', 'rejected']);
-    const second = await briefing.forWrite(reg, 'write_file', { vault: 'Acme-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n' }, { vault: 'Acme-OS' });
+    assert.equal(first.vaultConventions.everyPage.id, 'page-summary');
+    const second = await briefing.forWrite(reg, 'write_file', { vault: 'Acme-OS', path: 'wiki/a.md', content: '---\ntype: concept\n---\n\nA short page that says at once what it is about.\n' }, { vault: 'Acme-OS' });
     assert.equal(second, null, 'no second brief, and nothing else to say about a concept page');
   });
 
@@ -706,7 +707,7 @@ describe('the first write into a vault carries its conventions', () => {
         `the vault's rules could not be established (${reason}) — call get_vault_rules({ vault: "v" }) before writing substantive pages`,
       );
       assert.equal(JSON.stringify(brief).includes('Ignore'), false, 'the upstream message is in the brief');
-      assert.deepEqual(Object.keys(brief).sort(), ['decisionPages', 'unavailable', 'unavailableReason', 'vault']);
+      assert.deepEqual(Object.keys(brief).sort(), ['decisionPages', 'everyPage', 'unavailable', 'unavailableReason', 'vault']);
     }
   });
 
@@ -717,6 +718,34 @@ describe('the first write into a vault carries its conventions', () => {
     assert.equal(await briefing.forWrite(registryFor('v'), 'merge_frontmatter', { path: 'wiki/a.md' }, { vault: 'v', applied: 0 }), null);
     const real = await briefing.forWrite(registryFor('v'), 'write_file', { path: 'wiki/a.md', content: 'x' }, { vault: 'v' });
     assert.ok(real.vaultConventions, 'the brief was kept for the first write that happened');
+  });
+
+  test('an append that created its page is checked, and one that added to a page is not', async () => {
+    const checks = async ({ before = '', ...args }) => {
+      const { deps } = fakeVault({ 'wiki/neuve.md': before + args.content });
+      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'append_to_file', { path: 'wiki/neuve.md', ...args }, { vault: 'v' });
+      return (out?.pageChecks ?? []).flatMap((one) => one.findings).map((f) => f.rule).includes('summary-missing');
+    };
+    assert.equal(await checks({ content: '# Titre\n\n## Section\n\nx\n' }), true);
+    assert.equal(await checks({ content: '---\ntype: concept\n---\n\n# Titre\n\n## Section\n' }), true);
+    assert.equal(await checks({ content: 'Titre\n=====\n\n## Section\n' }), true);
+    assert.equal(await checks({ content: '---\n# Classement\ntype: concept\n---\n# Titre\n\n## Section\n' }), true);
+    const whole = '# Titre\n\n## Section\n';
+    for (const args of [{ content: whole, requireExisting: true }, { content: whole, ifMatch: 'a'.repeat(64) }, { content: whole, before: '# Page\n\nCe que dit cette page, en une phrase bien assez longue.\n\n' }, { content: '## Section\n', before: '# Page\n\n' }]) {
+      assert.equal(await checks(args), false, JSON.stringify(args));
+    }
+  });
+
+  test('appends in a bundle are checked as one append', async () => {
+    const checked = async (page, ...contents) => {
+      const { deps } = fakeVault({ 'wiki/a.md': page });
+      const out = await createConventionsBriefing(deps).forWrite(registryFor('v'), 'write_bundle', { steps: contents.map((content, i) => ({ op: 'append', path: 'wiki/a.md', content, ...(i > 0 ? { requireExisting: true } : {}) })) }, { vault: 'v' });
+      return (out?.pageChecks ?? []).length > 0;
+    };
+    assert.equal(await checked('# Page\n\n## Section\n- un\n', '- un\n'), false);
+    assert.equal(await checked('# Page\n\n## Section\n', '# Page\n\n', '## Section\n'), true);
+    // The vault puts an end of line between two of them where the first has none.
+    assert.equal(await checked('# Page\n## Section\n', '# Page', '## Section\n'), true);
   });
 
   test('an append is not read back — no whole-page download on every journal line', async () => {
@@ -795,7 +824,7 @@ describe('the brief of the first write says what get_vault_rules says — or not
     const { deps } = fakeVault(files);
     return getVaultRulesTool(registryFor('v'), { vault: 'v' }, deps);
   };
-  const note = (lang) => `---\ntype: concept\nlanguage: [${lang}]\n---\n\n# Note\n\nText.\n`;
+  const note = (lang) => `---\ntype: concept\nlanguage: [${lang}]\n---\n\n# Note\n\nA short page that says at once what it is about.\n`;
 
   test('the review\'s input: canonical file declaring English + legacy file declaring French — the brief and the tool give the same languages', async () => {
     const files = {

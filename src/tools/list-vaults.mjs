@@ -25,13 +25,14 @@ import {
   liveDisabledVaultNames,
   disabledSinceStart,
   DISABLED_SINCE_START,
+  vaultMark,
 } from '../helpers/vault-slug.mjs';
 import { probeConversionToolbox } from '../helpers/conversion-readiness.mjs';
 import { DEFAULT_PROJECT_ROOT as PROJECT_ROOT } from '../markdownify/markitdown.mjs';
 import { isVaultReachable, isPausedSecondary } from '../helpers/vault-reach.mjs';
 import { hiddenRegistryName, familyVaultName, pathKeys, vaultFolderKeys } from '../helpers/family-access.mjs';
 import { sharingRequirement } from '../helpers/vault-sharing.mjs';
-import { HINT_STATUS, bindingOnFileOf } from '../helpers/workspace-bindings.mjs';
+import { HINT_STATUS, bindingOnFileOf, hiddenBindingName, isSameReach, readBinding } from '../helpers/workspace-bindings.mjs';
 import { classifyVaultReachability, REACHABILITY } from '../helpers/vault-reachability.mjs';
 import { LIST_VAULTS_GUIDE } from '../helpers/list-vaults-guide.mjs';
 import { portEntryOf } from '../helpers/port-registry.mjs';
@@ -232,7 +233,7 @@ export const SUMMARY_OMITTED_FIELDS = Object.freeze([
 // Per-vault fields only the full answer carries. `reachability` is the one
 // conditional omission: the summary keeps it for any vault that is NOT healthy,
 // because there it is the explanation of the problem.
-export const SUMMARY_OMITTED_VAULT_FIELDS = Object.freeze(['description', 'readLink']);
+export const SUMMARY_OMITTED_VAULT_FIELDS = Object.freeze(['description', 'shownDescription', 'readLink']);
 
 // The one sentence every vault awaiting declaration carried, word for word.
 export const AWAITING_DECLARATION_REASON = 'not reachable from this workspace (vaultReach: "declared" — bind this '
@@ -411,6 +412,8 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
         path: v.path,
         // Full only: the summary leaves it out, so it does not even read it.
         description: full ? v.description : undefined,
+        // What the person wrote of a remote vault in the panel, beside the text it was registered with.
+        ...(full && v.shownDescription ? { shownDescription: v.shownDescription } : {}),
         isDefault: v.name === registry.defaultVault,
         online: ping.online,
         // WHY it is up or down, which `online` alone cannot say. The one that
@@ -818,7 +821,7 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // caller computes its write from THESE and passes the digest, so the
     // write lands only on the entry it was computed from. null when the file
     // cannot be read.
-    workspaceBindingOnFile: bindingOnFile(registry.configPath),
+    workspaceBindingOnFile: bindingOnFile(registry.configPath, { live: registry.workspaceBinding, isUnnamed: hidden }),
     // What this workspace's dotenv file PROPOSED, and how it stands against
     // the binding. A SEPARATE field, never an origin: a hint that was not
     // applied is not the source of what replaced it. `status` is one of
@@ -892,7 +895,11 @@ export async function listVaults(registry, sharedConfig = null, args = undefined
     // WHICH CODE is answering (helpers/build-identity.mjs). "0.95.0" named 64
     // commits on 2026-09-26; the fingerprint names one tree, and
     // scripts/identify-build.mjs turns it into a commit.
-    routerBuild: full ? safeBuild() : undefined,
+    // `marks`: what each name shown here stands for in THIS router, whose reading of the config may be older than the file.
+    routerBuild: full ? {
+      ...safeBuild(),
+      marks: Object.fromEntries([...reachable, ...unreachableShown].filter((v) => v.source !== 'env' && !hidden(v.name)).reverse().map((v) => [v.name, vaultMark(v)])),
+    } : undefined,
     // Whether this session's plugin hooks RAN (helpers/hooks-heartbeat.mjs).
     // A session without them has no hot.md, no decisions recall, no briefing —
     // and before this field, nothing told it so.
@@ -907,7 +914,7 @@ const SERVER_STARTED_AT = new Date(Date.now() - Math.round(process.uptime() * 10
 function safeBuild() {
   try {
     const b = runningBuild(PLUGIN_ROOT);
-    return { version: b.version, fingerprint: b.fingerprint, gitHead: b.gitHead, hooksManifest: b.hooksManifest, root: b.root, identify: b.identify };
+    return { version: b.version, fingerprint: b.fingerprint, gitHead: b.gitHead, hooksManifest: b.hooksManifest, root: b.root, identify: b.identify, knows: ['primaryMode'] };
   } catch (err) {
     return { unavailable: String(err?.message ?? err).slice(0, 200) };
   }
@@ -920,14 +927,22 @@ function safeBuild() {
  * entry has a digest too, so "still unbound" is a precondition like any
  * other). null when there is no config path or the file cannot be read.
  */
-export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+export function bindingOnFile(configPath, { cwd = process.cwd(), readFile = (p) => fs.readFileSync(p, 'utf8'), live, isUnnamed = () => false } = {}) {
   if (typeof configPath !== 'string' || !configPath) return null;
   try {
     // `aliases`: other stored spellings of this same workspace (a hand edit).
     // The digest covers the selected entry only, while a write collapses EVERY
     // spelling into the canonical key — so a caller doing a compare-and-set
     // must not write while it is non-zero: the collapse would be unconditioned.
-    return bindingOnFileOf(JSON.parse(readFile(configPath)), cwd);
+    const cfg = JSON.parse(readFile(configPath));
+    const found = bindingOnFileOf(cfg, cwd);
+    // Whether what this router applies is what the file says: `live` may be older.
+    // Nor do the two agree where one of them may name a linked vault and the other not:
+    // turned on here since, the family vault would be missing from what is shown, and nothing would say so.
+    if (live === undefined) return found;
+    const bound = readBinding(cfg, cwd);
+    const unnamed = (one, isHidden) => JSON.stringify([one?.vault, ...(one?.also ?? [])].filter((n) => typeof n === 'string' && isHidden(n)).sort());
+    return { ...found, isInForce: isSameReach(live, bound) && unnamed(live, isUnnamed) === unnamed(bound, (n) => hiddenBindingName(cfg, cwd, n)) };
   } catch {
     return null;
   }

@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { setSecondaryVaultMode, SECONDARY_MODES, TOOL_DEFINITION } from '../src/tools/set-secondary-vault-mode.mjs';
 import { confirmWorkspaceBinding } from '../src/tools/workspace-binding.mjs';
-import { canonicalWorkspaceKey, readBinding, readRefusals, withBinding, withRefusal } from '../src/helpers/workspace-bindings.mjs';
+import { bindingEntryDigest, canonicalWorkspaceKey, readBinding, readRefusals, withBinding, withRefusal } from '../src/helpers/workspace-bindings.mjs';
 import { alsoWriteTierFor, isPausedSecondary, isVaultReachable } from '../src/helpers/vault-reach.mjs';
 
 const CWD = process.cwd();
@@ -62,6 +62,45 @@ describe('set_secondary_vault_mode — the tool definition', () => {
     assert.deepEqual(TOOL_DEFINITION.inputSchema.required, ['vault']);
     assert.equal(TOOL_DEFINITION.inputSchema.additionalProperties, false);
   });
+});
+
+test('ifBindingDigest: the entry it was drawn on, or nothing is written, a pause included', async () => {
+  const s = seams();
+  const digest = bindingEntryDigest(s.current(), CWD);
+  for (const change of [{ mode: 'locked' }, { paused: true }]) {
+    await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', ...change, ifBindingDigest: 'another' }, s.seam), /binding entry now differs/);
+  }
+  assert.equal(s.written.length, 0);
+  // Another spelling of the folder, added since: the digest is the same, and this write would drop it.
+  const twice = s.current();
+  const other = `${Object.keys(twice.workspaceBindings)[0]}/`;
+  twice.workspaceBindings[other] = { vault: 'scratch', also: [] };
+  assert.equal(bindingEntryDigest(twice, CWD), digest, 'control');
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', mode: 'locked', ifBindingDigest: digest }, s.seam), /several spellings/);
+  assert.equal(s.written.length, 0);
+  delete twice.workspaceBindings[other];
+  await setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: true, ifBindingDigest: digest }, s.seam);
+  assert.deepEqual(readBinding(s.current(), CWD).alsoPaused, ['ref']);
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', paused: false, ifBindingDigest: digest }, s.seam), /binding entry now differs/);
+});
+
+test('ifTier: the right the user was told is the one in force after the call, or nothing is written', async () => {
+  for (const [lists, change, ifTier, isDone] of [
+    [{}, { mode: 'soft' }, 'soft', true], [{ alsoWritable: ['ref'] }, { mode: 'soft' }, 'soft', false], [{ alsoLocked: ['ref'] }, { mode: 'writable' }, 'writable', false],
+    [{ alsoWritable: ['ref'] }, { mode: 'locked', paused: true }, 'locked', true], [{ alsoWritable: ['ref'] }, { mode: 'writable' }, 'writable', true],
+    [{}, { paused: true }, 'locked', true], [{ alsoWritable: ['ref'] }, { paused: true }, 'writable', false],
+  ]) {
+    for (const place of ['file', 'router']) {
+      const config = { ...onDisk({ vault: 'notes', also: ['ref', 'scratch'], alsoLocked: ['ref'] }), ...(place === 'file' ? lists : {}) };
+      const s = seams({ config });
+      const go = setSecondaryVaultMode(registryOf(place === 'router' ? lists : {}), { vault: 'ref', ...change, ifTier }, s.seam);
+      // What only one of the two knows is enough to refuse.
+      if (isDone) await go;
+      else await assert.rejects(go, /NOTHING WAS WRITTEN/);
+      assert.equal(s.written.length, isDone ? 1 : 0, JSON.stringify([place, lists, change]));
+    }
+  }
+  await assert.rejects(async () => setSecondaryVaultMode(registryOf(), { vault: 'ref', mode: 'soft', ifTier: 'all' }, seams().seam), /`ifTier` must be/);
 });
 
 describe('set_secondary_vault_mode — recording the user\'s answer', () => {
@@ -438,6 +477,26 @@ describe('set_secondary_vault_mode — pausing a secondary (v0.107.0)', () => {
     assert.equal(readBinding(dropped, CWD).alsoPaused, undefined);
     const back = withBinding(dropped, CWD, { vault: 'notes', also: ['scratch', 'ref'] });
     assert.equal(readBinding(back, CWD).alsoPaused, undefined, 'bound again, it does not come back paused');
+    // Nor from a name left by hand in the stored list, its vault not bound.
+    const left = structuredClone(dropped);
+    Object.values(left.workspaceBindings)[0].alsoPaused = ['ref'];
+    assert.equal(readBinding(withBinding(left, CWD, { vault: 'notes', also: ['scratch', 'ref'] }), CWD).alsoPaused, undefined, 'a pause of nothing starts nothing');
+    // The same of the rights of a primary, kept by hand for a vault that was not it; those named by the writer hold.
+    const other = structuredClone(dropped);
+    Object.values(other.workspaceBindings)[0].primaryTier = { vault: 'scratch', mode: 'locked' };
+    assert.equal(readBinding(withBinding(other, CWD, { vault: 'scratch', also: [] }), CWD).primaryTier, undefined);
+    const named = withBinding(other, CWD, { vault: 'scratch', also: [], primaryTier: { vault: 'scratch', mode: 'soft' } });
+    assert.equal(readBinding(named, CWD).primaryTier.mode, 'soft');
+    assert.equal(readBinding(withBinding(named, CWD, { vault: 'scratch', also: ['ref'] }), CWD).primaryTier.mode, 'soft');
+    // The same name to the letter: a space more is that vault still, a space less is another.
+    for (const odd of ['scratch ', ' scratch']) {
+      const spaced = structuredClone(dropped);
+      Object.assign(Object.values(spaced.workspaceBindings)[0], { vault: odd, also: ['ref'], primaryTier: { vault: odd, mode: 'locked' } });
+      assert.equal(readBinding(withBinding(spaced, CWD, { vault: odd, also: ['ref', 'notes'] }), CWD).primaryTier?.mode, 'locked');
+      assert.equal(readBinding(withBinding(spaced, CWD, { vault: 'scratch', also: ['ref'] }), CWD).primaryTier, undefined);
+    }
+    // A writer that names the pause itself is obeyed, the vault bound by the same write or not.
+    assert.deepEqual(readBinding(withBinding(dropped, CWD, { vault: 'notes', also: ['scratch', 'ref'], alsoPaused: ['ref'] }), CWD).alsoPaused, ['ref']);
   });
 
   test('asking for the same pause twice writes nothing; neither mode nor paused is refused', async () => {

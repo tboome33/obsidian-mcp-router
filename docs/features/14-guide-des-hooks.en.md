@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](14-guide-des-hooks.md)
 
-> This sheet is the help for the **This workspace’s hooks** section of the vault panel (**Configuration** tab). It says, for each of the router's eleven hooks, **what it is for**, **when to enable it** and **what it actually does**: whether it only reads, whether it writes, whether it can block a response, whether it goes on the network. For the history and the detailed inner workings, see [sheet 12](12-hooks-et-automatisations.en.md).
+> This sheet is the help for the **This workspace’s hooks** section of the vault panel (“Memory management”, **Settings** (the gear), **Automations** tab; or the **Configuration** tab of the previous panel). It says, for each of the router's eleven hooks, **what it is for**, **when to enable it** and **what it actually does**: whether it only reads, whether it writes, whether it can block a response, whether it goes on the network. For the history and the detailed inner workings, see [sheet 12](12-hooks-et-automatisations.en.md).
 
 ## What is a hook?
 
@@ -58,13 +58,13 @@ flowchart LR
 
 ## Enable or disable a hook
 
-1. Open the vault panel (`/vaults`), then the **Configuration** tab.
-2. **This workspace’s hooks** section: the three always-on hooks are marked “✓ always on”; each of the eight others has an **Off / On** switch.
+1. Open “Memory management” (`/vault-memory`), then the **Settings** (the gear, at the top right) and the **Automations** tab. In the previous panel (`/vaults`), it is the **Configuration** tab, section **This workspace’s hooks**.
+2. Each hook has its card, as many a page as the panel has room for; the bar at the bottom leads to the other pages. The three always-on hooks are marked “Always on”, with a lock; each of the eight others has a **switch**, and the panel asks you to confirm before anything changes (a hook already on for the whole computer is marked “On for the whole computer” and its switch is faint: it is not set per workspace). “Learn more” unfolds a hook's help; its “Read the full guide on GitHub” button opens this page at the right section, which bears the same name as in the panel. A panel in French opens the French page.
 3. The choice applies **to this project only** (the session's folder). It takes effect at the next event; for a startup hook, at the next session.
 
 The choice is stored in `workspace-hooks.json`, next to the router's configuration, never in the project: a cloned repository therefore cannot enable on your machine a hook that commits or blocks.
 
-**“installed machine-wide”.** An older version of the router (or `setup-vault.mjs --install-hooks`) wrote these hooks into `~/.claude/settings.json`, which makes them run in **all** projects. The panel then marks them “installed machine-wide”, with no switch. To go back to the project-by-project setting:
+**“On for the whole computer”.** An older version of the router (or `setup-vault.mjs --install-hooks`) wrote these hooks into `~/.claude/settings.json`, which makes them run in **all** projects. The panel then marks them “On for the whole computer”, with a faint switch (the previous panel: “installed machine-wide”). To go back to the project-by-project setting:
 
 ```bash
 node scripts/setup-vault.mjs --uninstall-hooks

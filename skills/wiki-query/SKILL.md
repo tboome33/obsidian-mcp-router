@@ -132,6 +132,7 @@ If the user is in deep mode AND the synthesized answer is non-trivial:
    sources: [<wikilinks>]
    ---
    ```
+   Open the page with a short summary, two to four plain sentences right under the title: the answer itself, then what the page holds (the `page-summary` rule, in force in every vault).
 2. Body: the synthesized answer.
 3. Append to `wiki-meta/catalog.md` and `wiki-meta/journal.md`.
 4. Tell the user: "Filed this answer at `wiki/answers/<slug>.md` — future queries on this topic will hit it first."

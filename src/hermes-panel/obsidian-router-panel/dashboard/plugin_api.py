@@ -40,7 +40,9 @@ HERE = Path(__file__).resolve().parent.parent
 
 # What node needs to run and to find the person's folder. The rest of this
 # process's environment holds keys that are none of the router's business.
-PASSED = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH")
+PASSED = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+          # Where the server's memory is asked, once the person allowed that figure.
+          "OBSIDIAN_ROUTER_VIEW_AGENT_URL", "OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN_FILE", "OBSIDIAN_ROUTER_VIEW_AGENT_TOKEN")
 
 held = threading.Lock()
 seals = OrderedDict()
@@ -117,7 +119,11 @@ def ask(body: dict):
     if body.get("tool") == "read_panel_controls":
         return controls()
     if body.get("tool") == "read_panel_conventions":
-        return as_result(put({"conventions": True}).get("said"))
+        return as_result(put({"conventions": True, "vault": arguments.get("vault")}).get("said"))
+    if body.get("tool") == "read_panel_excerpt":
+        return as_result(put({"excerpt": True, "vault": arguments.get("vault"), "language": arguments.get("language")}).get("said"))
+    if body.get("tool") == "read_panel_states":
+        return as_result(put({"states": True}).get("said"))
     if body.get("tool") == "change_panel_setting":
         return change(arguments)
     # Rebuilt, so that nothing but a page or a reading can be asked this way.

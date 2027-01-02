@@ -59,6 +59,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalWorkspaceKey } from './workspace-key.mjs';
 import { registeredVaultPaths, resolveVaultBySlug, remoteVaultLocalPath, isAbsoluteLocalPath, vaultSlug, vaultRecordsOf, openVaultEntries } from './vault-slug.mjs';
+import { placeOf } from './network-folder.mjs';
 import { normalizePathForCompare } from './vault-path-identity.mjs';
 import { portEntryOf } from './port-registry.mjs';
 import { isFullPath } from './panel-launch.mjs';
@@ -146,6 +147,25 @@ export function pathKeys(p, { resolve = true } = {}) {
   return [...keys];
 }
 
+// A folder compared with another one. Windows resolves a network folder to its
+// share's address, never to a folder of this computer: beside a folder that is
+// really on this computer, the network one keeps its written form, and its
+// drive, which may be away, is not waited for. In any doubt (the other one
+// could not be resolved, is on the network too, or its place is not known) both
+// are resolved, as they always were. What this leaves out: a link ON the share
+// that leads back to this computer's own disk, which Windows does not follow
+// unless an administrator turned that on (R2L symbolic links).
+//
+// `beside(folders)` answers the keys of any folder compared with those;
+// they are looked up once, and only where a network folder is met.
+const beside = (folders) => {
+  const isHere = (p) => {
+    try { return placeOf(p) === 'here' && placeOf(fs.realpathSync.native(p)) === 'here'; } catch { return false; }
+  };
+  let areHere = null;
+  return (p) => pathKeys(p, { resolve: !(placeOf(p) === 'network' && (areHere ??= folders().every(isHere))) });
+};
+
 // A REST address's key, as the URL parser reads it: scheme and host folded,
 // the default port dropped (`https://x` and `https://x:443` are one address),
 // a trailing slash dropped. The usual names of this computer are one address
@@ -169,13 +189,13 @@ function urlKey(u) {
  *
  * @param {{ path?: string, diskPath?: string }|null|undefined} entry
  */
-export function vaultFolderKeys(entry) {
-  return entry ? [...pathKeys(entry.path), ...pathKeys(entry.diskPath)] : [];
+export function vaultFolderKeys(entry, how) {
+  return entry ? [...pathKeys(entry.path, how), ...pathKeys(entry.diskPath, how)] : [];
 }
 
-function identityKeys(entry) {
+function identityKeys(entry, how) {
   if (!entry) return [];
-  const keys = vaultFolderKeys(entry);
+  const keys = vaultFolderKeys(entry, how);
   const url = urlKey(entry.baseUrl);
   if (url) keys.push(url);
   if (entry.type === 'local' && entry.insecurePort && entry.httpEnabled !== false) keys.push(ownHttpKey(entry.insecurePort));
@@ -344,13 +364,14 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
     // Matched by folder identity, not by spelling: a trailing separator or a
     // link is the same folder.
     const wanted = new Set(pathKeys(dirPath));
+    const keysOf = beside(() => [dirPath]);
     let folders = [];
     let registered = [];
     try { registered = registeredVaultPaths(cfg); } catch { registered = []; }
     // One folder that cannot be compared is skipped alone; the matches of
     // the others stand.
     folders = registered.filter((vp) => {
-      try { return pathKeys(vp).some((k) => wanted.has(k)); } catch { return false; }
+      try { return keysOf(vp).some((k) => wanted.has(k)); } catch { return false; }
     });
     for (const vp of folders) {
       let slug = null;
@@ -362,7 +383,7 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
     // 2026-12-23).
     for (const r of Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []) {
       if (!r || !isName(r.name) || r.name === family || !isAbsoluteLike(r.localPath)) continue;
-      if (pathKeys(r.localPath).some((k) => wanted.has(k)) && isFamilyInConfig(cfg, r.name)) return true;
+      if (keysOf(r.localPath).some((k) => wanted.has(k)) && isFamilyInConfig(cfg, r.name)) return true;
     }
   }
   return false;
@@ -375,27 +396,66 @@ function familyTargetClosed(cfg, { vaultName = null, dirPath = null }, active) {
 // reported by the router itself).
 // `foreignAsWritten`: a folder written for another system is not resolved, which
 // would give it the drive this process started on.
-function configIdentityKeys(cfg, name, { resolve = true, foreignAsWritten = false } = {}) {
-  const keys = new Set();
-  if (!cfg || !isName(name)) return keys;
-  const folderKeys = (p) => (foreignAsWritten ? writtenFolderKeys(p) : pathKeys(p, { resolve }));
-  const folders = registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name);
-  for (const folder of folders) {
-    for (const k of folderKeys(folder)) keys.add(k);
+// `folderKeysOf`: how a folder's keys are read; `beside` gives another way.
+// `foldersOf` below lists the same folders.
+function configIdentityKeys(cfg, name, how) {
+  return isName(name) ? configKeysByName(cfg, how, name).get(name) ?? new Set() : new Set();
+}
+
+// The same for every name of the config, or for `only` one: each folder is looked at once.
+function configKeysByName(cfg, { resolve = true, foreignAsWritten = false, folderKeysOf = (p) => pathKeys(p, { resolve }) } = {}, only = null) {
+  const byName = new Map();
+  if (!cfg) return byName;
+  const isWanted = (name) => isName(name) && (only === null || name === only);
+  const keysOf = (name) => byName.get(name) ?? byName.set(name, new Set()).get(name);
+  const folderKeys = (p) => (foreignAsWritten ? writtenFolderKeys(p) : folderKeysOf(p));
+  for (const folder of registeredVaultPaths(cfg)) {
+    const name = vaultSlug(cfg, folder);
+    if (!isWanted(name)) continue;
+    for (const k of folderKeys(folder)) keysOf(name).add(k);
     let ports = {};
     try { ports = portEntryOf(cfg, folder); } catch { ports = {}; }
-    if (ports.https) keys.add(portKey('https', ports.https));
+    if (ports.https) keysOf(name).add(portKey('https', ports.https));
   }
   // Remote entries by name, DISABLED ONES INCLUDED: for the family vault the
   // keys close its other names, and a disabled family entry still says which
   // folder and address are the family's.
   for (const r of Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []) {
-    if (!r || r.name !== name) continue;
+    if (!r || !isWanted(r.name)) continue;
+    const keys = keysOf(r.name);
     if (isAbsoluteLike(r.localPath)) for (const k of folderKeys(r.localPath)) keys.add(k);
     const url = urlKey(r.baseUrl);
     if (url) keys.add(url);
   }
-  return keys;
+  return byName;
+}
+
+/**
+ * What else the family vault answers to: another name of it brings its own
+ * folder and ports, by which a third name is recognised, then a fourth, until
+ * no more is found. `keys` grows with each of them, by the family's own rule:
+ * an address written for a remote entry is also a local vault's http port. Not
+ * where a local vault is already known to answer there: a second one that keeps
+ * the same number is another vault.
+ *
+ * @param {Set<string>} keys the family's, from `asFamilyKeys`
+ * @param {{ name: string, keys: readonly string[] }[]} candidates none of them the family's own name
+ * @returns {{ name: string, keys: readonly string[] }[]}
+ */
+function otherNamesOf(keys, candidates) {
+  const all = [];
+  let rest = candidates;
+  for (let found = null; found === null || found.length > 0;) {
+    found = rest.filter((c) => c.keys.some((k) => keys.has(k)));
+    rest = rest.filter((c) => !found.includes(c));
+    all.push(...found);
+    const brought = found.flatMap((c) => c.keys);
+    // The local ports first, whatever the order of the entries.
+    for (const k of brought) if (k.startsWith(OWN_HTTP)) keys.add(k.slice(OWN_HTTP.length));
+    const known = new Set(keys);
+    for (const k of brought) if (!k.startsWith(OWN_HTTP) && !known.has(k)) for (const more of asFamilyKeys([k])) keys.add(more);
+  }
+  return all;
 }
 
 /**
@@ -438,16 +498,22 @@ function exactAddress(u) {
 }
 
 /**
- * Does the config alone give `name` a folder or an address of the family
- * vault? No disk is read, so a linked folder is not seen here.
+ * The family vault's other names as the config alone tells them, from one to
+ * the next. No disk is read, so a linked folder is not seen here.
+ *
+ * @returns {Set<string>}
  */
-export function sharesFamilyKeysInConfig(cfg, name) {
+export function familyNamesFromConfig(cfg) {
   const { vault: family } = readFamilyAccess(cfg);
-  if (family === null) return false;
-  if (name === family) return true;
-  const how = { resolve: false, foreignAsWritten: true };
-  const wanted = configIdentityKeys(cfg, family, how);
-  return [...configIdentityKeys(cfg, name, how)].some((k) => wanted.has(k));
+  if (family === null) return new Set();
+  const byName = configKeysByName(cfg, { resolve: false, foreignAsWritten: true });
+  const keys = asFamilyKeys(byName.get(family) ?? []);
+  return new Set(otherNamesOf(keys, [...byName].filter(([name]) => name !== family).map(([name, ks]) => ({ name, keys: [...ks] }))).map((c) => c.name));
+}
+
+/** Is `name` the family vault, or one of those? For a list, take the names once. */
+export function sharesFamilyKeysInConfig(cfg, name) {
+  return isName(name) && (name === readFamilyAccess(cfg).vault || familyNamesFromConfig(cfg).has(name));
 }
 
 function isAbsoluteLike(p) {
@@ -461,8 +527,10 @@ function isAbsoluteLike(p) {
  * still marks a second name of it). Codex, 2026-12-20.
  *
  * @param {unknown} cfg
+ * @param {readonly object[]} [candidates]
+ * @param {{ resolve?: boolean }} [how] `resolve: false`: no folder is looked at
  */
-export function familyAccessForRegistry(cfg, candidates) {
+export function familyAccessForRegistry(cfg, candidates, how) {
   const access = readFamilyAccess(cfg);
   const family = access.vault;
   const none = Object.freeze([]);
@@ -473,31 +541,30 @@ export function familyAccessForRegistry(cfg, candidates) {
   // config only when no descriptor was built (a disabled entry). A stale
   // configured port must not close an unrelated vault (Codex, round 2).
   const own = list.filter((c) => c.name === family);
-  const keys = asFamilyKeys(own.length > 0 ? own.flatMap((c) => c.keys) : configIdentityKeys(cfg, family));
   const aliases = new Set();
   const aliasFolderKeys = new Set();
-  const addAlias = (name, ks) => {
-    aliases.add(name);
-    for (const k of ks) if (k.startsWith('path:')) aliasFolderKeys.add(k);
-  };
-  // First what else the family vault answers to: another name of it brings its
-  // own folder and ports, by which a third name is recognised. One step only.
-  for (const c of list.filter((x) => x.name !== family && x.keys.some((k) => keys.has(k)))) {
-    for (const k of c.keys) keys.add(k.startsWith(OWN_HTTP) ? k.slice(OWN_HTTP.length) : k);
-  }
-  for (const c of list) {
-    if (c.name !== family && c.keys.some((k) => keys.has(k))) addAlias(c.name, c.keys);
-  }
   // A name the config knows that no descriptor carries (disabled, filtered
-  // before loading): classified from the config. It is not in this session
-  // anyway, so the rule only keeps its name out of what the session says.
+  // before loading): classified from the config, and it leads to others too.
   const built = new Set(list.map((c) => c.name));
-  for (const n of configVaultNames(cfg)) {
-    if (n === family || built.has(n)) continue;
-    // Against the family keys just computed (the effective ones when the
-    // family was built), never the configured ones again.
-    const ks = [...configIdentityKeys(cfg, n)];
-    if (ks.some((k) => keys.has(k))) addAlias(n, ks);
+  // So is a name several entries share: the one turned off has no descriptor, and the other hides it.
+  // Shared with a vault of this computer too. What is added then is what the entries give, never the port kept for a loaded vault.
+  const entries = { remoteVaults: Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : [] };
+  const inFolders = { ...cfg, remoteVaults: [] };
+  const written = [...entries.remoteVaults.map((r) => r?.name), ...configVaultNames(inFolders)];
+  const isShared = (n) => written.indexOf(n) !== written.lastIndexOf(n);
+  const writtenKeys = (n, isLoaded) => configIdentityKeys(isLoaded ? entries : cfg, n, how);
+  // The family's own name written several times: the entry turned off says what is the family's too.
+  const keys = asFamilyKeys([...own.flatMap((c) => c.keys), ...(own.length === 0 || isShared(family) ? writtenKeys(family, own.length > 0) : [])]);
+  const unbuilt = [...configVaultNames(cfg)].filter((n) => n !== family && (!built.has(n) || isShared(n)));
+  // One name is one candidate: found by what one entry says, it leads on by what the others say.
+  const keysOf = new Map();
+  for (const c of [...list.filter((one) => one.name !== family), ...unbuilt.map((n) => ({ name: n, keys: [...writtenKeys(n, built.has(n))] }))]) {
+    keysOf.set(c.name, new Set([...(keysOf.get(c.name) ?? []), ...c.keys]));
+  }
+  const others = [...keysOf].map(([name, ks]) => ({ name, keys: [...ks] }));
+  for (const c of otherNamesOf(keys, others)) {
+    aliases.add(c.name);
+    for (const k of c.keys) if (k.startsWith('path:')) aliasFolderKeys.add(k);
   }
   return Object.freeze({
     ...access,
@@ -513,11 +580,12 @@ export function familyAccessForRegistry(cfg, candidates) {
  * holding no credential.
  *
  * @param {Array<object>} vaults
+ * @param {{ resolve?: boolean }} [how]
  */
-export function familyIdentityCandidates(vaults) {
+export function familyIdentityCandidates(vaults, how) {
   return Object.freeze((Array.isArray(vaults) ? vaults : [])
     .filter((v) => v && isName(v.name))
-    .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v)) })));
+    .map((v) => Object.freeze({ name: v.name, keys: Object.freeze(identityKeys(v, how)) })));
 }
 
 /**
@@ -527,10 +595,10 @@ export function familyIdentityCandidates(vaults) {
  * @param {{ name: string, folder: string, https: number|null, http: number|null }} vault
  *   `http`: null when that port is known to be switched off
  */
-export function localFamilyCandidate({ name, folder, https, http }) {
+export function localFamilyCandidate({ name, folder, https, http }, how) {
   return Object.freeze({
     name,
-    keys: Object.freeze([...pathKeys(folder), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
+    keys: Object.freeze([...pathKeys(folder, how), ...(https ? [portKey('https', https)] : []), ...(http ? [ownHttpKey(http)] : [])]),
   });
 }
 
@@ -564,10 +632,20 @@ export function isFamilyInConfig(cfg, name) {
   const family = readFamilyAccess(cfg).vault;
   if (!family || !isName(name)) return false;
   if (name === family) return true;
-  const familyKeys = configIdentityKeys(cfg, family);
+  // Each side's folders are compared with the other's.
+  const familyKeys = configIdentityKeys(cfg, family, { folderKeysOf: beside(() => foldersOf(cfg, name)) });
   if (familyKeys.size === 0) return false;
-  for (const k of configIdentityKeys(cfg, name)) if (familyKeys.has(k)) return true;
-  return false;
+  for (const k of configIdentityKeys(cfg, name, { folderKeysOf: beside(() => foldersOf(cfg, family)) })) if (familyKeys.has(k)) return true;
+  // Or by a third name, as the config tells it: the other folders are not looked at.
+  return familyNamesFromConfig(cfg).has(name);
+}
+
+// The folders the config gives the vault NAMED `name`.
+function foldersOf(cfg, name) {
+  return [
+    ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name),
+    ...(Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r?.name === name && isAbsoluteLike(r.localPath)).map((r) => r.localPath),
+  ];
 }
 
 /**
@@ -592,10 +670,12 @@ export function familyNamesInConfig(cfg, names) {
   // Computed at the first other name only: a config whose only name is the
   // family vault resolves nothing (Codex, 2026-12-22).
   let familyKeys = null;
+  // Those told by a third name, from the config alone.
+  const others = familyNamesFromConfig(cfg);
   const out = [];
   for (const n of names) {
     if (!isName(n)) continue;
-    if (n === family) { out.push(n); continue; }
+    if (n === family || others.has(n)) { out.push(n); continue; }
     if (familyKeys === null) familyKeys = configIdentityKeys(cfg, family);
     if (familyKeys.size === 0) continue;
     for (const k of configIdentityKeys(cfg, n, { resolve: false })) {
@@ -620,11 +700,13 @@ export function isFamilyFolder(cfg, dirPath) {
   // The family's folders as the config gives them (by the exact slug, never
   // the resolver's case-folded fallback, plus a remote entry's local path,
   // disabled or not), each as written AND as the file system resolves it.
-  const familyKeys = new Set([...configIdentityKeys(cfg, family)].filter((k) => k.startsWith('path:')));
+  const wanted = pathKeys(dirPath);
+  const keysOf = beside(() => [dirPath]);
+  const familyKeys = new Set([...configIdentityKeys(cfg, family, { folderKeysOf: keysOf })].filter((k) => k.startsWith('path:')));
   let resolved = null;
   try { resolved = resolveVaultBySlug(cfg, family); } catch { resolved = null; }
-  for (const k of pathKeys(resolved)) familyKeys.add(k);
-  return pathKeys(dirPath).some((k) => familyKeys.has(k));
+  for (const k of keysOf(resolved)) familyKeys.add(k);
+  return wanted.some((k) => familyKeys.has(k));
 }
 
 /**
@@ -722,6 +804,20 @@ export function withWorkspaceActivation(cfg, cwd, isOn) {
   const others = current.activeWorkspaces.filter((k) => k !== key);
   const active = isOn ? [...others, key] : others;
   return withBlock(cfg, { ...current, activeWorkspaces: active });
+}
+
+/**
+ * Activate the family vault for one workspace and, where the general option is
+ * off, turn it on by the same write. Refused where another workspace had
+ * activated it: the option would give it back to that one too.
+ */
+export function withWorkspaceActivationAndOption(cfg, cwd) {
+  const current = readFamilyAccess(cfg);
+  if (current.allowWorkspaceActivation) return withWorkspaceActivation(cfg, cwd, true);
+  if (current.activeWorkspaces.some((k) => k !== canonicalWorkspaceKey(cwd))) {
+    throw refusal('activating the family vault is turned off for the whole computer, and other workspaces had activated it: turning it on here would give it back to them too');
+  }
+  return withWorkspaceActivation(withActivationAllowed(cfg, true), cwd, true);
 }
 
 /**

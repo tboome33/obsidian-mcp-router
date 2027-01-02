@@ -126,6 +126,7 @@ describe('no answer names the inactive family vault when it is', () => {
     const s = await start({ arrange: worktree });
     const answer = JSON.parse((await s.call('list_vaults', { detail: 'full' })).text);
     assert.deepEqual([answer.workspaceBinding.vault, answer.workspaceBinding.also, answer.workspaceBindingOnFile.hidden], ['work', ['garden'], true]);
+    assert.equal(answer.workspaceBindingOnFile.isInForce, true);
     assert.ok(answer.workspaceBinding.inheritedFrom);
   });
 
@@ -292,7 +293,15 @@ describe('what the panel is told instead', () => {
   test('a binding that holds it is marked hidden, and gives nothing to write from', async () => {
     const s = await start();
     const onFile = JSON.parse((await s.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile;
-    assert.deepEqual(onFile, { hidden: true, digest: null, vault: null, also: [], aliases: 0, inheritedFrom: null });
+    assert.deepEqual(onFile, { hidden: true, digest: null, vault: null, also: [], aliases: 0, inheritedFrom: null, isInForce: true });
+    // Turned on by another process, the router not told: the links are the same, but what is shown of them is not.
+    for (const binding of [own(), own({ vault: FAMILY, also: [] })]) {
+      const late = await start({ binding });
+      const read = async () => JSON.parse((await late.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile.isInForce;
+      assert.equal(await read(), true);
+      assert.equal(late.owner('activate', '--on', '--with-option').activeHere, true);
+      assert.equal(await read(), false);
+    }
     const active = await start({ active: true });
     const seen = JSON.parse((await active.call('list_vaults', { detail: 'full' })).text).workspaceBindingOnFile;
     assert.equal(seen.vault, 'work');

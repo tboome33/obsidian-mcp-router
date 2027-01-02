@@ -12,8 +12,10 @@
  *
  * IT CHANGES SOMETHING IN ONE CASE. Told by its command line which application
  * it is set up in, and connected to one that shows its page, it also offers
- * that page three tools, declared as the page's and not the assistant's: what
- * may be changed, the conventions of the primary vault, and the change itself
+ * that page five tools, declared as the page's and not the assistant's: what
+ * may be changed, the conventions of one vault, whether the vaults answer, what
+ * a vault's description is proposed from (helpers/panel-excerpt.mjs), and the
+ * change itself
  * (helpers/panel-actions.mjs holds the closed list and the checks). Nothing is written before the person allowed it for
  * this project and this application; what widens the assistant's rights is
  * written only after the application itself showed the question to the person
@@ -21,7 +23,9 @@
  *
  * In a vault it writes ONE thing, that same way: a convention turned on or off,
  * in the vault's conventions file, once the person allowed that too
- * (helpers/panel-conventions.mjs). It opens nothing. `read_panel_state` contacts
+ * (helpers/panel-conventions.mjs). It opens a vault in Obsidian only when the
+ * person presses that button, and asks the vaults whether they answer only then
+ * too (helpers/panel-states.mjs). `read_panel_state` contacts
  * nobody; each of the assistant's others sends one request at most, to the one
  * vault or server concerned, once the person has allowed that very reading.
  *
@@ -48,7 +52,8 @@ import {
 } from './helpers/recent-files.mjs';
 import { MEMORY_FORMAT, MEMORY_MEANING, readServerMemory, serverAddress } from './helpers/server-memory.mjs';
 import { endpointOf } from './helpers/vault-connection.mjs';
-import { CHANGE_FORMAT, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
+import { MORE_MOST, NAME_MOST } from './helpers/memory-view.mjs';
+import { ACTIONS, CHANGE_FORMAT, checkChange, readControls, stepsOf } from './helpers/panel-actions.mjs';
 import { PAGE_TYPE, memoryPage, pageWords } from './memory-page/page.mjs';
 
 export const PANEL_TOOL = Object.freeze({
@@ -136,8 +141,24 @@ export const CONTROLS_TOOL = Object.freeze({
 
 export const CONVENTIONS_TOOL = Object.freeze({
   name: 'read_panel_conventions',
-  description: 'For the memory panel\'s own page: which conventions are on in the project\'s primary vault. Reads only.',
+  description: 'For the memory panel\'s own page: which conventions are on in one vault of the project, its primary when none is named. Reads only.',
+  inputSchema: { type: 'object', properties: { vault: { type: 'string', maxLength: 200 } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: PAGE_ONLY,
+});
+
+export const STATES_TOOL = Object.freeze({
+  name: 'read_panel_states',
+  description: 'For the memory panel\'s own page, when the person presses its button: asks each vault in use in the project, once, whether it answers. Reads only.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: PAGE_ONLY,
+});
+
+export const EXCERPT_TOOL = Object.freeze({
+  name: 'read_panel_excerpt',
+  description: 'For the memory panel\'s own page, when the person presses its button to have a description proposed: the names of some pages of one vault and the beginning of its home page. Reads only.',
+  inputSchema: { type: 'object', properties: { vault: { type: 'string', maxLength: 200 }, language: { type: 'string', enum: ['fr', 'en'] } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: PAGE_ONLY,
 });
@@ -148,8 +169,11 @@ export const CHANGE_TOOL = Object.freeze({
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['rights', 'enrichment', 'primary', 'convention'] },
+      action: { type: 'string', enum: ACTIONS },
       value: { type: 'string', maxLength: 200 },
+      more: { type: 'array', items: { type: 'string', maxLength: NAME_MOST }, maxItems: MORE_MOST },
+      others: { type: 'array', items: { type: 'string', maxLength: NAME_MOST }, maxItems: MORE_MOST },
+      vault: { type: 'string', maxLength: 200 },
       keepOld: { type: 'boolean' },
       isOn: { type: 'boolean' },
       reading: { type: 'string', maxLength: 64 },
@@ -221,10 +245,15 @@ function pageChanges(server, given, questionMs) {
   return new Map([
     [CONTROLS_TOOL, controls],
     // Loaded when asked: most servers never need what talks to a vault.
-    [CONVENTIONS_TOOL, async () => (await import('./helpers/panel-conventions.mjs')).readPanelConventions(given)],
+    [CONVENTIONS_TOOL, async (args) => (await import('./helpers/panel-conventions.mjs')).readPanelConventions({ ...given, vault: vaultAsked(args) })],
+    [STATES_TOOL, async () => (await import('./helpers/panel-states.mjs')).readPanelStates(given)],
+    [EXCERPT_TOOL, async (args) => (await import('./helpers/panel-excerpt.mjs')).readPanelExcerpt({ ...given, vault: vaultAsked(args), language: args?.language })],
     [CHANGE_TOOL, async (args) => ({ format: CHANGE_FORMAT, change: await change(args) })],
   ]);
 }
+
+/** The vault a page's question names, or null for the primary. */
+export const vaultAsked = (args) => (typeof args?.vault === 'string' && args.vault !== '' ? args.vault : null);
 
 /** Does this connection itself say that it shows MCP panels? */
 export function announcesPanels(capabilities) {

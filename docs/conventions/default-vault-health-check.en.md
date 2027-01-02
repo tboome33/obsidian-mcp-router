@@ -1,4 +1,4 @@
-# Checking the vault at the start (`default-vault-health-check`) — checking that the vault responds before writing to it
+# Checking the vault at startup (`default-vault-health-check`) — checking that the vault responds before writing to it
 
 🇫🇷 [Lire cette page en français](default-vault-health-check.md)
 
@@ -49,7 +49,7 @@ Warning early and plainly therefore relies entirely on Claude, which follows the
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **⚙ Conventions** button, **Checking the vault at the start**.
+**From "Memory"** (the new panel, since version 0.142.0): the vault's **Conventions** button, **Checking the vault at startup**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `default-vault-health-check` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

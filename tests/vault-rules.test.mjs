@@ -676,7 +676,7 @@ test('members — a source that could not be read: the list is not served, since
 
 test('result shape — exactly the documented keys, whatever the vault holds', async () => {
   const expected = [
-    'blockers', 'complete', 'decisionPages', 'divergent', 'enabled', 'languages', 'members',
+    'blockers', 'complete', 'decisionPages', 'divergent', 'enabled', 'everyPage', 'languages', 'members',
     'provenance', 'scaffoldSections', 'status', 'unmanagedInstructionFiles', 'unservedSections', 'vault', 'warnings', 'writeIn',
   ];
   for (const files of [{}, { [ROOT]: verbatim('source-type') }, { [ROOT]: httpError(500) }]) {

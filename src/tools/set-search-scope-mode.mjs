@@ -64,6 +64,7 @@ import {
   BINDING_REPAIR_REQUIRED_CODE,
   SEARCH_SCOPE_MODES,
   bindingEntryAliases,
+  assertBindingAsRead,
 } from '../helpers/workspace-bindings.mjs';
 import { isGatedDeployment, gatedDeploymentRefusal } from '../helpers/workspace-dotenv.mjs';
 
@@ -109,6 +110,10 @@ export const TOOL_DEFINITION = {
         description: 'Set ONLY by the vault panel\'s own click. NEVER set it yourself: it is the user\'s gesture, '
           + 'and in Claude Code the panel refuses any agent call that carries it.',
       },
+      ifBindingDigest: {
+        type: 'string',
+        description: 'Precondition: list_vaults → workspaceBindingOnFile.digest. The scope is recorded only if this workspace\'s binding entry is still the one with that digest; otherwise the call is refused and nothing is written.',
+      },
     },
     required: ['mode'],
     additionalProperties: false,
@@ -153,6 +158,7 @@ export async function setSearchScopeMode(registry, args = {}, seams = {}) {
   // Decided INSIDE the config lock, against the file as it is — never against
   // `registry.workspaceBinding`, which another session may have overtaken.
   const next = updateConfigBindings(configPath, (cfg) => {
+    assertBindingAsRead(cfg, cwd, args.ifBindingDigest, TOOL_NAME);
     const existing = readBinding(cfg, cwd);
     if (!existing) {
       throw new Error(

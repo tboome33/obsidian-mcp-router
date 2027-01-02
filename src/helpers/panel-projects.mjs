@@ -21,6 +21,7 @@
  *       "resume": absent | { "vault", "identity", "read": null | { "id", "at": "<ISO date>", "installation": "<id>" } },
  *       "recent": absent | [{ "name", "identity", "id", "at": "<ISO date>", "installation": "<id>" }],
  *       "conventions": absent | [ the same as "recent" ],
+ *       "excerpt": absent | [ the same as "recent" ],
  *       "serverMemory": absent | { "address", "id", "at": "<ISO date>", "installation": "<id>" },
  *       "actions": absent | { "chatgpt"|"hermes": { "id", "at": "<ISO date>", "installation": "<id>" } } } } }
  *
@@ -48,7 +49,7 @@
  *     its address. Like `actions`, neither comes back by itself once the grant is lost.
  *   - THE CONVENTIONS are the vault's, for all who use it: `conventions` allows
  *     reading which ones are on, one vault at a time; with `actions`, changing
- *     them too, while that vault is the primary (panel-conventions.mjs).
+ *     them too, while the project uses that vault (panel-conventions.mjs).
  *   - READING TOUCHES NO VAULT FOLDER. Whether a vault is another name of the
  *     family vault may need the disk (a linked folder), so it is settled when
  *     the person allows it, against the family vault of that moment (`family`).
@@ -70,7 +71,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, readFamilyAccess, sharesFamilyKeysInConfig, vaultIdentityKeysInConfig } from './family-access.mjs';
+import { familyAccessMalformed, familyActiveInConfig, familyVaultBlocked, familyNamesFromConfig, readFamilyAccess, vaultIdentityKeysInConfig } from './family-access.mjs';
 import { isFullPath } from './panel-launch.mjs';
 import {
   alsoLockedEntries, alsoWritableEntries, bindableVaultNames, disabledVaultEntries, registeredVaultPaths, vaultRecordsOf, vaultSlug,
@@ -213,10 +214,11 @@ function allowedVaults(cfg, project) {
     .filter((v) => isObject(v) && typeof v.name === 'string' && typeof v.identity === 'string')
     .map((v) => [v.name, v.identity]));
   const { vault: family } = readFamilyAccess(cfg);
+  const others = familyNamesFromConfig(cfg);
   return projectVaults(cfg, project).filter((name) => granted.has(name)
     && granted.get(name) === vaultIdentity(cfg, name)
     // Activated, the family vault goes by its own name only: never by another.
-    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !sharesFamilyKeysInConfig(cfg, name)));
+    && (name === family ? familyActiveInConfig(cfg, project.workspace) : !others.has(name)));
 }
 
 /** Where a project's resume note is, in the vault that holds it. The id is a checked UUID. */
@@ -256,7 +258,7 @@ function resumeReadable(cfg, project, installation) {
  * an old folder turned off and the address that replaced it. `incomplete`: the
  * entry lacks what the loader requires, so it is left out there.
  */
-function servedEntry(cfg, name) {
+export function servedEntry(cfg, name) {
   const off = disabledVaultEntries(cfg);
   const entries = [
     ...registeredVaultPaths(cfg).filter((vp) => vaultSlug(cfg, vp) === name)
@@ -351,7 +353,7 @@ export function panelResumeSource(cfg, id, { installation }) {
 }
 
 /** What is allowed one vault at a time, on top of the grant. */
-const VAULT_READINGS = Object.freeze(['recent', 'conventions']);
+const VAULT_READINGS = Object.freeze(['recent', 'conventions', 'excerpt']);
 
 /** The authorization of this kind for this vault, if it holds here and now. No disk. */
 function vaultReadingGrant(cfg, project, installation, kind, name) {
@@ -370,12 +372,20 @@ export function panelRecentSource(cfg, id, name, { installation }) {
   return vaultReadingSource(cfg, id, 'recent', name, { installation });
 }
 
-/** The same, to read the conventions of project `id`'s primary vault. */
-export function panelConventionsSource(cfg, id, { installation }) {
+/** The same, to read the conventions of one vault of project `id`; without a name, of its primary. */
+export function panelConventionsSource(cfg, id, { installation, vault = null }) {
   const { project: state } = panelProjectState(cfg, id, { installation });
   if (state.status !== 'known') return state;
-  const primary = state.vaults.find((v) => v.role === 'primary')?.name;
-  return primary === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'conventions', primary, { installation });
+  const name = vault ?? state.vaults.find((v) => v.role === 'primary')?.name;
+  return name === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'conventions', name, { installation });
+}
+
+/** The same, to read what a description is proposed from. */
+export function panelExcerptSource(cfg, id, { installation, vault = null }) {
+  const { project: state } = panelProjectState(cfg, id, { installation });
+  if (state.status !== 'known') return state;
+  const name = vault ?? state.vaults.find((v) => v.role === 'primary')?.name;
+  return name === undefined ? { status: 'unavailable' } : vaultReadingSource(cfg, id, 'excerpt', name, { installation });
 }
 
 function vaultReadingSource(cfg, id, kind, name, { installation }) {
@@ -383,10 +393,12 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
   if (state.status !== 'known') return state;
   const grant = vaultReadingGrant(cfg, readProject(cfg, id), installation, kind, name);
   if (!grant) return { status: 'unavailable' };
-  const { kind: type, folder, remote, state: served } = servedEntry(cfg, name);
-  const { paused } = describeVault(cfg, panelProjectBinding(cfg, readProject(cfg, id)), name);
-  if (paused || served !== 'not-checked') return { status: 'unusable' };
-  const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
+  const { folder, remote, state: served } = servedEntry(cfg, name);
+  const binding = panelProjectBinding(cfg, readProject(cfg, id));
+  const { paused } = describeVault(cfg, binding, name);
+  // These are asked of the vault itself: not of one the project is kept from. The files are this computer's own record.
+  const isKeptFrom = kind !== 'recent' && binding?.locked === true && binding.vault !== name;
+  if (paused || isKeptFrom || served !== 'not-checked') return { status: 'unusable' };
   return {
     target: {
       vault: name,
@@ -394,12 +406,19 @@ function vaultReadingSource(cfg, id, kind, name, { installation }) {
       readId: grant.id,
       folder,
       remote,
-      // The mark the router put on its own writes there, from the same facts.
-      source: vaultSource(type === 'local'
-        ? { type, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
-        : { type, baseUrl: remoteEndpoint(remote).baseUrl }),
+      source: vaultSourceOf(cfg, name),
     },
   };
+}
+
+/** The mark the router puts on what it notes of the vault in service under this name; null when none is. */
+export function vaultSourceOf(cfg, name) {
+  const { kind: type, folder, remote, state } = servedEntry(cfg, name);
+  if (state !== 'not-checked') return null;
+  const recorded = (vaultRecordsOf(cfg) ?? []).find((r) => r.path === folder)?.vaultId;
+  return vaultSource(type === 'local'
+    ? { type, path: folder, expectedVaultId: isValidUuid(recorded) ? recorded : null }
+    : { type, baseUrl: remoteEndpoint(remote).baseUrl });
 }
 
 /** The authorization to read the server's memory, if it holds here and now. */
@@ -423,12 +442,21 @@ export function panelMemorySource(cfg, id, address, { installation }) {
 /** The applications whose panel a person may allow to change this project's settings. */
 export const ACTING_APPLICATIONS = Object.freeze(['chatgpt', 'hermes']);
 
-/** The authorization to change settings from the panel of `application`, if it holds here and now. */
-function actionsGrant(cfg, project, installation, application) {
-  if (!ACTING_APPLICATIONS.includes(application) || !isObject(project.actions) || !Object.hasOwn(project.actions, application)) return null;
-  const given = project.actions[application];
+/**
+ * What is allowed one application at a time: `actions`, changing this project's
+ * settings; `linking`, on top of it, being told the names of this computer's
+ * other vaults in order to link one. The first never gives the second: whoever
+ * allowed changes was not told that other names would be shown.
+ */
+const APPLICATION_RIGHTS = Object.freeze(['actions', 'linking']);
+
+/** The authorization of this kind for the panel of `application`, if it holds here and now. */
+function applicationGrant(cfg, project, installation, kind, application) {
+  if (!ACTING_APPLICATIONS.includes(application) || !isObject(project[kind]) || !Object.hasOwn(project[kind], application)) return null;
+  const given = project[kind][application];
   return grantHolds(cfg, project, installation) && isObject(given) && isProjectId(given.id) && given.installation === installation ? given : null;
 }
+const actionsGrant = (cfg, project, installation, application) => applicationGrant(cfg, project, installation, 'actions', application);
 
 /**
  * May the panel of `application` change project `id`'s settings? `{ target }`,
@@ -441,8 +469,84 @@ export function panelActionsSource(cfg, id, application, { installation }) {
   const project = readProject(cfg, id);
   const given = actionsGrant(cfg, project, installation, application);
   if (!given) return { status: 'not-allowed' };
+  const linking = applicationGrant(cfg, project, installation, 'linking', application);
   // `identities`: which vaults these names are, now. Never answered to anyone.
-  return { target: { state, workspace: project.workspace, allowedId: given.id, identities: state.vaults.map((v) => sourceIdentity(cfg, v.name)) } };
+  return {
+    target: {
+      state, workspace: project.workspace, allowedId: given.id, linkingId: linking?.id ?? null, project,
+      // As the binding says it: the primary it is restricted to may be one this panel does not show.
+      isRestricted: panelProjectBinding(cfg, project)?.locked === true,
+      identities: state.vaults.map((v) => sourceIdentity(cfg, v.name)),
+    },
+  };
+}
+
+/** The folder of a project this panel may show, or null. For this process alone: no answer carries it. */
+export function shownWorkspace(cfg, id, { installation }) {
+  return panelProjectState(cfg, id, { installation }).project.status === 'known' ? readProject(cfg, id).workspace : null;
+}
+
+/** Where the vault the settings leave on under this name is: its folder, or its remote entry. For who may name it already. */
+export function placeOf(cfg, name) {
+  const { kind, folder, remote, state } = servedEntry(cfg, name);
+  return { kind, folder, remote, state };
+}
+
+/** The vaults that may be contacted, of those a panel shows (`panelActionsSource`'s target): in use there, and in service. */
+export function askable({ state, isRestricted }) {
+  return state.vaults.filter((v) => v.state === 'not-checked' && !v.paused && (v.role === 'primary' || !isRestricted));
+}
+
+/**
+ * The registered vaults that could be linked to this project: not linked yet,
+ * in service, told apart from any other, and never the family vault, under any of its names (`aliases`).
+ *
+ * @returns {{ name: string, kind: 'local'|'remote' }[]}
+ */
+export function linkableVaults(cfg, project, aliases = []) {
+  const bound = boundVaults(panelProjectBinding(cfg, project));
+  const { vault: family } = readFamilyAccess(cfg);
+  const others = familyNamesFromConfig(cfg);
+  return [...bindableVaultNames(cfg)]
+    .filter((name) => !bound.includes(name) && !aliases.includes(name) && name !== family && !others.has(name) && sourceIdentity(cfg, name) !== null)
+    .map((name) => ({ name, ...servedEntry(cfg, name) }))
+    .filter(({ state }) => state === 'not-checked')
+    .map(({ name, kind }) => ({ name, kind }));
+}
+
+/**
+ * Show ONE more vault, just linked, to this project's panels: nothing else of
+ * the grant is renewed. What had been allowed of a vault of that name before
+ * (its files, its conventions, the resume note) does not come back with it.
+ * Pure. Null: no valid grant, or a vault that may not be named there.
+ */
+export function withVaultShown(cfg, id, name, { installation, aliases = [] }) {
+  const project = readProject(cfg, id);
+  const identity = vaultIdentity(cfg, name);
+  if (!project || !grantHolds(cfg, project, installation) || identity === null || !nameableVaults(cfg, project, aliases).includes(name)) return null;
+  const without = withoutVault(project, name);
+  return withProject(cfg, id, { ...without, grant: { ...without.grant, vaults: [...without.grant.vaults, { name, identity }] } });
+}
+
+/** A project of which nothing about vault `name` is allowed any more. */
+function withoutVault(project, name) {
+  const { resume, grant } = project;
+  const fresh = Object.fromEntries(VAULT_READINGS.filter((kind) => Array.isArray(project[kind])).map((kind) => [kind, project[kind].filter((r) => r?.name !== name)]));
+  return {
+    ...project, ...fresh,
+    ...(isObject(resume) && resume.vault === name ? { resume: { ...resume, read: null } } : {}),
+    ...(Array.isArray(grant?.vaults) ? { grant: { ...grant, vaults: grant.vaults.filter((v) => v?.name !== name) } } : {}),
+  };
+}
+
+/**
+ * Vault `name` has just been unlinked from a panel: what was allowed of it goes
+ * with it, and does not wake up by itself if it is linked again some day. One
+ * that is still the project's (the family vault, in use there) keeps it. Pure.
+ */
+export function withVaultLeft(cfg, id, name) {
+  const project = readProject(cfg, id);
+  return !project || projectVaults(cfg, project).includes(name) ? cfg : withProject(cfg, id, withoutVault(project, name));
 }
 
 /**
@@ -451,7 +555,7 @@ export function panelActionsSource(cfg, id, application, { installation }) {
  * nothing of the answer is given.
  *
  * @param {(cfg: object, given: { installation: string|null }) => object} find `{ target }`, or what to answer
- * @param {(cfg: object, target: object) => Promise<object>} ask
+ * @param {(cfg: object, target: object, holds: () => boolean) => Promise<object>} ask `holds`: is it still allowed, for the same thing, now
  */
 export async function readAllowed({ project, configPath, readFile = (p) => fs.readFileSync(p, 'utf8') }, find, ask, lost = 'unavailable') {
   if (project === UNKNOWN_PROJECT || !isProjectId(project)) return { status: 'unknown' };
@@ -466,23 +570,25 @@ export async function readAllowed({ project, configPath, readFile = (p) => fs.re
   const said = ({ cfg, target, ...rest }) => rest;
   const before = look();
   if (!before.target) return said(before);
-  const answer = await ask(before.cfg, before.target);
+  // Withdrawn and given again meanwhile counts as another authorization.
+  const isSame = ({ target }) => Boolean(target) && ['vault', 'identity', 'address', 'readId'].every((k) => target[k] === before.target[k]);
+  const answer = await ask(before.cfg, before.target, () => isSame(look()));
   const after = look();
   if (!after.target) return said(after);
-  // Withdrawn and given again meanwhile counts as another authorization.
-  if (['vault', 'identity', 'address', 'readId'].some((k) => after.target[k] !== before.target[k])) return { status: lost };
+  if (!isSame(after)) return { status: lost };
   return answer;
 }
 
 /** What still holds, now, of the authorizations above: a renewed grant brings back nothing else. */
 function keptReadings(cfg, project, installation) {
   if (!project) return {};
-  const actions = Object.fromEntries(ACTING_APPLICATIONS.map((app) => [app, actionsGrant(cfg, project, installation, app)]).filter(([, given]) => given));
+  const rights = APPLICATION_RIGHTS.map((kind) => [kind, Object.fromEntries(ACTING_APPLICATIONS
+    .map((app) => [app, applicationGrant(cfg, project, installation, kind, app)]).filter(([, given]) => given))]).filter(([, given]) => Object.keys(given).length > 0);
   const readings = VAULT_READINGS.map((kind) => [kind, (Array.isArray(project[kind]) ? project[kind] : [])
     .filter((r) => vaultReadingGrant(cfg, project, installation, kind, r?.name) === r)]).filter(([, kept]) => kept.length);
   const serverMemory = memoryGrant(cfg, project, installation);
   return {
-    ...Object.fromEntries(readings), ...(serverMemory ? { serverMemory } : {}), ...(Object.keys(actions).length ? { actions } : {}),
+    ...Object.fromEntries(readings), ...(serverMemory ? { serverMemory } : {}), ...Object.fromEntries(rights),
   };
 }
 
@@ -506,7 +612,7 @@ export function listPanelProjects(cfg, { installation, aliases = [] }) {
         ? { vault: project.resume.vault, path: resumePath(id), readable: resumeReadable(cfg, project, installation) } : null,
       ...Object.fromEntries(VAULT_READINGS.map((kind) => [kind, shown.filter((name) => vaultReadingGrant(cfg, project, installation, kind, name))])),
       serverMemory: memoryGrant(cfg, project, installation)?.address ?? null,
-      actions: ACTING_APPLICATIONS.filter((app) => actionsGrant(cfg, project, installation, app)),
+      ...Object.fromEntries(APPLICATION_RIGHTS.map((kind) => [kind, ACTING_APPLICATIONS.filter((app) => applicationGrant(cfg, project, installation, kind, app))])),
     };
   });
 }
@@ -650,34 +756,40 @@ export function withServerMemory(cfg, id, address, { installation, at, newId } =
 }
 
 /**
- * Allow the panel of ONE application to change this project's settings. Pure.
- * Null: the project is not allowed here, or no such application.
+ * Allow the panel of ONE application one of `APPLICATION_RIGHTS`. Pure.
+ * Null: the project is not allowed here, no such application, or `linking` where `actions` was not allowed.
  */
-export function withPanelActions(cfg, id, application, { installation, at, newId }) {
+export function withApplicationRight(cfg, id, kind, application, { installation, at, newId }) {
   const project = readProject(cfg, id);
-  if (!project) return null;
+  if (!project || (kind === 'linking' && !actionsGrant(cfg, project, installation, application))) return null;
   const next = withProject(cfg, id, {
-    ...project, actions: { ...(isObject(project.actions) ? project.actions : {}), [application]: { id: newId, at, installation } },
+    ...project, [kind]: { ...(isObject(project[kind]) ? project[kind] : {}), [application]: { id: newId, at, installation } },
   });
-  return actionsGrant(next, readProject(next, id), installation, application) ? next : null;
+  return applicationGrant(next, readProject(next, id), installation, kind, application) ? next : null;
 }
 
-/** Stop allowing the changes: from one application's panel, or from all when `application` is null. Null: unknown project. */
-export function withoutPanelActions(cfg, id, application = null) {
+/**
+ * Stop allowing it: to one application's panel, or to all when `application` is null. Null: unknown project.
+ * Without `actions` there is no `linking`: it goes with it.
+ */
+export function withoutApplicationRight(cfg, id, kind, application = null) {
   const project = readProject(cfg, id);
   if (!project) return null;
-  const { actions, ...rest } = project;
-  const kept = application === null || !isObject(actions) ? [] : Object.entries(actions).filter(([app]) => app !== application);
-  return withProject(cfg, id, { ...rest, ...(kept.length ? { actions: Object.fromEntries(kept) } : {}) });
+  const next = { ...project };
+  for (const one of kind === 'actions' ? APPLICATION_RIGHTS : [kind]) {
+    const kept = application === null || !isObject(next[one]) ? [] : Object.entries(next[one]).filter(([app]) => app !== application);
+    if (kept.length) next[one] = Object.fromEntries(kept); else delete next[one];
+  }
+  return withProject(cfg, id, next);
 }
 
 /** Withdraw the authorization and every other one that goes with it. The project keeps its id. */
 export function withoutPanelGrant(cfg, id) {
   const block = readPanelProjects(cfg);
   if (!block || !Object.hasOwn(block.projects, id)) return null;
-  const { recent, conventions, serverMemory, actions, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
+  const { recent, conventions, serverMemory, actions, linking, ...project } = isObject(block.projects[id]) ? block.projects[id] : {};
   const { resume } = project;
-  const isBare = [recent, conventions, serverMemory, actions].every((given) => given === undefined);
+  const isBare = [recent, conventions, serverMemory, actions, linking].every((given) => given === undefined);
   if (project.grant === null && !(isObject(resume) && resume.read) && isBare) return cfg;
   return withProject(cfg, id, { ...project, grant: null, ...(isObject(resume) ? { resume: { ...resume, read: null } } : {}) });
 }

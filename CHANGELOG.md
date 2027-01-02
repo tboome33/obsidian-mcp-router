@@ -11,23 +11,75 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.142.0] — 2027-01-02 — the memory panel, the same in Claude, ChatGPT and Hermes
+
+**In short.** A new panel, "Memory management", shows a project's vaults and changes their settings: the primary vault, the
+secondary ones, the family vault, their write rights, conventions, descriptions and favourites, Claude's automations, and a library
+that draws them all. In Claude, type `/vault-memory`; the previous panel (`/vaults`) is still there. For ChatGPT and
+Hermes Desktop, follow `docs/memory-panel.md`: nothing is shown there before the person sets it up.
+
+**What was tried, and what was not.** Checked by the automated tests, and seen in the real Claude Desktop (Windows) with invented vaults,
+without trying every button. In the real ChatGPT and Hermes Desktop, an earlier state of the panel was tried on an
+invented project (first tab and first changes); its latest pages were seen there only in a browser with invented data. Nothing was tried on macOS.
+
+**Close every Claude session and start Claude again after the update**: a session that still runs the former router refuses a few
+changes from the new panel, and says so.
+
+### Fixed
+
+- **Replacing a protected primary vault keeps a computer-wide read-only vault read-only.** Where a project's primary is
+  the family vault left inactive, the vault pane's setup form let a linked vault listed in the config's `alsoLocked` take
+  its place, and so become writable. It is refused, and nothing is written; so is the
+  replacement where the config holds the project under several spellings of its folder. The form also says, before the
+  press, that the vaults already linked stay linked and that a saved limit to the primary goes: it said "no secondary".
+- **A message in a project on this computer no longer waits about 21 seconds while a vault's network drive is away**
+  (Windows). To protect the family vault, the hooks compare the current folder with every registered vault, and asked
+  Windows about each one, a vault on a switched-off server included. A folder really on this computer is now compared with a network folder by its written
+  form alone. Links and junctions to the family folder are recognised as before, except a link placed on the share
+  that leads back to this computer's own disk. A project that is itself on the network may still wait, and so may any project where
+  Windows describes its drives in a language the router does not recognise. The kind of a drive is asked with
+  `fsutil`, run like the other programs with an allowlisted environment (43 places start a program, 24 of them so).
+
 ### Added
 
+- **The foot of a vault's tile no longer repeats its tab** ("Default", "secondary", "Family"). What "Default" meant is
+  now said by the "Primary" tab itself, while the pointer rests on it.
+- **The conventions and the hooks are shown the same way, one card each**, in Claude, ChatGPT and Hermes: the name, the
+  state, one sentence, and a switch, faint where nothing can be changed (hooks: changed in Claude only), a lock on what is
+  always on. Nothing is kept before "Save" (Claude) or the confirmation (ChatGPT, Hermes), and the card says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
+  As many cards a page as the panel has room for, with a bar to the other pages that is always in sight.
+- **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
+  what it does, and a button opens its section of the guide on GitHub, in Claude and wherever the application opens
+  links. In Hermes the guide of the conventions also opens now when the panel is in English.
+  Each section of the guide is headed by the name the panel gives the hook, in French and in English.
+  When a page does not open, the panel now says so and gives its address to copy; it used to say nothing.
+- **Choosing the family vault offers to turn it on in this workspace**, by one write; the other answer only chooses it. The
+  panel reads again shortly after such a change, once the router has taken it in.
+- **The Workspace pages fit without a scroll bar in a pane of the usual size**: Administration is made of short lines, their
+  button beside them, and the heights Claude's pane counts are those measured in the application.
+- **A vault's description can be proposed by the application's AI.** On the page where it is written, a button sends the
+  AI the vault's name, the names of 60 pages at most and the beginning of its home page, and gets one sentence. A page
+  whose name speaks of a password or a key is not named, nothing is sent from the home page's first passage that speaks
+  of one on, and a home page longer than 500,000 characters is not sent. The sentence comes
+  in the field in Claude and Hermes, in the discussion in ChatGPT. Nothing is saved without a press on "Save". For
+  ChatGPT and Hermes it needs an authorization of its own, one vault at a time
+  (`panel-project.mjs allow-excerpt`, `revoke-excerpt`). Tested on invented vaults; not seen yet in the real applications.
+  `read_recent_files` accepts a `limit` up to 1000 for `note-dates` (100 before).
 - **The documentation exists in French and in English.** Each page keeps its name and has its translation beside
   it (`.en.md` or `.fr.md`), with a link from one to the other. A new test fails when a page has no translation,
   when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between
   pages is dead. It does not compare the meaning of the sentences. Outdated statements found on the way are corrected
   (number of tools, content of the reference vault, commands to type).
-- **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
+- **A new memory pane in Claude Desktop**: `/vault-memory` opens « Gestion de la mémoire »
   beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
-  last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
-  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
+  last files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
+  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
 - **The same first tab as a page, for an application that shows MCP panels** (ChatGPT): the panel server
   (`--panel-project`) hands it over, with `open_memory_panel`, to an application that announces panels when it
   connects, or that announces nothing about them and is named like ChatGPT's client (the connection that
-  fills its "Open" list is one of these; the Codex command line has the same name), and to no other. Read-only; the
+  fills its "Open" list is one of these; the Codex command line has the same name), and to no other. The
   page loads nothing from elsewhere. Seen in the ChatGPT desktop application on an invented project.
 - **The same page in Hermes Desktop, as a plugin** (`scripts/hermes-panel.mjs` writes it): Hermes shows no MCP panel, and
   gives its assistant every tool of a server, so the panel has its own way in (`src/hermes-panel/`), limited to two
@@ -50,25 +102,74 @@ public; their entries are not reproduced here.
   there has a grey bar of its own (pulled by its thumb, clicked above or below it, or by its arrows), which the wheel does not move.
   Seen in the real Claude Desktop (Windows) with invented vaults, the bar's pull in the tests only, and in the real
   ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
-- **Help under the pointer in the memory panel**: the write right, the vault's dot, "🛠 Workspace", "⚙ Conventions", 🧠, ⇅, ← and "?"
+- **The Secondary and Family tabs, the workspace's settings and the administration, in the memory panel** of the three applications.
+  Secondary: a tile for each linked vault, with its right, its last files, a pause, its opening when it is closed on this computer, and
+  its conventions. Three buttons always in sight open its pages: "My vaults"; "Add or remove", two lists side by side (one under
+  the other in a narrow panel) where one or several vaults are ticked, then moved at once by an arrow, after one question that names them; "Access and search", which keeps the
+  project to its primary and says how far the assistant may search. (`confirm_workspace_binding` takes `ifAddedReadOnly`, so that
+  vaults added together may have different rights, and `ifAddedTier` takes `writable`: a former primary kept beside the new one
+  has the rights its question said, or nothing is changed. A former primary that is also the family vault is always kept beside
+  the new one: let go, it would stay in use by its activation, without the rights the project gave it. Only another
+  name of it, it is never kept: it would be linked, closed and out of sight.)
+  Family: the files of the family vault once it is in use in the project, narrowed to one folder; choosing it and turning it on are done
+  in Claude only, and elsewhere one neutral sentence says so. A gear opens the settings in place of the tabs (this
+  workspace, automations, display, administration): the family vault, the number of recent files of each kind of tile (1 to 100, 10 by default), the vaults open to
+  all workspaces (chosen in Claude, explained in the other two), Claude's hooks (switching one keeps the other workspaces' hooks, unknown hook names and notes), and the administration. A change of the project's links and rights is made on the entry that was shown, or
+  not at all: `set_secondary_vault_mode`, `set_search_scope_mode`, `lock_vault` and `unlock_vaults` take the condition `ifBindingDigest`
+  (the first one also `ifTier`, the right the question stated, the computer-wide lists counted)
+  for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there,
+  unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
+  its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
+  Seen in the real Claude Desktop (Windows) with invented vaults, without trying every button; in a browser with invented data for ChatGPT and Hermes, not yet in the real applications.
+- **The memory panel, drawn from an approved mockup**, the same in Claude, ChatGPT and Hermes. The primary vault's tile holds its access at the
+  top right, its description with a pencil, and a searchable choice of another primary, where a star marks the favourites. Conventions and
+  automations have one look, and their switches are saved together. A gear replaces the "🛠 Workspace" button and opens the settings in four tabs (this
+  workspace, automations, display, administration), each saying where it holds. In Claude, creating, registering and removing a vault and the
+  updates no longer need the previous panel. A new primary keeps the write right it had in the workspace.
+- **A guide to install and remove the memory panel** in Claude, ChatGPT and Hermes, in English and French (`docs/memory-panel.md`, `docs/memory-panel.fr.md`).
+- **Help under the pointer in the memory panel**: the write right, the vault's dot, the gear, "Conventions", the brain, ← and "?"
   each explain themselves in a bubble, in the same words in the three applications. In ChatGPT and Hermes, a button reached with the
   keyboard shows it too. Seen in the real ChatGPT application (Windows) on an invented project,
   ← and "?" in a browser only; in Claude, by the plugin's tests only.
-- **Each setting of the memory panel in its place**: wiki enrichment is in the page of the "🛠 Workspace" button, as three tabs that stay in
-  sight while the change is confirmed; "⚙ Conventions" opens the vault's conventions. The new
+- **A convention that is not a choice: every page opens with a short summary**, for people and for agents. The router states it with the
+  vault's rules (`everyPage`), and warns, without refusing, when a page under `wiki/` has just been written without one. Nothing is
+  installed and no page is rewritten. The memory panel shows it first in the conventions, with the word "always" in place of yes and no.
+- **The help opens in the language of the panel**: in English, the « ? » of a convention and the hooks' help lead to the English page.
+- **The help of a convention bears the name the panel gives it**, in French and in English (« Enrichir le wiki », then its id), and a test holds
+  the two together. The page of « Enrichir le wiki » says how it differs from a vault's write right.
+- **The library, in place of the memory panel's brain drawing** (🧠 button), the same in the three applications: a table with the
+  project's vaults (the primary an open book, the secondary ones in a pile, the family's pink) and three shelves with this computer's other
+  vaults, by when they last served, lying in three piles by write right; a pile shows four lines, and is enlarged with its other books under
+  the pointer or by a click on "+ n more". Colour is the right, thickness the number of pages; a bubble names and describes each.
+  A book under the pointer grows. The brain is seen from its side, its cerebellum bears the hooks, skills and plugins. A narrow panel shows the table alone. In ChatGPT and Hermes a vault outside the project is named only where linking is allowed.
+- **A description for each vault**, one line of 200 characters at most, written from its tile (`vaultDescriptions` in the config for a
+  local vault, `shownDescription` on a remote one's entry, whose own `description` is left as it was registered). `list_vaults` (detail: "full") gives them to the assistant.
+- **When each vault was last read**: the router keeps, in `vault-use.json` beside the config, the last date a vault was consulted
+  through it and how many times a day (90 days), never what was read. A search over several vaults does not count. The same file keeps a
+  vault's number of notes, asked of the vault in one request a few seconds after a reading, once a week at most. A read-only deployment writes none of it.
+- **The memory panel after a first trial by hand**: the "?" of a convention is ringed, and opens its page on GitHub; the arrow of the rights is
+  larger; enrichment uses the words of the write rights; "Change the primary vault" has the same ← as "Conventions"; while a
+  question is asked, only the question shows. What a pause does, and who a session's limit concerns, are said in full sentences.
+- **Each setting of the memory panel in its place**: wiki enrichment is in the settings, as three choices;
+  "Conventions" opens the vault's conventions. The new
   primary vault is picked in a list, with what becomes of the former one under it. The last files can be sorted by name.
 - **The conventions of the primary vault, in the memory panel** of the three applications: a table with "yes" or "no" for each,
   its description and a "?" that opens its guide; an arrow at the foot goes back. They are the vault's, so they hold for every
   workspace that uses it. In ChatGPT and Hermes this needs an authorization of its own, one vault at a time
   (`scripts/panel-project.mjs allow-conventions`, `revoke-conventions`), and `allow-actions` as well.
   The question, where one is asked, explains what the convention does, with an example.
+  Reading them contacts the vault, so they are read when their page is opened, never by a refresh; the page says when that was.
   Turning one off is always asked first. The authorization is read again right before each write, and a write whose
   answer does not come is said to be uncertain. Seen in the real Claude Desktop (Windows) with invented vaults, its clicks in the
   tests only; seen and used in the real ChatGPT (Codex view) and Hermes Desktop applications (Windows) on an invented project.
   Their descriptions speak of "the assistant", no longer of Claude.
-- **The rights in the memory panel take one icon**: the one in force, with an arrow that unfolds the three choices, one a line with
+- **The rights in the memory panel take one icon**: the one in force, with a pencil that unfolds the three choices, one a line with
   what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
   by the application afterwards.
+- **A change applies to the vault that was shown, not to another one given its name since.** `list_vaults` gives each vault a
+  mark (`routerBuild.marks`), which tells neither its folder nor its address. `confirm_workspace_binding` takes `ifVaultMarks`, and
+  `primaryMode` for the right of the new primary; `unregister_vault` takes `ifVaultMark`. Where the mark is another one, nothing is
+  written. `unregister_vault` also refuses a name borne by several vaults, and takes the star off the vault it removes.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
 - In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.
@@ -122,6 +223,11 @@ public; their entries are not reproduced here.
 
 - A vault locked while a write without a vault name is under way no longer gets that file in its history, and
   `merge_frontmatter` no longer writes its remaining keys to it.
+
+### Fixed — an unreadable hooks file is no longer taken for an empty one
+
+- `scripts/workspace-hooks.mjs` (the panel's hook switches) stops with an error when `workspace-hooks.json` cannot be
+  read or is not in the form this version writes. It showed every hook off, and the next change erased the others.
 
 ### Fixed — a family vault that is not activated here
 

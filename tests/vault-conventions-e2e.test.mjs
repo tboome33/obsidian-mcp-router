@@ -163,11 +163,11 @@ describe('E2E: the first write into a vault carries its conventions', () => {
         assert.equal(first.vaultConventions.installed, undefined);
       }
       const rules = first.pageChecks?.[0]?.findings?.map((f) => f.rule) ?? [];
-      for (const want of ['status-missing', 'section-missing-context', 'description-missing']) {
+      for (const want of ['status-missing', 'section-missing-context', 'description-missing', 'summary-missing']) {
         assert.ok(rules.includes(want), `expected ${want}; got ${rules}`);
       }
 
-      const second = await rt.tool('write_file', { vault: 'probe', path: 'wiki/note.md', content: '---\ntype: concept\n---\n\n# N\n' });
+      const second = await rt.tool('write_file', { vault: 'probe', path: 'wiki/note.md', content: '---\ntype: concept\n---\n\n# N\n\nThis note says at once what it is about.\n' });
       assert.equal(second.vaultConventions, undefined, 'the brief is shown once per vault per session');
       assert.equal(second.pageChecks, undefined);
 
@@ -236,7 +236,7 @@ describe('E2E: the first write into a vault carries its conventions', () => {
     const rt = startRouter(vault.port);
     try {
       await rt.init();
-      const first = await rt.tool('write_file', { vault: 'probe', path: 'wiki/note.md', content: '---\ntype: concept\nlanguage: [en]\n---\n\n# Note\n\nText.\n' });
+      const first = await rt.tool('write_file', { vault: 'probe', path: 'wiki/note.md', content: '---\ntype: concept\nlanguage: [en]\n---\n\n# Note\n\nThis note says at once what it is about.\n' });
       const served = await rt.tool('get_vault_rules', { vault: 'probe' });
       assert.deepEqual(served.languages, ['en', 'fr']);
       assert.deepEqual(first.vaultConventions?.languages, ['en', 'fr'], JSON.stringify(first.vaultConventions));

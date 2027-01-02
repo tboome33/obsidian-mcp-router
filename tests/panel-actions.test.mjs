@@ -5,10 +5,13 @@
  */
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +19,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { applyChange, checkChange, prepareChange, readControls } from '../src/helpers/panel-actions.mjs';
 import { canonicalWorkspaceKey } from '../src/helpers/workspace-bindings.mjs';
+import { withPanelSettings } from '../src/helpers/panel-settings.mjs';
 import { writeTierFor } from '../src/helpers/vault-reach.mjs';
 import { controlsSaid } from '../src/memory-page/client.mjs';
 import { PAGE_TYPE, pageWords } from '../src/memory-page/page.mjs';
@@ -73,11 +77,21 @@ const rights = (value) => ({ action: 'rights', value });
 const enrich = (value) => ({ action: 'enrichment', value });
 const primary = (value, keepOld = true) => ({ action: 'primary', value, keepOld });
 
+test('a first place given to a vault not linked yet, where the search is kept to the linked ones: written, as an added vault is', () => {
+  for (const change of [{ action: 'primary', value: 'ailleurs', keepOld: true }, { action: 'add', value: 'ailleurs' }]) {
+    const p = place({ bound: binding('atelier', ['jardin'], { searchScope: 'never' }) });
+    p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
+    assert.equal(p.go(change), 'done', change.action);
+    assert.ok([p.entry().vault, ...p.entry().also].includes('ailleurs'));
+    assert.equal(p.entry().searchScope, 'never');
+  }
+});
+
 describe('what may be asked', () => {
   test('a closed list of shapes', () => {
     for (const change of [rights('locked'), enrich('off'), primary('jardin', false)]) assert.deepEqual(checkChange(change), change);
     for (const bad of [null, [], 'rights', {}, rights('all'), rights(undefined), enrich('FullAuto'), enrich('hybrid'), { action: 'primary', value: 'jardin' },
-      { ...rights('soft'), keepOld: true }, { ...rights('soft'), vault: 'ailleurs' }, { action: 'remove', value: 'jardin' }, { action: 'toString', value: 'x' }]) {
+      { ...rights('soft'), keepOld: true }, { ...rights('soft'), isOn: true }, { action: 'delete', value: 'jardin' }, { action: 'toString', value: 'x' }]) {
       assert.equal(checkChange(bad), null, JSON.stringify(bad));
     }
   });
@@ -87,15 +101,63 @@ describe('what may be asked', () => {
     assert.match(seal, /^[0-9a-f]{64}$/);
     assert.ok(!JSON.stringify(said).includes(seal));
     const { controls, project } = controlsSaid({ ...said.controls, reading: 'r' });
-    assert.deepEqual(controls, { status: 'allowed', links: true, enrichment: 'ClaudeAsk', reading: 'r' });
+    // All of it but the project, which is handed over beside.
+    const { project: judged, ...rest } = said.controls;
+    assert.deepEqual(controls, { ...rest, hooks: { ...rest.hooks, canChange: false }, reading: 'r' });
+    assert.ok(controls.hooks.always.length > 0 && controls.hooks.chosen.length > 0);
+    assert.match(controls.hooks.guides, /\/docs\/features\/$/);
+    assert.deepEqual(project.vaults.map((v) => v.name), judged.vaults.map((v) => v.name));
     assert.equal(project.vaults[0].name, 'atelier');
+  });
+
+  test('the library: a vault outside the project is named only where its name may be told, and reading one takes no change back', () => {
+    const p = place();
+    const names = () => p.controls().said.controls.library.books.map((b) => b.name);
+    assert.ok(names().includes('jardin') && names().includes(null));
+    assert.ok(!JSON.stringify(p.controls().said).includes('ailleurs') && !JSON.stringify(p.controls().said).includes('foyer'));
+    p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');
+    assert.ok(names().includes('ailleurs') && !names().includes(null) && !names().includes('foyer'));
+    const { seal } = p.controls();
+    // A vault that may be linked, on another path of the same server: what was shown has moved.
+    const was = fs.readFileSync(p.configPath);
+    p.edit((entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'ailleurs').baseUrl += '//'; });
+    assert.notEqual(p.controls().seal, seal);
+    fs.writeFileSync(p.configPath, was);
+    fs.writeFileSync(path.join(p.dir, 'vault-use.json'), JSON.stringify({ version: 1, since: '2026-01-01T00:00:00.000Z', vaults: {} }));
+    assert.equal(p.controls().seal, seal);
+  });
+
+  test('a description written elsewhere meanwhile is not written over unseen', () => {
+    const p = place();
+    const { seal } = p.controls();
+    assert.equal(p.go({ action: 'describe', value: 'Écrit ailleurs.' }), 'done');
+    assert.notEqual(p.controls().seal, seal);
+  });
+
+  test('a vault of the project is described, the primary when none is named, and no other', () => {
+    const p = place();
+    const kept = (name) => p.read().remoteVaults.find((v) => v.name === name).shownDescription;
+    assert.equal(p.go({ action: 'describe', value: 'Les plans.' }), 'done');
+    assert.equal(p.go({ action: 'describe', value: 'Les semis.', vault: 'jardin' }), 'done');
+    assert.deepEqual([kept('atelier'), kept('jardin')], ['Les plans.', 'Les semis.']);
+    assert.equal(p.controls().said.controls.library.books.find((b) => b.name === 'jardin').description, 'Les semis.');
+    assert.notEqual(p.go({ action: 'describe', value: 'Non.', vault: 'ailleurs' }), 'done');
+    assert.equal(checkChange({ action: 'describe', value: 'deux\nlignes' }), null);
+    assert.equal(p.go({ action: 'describe', value: '' }), 'done');
+    assert.equal(kept('atelier'), undefined);
   });
 });
 
 describe('who may ask', () => {
   test('only an application the person allowed, for this project, until withdrawn', () => {
     const p = place({ apps: null });
-    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed' });
+    const shown = { counts: { primary: 10, secondary: 10, family: 10 }, hidesFamily: false };
+    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed', ...shown });
+    // Chosen in another application: this one shows the same, without the leave to change it.
+    fs.writeFileSync(p.configPath, JSON.stringify(withPanelSettings(p.read(), p.ws, { counts: { primary: 1 }, hidesFamily: true })));
+    assert.deepEqual(p.controls().said.controls, { status: 'not-allowed', counts: { ...shown.counts, primary: 1 }, hidesFamily: true });
+    // Nothing of a project this panel may not show.
+    assert.deepEqual(readControls({ ...p.server, project: randomUUID() }).said.controls, { status: 'not-allowed' });
     p.owner('allow-actions', '--project', p.id, '--app', 'hermes');
     assert.equal(p.controls().said.controls.status, 'not-allowed');
     assert.equal(readControls({ ...p.server, application: 'hermes' }).said.controls.status, 'allowed');
@@ -152,6 +214,7 @@ describe('what was shown has moved', () => {
     ['a secondary gone', (entry) => { entry.also = ['verrou', 'pause']; }],
     ['another vault behind the same name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'atelier').baseUrl = 'https://autre.invalid'; }],
     ['another vault behind a secondary\'s name', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://autre.invalid'; }],
+    ['another path of the same server, two slashes apart', (entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl += '//'; }],
   ]) {
     test(`${what}: nothing is written`, () => {
       const p = place();
@@ -172,9 +235,28 @@ describe('what was shown has moved', () => {
     const p = place({ extra: { remoteVaults: [remote('atelier'), remote('jardin'), remote('jardin', { at: 'ancien', enabled: false }), remote('verrou'), remote('pause'), remote('foyer')] } });
     const { seal, said } = p.controls();
     p.edit((entry, cfg) => { for (const r of cfg.remoteVaults.filter((v) => v.name === 'jardin')) r.enabled = !r.enabled; });
-    assert.deepEqual(p.controls().said, said, 'nothing the person sees tells the two apart');
+    const { marks: _was, ...seen } = said.controls;
+    const { marks: _now, ...after } = p.controls().said.controls;
+    assert.deepEqual(after, seen, 'nothing the person sees tells the two apart');
     assert.equal(p.go(primary('jardin'), seal), 'stale');
     assert.equal(p.entry().vault, 'atelier');
+  });
+
+  test('each vault told has a mark: another one once its name is given to another vault, and nothing of its address', () => {
+    const p = place();
+    const marks = () => new Map(p.controls().said.controls.marks.map((one) => [one.name, one.mark]));
+    const [before, again] = [marks(), marks()];
+    assert.deepEqual(before, again);
+    assert.deepEqual([...before.keys()].sort(), p.controls().said.controls.project.vaults.map((v) => v.name).sort());
+    for (const [name, mark] of before) {
+      assert.match(mark, /^[0-9a-f]{64}$/);
+      // The mark the router keeps is made of the address alone: neither it nor its bare hash, which a guess could find again, is handed over.
+      const kept = vaultMarks(p.read())[name];
+      for (const guess of [kept, JSON.stringify(kept)]) assert.ok(![guess, createHash('sha256').update(guess).digest('hex')].includes(mark));
+    }
+    p.edit((entry, cfg) => { cfg.remoteVaults.find((v) => v.name === 'jardin').baseUrl = 'https://neuf.invalid'; });
+    const after = marks();
+    assert.deepEqual([...before].filter(([name, mark]) => after.get(name) !== mark).map(([name]) => name), ['jardin']);
   });
 
   test('the enrichment of the folder counts too', () => {
@@ -296,6 +378,18 @@ describe('another primary', () => {
     assert.deepEqual([entry.vault, [...entry.also].sort()], ['jardin', ['pause', 'verrou']]);
   });
 
+  test('the primary kept beside another: its rights for the whole computer are said, and moved under the question, nothing is written', () => {
+    for (const [lists, said] of [[{}, 'soft'], [{ alsoWritable: ['atelier'] }, 'writable'], [{ alsoLocked: ['atelier'], alsoWritable: ['atelier'] }, 'locked']]) {
+      const p = place({ extra: lists });
+      const { seal } = p.controls();
+      assert.equal(p.controls().said.controls.primaryBeside, said);
+      assert.match(prepareChange(p.server, primary('jardin'), seal, t).question.lines.at(-1), { soft: /demander ton accord/, writable: /sans te demander/, locked: /en lecture seule/ }[said]);
+      p.edit((entry, cfg) => { cfg.alsoWritable = said === 'soft' ? ['atelier'] : []; cfg.alsoLocked = []; });
+      assert.equal(p.go(primary('jardin'), seal), 'stale');
+      assert.equal(p.entry().vault, 'atelier');
+    }
+  });
+
   test('a read-only primary that is kept stays read-only', () => {
     const p = place();
     p.go(rights('locked'));
@@ -303,8 +397,8 @@ describe('another primary', () => {
     assert.equal(p.go(primary('jardin')), 'done');
     assert.ok(p.entry().alsoLocked.includes('atelier'));
     assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'atelier').writeTier, 'locked');
-    // And the rights of the former primary do not come back with it.
-    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'jardin').writeTier, 'writable');
+    // And the new one keeps the right it had here: that of the former primary does not pass to it.
+    assert.equal(p.controls().said.controls.project.vaults.find((v) => v.name === 'jardin').writeTier, 'soft');
   });
 
   test('only a secondary the panel shows and the assistant may write in', () => {
@@ -371,13 +465,13 @@ async function connect(p, { application = 'chatgpt', panels = true, answer, ques
   };
 }
 const yes = () => ({ action: 'accept', content: {} });
-const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'change_panel_setting'];
+const PAGE_TOOLS = ['read_panel_controls', 'read_panel_conventions', 'read_panel_states', 'read_panel_excerpt', 'change_panel_setting'];
 
 describe('the panel server', () => {
   test('offers the page\'s tools only to an application named at launch that shows panels', async () => {
     const p = place();
     const full = await connect(p);
-    assert.deepEqual((await full.names()).slice(-3), PAGE_TOOLS);
+    assert.deepEqual((await full.names()).slice(-PAGE_TOOLS.length), PAGE_TOOLS);
     const { tools } = await full.client.listTools();
     for (const one of tools.filter(({ name }) => PAGE_TOOLS.includes(name))) assert.deepEqual(one._meta.ui.visibility, ['app'], one.name);
     // Not named, not showing panels, or a mere name: the tools are not there, and calling them says no more than for an invented one.
@@ -535,7 +629,7 @@ describe('the plugin of Hermes, its backend included', { skip: python ? false : 
     assert.deepEqual(said.slice(2).map(status), ['stale', 'stale', 'refused', 'stale']);
     assert.equal(p.entry().vault, 'atelier');
     const other = place({ apps: 'chatgpt' });
-    assert.deepEqual(drive(other, controls)[0].result.structuredContent.controls, { status: 'not-allowed' });
+    assert.equal(drive(other, controls)[0].result.structuredContent.controls.status, 'not-allowed');
   });
 });
 

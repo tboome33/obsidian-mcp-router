@@ -101,6 +101,10 @@ Mapping (the library as of this page — 14 snippets; the identity is the WHOLE 
 
 (Do not rely on this table for the live list: `install_conventions` with `dryRun: true` and `ids: []` returns the library as the server ships it — `catalogue`, retired conventions flagged `retired: true` — and its detection against the vault's file.)
 
+### The one convention that is not chosen
+
+`page-summary` — every page opens with a short summary — holds in every vault. It is in no snippet and in no conventions file: the router states it (`everyPage` in `get_vault_rules` and in the brief of the first write) and checks it on each page written. Asked to install or remove it, say that there is nothing to install and that it cannot be switched off.
+
 ### Retired conventions — recognised, never offered
 
 `<plugin-root>/skills/conventions/retired/` holds conventions the library no longer offers. Today, two — each with its replacement and its own migration:

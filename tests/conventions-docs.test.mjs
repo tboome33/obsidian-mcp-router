@@ -18,15 +18,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PAGE_SUMMARY_ID } from '../src/helpers/page-summary.mjs';
 import { SNIPPETS_DIR } from '../src/helpers/convention-catalogue.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs', 'conventions');
-/** Documented ahead of the version that brings it: the page says from which one it holds. Not in the library, nor in the panel's texts yet. */
-const PAGE_SUMMARY_ID = 'page-summary';
-const AHEAD = { fr: 'Résumé en tête de page', en: 'Summary at the top of the page' };
-/** The name each convention has in the panel: its page bears the same one, so that a reader knows where the link led. */
-const nameIn = (locale) => (id) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'locales', `${locale}.json`), 'utf8'))[`convention.${id}.name`] ?? (id === PAGE_SUMMARY_ID ? AHEAD[locale] : undefined);
+/** The name each convention has in the panel: its page bears the same one, so that a reader knows where the "?" led. */
+const nameIn = (locale) => (id) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'locales', `${locale}.json`), 'utf8'))[`convention.${id}.name`];
 
 /** The seven sections of a page, in the order the index page announces. */
 const FRENCH_PLAN = [
@@ -156,11 +154,11 @@ test('the panel link and the pages agree on where a page lives', () => {
   // there must be exactly one: a second builder, or a template that only
   // contains the right folder somewhere, does not pass. (What a press on the
   // button really opens, for every row, is tests/vault-panel.test.tsx's.)
-  const templates = [...source.matchAll(/`(https:\/\/[^`]*\$\{id\}[^`]*)`/g)].map((m) => m[1]);
+  const templates = [...source.matchAll(/`(https:\/\/[^`]*docs\/conventions\/[^`]*)`/g)].map((m) => m[1]);
   const folder = path.relative(REPO_ROOT, DOCS_DIR).split(path.sep).join('/');
   assert.deepEqual(
     templates,
-    [`https://github.com/tboome33/obsidian-mcp-router/blob/main/${folder}/\${id}.md`],
+    [`https://github.com/tboome33/obsidian-mcp-router/blob/main/${folder}/\${t('memory.conventions.guide', { id })}`],
     'register.tsx does not build the documentation URL from exactly one template of the expected shape',
   );
 });

@@ -103,8 +103,10 @@
  * Keep it that way — same contract as `helpers/auto-enrich-mode.mjs`.
  */
 
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { isWindowsPath } from './vault-path-identity.mjs';
+import { isValidUuid } from './vault-identity.mjs';
 
 /**
  * The slug a vault gets when the config names no other: the basename of its
@@ -670,6 +672,48 @@ export function alsoWritableEntries(cfg) {
  */
 export function alsoLockedEntries(cfg) {
   return stringArrayEntries(cfg, 'alsoLocked');
+}
+
+/**
+ * What a vault's name stands for: a mark of its folder, with the identity registered for it, or of its address, that tells none of them.
+ * The address is the one the router calls (`remoteEndpoint`): `…/a/` and `…/a//` lead to two places.
+ *
+ * @param {{ type?: string, path?: string, expectedVaultId?: string|null, baseUrl?: unknown }} vault as the config or the running router has it
+ * @returns {string}
+ */
+export function vaultMark({ type, path: folder, expectedVaultId, baseUrl }) {
+  return crypto.createHash('sha256').update(JSON.stringify(type === 'remote' ? ['remote', String(baseUrl)] : ['local', folder, isValidUuid(expectedVaultId) ? expectedVaultId.toLowerCase() : null])).digest('hex').slice(0, 16);
+}
+
+/**
+ * Every registered vault with its mark, as the file has them now. Several may bear one name: the one the router answers by
+ * comes first, those it does not load (turned off, or without an address or a key) last.
+ *
+ * @param {unknown} cfg the parsed router config
+ * @returns {{ name: string, mark: string, remoteIndex: number }[]} `remoteIndex`: its place in `remoteVaults`, -1 for a local one
+ */
+export function markedVaults(cfg) {
+  const ids = new Map((vaultRecordsOf(cfg) ?? []).map((r) => [r.path, r.vaultId]));
+  // As the loader judges them, one by one: a folder turned off says nothing of a distant vault of the same name.
+  const off = new Set(disabledVaultEntries(cfg));
+  const all = [
+    ...registeredVaultPaths(cfg).map((vp) => ({ name: vaultSlug(cfg, vp), mark: vaultMark({ path: vp, expectedVaultId: ids.get(vp) }), remoteIndex: -1, isLoaded: !off.has(vp) })),
+    ...(Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).map((r, remoteIndex) => typeof r?.name === 'string' && {
+      name: r.name, mark: vaultMark({ type: 'remote', baseUrl: String(r.baseUrl).replace(/\/$/, '') }), remoteIndex, isLoaded: Boolean(r.baseUrl && r.apiKey) && r.enabled !== false,
+    }).filter(Boolean),
+  ].map(({ isLoaded, ...v }) => [isLoaded && !off.has(v.name), v]);
+  return [true, false].flatMap((isOn) => all.filter(([isLoaded]) => isLoaded === isOn).map(([, v]) => v));
+}
+
+/**
+ * The mark of each registered name. A name given to another vault since the router showed it has another mark. A vault only
+ * an environment variable gives is in no file: it has none.
+ *
+ * @param {unknown} cfg the parsed router config
+ * @returns {Record<string, string>}
+ */
+export function vaultMarks(cfg) {
+  return Object.fromEntries(markedVaults(cfg).reverse().map((v) => [v.name, v.mark]));
 }
 
 /**
