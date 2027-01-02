@@ -1119,6 +1119,7 @@
   ],
   "schemaVersion": 1,
   "screenOnly": {
+    "askRemoval": "Asks whether to take a vault out; nothing is removed before the person confirms.",
     "cancelConventions": "Discards local draft choices without uninstalling anything.",
     "editDraft": "Changes only the pending selection, not the router binding.",
     "showAdminSection": "Selects the displayed administration section and view state.",
