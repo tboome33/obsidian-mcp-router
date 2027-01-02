@@ -34,6 +34,7 @@ tests/doc-propagation-checker.test.mjs
 tests/install-hooks.test.mjs
 tests/check-router-update-tips.test.mjs
 tests/wiki-query-first-nudge.test.mjs
+tests/network-folder-wait.test.mjs
 tests/hot-cache-load.test.mjs
 tests/migrate-wiki-meta.test.mjs
 tests/session-auto-journal.test.mjs

@@ -751,7 +751,7 @@ describe('GUARD — every spawn in src/, scripts/, hooks/, bin/ passes subproces
   // commit and push hooks (listed in EXEMPT with its reason).
   // 2026-12-25: +1 exempt — scripts/check-single-history.mjs, from the push hook;
   // the two calls of bump-version.mjs became one in scripts/install-git-hooks.mjs.
-  const EXPECTED = Object.freeze({ total: 42, guarded: 23, exempt: 19, sdkTransports: 1 });
+  const EXPECTED = Object.freeze({ total: 43, guarded: 24, exempt: 19, sdkTransports: 1 });
 
   /**
    * Sites that inherit the environment ON PURPOSE. Each entry pins the file,
