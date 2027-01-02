@@ -1,7 +1,7 @@
 {
   "$comment": "Written by scripts/render-quick-reference.mjs. Each value is the sha256 of the HTML the matching PDF was rendered from; `npm run validate` refuses when a page has changed since, so editing the source and forgetting the render is a named failure rather than a silent drift. Do not hand-edit — run `npm run docs:quick-reference`.",
   "renderedFrom": {
-    "docs/quick-reference-en.html": "f1f26135cda66e0e6b1a7a1ae04f862c7f07c78365d38f0fcec6d151745fc0a0",
-    "docs/quick-reference-fr.html": "cd037d734744b111ca3e0dd2718dc6c0356e8a33852b9422e6a686f85d0a5609"
+    "docs/quick-reference-en.html": "6d8359107fb0ddb02c8600ff5a17b796de4067b7f74fb8230c669a43be475945",
+    "docs/quick-reference-fr.html": "a13259a6200bada5a1515c50cf4cd9fc222acfa973207b6e34a5efc3a1ef0008"
   }
 }

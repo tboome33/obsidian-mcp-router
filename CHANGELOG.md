@@ -11,6 +11,20 @@ public; their entries are not reproduced here.
 > stub *after* the `[Unreleased]` body, so content left here is stranded rather than folded in —
 > the way v0.36.1's entry was filed under Docling for a month.
 
+## [0.142.0] — 2027-01-02 — the memory panel, the same in Claude, ChatGPT and Hermes
+
+**In short.** A new panel, "Memory management", shows a project's vaults and changes their settings: the primary vault, the
+secondary ones, the family vault, their write rights, conventions, descriptions and favourites, Claude's automations, and a library
+that draws them all. In Claude, type `/vault-memory`; the previous panel (`/vaults`) is still there. For ChatGPT and
+Hermes Desktop, follow `docs/memory-panel.md`: nothing is shown there before the person sets it up.
+
+**What was tried, and what was not.** Checked by the automated tests, and seen in the real Claude Desktop (Windows) with invented vaults,
+without trying every button. In the real ChatGPT and Hermes Desktop, an earlier state of the panel was tried on an
+invented project (first tab and first changes); its latest pages were seen there only in a browser with invented data. Nothing was tried on macOS.
+
+**Close every Claude session and start Claude again after the update**: a session that still runs the former router refuses a few
+changes from the new panel, and says so.
+
 ### Fixed
 
 - **Replacing a protected primary vault keeps a computer-wide read-only vault read-only.** Where a project's primary is
