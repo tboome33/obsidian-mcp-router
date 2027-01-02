@@ -4503,12 +4503,33 @@ test('a vault is created from the administration: a bad or taken name is stopped
   await ui.unmount()
 })
 
+test('no convention, chosen in the former console before any name, is still none here', async ($, on) => {
+  const { state, ui } = await lots($, on)
+  const former = await $.ui.mount({ ...PANE, requestId: 'vault-panel', surface: 'desktop' })
+  await former.press({ key: 'nav-admin' })
+  await former.press({ key: 'admin-sec-create' })
+  await former.press({ key: 'conventions-none' })
+  await turns(state)
+  await former.unmount()
+  await adminPage(ui, state, 'vault-create')
+  expect(picturesOf(boxOf(await ui.drawn(), 'memory-create-conventions')).some(one => one.props.source.includes('m4 8.3'))).toBe(false)
+  await ui.unmount()
+})
+
+test('two vaults of one name not declared here, and one with a name the language has too: one row each, or none', async ($, on) => {
+  const waits = (name: string, type: string) => ({ name, type, awaitingDeclaration: true })
+  const { state, ui } = await lots($, on, { list: { ...(MORE as any), disabled: [waits('double', 'local'), waits('double', 'remote'), waits('constructor', 'remote')], routerBuild: { ...LIST.routerBuild, marks: { double: 'm1' } } } })
+  await adminPage(ui, state, 'vault-remove')
+  const rows = [...new Set([...JSON.stringify(await ui.drawn()).matchAll(/"memory-remove-line-([\w-]+)"/g)].map(m => m[1]))]
+  expect(rows).toEqual(['double'])
+  await ui.unmount()
+})
+
 test('a vault begun in the former console: the conventions chosen there are those installed, and the page says how many', async ($, on) => {
   const { state, ui } = await lots($, on, { onWrite: ((tool: string) => (tool === 'plan_vault' ? { approvedPlanSha256: 'sceau' } : { slug: 'cahier', path: '/vaults/cahier' })) as State['onWrite'] })
   const former = await $.ui.mount({ ...PANE, requestId: 'vault-panel', surface: 'desktop' })
   await former.press({ key: 'nav-admin' })
   await former.press({ key: 'admin-sec-create' })
-  await former.input({ key: 'create-name-field', text: 'cahier', kind: 'change' })
   await former.press({ key: 'convention-languages' })
   await former.input({ key: 'create-languages-field', text: 'fr', kind: 'change' })
   await former.press({ key: 'conventions-none' })
@@ -4516,7 +4537,9 @@ test('a vault begun in the former console: the conventions chosen there are thos
   await turns(state)
   await former.unmount()
   await adminPage(ui, state, 'vault-create')
+  // No name yet: what was chosen is kept all the same.
   expect(await has(ui, /^Installer les conventions choisies \(1\)$/)).toBe(true)
+  await typeIn(ui, 'create-name', 'cahier')
   // Unticked there, the languages are none here.
   await ui.press({ key: 'memory-create-more' })
   expect((await ui.find({ key: 'memory-create-languages' }))?.props?.value).toBe('')

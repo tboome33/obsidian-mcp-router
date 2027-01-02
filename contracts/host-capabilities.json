@@ -113,7 +113,7 @@
         "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "c430f91d82d3c50e",
+      "fingerprint": "f47bf91f93b0b6de",
       "hermes-desktop": "unverified",
       "what": "Submit a plan followed by provisioning with the approved plan hash."
     },
@@ -266,7 +266,7 @@
         "changeFamily"
       ],
       "codex": "unverified",
-      "fingerprint": "d075e7c180fa04c9",
+      "fingerprint": "c83750de38235c27",
       "hermes-desktop": "unverified",
       "what": "From the memory pane, change the project's vaults, their rights, how they are shown and used, its enrichment, the family vault, a hook or a vault's conventions, with a yes where it widens an access or removes text."
     },
@@ -285,7 +285,7 @@
         "readPanelSettings"
       ],
       "codex": "unverified",
-      "fingerprint": "ebb7d8eec77b169e",
+      "fingerprint": "1a80b4b8b55a45e8",
       "hermes-desktop": "unverified",
       "what": "Show the project, its vaults, the family vault once in use, the workspace's settings and the administration in the memory pane."
     },
@@ -637,7 +637,7 @@
         "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "ee56f719a9988203",
+      "fingerprint": "743238aca17b7939",
       "hermes-desktop": "unverified",
       "what": "Request removal of a registered vault after confirmation."
     },
@@ -1065,7 +1065,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "5243d99b37c7eb16",
+      "fingerprint": "cbb236232b431598",
       "hermes-desktop": "unverified"
     },
     "tool:webpage_to_markdown": {

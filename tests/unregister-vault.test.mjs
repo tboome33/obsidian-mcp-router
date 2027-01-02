@@ -7,7 +7,7 @@
  * register_remote_vault tests do. Nothing here touches a real config file.
  */
 
-import { vaultMarks } from '../src/helpers/vault-slug.mjs';
+import { disabledVaultNames, vaultMarks } from '../src/helpers/vault-slug.mjs';
 import { favouritesOf } from '../src/helpers/panel-settings.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,6 +86,23 @@ describe('unregister_vault', () => {
     const later = seams(since);
     await assert.rejects(unregisterVaultTool(registry, { name: 'Loin', ifVaultMark: vaultMarks({ remoteVaults: [shown] }).Loin }, later.seam), /another vault than the one shown/);
     assert.equal(later.written.length, 0);
+  });
+
+  test('a local vault whose name another one bears is turned off by its folder, and the other still serves', async () => {
+    const far = { name: 'notes', baseUrl: 'http://10.8.0.1:27189', apiKey: 'inventee' };
+    for (const config of [
+      { vaultsById: { a: { path: '/v/un' }, b: { path: '/v/deux' } }, vaultNames: { '/v/un': 'notes', '/v/deux': 'notes' } },
+      { vaultsById: { a: { path: '/v/un' } }, vaultNames: { '/v/un': 'notes' }, remoteVaults: [far] },
+    ]) {
+      const { written, seam } = seams(config);
+      const out = await unregisterVaultTool(registry, { name: 'notes', ifVaultMark: vaultMarks(config).notes }, seam);
+      assert.match(out.message, /by its folder/);
+      const after = written[0].config;
+      assert.deepEqual(after.disabledVaults, ['/v/un']);
+      // The name is not a turned-off one: the other vault bears it.
+      assert.equal(disabledVaultNames(after).has('notes'), false);
+      assert.notEqual(vaultMarks(after).notes, vaultMarks(config).notes);
+    }
   });
 
   test('two entries of one name: the one shown is taken out, not the first', async () => {

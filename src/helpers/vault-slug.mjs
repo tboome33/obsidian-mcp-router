@@ -472,7 +472,8 @@ export function disabledVaultEntries(cfg) {
  * every writer-side reader compared the raw entries to NAMES: a local vault
  * disabled by its path was skipped at start-up and still "bindable" for the
  * confirmation, the persisted lock, the diagnostics and `list_vaults`.
- * (Codex, round 16, W5.) One function, the loader's own rule.
+ * (Codex, round 16, W5.) One function, the loader's own rule: a folder turned
+ * off by its path leaves its name to another vault that bears it.
  *
  * @param {unknown} cfg
  * @returns {Set<string>}
@@ -480,8 +481,13 @@ export function disabledVaultEntries(cfg) {
 export function disabledVaultNames(cfg) {
   const entries = new Set(disabledVaultEntries(cfg));
   const out = new Set(entries);
-  for (const vp of registeredVaultPaths(cfg)) {
-    if (entries.has(vp)) out.add(vaultSlug(cfg, vp));
+  const paths = registeredVaultPaths(cfg);
+  const kept = new Set([
+    ...paths.filter((vp) => !entries.has(vp)).map((vp) => vaultSlug(cfg, vp)),
+    ...(Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).filter((r) => r?.baseUrl && r.apiKey && r.enabled !== false).map((r) => r.name),
+  ]);
+  for (const vp of paths) {
+    if (entries.has(vp) && !kept.has(vaultSlug(cfg, vp))) out.add(vaultSlug(cfg, vp));
   }
   return out;
 }
@@ -690,14 +696,14 @@ export function vaultMark({ type, path: folder, expectedVaultId, baseUrl }) {
  * comes first, those it does not load (turned off, or without an address or a key) last.
  *
  * @param {unknown} cfg the parsed router config
- * @returns {{ name: string, mark: string, remoteIndex: number }[]} `remoteIndex`: its place in `remoteVaults`, -1 for a local one
+ * @returns {{ name: string, mark: string, remoteIndex: number, path?: string }[]} `remoteIndex`: its place in `remoteVaults`, -1 for a local one, which has its folder (`path`)
  */
 export function markedVaults(cfg) {
   const ids = new Map((vaultRecordsOf(cfg) ?? []).map((r) => [r.path, r.vaultId]));
   // As the loader judges them, one by one: a folder turned off says nothing of a distant vault of the same name.
   const off = new Set(disabledVaultEntries(cfg));
   const all = [
-    ...registeredVaultPaths(cfg).map((vp) => ({ name: vaultSlug(cfg, vp), mark: vaultMark({ path: vp, expectedVaultId: ids.get(vp) }), remoteIndex: -1, isLoaded: !off.has(vp) })),
+    ...registeredVaultPaths(cfg).map((vp) => ({ name: vaultSlug(cfg, vp), path: vp, mark: vaultMark({ path: vp, expectedVaultId: ids.get(vp) }), remoteIndex: -1, isLoaded: !off.has(vp) })),
     ...(Array.isArray(cfg?.remoteVaults) ? cfg.remoteVaults : []).map((r, remoteIndex) => typeof r?.name === 'string' && {
       name: r.name, mark: vaultMark({ type: 'remote', baseUrl: String(r.baseUrl).replace(/\/$/, '') }), remoteIndex, isLoaded: Boolean(r.baseUrl && r.apiKey) && r.enabled !== false,
     }).filter(Boolean),

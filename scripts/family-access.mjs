@@ -416,6 +416,7 @@ function expectFamily(args, cfg) {
 export function run(args, configPath = routerConfigPath(), { stdin = () => '', readVaultFile } = {}) {
   const [command] = parse(args).positional;
   const workspace = option(args, '--workspace');
+  if (command !== 'open' && option(args, '--vaults') !== null) throw new Refusal('--vaults goes with open');
 
   if (command === 'status') {
     if (!workspace) throw new Refusal('--workspace <dir> is required');

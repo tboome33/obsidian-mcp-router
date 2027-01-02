@@ -1069,6 +1069,9 @@ const serverOf = (address: string | null | undefined): string | null => {
   }
 }
 
+// The mark of a name: its own, whatever it is called (« constructor » is one).
+const markFor = (marks: Record<string, string> | undefined, name: string) => (marks && Object.hasOwn(marks, name) ? marks[name] : undefined)
+
 const marksOf = (marks: unknown): Record<string, string> =>
   marks && typeof marks === 'object' ? Object.fromEntries(Object.entries(marks).filter((one): one is [string, string] => typeof one[1] === 'string')) : {}
 
@@ -1102,7 +1105,8 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
   const available = [
     ...[...new Set(data.vaults.map(v => v.name))].filter(name => !bound.has(name)).map(row),
     ...data.disabled
-      .filter(d => d.awaitingDeclaration && !bound.has(d.name))
+      // One row for a name: the vault the router answers by, as its mark.
+      .filter((d, i, all) => d.awaitingDeclaration && !bound.has(d.name) && !data.vaults.some(v => v.name === d.name) && all.findIndex(one => one.awaitingDeclaration && one.name === d.name) === i)
       .map(d => ({ name: d.name, online: null, type: d.type ?? null, description: null, uiUrl: null })),
   ].sort((x, y) => x.name.localeCompare(y.name, 'fr', { sensitivity: 'base' }))
 
@@ -1722,7 +1726,7 @@ const withoutVaults = (drafts: NonNullable<MemoryDoing['drafts']>, names: string
 
 // What the panel can take out. One without a mark is given by the environment; a router that gives no marks at all is an
 // older one, and says so once asked.
-const removableOf = (snap: Snapshot | null | undefined) => (snap?.available ?? []).filter(v => !snap?.marks || snap.marks[v.name])
+const removableOf = (snap: Snapshot | null | undefined) => (snap?.available ?? []).filter(v => !snap?.marks || markFor(snap.marks, v.name))
 
 // A name now given to another vault: what was ticked, typed or asked under it was about the other one. And what is open
 // to every workspace already waits to be opened no more.
@@ -2066,12 +2070,12 @@ async function showMemoryTab($: EngineInterface, id: string, isFamily = false) {
   if (isOther && id === 'vault-remote') {
     await update($, adminForm, now => ({ ...now, family: isFamily }))
   }
-  if (isOther && id === 'vault-create' && !(await read($, createForm)).name) {
+  if (isOther && id === 'vault-create' && !(await read($, createForm)).isBegun) {
     // What the page says: a vault to be chosen, linked to nothing yet, with the conventions the router recommends.
-    await update($, createForm, now => ({ ...now, bind: false, languages: '', conventions: [] }))
+    await update($, createForm, now => (now.isBegun ? now : { ...now, bind: false, languages: '', conventions: [] }))
     const known = await conventionIds($)
     // What was filled in meanwhile stays.
-    await update($, createForm, now => (now.conventions.length > 0 ? now : { ...now, conventions: FIRST_CONVENTIONS.filter(one => known.includes(one)) }))
+    await update($, createForm, now => (now.isBegun ? now : { ...now, conventions: FIRST_CONVENTIONS.filter(one => known.includes(one)) }))
   }
   // Filled in the former console, it keeps what was chosen there: languages whose convention was unticked are none.
   if (isOther && id === 'vault-create') {
@@ -2248,10 +2252,10 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     const before = asked && counted ? Object.keys(figuresOf(change)).map(place => `${place}:${counted[place]}`).join(',') : null
     const described = change.action === 'describe' ? (change.vault ?? shown.primary) : null
     const was = shown.saved?.description ?? ''
-    const markOf = (name: string) => (shown.marks?.[name] ? ['--vault-mark', shown.marks[name]] : [])
+    const markOf = (name: string) => (markFor(shown.marks, name) ? ['--vault-mark', markFor(shown.marks, name)!] : [])
     // Words that begin as an option does are given in one piece with theirs.
     const saying = (name: string, said: string) => (said.startsWith('--') ? [`${name}=${said}`] : [name, said])
-    const args = asked ? ['count', '--most', asked, ...(before ? ['--was', before] : [])] : described ? ['describe', '--vault', described, ...saying('--text', change.value), ...saying('--was', was), ...markOf(described)] : change.action === 'favourite' ? ['favourite', '--vault', change.value, change.isOn ? '--on' : '--off', ...markOf(change.value)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
+    const args = asked ? ['count', '--most', asked, ...(before ? ['--was', before] : [])] : described ? ['describe', ...saying('--vault', described), ...saying('--text', change.value), ...saying('--was', was), ...markOf(described)] : change.action === 'favourite' ? ['favourite', ...saying('--vault', change.value), change.isOn ? '--on' : '--off', ...markOf(change.value)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
     panelSettingReads += 1
     const mine = panelSettingReads
     try {
@@ -5082,7 +5086,7 @@ async function createVault($: EngineInterface, defaultRoot: string | null | unde
     return
   }
   // Another one filled in meanwhile stays.
-  await update($, createForm, now => (sent && (now.name !== sent.name || now.path !== sent.path) ? now : { ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode,
+  await update($, createForm, now => (sent && (now.name !== sent.name || now.path !== sent.path) ? now : { ...EMPTY_CREATE, conventions: now.conventions, languages: now.languages, mode: now.mode, isBegun: true,
     // The next one is linked to nothing either, unless that is ticked again.
     ...(sent ? { bind: false } : {}) }))
   await update($, createdVault, () => ({
@@ -5962,7 +5966,7 @@ export const register: Register = on => {
     const fillCreate = (patch: Partial<CreateForm>) => void (async () => {
       await update($, memoryProblem, () => null)
       // Languages given are kept by the convention that says them.
-      await update($, createForm, now => ({ ...now, ...patch,
+      await update($, createForm, now => ({ ...now, ...patch, isBegun: true,
         ...(patch.languages === undefined ? {} : { conventions: [...(patch.conventions ?? now.conventions).filter(one => one !== 'languages'), ...(patch.languages.trim() ? ['languages'] : [])] }) }))
     })().catch(() => undefined)
     const look = (patch: Partial<MemoryDoing>) => void update($, memoryDoing, now => (now?.isSent ? now : (after(now, { look: patch } as Parameters<typeof after>[1]) as MemoryDoing))).catch(() => undefined)
@@ -6005,7 +6009,7 @@ export const register: Register = on => {
         cancel: () => void update($, adminForm, () => EMPTY_FORM).then(toAdmin, () => undefined),
       },
       remove: {
-        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, snap?.marks?.[v.name] ?? null]), name: v.name, at: snap?.marks?.[v.name], where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
         onList: list => look({ list }),
@@ -6222,6 +6226,7 @@ export const register: Register = on => {
     const ownLanguage = languagesOf(languageCode) ? languageCode : ''
     const choosing = (now: CreateForm, ids: string[]): CreateForm => ({
       ...now,
+      isBegun: true,
       conventions: ids,
       languages: ids.includes('languages') && !now.languages.trim() ? ownLanguage : now.languages,
     })
@@ -7549,7 +7554,7 @@ export const register: Register = on => {
                       value={creating.name}
                       submitLabel={t('register.enter')}
                       onInput={(value: string) => {
-                        void update($, createForm, now => ({ ...now, name: value }))
+                        void update($, createForm, now => ({ ...now, isBegun: true, name: value }))
                         void unsetProblem('name')
                       }}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
@@ -7569,7 +7574,7 @@ export const register: Register = on => {
                           : ''
                       }
                       submitLabel={t('register.enter')}
-                      onInput={(value: string) => void update($, createForm, now => ({ ...now, path: value }))}
+                      onInput={(value: string) => void update($, createForm, now => ({ ...now, isBegun: true, path: value }))}
                       onSubmit={() => void createVault($, snap?.defaultRoot)}
                     />
                   </Box>
@@ -7580,7 +7585,7 @@ export const register: Register = on => {
                     'create-mode',
                     (['personal', 'research', 'business', 'code'] as const).map(mode => ({ value: mode, label: t(`create.mode.${mode}`) })),
                     creating.mode,
-                    mode => void update($, createForm, now => ({ ...now, mode })),
+                    mode => void update($, createForm, now => ({ ...now, isBegun: true, mode })),
                   )}
                   <Box key="create-conventions-head" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                     <Text size="caption" dimColor>
@@ -7604,7 +7609,7 @@ export const register: Register = on => {
                       label={t('create.conventionsNone')}
                       plain
                       dimColor
-                      onPress={() => void update($, createForm, now => ({ ...now, conventions: [] }))}
+                      onPress={() => void update($, createForm, now => ({ ...now, isBegun: true, conventions: [] }))}
                     />
                   </Box>
                   {/* One convention per line: its box, its name, then what it is
@@ -7628,7 +7633,7 @@ export const register: Register = on => {
                         value={creating.languages}
                         submitLabel={t('register.enter')}
                         onInput={(value: string) => {
-                          void update($, createForm, now => ({ ...now, languages: value }))
+                          void update($, createForm, now => ({ ...now, isBegun: true, languages: value }))
                           void unsetProblem('languages')
                         }}
                         onSubmit={() => void createVault($, snap?.defaultRoot)}
@@ -7640,7 +7645,7 @@ export const register: Register = on => {
                     key="create-bind"
                     label={`${creating.bind ? '☑' : '☐'} ${t('create.bind')}`}
                     plain
-                    onPress={() => void update($, createForm, now => ({ ...now, bind: !now.bind }))}
+                    onPress={() => void update($, createForm, now => ({ ...now, isBegun: true, bind: !now.bind }))}
                   />
                   <Box key="create-actions" flexDirection="row" flexWrap="wrap" gap={1}>
                     <Button key="create-submit" label={t('create.submit')} variant="primary" onPress={() => void createVault($, snap?.defaultRoot)} />
@@ -7796,7 +7801,7 @@ export const register: Register = on => {
                   {removing ? (
                     <Box key="admin-remove-ask" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                       <Text color="warning">{t('unregister.ask', { name: removing })}</Text>
-                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing, snap?.marks?.[removing])} />
+                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing, markFor(snap?.marks, removing))} />
                       <Button key="admin-remove-cancel" label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (
@@ -7834,7 +7839,7 @@ export const register: Register = on => {
                   </Box>
                   {removing === v.name ? (
                     <Box key={`rm-confirm-${v.name}`} flexDirection="row" gap={1}>
-                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name, snap?.marks?.[v.name])} />
+                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name, markFor(snap?.marks, v.name))} />
                       <Button key={`unregister-cancel-${v.name}`} label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (

@@ -115,11 +115,15 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     } else {
       // The EXACT name: the loader compares `disabledVaults` entries to the
       // vault's name as written, so "NOTES" does not disable "notes".
+      // Its folder instead where another vault bears the same name: the name
+      // would turn that one off too.
+      const named = markedVaults(cfg).filter((v) => v.name === localName);
+      const entry = named.length > 1 ? (shown ?? named.find((v) => v.remoteIndex < 0)).path : localName;
       const disabled = disabledVaultEntries(cfg);
-      if (!disabled.includes(localName)) {
-        next.disabledVaults = [...disabled, localName];
+      if (!disabled.includes(entry)) {
+        next.disabledVaults = [...disabled, entry];
       }
-      outcome = { name: localName, removedFrom: 'disabledVaults' };
+      outcome = { name: localName, removedFrom: 'disabledVaults', by: entry === localName ? 'name' : 'folder' };
     }
     // A name `openVaults` still lists would make the loader look for a vault
     // that is gone (remote) or skipped (local). Read through the helper's
@@ -139,7 +143,7 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     message: removed.removedFrom === 'remoteVaults'
       ? `Removed "${removed.name}" from the router config, its API key with it. The vault itself is untouched; `
         + 'register_remote_vault registers it again.'
-      : `"${removed.name}" is a local vault the router finds by its folder: it was added to \`disabledVaults\`, `
-        + 'so no session loads it. Its folder and notes are untouched; remove the name from `disabledVaults` to bring it back.',
+      : `"${removed.name}" is a local vault the router finds by its folder: it was added to \`disabledVaults\` by its ${removed.by}, `
+        + 'so no session loads it. Its folder and notes are untouched; remove that entry from `disabledVaults` to bring it back.',
   };
 }

@@ -143,6 +143,8 @@ export type CreateForm = {
   languages: string
   /** Bind this project to the new vault. */
   bind: boolean
+  /** Something was filled in or chosen: no page puts its own first values over it. */
+  isBegun?: boolean
 }
 
 /** A vault the console just created, from its creation until the person moves on.

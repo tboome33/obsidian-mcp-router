@@ -59,6 +59,13 @@ test('the rights written for the whole computer are told, those a link would mak
   assert.deepEqual([[...said.fixed].sort(), said.writableEverywhere], [['potager', 'recettes'], ['potager']]);
 });
 
+test('a vault whose name is that of an option is starred and described, its name given in one piece', () => {
+  write({ portRegistry: {}, vaultNames: {}, remoteVaults: [{ name: '--off', baseUrl: 'https://off.invalid', apiKey: SECRET }] });
+  assert.deepEqual(run('favourite', '--vault=--off', '--on', ...HERE).said.favourites, ['--off']);
+  assert.equal(run('describe', '--vault=--off', '--text', 'Un texte', ...HERE).code, 0);
+  assert.match(JSON.stringify(held()), /Un texte/);
+});
+
 test('a star or a description meant for a vault whose name was given to another since is written of neither', () => {
   write({ portRegistry: {}, vaultNames: {}, remoteVaults: [{ name: 'recettes', baseUrl: 'https://recettes.invalid', apiKey: SECRET }] });
   const marks = vaultMarks(held());

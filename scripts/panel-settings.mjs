@@ -41,7 +41,7 @@ import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 export class Refusal extends Error {}
 
 // The token after an option that takes a value is its value, but for the name of another option: the value is then what was lost.
-// A description that is such a name is given in one piece: `--text=--off`.
+// A description or a vault that is such a name is given in one piece: `--text=--off`.
 const FLAGS = ['--hidden', '--shown', '--on', '--off'];
 const VALUED = ['--workspace', '--vault', '--vault-mark', '--most', '--was', '--text'];
 
@@ -49,7 +49,7 @@ const VALUED = ['--workspace', '--vault', '--vault-mark', '--most', '--was', '--
 function given(args) {
   const found = new Map();
   for (let i = 1; i < args.length; i += 1) {
-    const [, whole, inOne] = /^(--text|--was)=(.*)$/s.exec(args[i]) ?? [];
+    const [, whole, inOne] = /^(--vault|--text|--was)=(.*)$/s.exec(args[i]) ?? [];
     const name = whole ?? args[i];
     // What no option takes is what is left of a cut command.
     if (!VALUED.includes(name) && !FLAGS.includes(name)) throw new Refusal('unknown option. Nothing was changed.');

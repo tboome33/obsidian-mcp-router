@@ -634,6 +634,7 @@ describe('scripts/family-access.mjs', () => {
     assert.throws(() => runScript(['activate', '--workspace', WS, '--on'], configPath), /turned off/);
     assert.throws(() => runScript(['open', '--vault', 'fam', '--on'], configPath), /cannot be an open vault/);
     assert.throws(() => runScript(['open', '--vaults', '{"on":["autre"],"on":["fam"]}'], configPath), /each name once/);
+    assert.throws(() => runScript(['allow', '--on', '--vaults', '{"off":["notes"]}'], configPath), /--vaults goes with open/);
     for (const more of [['--vault', 'fam', '--off'], ['--off'], ['--on'], ['--none'], ['--vault', 'fam']]) assert.throws(() => runScript(['open', ...more, '--vaults', '{"on":["autre"]}'], configPath), /--vaults goes without/);
     assert.throws(() => runScript(['family', '--vault', 'nope'], configPath), /no vault named/);
     runScript(['allow', '--on'], configPath);
