@@ -916,6 +916,8 @@ describe('the page', () => {
     // Fewer blanks save a page: taken, though as many numbers are shown.
     assert.deepEqual(await numbers(412, 71), ['1 2 3', '3 4 5', 4]);
     assert.match(html, /@media \(max-width: 412px\)/, 'the same width as the look');
+    // A long name is cut into lines: no bar, sideways, would lead to its end.
+    assert.match(html, /, \.named, \.card h4 \{ min-width: 0; overflow-wrap: anywhere; \}/);
   });
 
   test('more cards than a page holds: the bar under them leads to the others, and never leaves', async () => {
