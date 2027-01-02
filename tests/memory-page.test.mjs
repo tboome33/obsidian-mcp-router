@@ -2473,7 +2473,12 @@ describe('the panel server', () => {
     assert.equal(page.text, html);
     assert.equal(page.mimeType, PAGE_TYPE);
     assert.deepEqual(page._meta, { ui: { csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } } });
-    await assert.rejects(client.readResource({ uri: 'ui://obsidian-mcp-router/other.html' }), /no such resource/);
+    // The address an application kept from another version: the page of today, under the address it asked.
+    const former = 'ui://obsidian-mcp-router/memory-0123456789abcdef.html';
+    assert.deepEqual((await client.readResource({ uri: former })).contents, [{ ...page, uri: former }]);
+    for (const other of ['other.html', 'memory-0123.html', 'memory-0123456789abcdef.html/..', 'x/memory-0123456789abcdef.html']) {
+      await assert.rejects(client.readResource({ uri: `ui://obsidian-mcp-router/${other}` }), /no such resource/);
+    }
     const answer = await client.callTool({ name: 'open_memory_panel', arguments: {} });
     assert.deepEqual(answer, { content: [{ type: 'text', text: 'Nothing to report: the application opens the panel itself, for the person.' }] });
     assert.equal((await client.callTool({ name: 'open_memory_panel', arguments: { project: 'x' } })).isError, true);

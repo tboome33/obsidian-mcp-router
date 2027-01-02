@@ -335,6 +335,9 @@ class PanelServer extends Server {
   }
 }
 
+/** The address of the page, of this version or of another one. */
+const PAGE_ADDRESS = /^ui:\/\/obsidian-mcp-router\/memory-[0-9a-f]{16}\.html$/;
+
 function offerPage(server) {
   const { uri, html } = memoryPage();
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({
@@ -342,8 +345,9 @@ function offerPage(server) {
   }));
   server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
   server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-    if (params.uri !== uri) throw new McpError(ErrorCode.InvalidParams, 'This server has no such resource.');
-    return { contents: [{ uri, mimeType: PAGE_TYPE, text: html, _meta: PAGE_META }] };
+    // An application may keep the address it was given before an update (ChatGPT does, until it is started again): it gets the page of today.
+    if (!PAGE_ADDRESS.test(params.uri)) throw new McpError(ErrorCode.InvalidParams, 'This server has no such resource.');
+    return { contents: [{ uri: params.uri, mimeType: PAGE_TYPE, text: html, _meta: PAGE_META }] };
   });
 }
 
