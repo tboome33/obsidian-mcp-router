@@ -144,7 +144,8 @@ const openers = atom({ plugin: 'obsidian-router', key: 'openers' } as const, { o
 const localAutoOpen = atom({ plugin: 'obsidian-router', key: 'localAutoOpen' } as const, null)
 const EMPTY_FORM: AdminForm = { kind: 'local', name: '', host: '127.0.0.1', port: '', uiPort: '', apiKey: '', scheme: 'https' }
 const adminForm = atom({ plugin: 'obsidian-router', key: 'adminForm' } as const, EMPTY_FORM)
-const confirmRemove = atom({ plugin: 'obsidian-router', key: 'confirmRemove' } as const, null)
+// Not `confirmRemove`: a session updated while it asked still holds there the bare name the former version kept.
+const confirmRemove = atom({ plugin: 'obsidian-router', key: 'confirmRemoval' } as const, null)
 const removePick = atom({ plugin: 'obsidian-router', key: 'removePick' } as const, null)
 const updateState = atom({ plugin: 'obsidian-router', key: 'update' } as const, null)
 // Whether the pane applies a newer version on its own when a session starts:
@@ -6037,7 +6038,7 @@ export const register: Register = on => {
       },
       remove: {
         // Another address of this computer (127.0.0.2) is this computer too, as in the pickers.
-        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server), where: isFarWith(family)(v) ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: isFarWith(family)(v) })),
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server) && isFarWith(family)(v), where: isFarWith(family)(v) ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: isFarWith(family)(v) })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
         // The one picked is no more in sight.

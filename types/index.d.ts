@@ -359,7 +359,7 @@ declare module 'claude-code' {
       adminForm: AdminForm
       /** The vault whose removal waits for its confirming press. */
       /** The name asked about and its mark, as JSON. */
-      confirmRemove: string | null
+      confirmRemoval: string | null
       /** The vault chosen in the removal menu; null: the first one. */
       removePick: string | null
       update: UpdateState | null

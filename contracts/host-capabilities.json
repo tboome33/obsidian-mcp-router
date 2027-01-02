@@ -743,7 +743,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "28cf3dab8e48b1f3",
+      "fingerprint": "f8f2d0ec580d2a95",
       "hermes-desktop": "unverified"
     },
     "tool:delete_file": {

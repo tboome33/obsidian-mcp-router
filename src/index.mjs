@@ -1044,7 +1044,7 @@ const TOOLS = [
         primaryMode: {
           type: 'string',
           enum: ['soft', 'writable'],
-          description: 'With `ifBindingDigest` only: the rights the primary has in this workspace, written with it: `soft` asks before each write, `writable` does not. Omitted, a new primary is writable.',
+          description: 'With `ifBindingDigest` only: the rights the primary has in this workspace, written with it: `soft` asks before each write, `writable` does not and is accepted only for a vault that is already a read-write secondary here. Omitted, a new primary is writable.',
         },
         refuse: {
           type: 'string',
