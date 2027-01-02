@@ -4503,6 +4503,29 @@ test('a vault is created from the administration: a bad or taken name is stopped
   await ui.unmount()
 })
 
+test('a vault begun in the former console: the conventions chosen there are those installed, and the page says how many', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: ((tool: string) => (tool === 'plan_vault' ? { approvedPlanSha256: 'sceau' } : { slug: 'cahier', path: '/vaults/cahier' })) as State['onWrite'] })
+  const former = await $.ui.mount({ ...PANE, requestId: 'vault-panel', surface: 'desktop' })
+  await former.press({ key: 'nav-admin' })
+  await former.press({ key: 'admin-sec-create' })
+  await former.input({ key: 'create-name-field', text: 'cahier', kind: 'change' })
+  await former.press({ key: 'convention-languages' })
+  await former.input({ key: 'create-languages-field', text: 'fr', kind: 'change' })
+  await former.press({ key: 'conventions-none' })
+  await former.press({ key: 'convention-source-type' })
+  await turns(state)
+  await former.unmount()
+  await adminPage(ui, state, 'vault-create')
+  expect(await has(ui, /^Installer les conventions choisies \(1\)$/)).toBe(true)
+  // Unticked there, the languages are none here.
+  await ui.press({ key: 'memory-create-more' })
+  expect((await ui.find({ key: 'memory-create-languages' }))?.props?.value).toBe('')
+  await ui.press({ key: 'memory-create-send' })
+  await turns(state)
+  expect(state.calls.filter(c => c.tool === 'install_conventions').map(c => (c.args as any).ids)).toEqual([['source-type']])
+  await ui.unmount()
+})
+
 test('a vault created with its initial conventions, or without them, and linked to nothing by itself', async ($, on) => {
   const { state, ui } = await lots($, on, { onWrite: ((tool: string) => (tool === 'plan_vault' ? { approvedPlanSha256: 'sceau' } : { slug: 'cahier', path: '/vaults/cahier' })) as State['onWrite'] })
   await adminPage(ui, state, 'vault-create')

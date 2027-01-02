@@ -75,6 +75,19 @@ describe('unregister_vault', () => {
     assert.deepEqual([after.remoteVaults.map((v) => v.name), after.openVaults, favouritesOf(after)], [['carnet'], ['carnet'], ['carnet']]);
   });
 
+  test('shown with its mark: the local vault of that exact name, and only while its name stands for it', async () => {
+    const local = { vaultsById: { a: { path: '/v/notes' }, b: { path: '/v/Notes' } }, vaultNames: { '/v/notes': 'notes', '/v/Notes': 'Notes' } };
+    const { written, seam } = seams(local);
+    await unregisterVaultTool(registry, { name: 'Notes', ifVaultMark: vaultMarks(local).Notes }, seam);
+    assert.deepEqual(written[0].config.disabledVaults, ['Notes']);
+    // Another one answers by that name since: the one shown is not taken out behind it.
+    const shown = { name: 'Loin', baseUrl: 'http://10.8.0.1:27189', apiKey: 'inventee' };
+    const since = { remoteVaults: [{ ...shown, baseUrl: 'http://10.8.0.1:27190' }, shown] };
+    const later = seams(since);
+    await assert.rejects(unregisterVaultTool(registry, { name: 'Loin', ifVaultMark: vaultMarks({ remoteVaults: [shown] }).Loin }, later.seam), /another vault than the one shown/);
+    assert.equal(later.written.length, 0);
+  });
+
   test('two entries of one name: the one shown is taken out, not the first', async () => {
     const [a, b] = BASE.remoteVaults;
     const config = { ...BASE, remoteVaults: [{ ...a, baseUrl: 'http://10.8.0.1:27189', enabled: false }, a, b] };

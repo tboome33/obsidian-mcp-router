@@ -55,10 +55,11 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
   let outcome = null;
   updateConfigBindings(configPath, (cfg) => {
     const remoteVaults = Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : [];
-    // Shown with its mark, it is that one: several entries may bear the name.
-    const shown = args.ifVaultMark === undefined ? null : markedVaults(cfg).find((v) => same(v.name) && v.mark === args.ifVaultMark);
+    // Shown with its mark, it is that one, and the one its name still stands for: several entries may bear it.
+    const shown = args.ifVaultMark === undefined ? null
+      : markedVaults(cfg).filter((v, i, all) => all.findIndex((one) => one.name === v.name) === i).find((v) => same(v.name) && v.mark === args.ifVaultMark);
     const remoteIndex = shown ? shown.remoteIndex : remoteVaults.findIndex((r) => r && same(r.name));
-    const localName = registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(same);
+    const localName = shown ? shown.name : registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(same);
     // A family vault that is not activated here answers as an unknown name.
     const matched = remoteIndex >= 0 ? remoteVaults[remoteIndex].name : localName;
     if (!matched || hiddenBindingName(cfg, process.cwd(), matched)) {

@@ -84,6 +84,9 @@ test('a vault is described for every project, and the library says so; one that 
   assert.deepEqual(told(run('status', ...THERE)), [['recettes', 'Les plats de la semaine']]);
   assert.equal(held().remoteVaults[0].apiKey, SECRET);
   const kept = fs.readFileSync(config, 'utf8');
+  // A description may be the name of an option: given in one piece, and told in one piece when it is replaced.
+  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text=--off', '--was=Les plats de la semaine', ...HERE)), [['recettes', '--off']]);
+  assert.deepEqual(told(run('describe', '--vault', 'recettes', '--text', 'Les plats de la semaine', '--was=--off', ...HERE)), [['recettes', 'Les plats de la semaine']]);
   for (const [name, text] of [['ailleurs', 'Un texte'], ['recettes', 'deux\nlignes'], ['recettes', 'x'.repeat(201)]]) assert.equal(run('describe', '--vault', name, '--text', text, ...HERE).code, 1);
   assert.equal(fs.readFileSync(config, 'utf8'), kept);
   const late = run('describe', '--vault', 'recettes', '--text', 'Un texte', '--was', '', ...HERE);

@@ -24,6 +24,8 @@ export type MemoryForms = {
     /** The folder it gets when none is given. */
     folder: string
     hasConventions: boolean
+    /** How many were chosen, where they are not the initial ones: picked one by one in the former console. */
+    chosen: number | null
     setConventions: (isOn: boolean) => void
     /** The vault just made and what is left to do in Obsidian, in the place of the form. */
     made: unknown
@@ -113,13 +115,13 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
   if (!Input && (id === 'create' || id === 'remote')) return <Text key="memory-form-phone" size="caption" dimColor>{t('register.phone')}</Text>
 
   if (id === 'create') {
-    const { values, isOpen, problem, set, fold, send, cancel, folder, hasConventions, setConventions, made } = forms.create
+    const { values, isOpen, problem, set, fold, send, cancel, folder, hasConventions, chosen, setConventions, made } = forms.create
     if (made) return made
 
     return (
       <Box key="memory-form-create" flexDirection="column" gap={0.4}>
         {named('create-name', t('memory.form.name'), typed('create-name', { value: values.name, placeholder: t('memory.form.nameSample'), isWrong: problem !== null, onInput: name => set({ name }) }))}
-        {ticked('create-conventions', t('memory.form.conventions'), hasConventions, t('memory.form.conventionsWhat'), () => setConventions(!hasConventions))}
+        {ticked('create-conventions', hasConventions && chosen !== null ? t('memory.form.conventionsChosen', { count: chosen }) : t('memory.form.conventions'), hasConventions, t('memory.form.conventionsWhat'), () => setConventions(!hasConventions))}
         <Box flexDirection="row">{folding('create-more', t('memory.form.more'), t(isOpen ? 'memory.form.less' : 'memory.form.more'), isOpen, isBusy ? null : fold) as never}</Box>
         {/* What was filled in, here or in the former panel, goes with the press: it is never folded away. */}
         {(isOpen || values.path !== '') && named('create-path', t('memory.form.folder'), typed('create-path', { value: values.path, placeholder: folder, onInput: path => set({ path }) }))}

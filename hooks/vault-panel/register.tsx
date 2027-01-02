@@ -1144,7 +1144,7 @@ function toSnapshot(data: ListVaults, fetchedAt: number): Snapshot {
     })),
     routerVersion: data.routerBuild?.version ?? null,
     routerKnows: Array.isArray(data.routerBuild?.knows) ? data.routerBuild.knows.filter((one: unknown): one is string => typeof one === 'string') : [],
-    marks: marksOf(data.routerBuild?.marks),
+    ...(data.routerBuild?.marks ? { marks: marksOf(data.routerBuild.marks) } : {}),
     order: (b?.also ?? []).filter(name => name !== b?.vault),
     // Unbound: what a call may NAME without a binding. No default among them:
     // since router v0.126.0 an unbound session has none.
@@ -1720,6 +1720,10 @@ const withoutVaults = (drafts: NonNullable<MemoryDoing['drafts']>, names: string
     .filter(([of]) => !names.some(name => of === `conventions:${name}`))
     .map(([of, draft]) => [of, of === 'open' ? Object.fromEntries(Object.entries(draft).filter(([name]) => !names.includes(name))) : draft]))
 
+// What the panel can take out. One without a mark is given by the environment; a router that gives no marks at all is an
+// older one, and says so once asked.
+const removableOf = (snap: Snapshot | null | undefined) => (snap?.available ?? []).filter(v => !snap?.marks || snap.marks[v.name])
+
 // A name now given to another vault: what was ticked, typed or asked under it was about the other one. And what is open
 // to every workspace already waits to be opened no more.
 async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<FamilyAccess, 'marks' | 'openVaults'>) {
@@ -2069,10 +2073,9 @@ async function showMemoryTab($: EngineInterface, id: string, isFamily = false) {
     // What was filled in meanwhile stays.
     await update($, createForm, now => (now.conventions.length > 0 ? now : { ...now, conventions: FIRST_CONVENTIONS.filter(one => known.includes(one)) }))
   }
-  // Filled in the former console, it may hold a part of them: the page knows all of them, or none.
-  if (isOther && id === 'vault-create' && (await read($, createForm)).conventions.some(one => one !== 'languages')) {
-    const known = await conventionIds($)
-    await update($, createForm, now => ({ ...now, conventions: [...now.conventions.filter(one => one === 'languages'), ...FIRST_CONVENTIONS.filter(one => known.includes(one))] }))
+  // Filled in the former console, it keeps what was chosen there: languages whose convention was unticked are none.
+  if (isOther && id === 'vault-create') {
+    await update($, createForm, now => (now.conventions.includes('languages') ? now : { ...now, languages: '' }))
   }
   if (id === 'updates' && !(await read($, updateState))?.latest) {
     void checkUpdate($).catch(() => undefined)
@@ -2246,7 +2249,9 @@ async function doMemoryHere($: EngineInterface, change: PanelChange, shown: NonN
     const described = change.action === 'describe' ? (change.vault ?? shown.primary) : null
     const was = shown.saved?.description ?? ''
     const markOf = (name: string) => (shown.marks?.[name] ? ['--vault-mark', shown.marks[name]] : [])
-    const args = asked ? ['count', '--most', asked, ...(before ? ['--was', before] : [])] : described ? ['describe', '--vault', described, '--text', change.value, '--was', was, ...markOf(described)] : change.action === 'favourite' ? ['favourite', '--vault', change.value, change.isOn ? '--on' : '--off', ...markOf(change.value)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
+    // Words that begin as an option does are given in one piece with theirs.
+    const saying = (name: string, said: string) => (said.startsWith('--') ? [`${name}=${said}`] : [name, said])
+    const args = asked ? ['count', '--most', asked, ...(before ? ['--was', before] : [])] : described ? ['describe', '--vault', described, ...saying('--text', change.value), ...saying('--was', was), ...markOf(described)] : change.action === 'favourite' ? ['favourite', '--vault', change.value, change.isOn ? '--on' : '--off', ...markOf(change.value)] : ['family-tab', change.value === 'hidden' ? '--hidden' : '--shown']
     panelSettingReads += 1
     const mine = panelSettingReads
     try {
@@ -2720,8 +2725,7 @@ async function createFromMemory($: EngineInterface) {
   if (problem) {
     return
   }
-  // Languages given are kept by the convention that says them.
-  const ready = { ...form, conventions: [...form.conventions.filter(id => id !== 'languages'), ...(form.languages.trim() ? ['languages'] : [])] }
+  const ready = { ...form, conventions: form.conventions.filter(id => id !== 'languages' || form.languages.trim()) }
   await runFromMemory($, 'create', form.name.trim(), async () => {
     await createVault($, (await read($, snapshot))?.defaultRoot, ready)
 
@@ -5957,11 +5961,16 @@ export const register: Register = on => {
 
     const fillCreate = (patch: Partial<CreateForm>) => void (async () => {
       await update($, memoryProblem, () => null)
-      await update($, createForm, now => ({ ...now, ...patch }))
+      // Languages given are kept by the convention that says them.
+      await update($, createForm, now => ({ ...now, ...patch,
+        ...(patch.languages === undefined ? {} : { conventions: [...(patch.conventions ?? now.conventions).filter(one => one !== 'languages'), ...(patch.languages.trim() ? ['languages'] : [])] }) }))
     })().catch(() => undefined)
     const look = (patch: Partial<MemoryDoing>) => void update($, memoryDoing, now => (now?.isSent ? now : (after(now, { look: patch } as Parameters<typeof after>[1]) as MemoryDoing))).catch(() => undefined)
     const typedCreate = await read($, createForm)
     const typedRemote = await read($, adminForm)
+    const chosenHere = typedCreate.conventions.filter(id => id !== 'languages')
+    const shipped = tab === 'vault-create' ? await conventionIds($) : []
+    const initial: string[] = FIRST_CONVENTIONS.filter(id => shipped.includes(id))
     const madeVault = await read($, createdVault)
     const problem = await read($, memoryProblem)
     const fold = () => look({ isFolded: doing?.isFolded !== true })
@@ -5971,11 +5980,12 @@ export const register: Register = on => {
       create: {
         values: typedCreate, isOpen: doing?.isFolded === true, problem, set: fillCreate, fold,
         folder: snap?.defaultRoot ? `${snap.defaultRoot}${snap.defaultRoot.includes('\\') ? '\\' : '/'}${typedCreate.name.trim() || '…'}` : '',
-        hasConventions: typedCreate.conventions.some(id => id !== 'languages'),
+        hasConventions: chosenHere.length > 0,
+        chosen: chosenHere.length === initial.length && chosenHere.every(id => initial.includes(id)) ? null : chosenHere.length,
         setConventions: isOn => void (async () => {
           const known = isOn ? await conventionIds($) : []
           // None means none: the languages are kept by a convention too.
-          fillCreate({ conventions: FIRST_CONVENTIONS.filter(id => known.includes(id)), ...(isOn ? {} : { languages: '' }) })
+          fillCreate({ conventions: [...typedCreate.conventions.filter(id => isOn && id === 'languages'), ...FIRST_CONVENTIONS.filter(id => known.includes(id))], ...(isOn ? {} : { languages: '' }) })
         })().catch(() => undefined),
         made: madeVault && drawCreated($, { Box: els.Box, Text: els.Text, Button: els.Button }, madeVault),
         send: () => void createFromMemory($).catch(() => undefined),
@@ -5995,8 +6005,7 @@ export const register: Register = on => {
         cancel: () => void update($, adminForm, () => EMPTY_FORM).then(toAdmin, () => undefined),
       },
       remove: {
-        // One without a mark is given by the environment: nothing here can take it out. A router that gives none is an older one, and says so once asked.
-        rows: (isCurrent && snap ? snap.available : []).filter(v => snap?.marks?.[v.name] || Object.keys(snap?.marks ?? {}).length === 0).map(v => ({ id: JSON.stringify([v.name, snap?.marks?.[v.name] ?? null]), name: v.name, at: snap?.marks?.[v.name], where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, snap?.marks?.[v.name] ?? null]), name: v.name, at: snap?.marks?.[v.name], where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
         onList: list => look({ list }),
@@ -6814,7 +6823,7 @@ export const register: Register = on => {
             : wg.state === 'absent'
               ? t('wg.absent')
               : t('wg.unknown')
-    const removable = snap ? snap.available : []
+    const removable = removableOf(snap)
     // The console's sections: an accordion, one under the other, the whole
     // width. Each has a header (a chevron, its title) that unfolds it and
     // folds the others; the open one's title lit, its body indented two

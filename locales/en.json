@@ -1174,6 +1174,7 @@
   "memory.form.kind.business": "Business",
   "memory.form.kind.code": "Code",
   "memory.form.conventions": "Install the initial conventions",
+  "memory.form.conventionsChosen": "Install the chosen conventions ({count})",
   "memory.form.conventionsWhat": "They can be changed later, in the vault’s tile.",
   "memory.form.languages": "Languages of the vault (optional), for example: fr, en",
   "memory.form.bind": "Link this vault to this workspace",

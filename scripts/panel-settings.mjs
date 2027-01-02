@@ -41,6 +41,7 @@ import { routerConfigPath } from '../src/helpers/workspace-hooks.mjs';
 export class Refusal extends Error {}
 
 // The token after an option that takes a value is its value, but for the name of another option: the value is then what was lost.
+// A description that is such a name is given in one piece: `--text=--off`.
 const FLAGS = ['--hidden', '--shown', '--on', '--off'];
 const VALUED = ['--workspace', '--vault', '--vault-mark', '--most', '--was', '--text'];
 
@@ -48,10 +49,15 @@ const VALUED = ['--workspace', '--vault', '--vault-mark', '--most', '--was', '--
 function given(args) {
   const found = new Map();
   for (let i = 1; i < args.length; i += 1) {
-    const name = args[i];
+    const [, whole, inOne] = /^(--text|--was)=(.*)$/s.exec(args[i]) ?? [];
+    const name = whole ?? args[i];
     // What no option takes is what is left of a cut command.
     if (!VALUED.includes(name) && !FLAGS.includes(name)) throw new Refusal('unknown option. Nothing was changed.');
     if (found.has(name)) throw new Refusal(`${name} is given twice. Nothing was changed.`);
+    if (whole) {
+      found.set(name, inOne);
+      continue;
+    }
     // One that lost its value would be a check silently not made.
     if (VALUED.includes(name) && (i + 1 >= args.length || VALUED.includes(args[i + 1]) || FLAGS.includes(args[i + 1]))) throw new Refusal(`${name} needs a value. Nothing was changed.`);
     found.set(name, VALUED.includes(name) ? args[i += 1] : true);

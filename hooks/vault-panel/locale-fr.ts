@@ -1177,6 +1177,7 @@ export const FR: Record<string, string> = {
   "memory.form.kind.business": "Entreprise",
   "memory.form.kind.code": "Code",
   "memory.form.conventions": "Installer les conventions initiales",
+  "memory.form.conventionsChosen": "Installer les conventions choisies ({count})",
   "memory.form.conventionsWhat": "Elles pourront être changées plus tard, dans la tuile du vault.",
   "memory.form.languages": "Langues du vault (facultatif), par exemple : fr, en",
   "memory.form.bind": "Lier ce vault à ce workspace",

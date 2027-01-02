@@ -505,7 +505,8 @@ export function run(args, configPath = routerConfigPath(), { stdin = () => '', r
     };
   } else if (command === 'open' && option(args, '--vaults') !== null) {
     // Several at once, by one write or none: { "on": [names], "off": [names] }.
-    if (option(args, '--vault') !== null || flag(args, '--on') || flag(args, '--off')) throw new Refusal('--vaults goes without --vault, --on and --off');
+    const { values, flags } = parse(args);
+    if (flags.size > 0 || [...values.keys()].some((name) => !['--vaults', '--workspace', '--expect-seal'].includes(name))) throw new Refusal('--vaults goes without --vault, --on, --off and the options of other commands');
     const { on, off } = openedIn(option(args, '--vaults'));
     change = (cfg) => {
       expectSeal(args, cfg);
