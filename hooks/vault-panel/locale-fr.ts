@@ -894,7 +894,7 @@ export const FR: Record<string, string> = {
   "memory.admin.old": "Panneau précédent",
   "memory.admin.oldWhat": "Retrouver l’ancienne navigation pendant la transition.",
   "memory.refresh": "↻ Rafraîchir",
-  "memory.tip.check": "Vérifie si les vaults de ce projet répondent.",
+  "memory.tip.check": "Vérifie si les vaults que l’assistant peut utiliser dans ce projet répondent.",
   "memory.tip.pause": "Met ce vault de côté : il reste lié, mais l’assistant ne le consulte plus.",
   "memory.tip.resume": "Lève la pause : ce vault resservira dans ce projet, avec le droit affiché ici, si rien d’autre ne l’en empêche.",
   "memory.count.local": "Vaults locaux : {what}",
