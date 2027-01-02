@@ -1069,6 +1069,7 @@ export const FR: Record<string, string> = {
   "memory.conventions.unsaved": "Non enregistrées",
   "memory.conventions.custom": "Personnalisées",
   "memory.primary.close": "Fermer le choix du vault principal",
+  "memory.primary.findName": "Rechercher un vault…",
   "memory.primary.find": "Rechercher un vault ou un serveur…",
   "memory.primary.findShort": "Vault ou serveur…",
   "memory.primary.clear": "Effacer la recherche",

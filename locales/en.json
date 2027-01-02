@@ -1066,6 +1066,7 @@
   "memory.conventions.unsaved": "Not saved",
   "memory.conventions.custom": "Customised",
   "memory.primary.close": "Close the choice of the primary vault",
+  "memory.primary.findName": "Search for a vault…",
   "memory.primary.find": "Search for a vault or a server…",
   "memory.primary.findShort": "Vault or server…",
   "memory.primary.clear": "Clear the search",

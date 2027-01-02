@@ -2755,8 +2755,9 @@ function addressParts(said: string): Pick<AdminForm, 'host' | 'port' | 'scheme' 
       return null
     }
     // 010 is read as 8: an address is used as it is written, or not at all.
-    const written = text.replace(/^[^/]*:\/\//, '').split(/[:/]/)[0]
-    if (isOtherIpv4(written ?? '', url.hostname)) {
+    const place = text.replace(/^[^/]*:\/\//, '')
+    // Nor is a port begun and not written « the usual one ».
+    if (isOtherIpv4(place.split(/[:/]/)[0] ?? '', url.hostname) || /^[^/]*:(\/|$)/.test(place)) {
       return null
     }
 
@@ -5896,9 +5897,11 @@ export const register: Register = on => {
     // What the vaults it would link, star or describe stand for: another one registered since under the same name is not the one shown.
     const marksIn = (change?: PanelChange) => {
       const names = change?.action === 'add' ? namesIn(change) : change?.action === 'primary' || change?.action === 'favourite' ? [change.value] : change?.action === 'describe' || change?.action === 'convention' ? [change.vault ?? shown.primary] : []
-      const at = Object.entries(snap?.marks ?? {}).filter(([name]) => names.includes(name))
+      // A router started before the update gives no marks: those of the panel's own script are then what its scripts, and it, compare. The router's tools would not know them.
+      const isOwn = !snap?.marks && ['favourite', 'describe', 'convention'].includes(change?.action ?? '')
+      const at = names.map(name => [name, isOwn ? stoodFor.get(name) : markFor(snap?.marks, name)] as const).filter(([, mark]) => mark !== undefined)
 
-      return at.length > 0 ? { marks: Object.fromEntries(at) } : {}
+      return at.length > 0 ? { marks: Object.fromEntries(at) as Record<string, string> } : {}
     }
     const shownFor = (change?: PanelChange) => ({ ...rightsFor(change), ...marksIn(change) })
     const rightsFor = (change?: PanelChange) => {

@@ -3223,6 +3223,17 @@ test('a hook confirmed once the session is in another workspace: nothing is writ
   await ui.unmount()
 })
 
+test('a router started before the update gives no mark: the star goes with the one the panel read itself', async ($, on) => {
+  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, marks: { atelier: 'm1', recettes: 'm2' } } })
+  await ui.press({ key: 'memory-pick' })
+  expect(await until(ui, { key: 'memory-star-recettes' })).toBe(true)
+  own.runs.length = 0
+  await ui.press({ key: 'memory-star-recettes' })
+  await turns(state)
+  expect(own.runs.filter(r => r[1] === 'favourite').map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'favourite', '--vault', 'recettes', '--on', '--vault-mark', 'm2']])
+  await ui.unmount()
+})
+
 test('a star goes with what its vault stood for as it was shown', async ($, on) => {
   const { state, ui, own } = await lots($, on, { list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { atelier: 'm1', recettes: 'm2' } } } })
   expect(await until(ui, { key: 'memory-pick' })).toBe(true)
@@ -4698,6 +4709,8 @@ test('a distant vault: its address is read whole, a public one refused, and noth
     ['https://203.0.113.9:27124', /adresse privée/],
     ['http://10.0.0.5:27123', /HTTP n’est accepté que sur cette machine/],
     ['https://nom:passe@10.0.0.5:27124', /sans identifiants/],
+    ['https://10.0.0.5:', /sans identifiants/],
+    ['10.0.0.5:/', /sans identifiants/],
     ['10.0.0.5:27124/chemin', /sans identifiants/],
     ['https://10.0.0.5:27124/?a=1', /sans identifiants/],
     ['https://10.0.0.5:27124/#a', /sans identifiants/],
@@ -4900,8 +4913,9 @@ test('the key of a distant vault does not outlive the pane closed on it', async 
 test('a vault taken out of the router: searched, six on a page, picked, then sent; still linked elsewhere, it says where', async ($, on) => {
   const more = Array.from({ length: 12 }, (_, i) => ({ ...(MORE as any).vaults.find((v: any) => v.name === 'cercle'), name: `boite-${String(i + 1).padStart(2, '0')}` }))
   const build = { ...LIST.routerBuild, marks: Object.fromEntries([...(MORE as any).vaults, ...more].map((v: any) => [v.name, 'm1'])) }
+  const offered = [...(MORE as any).vaults, ...more]
   const { state, ui } = await lots($, on, {
-    list: { ...(MORE as any), routerBuild: build, vaults: [...(MORE as any).vaults, ...more] },
+    list: { ...(MORE as any), routerBuild: build, vaults: offered },
     onWrite: (() => 'vault "boite-07" is still bound to 2 workspace(s) ("projet (2026) a", "projet-b") — nothing was changed. Remove it (or clear the binding).') as unknown as State['onWrite'],
   })
   await adminPage(ui, state, 'vault-remove')
@@ -4932,6 +4946,20 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await ui.press({ key: 'memory-remove-vault-boite-07' })
   expect(await has(ui, /^« boite-07 » sera retiré du routeur\./)).toBe(true)
   expect(writes(state)).toEqual([])
+  // Others registered meanwhile push it to the next page: nothing out of sight is taken out.
+  await typeIn(ui, 'remove-find', 'boite')
+  await ui.press({ key: 'memory-remove-vault-boite-01' })
+  expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(true)
+  const earlier = Array.from({ length: 6 }, (_, i) => ({ ...more[0], name: `boite-00${i}` }))
+  offered.unshift(...earlier)
+  build.marks = { ...build.marks, ...Object.fromEntries(earlier.map(v => [v.name, 'm1'])) }
+  await clocks.advance(120_000)
+  await turns(state)
+  expect((await rows()).includes('boite-01')).toBe(false)
+  expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
+  offered.splice(0, earlier.length)
+  await typeIn(ui, 'remove-find', 'boite-07')
+  await ui.press({ key: 'memory-remove-vault-boite-07' })
   // Another vault bears that name by now: it is not the one that was picked.
   build.marks = { ...build.marks, 'boite-07': 'm2' }
   await clocks.advance(120_000)

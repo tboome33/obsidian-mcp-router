@@ -169,7 +169,9 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
     const last = Math.max(0, Math.ceil(kept.length / A_PAGE) - 1)
     const list = Math.min(Math.max(0, forms.remove.list), last)
     const from = list * A_PAGE
-    const picked = kept.find(row => row.id === pick) ?? null
+    const seen = kept.slice(from, from + A_PAGE)
+    // Moved to another page by a vault registered meanwhile, it is picked no more: nothing is taken out unseen.
+    const picked = seen.find(row => row.id === pick) ?? null
     const turn = (key: string, sign: 'chevron-left' | 'chevron-right', to: number) => {
       const isOff = to < 0 || to > last || isBusy
       const arrow = tools.signIn(34, sign, isOff ? '#80808059' : GREY) ?? <Text dimColor={isOff}>{sign === 'chevron-left' ? '‹' : '›'}</Text>
@@ -181,7 +183,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
       <Box key="memory-form-remove" flexDirection="column" gap={0.4}>
         {rows.length > 0 && named('remove-find', t('memory.form.findVault'), typed('remove-find', { value: find, placeholder: t('memory.form.findVaultSample'), sign: 'search', onInput: onFind }))}
         <Box key="memory-remove-list" flexDirection="column" paddingTop={0.3}>
-          {kept.slice(from, from + A_PAGE).map(row => {
+          {seen.map(row => {
             const isPicked = row.name === picked?.name
             const said = (
               <Box flexDirection="row" gap={0.8} alignItems="center" width={tools.inner} paddingX={0.45} paddingY={0.45} backgroundColor={isPicked ? SEEN_THROUGH.wash : undefined}>

@@ -973,7 +973,9 @@ function primaryPage(project, controls, doing, t, picks) {
   const turn = (to, id, key) => (to < 0 || to > last ? null : act(id, t(key), look({ list: to, pick: null })));
   return {
     kind: 'primary', title: t('memory.primary.title'), back: act('back', t('memory.card.back'), { show: {} }), close: act('pick-close', t('memory.primary.close'), { show: {} }),
-    find: all.length === 0 ? null : { label: t('memory.primary.find'), short: t('memory.primary.findShort'), clear: t('memory.primary.clear'), value: doing.find ?? '', send: t('add.filter') },
+    find: all.length === 0 ? null : {
+      // Where no server is told, none can be searched for.
+      ...(all.some((v) => v.server) ? { label: t('memory.primary.find'), short: t('memory.primary.findShort') } : { label: t('memory.primary.findName'), short: t('memory.primary.findName') }), clear: t('memory.primary.clear'), value: doing.find ?? '', send: t('add.filter') },
     places: all.length === 0 ? [] : [null, 'local', 'remote'].map((id) => ({
       id: id ?? 'all', label: t(`memory.primary.place.${id ?? 'all'}`, { count: found.filter((v) => isIn(v, id) && (!isStarred || v.isStarred)).length }), isChosen: id === place, do: narrowed({ place: id }),
     })),
