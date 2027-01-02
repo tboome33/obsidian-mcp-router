@@ -1073,7 +1073,8 @@ export function drawMemory(
           <Box flexDirection="row">{tipOn('state', pick && !pick.isOff && !isBusy ? bare('memory-pick', `${screen.name}. ${pick.label}`, named, () => given.onDo(pick.do)) : named, tip('state', screen.stateTip, { bottom: 1.8, left: 0 }))}</Box>
           <Box paddingLeft={2.9}><Text key="memory-role" size="caption" dimColor>{screen.role}</Text></Box>
         </Box>
-        {rights(screen.rights, screen.isBusy)}
+        {/* Under the name in a narrow pane, in line with it too. */}
+        {isNarrow ? <Box paddingLeft={NAME_OUT}>{rights(screen.rights, screen.isBusy)}</Box> : rights(screen.rights, screen.isBusy)}
         {tip(`rights${of(screen.rights.vault)}`, screen.rights.tip, { bottom: 1.5, right: 0 })}
       </Box>
       <Box key="memory-body" flexDirection="column" gap={0.5} flexGrow={1} paddingX={NAME_OUT}>
