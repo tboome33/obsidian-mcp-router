@@ -1043,6 +1043,7 @@
   "memory.card.before": "Previous page",
   "memory.card.after": "Next page",
   "memory.ask.hookOff": "Turn “{hook}” off in this workspace?",
+  "memory.ask.hookWarns": "{hook}: {warning}",
   "memory.ask.hookScope": "This choice holds for this workspace only.",
   "memory.ask.hookKept": "What is already written stays.",
   "hook.session-auto-journal.warning": "Anyone with access to this vault can read those pages.",
@@ -1216,5 +1217,5 @@
   "memory.change.done.registerFamily": "“{vault}” is registered. It is now the Family vault.",
   "memory.change.done.unregister": "“{vault}” was removed from the router. Its notes are kept.",
   "memory.form.twins": "Several vaults have this name in the router’s configuration: removing one would turn them all off. Give each its own name in that configuration first.",
-  "memory.form.stillLinked": "This vault is still linked to {workspaces}. Remove that link first, from those workspaces."
+  "memory.form.stillLinked": "This vault is still linked to {workspaces}. Remove that link first, from each workspace concerned."
 }

@@ -10,8 +10,17 @@ import fs from 'node:fs';
 
 import { checkChange } from '../src/helpers/panel-actions.mjs';
 import { RECOMMENDED_CONVENTION_IDS } from '../src/helpers/conventions-audit.mjs';
-import { CONVENTION_ORDER, ENRICHMENTS, FIRST_CONVENTIONS, MEMORY_TABS, after, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, figuresOf, isAskedApart, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, savedFrom, shownAfter, ticked, unmoved, unsettled } from '../src/helpers/memory-view.mjs';
+import { CONVENTION_ORDER, ENRICHMENTS, FIRST_CONVENTIONS, MEMORY_TABS, after, agreedTo, MORE_MOST, RECENT_DEFAULTS, cardsInSight, cardsThatFit, countOf, describedAs, figuresOf, isAskedApart, isDescription, isOffered, leftTicked, madeIn, memoryOf, memoryView, movedBy, primaryChoices, questionOf, replacedIn, savedFrom, shownAfter, ticked, unmoved, unsettled } from '../src/helpers/memory-view.mjs';
 import { unknownProjectState, unreadableConfigState } from '../src/helpers/panel-projects.mjs';
+
+test('a name given to another vault is told once, a new or missing one never', () => {
+  const stood = new Map();
+  assert.deepEqual(replacedIn(stood, [['a', '1'], ['b', '1']]), []);
+  assert.deepEqual(replacedIn(stood, [['a', '2'], ['c', '1']]), ['a']);
+  assert.deepEqual(replacedIn(stood, [['a', '2']]), []);
+  // Taken out, then given to another one.
+  assert.deepEqual(replacedIn(stood, [['b', '9']]), ['b']);
+});
 
 const locale = (code) => JSON.parse(fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8'));
 const asked = new Set();

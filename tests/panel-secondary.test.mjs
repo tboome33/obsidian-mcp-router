@@ -142,6 +142,10 @@ describe('another vault linked from the panel', () => {
     assert.equal(p.said().candidates, null);
     assert.ok(!JSON.stringify(p.said()).includes('ailleurs'));
     assert.equal(p.go(add('ailleurs')), 'refused');
+    // Nor does a star tell one of them.
+    const starred = place({ extra: { panelSettings: { version: 1, workspaces: {}, favourites: ['ailleurs', 'jardin'] } } });
+    assert.deepEqual(starred.said().favourites, ['jardin']);
+    assert.ok(!JSON.stringify(starred.said()).includes('ailleurs'));
     // Only on top of the first, for the same application.
     assert.throws(() => p.owner('allow-linking', '--project', p.id, '--app', 'hermes'), /allow-actions/);
     p.owner('allow-linking', '--project', p.id, '--app', 'chatgpt');

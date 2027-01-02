@@ -20,7 +20,7 @@
 |---|---|---|
 | **Ce workspace** | Ce workspace seulement | Quand l'assistant prend l'initiative d'enregistrer une information, et l'accès au vault familial. |
 | **Automatismes** | Ce workspace seulement | Ce que Claude fait de lui-même à certains moments (les *hooks*), une fiche par hook. |
-| **Affichage** | Toutes les applications | Le nombre de fichiers récents dans chaque tuile, de 1 à 100 (10 par défaut). |
+| **Affichage** | Toutes les applications | Le nombre de fichiers récents dans chaque tuile, de 1 à 100 (10 par défaut). Il est gardé pour le workspace ouvert : les autres gardent le leur. |
 | **Administration** | Cet ordinateur | Créer, enregistrer ou retirer un vault, les mises à jour, et l'accès depuis tous les workspaces. |
 
 **« Accès depuis tous les workspaces »** liste les vaults que l'assistant atteint même là où ils ne sont pas liés ; ce choix se fait dans Claude. Trois exceptions : un workspace limité à son vault principal, un vault en pause dans un workspace, et tout droit plus strict. Cette liste ne compte que si le routeur est réglé sur `"vaultReach": "declared"` ; sans ce réglage, tous les vaults enregistrés sont déjà accessibles, avec les mêmes exceptions, et la page le dit. Le vault familial, lui, reste réservé aux workspaces où il est activé : le choisir le retire de cette liste, sous tous ses noms, et choisir plus tard un autre vault familial ne l'y remet pas.

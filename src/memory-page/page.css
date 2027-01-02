@@ -340,6 +340,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .access.on { color: light-dark(#24744d, #9bdfb8); }
 .settings button.switch { min-height: 0; border: 0; border-radius: 20px; padding: 0; background: none; }
 .settings button.switch svg { display: block; }
+/* The drawing is the same as Claude's, an image; here it follows the dark colours too. */
+rect[fill="#25854b"] { fill: light-dark(#25854b, #48b67a); }
+rect[fill="#86858e"] { fill: light-dark(#86858e, #78757e); }
+:is(rect[fill="#25854b"], rect[fill="#86858e"]) + circle { fill: light-dark(#fff, #fafafa); filter: drop-shadow(0 1px 1px light-dark(#0003, #0006)); }
 .settings .choice { margin-top: 12px; font-size: 13px; }
 .settings .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .settings .actions .act { margin-left: auto; }

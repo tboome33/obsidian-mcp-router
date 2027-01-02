@@ -32,7 +32,7 @@ public; their entries are not reproduced here.
   now said by the "Primary" tab itself, while the pointer rests on it.
 - **The conventions and the hooks are shown the same way, one card each**, in Claude, ChatGPT and Hermes: the name, the
   state, one sentence, and a switch, faint where nothing can be changed (hooks: changed in Claude only), a lock on what is
-  always on. Turning one on is now confirmed as turning one off was, and the question says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
+  always on. Nothing is kept before "Save" (Claude) or the confirmation (ChatGPT, Hermes), and the card says beforehand who will be able to read what a hook writes. "Learn more" unfolds a longer help.
   As many cards a page as the panel has room for, with a bar to the other pages that is always in sight.
 - **The hooks in everyday words, each with its page of help.** On the Hooks page of the memory panel each hook is named by
   what it does, and a button opens its section of the guide on GitHub, in Claude and wherever the application opens
@@ -152,6 +152,10 @@ public; their entries are not reproduced here.
 - **The rights in the memory panel take one icon**: the one in force, with a pencil that unfolds the three choices, one a line with
   what it allows, and a button that confirms. Nothing changes before it. In ChatGPT and Hermes, wider rights are still asked
   by the application afterwards.
+- **A change applies to the vault that was shown, not to another one given its name since.** `list_vaults` gives each vault a
+  mark (`routerBuild.marks`), which tells neither its folder nor its address. `confirm_workspace_binding` takes `ifVaultMarks`, and
+  `primaryMode` for the right of the new primary; `unregister_vault` takes `ifVaultMark`. Where the mark is another one, nothing is
+  written. `unregister_vault` also refuses a name borne by several vaults, and takes the star off the vault it removes.
 - `set_primary_vault_mode` takes `ifBindingDigest`, and `set_auto_enrich_mode` takes `ifMode`: the call is refused, and
   nothing changes, when the binding or the mode is no longer the expected one.
 - In a panel narrower than 410 pixels, the tabs of the memory page stay on one line.

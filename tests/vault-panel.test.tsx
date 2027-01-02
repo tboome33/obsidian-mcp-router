@@ -7478,7 +7478,7 @@ test('a refused family registration writes nothing, and the key is not given bac
   const keyField = nodesOf(await ui.drawn()).find(n => n.type === 'Input' && keyOf(n) === 'admin-apiKey')
   expect(keyField?.props?.value).toBe('')
   expect(JSON.stringify(await ui.drawn()).includes('KEY-NO')).toBe(false)
-  expect(toasts).toContain('La clé a été effacée du formulaire : recollez-la pour réessayer.')
+  expect(toasts).toContain('La clé a été effacée du formulaire : recolle-la pour réessayer.')
   await ui.unmount()
 })
 

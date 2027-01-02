@@ -4727,7 +4727,7 @@ test('a distant vault: its address is read whole, a public one refused, and noth
     ['http://10.0.0.5:27123', /HTTP n’est accepté que sur cette machine/],
     ['https://nom:passe@10.0.0.5:27124', /sans identifiants/],
     ['https://10.0.0.5:', /sans identifiants/],
-    ...['10.0.0.5:/', 'https://10.0.0.5:?', 'https://10.0.0.5:#', 'https:///10.0.0.5:', 'https://10.0.0.5:\\'].map(one => [one, /sans identifiants/] as const),
+    ...['10.0.0.5:/', 'https://10.0.0.5:?', 'https://10.0.0.5:#', 'https://localhost:?', 'https:///10.0.0.5:', 'https://10.0.0.5:\\'].map(one => [one, /sans identifiants/] as const),
     ['10.0.0.5:27124/chemin', /sans identifiants/],
     ['https://10.0.0.5:27124/?a=1', /sans identifiants/],
     ['https://10.0.0.5:27124/#a', /sans identifiants/],
@@ -4986,7 +4986,7 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await ui.press({ key: 'memory-remove-send' })
   await turns(state)
   expect(writes(state)).toEqual([{ tool: 'unregister_vault', args: { name: 'boite-07', ifVaultMark: 'm2' } }])
-  expect(await has(ui, /Ce vault est encore lié à projet \(2026\) a, projet-b\. Retire d’abord ce lien depuis ces workspaces\./)).toBe(true)
+  expect(await has(ui, /Ce vault est encore lié à projet \(2026\) a, projet-b\. Retire d’abord ce lien depuis chaque workspace concerné\./)).toBe(true)
   expect(JSON.stringify(await ui.drawn())).not.toMatch(/still bound/)
   // Still there, still picked; taken out for good, it says that its notes stay.
   expect(await rows()).toEqual(['boite-07'])

@@ -20,7 +20,7 @@
 |---|---|---|
 | **This workspace** | This workspace only | When the assistant records something of its own accord, and access to the family vault. |
 | **Automations** | This workspace only | What Claude does by itself at given moments (the *hooks*), one card per hook. |
-| **Display** | Every application | The number of recent files in each tile, from 1 to 100 (10 by default). |
+| **Display** | Every application | The number of recent files in each tile, from 1 to 100 (10 by default). It is kept for the open workspace: the others keep their own. |
 | **Administration** | This computer | Creating, registering or removing a vault, the updates, and access from all the workspaces. |
 
 **"Access from all the workspaces"** lists the vaults the assistant reaches even where they are not linked; this is chosen in Claude. Three exceptions: a workspace limited to its primary vault, a vault paused in a workspace, and any stricter right. The list only counts when the router is set to `"vaultReach": "declared"`; without it, every registered vault can already be reached, with the same exceptions, and the page says so. The family vault stays for the workspaces where it is turned on: choosing it takes it off this list, under any of its names, and choosing another family vault later does not put it back.

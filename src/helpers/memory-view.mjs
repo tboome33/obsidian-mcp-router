@@ -609,7 +609,7 @@ export function questionOf(change, project, t, { controls = null, isShared = fal
       if (isSeveral) {
         const on = turnedBy(change).filter((c) => c.isOn).map((c) => c.id);
         return several(t('memory.ask.hooks', { count: turnedBy(change).length }), [
-          ...sides((id) => t(`hook.${id}.name`)), ...on.filter((id) => WARNING_HOOKS.includes(id)).map((id) => `${t(`hook.${id}.name`)} : ${t(`hook.${id}.warning`)}`), t('memory.ask.hookScope')]);
+          ...sides((id) => t(`hook.${id}.name`)), ...on.filter((id) => WARNING_HOOKS.includes(id)).map((id) => t('memory.ask.hookWarns', { hook: t(`hook.${id}.name`), warning: t(`hook.${id}.warning`) })), t('memory.ask.hookScope')]);
       }
       const writes = WRITING_HOOKS.includes(change.value);
       return turning(t(change.isOn ? 'memory.ask.hook' : 'memory.ask.hookOff', { hook: t(`hook.${change.value}.name`) }), [

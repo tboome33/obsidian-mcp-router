@@ -634,6 +634,13 @@ describe('scripts/family-access.mjs', () => {
     assert.throws(() => runScript(['activate', '--workspace', WS, '--on'], configPath), /turned off/);
     assert.throws(() => runScript(['open', '--vault', 'fam', '--on'], configPath), /cannot be an open vault/);
     assert.throws(() => runScript(['open', '--vaults', '{"on":["autre"],"on":["fam"]}'], configPath), /each name once/);
+    // Shown before another window changed them: the list is not written over.
+    const stale = runScript(['status', '--workspace', WS], configPath).seal;
+    runScript(['allow', '--on'], configPath);
+    const unchanged = fs.readFileSync(configPath, 'utf8');
+    assert.throws(() => runScript(['open', '--workspace', WS, '--expect-seal', stale, '--vaults', '{"off":["notes"]}'], configPath), /changed since this was shown/);
+    assert.equal(fs.readFileSync(configPath, 'utf8'), unchanged);
+    runScript(['allow', '--off'], configPath);
     assert.throws(() => runScript(['allow', '--on', '--vaults', '{"off":["notes"]}'], configPath), /--vaults goes with open/);
     for (const more of [['--vault', 'fam', '--off'], ['--off'], ['--on'], ['--none'], ['--vault', 'fam']]) assert.throws(() => runScript(['open', ...more, '--vaults', '{"on":["autre"]}'], configPath), /--vaults goes without/);
     assert.throws(() => runScript(['family', '--vault', 'nope'], configPath), /no vault named/);

@@ -16,6 +16,13 @@ test('two addresses the router calls apart have two marks', () => {
   assert.notEqual(at('https://10.0.0.5:27124/a/'), at('https://10.0.0.5:27124/a//'));
 });
 
+test('another folder, or another identity at the same folder, is another vault', () => {
+  const one = { type: 'local', path: '/v/notes', expectedVaultId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+  const marks = [one, { ...one, path: '/v/autre' }, { ...one, expectedVaultId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }, { ...one, expectedVaultId: null }].map(vaultMark);
+  assert.equal(new Set(marks).size, 4);
+  assert.equal(vaultMark({ ...one, expectedVaultId: one.expectedVaultId.toUpperCase() }), marks[0]);
+});
+
 test('several entries of one name: the mark is of the one the router answers by, wherever it is', () => {
   const live = { name: 'loin', baseUrl: 'https://10.0.0.5:27124', apiKey: 'inventee' };
   const off = { ...live, baseUrl: 'https://10.0.0.6:27124', enabled: false };
