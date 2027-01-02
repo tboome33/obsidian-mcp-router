@@ -88,6 +88,12 @@ function expectVault(args, cfg, name) {
   if (mark !== null && new Map(Object.entries(vaultMarks(cfg))).get(name) !== mark) throw Object.assign(new Refusal('that name is another vault than the one shown by now. Nothing was changed.'), { isStale: true });
 }
 
+// What each command takes, beside `--workspace`: a word meant for another one is refused, not passed over.
+const TAKES = {
+  status: [], count: ['--most', '--was'], 'family-tab': ['--hidden', '--shown'],
+  favourite: ['--vault', '--vault-mark', '--on', '--off'], describe: ['--vault', '--vault-mark', '--text', '--was'],
+};
+
 /** What the command does to the config, or null for `status`. */
 function changeOf(args) {
   const settled = (next) => {
@@ -96,6 +102,8 @@ function changeOf(args) {
     return next;
   };
   const [command] = args;
+  const takes = Object.hasOwn(TAKES, command) ? TAKES[command] : null;
+  if (takes && [...given(args).keys()].some((name) => name !== '--workspace' && !takes.includes(name))) throw new Refusal(`${command} does not take one of these options. Nothing was changed.`);
   if (command === 'status') return null;
   if (command === 'count') {
     // All by one write, or none.

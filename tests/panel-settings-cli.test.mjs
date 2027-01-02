@@ -64,6 +64,10 @@ test('a vault whose name is that of an option is starred and described, its name
   assert.deepEqual(run('favourite', '--vault=--off', '--on', ...HERE).said.favourites, ['--off']);
   assert.equal(run('describe', '--vault=--off', '--text', 'Un texte', ...HERE).code, 0);
   assert.match(JSON.stringify(held()), /Un texte/);
+  // An option of another command is refused, not passed over.
+  const before = held();
+  for (const more of [['--hidden'], ['--text', 'Autre'], ['--most', 'family:3']]) assert.equal(run('favourite', '--vault=--off', '--off', ...more, ...HERE).code, 1);
+  assert.deepEqual(held(), before);
 });
 
 test('a star or a description meant for a vault whose name was given to another since is written of neither', () => {

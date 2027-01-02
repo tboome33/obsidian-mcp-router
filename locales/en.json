@@ -1212,5 +1212,6 @@
   "memory.change.done.register": "“{vault}” is registered. It now appears in the list of remote vaults.",
   "memory.change.done.registerFamily": "“{vault}” is registered. It is now the Family vault.",
   "memory.change.done.unregister": "“{vault}” was removed from the router. Its notes are kept.",
+  "memory.form.twins": "Several vaults have this name in the router’s configuration: removing one would turn them all off. Give each its own name in that configuration first.",
   "memory.form.stillLinked": "This vault is still linked to {workspaces}. Remove that link first, from those workspaces."
 }

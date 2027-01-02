@@ -7,7 +7,7 @@
  * register_remote_vault tests do. Nothing here touches a real config file.
  */
 
-import { disabledVaultNames, vaultMarks } from '../src/helpers/vault-slug.mjs';
+import { vaultMarks } from '../src/helpers/vault-slug.mjs';
 import { favouritesOf } from '../src/helpers/panel-settings.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -88,21 +88,31 @@ describe('unregister_vault', () => {
     assert.equal(later.written.length, 0);
   });
 
-  test('a local vault whose name another one bears is turned off by its folder, and the other still serves', async () => {
+  test('a local vault whose name another one bears is not turned off: both would be', async () => {
     const far = { name: 'notes', baseUrl: 'http://10.8.0.1:27189', apiKey: 'inventee' };
     for (const config of [
       { vaultsById: { a: { path: '/v/un' }, b: { path: '/v/deux' } }, vaultNames: { '/v/un': 'notes', '/v/deux': 'notes' } },
       { vaultsById: { a: { path: '/v/un' } }, vaultNames: { '/v/un': 'notes' }, remoteVaults: [far] },
     ]) {
       const { written, seam } = seams(config);
-      const out = await unregisterVaultTool(registry, { name: 'notes', ifVaultMark: vaultMarks(config).notes }, seam);
-      assert.match(out.message, /by its folder/);
-      const after = written[0].config;
-      assert.deepEqual(after.disabledVaults, ['/v/un']);
-      // The name is not a turned-off one: the other vault bears it.
-      assert.equal(disabledVaultNames(after).has('notes'), false);
-      assert.notEqual(vaultMarks(after).notes, vaultMarks(config).notes);
+      await assert.rejects(unregisterVaultTool(registry, { name: 'notes', ifVaultMark: vaultMarks(config).notes }, seam), /several registered vaults are named "notes"/);
+      assert.equal(written.length, 0);
     }
+  });
+
+  test('« Notes » and « notes » at one address: the name written to the letter is the one taken out, whichever is turned on', async () => {
+    const at = { baseUrl: 'http://10.8.0.1:27189', apiKey: 'inventee' };
+    const shown = { remoteVaults: [{ name: 'Notes', ...at }, { name: 'notes', ...at, enabled: false }] };
+    const since = { remoteVaults: [{ name: 'Notes', ...at, enabled: false }, { name: 'notes', ...at }] };
+    for (const given of [{ ifVaultMark: vaultMarks(shown).Notes }, {}]) {
+      const { written, seam } = seams(since);
+      await unregisterVaultTool(registry, { name: 'Notes', ...given }, seam);
+      assert.deepEqual(written[0].config.remoteVaults.map((v) => v.name), ['notes']);
+    }
+    // Without the mark too, the second is not the first.
+    const { written, seam } = seams(shown);
+    await unregisterVaultTool(registry, { name: 'notes' }, seam);
+    assert.deepEqual(written[0].config.remoteVaults.map((v) => v.name), ['Notes']);
   });
 
   test('two entries of one name: the one shown is taken out, not the first', async () => {

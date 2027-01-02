@@ -1215,5 +1215,6 @@ export const FR: Record<string, string> = {
   "memory.change.done.register": "« {vault} » est enregistré. Il apparaît maintenant dans le sélecteur des vaults distants.",
   "memory.change.done.registerFamily": "« {vault} » est enregistré. C’est maintenant le vault Family.",
   "memory.change.done.unregister": "« {vault} » a été retiré du routeur. Ses notes sont conservées.",
+  "memory.form.twins": "Plusieurs vaults portent ce nom dans la configuration du routeur : en retirer un les désactiverait tous. Donne d’abord un nom différent à chacun dans cette configuration.",
   "memory.form.stillLinked": "Ce vault est encore lié à {workspaces}. Retire d’abord ce lien depuis ces workspaces."
 }

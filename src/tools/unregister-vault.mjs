@@ -55,11 +55,14 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
   let outcome = null;
   updateConfigBindings(configPath, (cfg) => {
     const remoteVaults = Array.isArray(cfg.remoteVaults) ? cfg.remoteVaults : [];
+    // A name written to the letter is that vault's: « Notes » is not « notes » where both are registered.
+    const all = markedVaults(cfg);
+    const bears = all.some((v) => v.name === name) ? (one) => one === name : same;
     // Shown with its mark, it is that one, and the one its name still stands for: several entries may bear it.
     const shown = args.ifVaultMark === undefined ? null
-      : markedVaults(cfg).filter((v, i, all) => all.findIndex((one) => one.name === v.name) === i).find((v) => same(v.name) && v.mark === args.ifVaultMark);
-    const remoteIndex = shown ? shown.remoteIndex : remoteVaults.findIndex((r) => r && same(r.name));
-    const localName = shown ? shown.name : registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(same);
+      : all.filter((v, i) => all.findIndex((one) => one.name === v.name) === i).find((v) => bears(v.name) && v.mark === args.ifVaultMark);
+    const remoteIndex = shown ? shown.remoteIndex : remoteVaults.findIndex((r) => r && bears(r.name));
+    const localName = shown ? shown.name : registeredVaultPaths(cfg).map((vp) => vaultSlug(cfg, vp)).find(bears);
     // A family vault that is not activated here answers as an unknown name.
     const matched = remoteIndex >= 0 ? remoteVaults[remoteIndex].name : localName;
     if (!matched || hiddenBindingName(cfg, process.cwd(), matched)) {
@@ -72,6 +75,14 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     if (shown === undefined) {
       throw new Error(`unregister_vault: "${safeForMessage(name, 60)}" is now another vault than the one shown — nothing was changed. `
         + 'Read list_vaults again, then ask the user again.');
+    }
+
+    // A local vault is turned off by its name: another one that bears it would
+    // be turned off with it. Nothing is done by half.
+    if (remoteIndex < 0 && all.filter((v) => v.name === matched).length > 1) {
+      throw new Error(`unregister_vault: several registered vaults are named "${safeForMessage(matched, 60)}", and turning that name off `
+        + 'would turn them all off — nothing was changed. Give each its own name in the router config first (`vaultNames` for a local '
+        + 'vault, `name` in `remoteVaults` for a remote one).');
     }
 
     // THE FAMILY VAULT IS NOT REMOVED WHILE IT IS DESIGNATED (maintainer,
@@ -104,7 +115,7 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     }
 
     // « Notes » and « notes » may be two vaults: what bears the exact name of another one is that one's.
-    const others = new Set(markedVaults(cfg).map((v) => v.name).filter((one) => one !== matched));
+    const others = new Set(all.map((v) => v.name).filter((one) => one !== matched));
     const own = (one) => same(one) && !others.has(one);
     let next = { ...cfg };
     if (remoteIndex >= 0) {
@@ -115,15 +126,11 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     } else {
       // The EXACT name: the loader compares `disabledVaults` entries to the
       // vault's name as written, so "NOTES" does not disable "notes".
-      // Its folder instead where another vault bears the same name: the name
-      // would turn that one off too.
-      const named = markedVaults(cfg).filter((v) => v.name === localName);
-      const entry = named.length > 1 ? (shown ?? named.find((v) => v.remoteIndex < 0)).path : localName;
       const disabled = disabledVaultEntries(cfg);
-      if (!disabled.includes(entry)) {
-        next.disabledVaults = [...disabled, entry];
+      if (!disabled.includes(localName)) {
+        next.disabledVaults = [...disabled, localName];
       }
-      outcome = { name: localName, removedFrom: 'disabledVaults', by: entry === localName ? 'name' : 'folder' };
+      outcome = { name: localName, removedFrom: 'disabledVaults' };
     }
     // A name `openVaults` still lists would make the loader look for a vault
     // that is gone (remote) or skipped (local). Read through the helper's
@@ -143,7 +150,7 @@ export async function unregisterVaultTool(registry, args = {}, seams = {}) {
     message: removed.removedFrom === 'remoteVaults'
       ? `Removed "${removed.name}" from the router config, its API key with it. The vault itself is untouched; `
         + 'register_remote_vault registers it again.'
-      : `"${removed.name}" is a local vault the router finds by its folder: it was added to \`disabledVaults\` by its ${removed.by}, `
-        + 'so no session loads it. Its folder and notes are untouched; remove that entry from `disabledVaults` to bring it back.',
+      : `"${removed.name}" is a local vault the router finds by its folder: it was added to \`disabledVaults\`, `
+        + 'so no session loads it. Its folder and notes are untouched; remove the name from `disabledVaults` to bring it back.',
   };
 }

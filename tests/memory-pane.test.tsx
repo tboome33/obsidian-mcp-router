@@ -4516,6 +4516,16 @@ test('no convention, chosen in the former console before any name, is still none
   await ui.unmount()
 })
 
+test('a vault that shares its name with another is not taken out, and the page says why', async ($, on) => {
+  const { state, ui } = await lots($, on, { onWrite: (() => 'unregister_vault: several registered vaults are named "cercle", and turning that name off would turn them all off — nothing was changed.') as unknown as State['onWrite'], list: { ...(MORE as any), routerBuild: { ...LIST.routerBuild, marks: { cercle: 'm1' } } } })
+  await adminPage(ui, state, 'vault-remove')
+  await ui.press({ key: 'memory-remove-cercle' })
+  await ui.press({ key: 'memory-remove-send' })
+  await turns(state)
+  expect(await has(ui, /Plusieurs vaults portent ce nom/)).toBe(true)
+  await ui.unmount()
+})
+
 test('two vaults of one name not declared here, and one with a name the language has too: one row each, or none', async ($, on) => {
   const waits = (name: string, type: string) => ({ name, type, awaitingDeclaration: true })
   const { state, ui } = await lots($, on, { list: { ...(MORE as any), disabled: [waits('double', 'local'), waits('double', 'remote'), waits('constructor', 'remote')], routerBuild: { ...LIST.routerBuild, marks: { double: 'm1' } } } })
@@ -4811,6 +4821,11 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   await ui.press({ key: 'memory-remove-after' })
   all.push(...(await rows()))
   expect([all.includes('atelier'), all.includes('recettes'), all.includes('boite-12')]).toEqual([false, false, true])
+  // The one picked on a page is picked no more on another.
+  await ui.press({ key: `memory-remove-${all.at(-1)}` })
+  expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(true)
+  await ui.press({ key: 'memory-remove-before' })
+  expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
   // A search starts at its first page, whatever the capitals.
   await typeIn(ui, 'remove-find', 'BOITE 07')
   expect(await rows()).toEqual(['boite-07'])

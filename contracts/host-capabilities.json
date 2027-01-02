@@ -113,7 +113,7 @@
         "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "f47bf91f93b0b6de",
+      "fingerprint": "7887f07c0a65e143",
       "hermes-desktop": "unverified",
       "what": "Submit a plan followed by provisioning with the approved plan hash."
     },
@@ -530,7 +530,7 @@
         "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "7058c756bf070b08",
+      "fingerprint": "f954ea1ce14e7b9f",
       "hermes-desktop": "unverified",
       "what": "Submit REST registration for a local vault and clear the entered key."
     },
@@ -637,7 +637,7 @@
         "runFromMemory"
       ],
       "codex": "unverified",
-      "fingerprint": "743238aca17b7939",
+      "fingerprint": "7cff9f35354fd012",
       "hermes-desktop": "unverified",
       "what": "Request removal of a registered vault after confirmation."
     },
@@ -1065,7 +1065,7 @@
       "chatgpt-desktop": "unverified",
       "claude": "unverified",
       "codex": "unverified",
-      "fingerprint": "cbb236232b431598",
+      "fingerprint": "8c687ffd72cc0181",
       "hermes-desktop": "unverified"
     },
     "tool:webpage_to_markdown": {

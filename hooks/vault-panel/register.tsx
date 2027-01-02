@@ -2699,12 +2699,13 @@ async function runFromMemory($: EngineInterface, action: 'create' | 'register' |
   // Each name is in quotes, and may hold a parenthesis.
   const [, linked = null, others = ''] = /still bound to \d+ workspace\(s\) \((".+")(, …)?\)/.exec(why ?? '') ?? []
   const links = linked && `${linked}${others}`
+  const said = links ? t('memory.form.stillLinked', { workspaces: links.replaceAll('"', '') }) : /several registered vaults are named/.test(why ?? '') ? t('memory.form.twins') : why
   if (epoch === memoryEpoch) {
     await update($, memoryDoing, now => ({
       // Done, the page starts again; left meanwhile, it says so where the person is.
       ...(now?.drafts ? { drafts: now.drafts } : {}), ...(isDone ? {} : { find: now?.find, list: now?.list, pick: now?.pick, isFolded: now?.isFolded }), made: now?.made,
       ended: isDone ? 'done' : why === null ? 'stale' : 'failed',
-      ...(why !== null ? { detail: links ? t('memory.form.stillLinked', { workspaces: links.replaceAll('"', '') }) : why } : {}),
+      ...(why !== null ? { detail: said } : {}),
     }))
   }
 }
@@ -6012,7 +6013,8 @@ export const register: Register = on => {
         rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
-        onList: list => look({ list }),
+        // The one picked is no more in sight.
+        onList: list => look({ list, pick: null }),
         onPick: pick => look({ pick }),
         send: (name, at) => void runFromMemory($, 'unregister', name, async () => (await unregisterVault($, name, at)) === 'done').catch(() => undefined),
       },
