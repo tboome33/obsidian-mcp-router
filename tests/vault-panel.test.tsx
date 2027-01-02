@@ -3493,6 +3493,23 @@ test('a remote vault needs no WireGuard but HTTPS; its certificate is verified u
   await ui.unmount()
 })
 
+test('a removal asked about a vault whose name is given to another one: the question goes, and nothing is taken out', async ($, on) => {
+  const build = { marks: { extra: 'm9' } }
+  const calls = wire(on, { list: { ...LIST, routerBuild: build } })
+  await begin($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await openAdmin(ui, 'unregister')
+  await ui.press({ key: 'admin-remove-button' })
+  expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeTruthy()
+  build.marks = { extra: 'autre' }
+  await ui.press({ key: 'nav-vaults' })
+  await ui.press({ key: 'refresh' })
+  await openAdmin(ui, 'unregister')
+  expect(await ui.find({ type: 'Button', key: 'admin-remove-confirm' })).toBeFalsy()
+  expect(calls.filter(c => c.tool === 'unregister_vault')).toEqual([])
+  await ui.unmount()
+})
+
 test('removing a vault from the router: one menu, one button, a confirming second press', async ($, on) => {
   const calls = wire(on, { list: { ...LIST, routerBuild: { marks: { extra: 'm9' } } } })
   await begin($)

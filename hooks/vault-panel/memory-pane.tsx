@@ -261,8 +261,10 @@ export function memoryFacts(from: {
   // Restricted to its primary by its own setting, which a press here undoes: that is no other lock.
   const isOwnLock = snap.isLocked && snap.lockedTo === row?.name
   // Nothing holds a write back in a vault that is not linked: the rights kept for the whole computer are the secondaries' (vault-reach.mjs).
+  // Said of a vault the same way, linked or not: another address of this computer (127.0.0.2) is this computer too.
+  const placed = (v: VaultRow) => (fam?.places?.[v.name] === 'thisMachine' ? ('local' as const) : kindOf(v))
   const familyVault: PanelVault[] = familyRow
-    ? [{ name: familyRow.name, role: null, family: true, kind: kindOf(familyRow), state: stateOf(familyRow), isUnlisted: isUnlisted(familyRow.name), writeTier: 'writable' }]
+    ? [{ name: familyRow.name, role: null, family: true, kind: placed(familyRow), state: stateOf(familyRow), isUnlisted: isUnlisted(familyRow.name), writeTier: 'writable' }]
     : []
   const tierOf = (s: { name: string; mode?: Secondary['mode'] | null }) => tierInForce(from.settings, s)
   const conventionsOf = from.asked ? (rows.find(v => v.name === from.asked) ?? (familyRow?.name === from.asked ? familyRow : undefined)) : row
@@ -277,7 +279,7 @@ export function memoryFacts(from: {
               name: row.name,
               role: 'primary',
               family: row.name === familyName,
-              kind: kindOf(row),
+              kind: placed(row),
               writeTier: snap.primaryMode ?? null,
               exclusive: isLimited,
               isUnlisted: isUnlisted(row.name),
@@ -289,7 +291,7 @@ export function memoryFacts(from: {
                 name: s.name,
                 role: 'secondary' as const,
                 family: s.name === familyName,
-                kind: kindOf(s),
+                kind: placed(s),
                 writeTier: tierOf(s),
                 paused,
                 isUnlisted: isUnlisted(s.name),
@@ -330,7 +332,7 @@ export function memoryFacts(from: {
       // Nor can the family's vault be told apart while its settings are not read: none is, as either.
       candidates: (fam && (from.settings || !row) ? free : [])
         .filter(v => kindOf(v) !== null && !familyNames.includes(v.name) && !from.settings?.writableEverywhere.includes(v.name))
-        .map(v => ({ name: v.name, kind: fam?.places?.[v.name] === 'thisMachine' ? ('local' as const) : kindOf(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true, server: v.server ?? null })),
+        .map(v => ({ name: v.name, kind: placed(v)!, isReadOnly: from.settings?.fixed.includes(v.name) === true, server: v.server ?? null })),
       ...(from.settings ? { counts: from.settings.counts, hidesFamily: from.settings.hidesFamily, ...(from.settings.starrable ? { starrable: from.settings.starrable } : {}), favourites: (from.settings.favourites ?? []).filter(name => rows.some(v => v.name === name)) } : {}),
       // Only what this session's router lists too: a vault it hides is not told by the library.
       canDescribe: Boolean(from.settings?.library),

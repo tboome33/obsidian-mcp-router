@@ -1733,7 +1733,7 @@ async function forgetReplaced($: EngineInterface, { marks, openVaults }: Pick<Fa
     countedFor = null
     await dropConventions($, null)
   }
-  await update($, confirmRemove, now => (now !== null && replaced.includes(now) ? null : now))
+  await update($, confirmRemove, now => (now !== null && replaced.includes(JSON.parse(now)[0]) ? null : now))
   await update($, removePick, now => (now !== null && replaced.includes(now) ? null : now))
   await update($, memoryDoing, now => {
     // A change on its way was sent as it was shown: how it ends is still said, and its page stays until then.
@@ -2414,6 +2414,12 @@ async function sendMemoryChange($: EngineInterface, change: PanelChange, asked: 
   // The page it was pressed on stays, but for a list that has just been used.
   const stay = (now: MemoryDoing | null): MemoryDoing => ({ page: now?.isLeft ? null : (now?.page ?? page), vault: now?.vault, who: now?.who, tier: now?.tier, mode: now?.mode, pick: now?.pick, keepOld: now?.keepOld, typed: now?.typed, made: now?.made, picks: now?.picks, find: now?.find, place: now?.place, isStarred: now?.isStarred, list: now?.list, isOnly: now?.isOnly, first: now?.first, isMissing: now?.isMissing, drafts: now?.drafts, card: now?.isLeft ? null : now?.card, link: now?.isLeft ? null : now?.link })
   const made = madeIn(change, await read($, memoryTab), shown.primary)
+  // An older router gives no marks: what it shows may be another vault than the one the settings now name.
+  if (['favourite', 'describe'].includes(change.action) && !(await read($, snapshot))?.marks) {
+    await update($, memoryDoing, now => ({ ...stay(now), ended: 'failed', detail: t('memory.change.olderRouter') }))
+
+    return
+  }
   if (['open', 'hook', 'count', 'family-tab', 'favourite', 'describe', 'family', 'family-vault', 'open-vault'].includes(change.action)) {
     await update($, memoryDoing, now => ({ ...stay(now), isSent: true, made }))
     const ended = await doMemoryHere($, change, shown).catch(err => ({ ended: 'failed', detail: message(err) }))
@@ -2751,13 +2757,13 @@ function addressParts(said: string): Pick<AdminForm, 'host' | 'port' | 'scheme' 
   try {
     const url = new URL(text.includes('://') ? text : `https://${text}`)
     const scheme = url.protocol.slice(0, -1)
-    if ((scheme !== 'https' && scheme !== 'http') || url.username || url.password || text.includes('@') || url.pathname !== '/' || url.search || url.hash) {
+    if ((scheme !== 'https' && scheme !== 'http') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
       return null
     }
     // 010 is read as 8: an address is used as it is written, or not at all.
-    const place = text.replace(/^[^/]*:\/\//, '')
-    // Nor is a port begun and not written « the usual one ».
-    if (isOtherIpv4(place.split(/[:/]/)[0] ?? '', url.hostname) || /^[^/]*:(\/|$)/.test(place)) {
+    // Nor is a port begun and not written « the usual one »: what the parser would mend is refused.
+    const [, written] = /^(?:https?:\/\/)?(\[[\da-f:.]+\]|[^\s:/?#@\\[\]]+)(?::\d+)?\/?$/i.exec(text) ?? []
+    if (!written || isOtherIpv4(written, url.hostname)) {
       return null
     }
 
@@ -4327,6 +4333,17 @@ async function registerFamilyVault(
 
 // `at`: the mark it was shown with: another one registered since under that name is not taken out. Without one, the vault
 // shown is not one of the config file (an environment variable gives it), or this router does not tell: nothing is taken out.
+// A removal is asked about a vault, not about whatever its name stands for once the person answers.
+async function askRemoval($: EngineInterface, name: string, marks: Record<string, string> | undefined) {
+  await update($, confirmRemove, () => JSON.stringify([name, markFor(marks, name) ?? null]))
+}
+
+function removalAsked(asked: string | null, marks: Record<string, string> | undefined): [string | null, string | undefined] {
+  const [name, at] = asked === null ? [null, null] : (JSON.parse(asked) as [string, string | null])
+
+  return name !== null && (markFor(marks, name) ?? null) === at ? [name, at ?? undefined] : [null, undefined]
+}
+
 async function unregisterVault($: EngineInterface, name: string, at?: string) {
   await update($, confirmRemove, () => null)
   if (!at) {
@@ -5897,8 +5914,8 @@ export const register: Register = on => {
     // What the vaults it would link, star or describe stand for: another one registered since under the same name is not the one shown.
     const marksIn = (change?: PanelChange) => {
       const names = change?.action === 'add' ? namesIn(change) : change?.action === 'primary' || change?.action === 'favourite' ? [change.value] : change?.action === 'describe' || change?.action === 'convention' ? [change.vault ?? shown.primary] : []
-      // A router started before the update gives no marks: those of the panel's own script are then what its scripts, and it, compare. The router's tools would not know them.
-      const isOwn = !snap?.marks && ['favourite', 'describe', 'convention'].includes(change?.action ?? '')
+      // A router started before the update gives no marks. Conventions are written by that router, in the vault it read them from: the panel's own mark holds.
+      const isOwn = !snap?.marks && change?.action === 'convention'
       const at = names.map(name => [name, isOwn ? stoodFor.get(name) : markFor(snap?.marks, name)] as const).filter(([, mark]) => mark !== undefined)
 
       return at.length > 0 ? { marks: Object.fromEntries(at) as Record<string, string> } : {}
@@ -6017,7 +6034,7 @@ export const register: Register = on => {
         cancel: () => void update($, adminForm, () => EMPTY_FORM).then(toAdmin, () => undefined),
       },
       remove: {
-        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server), where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
         // The one picked is no more in sight.
@@ -6214,7 +6231,8 @@ export const register: Register = on => {
     const isNavOpen = await read($, navOpen)
     const open = await read($, openers)
     const form = await read($, adminForm)
-    const removing = await read($, confirmRemove)
+    // The vault asked about, while its name still stands for it.
+    const [removing, removingAt] = removalAsked(await read($, confirmRemove), snap?.marks)
     const picked = await read($, removePick)
     const wg = await read($, wireguard)
     const hooks = await read($, workspaceHooks)
@@ -7810,7 +7828,7 @@ export const register: Register = on => {
                   {removing ? (
                     <Box key="admin-remove-ask" flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
                       <Text color="warning">{t('unregister.ask', { name: removing })}</Text>
-                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing, markFor(snap?.marks, removing))} />
+                      <Button key="admin-remove-confirm" label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, removing, removingAt)} />
                       <Button key="admin-remove-cancel" label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (
@@ -7828,9 +7846,7 @@ export const register: Register = on => {
                         key="admin-remove-button"
                         label={t('unregister.button')}
                         onPress={() =>
-                          void update($, confirmRemove, () =>
-                            picked && removable.some(v => v.name === picked) ? picked : removable[0]!.name,
-                          )
+                          void askRemoval($, picked && removable.some(v => v.name === picked) ? picked : removable[0]!.name, snap?.marks)
                         }
                       />
                     </Box>
@@ -7848,11 +7864,11 @@ export const register: Register = on => {
                   </Box>
                   {removing === v.name ? (
                     <Box key={`rm-confirm-${v.name}`} flexDirection="row" gap={1}>
-                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name, markFor(snap?.marks, v.name))} />
+                      <Button key={`unregister-confirm-${v.name}`} label={t('unregister.confirm')} variant="primary" onPress={() => void unregisterVault($, v.name, removingAt)} />
                       <Button key={`unregister-cancel-${v.name}`} label={t('unregister.cancel')} plain dimColor onPress={() => void update($, confirmRemove, () => null)} />
                     </Box>
                   ) : (
-                    <Button key={`unregister-${v.name}`} label={t('unregister.button')} plain dimColor onPress={() => void update($, confirmRemove, () => v.name)} />
+                    <Button key={`unregister-${v.name}`} label={t('unregister.button')} plain dimColor onPress={() => void askRemoval($, v.name, snap?.marks)} />
                   )}
                 </Box>
               ))}

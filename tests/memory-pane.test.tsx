@@ -17,7 +17,7 @@ const LIST = {
   workspaceBinding: { vault: 'atelier', also: ['recettes'], locked: false, confirmedVia: 'tool', primaryMode: 'writable' },
   workspaceBindingOnFile: { digest: 'empreinte-1', vault: 'atelier', also: ['recettes'], aliases: 0 },
   autoEnrichMode: 'ClaudeAsk',
-  routerBuild: { version: '0.141.1', knows: ['primaryMode'] },
+  routerBuild: { version: '0.141.1', knows: ['primaryMode'], marks: {} },
   vaults: [
     { name: 'atelier', type: 'local', online: true },
     { name: 'recettes', type: 'remote', online: true },
@@ -3223,14 +3223,24 @@ test('a hook confirmed once the session is in another workspace: nothing is writ
   await ui.unmount()
 })
 
-test('a router started before the update gives no mark: the star goes with the one the panel read itself', async ($, on) => {
-  const { state, ui, own } = await lots($, on, {}, { family: { ...FAMILY_ON, marks: { atelier: 'm1', recettes: 'm2' } } })
+test('a vault at another address of this computer is said to be here, linked or not', async ($, on) => {
+  const vaults = (MORE as any).vaults.map((v: any) => (['recettes', 'cercle'].includes(v.name) ? { ...v, type: 'remote', baseUrl: 'https://127.0.0.2:27124' } : v))
+  const { ui } = await lots($, on, { list: { ...(MORE as any), vaults } }, { family: { ...FAMILY_ON, places: { recettes: 'thisMachine', cercle: 'thisMachine' } } })
+  await ui.press({ key: 'memory-pick' })
+  expect(await until(ui, { key: 'memory-pick-line-recettes' })).toBe(true)
+  for (const name of ['recettes', 'cercle']) expect([name, /Distant/.test((await texts(ui, `memory-pick-line-${name}`)).join(' '))]).toEqual([name, false])
+  await ui.unmount()
+})
+
+test('a router started before the update gives no mark: no star is set on what may be another vault, and it is said', async ($, on) => {
+  const { state, ui, own } = await lots($, on, { list: { ...(MORE as any), routerBuild: { version: '0.141.1' } } }, { family: { ...FAMILY_ON, marks: { atelier: 'm1', recettes: 'm2' } } })
   await ui.press({ key: 'memory-pick' })
   expect(await until(ui, { key: 'memory-star-recettes' })).toBe(true)
   own.runs.length = 0
   await ui.press({ key: 'memory-star-recettes' })
   await turns(state)
-  expect(own.runs.filter(r => r[1] === 'favourite').map(r => r.slice(0, r.indexOf('--workspace')))).toEqual([['panel-settings.mjs', 'favourite', '--vault', 'recettes', '--on', '--vault-mark', 'm2']])
+  expect(own.runs.filter(r => r[1] === 'favourite')).toEqual([])
+  expect(await has(ui, /routeur plus ancien, qui ne dit pas/)).toBe(true)
   await ui.unmount()
 })
 
@@ -4710,7 +4720,7 @@ test('a distant vault: its address is read whole, a public one refused, and noth
     ['http://10.0.0.5:27123', /HTTP n’est accepté que sur cette machine/],
     ['https://nom:passe@10.0.0.5:27124', /sans identifiants/],
     ['https://10.0.0.5:', /sans identifiants/],
-    ['10.0.0.5:/', /sans identifiants/],
+    ...['10.0.0.5:/', 'https://10.0.0.5:?', 'https://10.0.0.5:#', 'https:///10.0.0.5:', 'https://10.0.0.5:\\'].map(one => [one, /sans identifiants/] as const),
     ['10.0.0.5:27124/chemin', /sans identifiants/],
     ['https://10.0.0.5:27124/?a=1', /sans identifiants/],
     ['https://10.0.0.5:27124/#a', /sans identifiants/],

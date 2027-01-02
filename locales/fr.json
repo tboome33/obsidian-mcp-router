@@ -754,6 +754,7 @@
   "memory.change.refused": "Ce changement n’est pas possible ici : rien n’a changé.",
   "memory.change.not-allowed": "Les changements ne sont plus autorisés depuis cette application : rien n’a changé.",
   "memory.change.failed": "Le changement n’a pas pu être fait en entier.",
+  "memory.change.olderRouter": "Cette session utilise encore un routeur plus ancien, qui ne dit pas de quel vault il s’agit exactement. Rien n’a été changé. Quitte complètement Claude, relance-le, puis recommence.",
   "memory.change.oldRouter": "Cette session utilise encore un routeur plus ancien, qui ne sait pas régler les droits du nouveau vault principal. Rien n’a été changé. Quitte complètement Claude, relance-le, puis recommence.",
   "memory.change.no-bridge": "Les règles du vault n’ont pas changé ; une copie du fichier a pu être ajoutée à côté. Pour désactiver une convention, ce vault doit avoir le plugin « obsidian-mcp-router-bridge » actif et à jour.",
   "memory.change.slow": "Ce vault répond trop lentement : ses règles n’ont pas changé. Une copie du fichier a pu être ajoutée à côté.",

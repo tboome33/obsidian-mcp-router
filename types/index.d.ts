@@ -358,6 +358,7 @@ declare module 'claude-code' {
       openers: { obsidian: boolean; browser: boolean; claude: boolean }
       adminForm: AdminForm
       /** The vault whose removal waits for its confirming press. */
+      /** The name asked about and its mark, as JSON. */
       confirmRemove: string | null
       /** The vault chosen in the removal menu; null: the first one. */
       removePick: string | null

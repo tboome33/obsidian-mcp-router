@@ -39,7 +39,7 @@ export type MemoryForms = {
   remove: {
     /** Only those linked nowhere here: the router refuses the others. */
     /** `id`: its name with its mark (`at`), so that another vault given that name since is not the one picked. */
-    rows: { id: string; name: string; at?: string; where: string; isRemote: boolean }[]
+    rows: { id: string; name: string; at?: string; where: string; isRemote: boolean; hasServer: boolean }[]
     find: string
     list: number
     pick: string | null
@@ -181,7 +181,7 @@ export function drawForm(id: string, forms: MemoryForms, tools: Tools) {
 
     return (
       <Box key="memory-form-remove" flexDirection="column" gap={0.4}>
-        {rows.length > 0 && named('remove-find', t('memory.form.findVault'), typed('remove-find', { value: find, placeholder: t('memory.form.findVaultSample'), sign: 'search', onInput: onFind }))}
+        {rows.length > 0 && named('remove-find', t('memory.form.findVault'), typed('remove-find', { value: find, placeholder: t(rows.some(row => row.hasServer) ? 'memory.form.findVaultSample' : 'memory.form.name'), sign: 'search', onInput: onFind }))}
         <Box key="memory-remove-list" flexDirection="column" paddingTop={0.3}>
           {seen.map(row => {
             const isPicked = row.name === picked?.name
