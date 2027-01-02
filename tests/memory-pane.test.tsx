@@ -365,6 +365,16 @@ test('a right is ticked, then confirmed: one write, and it carries what it was d
   await ui.unmount()
 })
 
+test('a right that was not changed: said in the rights unfolded, which cover the tile, and only there', async ($, on) => {
+  const { state, ui } = await opened($, on, { onWrite: (() => 'refus inventé du routeur') as unknown as State['onWrite'] })
+  await pickRight(ui, 'locked')
+  await ui.press({ key: 'memory-rights-confirm' })
+  await turns(state)
+  const drawn = await ui.drawn()
+  expect([boxOf(drawn, 'memory-rights-over'), drawn].map(part => textsOf(part).filter((one: string) => /refus inventé/.test(one)).length)).toEqual([1, 1])
+  await ui.unmount()
+})
+
 test('unfolded, the three rights stand one a line with what each gives; ticking or folding changes nothing', async ($, on) => {
   const { state, ui } = await opened($, on, { list: TWO, onWrite: () => ({ ok: true }) })
   await ui.press({ key: 'memory-rights-toggle' })
@@ -4654,7 +4664,7 @@ test('two vaults of one name not declared here, and one with a name the language
   const waits = (name: string, type: string) => ({ name, type, awaitingDeclaration: true })
   const { state, ui } = await lots($, on, { list: { ...(MORE as any), disabled: [waits('double', 'local'), waits('double', 'remote'), waits('constructor', 'remote')], routerBuild: { ...LIST.routerBuild, marks: { double: 'm1' } } } })
   await adminPage(ui, state, 'vault-remove')
-  const rows = [...new Set([...JSON.stringify(await ui.drawn()).matchAll(/"memory-remove-line-([\w-]+)"/g)].map(m => m[1]))]
+  const rows = [...JSON.stringify(await ui.drawn()).matchAll(/"memory-remove-line-([\w-]+)"/g)].map(m => m[1])
   expect(rows).toEqual(['double'])
   await ui.unmount()
 })
@@ -4683,6 +4693,22 @@ test('a vault begun in the former console: the conventions chosen there are thos
   await ui.unmount()
 })
 
+test('as many conventions as at first, but not the same: the page says how many were chosen', async ($, on) => {
+  on('fs.list', () => ({ value: ['roadmap-discipline', 'source-type', 'log-discipline'].map(id => ({ name: `${id}.md`, kind: 'file' })) }))
+  const { state, ui } = await lots($, on)
+  const former = await $.ui.mount({ ...PANE, requestId: 'vault-panel', surface: 'desktop' })
+  await former.press({ key: 'nav-admin' })
+  await former.press({ key: 'admin-sec-create' })
+  await former.press({ key: 'conventions-none' })
+  // One of the two first ones, and one that is not.
+  for (const id of ['source-type', 'log-discipline']) await former.press({ key: `convention-${id}` })
+  await turns(state)
+  await former.unmount()
+  await adminPage(ui, state, 'vault-create')
+  expect(await has(ui, /^Installer les conventions choisies \(2\)$/)).toBe(true)
+  await ui.unmount()
+})
+
 test('a vault created with its initial conventions, or without them, and linked to nothing by itself', async ($, on) => {
   const { state, ui } = await lots($, on, { onWrite: ((tool: string) => (tool === 'plan_vault' ? { approvedPlanSha256: 'sceau' } : { slug: 'cahier', path: '/vaults/cahier' })) as State['onWrite'] })
   await adminPage(ui, state, 'vault-create')
@@ -4695,6 +4721,8 @@ test('a vault created with its initial conventions, or without them, and linked 
   await ui.press({ key: 'memory-create-conventions' })
   await turns(state)
   expect(await isTicked()).toBe(false)
+  // The languages are kept by a convention too: none of them either.
+  expect(await shownOf(ui, ['path', 'mode-research', 'languages', 'bind'])).toEqual([])
   await typeIn(ui, 'create-name', 'cahier')
   await ui.press({ key: 'memory-create-send' })
   await turns(state)
@@ -4953,6 +4981,9 @@ test('a vault taken out of the router: searched, six on a page, picked, then sen
   expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(true)
   await ui.press({ key: 'memory-remove-before' })
   expect((await ui.find({ key: 'memory-remove-send' }))?.type === 'Button').toBe(false)
+  // Nor when its page is back.
+  await ui.press({ key: 'memory-remove-after' })
+  expect([(await rows()).includes(all.at(-1)!), (await ui.find({ key: 'memory-remove-send' }))?.type === 'Button']).toEqual([true, false])
   // A search starts at its first page, whatever the capitals.
   await typeIn(ui, 'remove-find', 'BOITE 07')
   expect(await rows()).toEqual(['boite-07'])

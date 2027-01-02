@@ -41,6 +41,8 @@ export const SETTINGS_FORMAT = 1;
 const CARD_GAP = 1;
 /** The lines a page of them holds with room enough, and how much of a line's height is blank that can be given up (`--give` in page.css). */
 const LINES_A_PAGE = 6;
+/** Up to this width, the bar of the cards has room for three numbers beside « Retour » (page.css has the same width). */
+const FEW_STEPS = { upTo: 412, most: 3 };
 const LINE_GIVE = 14;
 /** A vault's line in the picker, and what stands around the lines there: `page.css`. */
 const PICK_HIGH = 56;
@@ -1030,7 +1032,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       make('div', 'who', heading, tile.role ? make('p', 'quiet role', tile.role) : null),
       make('div', 'rights',
         make('p', 'quiet', rights.isOfWorkspace ? icon('layers') : null, make('span', '', rights.title)),
-        rightsOf(rights, isBusy), rights.isOpen ? rightsChoice(rights, isBusy) : null));
+        rightsOf(rights, isBusy), rights.isOpen ? rightsChoice(rights, isBusy, noticeIn(tile)) : null));
   }
 
   const noticeIn = ({ notice }) => (notice ? make('p', notice.tone === 'warning' ? 'warning said' : 'notice said', notice.text) : null);
@@ -1118,6 +1120,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       const shown = canOpenLinks ? set : { ...set, cards: set.cards.map((card) => (card.hasWords ? card : { ...card, fold: null })) };
       // Measured empty: in a low panel the list grows with what it holds, which would pass for room.
       list.replaceChildren();
+      // And with no bar: a bar takes some width, a line more is needed, and the bar stays though all would fit without it.
+      list.style.overflow = 'hidden';
       const room = list.clientHeight;
       // What is said takes the place of the line that says what the page is about; the pages are made as with that line there.
       const around = [...list.parentNode.closest('.tile, .sheet').querySelectorAll('[data-about], .said')];
@@ -1134,22 +1138,23 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       // The bar that saves comes with the first line turned: the pages are made as with it there, so that no line moves to another one.
       const most = list.clientWidth < SAVING_HIGH.narrowFrom ? SAVING_HIGH.two : SAVING_HIGH.one;
       const kept = set.cards.some((card) => card.turn) ? most - (set.save ? most : set.reset ? SAVING_HIGH.one : 0) : 0;
-      const fitted = () => cardsThatFit(shown, room - kept + CARD_GAP, sizeOf, pageRoom - kept + CARD_GAP);
+      const fitted = () => cardsThatFit(shown, room - kept + CARD_GAP, sizeOf, pageRoom - kept + CARD_GAP, win.innerWidth <= FEW_STEPS.upTo ? FEW_STEPS.most : undefined);
       const give = (part) => list.style.setProperty('--give', String(part));
       // With the mockup's blanks first; where that makes more pages, with fewer, and what is left is shared between the lines.
       give(1);
       let found = fitted();
       let isTight = false;
-      if (found.bar.length > Math.ceil(shown.cards.length / LINES_A_PAGE) + 2) {
+      if (found.total > Math.ceil(shown.cards.length / LINES_A_PAGE)) {
         give(0);
         const tight = fitted();
-        isTight = tight.bar.length < found.bar.length;
+        isTight = tight.total < found.total;
         if (isTight) found = tight;
       }
       const { cards, bar, slim, range: said } = found;
       const used = isTight ? cards.reduce((sum, card) => sum + sizeOf(card, slim.includes(card.id)), 0) : 0;
       give(isTight ? Math.max(0, Math.min(1, Math.floor((100 * (room + CARD_GAP - used)) / (cards.length * LINE_GIVE)) / 100)) : 1);
       list.replaceChildren(...cards.map((card) => cardOf(card, slim.includes(card.id), isBusy)));
+      if (list.scrollHeight > list.clientHeight) list.style.overflow = '';
       range.textContent = said;
       steps.replaceChildren(...bar.map((step) => {
         const sign = { 'cards-before': 'chevron-left', 'cards-after': 'chevron-right' }[step.id];
@@ -1305,8 +1310,8 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     return explain(toggle, rights.tip, rights.what);
   }
 
-  /** Unfolded: one line to choose, and nothing changes before the button. */
-  function rightsChoice({ title, tiers, cancel, confirm, vault }, isBusy) {
+  /** Unfolded: one line to choose, and nothing changes before the button. It covers what the tile says: that is said here. */
+  function rightsChoice({ title, tiers, cancel, confirm, vault }, isBusy, notice = null) {
     const to = (tier) => () => show(shownAfter(doing, { page: 'rights', tier, vault }));
     const dots = tiers.map((r) => {
       const node = mark('radio', `tier-${r.tier}`, r.isPicked, null, isBusy);
@@ -1315,7 +1320,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       return node;
     });
     oneOf('tiers', dots);
-    return group('choices', title, ...tiers.map((r, i) => make('label', r.isPicked ? 'chosen' : '', dots[i], make('span', '', make('strong', '', icon(RIGHT_ICONS[r.tier]), r.label), make('span', 'quiet', r.what)))),
+    return group('choices', title, ...tiers.map((r, i) => make('label', r.isPicked ? 'chosen' : '', dots[i], make('span', '', make('strong', '', icon(RIGHT_ICONS[r.tier]), r.label), make('span', 'quiet', r.what)))), notice,
       confirm ? make('div', 'act', press('rights-cancel', cancel, 'plain', () => show(shownAfter(doing, {})), isBusy),
         press('rights-confirm', confirm.label, 'main', () => change({ action: 'rights', value: confirm.tier, ...(vault ? { vault } : {}) }), isBusy || confirm.isOff)) : null);
   }
@@ -1340,7 +1345,7 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
     const rest = [
       screen.state === 'open' ? null : make('p', screen.tone === 'bad' ? 'bad' : screen.tone === 'off' ? 'warning' : 'quiet', screen.stateText),
       ...screen.notes.map((n) => make('p', n.tone === 'warning' ? 'warning' : 'quiet', n.text)),
-      noticeIn(screen),
+      screen.rights.isOpen ? null : noticeIn(screen),
       ...screen.blocks.map((block) => drawBlock(block, screen.isBusy)),
       ...(page ? [pageInTile(screen, cards)] : [
         make('div', 'row near', explain(make('h3', '', recent.title), recent.tip), recent.count ? make('span', 'quiet', recent.count) : null),

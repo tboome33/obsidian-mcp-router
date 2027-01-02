@@ -237,18 +237,18 @@ describe('what may be changed', () => {
   const controls = { status: 'allowed', links: true, enrichment: 'ClaudeAsk', primaryBeside: 'soft' };
   const tile = (doing, more = {}, here = {}) => show({ project, controls: { ...controls, ...more } }, { doing, ...here }).screen;
 
-  test('each icon has its help: the right in force, what it allows, and the pencil only where there is one', () => {
+  test('each icon has its help: the right in force, what it allows, and how to change it only where it can be', () => {
     const tips = (writeTier, here = {}, on = controls) => {
       const { rights } = memoryView({ project: known([vault({ writeTier })]), controls: on }, { t: fr, now: NOW, ...here }).screen;
       return rights.tip;
     };
-    const pencil = /crayon/;
+    const toChange = /Clique pour changer ce droit\.$/;
     for (const [tier, right] of [['locked', /^Lecture seule\. .*sans jamais y écrire/], ['soft', /^Écriture avec confirmation\. .*après ton accord/], ['writable', /sans te demander/]]) {
       assert.match(tips(tier), right);
-      assert.match(tips(tier), pencil);
-      assert.doesNotMatch(tips(tier, {}, null), pencil);
-      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), pencil);
-      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), pencil);
+      assert.match(tips(tier), toChange);
+      assert.doesNotMatch(tips(tier, {}, null), toChange);
+      assert.doesNotMatch(tips(tier, { doing: { page: 'rights' } }), toChange);
+      assert.doesNotMatch(tips(tier, { doing: { isSent: true } }), toChange);
       const { rights } = show({ project: known([vault({ writeTier: tier })]) }).screen;
       assert.equal(rights.tip, `${rights.text}. ${rights.what}`, 'said once: the name, then what it allows');
     }
@@ -1601,6 +1601,12 @@ describe('the cards, page after page', () => {
       found = inSight({ ...set, at: next.step.id });
     }
     assert.deepEqual(seen, many);
+    // A narrow bar has room for three: around the one in sight too, and the number of pages is still the whole one.
+    const few = (n) => cardsInSight({ ...set, at: many[n * 4] }, fours(set.cards), 3);
+    assert.deepEqual([0, 1, 4, 9].map((n) => bar(few(n)).replaceAll('-', '')), ['‹ 1* 2 3 ›', '‹ 1 2* 3 ›', '‹ 4 5* 6 ›', '‹ 8 9 10* ›']);
+    assert.deepEqual([few(0).total, inSight(set).total], [10, 10]);
+    const fitted = cardsThatFit({ ...set, at: many[0] }, 4, () => 1, 4, 3);
+    assert.deepEqual([bar(fitted), fitted.total], ['‹- 1*- 2 3 ›', 10]);
   });
 
   test('in the room there is: as many a page as fit, the same whatever is unfolded, and the bar says so', () => {

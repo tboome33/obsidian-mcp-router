@@ -569,7 +569,14 @@ export function drawMemory(
   }
 
   // Unfolded: one line to choose, and nothing changes before the button.
-  const rightsChoice = (one: Rights, isBusy: boolean, isFloating = false) => {
+  const noticeText = (notice: VaultScreen['notice']) => notice && (
+    <Text key="memory-notice" weight="semibold" color={notice.tone === 'warning' ? 'warning' : ACCENT}>
+      {notice.text}
+    </Text>
+  )
+
+  // Floating, it covers what the tile says: that is said in it.
+  const rightsChoice = (one: Rights, isBusy: boolean, isFloating = false, notice: VaultScreen['notice'] = null) => {
     const { confirm } = one
 
     // As wide as the mockup's, its three lines of one height; a narrow pane gives them all its width, and their words wrap.
@@ -597,6 +604,7 @@ export function drawMemory(
             return <Box key={`memory-right-${r.tier}`} flexDirection="row">{r.isPicked || isBusy ? drawn : bare(`memory-tier-${r.tier}`, `${r.label}. ${r.what}`, drawn, () => given.onTier(r.tier, one.vault))}</Box>
           })}
         </Box>
+        {notice && <Box paddingX={0.5} paddingBottom={0.2}>{noticeText(notice)}</Box>}
         {line('memory-rights-line')}
         {confirm && (
           <Box flexDirection="row" gap={0.55} justifyContent="flex-end" alignItems="center" paddingX={0.35} paddingTop={0.1} paddingBottom={0.15}>
@@ -1097,11 +1105,7 @@ export function drawMemory(
           {note.text}
         </Text>
       ))}
-      {screen.notice && (
-        <Text key="memory-notice" weight="semibold" color={screen.notice.tone === 'warning' ? 'warning' : ACCENT}>
-          {screen.notice.text}
-        </Text>
-      )}
+      {!(screen.rights.isOpen && !isNarrow) && noticeText(screen.notice)}
       {screen.blocks.flatMap(block => piecesOf(block, isBusy)).map(piece => piece.draw(given.columns - IN_TILE))}
       {page ? pageOf(screen, page) : recent(screen)}
       <Box key="memory-rest" flexGrow={1} />
@@ -1130,7 +1134,7 @@ export function drawMemory(
       </Box>
       </Box>
       {/* Over the description and the files, which do not move. Last: what is drawn after would hide it. */}
-      {screen.rights.isOpen && !isNarrow && <Box key="memory-rights-over" position="absolute" top={RIGHTS_TOP} right={TILE_PAD}>{rightsChoice(screen.rights, screen.isBusy, true)}</Box>}
+      {screen.rights.isOpen && !isNarrow && <Box key="memory-rights-over" position="absolute" top={RIGHTS_TOP} right={TILE_PAD}>{rightsChoice(screen.rights, screen.isBusy, true, screen.notice)}</Box>}
     </Box>
     )
   }

@@ -200,6 +200,12 @@ const projectIn = (app) => {
 };
 
 describe('the pane in Hermes', () => {
+  test('the list of the plugins does not say that it only reads', () => {
+    const said = fs.readFileSync(path.join(PLUGIN, 'plugin.yaml'), 'utf8').match(/^description: (.+)$/m)[1];
+    assert.doesNotMatch(said, /read[- ]only/i);
+    assert.match(said, /rights.*settings/);
+  });
+
   test('shows the router\'s own page, in the isolated frame, with the project in it', async () => {
     const app = hermes({ rest: answers() });
     const tree = await app.settled();

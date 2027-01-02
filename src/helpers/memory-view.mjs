@@ -809,21 +809,23 @@ function cardSet(id, items, base, { of, change: kind, canTurn, doing, t }) {
  * `step` changes the card alone: what was said stays, or its room would hold another card and the page would not be the next one.
  * @param {CardSet} set
  * @param {string[][]} pages the ids of their cards
- * @returns {{ cards: Card[], bar: CardStep[], range: string }}
+ * @param {number} [most] the most numbers the bar has room for
+ * @returns {{ cards: Card[], bar: CardStep[], range: string, total: number }}
  */
-export function cardsInSight(set, pages) {
+export function cardsInSight(set, pages, most = STEPS_MOST) {
   const total = pages.length;
   const shown = Math.max(0, pages.findIndex((ids) => ids.includes(set.at)));
   const to = (n, id, label, name) => ({ id: `cards-${id}`, label, name, isChosen: id === String(n + 1) && n === shown,
     do: n < 0 || n >= total || n === shown ? null : { step: { id: pages[n][0], isOpen: false } } });
-  const from = Math.max(0, Math.min(shown - Math.floor(STEPS_MOST / 2), total - STEPS_MOST));
+  const from = Math.max(0, Math.min(shown - Math.floor(most / 2), total - most));
   const before = pages.slice(0, shown).flat().length;
   return {
+    total,
     cards: set.cards.filter((card) => pages[shown]?.includes(card.id)),
     range: (pages[shown]?.length === 1 ? set.rangeOne : set.range).replace('{from}', String(before + 1)).replace('{to}', String(before + (pages[shown]?.length ?? 0))).replace('{total}', String(set.cards.length)),
     bar: total < 2 ? [] : [
       to(shown - 1, 'before', '‹', set.before),
-      ...Array.from({ length: Math.min(STEPS_MOST, total) }, (_, i) => from + i).map((n) => to(n, String(n + 1), String(n + 1), set.page.replace('{n}', String(n + 1)).replace('{total}', String(total)))),
+      ...Array.from({ length: Math.min(most, total) }, (_, i) => from + i).map((n) => to(n, String(n + 1), String(n + 1), set.page.replace('{n}', String(n + 1)).replace('{total}', String(total)))),
       to(shown + 1, 'after', '›', set.after),
     ],
   };
@@ -837,8 +839,10 @@ export function cardsInSight(set, pages) {
  * @param {CardSet} set
  * @param {number} room
  * @param {(card: Card, isSlim: boolean) => number} sizeOf what a card takes, with the blank after it
+ * @param {number} [pageRoom]
+ * @param {number} [most] the most numbers the bar has room for
  */
-export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
+export function cardsThatFit(set, room, sizeOf, pageRoom = room, most = undefined) {
   /** @type {string[][]} */
   const pages = [];
   let left = 0;
@@ -848,14 +852,14 @@ export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
     const page = pages.at(-1);
     if (page && (page.length < CARDS_LEAST || (size <= left && page.length < CARDS_MOST))) { page.push(card.id); left -= size; } else { pages.push([card.id]); left = pageRoom - size; }
   }
-  const { cards, bar, range } = cardsInSight(set, pages);
+  const { cards, bar, range, total } = cardsInSight(set, pages, most);
   const used = Math.max(0, cards.findIndex((card) => card.id === set.at));
   const isUsed = Boolean(cards[used]?.help);
   /** @type {string[]} */
   const slim = [];
   let over = cards.reduce((sum, card) => sum + sizeOf(card, false), 0) - room;
   // Nothing takes their room: two folded cards are the least, and stay whole.
-  if (!isUsed && room >= pageRoom) return { cards, bar, range, slim };
+  if (!isUsed && room >= pageRoom) return { cards, bar, range, total, slim };
   for (const card of [...cards.slice(used + 1).reverse(), ...cards.slice(0, used)]) {
     if (over <= 0) break;
     // With nothing to unfold, its name alone would leave no way back to its button.
@@ -863,8 +867,8 @@ export function cardsThatFit(set, room, sizeOf, pageRoom = room) {
     slim.push(card.id);
     over -= sizeOf(card, false) - sizeOf(card, true);
   }
-  if (over <= 0) return { cards, bar, range, slim };
-  return isUsed ? { cards: [cards[used]], bar, range, slim: [] } : { cards, bar, range, slim };
+  if (over <= 0) return { cards, bar, range, total, slim };
+  return isUsed ? { cards: [cards[used]], bar, range, total, slim: [] } : { cards, bar, range, total, slim };
 }
 
 /** What a new vault's conventions are at first: those the router recommends, but the one that needs a value (RECOMMENDED_CONVENTION_IDS, conventions-audit.mjs). */
