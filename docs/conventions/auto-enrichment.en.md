@@ -15,7 +15,7 @@ What it does at those moments depends on the **mode**, a setting with four value
 - **Automatic write** (`FullAuto`): Claude records almost everything on its own, with a few safeguards. This mode is set for the whole computer; the panel does not offer it.
 - **Off** (`off`): no offers; only your explicit requests count.
 
-These are the names of the new panel. In version 0.141.1, "With confirmation" is shown as **Ask**, and automatic write only appears under its name `FullAuto`.
+These are the names of the new panel. In the vault panel, the former one, "With confirmation" is shown as **Ask**, and automatic write only appears under its name `FullAuto`.
 
 The convention applies only if the session is bound to this vault, and as long as you have not said "no notes this time".
 
@@ -69,7 +69,7 @@ Everything else relies on Claude. The router does not filter what is recorded, d
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Enriching the wiki**.
+**From "Memory"** (the new panel, since version 0.142.0): the vault's **Conventions** button, **Enriching the wiki**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `auto-enrichment` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 

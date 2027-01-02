@@ -15,7 +15,7 @@ Ce qu'il fait à ces moments dépend du **mode**, un réglage à quatre valeurs 
 - **Écriture automatique** (`FullAuto`) : Claude enregistre presque tout seul, avec quelques garde-fous. Ce mode se règle pour tout l'ordinateur ; le panneau ne le propose pas.
 - **Désactivé** (`off`) : aucune proposition ; seules vos demandes explicites comptent.
 
-Ces noms sont ceux du nouveau panneau. Dans la version 0.141.1, « Avec confirmation » s'affiche **Demander**, et l'écriture automatique n'apparaît que sous son nom `FullAuto`.
+Ces noms sont ceux du nouveau panneau. Dans le panneau des vaults, l'ancien, « Avec confirmation » s'affiche **Demander**, et l'écriture automatique n'apparaît que sous son nom `FullAuto`.
 
 La convention ne s'applique que si la session est liée à ce vault, et tant que vous n'avez pas dit « pas de notes cette fois ».
 
@@ -69,7 +69,7 @@ Tout le reste repose sur Claude. Le router ne filtre pas ce qui est enregistré,
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **Conventions** du vault, **Enrichir le wiki**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, depuis la version 0.142.0) : bouton **Conventions** du vault, **Enrichir le wiki**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `auto-enrichment` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

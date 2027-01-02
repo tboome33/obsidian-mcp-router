@@ -2,7 +2,7 @@
 
 🇫🇷 [Lire cette page en français](page-summary.md)
 
-**Coming soon.** Version 0.141.1 of the router and earlier do not check this rule.
+**Since version 0.142.0.** Earlier versions of the router do not check this rule.
 
 > Every page of the wiki opens with a short summary: what it concludes, and what you will find in it. It is the only convention that is not a choice: it holds in every vault.
 

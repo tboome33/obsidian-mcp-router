@@ -55,7 +55,7 @@ Si le hook n'est pas activé, la règle repose entièrement sur Claude, qui suit
 
 ## Installer ou retirer
 
-**Depuis « Gestion de la mémoire »** (le nouveau panneau, absent de la version 0.141.1 et des précédentes) : bouton **Conventions** du vault, **Chercher avant de répondre**.
+**Depuis « Gestion de la mémoire »** (le nouveau panneau, depuis la version 0.142.0) : bouton **Conventions** du vault, **Chercher avant de répondre**.
 
 **Depuis le panneau des vaults** : onglet **Configuration**, section **Conventions**. Cochez `wiki-query-first` pour l'installer, décochez-la pour la retirer, puis cliquez sur **Enregistrer**. Rien n'est écrit avant ce clic. Avant un retrait, le router fait une copie de sauvegarde du fichier de conventions, à côté de lui.
 

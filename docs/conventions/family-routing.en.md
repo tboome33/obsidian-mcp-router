@@ -106,7 +106,7 @@ A companion guide, `who-is-speaking`, helps Claude ask the question "who is spea
 
 ## Install or remove
 
-**From "Memory"** (the new panel, not in version 0.141.1 or earlier): the vault's **Conventions** button, **Family notes**.
+**From "Memory"** (the new panel, since version 0.142.0): the vault's **Conventions** button, **Family notes**.
 
 **From the vault panel**: **Configuration** tab, section **Conventions**. Tick `family-routing` to install it, untick it to remove it, then click **Save**. Nothing is written before that click. Before a removal, the router makes a backup copy of the conventions file, next to it.
 
