@@ -56,16 +56,16 @@ public; their entries are not reproduced here.
   when the two versions no longer have the same headings, tables, code blocks and numbers, or when a link between
   pages is dead. It does not compare the meaning of the sentences. Outdated statements found on the way are corrected
   (number of tools, content of the reference vault, commands to type).
-- **First view of the new memory pane, in Claude Desktop, read-only**: `/vault-memory` opens « Gestion de la mémoire »
+- **A new memory pane in Claude Desktop**: `/vault-memory` opens « Gestion de la mémoire »
   beside the vault pane. Its first tab shows the project, its primary vault, the vault's state, its write rights and its
-  last 30 files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
-  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). The three other tabs and every change say that they are not there yet; `/vaults` still does them. It
+  last files written by this computer's router (`read_recent_files`; with a router that has not that tool, the few
+  files `list_vaults` gives, said to be a short list; when the permissions refuse it, the rule to add too). It
   never opens on its own. What it shows is decided in `src/helpers/memory-view.mjs`, which knows no application, for
   ChatGPT and Hermes to show the same.
 - **The same first tab as a page, for an application that shows MCP panels** (ChatGPT): the panel server
   (`--panel-project`) hands it over, with `open_memory_panel`, to an application that announces panels when it
   connects, or that announces nothing about them and is named like ChatGPT's client (the connection that
-  fills its "Open" list is one of these; the Codex command line has the same name), and to no other. Read-only; the
+  fills its "Open" list is one of these; the Codex command line has the same name), and to no other. The
   page loads nothing from elsewhere. Seen in the ChatGPT desktop application on an invented project.
 - **The same page in Hermes Desktop, as a plugin** (`scripts/hermes-panel.mjs` writes it): Hermes shows no MCP panel, and
   gives its assistant every tool of a server, so the panel has its own way in (`src/hermes-panel/`), limited to two
@@ -106,7 +106,7 @@ public; their entries are not reproduced here.
   for that, checked under the lock they write with. Unlinking a vault in ChatGPT or Hermes also ends what was allowed of it there,
   unless the project still has it as the family vault in use. In ChatGPT and Hermes, a vault's state is asked only on a press, and linking a vault needs an authorization of
   its own (`scripts/panel-project.mjs allow-linking`, `revoke-linking`). The former vault pane stays, reached from the administration.
-  Seen in a browser with invented data for ChatGPT and Hermes, and by the plugin's tests only in Claude: not yet in the real applications.
+  Seen in the real Claude Desktop (Windows) with invented vaults, without trying every button; in a browser with invented data for ChatGPT and Hermes, not yet in the real applications.
 - **The memory panel, drawn from an approved mockup**, the same in Claude, ChatGPT and Hermes. The primary vault's tile holds its access at the
   top right, its description with a pencil, and a searchable choice of another primary, where a star marks the favourites. Conventions and
   automations have one look, and their switches are saved together. A gear replaces the "🛠 Workspace" button and opens the settings in four tabs (this
