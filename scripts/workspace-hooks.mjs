@@ -94,7 +94,7 @@ export function run(args, file = workspaceHooksPath(), settingsNow = readKnownSe
     const hook = option(args, '--hook');
     const isOn = args.includes('--on');
     // Several at once: these two options and nothing beside them, or a part of what was asked may be missing.
-    if (isSeveral ? args.length !== 5 || ![args[1], args[3]].every((arg) => ['--workspace', '--hooks'].includes(arg)) : !hook || isOn === args.includes('--off')) {
+    if (isSeveral ? args.length !== 5 || ![args[1], args[3]].every((arg) => ['--workspace', '--hooks'].includes(arg)) || workspace.startsWith('--') : !hook || isOn === args.includes('--off')) {
       throw new Error('set needs --hook <name> and exactly one of --on, --off, or --hooks alone');
     }
     // `--was`: the state the person was asked about. In another one meanwhile, or on for the whole computer, nothing is written.

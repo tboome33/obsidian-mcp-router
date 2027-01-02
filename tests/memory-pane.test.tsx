@@ -3225,10 +3225,17 @@ test('a hook confirmed once the session is in another workspace: nothing is writ
 
 test('a vault at another address of this computer is said to be here, linked or not', async ($, on) => {
   const vaults = (MORE as any).vaults.map((v: any) => (['recettes', 'cercle'].includes(v.name) ? { ...v, type: 'remote', baseUrl: 'https://127.0.0.2:27124' } : v))
-  const { ui } = await lots($, on, { list: { ...(MORE as any), vaults } }, { family: { ...FAMILY_ON, places: { recettes: 'thisMachine', cercle: 'thisMachine' } } })
+  const { state, ui } = await lots($, on, { list: { ...(MORE as any), vaults, routerBuild: { ...LIST.routerBuild, marks: { cercle: 'm1' } } } }, { family: { ...FAMILY_ON, places: { recettes: 'thisMachine', cercle: 'thisMachine' } } })
+  const place = async (key: string) => {
+    const said = JSON.stringify(boxOf(await ui.drawn(), key) ?? null)
+
+    return [/\blocal\b/i.exec(said)?.[0], /distant/i.test(said)]
+  }
   await ui.press({ key: 'memory-pick' })
   expect(await until(ui, { key: 'memory-pick-line-recettes' })).toBe(true)
-  for (const name of ['recettes', 'cercle']) expect([name, /Distant/.test((await texts(ui, `memory-pick-line-${name}`)).join(' '))]).toEqual([name, false])
+  for (const name of ['recettes', 'cercle']) expect([name, await place(`memory-pick-line-${name}`)]).toEqual([name, ['Local', false]])
+  await adminPage(ui, state, 'vault-remove')
+  expect(await place('memory-remove-line-cercle')).toEqual(['local', false])
   await ui.unmount()
 })
 

@@ -4344,6 +4344,8 @@ function removalAsked(asked: string | null, marks: Record<string, string> | unde
   return name !== null && (markFor(marks, name) ?? null) === at ? [name, at ?? undefined] : [null, undefined]
 }
 
+const isFarWith = (family: FamilyAccess | null | undefined) => (v: VaultRow) => v.type === 'remote' && family?.places?.[v.name] !== 'thisMachine'
+
 async function unregisterVault($: EngineInterface, name: string, at?: string) {
   await update($, confirmRemove, () => null)
   if (!at) {
@@ -6034,7 +6036,8 @@ export const register: Register = on => {
         cancel: () => void update($, adminForm, () => EMPTY_FORM).then(toAdmin, () => undefined),
       },
       remove: {
-        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server), where: v.type === 'remote' ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: v.type === 'remote' })),
+        // Another address of this computer (127.0.0.2) is this computer too, as in the pickers.
+        rows: (isCurrent ? removableOf(snap) : []).map(v => ({ id: JSON.stringify([v.name, markFor(snap?.marks, v.name) ?? null]), name: v.name, at: markFor(snap?.marks, v.name), hasServer: Boolean(v.server), where: isFarWith(family)(v) ? [t('place.remote'), v.server].filter(Boolean).join(' · ') : t('place.local'), isRemote: isFarWith(family)(v) })),
         find: doing?.find ?? '', list: doing?.list ?? 0, pick: doing?.pick ?? null,
         onFind: find => look({ find, list: 0, pick: null }),
         // The one picked is no more in sight.

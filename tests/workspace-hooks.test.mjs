@@ -191,6 +191,7 @@ describe('scripts/workspace-hooks.mjs', () => {
     }
     for (const bad of [{}, [], { on: ['session-auto-journal'], off: 'wiki-autocommit' }, { on: ['session-auto-journal'], off: null }, { on: ['session-auto-journal'], of: [] }, { on: ['inconnu'] }, { on: ['session-auto-journal'], off: ['session-auto-journal'] }]) assert.throws(() => several(bad), /--hooks must be/);
     assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"]}', '--hooks', '{}'], file, () => settings), /given twice/);
+    assert.throws(() => run(['set', '--workspace', '--on', '--hooks', '{"on":["session-auto-journal"]}'], file, () => settings), /--hooks alone/);
     for (const more of [['--on'], ['--oops'], ['reste']]) assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"]}', ...more], file, () => settings), /--hooks alone/);
     assert.throws(() => run(['set', '--workspace', ws, '--hooks', '{"on":["session-auto-journal"],"on":["vault-link-linter"]}'], file, () => settings), /each once/);
     assert.equal(fs.readFileSync(file, 'utf8'), both);

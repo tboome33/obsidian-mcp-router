@@ -888,10 +888,10 @@ export function start(win, { memoryView, isLinkPast, questionOf, madeIn, tabInSi
       turning.setAttribute('aria-label', label);
       return make('div', 'row pair', make('div', '', make('h2', '', title), make('p', 'quiet', text)), make('div', isOn ? 'access on' : 'access', make('span', '', state), turning));
     },
-    /** Typed freely, and told at once whether it will do: nothing is saved before the button. */
+    /** Typed freely, and told at once whether it will do: nothing is cut (1000 is not 100), nor saved before the button. */
     numbers: ({ label, rows, isOff }, isBusy) => group('numbers', label, ...rows.map((row) => {
       const input = make('input', row.isWrong ? 'wrong' : '');
-      Object.assign(input, { type: 'text', inputMode: 'numeric', id: `count-${row.place}`, maxLength: 3, disabled: isBusy || isOff });
+      Object.assign(input, { type: 'text', inputMode: 'numeric', id: `count-${row.place}`, disabled: isBusy || isOff });
       input.value = row.value;
       input.setAttribute('aria-invalid', String(row.isWrong));
       input.setAttribute('data-saved', 'find');

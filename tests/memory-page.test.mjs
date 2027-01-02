@@ -2239,6 +2239,8 @@ describe('the page', () => {
     typed(p, 'count-secondary', '5');
     assert.ok(at(p, 'count-secondary') !== field, 'drawn anew at each figure');
     assert.deepEqual([here(), shown(), isOff()], ['count-secondary', ['30', '5', '30'], false]);
+    // Nothing cuts what is typed: a pasted 1000 is not taken for 100.
+    assert.equal(at(p, 'count-primary').maxLength > 0 && at(p, 'count-primary').maxLength < 4, false);
     typed(p, 'count-primary', '12');
     assert.equal(changesSent(p), 0, 'nothing is sent while it is typed');
     // A reading, another page, the vaults and back: it is still there.
